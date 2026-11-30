@@ -319,16 +319,18 @@ var errWindowMissed = errors.New("window missed")
 //     (stock: mgr.<active>, read with `auth get`; Go: its scoped key), is
 //     refused by both acceptor kinds, the stock MGR logging that it has no
 //     general service secret for that ticket;
-//   - rolled: the fresh set has rolled over and still holds x; fresh,
-//     lagging and stock admit X, so one secret ID is validated across the
-//     rollover by acceptors whose sets differ;
+//   - rolled: the fresh set has rolled over (its IDs changed; a set
+//     fetched again with the same IDs does not count) and still holds x,
+//     and the two sets differ; fresh, lagging and stock admit X, so one
+//     secret ID is validated across the rollover by acceptors whose sets
+//     differ;
 //   - split, old ID: fresh dropped x, lagging still holds it; fresh refuses
 //     X as an unknown secret ID and lagging admits it;
 //   - split, new ID: the admin renewed to ticket Y, whose secret ID y fresh
 //     holds and lagging does not yet; fresh and stock admit Y and lagging
 //     refuses it as unknown;
-//   - converged: lagging refreshed; it admits Y, and decides X by its new
-//     set.
+//   - converged: lagging refreshed (its IDs changed); it admits Y, and
+//     decides X by its new set.
 //
 // When a set moves past a required state before the test observed it, the
 // cohort ends as a missed window (no verdict) and the next one starts, at
@@ -437,10 +439,12 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	x := retained.ticket.SecretID
 	pool := refreshPool(t, retained, 10)
 	take := func() *cephx.Authorizer { a := pool[0]; pool = pool[1:]; return a }
-	freshGen := fresh.daemon.State().RotatingKeys.Generation
-	laggingGen := lagging.daemon.State().RotatingKeys.Generation
-	t.Logf("%s: retained ticket X, secret ID %d, %v of validity; fresh %v (generation %d), lagging %v (generation %d)",
-		label, x, time.Until(retained.ticket.Expires).Round(time.Millisecond), wipeIDs(fresh.daemon.State().RotatingKeys), freshGen, wipeIDs(lagging.daemon.State().RotatingKeys), laggingGen)
+	// Rollover and refresh are changes of the held IDs: Generation counts
+	// every complete set published, also an identical one fetched again
+	// (for example after a MON session reconnect).
+	freshIDs := wipeIDs(fresh.daemon.State().RotatingKeys)
+	t.Logf("%s: retained ticket X, secret ID %d, %v of validity; fresh %v, lagging %v",
+		label, x, time.Until(retained.ticket.Expires).Round(time.Millisecond), freshIDs, wipeIDs(lagging.daemon.State().RotatingKeys))
 
 	// Agree.
 	phase := label + " agree"
@@ -455,13 +459,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	// Rolled: fresh rolled over and still holds x; lagging still holds it.
 	phase = label + " rolled"
 	if err := c.await(phase, retained.ticket.Expires.Add(2*time.Minute), func(f, l MgrRotatingKeys) (bool, error) {
-		switch {
-		case !slices.Contains(wipeIDs(f), x) || !slices.Contains(wipeIDs(l), x):
-			return false, fmt.Errorf("%w: a set dropped secret ID %d before fresh rolled over while holding it: fresh %v, lagging %v", errWindowMissed, x, wipeIDs(f), wipeIDs(l))
-		case f.Generation > freshGen:
-			return true, nil
-		}
-		return false, nil
+		return refreshRolled(freshIDs, x, f, l)
 	}); err != nil {
 		return err
 	}
@@ -469,6 +467,9 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 		return fmt.Errorf("%w: a set dropped secret ID %d during the rolled phase", errWindowMissed, x)
 	}
 	c.stockAdmit(phase, x, take())
+	if ok, err := refreshRolled(freshIDs, x, fresh.daemon.State().RotatingKeys, lagging.daemon.State().RotatingKeys); !ok || err != nil {
+		t.Fatalf("%s: inconclusive, the sets left the rolled state during the phase: fresh %v, lagging %v", phase, wipeIDs(fresh.daemon.State().RotatingKeys), wipeIDs(lagging.daemon.State().RotatingKeys))
+	}
 	t.Logf("%s: secret ID %d validated by fresh after its rollover (%v), by lagging (%v) and by the stock MGR; X's expiry %v from now",
 		phase, x, wipeIDs(fresh.daemon.State().RotatingKeys), wipeIDs(lagging.daemon.State().RotatingKeys), time.Until(retained.ticket.Expires).Round(time.Millisecond))
 
@@ -485,7 +486,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	}); err != nil {
 		return err
 	}
-	splitGen := lagging.daemon.State().RotatingKeys.Generation
+	splitIDs := wipeIDs(lagging.daemon.State().RotatingKeys)
 	if c.goVerdict(phase, fresh, x, take()) || !c.goVerdict(phase, lagging, x, take()) {
 		t.Fatalf("%s: inconclusive, the sets moved during the phase", phase)
 	}
@@ -497,7 +498,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	var renewed principalTicket
 	for deadline := time.Now().Add(2 * time.Minute); ; {
 		l := lagging.daemon.State().RotatingKeys
-		if l.Generation != splitGen {
+		if refreshChanged(splitIDs, l) {
 			return fmt.Errorf("%w: lagging refreshed before the admin held a ticket it lacks: lagging %v", errWindowMissed, wipeIDs(l))
 		}
 		auth := c.admin.snapshotAuth()
@@ -523,7 +524,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 		t.Fatalf("%s: inconclusive, the sets moved during the phase", phase)
 	}
 	c.stockAdmit(phase, y, takeRenewed())
-	if l := lagging.daemon.State().RotatingKeys; l.Generation != splitGen {
+	if l := lagging.daemon.State().RotatingKeys; refreshChanged(splitIDs, l) {
 		t.Fatalf("%s: inconclusive, lagging refreshed during the split phases: %v", phase, wipeIDs(l))
 	}
 	t.Logf("%s: one ticket, two verdicts: fresh %v and the stock MGR admitted secret ID %d, lagging %v refused it",
@@ -532,7 +533,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	// Converged: lagging refreshed.
 	phase = label + " converged"
 	if err := c.await(phase, time.Now().Add(2*time.Minute), func(f, l MgrRotatingKeys) (bool, error) {
-		return l.Generation > splitGen, nil
+		return refreshChanged(splitIDs, l), nil
 	}); err != nil {
 		return err
 	}
@@ -543,6 +544,23 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	t.Logf("%s: after its refresh lagging %v decides as fresh %v did for its set: secret ID %d admitted, secret ID %d by membership",
 		phase, wipeIDs(lagging.daemon.State().RotatingKeys), wipeIDs(fresh.daemon.State().RotatingKeys), y, x)
 	return nil
+}
+
+// refreshRolled is the rolled checkpoint: fresh's IDs differ from initial
+// (a rollover, not a republication of the same set), both sets still hold
+// x, and the two sets differ. A set that dropped x first ends the cohort
+// as a missed window.
+func refreshRolled(initial []uint64, x uint64, fresh, lagging MgrRotatingKeys) (bool, error) {
+	f, l := wipeIDs(fresh), wipeIDs(lagging)
+	if !slices.Contains(f, x) || !slices.Contains(l, x) {
+		return false, fmt.Errorf("%w: a set dropped secret ID %d before fresh rolled over while holding it: fresh %v, lagging %v", errWindowMissed, x, f, l)
+	}
+	return refreshChanged(initial, fresh) && !slices.Equal(f, l), nil
+}
+
+// refreshChanged reports whether the set's IDs differ from before.
+func refreshChanged(before []uint64, now MgrRotatingKeys) bool {
+	return !slices.Equal(before, wipeIDs(now))
 }
 
 // await polls both sets until done reports true, an error, or the deadline.
@@ -601,4 +619,34 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 	}
 	c.stockGeneral(phase+" own-principal-key", forgedTicket(t, retained, c.base.Identity, stockKey.value, generalSecretID, validity).authorizer(t))
 	t.Logf("%s: a ticket sealed by the test with the rotating secret of %d is admitted under that ID by both Go acceptors and the stock MGR; under the all-ones ID it is refused by all three, and so is one sealed with the target's own principal key", phase, x)
+}
+
+// TestRefreshCheckpointsNeedChangedIDs: a republished identical set (a
+// higher Generation with the same IDs) is neither a rollover nor a
+// refresh; a changed set is, while both sets hold x and differ; equal sets
+// are not the rolled state, and a dropped x is a missed window.
+func TestRefreshCheckpointsNeedChangedIDs(t *testing.T) {
+	set := func(generation uint64, ids ...uint64) MgrRotatingKeys {
+		k := MgrRotatingKeys{Generation: generation}
+		for _, id := range ids {
+			k.Keys = append(k.Keys, MgrRotatingKey{ID: id})
+		}
+		return k
+	}
+	initial := []uint64{3, 4, 5}
+	if ok, err := refreshRolled(initial, 4, set(2, 3, 4, 5), set(1, 3, 4, 5)); ok || err != nil {
+		t.Error("an identical republished set was taken as a rollover", ok, err)
+	}
+	if ok, err := refreshRolled(initial, 4, set(2, 4, 5, 6), set(1, 3, 4, 5)); !ok || err != nil {
+		t.Error("a rolled set holding x was not taken", ok, err)
+	}
+	if ok, err := refreshRolled(initial, 4, set(2, 4, 5, 6), set(2, 4, 5, 6)); ok || err != nil {
+		t.Error("equal sets were taken as the rolled state", ok, err)
+	}
+	if _, err := refreshRolled(initial, 4, set(3, 5, 6, 7), set(1, 3, 4, 5)); !errors.Is(err, errWindowMissed) {
+		t.Error("a dropped x was not a missed window", err)
+	}
+	if refreshChanged(initial, set(9, 3, 4, 5)) || !refreshChanged(initial, set(2, 5, 6, 7)) {
+		t.Error("refresh detection follows Generation instead of the IDs")
+	}
 }
