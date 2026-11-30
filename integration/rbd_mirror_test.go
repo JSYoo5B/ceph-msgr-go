@@ -480,10 +480,10 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 // and the group snapshot's ID that the member name encodes; and the source
 // journal's entries, in which the one group-namespace SnapCreateEvent
 // carries that name and that namespace and is followed by its OpFinishEvent
-// with result 0. Besides it the journal holds the phase's four 4 KiB
-// AioWrite events, each within the data object, and, possibly, the
-// rbd-mirror daemon's own creation and removal of a user-namespace sync
-// point snapshot with their OpFinishEvents
+// (its operation tid in its tag) with result 0. Besides it the journal holds
+// the phase's four 4 KiB AioWrite events, each within the data object, and,
+// possibly, the rbd-mirror daemon's own creation and removal of a
+// user-namespace sync point snapshot with their OpFinishEvents
 // (tools/rbd_mirror/image_sync/SyncPointCreateRequest.cc and
 // SyncPointPruneRequest.cc).
 func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, summary map[string]any) {
@@ -527,7 +527,10 @@ func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.
 	}
 	entries := rbdMirrorGoJournal(t, ctx, c, o, pool.PoolID, g.SourceImageID)
 	var group []rbdMirrorJournalEvent
-	finished := map[uint64][]rbdMirrorJournalEvent{}
+	// Operation tids count per journal tag, one tag per lock owner, so an
+	// OpFinishEvent belongs to the operation of its tid in its tag.
+	type operation struct{ tag, tid uint64 }
+	finished := map[operation][]rbdMirrorJournalEvent{}
 	syncPoints := map[uint32]int{}
 	writes := 0
 	for i, e := range entries {
@@ -535,7 +538,7 @@ func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.
 		if err != nil {
 			t.Fatalf("source journal entry %d (tag %d entry %d): %v", i, e.Tag, e.EntryID, err)
 		}
-		ev.Index = i
+		ev.Index, ev.Tag = i, e.Tag
 		switch ev.Type {
 		case rbdJournalEventSnapCreate, rbdJournalEventSnapRemove:
 			if ev.Type == rbdJournalEventSnapCreate && ev.NamespaceType == rbdSnapshotNamespaceTypeGroup {
@@ -546,7 +549,7 @@ func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.
 				syncPoints[ev.Type]++
 			}
 		case rbdJournalEventOpFinish:
-			finished[ev.OpTID] = append(finished[ev.OpTID], ev)
+			finished[operation{ev.Tag, ev.OpTID}] = append(finished[operation{ev.Tag, ev.OpTID}], ev)
 		case rbdJournalEventWrite:
 			// rbd bench's 4 KiB writes, each within the object Go read.
 			if ev.Length != 4096 || ev.Offset+ev.Length > uint64(len(data)) {
@@ -562,7 +565,7 @@ func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.
 		t.Fatalf("source journal holds %d group snapshot creations, %d writes and sync point operations %v, want 1, 4 and at most one sync point", len(group), writes, syncPoints)
 	}
 	sc := group[0]
-	of := finished[sc.OpTID]
+	of := finished[operation{sc.Tag, sc.OpTID}]
 	if sc.SnapName != s.Name || sc.NamespaceType != rbdSnapshotNamespaceTypeGroup || sc.GroupPool != s.GroupPool || sc.GroupID != s.GroupID || sc.GroupSnapshotID != s.GroupSnapshotID ||
 		sc.OpTID == 0 || len(of) != 1 || of[0].Result != 0 || of[0].Index <= sc.Index {
 		t.Fatalf("source journal's snapshot creation does not carry the member snapshot's name and group namespace, finished once with 0: %+v, %+v, snapshot %+v", sc, of, s)
@@ -584,9 +587,10 @@ const (
 // journal: a SnapCreateEvent or SnapRemoveEvent (its operation, name and
 // namespace), an OpFinishEvent (its operation and result), or a write,
 // discard or flush as decodeRBDJournalEvent decodes them. Index is the
-// entry's position in the journal's order.
+// entry's position in the journal's order and Tag its entry's tag.
 type rbdMirrorJournalEvent struct {
 	Index                    int
+	Tag                      uint64
 	Type                     uint32
 	OpTID                    uint64
 	SnapName                 string
