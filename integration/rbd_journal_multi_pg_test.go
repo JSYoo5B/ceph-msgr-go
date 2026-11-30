@@ -40,11 +40,11 @@ import (
 // third connection, dialled before the pause, to a primary that reads
 // nothing until it is resumed. At ceph/ceph/blob/v20.2.4/src/ a stopped OSD
 // process runs no messenger thread, so the request stays in its socket
-// unread; once resumed it reads the request in an OSDMap epoch no newer than
-// the one it names, and C's primary admits, applies and replicates it like
-// any other client op (osd/OSD.cc ms_fast_dispatch, osd/PrimaryLogPG.cc
-// do_op, eval_repop). The pause is bounded below osd_heartbeat_grace, so no
-// map marks the member down meanwhile.
+// unread; once resumed it reads the request in the interval and at the
+// OSDMap epoch the request names, and C's primary admits, applies and
+// replicates it like any other client op (osd/OSD.cc ms_fast_dispatch,
+// osd/PrimaryLogPG.cc do_op, eval_repop). The pause is bounded below
+// osd_heartbeat_grace, so no map marks the member down meanwhile.
 //
 // The subject never resends an append and never applies or commits an
 // entry. Consumer choices kept explicit here: the two- and four-PG pools,
