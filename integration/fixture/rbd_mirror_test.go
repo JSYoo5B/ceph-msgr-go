@@ -128,6 +128,8 @@ func TestRBDMirrorControlEnforcesPhaseOrder(t *testing.T) {
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "start", Error: "cut: failed"}}, "cut"},
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "restore"}, finished: true}, "finish"},
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "start"}}, "replay"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "cut"}}, "group-snapshot"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "group-snapshot"}}, "group-snapshot"},
 	} {
 		out := t.TempDir()
 		if err := writeRequestFile(out, "rbd-mirror", "7 "+tc.action+"\n"); err != nil {
@@ -292,5 +294,24 @@ func TestRBDMirrorSourcePeerClient(t *testing.T) {
 		if client, err := parseRBDMirrorPeerClient([]byte(bad)); err == nil {
 			t.Fatal("ambiguous or absent receiving peer admitted", bad, client)
 		}
+	}
+}
+
+// The snapshot listings keep each snapshot's namespace, and a group-namespace
+// snapshot's group pool, group and group snapshot.
+func TestRBDMirrorSnapshotListing(t *testing.T) {
+	listing := []byte(`[{"id":4,"name":".group.2_ab_cd","size":4194304,"protected":"false","timestamp":"Mon Nov 30 10:00:00 2026",` +
+		`"namespace":{"type":"group","pool":"msgr-mirror","group":"msgr-mirror-group","group snap":"msgr-mirror-gsnap"}},` +
+		`{"id":5,"name":".mirror.primary.x.y","size":4194304,"namespace":{"type":"mirror","state":"primary","complete":true}}]`)
+	snaps, err := parseRBDMirrorSnaps(listing)
+	if err != nil || len(snaps) != 2 || snaps[0] != (rbdMirrorSnap{ID: 4, Name: ".group.2_ab_cd", Namespace: "group", GroupPool: "msgr-mirror", Group: "msgr-mirror-group",
+		GroupSnapshot: "msgr-mirror-gsnap"}) || snaps[1] != (rbdMirrorSnap{ID: 5, Name: ".mirror.primary.x.y", Namespace: "mirror"}) {
+		t.Fatal("snapshot listing projection differs", snaps, err)
+	}
+	if snaps, err := parseRBDMirrorSnaps([]byte("[]")); err != nil || snaps == nil || len(snaps) != 0 {
+		t.Fatal("empty snapshot listing differs", snaps, err)
+	}
+	if _, err := parseRBDMirrorSnaps([]byte("{")); err == nil {
+		t.Fatal("malformed snapshot listing accepted")
 	}
 }

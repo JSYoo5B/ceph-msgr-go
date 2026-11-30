@@ -34,6 +34,16 @@ import (
 //     held there for the paused replica when the fence comes; on the
 //     erasure-coded journal pool after `align-primary`, as in the erasure
 //     fenced hold.
+//   - fenced between: the fenced hold with a second append of the Go lock
+//     owner, to journal object 1, that the test sends only after the fence,
+//     on the connection that took the lock; on the erasure-coded journal
+//     pool after `align-primary`, as in the erasure fenced hold.
+//   - erasure fenced spread: the erasure fenced hold with the journal PG's
+//     acting primary kept apart from the image header's: `align-primary`
+//     moves it to another member when CRUSH gave the journal PG the
+//     header's primary, so that the appends travel on a connection other
+//     than the one that took the lock. The test sends a second append on
+//     that connection after the fence.
 //   - primary restart before down: the primary-restart sequence with the
 //     primary flagged nodown (`keep-up`) before the fault, so that the MON
 //     ignores its peers' failure reports (mon/OSDMonitor.cc can_mark_down)
@@ -42,6 +52,11 @@ import (
 //     then marks the old instance down and the new one up in separate
 //     epochs. The erasure-coded variant follows the journal data PG of the
 //     erasure-coded journal pool alone, whose primary is the one flagged.
+//   - erasure rollback: the erasure-coded pre-down restart with the last
+//     acting member other than the primary, one shard, flagged nodown by the
+//     same `keep-up` and killed by the Go test before the appends instead of
+//     paused, so that no sub-write of the held append ever reaches it. The
+//     test starts that shard again before the primary.
 //
 // `fence`, `align-primary` and `keep-up` are the fixture's own
 // administrative commands; `observe-primary-dead` is a read like the other
@@ -73,14 +88,36 @@ var capRBDJournalErasureFencedPendingHold = defineExclusiveCapability(fixtureRBD
 	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in an erasure-coded pool, with the journal sequence whose lock owner is blocklisted while three of its appends are held for a paused shard's commit",
 	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
 
+// capRBDJournalFencedBetween and capRBDJournalErasureFencedBetween admit the
+// fenced-between sequences.
+var capRBDJournalFencedBetween = defineExclusiveCapability(fixtureRBD, "rbd-journal-fenced-between",
+	"run one test alone on a fresh three-OSD RBD fixture with the journal sequence whose lock owner is blocklisted between an append held for a paused replica's commit and its next append",
+	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
+
+var capRBDJournalErasureFencedBetween = defineExclusiveCapability(fixtureRBD, "rbd-journal-erasure-fenced-between",
+	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in an erasure-coded pool, with the journal sequence whose lock owner is blocklisted between an append held for a paused shard's commit and its next append",
+	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
+
+// capRBDJournalErasureFencedSpread admits the erasure fenced spread
+// sequence.
+var capRBDJournalErasureFencedSpread = defineExclusiveCapability(fixtureRBD, "rbd-journal-erasure-fenced-spread",
+	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in an erasure-coded pool led apart from the image header, with the journal sequence whose lock owner is blocklisted while its append waits for a paused shard's commit",
+	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
+
+// capRBDJournalErasureRollback admits the erasure rollback sequence.
+var capRBDJournalErasureRollback = defineExclusiveCapability(fixtureRBD, "rbd-journal-erasure-rollback",
+	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in an erasure-coded pool, with the journal sequence whose append is held at a nodown primary for a nodown shard that was killed, both started again",
+	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
+
 // capRBDJournalErasurePrimaryRestartBeforeDown admits the pre-down restart
 // sequence on the erasure-coded journal pool.
 var capRBDJournalErasurePrimaryRestartBeforeDown = defineExclusiveCapability(fixtureRBD, "rbd-journal-erasure-primary-restart-before-down",
 	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in an erasure-coded pool, with the journal sequence whose appends are held at a nodown primary that is killed and started again before the OSDMap marks it down",
 	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
 
-// The three sequences; the fenced pending holds and the erasure-coded
-// pre-down restart run those of their single-append and replicated forms.
+// The three sequences; the fenced pending holds, the fenced-between cells
+// and the erasure-coded pre-down restart run those of their single-append
+// and replicated forms.
 // `observe-settled` and `observe-primary-back` are the held-request reads, `observe-fenced` and `observe-restarted` the driver's
 // ordinary observation and `replay` the native replay, which acquires the
 // lock librbd's way: it breaks the lock of an owner whose watch is gone.
@@ -95,19 +132,21 @@ var (
 // sequence.
 func (p profile) rbdJournalFencedSequence() bool {
 	return p.declares(capRBDJournalFencedHold) || p.declares(capRBDJournalErasureFencedHold) || p.declares(capRBDJournalFencedPendingHold) ||
-		p.declares(capRBDJournalErasureFencedPendingHold)
+		p.declares(capRBDJournalErasureFencedPendingHold) || p.declares(capRBDJournalFencedBetween) || p.declares(capRBDJournalErasureFencedBetween) ||
+		p.declares(capRBDJournalErasureFencedSpread)
 }
 
 // rbdJournalAlignedSequence says whether the profile admits a fenced-hold
 // sequence on the erasure-coded journal pool, which aligns its primary.
 func (p profile) rbdJournalAlignedSequence() bool {
-	return p.admits(capRBDJournalErasureFencedHold) || p.admits(capRBDJournalErasureFencedPendingHold)
+	return p.admits(capRBDJournalErasureFencedHold) || p.admits(capRBDJournalErasureFencedPendingHold) || p.admits(capRBDJournalErasureFencedBetween) ||
+		p.admits(capRBDJournalErasureFencedSpread)
 }
 
 // rbdJournalBeforeDownSequence says whether the profile admits a pre-down
 // restart sequence.
 func (p profile) rbdJournalBeforeDownSequence() bool {
-	return p.admits(capRBDJournalPrimaryRestartBeforeDown) || p.admits(capRBDJournalErasurePrimaryRestartBeforeDown)
+	return p.admits(capRBDJournalPrimaryRestartBeforeDown) || p.admits(capRBDJournalErasurePrimaryRestartBeforeDown) || p.admits(capRBDJournalErasureRollback)
 }
 
 // rbdJournalOSDInfo is one OSD's entry of `ceph osd dump`: its state, the
@@ -197,7 +236,19 @@ type rbdJournalFence struct {
 	Ops             []rbdJournalHeldOp `json:"ops"`
 	Down            []int              `json:"down"`
 	Polls           int                `json:"polls"`
-	ElapsedMS       int64              `json:"elapsed_ms"`
+	// Also are the other PGs the fence waits for, each with the epoch and
+	// state of its own map once it had the fenced one: the image header's
+	// PG in the erasure fenced spread sequence, whose primary is another
+	// OSD.
+	Also      []rbdJournalFencePG `json:"also"`
+	ElapsedMS int64               `json:"elapsed_ms"`
+}
+
+// rbdJournalFencePG is one other PG's map once it had the fenced epoch.
+type rbdJournalFencePG struct {
+	PGID  string `json:"pgid"`
+	Epoch uint32 `json:"epoch"`
+	State string `json:"state"`
 }
 
 // rbdJournalFenceOps are the fence's native reads and its one command.
@@ -211,10 +262,10 @@ type rbdJournalFenceOps struct {
 }
 
 // rbdJournalFenceAddress blocklists address and waits until the PG pgid on
-// osd has a map with the entry.
-func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid string, ops rbdJournalFenceOps) (r rbdJournalFence, err error) {
+// osd, and every PG of also, has a map with the entry.
+func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid string, also []string, ops rbdJournalFenceOps) (r rbdJournalFence, err error) {
 	started := time.Now()
-	r = rbdJournalFence{Address: address, OSD: osd, PGID: pgid, Commands: []string{}, Ops: []rbdJournalHeldOp{}, Down: []int{}}
+	r = rbdJournalFence{Address: address, OSD: osd, PGID: pgid, Commands: []string{}, Ops: []rbdJournalHeldOp{}, Down: []int{}, Also: []rbdJournalFencePG{}}
 	defer func() { r.ElapsedMS = time.Since(started).Milliseconds() }()
 	if address == "" || osd < 0 || pgid == "" {
 		return r, errors.New("invalid fence scope")
@@ -258,6 +309,27 @@ func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid s
 		case <-time.After(ops.pause):
 		}
 	}
+	for _, other := range also {
+		for deadline := time.Now().Add(ops.bound); ; {
+			r.Polls++
+			q, err := ops.held.query(ctx, other)
+			if err != nil {
+				return r, err
+			}
+			if q.Epoch >= r.Epoch {
+				r.Also = append(r.Also, rbdJournalFencePG{PGID: other, Epoch: q.Epoch, State: q.State})
+				break
+			}
+			if !time.Now().Before(deadline) {
+				return r, fmt.Errorf("PG %s did not reach the fenced map", other)
+			}
+			select {
+			case <-ctx.Done():
+				return r, ctx.Err()
+			case <-time.After(ops.pause):
+			}
+		}
+	}
 	if r.Ops, err = ops.held.inFlight(ctx, osd); err != nil {
 		return r, err
 	}
@@ -290,8 +362,10 @@ type rbdJournalAlignOps struct {
 }
 
 // rbdJournalAlignPrimary makes the erasure-coded journal object's acting
-// primary the header's, keeping every shard in its slot.
-func rbdJournalAlignPrimary(ctx context.Context, pool, journalPool, header, object string, ops rbdJournalAlignOps) (r rbdJournalAlign, err error) {
+// primary the header's, keeping every shard in its slot. With apart it
+// instead keeps them different: when the journal object's acting primary is
+// the header's, the first other member of its acting set becomes it.
+func rbdJournalAlignPrimary(ctx context.Context, pool, journalPool, header, object string, apart bool, ops rbdJournalAlignOps) (r rbdJournalAlign, err error) {
 	started := time.Now()
 	r = rbdJournalAlign{Commands: []string{}}
 	defer func() { r.ElapsedMS = time.Since(started).Milliseconds() }()
@@ -306,6 +380,15 @@ func rbdJournalAlignPrimary(ctx context.Context, pool, journalPool, header, obje
 		return r, errors.New("the header or the journal object is not on a settled three-member placement")
 	}
 	target := r.Header.ActingPrimary
+	if apart {
+		target = r.Before.ActingPrimary
+		for _, member := range r.Before.Acting {
+			if target != r.Header.ActingPrimary {
+				break
+			}
+			target = member
+		}
+	}
 	if r.Before.ActingPrimary != target {
 		r.Commands = append(r.Commands, fmt.Sprintf("osd primary-temp %s %d", r.Before.PGID, target))
 		if err := ops.primaryTemp(ctx, r.Before.PGID, target); err != nil {
@@ -346,11 +429,52 @@ func (p rbdJournalPlacement) samePlacement(before rbdJournalPlacement) bool {
 // rbdJournalKeepUp is the `keep-up` receipt: the one `osd add-nodown` of
 // the PG's primary and that OSD's entry before and after it.
 type rbdJournalKeepUp struct {
-	OSD       int               `json:"osd"`
-	Commands  []string          `json:"commands"`
-	Before    rbdJournalOSDInfo `json:"before"`
-	After     rbdJournalOSDInfo `json:"after"`
-	ElapsedMS int64             `json:"elapsed_ms"`
+	OSD      int               `json:"osd"`
+	Commands []string          `json:"commands"`
+	Before   rbdJournalOSDInfo `json:"before"`
+	After    rbdJournalOSDInfo `json:"after"`
+	// Shard, ShardBefore and ShardAfter: the erasure rollback sequence's
+	// second flagged OSD, the last acting member other than the primary,
+	// and its entries before and after its flag.
+	Shard       *int               `json:"shard,omitempty"`
+	ShardBefore *rbdJournalOSDInfo `json:"shard_before,omitempty"`
+	ShardAfter  *rbdJournalOSDInfo `json:"shard_after,omitempty"`
+	ElapsedMS   int64              `json:"elapsed_ms"`
+}
+
+// rbdJournalLastOtherMember is the last member of acting other than
+// primary, or -1: the member the held sequences pause, and the shard the
+// erasure rollback sequence kills.
+func rbdJournalLastOtherMember(acting []int, primary int) int {
+	for i := len(acting) - 1; i >= 0; i-- {
+		if acting[i] != primary && acting[i] >= 0 {
+			return acting[i]
+		}
+	}
+	return -1
+}
+
+// rbdJournalFlagNoDown flags osd nodown and returns its OSDMap entries
+// before and after the flag.
+func (c *fixtureCluster) rbdJournalFlagNoDown(ctx context.Context, osd int, commands *[]string) (before, after rbdJournalOSDInfo, err error) {
+	x := c.rbdBase
+	if before, err = c.rbdJournalOSDInfo(ctx, osd); err != nil {
+		return before, after, err
+	}
+	// Recorded before the command, so that the cleanup removes the flag
+	// whatever the command's outcome.
+	x.osdsNoDown = append(x.osdsNoDown, osd)
+	if err := c.rbdBaseJournal(); err != nil {
+		return before, after, err
+	}
+	*commands = append(*commands, "osd add-nodown "+strconv.Itoa(osd))
+	if _, err := c.cluster.Ceph(ctx, "osd", "add-nodown", strconv.Itoa(osd)); err != nil {
+		return before, after, err
+	}
+	if after, err = c.rbdJournalOSDInfo(ctx, osd); err == nil && (!slices.Contains(after.State, "nodown") || !after.Up || after.Address == "") {
+		err = fmt.Errorf("the OSDMap does not list osd.%d up and flagged nodown", osd)
+	}
+	return before, after, err
 }
 
 // rbdJournalPrimaryDead is the `observe-primary-dead` read: every sample
@@ -454,7 +578,17 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 				_, err := c.cluster.Ceph(ctx, "osd", "blocklist", "add", address)
 				return err
 			}}
-		fence, err := rbdJournalFenceAddress(ctx, x.lockOwnerAddresses[0], x.journalHeldPrimary, p.PGID, ops)
+		var also []string
+		if c.profile.admits(capRBDJournalErasureFencedSpread) {
+			// The probe goes to the image header's primary, another OSD:
+			// its PG must have the fenced map too.
+			header, err := held.place(ctx, objects[0])
+			if err != nil {
+				return "fence", nil, err
+			}
+			also = append(also, header.PGID)
+		}
+		fence, err := rbdJournalFenceAddress(ctx, x.lockOwnerAddresses[0], x.journalHeldPrimary, p.PGID, also, ops)
 		return "fence", fence, err
 	case "align-primary":
 		if !c.profile.rbdJournalAlignedSequence() || x.group.secondPool == nil {
@@ -481,7 +615,7 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 				_, err = c.cluster.Ceph(ctx, "osd", "primary-temp", pgid, strconv.Itoa(osd))
 				return err
 			}}
-		align, err := rbdJournalAlignPrimary(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], objects[1], ops)
+		align, err := rbdJournalAlignPrimary(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], objects[1], c.profile.admits(capRBDJournalErasureFencedSpread), ops)
 		return "align", align, err
 	case "keep-up":
 		if !c.profile.rbdJournalBeforeDownSequence() || x.journalHeldPrimary < 0 {
@@ -491,28 +625,26 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 		osd := x.journalHeldPrimary
 		r := rbdJournalKeepUp{OSD: osd, Commands: []string{}}
 		var err error
-		if r.Before, err = c.rbdJournalOSDInfo(ctx, osd); err != nil {
+		defer func() { r.ElapsedMS = time.Since(started).Milliseconds() }()
+		if r.Before, r.After, err = c.rbdJournalFlagNoDown(ctx, osd, &r.Commands); err != nil {
 			return "keep_up", r, err
-		}
-		// Recorded before the command, so that the cleanup removes the flag
-		// whatever the command's outcome.
-		x.osdsNoDown = append(x.osdsNoDown, osd)
-		if err := c.rbdBaseJournal(); err != nil {
-			return "keep_up", r, err
-		}
-		r.Commands = append(r.Commands, "osd add-nodown "+strconv.Itoa(osd))
-		if _, err := c.cluster.Ceph(ctx, "osd", "add-nodown", strconv.Itoa(osd)); err != nil {
-			return "keep_up", r, err
-		}
-		r.After, err = c.rbdJournalOSDInfo(ctx, osd)
-		r.ElapsedMS = time.Since(started).Milliseconds()
-		if err == nil && (!slices.Contains(r.After.State, "nodown") || !r.After.Up || r.After.Address == "") {
-			err = errors.New("the OSDMap does not list the primary up and flagged nodown")
 		}
 		// observe-primary-dead compares the killed instance's address with
 		// this one.
 		x.journalHeldAddress = r.After.Address
-		return "keep_up", r, err
+		if c.profile.admits(capRBDJournalErasureRollback) {
+			// The shard the test kills stays up in the OSDMap too.
+			shard := rbdJournalLastOtherMember(x.journalHeldActing, osd)
+			if shard < 0 {
+				return "keep_up", r, errors.New("keep-up has no shard to flag")
+			}
+			before, after, err := c.rbdJournalFlagNoDown(ctx, shard, &r.Commands)
+			r.Shard, r.ShardBefore, r.ShardAfter = &shard, &before, &after
+			if err != nil {
+				return "keep_up", r, err
+			}
+		}
+		return "keep_up", r, nil
 	case "observe-primary-dead":
 		if !c.profile.rbdJournalBeforeDownSequence() || x.journalHeldPrimary < 0 || x.journalHeldAddress == "" {
 			return "dead", nil, errors.New("the primary-dead observation has no primary")
@@ -559,13 +691,21 @@ func (c *fixtureCluster) rbdJournalRemoveNoDown(ctx context.Context, osds []int)
 // file's sequences when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-journal-align-primary.json",
+	"rbd-journal-erasure-fenced-between-outcome.json",
+	"rbd-journal-erasure-fenced-between-results.json",
 	"rbd-journal-erasure-fenced-hold-outcome.json",
 	"rbd-journal-erasure-fenced-hold-results.json",
+	"rbd-journal-erasure-fenced-spread-outcome.json",
+	"rbd-journal-erasure-fenced-spread-results.json",
 	"rbd-journal-erasure-fenced-pending-hold-outcome.json",
 	"rbd-journal-erasure-fenced-pending-hold-results.json",
 	"rbd-journal-erasure-primary-restart-before-down-outcome.json",
 	"rbd-journal-erasure-primary-restart-before-down-results.json",
+	"rbd-journal-erasure-rollback-outcome.json",
+	"rbd-journal-erasure-rollback-results.json",
 	"rbd-journal-fence.json",
+	"rbd-journal-fenced-between-outcome.json",
+	"rbd-journal-fenced-between-results.json",
 	"rbd-journal-fenced-hold-outcome.json",
 	"rbd-journal-fenced-hold-results.json",
 	"rbd-journal-fenced-pending-hold-outcome.json",
