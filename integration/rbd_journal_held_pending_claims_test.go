@@ -38,6 +38,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	between := mode == rbdJournalVariantFencedBetween
 	spread := mode == rbdJournalVariantFencedSpread
 	multi, multiFenced := rbdJournalMultiPGMode(mode), mode == rbdJournalVariantMultiPGFenced
+	three := mode == rbdJournalVariantMultiPGThree
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(h.Mode)
 	f := h.Fenced
@@ -353,12 +354,14 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	// listed is the transaction the primary listed for each entry.
 	listed := make([]uint64, len(p.Calls))
 	for i, c := range p.Calls {
-		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldAdmitted {
-			// Not yet sent: the fence comes first.
-			if slices.ContainsFunc(mine, func(o nativeRBDJournalHeldOp) bool {
+		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldAdmitted || c.Hold == rbdJournalHoldUnread {
+			// Not yet sent, the fence coming first, or sent to the paused
+			// member, which reads it only once resumed: PG A's primary lists
+			// nothing of it either.
+			if slices.ContainsFunc(append(slices.Clone(mine), secondMine...), func(o nativeRBDJournalHeldOp) bool {
 				return strings.Contains(o.Description, ":::"+c.Entry.ObjectName+":head ")
 			}) {
-				fail("observe-held: the primary lists an operation on %s, which the subject sends only after the fence", c.Entry.ObjectName)
+				fail("observe-held: a primary lists an operation on %s, which is %s", c.Entry.ObjectName, c.Hold)
 			}
 			continue
 		}
@@ -472,6 +475,15 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			}
 			continue
 		}
+		if c.Hold == rbdJournalHoldUnread {
+			// Held unread by its paused primary: one invocation, a
+			// transaction no primary listed, at the epoch it names.
+			if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID ||
+				slices.Contains(listed, o.Submission.Transaction) || o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" {
+				fail("outcome: entry %d is not one invocation of a transaction no primary listed: %s", i, text(o))
+			}
+			continue
+		}
 		if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID || o.Submission.Transaction != listed[i] ||
 			o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" {
 			fail("outcome: entry %d is not one invocation submitted as the transaction %d the primary listed: %s", i, listed[i], text(o))
@@ -519,9 +531,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				!canceled && o.OperationCode != nil && *o.OperationCode != 0 {
 				fail("outcome: entry %d has the wrong operation result: %s", i, text(o))
 			}
-			if fenced {
-				// A fenced owner's append is answered only once the member
-				// resumed.
+			if fenced || c.Hold == rbdJournalHoldUnread {
+				// A fenced owner's append, and one its paused primary holds
+				// unread, is answered only once the member resumed.
 				if l := lease(); l != nil {
 					if at, err := time.Parse(time.RFC3339Nano, o.RecordedUTC); err != nil || l.EndedAt >= at.UnixNano() {
 						fail("replica_resumed: entry %d was answered before the member was resumed", i)
@@ -701,6 +713,15 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		if r.DialsBeforeClose == nil || *r.DialsBeforeClose != before || r.DialsTotal == nil || *r.DialsTotal != before+1 || g.Connections != before+1 || h.AppendConnection != before {
 			fail("transmission: not %d subject connections with the appends on the primary's before its death and one after its restart: gate %s, dials before close %s, in total %s",
 				before, text(g), text(r.DialsBeforeClose), text(r.DialsTotal))
+		}
+	case three:
+		// One connection to each of the three OSDs: the lock's carried entry
+		// 0, the others entries 1 and 2, the one to PG C's primary dialled
+		// before its pause. A connection the subject used to read journal
+		// object 0 before an override of PG A is one of them.
+		c := h.Multi.Connections
+		if r.DialsTotal == nil || *r.DialsTotal != 3 || g.Connections != 3 || h.AppendConnection != 1 || len(c) != 3 || c[0] != 1 || c[1] == c[0] || c[2] == c[0] || c[2] == c[1] {
+			fail("transmission: not one subject connection per OSD with entry 0 on the lock's: gate %s, dials %s, entries on %v", text(g), text(r.DialsTotal), c)
 		}
 	case multi:
 		// The lock's connection carried entry 0, a second one, to PG B's

@@ -17,9 +17,25 @@ import (
 // A's probe object is refused as transaction 13 and the stat of PG B's is
 // admitted with -2 as transaction 14.
 func rbdJournalMultiPGSample(erasure, fenced bool) *rbdJournalLostAppendRecord {
+	return rbdJournalMultiPGSampleOf(erasure, fenced, false)
+}
+
+// rbdJournalMultiPGThreeSample is a consistent record of one three-PG run:
+// the multi-PG hold sample in a four-PG pool with a third entry, entry 2,
+// in PG C (4.2) on [2, 0, 1] led by osd.2, the paused member, on connection
+// 3 dialled before the pause. Its transaction 12 is listed by no primary,
+// and it is answered 0 after the resume.
+func rbdJournalMultiPGThreeSample(erasure bool) *rbdJournalLostAppendRecord {
+	return rbdJournalMultiPGSampleOf(erasure, false, true)
+}
+
+func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppendRecord {
 	n := func(v int) *int { return &v }
 	var r *rbdJournalLostAppendRecord
 	mode := rbdJournalVariantMultiPGHold
+	if three {
+		mode = rbdJournalVariantMultiPGThree
+	}
 	if fenced {
 		mode = rbdJournalVariantMultiPGFenced
 		r = rbdJournalFencedPendingSample(erasure, false)
@@ -46,7 +62,11 @@ func rbdJournalMultiPGSample(erasure, fenced bool) *rbdJournalLostAppendRecord {
 	}
 	_, order := rbdJournalHeldPlan(h.Mode)
 	r.Order = slices.Clone(order)
-	p.Calls = p.Calls[:2]
+	if three {
+		p.Calls[2].Hold = rbdJournalHoldUnread
+	} else {
+		p.Calls = p.Calls[:2]
+	}
 	h.JournalPool, h.JournalPoolID, h.HeaderPrimary = "ceph-msgr-rbd2-"+r.Token, 4, 0
 	// PG A: journal object 0 alone, in pool 4.
 	for _, read := range []*nativeRBDJournalHeldRead{h.Placed, h.Held, h.Settled} {
@@ -98,6 +118,35 @@ func rbdJournalMultiPGSample(erasure, fenced bool) *rbdJournalLostAppendRecord {
 		Split2: &nativeRBDJournalAlign{Header: header, Before: place, After: place, Commands: []string{}, Query: h.Placed.Second.Query, Polls: 1}}
 	h.Multi = m
 	r.Gate.LargeWrites, r.Gate.Connections, r.DialsTotal, h.AppendConnection = 2, 2, n(2), 1
+	if three {
+		// PG C, led by the paused osd.2, read without a query while held.
+		third := []int32{2, 0, 1}
+		placeC := nativeRBDJournalPlacement{Epoch: 30, Pool: h.JournalPool, PoolID: 4, Object: "journal_data.3.ab.2", RawPGID: "4.32", PGID: "4.2", Up: third, UpPrimary: 2,
+			Acting: third, ActingPrimary: 2}
+		queryC := func(last string) *nativeRBDJournalPGQuery {
+			q := query(30, last)
+			q.Up, q.Acting, q.Peers = third, third, nil
+			for i, peer := range third[1:] {
+				q.Peers = append(q.Peers, nativeRBDJournalPGPeer{Peer: peer, LastUpdate: last})
+				if erasure {
+					shard := int32(i + 1)
+					q.Peers[i].Shard = &shard
+				}
+			}
+			return q
+		}
+		h.Placed.Third = &nativeRBDJournalHeldRead{Objects: []nativeRBDJournalPlacement{placeC}, PGID: "4.2", Query: queryC("29'40"), OSD: -1, Epoch: 30, Down: []int32{},
+			Settled: true, Polls: 1}
+		h.Held.Third = &nativeRBDJournalHeldRead{Objects: []nativeRBDJournalPlacement{placeC}, PGID: "4.2", OSD: -1, Ops: []nativeRBDJournalHeldOp{}, Epoch: 30, Down: []int32{},
+			Settled: true, Polls: 1}
+		h.Settled.Third = &nativeRBDJournalHeldRead{Objects: []nativeRBDJournalPlacement{placeC}, PGID: "4.2", Query: queryC("30'45"), OSD: -1, Epoch: 30, Down: []int32{},
+			Settled: true, Polls: 1}
+		m.ThirdPrimary, m.ThirdActing, m.Hashes, m.Connections = 2, third, append(m.Hashes, 0x32), []int{1, 2, 3}
+		m.Split.Objects, m.Split.Hashes, m.Split.PGs = append(m.Split.Objects, "journal_data.3.ab.2"), append(m.Split.Hashes, 0x32), append(m.Split.PGs, 2)
+		m.Split3 = &nativeRBDJournalAlign{Header: header, Before: placeC, After: placeC, Commands: []string{}, Query: h.Placed.Third.Query, Polls: 1}
+		r.Gate.LargeWrites, r.Gate.Connections, r.DialsTotal = 3, 3, n(3)
+		return r
+	}
 	answered := "observe-answered"
 	if fenced {
 		answered = "observe-fenced"
@@ -257,6 +306,107 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 			}
 			for _, stage := range stages {
 				r := rbdJournalMultiPGSample(erasure, c.fenced)
+				c.change(r)
+				problems := judge(r, slices.Clone(r.Order), stage)
+				label := fmt.Sprintf("%s (erasure %v)", name, erasure)
+				if before := slices.Index(stages, stage) < at; before && len(problems) != 0 {
+					t.Errorf("%s: refused at %s, before %s: %v", label, stage, c.stage, problems)
+				} else if !before && len(problems) == 0 {
+					t.Errorf("%s: admitted at %s", label, stage)
+				}
+			}
+		}
+	}
+}
+
+// TestRBDJournalMultiPGThreeClaims feeds the three-PG claims contradictory
+// records: each consistent sample passes at every stage, and each change
+// fails at the stage named and not before it.
+func TestRBDJournalMultiPGThreeClaims(t *testing.T) {
+	judge := func(r *rbdJournalLostAppendRecord, full []string, stage string) []string {
+		_, order := rbdJournalHeldPlan(r.Held.Mode)
+		r.Order = slices.Clone(full[:min(len(full), slices.Index(order, stage)+1)])
+		return rbdJournalLostAppendClaims(r, stage)
+	}
+	for _, erasure := range []bool{false, true} {
+		r := rbdJournalMultiPGThreeSample(erasure)
+		stages, _ := rbdJournalHeldPlan(r.Held.Mode)
+		for _, stage := range stages {
+			r := rbdJournalMultiPGThreeSample(erasure)
+			if problems := judge(r, r.Order, stage); len(problems) != 0 {
+				t.Fatalf("consistent three-PG record (erasure %v) refused at %s: %v", erasure, stage, problems)
+			}
+		}
+	}
+	type rec = rbdJournalLostAppendRecord
+	m := func(r *rec) *rbdJournalMultiPG { return r.Held.Multi }
+	cases := map[string]struct {
+		stage  string
+		change func(*rec)
+	}{
+		"PG C is PG B": {"observe-held", func(r *rec) { m(r).Split3.After.PGID, r.Held.Placed.Third.PGID = "4.1", "4.1" }},
+		"two objects split": {"observe-held", func(r *rec) {
+			m(r).Split.Objects, m(r).Split.Hashes, m(r).Split.PGs = m(r).Split.Objects[:2], m(r).Split.Hashes[:2], m(r).Split.PGs[:2]
+		}},
+		"split in two PGs":            {"observe-held", func(r *rec) { m(r).Split.PGs[2] = 1 }},
+		"PG not the hash modulo four": {"observe-held", func(r *rec) { m(r).Split.Hashes[2], m(r).Hashes[2] = 0x33, 0x33 }},
+		"PG C led by PG B's primary":  {"observe-held", func(r *rec) { m(r).ThirdPrimary = 1 }},
+		"PG C not led by the paused":  {"observe-held", func(r *rec) { m(r).Split3.After.ActingPrimary = 0 }},
+		"PG C override not recorded":  {"observe-held", func(r *rec) { m(r).Split3.Before.ActingPrimary = 0 }},
+		"PG C override without cause": {"observe-held", func(r *rec) { m(r).Split3.Commands = []string{"osd primary-temp 4.2 2"} }},
+		"paused primary queried": {"observe-held", func(r *rec) {
+			q := *r.Held.Placed.Third.Query
+			r.Held.Held.Third.Query = &q
+		}},
+		"paused primary's ops read":  {"observe-held", func(r *rec) { r.Held.Held.Third.OSD = 2 }},
+		"paused primary marked down": {"observe-held", func(r *rec) { r.Held.Held.Third.Down = []int32{2} }},
+		"PG C moved while held": {"observe-held", func(r *rec) {
+			r.Held.Held.Third.Objects[0].Acting = []int32{0, 1, 2}
+		}},
+		"PG C read missing while held": {"observe-held", func(r *rec) { r.Held.Held.Third = nil }},
+		"entry 2 listed by PG A's primary": {"observe-held", func(r *rec) {
+			op := r.Held.Held.Ops[0]
+			op.Transaction, op.Description = 12, strings.Replace(op.Description, "journal_data.3.ab.0", "journal_data.3.ab.2", 1)
+			r.Held.Held.Ops = append(r.Held.Held.Ops, op)
+		}},
+		"another OSD paused":   {"observe-held", func(r *rec) { r.Held.Replica, r.Held.Lease.Daemon = 1, "osd.1" }},
+		"C dialled as entry 0": {"replay", func(r *rec) { m(r).Connections[2] = 1 }},
+		"four connections":     {"replay", func(r *rec) { *r.DialsTotal, r.Gate.Connections = 4, 4 }},
+		"entry 2 answered before the resume": {"observe-answered", func(r *rec) {
+			r.Held.Pending.Calls[2].Outcome.RecordedUTC = "2026-11-23T13:33:50Z"
+		}},
+		"entry 2 for entry 1's transaction": {"observe-answered", func(r *rec) {
+			o := r.Held.Pending.Calls[2].Outcome
+			o.Submission.Transaction, o.ReplyTransaction = 11, 11
+		}},
+		"entry 2 sent twice": {"observe-answered", func(r *rec) { r.Held.Pending.Calls[2].Outcome.CallerInvocations = 2 }},
+		"entry 2 not answered": {"observe-answered", func(r *rec) {
+			r.Held.Pending.Calls[2].Outcome.Class, r.Held.Pending.Calls[2].Outcome.ReplyTransaction = "uncertain", 0
+		}},
+		"PG C unchanged after": {"observe-answered", func(r *rec) { r.Held.Settled.Third.Query.LastUpdate = "29'40" }},
+		"PG C settled in a new interval": {"observe-answered", func(r *rec) {
+			r.Held.Settled.Third.Query.SameIntervalSince = 25
+		}},
+		"entry 2 absent after": {"observe-answered", func(r *rec) {
+			v, locked := r.Views["observe-answered"], r.Views["observe-locked"]
+			v.ObjectSizes[2], v.ObjectSHA256[2] = locked.ObjectSizes[2], locked.ObjectSHA256[2]
+		}},
+		"replay without entry 2": {"replay", func(r *rec) {
+			v := r.Views["replay"]
+			v.InspectOwned = v.InspectOwned[:2]
+			*v.InspectTotal--
+		}},
+	}
+	for name, c := range cases {
+		for _, erasure := range []bool{false, true} {
+			r := rbdJournalMultiPGThreeSample(erasure)
+			stages, _ := rbdJournalHeldPlan(r.Held.Mode)
+			at := slices.Index(stages, c.stage)
+			if at < 0 {
+				t.Fatalf("%s: unknown stage %s", name, c.stage)
+			}
+			for _, stage := range stages {
+				r := rbdJournalMultiPGThreeSample(erasure)
 				c.change(r)
 				problems := judge(r, slices.Clone(r.Order), stage)
 				label := fmt.Sprintf("%s (erasure %v)", name, erasure)

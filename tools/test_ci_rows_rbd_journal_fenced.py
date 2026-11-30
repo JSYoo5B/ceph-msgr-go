@@ -27,6 +27,8 @@ FENCED = {
     "^TestCephRBDJournalErasureMultiPGHoldIntegration$": "rbd-journal-erasure-multi-pg-hold",
     "^TestCephRBDJournalMultiPGFencedIntegration$": "rbd-journal-multi-pg-fenced",
     "^TestCephRBDJournalErasureMultiPGFencedIntegration$": "rbd-journal-erasure-multi-pg-fenced",
+    "^TestCephRBDJournalMultiPGThreeIntegration$": "rbd-journal-multi-pg-three",
+    "^TestCephRBDJournalErasureMultiPGThreeIntegration$": "rbd-journal-erasure-multi-pg-three",
 }
 
 

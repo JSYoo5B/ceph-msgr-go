@@ -241,6 +241,10 @@ const (
 	// fence on a connection the fence does not cover (the fenced spread
 	// cell).
 	rbdJournalHoldAdmitted = "admitted"
+	// rbdJournalHoldUnread is sent to a primary that is the paused member:
+	// it stays in that OSD's socket, read only once the OSD is resumed (the
+	// three-PG cells).
+	rbdJournalHoldUnread = "unread"
 )
 
 // rbdJournalHeldPendingHolds are the holds of the appends of each mode, in
@@ -255,6 +259,7 @@ var rbdJournalHeldPendingHolds = map[string][]string{
 	rbdJournalVariantFencedSpread:             {rbdJournalHoldSubOps, rbdJournalHoldAdmitted},
 	rbdJournalVariantMultiPGHold:              {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
 	rbdJournalVariantMultiPGFenced:            {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
+	rbdJournalVariantMultiPGThree:             {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldUnread},
 }
 
 // rbdJournalHeldPendingCanceled is the entry whose local wait the
@@ -413,11 +418,17 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			rbdJournalFencedReceipt(t, s, "align-primary", "align", h.Fenced.Align)
 		}
 	}
+	three := mode == rbdJournalVariantMultiPGThree
 	if multi {
-		// PG A led by the header's primary, PG B apart from it.
+		// PG A led by the header's primary, PG B apart from it, and in the
+		// three-PG cells PG C by the OSD that leads neither.
 		h.Multi = &rbdJournalMultiPG{Align: &nativeRBDJournalAlign{}, Split2: &nativeRBDJournalAlign{}}
 		rbdJournalFencedReceipt(t, s, "align-primary", "align", h.Multi.Align)
 		rbdJournalFencedReceipt(t, s, "split-primary", "split", h.Multi.Split2)
+		if three {
+			h.Multi.Split3 = &nativeRBDJournalAlign{}
+			rbdJournalFencedReceipt(t, s, "third-primary", "third", h.Multi.Split3)
+		}
 	}
 	h.Placed = rbdJournalHeldReadOf(t, ctx, s, "observe-placed")
 	if beforeDown {
@@ -477,6 +488,16 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 				h.Replica = member
 			}
 		}
+		if three {
+			// PG C: journal object 2, led by the member paused.
+			name := e.ObjectName[:len(e.ObjectName)-len(strconv.FormatUint(e.Object, 10))] + strconv.FormatUint(e.Object+2, 10)
+			third, err := recoveryObjectPlacement(ctx, s.observer, pool, name)
+			if err != nil || len(third.Acting) != 3 || third.PGID == goPlacement.PGID || third.PGID == second.PGID || third.Primary != h.Replica ||
+				!slices.Equal(rbdJournalMultiPGMembers(third.Acting), rbdJournalMultiPGMembers(goPlacement.Acting)) {
+				t.Fatalf("journal object 2 is not in a third PG of the same members led by the member to pause (%s osd.%d, paused osd.%d): %v", third.PGID, third.Primary, h.Replica, err)
+			}
+			m.ThirdPrimary, m.ThirdActing, m.Hashes = third.Primary, third.Acting, append(m.Hashes, third.Hash)
+		}
 		var setup nativeRBDJournalResult
 		if err := readMDSFreshJSON(filepath.Join(s.dir, "rbd-journal-setup.json"), &setup); err != nil || setup.Native == nil {
 			t.Fatal("the native setup receipt", err)
@@ -526,6 +547,11 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		inputs = append(inputs, input)
 	}
 
+	if three {
+		// The connection to PG C's primary exists before its pause: a paused
+		// OSD completes no handshake.
+		h.Multi.Connections = append(h.Multi.Connections, s.dialOf(s.connect(t, s.route(t, p.Calls[2].Entry.ObjectName))))
+	}
 	var pause *heldPause
 	if rollback {
 		// The shard is killed, not paused: no sub-write of the held append
@@ -589,7 +615,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		t.Helper()
 		c := &p.Calls[i]
 		route := s.route(t, c.Entry.ObjectName)
-		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) {
+		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) && !(three && i == 2 && route.Primary == h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
 		req := s.request(route, classOp("journal", "append", cephmsgr.OSDCallWrite, inputs[i]))
@@ -601,9 +627,12 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		route, req := request(t, i)
 		conn := appendConn
 		if multi {
-			// Each append on the connection to its own PG's primary.
+			// Each append on the connection to its own PG's primary; the
+			// three-PG cells recorded PG C's when they dialled it.
 			conn = s.connect(t, route)
-			h.Multi.Connections = append(h.Multi.Connections, s.dialOf(conn))
+			if !(three && i == 2) {
+				h.Multi.Connections = slices.Insert(h.Multi.Connections, i, s.dialOf(conn))
+			}
 		}
 		callCtx, cancelCall := context.WithCancel(ctx)
 		pending := &call{route: route, req: req, cancel: cancelCall, done: make(chan struct{})}

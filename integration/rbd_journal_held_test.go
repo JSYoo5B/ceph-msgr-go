@@ -345,7 +345,7 @@ func rbdJournalHeldPlan(mode string) (stages, order []string) {
 		return rbdJournalPrimaryRestartBeforeDownStages, rbdJournalRollbackOrder
 	case rbdJournalVariantFencedSpread:
 		return rbdJournalFencedPendingHoldStages, rbdJournalFencedSpreadOrder
-	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced:
+	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree:
 		return rbdJournalMultiPGPlan(mode)
 	}
 	return nil, nil
@@ -398,8 +398,10 @@ type nativeRBDJournalHeldRead struct {
 	// OSDInfo is the restarted primary's OSDMap entry once it was back
 	// (pre-down restart mode only).
 	OSDInfo *nativeRBDJournalOSDInfo `json:"osd_info"`
-	// Second is the multi-PG modes' read of PG B.
+	// Second is the multi-PG modes' read of PG B, Third the three-PG modes'
+	// read of PG C.
 	Second *nativeRBDJournalHeldRead `json:"second"`
+	Third  *nativeRBDJournalHeldRead `json:"third"`
 }
 
 // rbdJournalHeldLease is the paused replica's lease as the fixture recorded

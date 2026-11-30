@@ -953,7 +953,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		results = "rbd-journal-consumer-results.json"
 	case rbdJournalVariantReplicaHold, rbdJournalVariantHeldPrimaryChange, rbdJournalVariantDeadPrimary, rbdJournalVariantPendingHold, rbdJournalVariantPrimaryRestart, rbdJournalVariantErasureHold,
 		rbdJournalVariantPrimaryRestartBeforeDown, rbdJournalVariantFencedHold, rbdJournalVariantFencedPendingHold, rbdJournalVariantFencedBetween, rbdJournalVariantRollback,
-		rbdJournalVariantFencedSpread, rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced:
+		rbdJournalVariantFencedSpread, rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree:
 		results, outcomeFile = "rbd-journal-"+variant+"-results.json", "rbd-journal-"+variant+"-outcome.json"
 	}
 
