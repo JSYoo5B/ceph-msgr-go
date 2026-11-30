@@ -199,6 +199,9 @@ type rbdBaseScope struct {
 	group rbdGroupState
 	// The RBD migration acceptance's images and group (rbd_migration.go).
 	migration rbdMigrationState
+	// The RBD migration-sources acceptance's images
+	// (rbd_migration_sources.go).
+	migrationSources rbdMigrationSourcesState
 }
 
 func (x *rbdBaseScope) mutated(kind string) bool {
@@ -719,7 +722,7 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	if err := c.rbdBaseFinish(m, rbd.InitPool(ctx, c.cluster, x.plan.Pool)); err != nil {
 		return fmt.Errorf("initialize owned RBD pool: %w", err)
 	}
-	if p.admits(capRBDGroupSnapshot) || p.admits(capRBDMigration) {
+	if p.admits(capRBDGroupSnapshot) || p.admits(capRBDMigration) || p.admits(capRBDMigrationSources) {
 		// The group acceptance's second owned pool, for its cross-pool
 		// member (rbd_group.go), and the migration acceptance's
 		// destination pool (rbd_migration.go).

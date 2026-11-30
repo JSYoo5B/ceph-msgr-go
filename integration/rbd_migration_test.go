@@ -518,10 +518,10 @@ type rbdMigrationEvidence struct {
 // refusals while a watcher is listed, the refusal of a group-namespace
 // snapshot, reading through to the source while d has no objects, copying,
 // the group membership move and the trash bookkeeping are librbd's choices,
-// observed through those reads. Not covered: migration of a clone, of a
-// journaling or mirrored image (prepare disables the source's mirroring and
-// commit enables the destination's), of a namespaced image, import-only
-// (source-spec) migration and an interrupted execute.
+// observed through those reads. Migration of a clone and of a journaling
+// image mirrored in journal mode is TestCephRBDMigrationSourcesIntegration
+// (rbd_migration_sources_test.go). Not covered: migration of a namespaced
+// image, import-only (source-spec) migration and an interrupted execute.
 //
 // Two defects of the Python binding at v20.2.4 shape the native driver, not
 // the claims: migration_status fills dest_pool_id from the source pool ID,
