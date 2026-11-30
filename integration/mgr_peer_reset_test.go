@@ -161,20 +161,49 @@ type pairSession struct {
 	OSDEvents, MGREvents []handshakeEvent
 }
 
-// healthyPair finds, from since on, a fresh lossy session of osd.0 with
+// pairSpec is the identification a connector sends in a fresh session with
+// a stock MGR: its CLIENT_IDENT flags and whether its cookie is zero. A
+// stock OSD's MGR client is lossy (no cookie); a MON's MGR client messenger
+// keeps the default lossless policy and sends a cookie (pinned
+// ceph_mon.cc: no policy is set on mgr_msgr), which the MGR's lossy_client
+// policy for MON peers answers with a lossy SERVER_IDENT without a cookie.
+type pairSpec struct {
+	Who          string
+	ClientFlags  string
+	ClientCookie bool
+}
+
+var (
+	osdPairSpec = pairSpec{Who: "osd.0", ClientFlags: "1"}
+	monPairSpec = pairSpec{Who: "mon", ClientFlags: "0", ClientCookie: true}
+)
+
+func (s pairSpec) cookie(label string) bool {
+	if s.ClientCookie {
+		return label != "" && label != "0"
+	}
+	return label == "0"
+}
+
+// healthyPair is freshPair of osd.0.
+func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSession, error) {
+	return freshPair(osd, mgr, since, gid, osdPairSpec)
+}
+
+// freshPair finds, from since on, a fresh lossy session of the connector with
 // the MGR (gid) and its delivery evidence, each side within one session of
 // one connection lifetime in that daemon's latest process (lifetimes,
 // sessions): pointers are reused, message sequences restart with every
-// lossy session and a global sequence restarts with every process. On
-// osd.0's session (endpoint 0 is the MGR): CLIENT_IDENT (flags 1, cookie
-// 0), SERVER_IDENT from gid (flags 1, cookie 0), READY with no server
-// cookie, then write attempts of MMgrOpen and MMgrReport. Those are
+// lossy session and a global sequence restarts with every process. On the
+// connector's session (endpoint 0 is the MGR): CLIENT_IDENT (spec's flags
+// and cookie), SERVER_IDENT from gid (flags 1, cookie 0), READY lossy with
+// no server cookie, then write attempts of MMgrOpen and MMgrReport. Those are
 // attempts only (write_message logs before _try_send), so one MGR session
 // must show the same exchange, a received CLIENT_IDENT with the OSD's
 // global_seq and a sent SERVER_IDENT with the global_seq the OSD received,
 // and the receipt of that MMgrOpen and MMgrReport by sequence. The error
 // names how far the best candidate got.
-func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSession, error) {
+func freshPair(osd, mgr handshakeLog, since time.Time, gid uint64, spec pairSpec) (pairSession, error) {
 	latest := func(l handshakeLog) int {
 		if len(l.Processes) == 0 {
 			return 0
@@ -194,14 +223,14 @@ func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSessio
 	osdLifetimes := osd.lifetimes(recent(latest(osd), true))
 	mgrLifetimes := mgr.lifetimes(recent(current, false))
 	want := fmt.Sprint(gid)
-	best := fmt.Errorf("osd.0 logged no fresh lossy CLIENT_IDENT to the MGR since %s", since.UTC().Format(time.RFC3339Nano))
+	best := fmt.Errorf("%s logged no fresh CLIENT_IDENT to the MGR since %s", spec.Who, since.UTC().Format(time.RFC3339Nano))
 	for _, lifetime := range osdLifetimes {
 		for _, session := range lifetime.sessions() {
 			var clientSeq, serverSeq, openSeq, reportSeq string
 			step := 0
 			for _, e := range session {
 				switch {
-				case step == 0 && e.Kind == "client_ident_sent" && e.Flags == "1" && e.Cookie == "0":
+				case step == 0 && e.Kind == "client_ident_sent" && e.Flags == spec.ClientFlags && spec.cookie(e.Cookie):
 					step, clientSeq = 1, e.GlobalSeq
 				case step == 1 && e.Kind == "server_ident_received" && e.GID == want && e.Flags == "1" && e.Cookie == "0":
 					step, serverSeq = 2, e.GlobalSeq
@@ -218,17 +247,17 @@ func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSessio
 			}
 			if step < 5 {
 				if step > 0 {
-					best = fmt.Errorf("osd.0 connection %s stopped at step %d of 5 (ident, server ident, ready, open and report attempts)", lifetime.Conn, step)
+					best = fmt.Errorf("%s connection %s stopped at step %d of 5 (ident, server ident, ready, open and report attempts)", spec.Who, lifetime.Conn, step)
 				}
 				continue
 			}
-			best = fmt.Errorf("osd.0 connection %s attempted MMgrOpen and MMgrReport, but %s process %d logged no matching session", lifetime.Conn, mgr.Daemon, current)
+			best = fmt.Errorf("%s connection %s attempted MMgrOpen and MMgrReport, but %s process %d logged no matching session", spec.Who, lifetime.Conn, mgr.Daemon, current)
 			for _, served := range mgrLifetimes {
 				for _, receipt := range served.sessions() {
 					got := 0
 					for _, e := range receipt {
 						switch {
-						case got == 0 && e.Kind == "client_ident_received" && e.GlobalSeq == clientSeq && e.Flags == "1" && e.Cookie == "0":
+						case got == 0 && e.Kind == "client_ident_received" && e.GlobalSeq == clientSeq && e.Flags == spec.ClientFlags && spec.cookie(e.Cookie):
 							got = 1
 						case got == 1 && e.Kind == "server_ident_sent" && e.GID == want && e.GlobalSeq == serverSeq && e.Flags == "1" && e.Cookie == "0":
 							got = 2
@@ -239,7 +268,7 @@ func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSessio
 						}
 					}
 					if got > 0 {
-						best = fmt.Errorf("osd.0 connection %s attempted MMgrOpen seq %s and MMgrReport seq %s, but %s connection %s stopped at receipt step %d of 4 (ident, server ident, open, report) within its session", lifetime.Conn, openSeq, reportSeq, mgr.Daemon, served.Conn, got)
+						best = fmt.Errorf("%s connection %s attempted MMgrOpen seq %s and MMgrReport seq %s, but %s connection %s stopped at receipt step %d of 4 (ident, server ident, open, report) within its session", spec.Who, lifetime.Conn, openSeq, reportSeq, mgr.Daemon, served.Conn, got)
 					}
 				}
 			}
@@ -270,9 +299,9 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 	return time.Time{}, "", false
 }
 
-// TestCephMgrPeerResetIntegration determines when a stock OSD receives
+// TestCephMgrPeerResetIntegration determines when a stock OSD or MON receives
 // SESSION_RESET while its MgrClient reconnects, on a disposable one-OSD,
-// two-MGR fixture in CRC mode (#141).
+// two-MGR fixture (#141).
 //
 // Source prediction (pinned ProtocolV2.cc): a connector sends
 // SESSION_RECONNECT only when it holds a nonzero server cookie
@@ -282,7 +311,13 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // connector adopts the SERVER_IDENT lossy bit. The stock MGR gives OSD
 // peers Policy::stateless_server (src/mgr/DaemonServer.cc), so an OSD's
 // MGR sessions never carry a cookie, and every reconnection is a fresh
-// CLIENT_IDENT exchange on a new or retried connection.
+// CLIENT_IDENT exchange on a new or retried connection. The same holds for
+// MON and MDS peers: the stock MGR gives MON peers Policy::lossy_client and
+// MDS peers Policy::stateless_server, both lossy, so no MGR SERVER_IDENT
+// carries a cookie. A MON's MGR client messenger (src/ceph_mon.cc mgr_msgr)
+// keeps the default lossless Policy and sends a client cookie; it adopts the
+// lossy bit of the MGR's SERVER_IDENT. An MDS's messenger is lossy_client
+// by default (src/ceph_mds.cc).
 //
 // Observation: osd.0's and the stock MGRs' own debug_ms 5 container logs,
 // read by the fixture control mgr-handshake-log, which keeps the events of
@@ -302,7 +337,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //     active MGR container restarts; MON drops its old GID and promotes the
 //     new process (new nonce)
 //
-// For each, a healthy post-fault session is required (healthyPair), each
+// For each, a healthy post-fault session is required (freshPair), each
 // side matched within one session of one connection lifetime of its
 // daemon's latest process (pointers are reused and sequences restart):
 // on osd.0, CLIENT_IDENT (lossy, cookie 0), SERVER_IDENT from the
@@ -314,7 +349,15 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // pair across the whole run, also among events of connections whose peer
 // the log never named: one of those makes the verdict inconclusive.
 //
-// Reset-observer positive control: the stock MGRs stop, a Go MgrDaemon
+// MON peer: after the active-GID change and the restarted listener, the
+// MGR client messenger of the session's first MON (its own debug_ms 5 log)
+// must complete a fresh session with the new active MGR in the same way,
+// except that its CLIENT_IDENT is not lossy and carries a cookie; the
+// MGR's log, read for that messenger's address from the MON's CLIENT_IDENT,
+// must show the same exchange and the receipt of the MON's MMgrOpen and
+// MMgrReport. Neither log may show a resume event for the MON pair either.
+//
+// Reset-observer positive control (CRC rows): the stock MGRs stop, a Go MgrDaemon
 // becomes active, and statefulIdentListener rewrites its first SERVER_IDENT
 // so that osd.0 holds a stateful session with a nonzero server cookie.
 // Closing that session must make the same OSD connection lifetime log
@@ -325,16 +368,24 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // specimen decoded by a stock receiver; it does not claim that a stock MGR
 // ever sends one.
 //
-// Not covered: MON or MDS peers of a MGR, secure mode (the rewrite needs
-// CRC framing), IPv6 and the stock MGR's own MON sessions.
+// The secure row runs the stock cells only: this rewrite needs CRC framing,
+// and the secure specimen, which must decrypt the session with the Go
+// daemon's rotating secrets, is cephmsgr's
+// TestCephMgrSecureResetSpecimenIntegration.
+// Not covered natively: MDS peers of a MGR (source prediction only; the
+// two-MGR fixture runs no MDS), and the stock MGR's own MON sessions.
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
 // ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc (socket failure
 // injection), ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
 // ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,
-// ceph/ceph/blob/v20.2.4/src/mon/MgrMonitor.cc (active restart).
+// ceph/ceph/blob/v20.2.4/src/mon/MgrMonitor.cc (active restart),
+// ceph/ceph/blob/v20.2.4/src/ceph_mon.cc, ceph/ceph/blob/v20.2.4/src/ceph_mds.cc
+// and ceph/ceph/blob/v20.2.4/src/msg/Policy.h (peer policies).
 //
 //scenario:row mgr-peer-reset.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrpeerreset key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//scenario:row mgr-peer-reset.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrpeerreset key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//scenario:row mgr-peer-reset.aes.ip6.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrpeerreset key=aes service=aes mode=crc family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 //fixture:isolated fails over, restarts and stops the stock MGRs and injects osd.0 socket failures; restarts the MGRs
@@ -350,9 +401,6 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 		t.Skip("failing over the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	if base.ConnectionMode != cephmsgr.CRCMode {
-		t.Fatal("the reset specimen rewrites a CRC frame; this test needs a CRC row")
-	}
 	admin, err := cephmsgr.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
@@ -378,14 +426,23 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	remove := func(ctx context.Context, who, option string) {
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "config rm", "who": who, "name": option})
 	}
+	// One MON's MGR client is observed as well; every MON connects to the
+	// active MGR (Monitor::mgr_client).
+	members := admin.Snapshot().Monitor.Members
+	if len(members) == 0 {
+		t.Fatal("no MON in the session's MonMap")
+	}
+	monName := members[0].Name
 	set("osd.0", "debug_ms", "5/5")
 	set("mgr", "debug_ms", "5/5")
+	set("mon."+monName, "debug_ms", "5/5")
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 		defer stop()
 		osdInject(t, cleanup, control, "cleanup", 0)
 		remove(cleanup, "osd.0", "debug_ms")
 		remove(cleanup, "mgr", "debug_ms")
+		remove(cleanup, "mon."+monName, "debug_ms")
 	}()
 	// The MON pushes the options to the running daemons.
 	time.Sleep(3 * time.Second)
@@ -405,10 +462,13 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 
 	pairEndpoints := []string{}
 	mgrNames := []string{}
+	monEndpoints := []string{}
 	// cell runs one fault and requires the fresh post-fault handshake on both
 	// logs. fault returns the native map the OSD must reconnect to and the
-	// time the fault began, from which the fresh handshake is required.
-	cell := func(label string, fault func(before nativeMgrDump) (nativeMgrDump, time.Time)) {
+	// time the fault began, from which the fresh handshake is required. With
+	// mon, the MON's MGR client must also complete a fresh session with the
+	// MGR the fault made active.
+	cell := func(label string, mon bool, fault func(before nativeMgrDump) (nativeMgrDump, time.Time)) {
 		t.Helper()
 		before := waitMgrDump(t, ctx, control, label+"-before", func(d nativeMgrDump) bool { return d.Available && d.ActiveGID != 0 })
 		after, since := fault(before)
@@ -444,10 +504,43 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 			}
 		}
 		t.Logf("%s: osd.0 connection %s and mgr.%s connection %s completed a fresh lossy exchange (both cookies 0) and the MGR received the OSD's MMgrOpen and MMgrReport", label, pair.OSDConn, after.ActiveName, pair.MGRConn)
+		if !mon {
+			return
+		}
+		var monEndpoint string
+		for attempt := 1; ; attempt++ {
+			monLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mon-%d", label, attempt), "mon", monName, endpoint)
+			var err error
+			if own, ok := monClientEndpoint(monLog, since); !ok {
+				err = fmt.Errorf("mon.%s logged no CLIENT_IDENT to the MGR since the fault", monName)
+			} else {
+				monEndpoint = own
+				mgrLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mgr-mon-%d", label, attempt), "mgr", after.ActiveName, own)
+				if pair, err = freshPair(monLog, mgrLog, since, after.ActiveGID, monPairSpec); err == nil {
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: no fresh mon.%s session with %s/%d after the fault: %v; mon.%s %v", label, monName, endpoint, after.ActiveGID, err, monName, monLog.Events)
+			}
+			time.Sleep(3 * time.Second)
+		}
+		if !slices.Contains(monEndpoints, monEndpoint) {
+			monEndpoints = append(monEndpoints, monEndpoint)
+		}
+		for _, e := range pair.OSDEvents {
+			t.Logf("%s mon.%s %v", label, monName, e)
+		}
+		for _, e := range pair.MGREvents {
+			if e.Kind != "message_received" || e.Message == "mgropen" || e.Message == "mgrreport" {
+				t.Logf("%s mgr.%s %v", label, after.ActiveName, e)
+			}
+		}
+		t.Logf("%s: mon.%s MGR client %s (connection %s) and mgr.%s connection %s completed a fresh exchange: CLIENT_IDENT not lossy with a client cookie, SERVER_IDENT lossy without a cookie, READY lossy, and the MGR received the MON's MMgrOpen and MMgrReport", label, monName, monEndpoint, pair.OSDConn, after.ActiveName, pair.MGRConn)
 	}
 
 	// 1. Transport cut with an unchanged listener.
-	cell("transport-cut", func(before nativeMgrDump) (nativeMgrDump, time.Time) {
+	cell("transport-cut", false, func(before nativeMgrDump) (nativeMgrDump, time.Time) {
 		endpoint := v2Endpoint(t, before.ActiveAddrs.Addrvec)
 		// The injection cannot act before the admin-socket request is
 		// sent; the host and container clocks are the same clock.
@@ -475,7 +568,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	})
 
 	// 2. Active-GID change: the standby takes over.
-	cell("active-change", func(before nativeMgrDump) (nativeMgrDump, time.Time) {
+	cell("active-change", true, func(before nativeMgrDump) (nativeMgrDump, time.Time) {
 		if len(before.Standbys) == 0 {
 			before = waitMgrDump(t, ctx, control, "active-change-standby", func(d nativeMgrDump) bool { return d.Available && len(d.Standbys) > 0 })
 		}
@@ -489,7 +582,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	// 3. Restarted listener: the active MGR container restarts while the
 	// other MGR is stopped and failed out, so MON promotes the restarted
 	// process.
-	cell("listener-restart", func(before nativeMgrDump) (nativeMgrDump, time.Time) {
+	cell("listener-restart", true, func(before nativeMgrDump) (nativeMgrDump, time.Time) {
 		other := waitMgrDump(t, ctx, control, "listener-restart-standby", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveGID == before.ActiveGID && len(d.Standbys) > 0
 		}).Standbys[0].Name
@@ -524,13 +617,54 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	unnamed := osdLog.absent(t, "stock pair", resumeKinds...)
 	idents := len(osdLog.kinds("client_ident_sent"))
 	for _, name := range mgrNames {
-		mgrLog := mgrHandshakeLog(t, ctx, control, "stock-mgr-all-"+name, "mgr", name, osdEndpoint)
-		n := mgrLog.absent(t, "stock pair", resumeKinds...)
-		t.Logf("mgr.%s: %d processes, %d identification exchanges with osd.0, no resume event; %d events on connections that never named a peer, none of a resume kind", name, len(mgrLog.Processes), len(mgrLog.kinds("client_ident_received")), n)
+		mgrLog := mgrHandshakeLog(t, ctx, control, "stock-mgr-all-"+name, "mgr", name, append([]string{osdEndpoint}, monEndpoints...)...)
+		n := mgrLog.absent(t, "stock pairs", resumeKinds...)
+		t.Logf("mgr.%s: %d processes, %d identification exchanges with osd.0 and mon.%s, no resume event; %d events on connections that never named a peer, none of a resume kind", name, len(mgrLog.Processes), len(mgrLog.kinds("client_ident_received")), monName, n)
 	}
 	t.Logf("stock pair: osd.0 attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed osd.0 events, none of a resume kind", idents, pairEndpoints, unnamed)
+	monLog := mgrHandshakeLog(t, ctx, control, "stock-mon-all", "mon", monName, pairEndpoints...)
+	monUnnamed := monLog.absent(t, "stock MON pair", resumeKinds...)
+	t.Logf("stock MON pair: mon.%s's MGR client %v attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed mon.%s events, none of a resume kind", monName, monEndpoints, len(monLog.kinds("client_ident_sent")), pairEndpoints, monUnnamed, monName)
 
+	if base.ConnectionMode != cephmsgr.CRCMode {
+		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")
+		return
+	}
 	resetSpecimen(t, ctx, control, admin, base)
+}
+
+// monClientEndpoint returns, as mgrHandshakeLog takes it, the address a
+// MON's MGR client messenger sent in its first CLIENT_IDENT to the MGR
+// (endpoint 0) at or after since, in the MON's latest process: that
+// messenger is not bound, and its address has type ANY, which Ceph prints
+// without a type prefix ("any:<ip>:<port>/<nonce>" here); a msgr2 entry is
+// taken as "<ip>:<port>/<nonce>".
+func monClientEndpoint(l handshakeLog, since time.Time) (string, bool) {
+	process := 0
+	if len(l.Processes) > 0 {
+		process = l.Processes[len(l.Processes)-1].Process
+	}
+	for _, e := range l.Events {
+		at, err := e.stamp()
+		if err != nil || at.Before(since) || e.Process != process || e.Endpoint != 0 || e.Kind != "client_ident_sent" {
+			continue
+		}
+		entries := []string{e.Addrs}
+		if strings.Contains(e.Addrs, ",") {
+			// Several entries print in brackets; a bare IPv6 entry starts
+			// with its own bracket.
+			entries = strings.Split(strings.TrimSuffix(strings.TrimPrefix(e.Addrs, "["), "]"), ",")
+		}
+		for _, a := range entries {
+			if entry, ok := strings.CutPrefix(a, "v2:"); ok {
+				return entry, true
+			}
+			if !strings.Contains(a, "v1:") && strings.Contains(a, "/") {
+				return "any:" + a, true
+			}
+		}
+	}
+	return "", false
 }
 
 func sameAddrvec(a, b []nativeMgrAddress) bool { return slices.Equal(a, b) }
@@ -655,7 +789,9 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating MGR secrets", err)
 	}
-	bound, err := net.Listen("tcp4", ":0")
+	// Dual-stack: the advertised host is the address family of the MON
+	// session (IPv4 or IPv6 rows).
+	bound, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1107,5 +1243,82 @@ func TestIdentExchangeStaysWithinOneSession(t *testing.T) {
 	l.Events = []handshakeEvent{old, oldServer}
 	if _, _, ok := identExchange(l, "12", "3"); ok {
 		t.Error("paired in an earlier OSD process whose global sequences restarted")
+	}
+}
+
+// TestFreshPairKeepsTheConnectorIdentification: a MON's MGR client sends a
+// CLIENT_IDENT that is not lossy and carries a cookie, a stock OSD's is
+// lossy without one. Each connector's session is accepted only with its
+// own spec, the MGR side must show the same flags and cookie presence, and
+// the MON must still adopt the lossy SERVER_IDENT (READY lossy) and get no
+// server cookie.
+func TestFreshPairKeepsTheConnectorIdentification(t *testing.T) {
+	since := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	monLogs := func() (handshakeLog, handshakeLog) {
+		connector, mgr := pairLogs(nil, nil, true)
+		connector.Daemon = "mon.a"
+		connector.Events[0].Flags, connector.Events[0].Cookie = "0", "k1"
+		mgr.Events[0].Flags, mgr.Events[0].Cookie = "0", "k2"
+		return connector, mgr
+	}
+	osd, mgr := pairLogs(nil, nil, true)
+	if _, err := freshPair(osd, mgr, since, 4167, osdPairSpec); err != nil {
+		t.Error("OSD session rejected with the OSD spec:", err)
+	}
+	if _, err := freshPair(osd, mgr, since, 4167, monPairSpec); err == nil {
+		t.Error("a lossy CLIENT_IDENT without a cookie was accepted as the MON's")
+	}
+	mon, mgr := monLogs()
+	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err != nil {
+		t.Error("MON session rejected with the MON spec:", err)
+	}
+	if _, err := freshPair(mon, mgr, since, 4167, osdPairSpec); err == nil {
+		t.Error("a CLIENT_IDENT with a cookie was accepted as the OSD's")
+	}
+	mon, mgr = monLogs()
+	mgr.Events[0].Flags = "1"
+	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err == nil {
+		t.Error("an MGR-side identification with other flags was accepted")
+	}
+	mon, mgr = monLogs()
+	mon.Events[2].Lossy = "0"
+	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err == nil {
+		t.Error("a MON session that did not adopt the lossy SERVER_IDENT was accepted")
+	}
+	mon, mgr = monLogs()
+	mon.Events[1].Cookie = "k3"
+	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err == nil {
+		t.Error("a SERVER_IDENT with a cookie was accepted")
+	}
+}
+
+// TestMonClientEndpointReadsTheUnboundAddress: the MON's MGR client
+// messenger sends an address of type ANY, which Ceph prints bare; a msgr2
+// entry is taken as it is; an identification before since or of an
+// earlier process is not used.
+func TestMonClientEndpointReadsTheUnboundAddress(t *testing.T) {
+	since := time.Date(2026, 11, 20, 0, 0, 1, 0, time.UTC)
+	sent := func(at string, process int, addrs string) handshakeEvent {
+		return ev(at, process, "0xa", "client_ident_sent", func(e *handshakeEvent) { e.Addrs = addrs })
+	}
+	l := handshakeLog{Processes: []handshakeProcess{{Process: 1}, {Process: 2}}, Events: []handshakeEvent{
+		sent("00.500", 2, "192.0.2.9:0/111"),
+		sent("01.500", 1, "192.0.2.9:0/222"),
+		sent("01.600", 2, "192.0.2.2:0/1988698092"),
+	}}
+	if got, ok := monClientEndpoint(l, since); !ok || got != "any:192.0.2.2:0/1988698092" {
+		t.Error("type ANY address", got, ok)
+	}
+	l.Events = []handshakeEvent{sent("01.600", 2, "[v2:192.0.2.2:6800/5,v1:192.0.2.2:6789/5]")}
+	if got, ok := monClientEndpoint(l, since); !ok || got != "192.0.2.2:6800/5" {
+		t.Error("msgr2 entry", got, ok)
+	}
+	l.Events = []handshakeEvent{sent("01.600", 2, "[2001:db8::2]:0/1988")}
+	if got, ok := monClientEndpoint(l, since); !ok || got != "any:[2001:db8::2]:0/1988" {
+		t.Error("type ANY IPv6 address", got, ok)
+	}
+	l.Events = []handshakeEvent{sent("00.600", 2, "192.0.2.2:0/1")}
+	if _, ok := monClientEndpoint(l, since); ok {
+		t.Error("an identification before since was used")
 	}
 }

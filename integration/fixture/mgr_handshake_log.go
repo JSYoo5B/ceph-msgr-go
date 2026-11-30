@@ -182,14 +182,19 @@ func decimalCookie(raw string) string {
 }
 
 // addressNames reports whether an address vector as Ceph prints it (one
-// entry bare, several in brackets) contains the msgr2 entry exactly.
+// entry bare, several in brackets) contains the entry exactly. A bare
+// entry of type ANY with an IPv6 address starts with its own bracket
+// ("[<ip>]:<port>/<nonce>"), so only a vector of several entries loses its
+// outer brackets.
 func addressNames(vector, entry string) bool {
-	for _, a := range strings.Split(strings.Trim(vector, "[]"), ",") {
-		if a == entry {
-			return true
-		}
+	return slices.Contains(addressEntries(vector), entry)
+}
+
+func addressEntries(vector string) []string {
+	if !strings.Contains(vector, ",") {
+		return []string{vector}
 	}
-	return false
+	return strings.Split(strings.TrimSuffix(strings.TrimPrefix(vector, "["), "]"), ",")
 }
 
 // classifyHandshake turns one function's message into an event, or reports
@@ -458,9 +463,15 @@ func scanMgrHandshakes(r io.Reader, endpoints []string, limit, maxEvents int) ([
 	return processes, events, unattributed, nil
 }
 
-// parseHandshakeEndpoint accepts "<ip>:<port>/<nonce>" and returns its
-// msgr2 entry as Ceph prints it.
+// parseHandshakeEndpoint accepts "<ip>:<port>/<nonce>", a msgr2 entry, or
+// "any:<ip>:<port>/<nonce>", an address of type ANY, and returns it as Ceph
+// prints it: entity_addr_t prints no type prefix for ANY, the type of an
+// unbound messenger's own address such as a MON's MGR client messenger.
 func parseHandshakeEndpoint(s string) (string, error) {
+	prefix := "v2:"
+	if rest, ok := strings.CutPrefix(s, "any:"); ok {
+		s, prefix = rest, ""
+	}
 	address, nonce, ok := strings.Cut(s, "/")
 	if !ok {
 		return "", fmt.Errorf("endpoint %q has no nonce", s)
@@ -472,15 +483,16 @@ func parseHandshakeEndpoint(s string) (string, error) {
 	if _, err := strconv.ParseUint(nonce, 10, 32); err != nil {
 		return "", fmt.Errorf("endpoint %q nonce: %w", s, err)
 	}
-	return "v2:" + endpoint.String() + "/" + nonce, nil
+	return prefix + endpoint.String() + "/" + nonce, nil
 }
 
-// mgrHandshakeLog answers "<id> <label> <osd|mgr> <daemon> <endpoint>...":
+// mgrHandshakeLog answers "<id> <label> <osd|mgr|mon> <daemon> <endpoint>...":
 // it scans that daemon container's complete log for connections to the
 // given endpoints (one to eight) and replaces mgr-handshake-log.json
-// atomically.
+// atomically. A MON's MGR sessions belong to its separate MGR client
+// messenger, whose lines carry that messenger's own address.
 func (c *fixtureCluster) mgrHandshakeLog(ctx context.Context, out string, fields []string) error {
-	if len(fields) < 5 || len(fields) > 12 || (fields[2] != "osd" && fields[2] != "mgr") {
+	if len(fields) < 5 || len(fields) > 12 || !slices.Contains([]string{"osd", "mgr", "mon"}, fields[2]) {
 		return errors.New("invalid MGR handshake log request")
 	}
 	receipt := mgrHandshakeLogReceipt{Label: fields[1], Admitted: c.profile.admits(capMgrDaemonControl), Daemon: fields[2] + "." + fields[3], Processes: []mgrHandshakeProcess{}, Events: []mgrHandshakeEvent{}, Unattributed: []mgrHandshakeEvent{}}

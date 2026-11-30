@@ -66,8 +66,9 @@ func lifetimeStock(t *testing.T, ctx context.Context, control string, admin *Cli
 // stock MGR's own set is not observable: its refusal time is recorded
 // relative to the Go set's eviction.
 //
-// Not covered: the all-ones (general) secret ID, tickets of other services
-// and stock acceptors other than the MGR, IPv6, arm64.
+// Not covered: tickets of other services and stock acceptors other than the
+// MGR, IPv6, arm64. TestCephMgrTicketRefreshSplitIntegration covers the
+// all-ones (general) secret ID.
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc
 // (cephx_verify_authorizer), ceph/ceph/blob/v20.2.4/src/auth/RotatingKeyRing.cc
