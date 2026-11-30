@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,6 +42,16 @@ type rbdMirrorSession struct {
 	Address   string `json:"address"`
 	State     string `json:"state"`
 	Connected bool   `json:"connected"`
+}
+
+// rbdMirrorSnap mirrors the fixture's snapshot listing entry.
+type rbdMirrorSnap struct {
+	ID            uint64 `json:"id"`
+	Name          string `json:"name"`
+	Namespace     string `json:"namespace"`
+	GroupPool     string `json:"group_pool"`
+	Group         string `json:"group"`
+	GroupSnapshot string `json:"group_snapshot"`
 }
 
 type rbdMirrorMonSession struct {
@@ -109,6 +122,15 @@ type rbdMirrorReceipt struct {
 		Progress           rbdMirrorProgress  `json:"progress"`
 		Sessions           []rbdMirrorSession `json:"source_osd_sessions"`
 	} `json:"restore"`
+	GroupSnapshot struct {
+		Group                string            `json:"group"`
+		Snapshot             string            `json:"snapshot"`
+		Progress             rbdMirrorProgress `json:"progress"`
+		SourceSHA256         string            `json:"source_sha256"`
+		DestinationSHA256    string            `json:"destination_sha256"`
+		SourceSnapshots      []rbdMirrorSnap   `json:"source_snapshots"`
+		DestinationSnapshots []rbdMirrorSnap   `json:"destination_snapshots"`
+	} `json:"group_snapshot"`
 	Cleanup struct {
 		Attempted  bool `json:"attempted"`
 		Containers int  `json:"containers"`
@@ -180,6 +202,22 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 // profile, outbound loss from the source OSD, one fault and one restore are
 // exercised: journal mode, pool scope, IPv6, CRC mode and faults on the MON or
 // destination paths are not.
+//
+// After the restore the fixture's group-snapshot phase puts the mirrored
+// primary image into a group in the mirrored pool, snapshots the group and
+// takes one more mirror snapshot, which the destination then has in sync with
+// the source's bytes. At ceph/ceph/blob/v20.2.4/src/ librbd/api/Group.cc adds
+// a mirrored image to a group and snapshots it without a mirroring check, and
+// the snapshot-based replayer copies user snapshots only
+// (tools/rbd_mirror/image_replayer/snapshot/Replayer.cc); Tentacle has no
+// group mirroring. Through its session to the source OSD the Go client sends
+// rbd.get_snapcontext and rbd.snapshot_get for every snapshot to the source
+// image's header: it finds one group-namespace snapshot naming the group's
+// pool, the group's ID and the group snapshot's ID, which librbd's member
+// snapshot name encodes, besides the mirror snapshots, each as the native
+// source listing names it. The native destination listing has no
+// group-namespace snapshot: the group snapshot of a mirrored primary image is
+// not replicated.
 //
 //scenario:row rbd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmirrorpathrecovery key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 capabilities=rbd-mirror
 //scenario:covers Service-induced paths
@@ -330,6 +368,49 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 		t.Fatalf("no source OSD session from the daemon after the restore: %+v", r.Restore.Sessions)
 	}
 
+	step("group-snapshot", 4*time.Minute)
+	g := r.GroupSnapshot
+	if g.Group != "msgr-mirror-group" || g.Snapshot != "msgr-mirror-gsnap" || g.Progress.Remote <= r.Restore.Progress.Remote || g.Progress.Local != g.Progress.Remote ||
+		g.SourceSHA256 != afterDigest || g.DestinationSHA256 != afterDigest {
+		t.Fatalf("mirror snapshot after the group snapshot: %+v, restored at %+v", g, r.Restore.Progress)
+	}
+	groupSnaps := 0
+	for _, s := range g.SourceSnapshots {
+		if s.Namespace == "group" {
+			groupSnaps++
+			if s.GroupPool != "msgr-mirror" || s.Group != g.Group || s.GroupSnapshot != g.Snapshot {
+				t.Fatalf("source group-namespace snapshot names another group: %+v", s)
+			}
+		} else if s.Namespace != "mirror" {
+			t.Fatalf("source snapshot of an unplanned namespace: %+v", s)
+		}
+	}
+	for _, s := range g.DestinationSnapshots {
+		if s.Namespace != "mirror" {
+			t.Fatalf("destination snapshot other than a mirror snapshot: %+v", s)
+		}
+	}
+	if groupSnaps != 1 || len(g.DestinationSnapshots) == 0 {
+		t.Fatalf("snapshot listings: source %+v, destination %+v", g.SourceSnapshots, g.DestinationSnapshots)
+	}
+	// The Go client reads the source image's snapshots through its session
+	// to the source OSD.
+	sourceSnaps := rbdMirrorGoSnapshots(t, ctx, c, o, r.Mirror.SourceImageID)
+	if len(sourceSnaps) != len(g.SourceSnapshots) {
+		t.Fatalf("Go reads %d source snapshots, the native listing %d", len(sourceSnaps), len(g.SourceSnapshots))
+	}
+	for i, s := range g.SourceSnapshots {
+		goSnap := sourceSnaps[i]
+		wantType := map[string]uint32{"group": rbdSnapshotNamespaceTypeGroup, "mirror": rbdSnapshotNamespaceTypeMirror}[s.Namespace]
+		if goSnap.ID != s.ID || goSnap.Name != s.Name || goSnap.NamespaceType != wantType {
+			t.Fatalf("Go snapshot_get %d differs from the native source listing: Go %+v, native %+v", i, goSnap, s)
+		}
+		if s.Namespace == "group" && (goSnap.GroupID == "" || goSnap.GroupSnapshotID == "" || goSnap.Name != rbdGroupImageSnapName(goSnap.GroupPool, goSnap.GroupID, goSnap.GroupSnapshotID)) {
+			t.Fatalf("Go group-namespace snapshot does not name its group and group snapshot: %+v", goSnap)
+		}
+	}
+	summary["group_snapshot_source_snapshots"], summary["group_snapshot_destination_snapshots"] = len(g.SourceSnapshots), len(g.DestinationSnapshots)
+
 	step("finish", 4*time.Minute)
 	if !r.Cleanup.Attempted || !r.Cleanup.Confirmed || !r.Cleanup.Network || r.Cleanup.Containers == 0 {
 		t.Fatalf("RBD mirror cleanup: %+v", r.Cleanup)
@@ -339,6 +420,77 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	t.Logf("RBD_MIRROR_PATH_RECOVERY source=%s destination=%s osd.%d dropped %d packets to rbd-mirror %s at %s; for %d samples over %.0fs the daemon stayed %s at snapshot %d while the source changed and this Go session read osd.%d; %.0fs after the restore snapshot %d arrived with %d bytes; %d owned containers and the destination network removed",
 		r.Source.FSID, r.Destination.FSID, r.Source.OSD, r.Restore.DropsBeforeRestore, r.Mirror.Daemon, r.Cut.Peer, r.Cut.Samples, r.Cut.SampleSeconds, r.Cut.Progress.State, r.Initial.Progress.Remote,
 		oracle.ID, r.Restore.CatchUpSeconds, r.Restore.Progress.Remote, r.Restore.Progress.LastSnapshotBytes, r.Cleanup.Containers)
+}
+
+// rbdMirrorGoSnapshot is one snapshot_get answer: the namespace type, and
+// for a group namespace its group pool, group ID and group snapshot ID.
+type rbdMirrorGoSnapshot struct {
+	ID                       uint64
+	Name                     string
+	NamespaceType            uint32
+	GroupPool                int64
+	GroupID, GroupSnapshotID string
+}
+
+// rbdSnapshotNamespaceTypeMirror is cls::rbd::SNAPSHOT_NAMESPACE_TYPE_MIRROR.
+const rbdSnapshotNamespaceTypeMirror = 3
+
+// decodeRBDMirrorGoSnapshot decodes snapshot_get's cls::rbd::SnapshotInfo
+// with a namespace of any type: a group namespace is decoded, any other is
+// kept as its type.
+func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
+	var s rbdMirrorGoSnapshot
+	d := &rbdDecoder{data: data}
+	_, body := d.header(1)
+	s.ID = body.u64()
+	_, ns := body.header(1)
+	s.NamespaceType = ns.u32()
+	if s.NamespaceType == rbdSnapshotNamespaceTypeGroup {
+		s.GroupPool, s.GroupID, s.GroupSnapshotID = int64(ns.u64()), ns.str(), ns.str()
+		if err := ns.done(); err != nil {
+			return s, err
+		}
+	}
+	s.Name = body.str()
+	_, _, _, _ = body.u64(), body.u32(), body.u32(), body.u32()
+	return s, errors.Join(body.done(), d.done())
+}
+
+// rbdMirrorGoSnapshots reads the source image's snapshot context and each
+// snapshot's record through the Go session to the source OSD.
+func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, imageID string) []rbdMirrorGoSnapshot {
+	t.Helper()
+	header := "rbd_header." + imageID
+	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", header)
+	if err != nil {
+		t.Fatal("source image header placement", err)
+	}
+	read := func(method string, input []byte) []byte {
+		t.Helper()
+		call, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: header, Hash: p.Hash},
+			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: "rbd", Method: method, Mode: cephmsgr.OSDCallRead, MaxOutputBytes: 8192}}}})
+		if err != nil || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
+			t.Fatal("Go source", method, err)
+		}
+		return reply.Operations[0].Data
+	}
+	snapc, err := decodeRBDSnapContext(read("get_snapcontext", nil))
+	if err != nil {
+		t.Fatal("source snapshot context", err)
+	}
+	ids := slices.Clone(snapc.Snapshots)
+	slices.Sort(ids)
+	var snaps []rbdMirrorGoSnapshot
+	for _, id := range ids {
+		s, err := decodeRBDMirrorGoSnapshot(read("snapshot_get", binary.LittleEndian.AppendUint64(nil, id)))
+		if err != nil || s.ID != id {
+			t.Fatal("source snapshot record", id, err)
+		}
+		snaps = append(snaps, s)
+	}
+	return snaps
 }
 
 func TestRBDMirrorPeerWitnessRequiresSourceIdentity(t *testing.T) {
