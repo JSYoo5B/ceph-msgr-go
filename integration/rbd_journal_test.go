@@ -187,17 +187,19 @@ type nativeRBDJournalCLI struct {
 }
 
 type nativeRBDJournal struct {
-	Action         string `json:"action"`
-	RequestID      int64  `json:"request_id"`
-	PoolID         int64  `json:"pool_id"`
-	JournalPoolID  int64  `json:"journal_pool_id"`
-	NativeGlobalID uint64 `json:"native_global_id"`
-	StartedNS      int64  `json:"started_ns"`
-	FinishedNS     int64  `json:"finished_ns"`
-	ImageID        string `json:"image_id"`
-	HeaderObject   string `json:"header_object"`
-	JournalHeader  string `json:"journal_header"`
-	JournalPrefix  string `json:"journal_prefix"`
+	// Split is the multi-PG setup's record (rbd_journal_multi_pg_test.go).
+	Split          *nativeRBDJournalSplit `json:"split"`
+	Action         string                 `json:"action"`
+	RequestID      int64                  `json:"request_id"`
+	PoolID         int64                  `json:"pool_id"`
+	JournalPoolID  int64                  `json:"journal_pool_id"`
+	NativeGlobalID uint64                 `json:"native_global_id"`
+	StartedNS      int64                  `json:"started_ns"`
+	FinishedNS     int64                  `json:"finished_ns"`
+	ImageID        string                 `json:"image_id"`
+	HeaderObject   string                 `json:"header_object"`
+	JournalHeader  string                 `json:"journal_header"`
+	JournalPrefix  string                 `json:"journal_prefix"`
 	Stat           struct {
 		Size       uint64 `json:"size"`
 		ObjectSize uint64 `json:"obj_size"`

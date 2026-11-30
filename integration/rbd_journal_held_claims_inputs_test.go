@@ -242,6 +242,10 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 	samples["erasure-"+rbdJournalVariantFencedPendingHold+", overridden"] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedPendingSample(true, true) }
 	samples["erasure-"+rbdJournalVariantRollback] = rbdJournalErasureRollbackSample
 	samples["erasure-"+rbdJournalVariantFencedSpread] = rbdJournalFencedSpreadSample
+	samples[rbdJournalVariantMultiPGHold] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(false, false) }
+	samples["erasure-"+rbdJournalVariantMultiPGHold] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(true, false) }
+	samples[rbdJournalVariantMultiPGFenced] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(false, true) }
+	samples["erasure-"+rbdJournalVariantMultiPGFenced] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(true, true) }
 	samples[rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(false, false) }
 	samples["erasure-"+rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, false) }
 	samples["erasure-"+rbdJournalVariantFencedBetween+", overridden"] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, true) }
