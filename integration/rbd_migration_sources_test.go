@@ -209,15 +209,19 @@ type rbdMigrationSourcesEvidence struct {
 //   - prepare-clone: c2's parent is p's snapshot too, c2 holds a destination
 //     MigrationSpec naming c, and p's snapshot lists c and c2: prepare
 //     attaches the destination as a second child. c has left its directory.
-//   - execute-clone and commit-clone: after execute c2's state is EXECUTED
-//     and its data objects are c's; after commit c2 has no MigrationSpec and
+//   - execute-clone and commit-clone: after execute c2 is the EXECUTED
+//     destination of c with p's snapshot as its parent, and its data
+//     objects are c's; after commit c2 has no MigrationSpec and
 //     keeps its parent, c's header is gone and p's snapshot lists c2 alone.
 //     Native librbd reads c2 as the parent's bytes under the clone's own
 //     writes.
 //   - prepare-mirror: j's mirror record is gone (prepare disables mirroring
 //     of the source and removes the record) and j2's MigrationSpec records
 //     mirroring in journal mode; j2 has no mirror record yet.
-//   - execute-mirror and commit-mirror: after commit j2's mirror record is
+//   - execute-mirror: j2's state is EXECUTED with the mirroring record of
+//     the prepare and j's data objects, while neither image has a mirror
+//     record: enabling is the commit's.
+//   - commit-mirror: after commit j2's mirror record is
 //     ENABLED in journal mode with a new global ID, j's header is gone and j2
 //     keeps the journaling feature; native librbd reads j2 as j's bytes.
 //
@@ -651,8 +655,12 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	cloneObjects := st["c"].Objects
 	n = native(t, "execute-clone")
 	st = observe(t, "execute-clone", n)
-	check("execute-clone", st["c2"].Migration != nil && st["c2"].Migration.State == rbdMigrationStateExecuted && slices.Equal(st["c2"].Objects, cloneObjects),
-		"c2 is not EXECUTED with c's data objects: %+v", st["c2"].Migration)
+	m = st["c2"].Migration
+	parentOf("execute-clone", st["c2"], nativeView(n, "c2"))
+	check("execute-clone", m != nil && m.HeaderType == rbdMigrationHeaderDestination && m.PoolID == poolID && m.ImageName == plan.Clone && m.ImageID == ids["c"] && !m.Mirroring &&
+		m.State == rbdMigrationStateExecuted && st["c"].Migration != nil && st["c"].Migration.HeaderType == rbdMigrationHeaderSource && st["c"].IDSource == "trash" &&
+		slices.Equal(st["c2"].Objects, cloneObjects),
+		"c2 is not the EXECUTED destination of c with c's data objects: c2 %+v, c %+v", m, st["c"].Migration)
 	n = native(t, "commit-clone")
 	st = observe(t, "commit-clone", n)
 	parentOf("commit-clone", st["c2"], nativeView(n, "c2"))
@@ -668,7 +676,17 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		m.HeaderType == rbdMigrationHeaderDestination && m.ImageID == ids["j"] && m.Mirroring && m.MirrorImageMode == rbdMirrorImageModeJournal && m.State == rbdMigrationStatePrepared,
 		"the source's mirroring was not disabled and recorded in j2's migration record: j %+v (%d), j2 %+v, record %+v", st["j"].Mirror, st["j"].MirrorCode, st["j2"].Mirror, m)
 	journalObjects := st["j"].Objects
-	native(t, "execute-mirror")
+	n = native(t, "execute-mirror")
+	st = observe(t, "execute-mirror", n)
+	m = st["j2"].Migration
+	// Executed, the copy is complete while mirroring stays deferred to the
+	// commit: neither image has a mirror record yet.
+	check("execute-mirror", m != nil && m.HeaderType == rbdMigrationHeaderDestination && m.PoolID == poolID && m.ImageName == plan.Journaled && m.ImageID == ids["j"] &&
+		m.Mirroring && m.MirrorImageMode == rbdMirrorImageModeJournal && m.State == rbdMigrationStateExecuted && st["j"].Migration != nil &&
+		st["j"].Migration.HeaderType == rbdMigrationHeaderSource && st["j"].IDSource == "trash" && st["j"].Mirror == nil && st["j"].MirrorCode == -2 && st["j2"].Mirror == nil &&
+		st["j2"].MirrorCode == -2 && st["j2"].Features&rbdFeatureJournaling != 0 && slices.Equal(st["j2"].Objects, journalObjects),
+		"j2 is not the EXECUTED destination of j with j's data objects and mirroring deferred: j2 %+v, j %+v, mirror records %+v (%d) %+v (%d)", m, st["j"].Migration,
+		st["j"].Mirror, st["j"].MirrorCode, st["j2"].Mirror, st["j2"].MirrorCode)
 	n = native(t, "commit-mirror")
 	st = observe(t, "commit-mirror", n)
 	jm, nj = st["j2"].Mirror, nativeView(n, "j2").Native
