@@ -64,6 +64,8 @@ type fixtureCluster struct {
 	// rbdMirror owns the RBD mirror checkpoint's destination cluster, mirror
 	// daemon and directed source OSD fault.
 	rbdMirror *rbdMirrorScope
+	// mgrVIP owns the MGR VIP helpers and public_addr overrides (mgr_vip.go).
+	mgrVIP *mgrVIPScope
 	// startState is the snapshot recorded once the fixture was ready, before
 	// its control loop started; startStateErr explains a missing snapshot.
 	startState    *startStateSnapshot
@@ -156,7 +158,7 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 		<-c.leaseDone
 	}
 	var errs []error
-	errs = append(errs, c.restoreMgrServiceConfig(ctx))
+	errs = append(errs, c.restoreMgrServiceConfig(ctx), c.terminateMgrVIP(ctx))
 	errs = append(errs, c.finishMDSFresh(ctx), c.finishRBDBase(ctx), c.finishOSDCachePools(ctx))
 	// Restore paused containers before requesting their orderly cleanup.
 	if c.leases != nil {
