@@ -370,8 +370,10 @@ type rbdJournalHeldRead struct {
 	// OSDInfo is the restarted primary's OSDMap entry once it was back, in
 	// the pre-down restart sequence only (rbd_journal_fenced.go).
 	OSDInfo *rbdJournalOSDInfo `json:"osd_info,omitempty"`
-	// Second is the multi-PG sequences' read of PG B (rbd_journal_multi.go).
+	// Second is the multi-PG sequences' read of PG B and Third the three-PG
+	// sequences' read of PG C (rbd_journal_multi.go).
 	Second *rbdJournalHeldRead `json:"second,omitempty"`
+	Third  *rbdJournalHeldRead `json:"third,omitempty"`
 }
 
 // rbdJournalHeldOps reads one object's placement, one PG's query, one OSD's
@@ -628,6 +630,9 @@ func (c *fixtureCluster) rbdJournalHeldControl(ctx context.Context, action strin
 	}
 	if err == nil && c.profile.rbdJournalMultiPG() && slices.Contains([]string{"observe-placed", "observe-held", "observe-settled"}, action) {
 		read.Second, err = c.rbdJournalHeldSecond(ctx, action)
+	}
+	if err == nil && c.profile.rbdJournalMultiPGThree() && slices.Contains([]string{"observe-placed", "observe-held", "observe-settled"}, action) {
+		read.Third, err = c.rbdJournalHeldThird(ctx, action)
 	}
 	return read, err
 }
