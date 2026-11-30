@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
@@ -81,7 +83,17 @@ func TestCephRBDJournalMultiPGHoldIntegration(t *testing.T) {
 
 // TestCephRBDJournalErasureMultiPGHoldIntegration is the multi-PG hold on
 // the erasure-coded two-PG journal pool: each primary lists its op at
-// "started" with its own shard's sub-write started and committed.
+// "started", either with its own shard's sub-write started and committed,
+// or with no sub-write yet when it reads the partial stripe of its journal
+// object from the paused shard first. A PG's primary after an override has
+// no cached stripe, and the legacy EC backend of a pool without
+// allow_ec_optimizations reads the extents a partial write needs, from the
+// shards that hold them, before it writes (osd/ECCommonL.cc
+// RMWPipeline::try_state_to_reads, ReadPipeline::get_min_avail_to_read_shards).
+// PrimaryLogPG::issue_repop has by then projected the op's version onto
+// the peers' infos (osd/PeeringState.cc pre_submit_op), so the PG query
+// lists them one version past the primary. Both are holds by the paused
+// member.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipghold key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold
 //scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipghold key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-hold
@@ -153,7 +165,9 @@ func TestCephRBDJournalMultiPGThreeIntegration(t *testing.T) {
 
 // TestCephRBDJournalErasureMultiPGThreeIntegration is the three-PG hold on
 // the erasure-coded four-PG journal pool: A's and B's primaries list their
-// op at "started" with their own shard's sub-write started and committed.
+// op at "started", with their own shard's sub-write started and committed
+// or with none yet while they read their partial stripe from the paused
+// shard, as in the erasure-coded multi-PG hold.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipgthree key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three
 //scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasuremultipgthree key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-multi-pg-three
@@ -248,6 +262,35 @@ func rbdJournalMultiPGProbe(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 	return ""
 }
 
+// rbdJournalHeldReading says whether ops holds exactly one append of client
+// to object, at "started" with no event past it: an erasure-coded primary
+// that reads its partial stripe before any sub-write.
+func rbdJournalHeldReading(ops []nativeRBDJournalHeldOp, client, object string) bool {
+	found := 0
+	reading := false
+	for _, o := range ops {
+		if o.Client == client && strings.Contains(o.Description, ":::"+object+":head [call journal.append") {
+			found++
+			reading = o.FlagPoint == "started" && rbdJournalHeldEvents(o.Events, rbdJournalHeldInPG)
+		}
+	}
+	return found == 1 && reading
+}
+
+// rbdJournalEversionAfter says whether eversion a ("epoch'version") is
+// after b; either malformed is not.
+func rbdJournalEversionAfter(a, b string) bool {
+	parse := func(v string) (uint64, uint64, bool) {
+		epoch, version, ok := strings.Cut(v, "'")
+		e, err1 := strconv.ParseUint(epoch, 10, 32)
+		n, err2 := strconv.ParseUint(version, 10, 64)
+		return e, n, ok && err1 == nil && err2 == nil
+	}
+	ae, av, aok := parse(a)
+	be, bv, bok := parse(b)
+	return aok && bok && (ae > be || ae == be && av > bv)
+}
+
 // rbdJournalMultiPGMembers sorts a set of OSDs.
 func rbdJournalMultiPGMembers(osds []int32) []int32 {
 	sorted := slices.Clone(osds)
@@ -340,7 +383,8 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	// other than the primary at the primary's last update, and on the
 	// erasure-coded pool each shard at its acting index. A read without a
 	// query is PG C's while its primary is paused: placement only.
-	read := func(pg, name string, rd *nativeRBDJournalHeldRead, object, pgid string, members []int32, primary int32, queried bool) *nativeRBDJournalPGQuery {
+	read := func(pg, name string, rd *nativeRBDJournalHeldRead, object, pgid string, members []int32, primary int32, queried bool,
+		projected bool) *nativeRBDJournalPGQuery {
 		if rd == nil || len(rd.Objects) != 1 || rd.PGID != pgid {
 			fail("%s: PG %s's read is missing: %s", name, pg, text(rd))
 			return nil
@@ -377,8 +421,15 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		}
 		peers := []int32{}
 		for _, peer := range q.Peers {
-			if erasure && !shardAt(peer.Shard, peer.Peer) || !erasure && peer.Shard != nil || peer.LastUpdate != q.LastUpdate {
-				fail("%s: PG %s's peer osd.%d is not at its shard or at the primary's last update %s: %s", name, pg, peer.Peer, q.LastUpdate, text(peer))
+			// A primary that reads for its append has projected the
+			// append's version onto its peers, not yet onto itself.
+			at := peer.LastUpdate == q.LastUpdate
+			if projected {
+				at = peer.LastUpdate == q.Peers[0].LastUpdate && rbdJournalEversionAfter(peer.LastUpdate, q.LastUpdate)
+			}
+			if erasure && !shardAt(peer.Shard, peer.Peer) || !erasure && peer.Shard != nil || !at {
+				fail("%s: PG %s's peer osd.%d is not at its shard or at the primary's last update %s (projected %v): %s", name, pg, peer.Peer, q.LastUpdate, projected,
+					text(peer))
 			}
 			peers = append(peers, peer.Peer)
 		}
@@ -388,7 +439,8 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		return q
 	}
 	secondRead := func(name string, rd *nativeRBDJournalHeldRead) *nativeRBDJournalPGQuery {
-		return read("B", name, rd, second, b.After.PGID, m.SecondActing, m.SecondPrimary, true)
+		projected := name == "observe-held" && erasure && rd != nil && rbdJournalHeldReading(rd.Ops, fmt.Sprintf("client.%d", r.SubjectGlobalID), second)
+		return read("B", name, rd, second, b.After.PGID, m.SecondActing, m.SecondPrimary, true, projected)
 	}
 	placed, held := secondRead("observe-placed", pl.Second), secondRead("observe-held", h.Held.Second)
 	if placed != nil && held != nil && held.SameIntervalSince != placed.SameIntervalSince {
@@ -399,11 +451,11 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	}
 	var thirdPlaced *nativeRBDJournalPGQuery
 	if three {
-		thirdPlaced = read("C", "observe-placed", pl.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true)
+		thirdPlaced = read("C", "observe-placed", pl.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, false)
 		// Held: C's primary is the paused member, still up in the OSDMap at
 		// the epoch of the appends, and nothing of it is read but placement.
 		if ht := h.Held.Third; ht != nil {
-			read("C", "observe-held", ht, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, false)
+			read("C", "observe-held", ht, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, false, false)
 			if ht.Epoch != h.Held.Epoch || ht.Objects[0].Epoch > h.SentAtEpoch {
 				fail("observe-held: PG C's placement is not the one of the appends' epoch %d: %s", h.SentAtEpoch, text(ht))
 			}
@@ -465,7 +517,7 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		}
 		settled("B", secondRead("observe-settled", h.Settled.Second), placed)
 		if three {
-			settled("C", read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true), thirdPlaced)
+			settled("C", read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, false), thirdPlaced)
 		}
 	}
 }

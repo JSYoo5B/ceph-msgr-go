@@ -419,3 +419,74 @@ func TestRBDJournalMultiPGThreeClaims(t *testing.T) {
 		}
 	}
 }
+
+// TestRBDJournalMultiPGErasureReadHold admits, on the erasure-coded pool
+// only, a primary that holds its append at "started" with no sub-write
+// while it reads its partial stripe from the paused shard, in PG A, PG B
+// or both, and refuses a sub-write started without its commit.
+func TestRBDJournalMultiPGErasureReadHold(t *testing.T) {
+	// readingIn holds a PG's append for its read: the op at "started" with
+	// no sub-write, the primary's own last update still the placed one and
+	// its peers at the version projected for the append.
+	readingIn := func(held, placed *nativeRBDJournalHeldRead) {
+		op := &held.Ops[0]
+		op.FlagPoint, op.Events = "started", append(slices.Clone(rbdJournalHeldPrePG), rbdJournalHeldInPG...)
+		q := *held.Query
+		q.LastUpdate = placed.Query.LastUpdate
+		held.Query = &q
+	}
+	half := func(held, placed *nativeRBDJournalHeldRead) {
+		readingIn(held, placed)
+		held.Ops[0].Events = append(held.Ops[0].Events, "sub_op_started")
+	}
+	pgA := func(r *rbdJournalLostAppendRecord) (*nativeRBDJournalHeldRead, *nativeRBDJournalHeldRead) {
+		return r.Held.Held, r.Held.Placed
+	}
+	pgB := func(r *rbdJournalLostAppendRecord) (*nativeRBDJournalHeldRead, *nativeRBDJournalHeldRead) {
+		return r.Held.Held.Second, r.Held.Placed.Second
+	}
+	samples := map[string]func(bool) *rbdJournalLostAppendRecord{
+		"two PGs":   func(erasure bool) *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(erasure, false) },
+		"fenced":    func(erasure bool) *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(erasure, true) },
+		"three PGs": rbdJournalMultiPGThreeSample,
+	}
+	for name, sample := range samples {
+		for _, change := range []struct {
+			label string
+			apply func(*rbdJournalLostAppendRecord)
+			ok    bool
+		}{
+			{"PG A reading", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)) }, true},
+			{"PG B reading", func(r *rbdJournalLostAppendRecord) { readingIn(pgB(r)) }, true},
+			{"both reading", func(r *rbdJournalLostAppendRecord) {
+				readingIn(pgA(r))
+				readingIn(pgB(r))
+			}, true},
+			{"PG A sub-write uncommitted", func(r *rbdJournalLostAppendRecord) { half(pgA(r)) }, false},
+			{"PG A reading, peers not projected", func(r *rbdJournalLostAppendRecord) {
+				readingIn(pgA(r))
+				q := *r.Held.Held.Query
+				q.LastUpdate = r.Held.Held.Query.Peers[0].LastUpdate
+				r.Held.Held.Query = &q
+			}, false},
+			{"PG B reading, one peer projected", func(r *rbdJournalLostAppendRecord) {
+				readingIn(pgB(r))
+				q := *r.Held.Held.Second.Query
+				q.Peers = slices.Clone(q.Peers)
+				q.Peers[0].LastUpdate = q.LastUpdate
+				r.Held.Held.Second.Query = &q
+			}, false},
+		} {
+			for _, erasure := range []bool{false, true} {
+				r := sample(erasure)
+				change.apply(r)
+				// Judged at the last stage, every step completed.
+				stages, _ := rbdJournalHeldPlan(r.Held.Mode)
+				problems := rbdJournalLostAppendClaims(r, stages[len(stages)-1])
+				if want := change.ok && erasure; want != (len(problems) == 0) {
+					t.Errorf("%s, %s (erasure %v): admitted %v, want %v: %v", name, change.label, erasure, len(problems) == 0, want, problems)
+				}
+			}
+		}
+	}
+}

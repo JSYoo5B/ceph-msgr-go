@@ -399,7 +399,19 @@ type rbdJournalHeldWait struct {
 	ops []rbdJournalHeldAwait
 	// acting is the acting set observe-primary-back waits for.
 	acting []int
+	// readAfter, when not 0, also settles observe-held once that long has
+	// passed with every awaited operation listed at "started" with no
+	// sub-write: an erasure-coded primary whose read of the partial stripe
+	// needs the paused shard holds the write there (the legacy EC backend of
+	// a pool without allow_ec_optimizations, osd/ECCommonL.cc
+	// RMWPipeline::try_state_to_reads, reads before it writes).
+	readAfter time.Duration
 }
+
+// rbdJournalHeldErasureRead is readAfter for the erasure-coded multi-PG
+// sequences, whose primary overrides leave a PG's new primary with no
+// cached stripe of the journal object.
+const rbdJournalHeldErasureRead = 3 * time.Second
 
 // rbdJournalHeldAwait is one awaited operation: the object its description
 // names and whether a replica's commit must be recorded on it.
@@ -445,13 +457,16 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 			return nil
 		}
 	}
-	// held says whether the OSD lists every awaited operation.
-	held := func() bool {
+	// held says whether the OSD lists every awaited operation; reading
+	// also admits one that started and sent no sub-write.
+	held := func(reading bool) bool {
 		for _, w := range wait.ops {
 			if !slices.ContainsFunc(r.Ops, func(o rbdJournalHeldOp) bool {
 				// A replicated primary records each replica's commit, an
 				// erasure-coded one its own shard's.
-				return strings.Contains(o.Description, ":::"+w.object+":head ") && (!w.committed || slices.Contains(o.Events, "sub_op_commit_rec") || slices.Contains(o.Events, "sub_op_committed"))
+				read := reading && o.FlagPoint == "started" && !slices.ContainsFunc(o.Events, func(e string) bool { return strings.HasPrefix(e, "sub_op_") })
+				return strings.Contains(o.Description, ":::"+w.object+":head ") && (!w.committed || read || slices.Contains(o.Events, "sub_op_commit_rec") ||
+					slices.Contains(o.Events, "sub_op_committed"))
 			}) {
 				return false
 			}
@@ -477,11 +492,12 @@ func rbdJournalHeldObserve(ctx context.Context, action string, objects []string,
 			return r, errors.New("the held-request observation names no OSD or object")
 		}
 		// It waits until the OSD lists the operation.
-		for deadline := time.Now().Add(ops.held); ; {
+		for begun, deadline := time.Now(), time.Now().Add(ops.held); ; {
 			if err := readOps(); err != nil {
 				return r, err
 			}
-			if r.Settled = held(); r.Settled || !time.Now().Before(deadline) {
+			reading := wait.readAfter > 0 && time.Since(begun) >= wait.readAfter
+			if r.Settled = held(reading); r.Settled || !time.Now().Before(deadline) {
 				break
 			}
 			if err := sleep(); err != nil {
@@ -613,6 +629,9 @@ func (c *fixtureCluster) rbdJournalHeldControl(ctx context.Context, action strin
 	switch action {
 	case "observe-held":
 		wait.osd, wait.ops = x.journalHeldPrimary, rbdJournalHeldAwaited(c.profile, x.poolID, x.journalImageID)
+		if c.profile.rbdJournalMultiPGErasure() {
+			wait.readAfter = rbdJournalHeldErasureRead
+		}
 	case "observe-primary-lost":
 		wait.osd = x.journalHeldPrimary
 	case "observe-primary-back":

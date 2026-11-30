@@ -253,6 +253,27 @@ func TestRBDJournalHeldObserveWaits(t *testing.T) {
 	if _, err = rbdJournalHeldObserve(ctx, "observe-held", objects, rbdJournalHeldWait{osd: 0, ops: []rbdJournalHeldAwait{{"", false}}}, f.reads()); err == nil {
 		t.Fatal("an awaited operation without an object accepted")
 	}
+	// An erasure-coded primary reading its partial stripe from the paused
+	// shard lists the append at "started" with no sub-write: readAfter
+	// settles on it once that long has passed, and only then; a sub-write
+	// started without its commit never settles it.
+	reading := waiting
+	reading.FlagPoint, reading.Events = "started", []string{"initiated", "queued_for_pg", "reached_pg", "started"}
+	readWait := rbdJournalHeldWait{osd: 0, ops: []rbdJournalHeldAwait{{objects[1], true}}, readAfter: 50 * time.Millisecond}
+	f = &rbdJournalHeldFake{placements: [][]rbdJournalPlacement{placed("3.0", []int{0, 1, 2})}, ops: [][]rbdJournalHeldOp{{reading}}, down: [][]int{{}}, queries: []rbdJournalPGQuery{query}}
+	if r, err = rbdJournalHeldObserve(ctx, "observe-held", objects, readWait, f.reads()); err != nil || !r.Settled || f.opReads < 2 {
+		t.Fatal("observe-held did not settle on an append held for its read", r, err)
+	}
+	f = &rbdJournalHeldFake{placements: [][]rbdJournalPlacement{placed("3.0", []int{0, 1, 2})}, ops: [][]rbdJournalHeldOp{{reading}}, down: [][]int{{}}, queries: []rbdJournalPGQuery{query}}
+	if r, err = rbdJournalHeldObserve(ctx, "observe-held", objects, wait, f.reads()); err != nil || r.Settled {
+		t.Fatal("observe-held settled on an append held for its read without readAfter", r, err)
+	}
+	started := reading
+	started.Events = append(slices.Clone(reading.Events), "sub_op_started")
+	f = &rbdJournalHeldFake{placements: [][]rbdJournalPlacement{placed("3.0", []int{0, 1, 2})}, ops: [][]rbdJournalHeldOp{{started}}, down: [][]int{{}}, queries: []rbdJournalPGQuery{query}}
+	if r, err = rbdJournalHeldObserve(ctx, "observe-held", objects, readWait, f.reads()); err != nil || r.Settled {
+		t.Fatal("observe-held settled on a sub-write without its commit", r, err)
+	}
 	// observe-primary-lost waits for the old primary down and the PG active
 	// on the others, as the query agrees.
 	lost := rbdJournalPGQuery{State: "active+undersized+degraded", Epoch: 32, Up: []int{1, 2}, Acting: []int{1, 2}}

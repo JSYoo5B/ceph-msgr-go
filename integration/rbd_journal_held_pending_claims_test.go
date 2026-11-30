@@ -202,6 +202,12 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			}
 		}
 	}
+	// readingA says whether PG A's primary holds entry 0 for its read of the
+	// paused shard (the erasure-coded multi-PG pool only): PrimaryLogPG's
+	// issue_repop projects the op's version onto the peers' infos
+	// (PeeringState::pre_submit_op) before the RMW read, and the primary's
+	// own info reaches it only when its log is appended after the read.
+	readingA := multi && erasure && h.Held != nil && rbdJournalHeldReading(h.Held.Ops, fmt.Sprintf("client.%d", r.SubjectGlobalID), e.ObjectName)
 	queried := func(name string, read *nativeRBDJournalHeldRead, state string, acting []int32) *nativeRBDJournalPGQuery {
 		q := read.Query
 		if q == nil {
@@ -225,7 +231,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				fail("%s: peer shard differs from placement: %s", name, text(peer))
 			}
 			peers = append(peers, peer.Peer)
-			if state == "active+clean" && peer.LastUpdate != q.LastUpdate {
+			if projected := name == "observe-held" && readingA; projected && (peer.LastUpdate != q.Peers[0].LastUpdate || !rbdJournalEversionAfter(peer.LastUpdate, q.LastUpdate)) {
+				fail("%s: peer osd.%d is not at the version projected past the primary's %s for the append it reads for: %s", name, peer.Peer, q.LastUpdate, peer.LastUpdate)
+			} else if !projected && state == "active+clean" && peer.LastUpdate != q.LastUpdate {
 				fail("%s: peer osd.%d is at %s, the primary at %s", name, peer.Peer, peer.LastUpdate, q.LastUpdate)
 			}
 		}
@@ -387,8 +395,13 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		switch c.Hold {
 		case rbdJournalHoldSubOps:
 			if erasure {
-				if op.FlagPoint != "started" || !rbdJournalHeldEvents(op.Events, append(slices.Clone(rbdJournalHeldInPG), "sub_op_started"), "sub_op_committed") {
-					fail("observe-held: entry %d does not show its primary shard commit: %s", i, text(op))
+				// On the multi-PG pool the PG's new primary may first read
+				// the partial stripe from the paused shard: started, no
+				// sub-write yet (osd/ECCommonL.cc RMWPipeline::try_state_to_reads).
+				committed := op.FlagPoint == "started" && rbdJournalHeldEvents(op.Events, append(slices.Clone(rbdJournalHeldInPG), "sub_op_started"), "sub_op_committed")
+				reading := multi && op.FlagPoint == "started" && rbdJournalHeldEvents(op.Events, rbdJournalHeldInPG)
+				if !committed && !reading {
+					fail("observe-held: entry %d does not show its primary shard commit, nor a read for the paused shard: %s", i, text(op))
 				}
 			} else if op.FlagPoint != rbdJournalHeldSubOpsFlag || !rbdJournalHeldEvents(op.Events, append(slices.Clone(rbdJournalHeldInPG), waiting), "op_commit", "sub_op_commit_rec") {
 				fail("observe-held: entry %d is not waiting for one of its two replica commits on the primary: %s", i, text(op))

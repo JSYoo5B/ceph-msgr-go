@@ -30,7 +30,11 @@ import (
 //     primary of neither.
 //   - observe-placed, observe-held and observe-settled read both PGs: the
 //     receipt's own fields are PG A's, and Second is PG B's, with the
-//     operations in flight of its own primary.
+//     operations in flight of its own primary. On the erasure-coded pool a
+//     PG's new primary has no cached stripe of its journal object, so its
+//     append may first read the partial stripe from the paused shard; after
+//     rbdJournalHeldErasureRead observe-held also settles on an append
+//     listed at "started" with no sub-write.
 //   - the fenced sequence's `fence` covers PG B as well, recording the
 //     epoch of each PG's own map once it had the fenced one.
 //   - the three-PG sequences' `third-primary` makes the PG of journal
@@ -266,6 +270,9 @@ func (c *fixtureCluster) rbdJournalHeldSecond(ctx context.Context, action string
 	wait := rbdJournalHeldWait{osd: -1}
 	if action == "observe-held" {
 		wait.osd, wait.ops = x.journalHeldSecondPrimary, []rbdJournalHeldAwait{{object, true}}
+		if c.profile.rbdJournalMultiPGErasure() {
+			wait.readAfter = rbdJournalHeldErasureRead
+		}
 	}
 	read, err := rbdJournalHeldObserve(ctx, action, []string{object}, wait, c.rbdJournalHeldOps())
 	if err == nil && action == "observe-placed" {
