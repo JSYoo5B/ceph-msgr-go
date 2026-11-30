@@ -339,6 +339,10 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				secondMine = append(secondMine, o)
 			}
 		}
+		if hd.Second.OSD != h.Multi.SecondPrimary || !hd.Second.Settled || len(secondMine) != 1 {
+			fail("observe-held: PG B's primary osd.%d does not list exactly 1 operation of the subject: %s", h.Multi.SecondPrimary, text(hd.Second))
+			return problems
+		}
 	}
 	if hd.OSD != h.Primary || !hd.Settled || len(mine) != heldHere {
 		fail("observe-held: the primary osd.%d does not list exactly %d operations of the subject: %s", h.Primary, heldHere, text(hd))

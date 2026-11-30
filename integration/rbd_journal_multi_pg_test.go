@@ -238,18 +238,43 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	if a.After.PGID != pl.PGID || b.After.PGID == pl.PGID {
 		fail("split-primary: PG B %s is PG A %s", b.After.PGID, pl.PGID)
 	}
-	// PG B's reads.
+	// PG B's reads, judged as PG A's are: the placement in the read's
+	// epoch, the query's state, sets and history, every peer of B's acting
+	// set other than its primary at the primary's last update, and on the
+	// erasure-coded pool each shard at its acting index.
+	shardAt := func(shard *int32, osd int32) bool {
+		index := slices.Index(m.SecondActing, osd)
+		return index >= 0 && shard != nil && *shard == int32(index)
+	}
 	read := func(name string, rd *nativeRBDJournalHeldRead) *nativeRBDJournalPGQuery {
 		if rd == nil || len(rd.Objects) != 1 || rd.PGID != b.After.PGID || rd.Query == nil {
 			fail("%s: PG B's read is missing: %s", name, text(rd))
 			return nil
 		}
 		o, q := rd.Objects[0], rd.Query
-		if o.Object != second || o.PGID != rd.PGID || !slices.Equal(o.Acting, m.SecondActing) || o.ActingPrimary != m.SecondPrimary || !rd.Settled || len(rd.Down) != 0 {
+		if o.Object != second || o.PGID != rd.PGID || !slices.Equal(o.Acting, m.SecondActing) || !slices.Equal(o.Up, m.SecondActing) || o.ActingPrimary != m.SecondPrimary ||
+			o.Epoch == 0 || o.Epoch > rd.Epoch || !rd.Settled || len(rd.Down) != 0 {
 			fail("%s: journal object 1 is not in PG B on %v led by osd.%d: %s", name, m.SecondActing, m.SecondPrimary, text(o))
 		}
-		if q.State != "active+clean" || !slices.Equal(q.Acting, m.SecondActing) || q.SameIntervalSince == 0 || q.SameIntervalSince > q.Epoch || erasure != (q.Shard != nil) {
-			fail("%s: PG B is not active+clean on its acting set: %s", name, text(q))
+		if name != "observe-held" && (rd.OSD != -1 || len(rd.Ops) != 0) {
+			fail("%s: PG B's read lists operations: %s", name, text(rd))
+		}
+		if problem := rbdJournalHeldQueryProblem(q, "active+clean", m.SecondActing); problem != "" {
+			fail("%s: PG B's query %s: %s", name, problem, text(q))
+			return nil
+		}
+		if erasure && !shardAt(q.Shard, m.SecondPrimary) || !erasure && q.Shard != nil {
+			fail("%s: PG B's primary shard differs from its placement: %s", name, text(q))
+		}
+		peers := []int32{}
+		for _, peer := range q.Peers {
+			if erasure && !shardAt(peer.Shard, peer.Peer) || !erasure && peer.Shard != nil || peer.LastUpdate != q.LastUpdate {
+				fail("%s: PG B's peer osd.%d is not at its shard or at the primary's last update %s: %s", name, peer.Peer, q.LastUpdate, text(peer))
+			}
+			peers = append(peers, peer.Peer)
+		}
+		if want := slices.DeleteFunc(rbdJournalMultiPGMembers(m.SecondActing), func(o int32) bool { return o == m.SecondPrimary }); !slices.Equal(rbdJournalMultiPGMembers(peers), want) {
+			fail("%s: PG B's query lists peers %v, want %v", name, peers, want)
 		}
 		return q
 	}
@@ -269,6 +294,25 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 				fail("fence: PG B did not reach the fenced epoch %d: %s", fc.Epoch, text(fc.Also))
 			}
 		}
+		// probe finds the one request of a probe label: its object, PG,
+		// primary and transaction as the subject sent it.
+		probe := func(label, object, pgid string, primary int32, tid uint64) {
+			var found []rbdWriteRequestEvidence
+			for _, q := range r.Requests {
+				if q.Label == label {
+					found = append(found, q)
+				}
+			}
+			if len(found) != 1 || found[0].Route.Object != object || found[0].Route.PGID != pgid || found[0].Route.Primary != primary || found[0].Submission.Transaction != tid {
+				fail("fence: the %s request is not one stat of %s in PG %s at osd.%d as transaction %d: %s", label, object, pgid, primary, tid, text(found))
+			}
+		}
+		if reached >= 1 && f.Refusal != nil {
+			probe("stat_fenced", m.ProbeA, pl.PGID, h.Primary, f.Refusal.Submission.Transaction)
+		}
+		if reached >= 2 && m.SecondProbe != nil {
+			probe("stat_second", m.ProbeB, b.After.PGID, m.SecondPrimary, m.SecondProbe.Submission.Transaction)
+		}
 		if reached >= 2 {
 			// Sent after refusal_recorded is judged.
 			x := m.SecondProbe
@@ -282,7 +326,8 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		fail("record: the multi-PG hold carries a fence")
 	}
 	if reached >= settledAt && h.Settled != nil {
-		if q := read("observe-settled", h.Settled.Second); q != nil && placed != nil && (q.SameIntervalSince != placed.SameIntervalSince || q.LastUpdate == placed.LastUpdate) {
+		if q := read("observe-settled", h.Settled.Second); q != nil && placed != nil && (q.SameIntervalSince != placed.SameIntervalSince || q.SameUpSince != placed.SameUpSince ||
+			q.SamePrimarySince != placed.SamePrimarySince || q.LastUpdate == placed.LastUpdate) {
 			fail("observe-settled: PG B changed interval, or its last update did not move: %s, before %s", text(q), text(placed))
 		}
 	}

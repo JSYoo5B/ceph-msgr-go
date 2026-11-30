@@ -112,6 +112,17 @@ func rbdJournalMultiPGSample(erasure, fenced bool) *rbdJournalLostAppendRecord {
 		m.SecondProbe = &rbdLockOwnerLossAttempt{Label: "stat_second", Invocations: 1, Class: "refused", Code: -2, ErrorCode: -2, Error: "ceph: OSD result code -2",
 			ReplyTransaction: 14, ReplyMapEpoch: 31}
 		m.SecondProbe.Submission.Transaction, m.SecondProbe.Submission.GlobalID, m.SecondProbe.Submission.MapEpoch = 14, r.SubjectGlobalID, 30
+		// The two stats as the subject sent them: each to its own PG's
+		// primary.
+		for _, q := range []struct {
+			label, object, pgid string
+			primary             int32
+			tid                 uint64
+		}{{"stat_fenced", m.ProbeA, "4.0", 0, 13}, {"stat_second", m.ProbeB, "4.1", 1, 14}} {
+			e := rbdWriteRequestEvidence{Label: q.label, Route: rbdRoute{Object: q.object, Pool: 4, PGID: q.pgid, Primary: q.primary, Epoch: 30}, Transaction: q.tid}
+			e.Submission.Transaction = q.tid
+			r.Requests = append(r.Requests, e)
+		}
 	}
 	locked := r.Views["observe-locked"]
 	for _, name := range []string{answered, "replay"} {
@@ -166,11 +177,37 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 			r.Held.Held.Ops = append(r.Held.Held.Ops, r.Held.Held.Second.Ops...)
 			r.Held.Held.Second.Ops = nil
 		}},
-		"entry 1 not held":       {false, "observe-held", func(r *rec) { r.Held.Held.Second.Ops = nil }},
-		"PG B moved while held":  {false, "observe-held", func(r *rec) { r.Held.Held.Second.Query.SameIntervalSince = 25 }},
-		"PG B primary paused":    {false, "observe-held", func(r *rec) { r.Held.Replica, r.Held.Lease.Daemon = 1, "osd.1" }},
-		"entries on one conn":    {false, "replay", func(r *rec) { m(r).Connections = []int{1, 1} }},
-		"entry 1 answered twice": {false, "observe-answered", func(r *rec) { r.Held.Pending.Calls[1].Outcome.CallerInvocations = 2 }},
+		"entry 1 not held": {false, "observe-held", func(r *rec) { r.Held.Held.Second.Ops = nil }},
+		"an extra subject op in PG B": {false, "observe-held", func(r *rec) {
+			op := r.Held.Held.Second.Ops[0]
+			op.Transaction = 99
+			r.Held.Held.Second.Ops = append(r.Held.Held.Second.Ops, op)
+		}},
+		"PG B read from another OSD": {false, "observe-held", func(r *rec) { r.Held.Held.Second.OSD = 2 }},
+		"PG B placed with ops":       {false, "observe-held", func(r *rec) { r.Held.Placed.Second.OSD = 1 }},
+		"PG B held peer behind": {false, "observe-held", func(r *rec) {
+			q := *r.Held.Held.Second.Query
+			q.Peers = slices.Clone(q.Peers)
+			q.Peers[0].LastUpdate = "29'40"
+			r.Held.Held.Second.Query = &q
+		}},
+		"PG B up set differs": {false, "observe-held", func(r *rec) { r.Held.Placed.Second.Query.Up = []int32{2, 1, 0} }},
+		"PG B primary shard wrong": {false, "observe-held", func(r *rec) {
+			shard := int32(99)
+			r.Held.Placed.Second.Query.Shard = &shard
+		}},
+		"PG B settled without peers": {false, "observe-answered", func(r *rec) { r.Held.Settled.Second.Query.Peers = nil }},
+		"PG B settled peer behind": {false, "observe-answered", func(r *rec) {
+			q := *r.Held.Settled.Second.Query
+			q.Peers = slices.Clone(q.Peers)
+			q.Peers[1].LastUpdate = "29'40"
+			r.Held.Settled.Second.Query = &q
+		}},
+		"PG B settled in a new primary span": {false, "observe-answered", func(r *rec) { r.Held.Settled.Second.Query.SamePrimarySince = 20 }},
+		"PG B moved while held":              {false, "observe-held", func(r *rec) { r.Held.Held.Second.Query.SameIntervalSince = 25 }},
+		"PG B primary paused":                {false, "observe-held", func(r *rec) { r.Held.Replica, r.Held.Lease.Daemon = 1, "osd.1" }},
+		"entries on one conn":                {false, "replay", func(r *rec) { m(r).Connections = []int{1, 1} }},
+		"entry 1 answered twice":             {false, "observe-answered", func(r *rec) { r.Held.Pending.Calls[1].Outcome.CallerInvocations = 2 }},
 		"entry 1 answered for entry 0's transaction": {false, "observe-answered", func(r *rec) {
 			o := r.Held.Pending.Calls[1].Outcome
 			o.Submission.Transaction, o.ReplyTransaction = 10, 10
@@ -198,6 +235,15 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 		"PG A's stat admitted": {true, "refusal_recorded", func(r *rec) {
 			x := r.Held.Fenced.Refusal
 			x.Class, x.Code, x.ErrorCode = "refused", -2, -2
+		}},
+		"PG A's stat sent to PG B": {true, "refusal_recorded", func(r *rec) {
+			r.Requests[slices.IndexFunc(r.Requests, func(q rbdWriteRequestEvidence) bool { return q.Label == "stat_fenced" })].Route.PGID = "4.1"
+		}},
+		"PG B's stat sent to PG A's primary": {true, "observe-fenced", func(r *rec) {
+			r.Requests[slices.IndexFunc(r.Requests, func(q rbdWriteRequestEvidence) bool { return q.Label == "stat_second" })].Route.Primary = 0
+		}},
+		"PG B's stat sent twice": {true, "observe-fenced", func(r *rec) {
+			r.Requests = append(r.Requests, r.Requests[slices.IndexFunc(r.Requests, func(q rbdWriteRequestEvidence) bool { return q.Label == "stat_second" })])
 		}},
 		"one probe object": {true, "observe-fenced", func(r *rec) { m(r).ProbeB = m(r).ProbeA }},
 	}
