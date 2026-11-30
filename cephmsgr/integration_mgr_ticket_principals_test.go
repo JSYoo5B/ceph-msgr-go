@@ -223,11 +223,9 @@ func stockPresent(ctx context.Context, admin *Client, d wipeMgrDump, address msg
 // test. The overrides are removed afterwards (`config unset`) and every
 // MON must run the fixture's TTL again.
 //
-// Not covered: a ticket sealed with the all-ones (general) secret ID,
-// rings that differ during a refresh, IPv6, arm64 and the stock MGR's own
-// view (only the client's verified authorizer reply). The issue names
-// ceph-testcontainers-go as the place of record; this experiment lives in
-// this repository.
+// TestCephMgrTicketRefreshSplitIntegration covers the all-ones (general)
+// secret ID and sets that differ during a refresh. Not covered: arm64 and
+// the stock MGR's own view (only the client's verified authorizer reply).
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc
 // (get_rotating_encrypted selects the rotating set by entity type;
@@ -239,6 +237,7 @@ func stockPresent(ctx context.Context, admin *Client, d wipeMgrDump, address msg
 //
 //scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrticketprincipals key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:row mgr-daemon.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrticketprincipals key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
+//scenario:row mgr-daemon.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrticketprincipals key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
 //fixture:isolated fails over the stock MGRs and overrides auth_service_ticket_ttl on every MON at runtime; removes the overrides
@@ -427,7 +426,9 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *Client, ba
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal(entity, "rotating MGR secrets", err)
 	}
-	bound, err := net.Listen("tcp4", ":0")
+	// Dual-stack: the advertised host is the address family of the MON
+	// session (IPv4 or IPv6 rows).
+	bound, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
