@@ -304,7 +304,7 @@ type rbdMigrationSourcesEvidence struct {
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigrationsources key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration-sources
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigrationsources key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration-sources
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a second owned pool and mirror modes; natively migrates two clones (one flattened), a journal-mirrored image and one mirrored by its migration, and is refused a snapshot-mirrored one
+//fixture:isolated adds a second owned pool and mirror modes; natively migrates clones and mirrored images, one refused
 func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
