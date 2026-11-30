@@ -886,13 +886,26 @@ func (r *copyPrimaryChangeRun) loseReplicaBetweenChunks(h *copyChunkHold, lost i
 	r.finishCopyAfterReplicaLoss(h, now, copyKey, writeKey, data, receipt)
 }
 
-// restartCopyAfterReplicaLoss observes the restarted first copy-get with
-// the original request still pending and pauserd still in effect.
+// restartCopyAfterReplicaLoss SIGKILLs lost and observes the restarted
+// first copy-get with the original request still pending and pauserd still
+// in effect (observeCopyRestart).
 func (r *copyPrimaryChangeRun) restartCopyAfterReplicaLoss(h *copyChunkHold, lost int32, firstVersion uint64, receipt *copyChunkLossReceipt) osdFixtureOracle {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	receipt.KillExit = r.recovery.kill(t, ctx, lost)
 	r.recovery.markDown(t, ctx, lost)
+	return r.observeCopyRestart(h, lost, firstVersion, receipt)
+}
+
+// observeCopyRestart lets the destination PG settle without lost, a
+// replica that was killed and marked down, under the same primary, and
+// observes the copy restarted from a first copy-get (asserting firstVersion,
+// zero for none) that is none of the copy-gets sent before, under the same
+// client op, with pauserd in effect; then every survivor drops the
+// temporary object. It returns the settled placement.
+func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, firstVersion uint64, receipt *copyChunkLossReceipt) osdFixtureOracle {
+	t, ctx := r.t, r.ctx
+	t.Helper()
 	var now, last osdFixtureOracle
 	for deadline := time.Now().Add(120 * time.Second); ; {
 		now = poolPlace(t, ctx, 2, r.dest, "")
