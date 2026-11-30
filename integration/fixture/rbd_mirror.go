@@ -197,6 +197,18 @@ type rbdMirrorFixtureReceipt struct {
 		Progress           rbdMirrorProgress  `json:"progress"`
 		Sessions           []rbdMirrorSession `json:"source_osd_sessions"`
 	} `json:"restore"`
+	// GroupSnapshot is the group-snapshot phase: a group holding the
+	// mirrored primary image, one group snapshot, then one mirror snapshot
+	// synchronized to the destination, with both sides' snapshot listings.
+	GroupSnapshot struct {
+		Group                string            `json:"group"`
+		Snapshot             string            `json:"snapshot"`
+		Progress             rbdMirrorProgress `json:"progress"`
+		SourceSHA256         string            `json:"source_sha256"`
+		DestinationSHA256    string            `json:"destination_sha256"`
+		SourceSnapshots      []rbdMirrorSnap   `json:"source_snapshots"`
+		DestinationSnapshots []rbdMirrorSnap   `json:"destination_snapshots"`
+	} `json:"group_snapshot"`
 	Cleanup struct {
 		Attempted  bool `json:"attempted"`
 		Containers int  `json:"containers"`
@@ -205,6 +217,51 @@ type rbdMirrorFixtureReceipt struct {
 	} `json:"cleanup"`
 	Error string `json:"error,omitempty"`
 }
+
+// rbdMirrorSnap is one snapshot of `rbd snap ls --all --format json`: its
+// ID, name and namespace type, and for a group-namespace snapshot the group
+// pool, group and group snapshot it names.
+type rbdMirrorSnap struct {
+	ID            uint64 `json:"id"`
+	Name          string `json:"name"`
+	Namespace     string `json:"namespace"`
+	GroupPool     string `json:"group_pool,omitempty"`
+	Group         string `json:"group,omitempty"`
+	GroupSnapshot string `json:"group_snapshot,omitempty"`
+}
+
+// parseRBDMirrorSnaps projects one `rbd snap ls --all --format json`
+// listing.
+func parseRBDMirrorSnaps(data []byte) ([]rbdMirrorSnap, error) {
+	var listed []struct {
+		ID        uint64 `json:"id"`
+		Name      string `json:"name"`
+		Namespace struct {
+			Type          string `json:"type"`
+			Pool          string `json:"pool"`
+			Group         string `json:"group"`
+			GroupSnapshot string `json:"group snap"`
+		} `json:"namespace"`
+	}
+	if len(data) > 64<<10 || json.Unmarshal(data, &listed) != nil || len(listed) > 16 {
+		return nil, fmt.Errorf("native snapshot listing is malformed: %q", data)
+	}
+	snaps := []rbdMirrorSnap{}
+	for _, s := range listed {
+		snap := rbdMirrorSnap{ID: s.ID, Name: s.Name, Namespace: s.Namespace.Type}
+		if s.Namespace.Type == "group" {
+			snap.GroupPool, snap.Group, snap.GroupSnapshot = s.Namespace.Pool, s.Namespace.Group, s.Namespace.GroupSnapshot
+		}
+		snaps = append(snaps, snap)
+	}
+	return snaps, nil
+}
+
+// The group-snapshot phase's group and group snapshot in the mirrored pool.
+const (
+	rbdMirrorGroup         = "msgr-mirror-group"
+	rbdMirrorGroupSnapshot = "msgr-mirror-gsnap"
+)
 
 // rbdMirrorScope owns the destination cluster, the mirror and the fault.
 // Every mutation is issued once; nothing is retried automatically.
@@ -236,8 +293,9 @@ func (s *rbdMirrorScope) save() error {
 	return os.WriteFile(filepath.Join(s.out, rbdMirrorReceipt), append(raw, '\n'), 0o644)
 }
 
-// controlRBDMirrorRequest serves "rbd-mirror <start|cut|restore|finish>",
-// strictly in that order and once each.
+// controlRBDMirrorRequest serves "rbd-mirror
+// <start|cut|restore|group-snapshot|finish>", strictly in that order and once
+// each.
 func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string) error {
 	fields, err := c.request(out, "rbd-mirror")
 	if err != nil || fields == nil {
@@ -260,6 +318,8 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		admitted = c.rbdMirror != nil && phase == "start" && c.rbdMirror.receipt.Error == ""
 	case "restore":
 		admitted = c.rbdMirror != nil && phase == "cut" && c.rbdMirror.receipt.Error == ""
+	case "group-snapshot":
+		admitted = c.rbdMirror != nil && phase == "restore" && c.rbdMirror.receipt.Error == ""
 	case "finish":
 		admitted = c.rbdMirror != nil && !c.rbdMirror.finished
 	default:
@@ -272,7 +332,7 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		c.rbdMirror = &rbdMirrorScope{out: out}
 	}
 	s := c.rbdMirror
-	bounds := map[string]time.Duration{"start": 10 * time.Minute, "cut": 3 * time.Minute, "restore": 6 * time.Minute, "finish": 3 * time.Minute}
+	bounds := map[string]time.Duration{"start": 10 * time.Minute, "cut": 3 * time.Minute, "restore": 6 * time.Minute, "group-snapshot": 4 * time.Minute, "finish": 3 * time.Minute}
 	actionCtx, stop := context.WithTimeout(ctx, bounds[fields[1]])
 	defer stop()
 	switch fields[1] {
@@ -282,6 +342,8 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		err = c.rbdMirrorCut(actionCtx, s)
 	case "restore":
 		err = c.rbdMirrorRestore(actionCtx, s)
+	case "group-snapshot":
+		err = c.rbdMirrorGroupSnapshot(actionCtx, s)
 	case "finish":
 		err = s.finish(actionCtx)
 	}
@@ -614,6 +676,50 @@ func (c *fixtureCluster) rbdMirrorRestore(ctx context.Context, s *rbdMirrorScope
 		return err
 	}
 	return nil
+}
+
+// rbdMirrorGroupSnapshot puts the mirrored primary image into a group in
+// the mirrored pool, snapshots the group, then takes one mirror snapshot of
+// the image and waits until the destination has it in sync. Both sides'
+// snapshot listings and image digests are recorded; the group and its
+// snapshot stay in the disposable source cluster. librbd/api/Group.cc adds
+// a mirrored image to a group and snapshots it without a mirroring check,
+// and the snapshot-based replayer copies user snapshots only
+// (tools/rbd_mirror/image_replayer/snapshot/Replayer.cc at rbdBaseSource).
+func (c *fixtureCluster) rbdMirrorGroupSnapshot(ctx context.Context, s *rbdMirrorScope) error {
+	r := &s.receipt
+	g := &r.GroupSnapshot
+	g.Group, g.Snapshot = rbdMirrorGroup, rbdMirrorGroupSnapshot
+	spec, group := rbdMirrorPool+"/"+rbdMirrorImage, rbdMirrorPool+"/"+rbdMirrorGroup
+	if _, err := c.rbdMirrorSourceShell(ctx, "rbd group create "+group+" && rbd group image add "+group+" "+spec+" && rbd group snap create "+group+"@"+rbdMirrorGroupSnapshot); err != nil {
+		return fmt.Errorf("native group snapshot: %w", err)
+	}
+	before := r.Restore.Progress
+	if _, err := s.mirror.SourceRBD(ctx, "mirror", "image", "snapshot", spec); err != nil {
+		return fmt.Errorf("native mirror snapshot: %w", err)
+	}
+	var err error
+	if g.Progress, err = s.waitProgress(ctx, func(p rbdMirrorProgress) bool { return p.Remote > before.Remote && p.Local == p.Remote }); err != nil {
+		return fmt.Errorf("mirror snapshot after the group snapshot in sync: %w", err)
+	}
+	if g.SourceSHA256, err = c.rbdMirrorSourceDigest(ctx); err != nil {
+		return err
+	}
+	if g.DestinationSHA256, err = s.destinationDigest(ctx); err != nil {
+		return err
+	}
+	out, err := s.mirror.SourceRBD(ctx, "snap", "ls", "--all", "--format", "json", spec)
+	if err != nil {
+		return fmt.Errorf("source snapshot listing: %w", err)
+	}
+	if g.SourceSnapshots, err = parseRBDMirrorSnaps(out); err != nil {
+		return err
+	}
+	if out, err = s.mirror.DestinationRBD(ctx, "snap", "ls", "--all", "--format", "json", spec); err != nil {
+		return fmt.Errorf("destination snapshot listing: %w", err)
+	}
+	g.DestinationSnapshots, err = parseRBDMirrorSnaps(out)
+	return err
 }
 
 // rbdMirrorEngine is the Docker inventory through which the cleanup confirms

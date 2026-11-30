@@ -339,6 +339,12 @@ func rbdJournalHeldPlan(mode string) (stages, order []string) {
 		return rbdJournalFencedPlan(mode)
 	case rbdJournalVariantFencedPendingHold:
 		return rbdJournalFencedPendingPlan(mode)
+	case rbdJournalVariantFencedBetween:
+		return rbdJournalFencedBetweenPlan(mode)
+	case rbdJournalVariantRollback:
+		return rbdJournalPrimaryRestartBeforeDownStages, rbdJournalRollbackOrder
+	case rbdJournalVariantFencedSpread:
+		return rbdJournalFencedPendingHoldStages, rbdJournalFencedSpreadOrder
 	}
 	return nil, nil
 }
@@ -696,7 +702,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		s.done("unwatch")
 	case rbdJournalVariantFencedHold:
 		// The fence while the append is held, then the stat that probes it.
-		rbdJournalHeldFence(t, s, appendConn, targetRoute, pending)
+		rbdJournalHeldFence(t, s, appendConn, rbdJournalFenceStat(s, targetRoute), pending)
 		s.judge(t, "refusal_recorded")
 		resume(t)
 		select {

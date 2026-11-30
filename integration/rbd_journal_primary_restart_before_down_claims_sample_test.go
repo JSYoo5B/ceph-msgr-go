@@ -164,7 +164,8 @@ func rbdJournalErasureBeforeDownSample(rollback bool) *rbdJournalLostAppendRecor
 			v.ObjectSizes[0], v.ObjectSHA256[0] = locked.ObjectSizes[0], locked.ObjectSHA256[0]
 		}
 		replay, setup := r.Views["replay"], r.Views["setup"]
-		replay.InspectOwned, replay.InspectTotal = nil, n(*setup.InspectTotal)
+		// The native inspection's empty list, as a rolled-back run records it.
+		replay.InspectOwned, replay.InspectTotal = []rbdJournalLostAppendEvent{}, n(*setup.InspectTotal)
 		replay.ImageHeadSHA256, replay.ImageCommit = r.ExpectedHeadBefore, slices.Clone(setup.ImageCommit)
 		replay.LastTag = rbdJournalLostAppendTag{TID: r.Entry.Tag + 1}
 	}

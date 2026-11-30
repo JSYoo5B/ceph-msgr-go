@@ -22,7 +22,9 @@ RBD_THREE_OSD_CAPABILITIES = {"rbd-journal-primary-change", "rbd-journal-replica
                               "rbd-journal-erasure-dead-primary", "rbd-journal-erasure-held-primary-change", "rbd-journal-erasure-pending-hold",
                               "rbd-journal-fenced-hold", "rbd-journal-erasure-fenced-hold", "rbd-journal-primary-restart-before-down",
                               "rbd-journal-fenced-pending-hold", "rbd-journal-erasure-fenced-pending-hold",
-                              "rbd-journal-erasure-primary-restart-before-down"}
+                              "rbd-journal-erasure-primary-restart-before-down", "rbd-journal-fenced-between",
+                              "rbd-journal-erasure-fenced-between", "rbd-journal-erasure-rollback",
+                              "rbd-journal-erasure-fenced-spread"}
 
 
 def broad_rbd_rows(rows):

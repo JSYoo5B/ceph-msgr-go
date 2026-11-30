@@ -31,9 +31,12 @@ import "testing"
 // choices kept explicit here: three appends, all held for the same paused
 // member, none of their local waits canceled, which member is paused, the
 // primary override of the erasure-coded cell, the one stat used to probe the
-// fence and leaving the lock removal to native librbd. Not covered: appends
-// on several connections or to several PGs, a fence that reaches P before
-// some of the appends, and an owner whose OSD connections share one nonce.
+// fence and leaving the lock removal to native librbd. A fence that reaches P
+// between appends is the fenced-between cells
+// (rbd_journal_fenced_between_test.go), and appends on a connection other
+// than the lock's the fenced spread cell (rbd_journal_fenced_spread_test.go).
+// Not covered: appends to several PGs of the journal pool at once, and an
+// owner whose OSD connections share one nonce.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.

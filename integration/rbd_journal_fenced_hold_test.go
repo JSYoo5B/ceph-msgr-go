@@ -123,7 +123,7 @@ func TestCephRBDJournalErasureFencedHoldIntegration(t *testing.T) {
 // file adds.
 const rbdJournalVariantFencedHold = "fenced-hold"
 
-// rbdJournalFencedStatWait bounds the stat sent after the fence: a refusal
+// rbdJournalFencedStatWait bounds the probe sent after the fence: a refusal
 // is immediate, so the bound only keeps a wrong answer from blocking.
 const rbdJournalFencedStatWait = 5 * time.Second
 
@@ -167,7 +167,12 @@ type nativeRBDJournalFence struct {
 	Ops             []nativeRBDJournalHeldOp `json:"ops"`
 	Down            []int32                  `json:"down"`
 	Polls           int                      `json:"polls"`
-	ElapsedMS       int64                    `json:"elapsed_ms"`
+	Also            []struct {
+		PGID  string `json:"pgid"`
+		Epoch uint32 `json:"epoch"`
+		State string `json:"state"`
+	} `json:"also"`
+	ElapsedMS int64 `json:"elapsed_ms"`
 }
 
 type nativeRBDJournalAlign struct {
@@ -245,9 +250,27 @@ func rbdJournalFencedReceipt(t *testing.T, s rbdJournalHeldSteps, action, key st
 // read-only (integration/fixture/rbd_journal.go rbdJournalReadOnly).
 func rbdJournalReadOnlyAction(action string) bool { return strings.HasPrefix(action, "observe-") }
 
+// rbdJournalFenceProbe is the one request that probes a fence on the held
+// appends' connection: the fenced holds' stat, or the fenced-between cells'
+// next append.
+type rbdJournalFenceProbe struct {
+	label string
+	route rbdRoute
+	req   cephmsgr.OSDRequest
+}
+
+// rbdJournalFenceStat is the fenced holds' probe: one stat of the target.
+func rbdJournalFenceStat(s rbdJournalHeldSteps, target rbdRoute) func() rbdJournalFenceProbe {
+	return func() rbdJournalFenceProbe {
+		return rbdJournalFenceProbe{label: "stat_fenced", route: target, req: s.request(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})}
+	}
+}
+
 // rbdJournalHeldFence runs the fence of a fenced-hold cell while the append
-// is held, and the one stat that probes it on the append's connection.
-func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *cephmsgr.OSDConnection, target rbdRoute, pending func() bool) {
+// is held, and the one request that probes it on the append's connection,
+// built only once the fence returned. It returns what the probe's caller
+// was told.
+func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *cephmsgr.OSDConnection, probe func() rbdJournalFenceProbe, pending func() bool) (cephmsgr.OSDReply, error) {
 	t.Helper()
 	f := s.record.Held.Fenced
 	f.Fence = &nativeRBDJournalFence{}
@@ -256,15 +279,16 @@ func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *cephmsgr.OSD
 	// The fenced owner gives up its lock: no compensating unlock is sent
 	// from it, and native librbd removes the record.
 	s.unlocked()
-	statRequest := s.request(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
-	statCtx, cancel := context.WithTimeout(s.ctx, rbdJournalFencedStatWait)
+	x := probe()
+	probeCtx, cancel := context.WithTimeout(s.ctx, rbdJournalFencedStatWait)
 	defer cancel()
-	reply, err := conn.Request(statCtx, statRequest)
-	s.keep("stat_fenced", target, statRequest, reply, err)
-	refusal := rbdLockOwnerLossOutcome("stat_fenced", reply, err)
+	reply, err := conn.Request(probeCtx, x.req)
+	s.keep(x.label, x.route, x.req, reply, err)
+	refusal := rbdLockOwnerLossOutcome(x.label, reply, err)
 	f.Refusal = &refusal
 	f.PendingAfterRefusal = pending()
 	s.done("refusal_recorded")
+	return reply, err
 }
 
 // rbdJournalFencedLocker is the lock record's address native librbd listed

@@ -21,11 +21,30 @@ func rbdJournalBeforeDownWindowClaims(r *rbdJournalLostAppendRecord, acting []in
 	text := rbdJournalHeldText
 	address := p.AddressBefore
 	k := p.KeepUp
-	if k == nil || k.OSD != h.Primary || !slices.Equal(k.Commands, []string{fmt.Sprintf("osd add-nodown %d", h.Primary)}) || !k.Before.Up || slices.Contains(k.Before.State, "nodown") ||
+	rollback := rbdJournalHeldMode(h.Mode) == rbdJournalVariantRollback
+	commands := []string{fmt.Sprintf("osd add-nodown %d", h.Primary)}
+	if rollback {
+		commands = append(commands, fmt.Sprintf("osd add-nodown %d", h.Replica))
+	}
+	if k == nil || k.OSD != h.Primary || !slices.Equal(k.Commands, commands) || !k.Before.Up || slices.Contains(k.Before.State, "nodown") ||
 		!k.After.Up || !slices.Contains(k.After.State, "nodown") || k.After.Epoch <= k.Before.Epoch || address == "" || k.Before.Address != address || k.After.Address != address ||
 		k.Before.OSD != h.Primary || k.After.OSD != h.Primary || len(k.After.Down) != 0 {
-		fail("keep-up: osd.%d at %s was not flagged nodown by exactly one command, up before and after: %s", h.Primary, address, text(k))
+		fail("keep-up: osd.%d at %s was not flagged nodown by exactly the commands %v, up before and after: %s", h.Primary, address, commands, text(k))
 		return
+	}
+	if rollback {
+		// The killed shard is flagged after the primary, up before and after.
+		sb, sa := k.ShardBefore, k.ShardAfter
+		if k.Shard == nil || *k.Shard != h.Replica || sb == nil || sa == nil || sb.OSD != h.Replica || sa.OSD != h.Replica || !sb.Up || slices.Contains(sb.State, "nodown") ||
+			!sa.Up || !slices.Contains(sa.State, "nodown") || sa.Epoch <= k.After.Epoch || len(sa.Down) != 0 {
+			fail("keep-up: the shard osd.%d was not flagged nodown after the primary, up before and after: %s", h.Replica, text(k))
+			return
+		}
+		if h.SentAtEpoch < sa.Epoch {
+			fail("keep-up: the appends were placed at epoch %d, before the shard's flag at epoch %d", h.SentAtEpoch, sa.Epoch)
+		}
+	} else if k.Shard != nil || k.ShardBefore != nil || k.ShardAfter != nil {
+		fail("keep-up: a shard was flagged outside the rollback cell: %s", text(k))
 	}
 	if h.SentAtEpoch < k.After.Epoch {
 		fail("keep-up: the appends were placed at epoch %d, before the flag's epoch %d", h.SentAtEpoch, k.After.Epoch)
@@ -99,6 +118,16 @@ func rbdJournalBeforeDownBackClaims(r *rbdJournalLostAppendRecord, placed *nativ
 	windowEnd, endErr := time.Parse(time.RFC3339Nano, end.UTC)
 	if err != nil || endErr != nil || !started.After(windowEnd) {
 		fail("observe-primary-back: osd.%d was not started after the window (started %q, window to %q)", h.Primary, p.StartedUTC, end.UTC)
+	}
+	if rbdJournalHeldMode(h.Mode) == rbdJournalVariantRollback {
+		// The killed shard came back first, after the window.
+		shard, shardErr := time.Parse(time.RFC3339Nano, p.ShardStartedUTC)
+		if shardErr != nil || endErr != nil || !shard.After(windowEnd) || err != nil || !shard.Before(started) {
+			fail("observe-primary-back: the shard osd.%d was not started after the window and before osd.%d (shard %q, primary %q, window to %q)", h.Replica, h.Primary,
+				p.ShardStartedUTC, p.StartedUTC, end.UTC)
+		}
+	} else if p.ShardStartedUTC != "" {
+		fail("observe-primary-back: a shard was started outside the rollback cell")
 	}
 	if !back.Settled || len(back.Down) != 0 || back.OSD != -1 || len(back.Ops) != 0 {
 		fail("observe-primary-back: osd.%d is not up again with every OSD up: %s", h.Primary, text(back))
