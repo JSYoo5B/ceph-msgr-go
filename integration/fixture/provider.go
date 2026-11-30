@@ -247,6 +247,11 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 		// Dedicated short-ticket authentication below retains its own TTL.
 		auth = 120 * time.Second
 	}
+	if p.admits(capOSDFrozenTickets) {
+		// An OSD paused for up to 16 s must still present a decodable
+		// AUTH ticket when it resumes (osd_frozen_tickets.go).
+		auth = 120 * time.Second
+	}
 	if p.admits(capOSDLongTickets) {
 		// This placement-only recipe can spend tens of seconds in native
 		// controls. A 12 s ticket leaves only 3 s at renewal, less than one

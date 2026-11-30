@@ -62,7 +62,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureIntegration(t 
 // source pool's eight PGs has that shape for a destination PG, the
 // destination is renamed onto another PG (heldCommitPlacement).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1tok2m2copyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1tok2m2copyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, restores owned pools and profiles
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureLossIntegration(t *testing.T) {
@@ -90,7 +90,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureIntegration(t 
 // parity shards; with the destination primary, the frozen OSD and the
 // source primary excluded, a destination replica is left to lose in it.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2tok3m1copyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2tok3m1copyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, restores owned pools and profiles
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossIntegration(t *testing.T) {
@@ -109,7 +109,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossIntegratio
 // Every second copy-get starts inside a stripe of the source and reads the
 // clone's extent from its three data shards.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1tok2m2copyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1tok2m2copyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, allocates owned snapshots
 func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureSnapshotLossIntegration(t *testing.T) {
@@ -122,7 +122,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureSnapshotLossIn
 // four OSDs; the held cells need the frozen destination shard on one of the
 // source's two parity shards.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2tok3m1copyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2tok3m1copyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, allocates owned snapshots
 func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureSnapshotLossIntegration(t *testing.T) {
