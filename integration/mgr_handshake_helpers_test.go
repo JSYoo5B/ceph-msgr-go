@@ -125,8 +125,10 @@ func (l handshakeLog) kinds(kinds ...string) []handshakeEvent {
 	return out
 }
 
-// mgrHandshakeLog requests the handshake events daemon ("osd" or "mgr" and
-// its name) logged for connections to endpoints ("<ip>:<port>/<nonce>").
+// mgrHandshakeLog requests the handshake events daemon ("osd", "mgr" or
+// "mon" and its name) logged for connections to endpoints
+// ("<ip>:<port>/<nonce>" for a msgr2 entry, "any:<ip>:<port>/<nonce>" for
+// an address of type ANY).
 func mgrHandshakeLog(t *testing.T, ctx context.Context, control, label, kind, name string, endpoints ...string) handshakeLog {
 	t.Helper()
 	args := append([]string{label, kind, name}, endpoints...)
