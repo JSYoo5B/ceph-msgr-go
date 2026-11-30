@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -209,7 +210,12 @@ type rbdMirrorFixtureReceipt struct {
 		SourceSnapshots      []rbdMirrorSnap   `json:"source_snapshots"`
 		DestinationSnapshots []rbdMirrorSnap   `json:"destination_snapshots"`
 	} `json:"group_snapshot"`
-	Cleanup struct {
+	// JournalGroupSnapshot is the journal-group-snapshot phase: a second
+	// image mirrored in journal mode, put into a group of its own and
+	// snapshotted there, with both sides' snapshot listings once the
+	// destination replayed the journal.
+	JournalGroupSnapshot rbdMirrorJournalGroupReceipt `json:"journal_group_snapshot"`
+	Cleanup              struct {
 		Attempted  bool `json:"attempted"`
 		Containers int  `json:"containers"`
 		Confirmed  bool `json:"confirmed"`
@@ -263,6 +269,43 @@ const (
 	rbdMirrorGroupSnapshot = "msgr-mirror-gsnap"
 )
 
+// The journal-group-snapshot phase's image, its writes, and its group and
+// group snapshot in the mirrored pool.
+const (
+	rbdMirrorJournalImage         = "jpath"
+	rbdMirrorJournalImageSize     = 1 << 20
+	rbdMirrorJournalWrites        = 4
+	rbdMirrorJournalWriteSize     = 4 << 10
+	rbdMirrorJournalGroup         = "msgr-mirror-jgroup"
+	rbdMirrorJournalGroupSnapshot = "msgr-mirror-jgsnap"
+	// rbdMirrorJournalReplayBound bounds the poll for the destination's
+	// replay of the group snapshot's journal event.
+	rbdMirrorJournalReplayBound = 2 * time.Minute
+)
+
+// rbdMirrorJournalGroupReceipt is the journal-group-snapshot receipt. State and
+// Description are the destination image's mirror status, EntriesBehind the
+// replay lag its description reports, and DestinationStderr the stderr
+// lines of the destination's last snapshot listing, which the test judges.
+type rbdMirrorJournalGroupReceipt struct {
+	Image                string          `json:"image"`
+	Group                string          `json:"group"`
+	Snapshot             string          `json:"snapshot"`
+	SourceImageID        string          `json:"source_image_id"`
+	Features             []string        `json:"features"`
+	State                string          `json:"state"`
+	Description          string          `json:"description"`
+	EntriesBehind        *int64          `json:"entries_behind_primary"`
+	Polls                int             `json:"polls"`
+	ReplaySeconds        float64         `json:"replay_seconds"`
+	DestinationImageID   string          `json:"destination_image_id"`
+	DestinationSHA256    string          `json:"destination_object_sha256"`
+	SourceSnapshots      []rbdMirrorSnap `json:"source_snapshots"`
+	DestinationSnapshots []rbdMirrorSnap `json:"destination_snapshots"`
+	DestinationGroups    []string        `json:"destination_groups"`
+	DestinationStderr    []string        `json:"destination_snapshot_stderr"`
+}
+
 // rbdMirrorScope owns the destination cluster, the mirror and the fault.
 // Every mutation is issued once; nothing is retried automatically.
 type rbdMirrorScope struct {
@@ -294,8 +337,8 @@ func (s *rbdMirrorScope) save() error {
 }
 
 // controlRBDMirrorRequest serves "rbd-mirror
-// <start|cut|restore|group-snapshot|finish>", strictly in that order and once
-// each.
+// <start|cut|restore|group-snapshot|journal-group-snapshot|finish>", strictly
+// in that order and once each.
 func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string) error {
 	fields, err := c.request(out, "rbd-mirror")
 	if err != nil || fields == nil {
@@ -320,6 +363,8 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		admitted = c.rbdMirror != nil && phase == "cut" && c.rbdMirror.receipt.Error == ""
 	case "group-snapshot":
 		admitted = c.rbdMirror != nil && phase == "restore" && c.rbdMirror.receipt.Error == ""
+	case "journal-group-snapshot":
+		admitted = c.rbdMirror != nil && phase == "group-snapshot" && c.rbdMirror.receipt.Error == ""
 	case "finish":
 		admitted = c.rbdMirror != nil && !c.rbdMirror.finished
 	default:
@@ -332,7 +377,8 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		c.rbdMirror = &rbdMirrorScope{out: out}
 	}
 	s := c.rbdMirror
-	bounds := map[string]time.Duration{"start": 10 * time.Minute, "cut": 3 * time.Minute, "restore": 6 * time.Minute, "group-snapshot": 4 * time.Minute, "finish": 3 * time.Minute}
+	bounds := map[string]time.Duration{"start": 10 * time.Minute, "cut": 3 * time.Minute, "restore": 6 * time.Minute, "group-snapshot": 4 * time.Minute,
+		"journal-group-snapshot": 8 * time.Minute, "finish": 3 * time.Minute}
 	actionCtx, stop := context.WithTimeout(ctx, bounds[fields[1]])
 	defer stop()
 	switch fields[1] {
@@ -344,6 +390,8 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		err = c.rbdMirrorRestore(actionCtx, s)
 	case "group-snapshot":
 		err = c.rbdMirrorGroupSnapshot(actionCtx, s)
+	case "journal-group-snapshot":
+		err = c.rbdMirrorJournalGroupSnapshot(actionCtx, s)
 	case "finish":
 		err = s.finish(actionCtx)
 	}
@@ -722,6 +770,191 @@ func (c *fixtureCluster) rbdMirrorGroupSnapshot(ctx context.Context, s *rbdMirro
 	return err
 }
 
+// rbdMirrorJournalGroupSnapshot creates a second image with journaling in
+// the mirrored pool, enables its mirroring in journal mode, writes to it
+// and polls until the destination replays it with no entry behind the
+// primary; it then puts the image into a group of its own and snapshots the
+// group, and polls, within rbdMirrorJournalReplayBound, until the
+// destination image lists a snapshot of the source's member snapshot name
+// with no entry behind the primary. At rbdBaseSource,
+// Group<I>::snap_create (librbd/api/Group.cc) creates the member snapshot
+// through Operations::execute_snap_create, whose request appends a
+// SnapCreateEvent carrying the group namespace to the journal
+// (librbd/operation/SnapshotCreateRequest.cc, librbd/journal/Types.cc), and
+// the journal replayer replays that event as it is
+// (librbd/journal/Replay.cc; tools/rbd_mirror/image_replayer/journal/
+// EventPreprocessor.cc rewrites rename events only). Both sides' listings,
+// the digest of the destination's data object and its group listing are
+// recorded, and the stderr of the destination's last listing: librbd cannot
+// resolve a group namespace whose group is not in that cluster
+// (librbd/api/Snapshot.cc GetGroupVisitor). The source's bytes are the
+// test's Go reads.
+func (c *fixtureCluster) rbdMirrorJournalGroupSnapshot(ctx context.Context, s *rbdMirrorScope) error {
+	g := &s.receipt.JournalGroupSnapshot
+	g.Image, g.Group, g.Snapshot = rbdMirrorJournalImage, rbdMirrorJournalGroup, rbdMirrorJournalGroupSnapshot
+	spec, group := rbdMirrorPool+"/"+rbdMirrorJournalImage, rbdMirrorPool+"/"+rbdMirrorJournalGroup
+	create := fmt.Sprintf("rbd create %s --size %d --object-size 1M --image-feature layering,exclusive-lock,journaling && rbd mirror image enable %s journal && "+
+		"rbd bench --io-type write --io-size %d --io-total %d --io-pattern seq %s >/dev/null", spec, rbdMirrorJournalImageSize, spec, rbdMirrorJournalWriteSize,
+		rbdMirrorJournalWrites*rbdMirrorJournalWriteSize, spec)
+	if _, err := c.rbdMirrorSourceShell(ctx, create); err != nil {
+		return fmt.Errorf("native journal-mirrored image: %w", err)
+	}
+	info, err := c.rbdMirrorSourceShell(ctx, "rbd info --format json "+spec)
+	if err != nil {
+		return err
+	}
+	var parsed struct {
+		ID       string   `json:"id"`
+		Features []string `json:"features"`
+	}
+	if len(info) > 64<<10 || json.Unmarshal(info, &parsed) != nil || parsed.ID == "" {
+		return fmt.Errorf("native image info is malformed: %q", info)
+	}
+	g.SourceImageID, g.Features = parsed.ID, parsed.Features
+	// poll reads the destination's listing and status until done holds.
+	poll := func(bound time.Duration, done func() bool) error {
+		bounded, stop := context.WithTimeout(ctx, bound)
+		defer stop()
+		for {
+			g.Polls++
+			stdout, stderr, err := s.destinationShell(bounded, "rbd snap ls --all --format json "+spec)
+			if err == nil {
+				g.DestinationSnapshots, err = parseRBDMirrorSnaps(stdout)
+				g.DestinationStderr = rbdMirrorStderrLines(stderr)
+			}
+			if err == nil {
+				g.State, g.Description, g.EntriesBehind, err = s.journalStatus(bounded, spec)
+			}
+			if err == nil && g.State == "up+replaying" && g.EntriesBehind != nil && *g.EntriesBehind == 0 && done() {
+				return nil
+			}
+			last := err
+			if err := sleepContext(bounded, 2*time.Second); err != nil {
+				return errors.Join(err, last)
+			}
+		}
+	}
+	// The destination bootstraps the image and replays the writes first.
+	if err := poll(rbdMirrorSyncBound, func() bool { return true }); err != nil {
+		return fmt.Errorf("journal-mirrored image at the destination: %w", err)
+	}
+	if _, err := c.rbdMirrorSourceShell(ctx, "rbd group create "+group+" && rbd group image add "+group+" "+spec+" && rbd group snap create "+group+"@"+
+		rbdMirrorJournalGroupSnapshot); err != nil {
+		return fmt.Errorf("native group snapshot: %w", err)
+	}
+	out, err := s.mirror.SourceRBD(ctx, "snap", "ls", "--all", "--format", "json", spec)
+	if err != nil {
+		return fmt.Errorf("source snapshot listing: %w", err)
+	}
+	if g.SourceSnapshots, err = parseRBDMirrorSnaps(out); err != nil {
+		return err
+	}
+	// The member snapshot's name at the destination, with no entry behind
+	// the primary.
+	started := time.Now()
+	if err := poll(rbdMirrorJournalReplayBound, func() bool { return rbdMirrorSnapNamed(g.DestinationSnapshots, g.SourceSnapshots) }); err != nil {
+		return fmt.Errorf("the destination did not replay the group snapshot within %v: %w", rbdMirrorJournalReplayBound, err)
+	}
+	g.ReplaySeconds = time.Since(started).Seconds()
+	// The destination's data object, read with native librados: an `rbd
+	// export` of the journal-mirrored image did not complete within a
+	// minute on either cluster, so the bytes are compared object to object.
+	info, _, err = s.destinationShell(ctx, "rbd info --format json "+spec)
+	if err != nil {
+		return err
+	}
+	parsed.ID = ""
+	if len(info) > 64<<10 || json.Unmarshal(info, &parsed) != nil || parsed.ID == "" {
+		return fmt.Errorf("destination image info is malformed: %q", info)
+	}
+	g.DestinationImageID = parsed.ID
+	out, _, err = s.destinationShell(ctx, "set -o pipefail 2>/dev/null; rados -p "+rbdMirrorPool+" get rbd_data."+parsed.ID+".0000000000000000 - | sha256sum")
+	if err != nil {
+		return fmt.Errorf("destination data object: %w", err)
+	}
+	if g.DestinationSHA256, err = rbdMirrorParseDigest(out); err != nil {
+		return err
+	}
+	stdout, _, err := s.destinationShell(ctx, "rbd group ls --format json "+rbdMirrorPool)
+	if err != nil {
+		return fmt.Errorf("destination group listing: %w", err)
+	}
+	if len(stdout) > 4<<10 || json.Unmarshal(stdout, &g.DestinationGroups) != nil || g.DestinationGroups == nil {
+		return fmt.Errorf("destination group listing is malformed: %q", stdout)
+	}
+	return nil
+}
+
+// rbdMirrorSnapNamed says whether a destination listing names every
+// group-namespace snapshot of a source listing that has one.
+func rbdMirrorSnapNamed(destination, source []rbdMirrorSnap) bool {
+	found := 0
+	for _, s := range source {
+		if s.Namespace != "group" {
+			continue
+		}
+		found++
+		if !slices.ContainsFunc(destination, func(d rbdMirrorSnap) bool { return d.Name == s.Name }) {
+			return false
+		}
+	}
+	return found != 0
+}
+
+// rbdMirrorStderrLines splits bounded native stderr into at most 16
+// non-empty lines.
+func rbdMirrorStderrLines(stderr []byte) []string {
+	lines := []string{}
+	for _, line := range strings.Split(string(stderr), "\n") {
+		if line = strings.TrimSpace(line); line != "" && len(lines) < 16 {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// destinationShell runs one native shell recipe in the destination's client
+// container and returns its stdout and stderr.
+func (s *rbdMirrorScope) destinationShell(ctx context.Context, script string) ([]byte, []byte, error) {
+	target, err := s.destination.ClientContainer(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	result, err := s.destination.RunNativeCommand(ctx, target, ceph.NativeCommand{Argv: []string{"sh", "-c", script}, Timeout: time.Minute, MaxStdout: 64 << 10, MaxStderr: 16 << 10,
+		Label: "RBD mirror destination recipe"})
+	if err != nil {
+		return nil, nil, err
+	}
+	if !result.Complete() || result.ExitCode != 0 {
+		return nil, nil, fmt.Errorf("destination recipe exit=%d complete=%t: %s", result.ExitCode, result.Complete(), bytes.TrimSpace(result.Stderr))
+	}
+	return result.Stdout, result.Stderr, nil
+}
+
+// journalStatus reads the destination image's mirror status: its state, its
+// description and the replay lag a journal replayer's description reports
+// after "replaying, " (tools/rbd_mirror/image_replayer/journal/Replayer.cc).
+func (s *rbdMirrorScope) journalStatus(ctx context.Context, spec string) (string, string, *int64, error) {
+	stdout, _, err := s.destinationShell(ctx, "rbd mirror image status --format json "+spec)
+	if err != nil {
+		return "", "", nil, err
+	}
+	var status struct {
+		State       string `json:"state"`
+		Description string `json:"description"`
+	}
+	if len(stdout) > 64<<10 || json.Unmarshal(stdout, &status) != nil {
+		return "", "", nil, fmt.Errorf("destination mirror status is malformed: %q", stdout)
+	}
+	var progress struct {
+		EntriesBehind *int64 `json:"entries_behind_primary"`
+	}
+	if _, detail, ok := strings.Cut(status.Description, ", "); ok {
+		_ = json.Unmarshal([]byte(detail), &progress)
+	}
+	return status.State, status.Description, progress.EntriesBehind, nil
+}
+
 // rbdMirrorEngine is the Docker inventory through which the cleanup confirms
 // removal independently of the owned handles.
 type rbdMirrorEngine interface {
@@ -862,10 +1095,17 @@ func (c *fixtureCluster) rbdMirrorSourceShell(ctx context.Context, script string
 	return result.Stdout, nil
 }
 
-const rbdMirrorExportDigest = "rbd export " + rbdMirrorPool + "/" + rbdMirrorImage + " - --no-progress | sha256sum"
+// rbdMirrorExportDigest is the native recipe of one mirrored image's digest.
+func rbdMirrorExportDigest(image string) string {
+	return "rbd export " + rbdMirrorPool + "/" + image + " - --no-progress | sha256sum"
+}
 
 func (c *fixtureCluster) rbdMirrorSourceDigest(ctx context.Context) (string, error) {
-	out, err := c.rbdMirrorSourceShell(ctx, "set -o pipefail 2>/dev/null; "+rbdMirrorExportDigest)
+	return c.rbdMirrorSourceDigestOf(ctx, rbdMirrorImage)
+}
+
+func (c *fixtureCluster) rbdMirrorSourceDigestOf(ctx context.Context, image string) (string, error) {
+	out, err := c.rbdMirrorSourceShell(ctx, "set -o pipefail 2>/dev/null; "+rbdMirrorExportDigest(image))
 	if err != nil {
 		return "", err
 	}
@@ -883,11 +1123,15 @@ func rbdMirrorParseDigest(out []byte) (string, error) {
 // destinationDigest exports the destination image through the destination's
 // own client container.
 func (s *rbdMirrorScope) destinationDigest(ctx context.Context) (string, error) {
+	return s.destinationDigestOf(ctx, rbdMirrorImage)
+}
+
+func (s *rbdMirrorScope) destinationDigestOf(ctx context.Context, image string) (string, error) {
 	target, err := s.destination.ClientContainer(ctx)
 	if err != nil {
 		return "", err
 	}
-	result, err := s.destination.RunNativeCommand(ctx, target, ceph.NativeCommand{Argv: []string{"sh", "-c", "set -o pipefail 2>/dev/null; " + rbdMirrorExportDigest}, Timeout: time.Minute, MaxStdout: 4 << 10, MaxStderr: 16 << 10, Label: "RBD mirror destination export"})
+	result, err := s.destination.RunNativeCommand(ctx, target, ceph.NativeCommand{Argv: []string{"sh", "-c", "set -o pipefail 2>/dev/null; " + rbdMirrorExportDigest(image)}, Timeout: time.Minute, MaxStdout: 4 << 10, MaxStderr: 16 << 10, Label: "RBD mirror destination export"})
 	if err != nil {
 		return "", err
 	}
@@ -899,11 +1143,15 @@ func (s *rbdMirrorScope) destinationDigest(ctx context.Context) (string, error) 
 
 // waitDestination polls the destination's bytes until they match want.
 func (s *rbdMirrorScope) waitDestination(ctx context.Context, want string) (string, error) {
+	return s.waitDestinationOf(ctx, rbdMirrorImage, want)
+}
+
+func (s *rbdMirrorScope) waitDestinationOf(ctx context.Context, image, want string) (string, error) {
 	ctx, stop := context.WithTimeout(ctx, rbdMirrorSyncBound)
 	defer stop()
 	var last error
 	for {
-		got, err := s.destinationDigest(ctx)
+		got, err := s.destinationDigestOf(ctx, image)
 		if err == nil && got == want {
 			return got, nil
 		}
