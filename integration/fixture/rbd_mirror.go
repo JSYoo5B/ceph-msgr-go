@@ -272,8 +272,10 @@ const (
 // The journal-group-snapshot phase's image, its writes, and its group and
 // group snapshot in the mirrored pool.
 const (
-	rbdMirrorJournalImage         = "jpath"
-	rbdMirrorJournalImageSize     = 1 << 20
+	rbdMirrorJournalImage = "jpath"
+	// rbdMirrorJournalImageSize is the image's size as `rbd create --size`
+	// takes it, one 1 MiB object.
+	rbdMirrorJournalImageSize     = "1M"
 	rbdMirrorJournalWrites        = 4
 	rbdMirrorJournalWriteSize     = 4 << 10
 	rbdMirrorJournalGroup         = "msgr-mirror-jgroup"
@@ -793,7 +795,7 @@ func (c *fixtureCluster) rbdMirrorJournalGroupSnapshot(ctx context.Context, s *r
 	g := &s.receipt.JournalGroupSnapshot
 	g.Image, g.Group, g.Snapshot = rbdMirrorJournalImage, rbdMirrorJournalGroup, rbdMirrorJournalGroupSnapshot
 	spec, group := rbdMirrorPool+"/"+rbdMirrorJournalImage, rbdMirrorPool+"/"+rbdMirrorJournalGroup
-	create := fmt.Sprintf("rbd create %s --size %d --object-size 1M --image-feature layering,exclusive-lock,journaling && rbd mirror image enable %s journal && "+
+	create := fmt.Sprintf("rbd create %s --size %s --object-size 1M --image-feature layering,exclusive-lock,journaling && rbd mirror image enable %s journal && "+
 		"rbd bench --io-type write --io-size %d --io-total %d --io-pattern seq %s >/dev/null", spec, rbdMirrorJournalImageSize, spec, rbdMirrorJournalWriteSize,
 		rbdMirrorJournalWrites*rbdMirrorJournalWriteSize, spec)
 	if _, err := c.rbdMirrorSourceShell(ctx, create); err != nil {
@@ -856,9 +858,8 @@ func (c *fixtureCluster) rbdMirrorJournalGroupSnapshot(ctx context.Context, s *r
 		return fmt.Errorf("the destination did not replay the group snapshot within %v: %w", rbdMirrorJournalReplayBound, err)
 	}
 	g.ReplaySeconds = time.Since(started).Seconds()
-	// The destination's data object, read with native librados: an `rbd
-	// export` of the journal-mirrored image did not complete within a
-	// minute on either cluster, so the bytes are compared object to object.
+	// The destination's data object, read with native librados: the test
+	// compares it with its own Go read of the source's.
 	info, _, err = s.destinationShell(ctx, "rbd info --format json "+spec)
 	if err != nil {
 		return err
