@@ -61,6 +61,12 @@ const (
 	// DaemonLeasePauseFailed: the fixture's pause call failed; a daemon it
 	// may have frozen was resumed, and the failure is the fixture's.
 	DaemonLeasePauseFailed = "pause-failed"
+	// DaemonLeaseKilled: an end with kill SIGKILLed the paused daemon, which
+	// stopped with the record's ExitCode without running again.
+	DaemonLeaseKilled = "killed"
+	// DaemonLeaseKillFailed: the fixture's kill call failed and the daemon
+	// was resumed instead; the failure is the fixture's.
+	DaemonLeaseKillFailed = "kill-failed"
 )
 
 // DaemonLeaseRecord is the fixture's record of a lease at one transition.
@@ -74,6 +80,8 @@ type DaemonLeaseRecord struct {
 	Deadline int64  `json:"deadline,omitempty"`
 	PausedAt int64  `json:"paused_at,omitempty"`
 	EndedAt  int64  `json:"ended_at,omitempty"`
+	// ExitCode is the stopped daemon's exit code of a killed lease.
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // Paused says whether the daemon was paused under the lease.
@@ -133,8 +141,10 @@ func (l *DaemonLease) Pause(ctx context.Context) (DaemonLeaseRecord, error) {
 	return r, err
 }
 
-// End ends the lease, why being "resume", "cancel" or "cleanup", and returns
-// the fixture's ended record. A lease that is already ended, by an earlier
+// End ends the lease, why being "resume", "cancel", "cleanup" or "kill", and
+// returns the fixture's ended record. With "kill" the fixture SIGKILLs the
+// paused daemon instead of resuming it (DaemonLeaseKilled), so it does not
+// run again until a control starts it. A lease that is already ended, by an earlier
 // end or by its deadline, is not ended again. Otherwise End publishes the
 // end also when ctx has already ended, since only the end keeps a pause
 // that is still on its way from running, and then waits for the ended

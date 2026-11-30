@@ -78,6 +78,27 @@ func TestDaemonLeaseRequestsKeepTheFixtureWireFormat(t *testing.T) {
 	if other := NewDaemonLease(dir, "osd", "2", deadline); other.ID == l.ID {
 		t.Fatal("two leases share an ID")
 	}
+	// A kill end names the lease with "kill", and its record carries the
+	// stopped daemon's exit code.
+	dir = t.TempDir()
+	killed := NewDaemonLease(dir, "osd", "3", deadline)
+	records := make(chan DaemonLeaseRecord, 1)
+	go func() {
+		r, err := killed.End(ctx, "kill")
+		if err != nil {
+			t.Error(err)
+		}
+		records <- r
+	}()
+	id, data = pendingEnvelope(t, ctx, dir, "end-daemon-lease")
+	if want := id + " " + strconv.FormatInt(killed.ID, 10) + " kill\n"; data != want {
+		t.Fatalf("kill end request %q, want %q", data, want)
+	}
+	code := 137
+	acknowledge(t, dir, killed, DaemonLeaseRecord{State: DaemonLeaseEnded, Reason: DaemonLeaseKilled, End: "kill", ExitCode: &code})
+	if r := <-records; r.Reason != DaemonLeaseKilled || r.ExitCode == nil || *r.ExitCode != 137 {
+		t.Fatal("killed record", r)
+	}
 }
 
 // A lease is settled only by the fixture's ended acknowledgement: its paused
