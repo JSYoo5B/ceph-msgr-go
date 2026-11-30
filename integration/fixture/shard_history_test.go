@@ -24,6 +24,9 @@ type fakeShardHistory struct {
 	noResume  bool
 	noReader  bool
 	removeErr bool
+	// running is the check of stopped that finds the lost OSD's container
+	// running: "before" or "after" the copy, "" for neither.
+	running string
 }
 
 func newFakeShardHistory() *fakeShardHistory {
@@ -52,6 +55,18 @@ func (f *fakeShardHistory) pause(context.Context, int) (func(context.Context) er
 		return nil, err
 	}
 	return func(context.Context) error { return f.step("resume") }, err
+}
+
+func (f *fakeShardHistory) stopped(context.Context, int) (bool, error) {
+	checks := 0
+	for _, event := range f.events {
+		if event == "stopped" {
+			checks++
+		}
+	}
+	err := f.step("stopped")
+	// The first check is before the copy, the second after it.
+	return f.running != "before" && (f.running != "after" || checks == 0), err
 }
 
 func (f *fakeShardHistory) copyStore(context.Context, int, shardHistoryReader) (int64, error) {
@@ -85,7 +100,7 @@ const shardHistoryTool = "ceph-objectstore-tool --no-mon-config --data-path /sha
 func TestCaptureShardHistoryCopiesPausedStoreAndReadsOnlyTheCopy(t *testing.T) {
 	out := t.TempDir()
 	engine := newFakeShardHistory()
-	shard := captureShardHistory(context.Background(), engine, out, "4.2", 1, 2)
+	shard := captureShardHistory(context.Background(), engine, out, "4.2", 1, 2, false)
 	want := []string{"reader", "pause", "copy", "resume", "whoami /shard/ceph-2/whoami", "layout /shard/ceph-2",
 		"info " + shardHistoryTool, "log " + shardHistoryTool, "remove"}
 	if !slices.Equal(engine.events, want) {
@@ -140,7 +155,7 @@ func TestCaptureShardHistoryFailuresResumeAndRemove(t *testing.T) {
 	} {
 		engine := newFakeShardHistory()
 		c.change(engine)
-		shard := captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2)
+		shard := captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2, false)
 		if !slices.Equal(engine.events, c.steps) {
 			t.Errorf("%s: steps = %q, want %q", name, engine.events, c.steps)
 		}
@@ -156,12 +171,12 @@ func TestCaptureShardHistoryFailuresResumeAndRemove(t *testing.T) {
 	// complete read; a reader that never existed has nothing to remove.
 	engine := newFakeShardHistory()
 	engine.removeErr = true
-	if shard := captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2); shard.ReaderRemoved || !strings.Contains(shard.Failure, "remove the reader and its copy") {
+	if shard := captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2, false); shard.ReaderRemoved || !strings.Contains(shard.Failure, "remove the reader and its copy") {
 		t.Fatalf("unremoved reader accepted: %+v", shard)
 	}
 	engine = newFakeShardHistory()
 	engine.fail, engine.noReader = "reader", true
-	if shard := captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2); shard.ReaderRemoved || !slices.Equal(engine.events, []string{"reader"}) {
+	if shard := captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2, false); shard.ReaderRemoved || !slices.Equal(engine.events, []string{"reader"}) {
 		t.Fatalf("missing reader: %+v %q", shard, engine.events)
 	}
 }
@@ -206,7 +221,7 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 	out := t.TempDir()
 	engine := newFakeShardHistory()
 	// Index 1 is osd.2, the store the fake answers for; index 0 is osd.1.
-	receipt, err := captureShardHistories(context.Background(), engine, out, before, []int{0, 1, 2, 3})
+	receipt, err := captureShardHistories(context.Background(), engine, out, before, []int{0, 1, 2, 3}, -1)
 	if err == nil || receipt.Complete || len(receipt.Shards) != 1 || receipt.Shards[0].Failure == "" || !strings.Contains(err.Error(), "4.2s0 on osd.1") {
 		t.Fatalf("a wrong first store continued: %+v %v", receipt, err)
 	}
@@ -216,7 +231,7 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 	if receipt.Schema != 1 || receipt.Source != nativeEncoderCommit || receipt.PGID != "4.2" || len(receipt.BeforeSHA256) != 64 {
 		t.Fatalf("receipt provenance: %+v", receipt)
 	}
-	if _, err := captureShardHistories(context.Background(), newFakeShardHistory(), out, []byte(`{"pgid":"4.2","acting":[9,2]}`), []int{0, 1, 2, 3}); err == nil {
+	if _, err := captureShardHistories(context.Background(), newFakeShardHistory(), out, []byte(`{"pgid":"4.2","acting":[9,2]}`), []int{0, 1, 2, 3}, -1); err == nil {
 		t.Fatal("an acting member that is not owned was captured")
 	}
 
@@ -224,14 +239,14 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 	// shards are captured in order around it.
 	engine = newFakeShardHistory()
 	before = []byte(`{"pgid":"4.2","acting":[2147483647,2,2147483647,2]}`)
-	if _, err := captureShardHistories(context.Background(), engine, out, before, []int{2}); err == nil {
+	if _, err := captureShardHistories(context.Background(), engine, out, before, []int{2}, -1); err == nil {
 		t.Fatal("a repeated member beside empty positions was captured")
 	}
 	engine = newFakeShardHistory()
 	before = []byte(`{"pgid":"4.2","acting":[2147483647,2,3]}`)
 	engine.fail = "pause"
 	engine.noResume = true
-	receipt, err = captureShardHistories(context.Background(), engine, out, before, []int{2, 3})
+	receipt, err = captureShardHistories(context.Background(), engine, out, before, []int{2, 3}, -1)
 	if err == nil || len(receipt.Shards) != 2 || !reflect.DeepEqual(receipt.Shards[0], shardHistoryShard{Index: 0, OSD: crushItemNone, SPG: "4.2s0", Absent: true}) ||
 		receipt.Shards[1].Absent || receipt.Shards[1].SPG != "4.2s1" || !strings.Contains(err.Error(), "4.2s1 on osd.2") || !slices.Equal(receipt.Acting, []int{crushItemNone, 2, 3}) {
 		t.Fatalf("degraded capture: %+v %v", receipt, err)
@@ -242,9 +257,65 @@ func TestCaptureShardHistoriesStopsAtTheFirstFailedShard(t *testing.T) {
 
 	engine = newFakeShardHistory()
 	engine.whoami = "2"
-	receipt, err = captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[2,2]}`), []int{2})
+	receipt, err = captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[2,2]}`), []int{2}, -1)
 	if err == nil || len(receipt.Shards) != 0 {
 		t.Fatal("a repeated acting member was captured", receipt, err)
+	}
+}
+
+// The lost OSD named for the one empty position is read without a pause
+// from a container that is stopped before and after the copy, and recorded
+// at that position as absent and lost; a running container is not copied.
+func TestCaptureShardHistoryReadsTheStoppedLostStore(t *testing.T) {
+	out := t.TempDir()
+	engine := newFakeShardHistory()
+	shard := captureShardHistory(context.Background(), engine, out, "4.2", 1, 2, true)
+	want := []string{"reader", "stopped", "copy", "stopped", "whoami /shard/ceph-2/whoami", "layout /shard/ceph-2",
+		"info " + shardHistoryTool, "log " + shardHistoryTool, "remove"}
+	if !slices.Equal(engine.events, want) {
+		t.Fatalf("steps = %q, want %q", engine.events, want)
+	}
+	zero := 0
+	if !reflect.DeepEqual(shard, shardHistoryShard{Index: 1, OSD: 2, SPG: "4.2s1", Absent: true, Lost: true,
+		shardStoreCopy: shardStoreCopy{ReaderIsolated: true, Stopped: true, ArchiveBytes: 4096, Whoami: "2", ReaderRemoved: true},
+		InfoCode:       &zero, InfoBytes: 15, InfoFile: "osd-shard-history-s1-info.json",
+		LogCode: &zero, LogBytes: 14, LogFile: "osd-shard-history-s1-log.json"}) {
+		t.Fatalf("capture record = %+v", shard)
+	}
+	for running, steps := range map[string][]string{"before": {"reader", "stopped", "remove"}, "after": {"reader", "stopped", "copy", "stopped", "remove"}} {
+		engine = newFakeShardHistory()
+		engine.running = running
+		shard = captureShardHistory(context.Background(), engine, t.TempDir(), "4.2", 1, 2, true)
+		if !slices.Equal(engine.events, steps) || shard.Stopped || shard.Paused || !strings.Contains(shard.Failure, "check the lost OSD is stopped "+running+" the copy") {
+			t.Fatalf("running %s: steps %q, record %+v", running, engine.events, shard)
+		}
+	}
+
+	// The lost OSD is read at the one empty position, in order.
+	engine = newFakeShardHistory()
+	receipt, err := captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[3,2147483647,4]}`), []int{2, 3, 4}, 2)
+	if err == nil || len(receipt.Shards) != 1 || !strings.Contains(err.Error(), "4.2s0 on osd.3") {
+		t.Fatalf("capture before the lost position: %+v %v", receipt, err)
+	}
+	engine = newFakeShardHistory()
+	receipt, err = captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":[2147483647,3,4]}`), []int{2, 3, 4}, 2)
+	if err == nil || len(receipt.Shards) != 2 || !receipt.Shards[0].Lost || !receipt.Shards[0].Absent || receipt.Shards[0].OSD != 2 || receipt.Shards[0].Failure != "" ||
+		receipt.Shards[1].Lost || !strings.Contains(err.Error(), "4.2s1 on osd.3") {
+		t.Fatalf("lost capture: %+v %v", receipt, err)
+	}
+	for name, c := range map[string]struct {
+		acting string
+		lost   int
+	}{
+		"lost OSD acting":     {`[2147483647,2,4]`, 2},
+		"lost OSD not owned":  {`[2147483647,3,4]`, 7},
+		"two empty positions": {`[2147483647,2147483647,3,4]`, 2},
+		"no empty position":   {`[3,4,5]`, 2},
+	} {
+		engine = newFakeShardHistory()
+		if _, err := captureShardHistories(context.Background(), engine, out, []byte(`{"pgid":"4.2","acting":`+c.acting+`}`), []int{2, 3, 4, 5}, c.lost); err == nil || len(engine.events) != 0 {
+			t.Errorf("%s: captured %q, %v", name, engine.events, err)
+		}
 	}
 }
 

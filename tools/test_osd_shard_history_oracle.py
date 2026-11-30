@@ -75,7 +75,7 @@ class Capture:
             info, log = info_dump(spg), (logs or {}).get(index, copied())
             names = ("osd-shard-history-s%d-info.json" % index, "osd-shard-history-s%d-log.json" % index)
             self.files[names[0]], self.files[names[1]] = info, log
-            shards.append({"index": index, "osd": osd, "spg": spg, "absent": False, "reader_isolated": True, "paused": True, "resumed": True,
+            shards.append({"index": index, "osd": osd, "spg": spg, "absent": False, "lost": False, "reader_isolated": True, "stopped": False, "paused": True, "resumed": True,
                            "paused_ms": 800, "store_archive_bytes": 1073762304, "whoami": str(osd), "unsupported_layout": "",
                            "info_exit_code": 0, "info_bytes": len(info), "info_stderr": "", "info_file": names[0],
                            "log_exit_code": 0, "log_bytes": len(log), "log_stderr": "", "log_file": names[1],
@@ -420,6 +420,65 @@ class SnapshotTest(unittest.TestCase):
                 capture.record.update(before_sha256=hashlib.sha256(capture.before).hexdigest(), acting=acting)
                 self.refused(capture, "the acting vector is not between 2 and 8 distinct OSDs")
 
+    def lost(self):
+        """The degraded capture with the stopped lost osd.2 read at its empty position 2."""
+        capture = self.degraded()
+        log = log_dump([ENTRY % ("4:50ecdf02:::probe:head", "28'1", "client.14617.0:1", "")], head="28'1")
+        info = info_dump("4.2s2", last_update="28'1", last_complete="28'1")
+        names = ("osd-shard-history-s2-info.json", "osd-shard-history-s2-log.json")
+        capture.files[names[0]], capture.files[names[1]] = info, log
+        capture.record["shards"][2] = {"index": 2, "osd": 2, "spg": "4.2s2", "absent": True, "lost": True, "reader_isolated": True, "stopped": True,
+                                       "paused": False, "resumed": False, "paused_ms": 0, "store_archive_bytes": 1073762304, "whoami": "2",
+                                       "unsupported_layout": "", "info_exit_code": 0, "info_bytes": len(info), "info_stderr": "", "info_file": names[0],
+                                       "log_exit_code": 0, "log_bytes": len(log), "log_stderr": "", "log_file": names[1], "reader_removed": True}
+        return capture
+
+    def test_the_stopped_lost_osd_read_at_its_empty_position_is_judged_and_reported_lost(self):
+        capture = self.lost()
+        receipt = shard_history.snapshot(capture.before, capture.after, json.dumps(capture.record).encode(), capture.dumps, capture.targets, (), 2)
+        self.assertTrue(receipt["complete"], receipt["failures"])
+        self.assertEqual((receipt["absent_shards"], receipt["all_acting_shards"], receipt["lost_osd"]), ([2], False, 2))
+        shard = receipt["shards"][2]
+        self.assertEqual((shard["osd"], shard["absent"], shard["lost"], shard["whoami"], shard["head"], shard["log_entries"]), (2, True, True, "2", "28'1", 1))
+        self.assertEqual([t["locations"] for t in shard["targets"]], [[], [], []])
+        for index in (0, 1, 3):
+            self.assertNotIn("lost", receipt["shards"][index])
+        # Without lost_osd the same record is a capture at an empty position.
+        self.assertFalse(capture.snapshot()["complete"])
+
+    def test_a_lost_read_that_is_not_a_stopped_copy_of_that_osd_fails_closed(self):
+        def judge(capture, lost_osd=2):
+            return shard_history.snapshot(capture.before, capture.after, json.dumps(capture.record).encode(), capture.dumps, capture.targets, (), lost_osd)
+        for name, (change, text) in {
+            "paused": ({"paused": True}, "the lost OSD was paused"),
+            "resumed": ({"resumed": True}, "the lost OSD was resumed"),
+            "running": ({"stopped": False}, "not stopped around the copy"),
+            "not lost": ({"lost": False}, "not recorded absent and lost"),
+            "not absent": ({"absent": False}, "not recorded absent and lost"),
+            "another store": ({"whoami": "3"}, "whoami"),
+            "another OSD": ({"osd": 3}, "capture is for"),
+            "failure": ({"failure": "check the lost OSD is stopped after the copy: running"}, "capture failed"),
+        }.items():
+            with self.subTest(name=name):
+                capture = self.lost()
+                capture.record["shards"][2].update(change)
+                receipt = judge(capture)
+                self.assertFalse(receipt["complete"])
+                self.assertFalse(receipt["shards"][2]["complete"])
+                self.assertTrue(any(text in failure for failure in receipt["failures"]), receipt["failures"])
+        # A lost OSD that is acting, or a vector with no single empty position.
+        capture = self.lost()
+        self.assertTrue(any("is not outside an acting vector" in f for f in judge(capture, 3)["failures"]))
+        capture = Capture()
+        self.assertTrue(any("is not outside an acting vector" in f for f in judge(capture, 5)["failures"]))
+        # A present member must not be recorded as a stopped or lost copy.
+        for key in ("stopped", "lost"):
+            capture = Capture()
+            capture.record["shards"][1][key] = True
+            self.refused(capture, "shard 1 (osd.3): ", shard=1)
+        with self.assertRaises(ValueError):
+            judge(self.lost(), -1)
+
     def test_unusable_brackets_fail_closed(self):
         for name, before, text in (
             ("truncated", json.dumps(PLACEMENT).encode()[:-3], "bracket or capture record"),
@@ -660,6 +719,15 @@ class ModeTest(unittest.TestCase):
         self.assertFalse(receipt["complete"])
         self.assertIn("placement or epoch changed between the before and after brackets", receipt["failures"])
 
+    def test_after_passes_the_lost_osd_to_the_judgement(self):
+        self.run_mode(phase="before")
+        self.capture.before = (self.out / oracle.SHARD_BEFORE).read_bytes()
+        self.capture.record["before_sha256"] = hashlib.sha256(self.capture.before).hexdigest()
+        self.publish_capture()
+        receipt = self.run_mode(phase="after", targets=self.capture.targets, lost_osd=5)["shard_history"]
+        self.assertEqual(receipt["lost_osd"], 5)
+        self.assertIn("the lost osd.5 is not outside an acting vector with one empty position", receipt["failures"])
+
     def test_after_without_a_capture_and_invalid_requests_are_refused(self):
         self.run_mode(phase="before")
         with self.assertRaises(FileNotFoundError):
@@ -668,7 +736,10 @@ class ModeTest(unittest.TestCase):
         for request in ({"phase": "during"}, {"phase": "during", "targets": self.capture.targets}, {}, {"phase": "before", "targets": self.capture.targets}, {"phase": "after"},
                         {"phase": "after", "targets": []}, {"phase": "after", "targets": [{"type": "client"}]},
                         {"phase": "after", "targets": self.capture.targets, "before": PLACEMENT},
-                        {"phase": "before", "slot": 3}):
+                        {"phase": "before", "slot": 3}, {"phase": "before", "lost_osd": 2},
+                        {"phase": "after", "targets": self.capture.targets, "lost_osd": "2"},
+                        {"phase": "after", "targets": self.capture.targets, "lost_osd": -1},
+                        {"phase": "after", "targets": self.capture.targets, "lost_osd": True}):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 self.run_mode(**request)
         self.assertEqual(len(self.placements), placed)
