@@ -81,8 +81,11 @@ func rbdJournalPlanOf(token string, p profile) rbdJournalPlan {
 		return rbdJournalConsumerPlanFor(token)
 	}
 	plan := rbdJournalPlanFor(token, p.admits(capRBDJournalTrim))
-	if p.rbdJournalErasure() {
+	if p.rbdJournalErasure() || p.rbdJournalMultiPG() {
 		plan.JournalPool = rbdGroupSecondPoolName(token)
+	}
+	if p.rbdJournalMultiPG() {
+		plan.JournalSplitPGs = rbdJournalSplitPGs
 	}
 	return plan
 }

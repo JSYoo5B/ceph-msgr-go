@@ -875,12 +875,16 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	forcedPending := variant == rbdJournalVariantForcedBreakPending
 	inflight, trim := variant == rbdJournalVariantForcedBreakInflight, variant == rbdJournalVariantTrim
 	erasure := rbdJournalErasure(variant)
+	// The multi-PG cells' journal data objects are in a separate pool too,
+	// replicated or erasure-coded.
+	multi := rbdJournalMultiPGMode(variant)
+	separate := erasure || multi
 	held := variant == rbdJournalVariantReplicaHold || variant == rbdJournalVariantHeldPrimaryChange || variant == rbdJournalVariantDeadPrimary || rbdJournalHeldPendingMode(variant) || erasure ||
 		variant == rbdJournalVariantFencedHold
 	// The fenced erasure cells give the journal PG a primary override, so
 	// its acting primary need not be the first member of its acting set.
 	primaryOverride := variant == "erasure-"+rbdJournalVariantFencedHold || variant == "erasure-"+rbdJournalVariantFencedPendingHold ||
-		variant == "erasure-"+rbdJournalVariantFencedBetween || variant == "erasure-"+rbdJournalVariantFencedSpread
+		variant == "erasure-"+rbdJournalVariantFencedBetween || variant == "erasure-"+rbdJournalVariantFencedSpread || multi
 	consumer := variant == rbdJournalVariantConsumer
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
@@ -899,9 +903,10 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	// owned pool, while the image and journal headers stay replicated.
 	wantCaps := "profile rbd pool=" + oracle.Plan.Pool
 	journalPool, journalPoolID := oracle.Plan.Pool, oracle.Pool.ID
-	if erasure {
-		if p := secondOracle.SecondPool; p == nil || p.Name != "ceph-msgr-rbd2-"+token || p.ID == oracle.Pool.ID || p.Flags&1 != 0 || !strings.Contains(","+p.FlagNames+",", ",ec_overwrites,") {
-			t.Fatal("native RBD oracle lacks the erasure-coded journal pool with overwrites", p)
+	if separate {
+		if p := secondOracle.SecondPool; p == nil || p.Name != "ceph-msgr-rbd2-"+token || p.ID == oracle.Pool.ID || p.Flags&1 != 0 ||
+			erasure != strings.Contains(","+p.FlagNames+",", ",ec_overwrites,") {
+			t.Fatal("native RBD oracle lacks the separate journal pool (erasure-coded with overwrites where required)", p)
 		}
 		wantCaps += ", profile rbd pool=" + secondOracle.SecondPool.Name
 		journalPool, journalPoolID = secondOracle.SecondPool.Name, secondOracle.SecondPool.ID
@@ -948,7 +953,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		results = "rbd-journal-consumer-results.json"
 	case rbdJournalVariantReplicaHold, rbdJournalVariantHeldPrimaryChange, rbdJournalVariantDeadPrimary, rbdJournalVariantPendingHold, rbdJournalVariantPrimaryRestart, rbdJournalVariantErasureHold,
 		rbdJournalVariantPrimaryRestartBeforeDown, rbdJournalVariantFencedHold, rbdJournalVariantFencedPendingHold, rbdJournalVariantFencedBetween, rbdJournalVariantRollback,
-		rbdJournalVariantFencedSpread:
+		rbdJournalVariantFencedSpread, rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced:
 		results, outcomeFile = "rbd-journal-"+variant+"-results.json", "rbd-journal-"+variant+"-outcome.json"
 	}
 
@@ -1011,7 +1016,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	}
 	if held {
 		record.Held = &rbdJournalHeld{Mode: variant, Replica: -1}
-		if erasure {
+		if separate {
 			record.Held.JournalPool, record.Held.JournalPoolID = journalPool, journalPoolID
 		}
 	}
@@ -1128,7 +1133,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	// librbd names the journal's data objects after the header's pool
 	// wherever they are (ceph/ceph/blob/v20.2.4/src/journal/Journaler.cc
 	// object_oid_prefix); the native driver reads them in the journal pool.
-	if wantJournal := map[bool]string{true: journalPool}[erasure]; plan.JournalPool != wantJournal || erasure != (setup.JournalPoolID == journalPoolID) || !erasure && setup.JournalPoolID != 0 {
+	if wantJournal := map[bool]string{true: journalPool}[separate]; plan.JournalPool != wantJournal || separate != (setup.JournalPoolID == journalPoolID) || !separate && setup.JournalPoolID != 0 {
 		t.Fatal("native RBD journal pool differs", plan.JournalPool, setup.JournalPoolID)
 	}
 	if plan.Pool != oracle.Plan.Pool || plan.Image != "ceph-msgr-journal-"+token || len(plan.GoWrites) == 0 || plan.Features != rbdJournalImageFeatures ||
@@ -1173,7 +1178,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	// cls_journal's get_pool_id: the data pool the journal was created
 	// with, -1 for the header's own (cls/journal/cls_journal.cc,
 	// librbd/journal/CreateRequest.cc).
-	if wantPool := map[bool]int64{true: journalPoolID, false: -1}[erasure]; dataPool != wantPool {
+	if wantPool := map[bool]int64{true: journalPoolID, false: -1}[separate]; dataPool != wantPool {
 		t.Fatal("journal data pool differs", dataPool, wantPool)
 	}
 	// The trim plan creates the journal with rbdJournalTrimJournalOrder, every other

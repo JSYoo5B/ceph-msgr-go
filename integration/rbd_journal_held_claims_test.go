@@ -103,7 +103,8 @@ func rbdJournalHeldClaims(r *rbdJournalLostAppendRecord, stage string) []string 
 	if rbdJournalHeldMode(h.Mode) == rbdJournalVariantFencedHold {
 		return rbdJournalFencedHoldClaims(r, stage)
 	}
-	if mode := rbdJournalHeldMode(h.Mode); h.Fenced != nil && mode != rbdJournalVariantFencedPendingHold && mode != rbdJournalVariantFencedBetween && mode != rbdJournalVariantFencedSpread {
+	if mode := rbdJournalHeldMode(h.Mode); h.Fenced != nil && mode != rbdJournalVariantFencedPendingHold && mode != rbdJournalVariantFencedBetween && mode != rbdJournalVariantFencedSpread &&
+		mode != rbdJournalVariantMultiPGFenced {
 		return []string{"record: a held record of another mode carries a fence"}
 	}
 	if rbdJournalHeldPendingMode(h.Mode) {

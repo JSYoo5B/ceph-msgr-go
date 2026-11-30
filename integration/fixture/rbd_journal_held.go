@@ -133,7 +133,7 @@ func (p profile) rbdJournalErasureFault() bool {
 
 func (p profile) rbdJournalErasure() bool {
 	return p.declares(capRBDJournalErasureHold) || p.declares(capRBDJournalErasureFencedHold) || p.declares(capRBDJournalErasureFencedPendingHold) ||
-		p.declares(capRBDJournalErasureFencedBetween) || p.declares(capRBDJournalErasureFencedSpread) || p.rbdJournalErasureFault()
+		p.declares(capRBDJournalErasureFencedBetween) || p.declares(capRBDJournalErasureFencedSpread) || p.rbdJournalMultiPGErasure() || p.rbdJournalErasureFault()
 }
 
 // rbdJournalErasureK and rbdJournalErasureM are the erasure-coded journal
@@ -162,7 +162,7 @@ var (
 func (p profile) rbdJournalThreeOSD() bool {
 	return p.declares(capRBDJournalPrimaryChange) || p.declares(capRBDJournalReplicaHold) || p.declares(capRBDJournalHeldPrimaryChange) || p.declares(capRBDJournalDeadPrimary) ||
 		p.declares(capRBDJournalPendingHold) || p.declares(capRBDJournalPrimaryRestart) || p.declares(capRBDJournalPrimaryRestartBeforeDown) || p.rbdJournalFencedSequence() ||
-		p.rbdJournalErasure()
+		p.rbdJournalErasure() || p.rbdJournalMultiPG()
 }
 
 // rbdJournalHeldAdmin names the fixture's own read-only actions of the
@@ -370,6 +370,8 @@ type rbdJournalHeldRead struct {
 	// OSDInfo is the restarted primary's OSDMap entry once it was back, in
 	// the pre-down restart sequence only (rbd_journal_fenced.go).
 	OSDInfo *rbdJournalOSDInfo `json:"osd_info,omitempty"`
+	// Second is the multi-PG sequences' read of PG B (rbd_journal_multi.go).
+	Second *rbdJournalHeldRead `json:"second,omitempty"`
 }
 
 // rbdJournalHeldOps reads one object's placement, one PG's query, one OSD's
@@ -623,6 +625,9 @@ func (c *fixtureCluster) rbdJournalHeldControl(ctx context.Context, action strin
 	}
 	if err == nil && action == "observe-placed" {
 		x.journalHeldPrimary, x.journalHeldActing = read.Objects[0].ActingPrimary, slices.Clone(read.Objects[0].Acting)
+	}
+	if err == nil && c.profile.rbdJournalMultiPG() && slices.Contains([]string{"observe-placed", "observe-held", "observe-settled"}, action) {
+		read.Second, err = c.rbdJournalHeldSecond(ctx, action)
 	}
 	return read, err
 }

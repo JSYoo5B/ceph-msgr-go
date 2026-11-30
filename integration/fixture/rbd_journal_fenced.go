@@ -133,14 +133,14 @@ var (
 func (p profile) rbdJournalFencedSequence() bool {
 	return p.declares(capRBDJournalFencedHold) || p.declares(capRBDJournalErasureFencedHold) || p.declares(capRBDJournalFencedPendingHold) ||
 		p.declares(capRBDJournalErasureFencedPendingHold) || p.declares(capRBDJournalFencedBetween) || p.declares(capRBDJournalErasureFencedBetween) ||
-		p.declares(capRBDJournalErasureFencedSpread)
+		p.declares(capRBDJournalErasureFencedSpread) || p.rbdJournalMultiPGFenced()
 }
 
 // rbdJournalAlignedSequence says whether the profile admits a fenced-hold
 // sequence on the erasure-coded journal pool, which aligns its primary.
 func (p profile) rbdJournalAlignedSequence() bool {
 	return p.admits(capRBDJournalErasureFencedHold) || p.admits(capRBDJournalErasureFencedPendingHold) || p.admits(capRBDJournalErasureFencedBetween) ||
-		p.admits(capRBDJournalErasureFencedSpread)
+		p.admits(capRBDJournalErasureFencedSpread) || p.rbdJournalMultiPG()
 }
 
 // rbdJournalBeforeDownSequence says whether the profile admits a pre-down
@@ -551,7 +551,7 @@ func rbdJournalObservePrimaryDead(ctx context.Context, osd int, address string, 
 
 // rbdJournalFencedAdmin names this file's fixture-own actions.
 func rbdJournalFencedAdmin(action string) bool {
-	return slices.Contains([]string{"fence", "align-primary", "keep-up", "observe-primary-dead"}, action)
+	return slices.Contains([]string{"fence", "align-primary", "split-primary", "keep-up", "observe-primary-dead"}, action)
 }
 
 // rbdJournalFencedControl runs one of this file's fixture-own actions and
@@ -588,6 +588,14 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 			}
 			also = append(also, header.PGID)
 		}
+		if c.profile.rbdJournalMultiPGFenced() {
+			// PG B, led by another OSD, holds the second append.
+			second, err := held.place(ctx, rbdJournalSecondObject(x.poolID, x.journalImageID))
+			if err != nil {
+				return "fence", nil, err
+			}
+			also = append(also, second.PGID)
+		}
 		fence, err := rbdJournalFenceAddress(ctx, x.lockOwnerAddresses[0], x.journalHeldPrimary, p.PGID, also, ops)
 		return "fence", fence, err
 	case "align-primary":
@@ -617,6 +625,9 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 			}}
 		align, err := rbdJournalAlignPrimary(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], objects[1], c.profile.admits(capRBDJournalErasureFencedSpread), ops)
 		return "align", align, err
+	case "split-primary":
+		split, err := c.rbdJournalSplitPrimary(ctx)
+		return "split", split, err
 	case "keep-up":
 		if !c.profile.rbdJournalBeforeDownSequence() || x.journalHeldPrimary < 0 {
 			return "keep_up", nil, errors.New("keep-up has no primary")
@@ -704,6 +715,15 @@ var _ = collectDiagnosticFiles(
 	"rbd-journal-erasure-rollback-outcome.json",
 	"rbd-journal-erasure-rollback-results.json",
 	"rbd-journal-fence.json",
+	"rbd-journal-split-primary.json",
+	"rbd-journal-multi-pg-hold-outcome.json",
+	"rbd-journal-multi-pg-hold-results.json",
+	"rbd-journal-multi-pg-fenced-outcome.json",
+	"rbd-journal-multi-pg-fenced-results.json",
+	"rbd-journal-erasure-multi-pg-hold-outcome.json",
+	"rbd-journal-erasure-multi-pg-hold-results.json",
+	"rbd-journal-erasure-multi-pg-fenced-outcome.json",
+	"rbd-journal-erasure-multi-pg-fenced-results.json",
 	"rbd-journal-fenced-between-outcome.json",
 	"rbd-journal-fenced-between-results.json",
 	"rbd-journal-fenced-hold-outcome.json",

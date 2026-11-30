@@ -253,6 +253,8 @@ var rbdJournalHeldPendingHolds = map[string][]string{
 	rbdJournalVariantPrimaryRestartBeforeDown: {rbdJournalHoldSubOps, rbdJournalHoldMap},
 	rbdJournalVariantRollback:                 {rbdJournalHoldSubOps, rbdJournalHoldMap},
 	rbdJournalVariantFencedSpread:             {rbdJournalHoldSubOps, rbdJournalHoldAdmitted},
+	rbdJournalVariantMultiPGHold:              {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
+	rbdJournalVariantMultiPGFenced:            {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
 }
 
 // rbdJournalHeldPendingCanceled is the entry whose local wait the
@@ -361,7 +363,8 @@ type rbdJournalHeldPending struct {
 func rbdJournalHeldPendingMode(mode string) bool {
 	mode = rbdJournalHeldMode(mode)
 	return mode == rbdJournalVariantPendingHold || mode == rbdJournalVariantPrimaryRestart || mode == rbdJournalVariantPrimaryRestartBeforeDown ||
-		mode == rbdJournalVariantFencedPendingHold || mode == rbdJournalVariantFencedBetween || mode == rbdJournalVariantRollback || mode == rbdJournalVariantFencedSpread
+		mode == rbdJournalVariantFencedPendingHold || mode == rbdJournalVariantFencedBetween || mode == rbdJournalVariantRollback || mode == rbdJournalVariantFencedSpread ||
+		rbdJournalMultiPGMode(mode)
 }
 
 // runRBDJournalHeldPending is a pending-append mode after the observation of
@@ -379,8 +382,10 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
 	between := mode == rbdJournalVariantFencedBetween
 	spread := mode == rbdJournalVariantFencedSpread
-	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread
+	multi, multiFenced := rbdJournalMultiPGMode(mode), mode == rbdJournalVariantMultiPGFenced
+	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(s.mode)
+	separate := erasure || multi
 	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
 		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
@@ -403,10 +408,16 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		// The address the fence names, and on the erasure-coded pool the
 		// journal PG led by the header's primary.
 		h.Fenced = &rbdJournalFenced{LockerAddress: rbdJournalFencedLocker(t, s)}
-		if erasure {
+		if erasure && !multi {
 			h.Fenced.Align = &nativeRBDJournalAlign{}
 			rbdJournalFencedReceipt(t, s, "align-primary", "align", h.Fenced.Align)
 		}
+	}
+	if multi {
+		// PG A led by the header's primary, PG B apart from it.
+		h.Multi = &rbdJournalMultiPG{Align: &nativeRBDJournalAlign{}, Split2: &nativeRBDJournalAlign{}}
+		rbdJournalFencedReceipt(t, s, "align-primary", "align", h.Multi.Align)
+		rbdJournalFencedReceipt(t, s, "split-primary", "split", h.Multi.Split2)
 	}
 	h.Placed = rbdJournalHeldReadOf(t, ctx, s, "observe-placed")
 	if beforeDown {
@@ -416,7 +427,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		rbdJournalFencedReceipt(t, s, "keep-up", "keep_up", p.KeepUp)
 	}
 	followed, pool := 3, s.plan.Pool
-	if erasure {
+	if separate {
 		followed, pool = 1, h.JournalPool
 	}
 	if len(h.Placed.Objects) != followed || len(h.Placed.Objects[0].Acting) != 3 {
@@ -424,7 +435,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	}
 	targetRoute := s.route(t, e.ObjectName)
 	goPlacement, err := recoveryObjectPlacement(ctx, s.observer, pool, e.ObjectName)
-	if err != nil || len(goPlacement.Acting) != 3 || goPlacement.Primary != targetRoute.Primary || !erasure && headerRoute.Primary != targetRoute.Primary {
+	if err != nil || len(goPlacement.Acting) != 3 || goPlacement.Primary != targetRoute.Primary || !separate && headerRoute.Primary != targetRoute.Primary {
 		t.Fatalf("the subject's placement of the journal object and the header is not one three-member acting set (%v, osd.%d, osd.%d): %v", goPlacement.Acting, targetRoute.Primary, headerRoute.Primary, err)
 	}
 	h.Primary, h.Replica, h.GoActing = targetRoute.Primary, goPlacement.Acting[2], goPlacement.Acting
@@ -446,8 +457,35 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		}
 	}
 	h.SentAtEpoch, h.NamedEpoch = targetRoute.Epoch, targetRoute.Epoch
-	if erasure {
+	if separate {
 		h.HeaderPrimary = headerRoute.Primary
+	}
+	if multi {
+		// PG B: journal object 1, led by another OSD; the member paused is
+		// the third, a member of both PGs.
+		m := h.Multi
+		name := e.ObjectName[:len(e.ObjectName)-len(strconv.FormatUint(e.Object, 10))] + strconv.FormatUint(e.Object+1, 10)
+		second, err := recoveryObjectPlacement(ctx, s.observer, pool, name)
+		if err != nil || len(second.Acting) != 3 || second.PGID == goPlacement.PGID || second.Primary == targetRoute.Primary || targetRoute.Primary != headerRoute.Primary ||
+			!slices.Equal(rbdJournalMultiPGMembers(second.Acting), rbdJournalMultiPGMembers(goPlacement.Acting)) {
+			t.Fatalf("journal objects 0 and 1 are not in two PGs of the same members led by the header's primary and another OSD (%s osd.%d, %s osd.%d): %v", goPlacement.PGID,
+				targetRoute.Primary, second.PGID, second.Primary, err)
+		}
+		m.SecondPrimary, m.SecondActing, m.Hashes = second.Primary, second.Acting, []uint32{goPlacement.Hash, second.Hash}
+		for _, member := range goPlacement.Acting {
+			if member != targetRoute.Primary && member != second.Primary {
+				h.Replica = member
+			}
+		}
+		var setup nativeRBDJournalResult
+		if err := readMDSFreshJSON(filepath.Join(s.dir, "rbd-journal-setup.json"), &setup); err != nil || setup.Native == nil {
+			t.Fatal("the native setup receipt", err)
+		}
+		m.Split = setup.Native.Split
+		if multiFenced {
+			m.ProbeA = rbdJournalMultiPGProbe(t, ctx, s.observer, pool, s.token, goPlacement.PGID)
+			m.ProbeB = rbdJournalMultiPGProbe(t, ctx, s.observer, pool, s.token, second.PGID)
+		}
 	}
 
 	// The entries and their journal objects' bytes before them.
@@ -533,7 +571,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		err    error
 	}
 	appendConn := s.conn
-	if erasure {
+	if separate {
 		appendConn = s.connect(t, targetRoute)
 	}
 	h.AppendConnection = s.dialOf(appendConn)
@@ -551,7 +589,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		t.Helper()
 		c := &p.Calls[i]
 		route := s.route(t, c.Entry.ObjectName)
-		if route.Primary != h.Primary {
+		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
 		req := s.request(route, classOp("journal", "append", cephmsgr.OSDCallWrite, inputs[i]))
@@ -561,12 +599,18 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	}
 	submit := func(i int) {
 		route, req := request(t, i)
+		conn := appendConn
+		if multi {
+			// Each append on the connection to its own PG's primary.
+			conn = s.connect(t, route)
+			h.Multi.Connections = append(h.Multi.Connections, s.dialOf(conn))
+		}
 		callCtx, cancelCall := context.WithCancel(ctx)
 		pending := &call{route: route, req: req, cancel: cancelCall, done: make(chan struct{})}
 		calls[i] = pending
 		go func() {
 			defer close(pending.done)
-			pending.reply, pending.err = appendConn.Request(callCtx, pending.req)
+			pending.reply, pending.err = conn.Request(callCtx, pending.req)
 		}()
 	}
 	for i := range p.Calls {
@@ -648,6 +692,18 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			// that took the lock, the one the fence names.
 			probe, probeConn = rbdJournalFenceStat(s, headerRoute), s.conn
 		}
+		var probeRoute func(string) rbdRoute
+		if multiFenced {
+			// A stat of an object of PG A on the lock's connection.
+			probeRoute = func(name string) rbdRoute {
+				pl, err := recoveryObjectPlacement(ctx, s.observer, pool, name)
+				if err != nil {
+					t.Fatal("probe placement", err)
+				}
+				return rbdRoute{Object: name, Pool: pl.PoolID, Hash: pl.Hash, Epoch: pl.Epoch, RawPGID: pl.RawPGID, PGID: pl.PGID, Primary: pl.Primary, Address: s.address(pl.Primary)}
+			}
+			probe, probeConn = rbdJournalFenceStat(s, probeRoute(h.Multi.ProbeA)), s.conn
+		}
 		reply, err := rbdJournalHeldFence(t, s, probeConn, probe, allPending)
 		if between {
 			told(rbdJournalFencedBetweenEntry, reply, err)
@@ -658,6 +714,18 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			// fence; it is answered after the resume.
 			submit(rbdJournalFencedSpreadEntry)
 			s.done("append_after_fence")
+		}
+		if multiFenced {
+			// A stat of an object of PG B on the connection to B's primary.
+			route := probeRoute(h.Multi.ProbeB)
+			req := s.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+			probeCtx, cancelProbe := context.WithTimeout(ctx, rbdJournalFencedStatWait)
+			reply, err := s.connect(t, route).Request(probeCtx, req)
+			cancelProbe()
+			s.keep("stat_second", route, req, reply, err)
+			second := rbdLockOwnerLossOutcome("stat_second", reply, err)
+			h.Multi.SecondProbe = &second
+			s.done("second_probe_recorded")
 		}
 		resume(t)
 		for i := range calls {
@@ -672,14 +740,20 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	}
 	if !restart {
 		if !fenced {
-			// Only the local wait for entry 1 ends; the append stays at P.
-			calls[rbdJournalHeldPendingCanceled].cancel()
-			settle(t, rbdJournalHeldPendingCanceled, 10*time.Second)
-			p.CanceledUTC = time.Now().UTC().Format(time.RFC3339Nano)
-			s.done("pending_canceled")
+			canceled := rbdJournalHeldPendingCanceled
+			if multi {
+				// The multi-PG hold cancels no wait.
+				canceled = -1
+			} else {
+				// Only the local wait for entry 1 ends; the append stays at P.
+				calls[canceled].cancel()
+				settle(t, canceled, 10*time.Second)
+				p.CanceledUTC = time.Now().UTC().Format(time.RFC3339Nano)
+				s.done("pending_canceled")
+			}
 			resume(t)
 			for i := range calls {
-				if i != rbdJournalHeldPendingCanceled {
+				if i != canceled {
 					settle(t, i, rbdJournalHeldAnswerWait)
 				}
 			}

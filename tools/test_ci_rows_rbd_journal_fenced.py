@@ -1,5 +1,5 @@
 """Admission checks for the rows of the fenced-hold, fenced pending,
-fenced-between and pre-down restart journal cells.
+fenced-between, multi-PG and pre-down restart journal cells.
 
 They run on three replicated BlueStore OSDs like the other held-request
 cells. Each row selects its test alone under its own capability, and no
@@ -23,6 +23,10 @@ FENCED = {
     "^TestCephRBDJournalErasurePrimaryRestartBeforeDownIntegration$": "rbd-journal-erasure-primary-restart-before-down",
     "^TestCephRBDJournalErasureRollbackIntegration$": "rbd-journal-erasure-rollback",
     "^TestCephRBDJournalErasureFencedSpreadIntegration$": "rbd-journal-erasure-fenced-spread",
+    "^TestCephRBDJournalMultiPGHoldIntegration$": "rbd-journal-multi-pg-hold",
+    "^TestCephRBDJournalErasureMultiPGHoldIntegration$": "rbd-journal-erasure-multi-pg-hold",
+    "^TestCephRBDJournalMultiPGFencedIntegration$": "rbd-journal-multi-pg-fenced",
+    "^TestCephRBDJournalErasureMultiPGFencedIntegration$": "rbd-journal-erasure-multi-pg-fenced",
 }
 
 

@@ -37,19 +37,23 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
 	between := mode == rbdJournalVariantFencedBetween
 	spread := mode == rbdJournalVariantFencedSpread
-	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread
+	multi, multiFenced := rbdJournalMultiPGMode(mode), mode == rbdJournalVariantMultiPGFenced
+	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(h.Mode)
 	f := h.Fenced
+	if multi != (h.Multi != nil) {
+		return []string{"record: the multi-PG part does not match the mode"}
+	}
 	if fenced != (f != nil) || fenced && f.LockerAddress == "" {
 		return []string{"record: the fenced part or the lock record's address does not match the mode"}
 	}
 	followed, journalIndex := []string{"rbd_header." + r.ImageID, e.ObjectName, r.JournalHeader}, 1
 	pool, poolID := r.Pool, r.PoolID
-	if erasure {
+	if erasure || multi {
 		followed, journalIndex = []string{e.ObjectName}, 0
 		pool, poolID = h.JournalPool, h.JournalPoolID
 		if pool == "" || pool == r.Pool || poolID <= 0 || poolID == r.PoolID {
-			return []string{"record: the erasure-coded journal pool is missing or aliases the image pool"}
+			return []string{"record: the separate journal pool is missing or aliases the image pool"}
 		}
 	}
 	p := h.Pending
@@ -244,12 +248,12 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		return problems
 	}
 	acting := pl.Objects[0].Acting
-	if len(acting) != 3 || len(slices.Compact(members(acting))) != 3 || h.Primary < 0 || !slices.Contains(acting, h.Primary) || !(fenced && erasure) && h.Primary != acting[0] ||
+	if len(acting) != 3 || len(slices.Compact(members(acting))) != 3 || h.Primary < 0 || !slices.Contains(acting, h.Primary) || !(fenced && erasure) && !multi && h.Primary != acting[0] ||
 		!slices.Equal(h.GoActing, acting) {
 		fail("observe-placed: the PG is not on three distinct members led by osd.%d as the subject placed it (%v): %v", h.Primary, h.GoActing, acting)
 		return problems
 	}
-	if fenced && erasure {
+	if fenced && erasure && !multi {
 		rbdJournalFencedAlignClaims(r, pl, acting, fail)
 	} else if f != nil && f.Align != nil {
 		fail("align-primary: the replicated cell aligned a primary: %s", text(f.Align))
@@ -278,6 +282,14 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	paused := acting[2]
 	if paused == h.Primary {
 		paused = acting[1]
+	}
+	if multi {
+		// Neither PG's primary.
+		for _, member := range acting {
+			if member != h.Primary && member != h.Multi.SecondPrimary {
+				paused = member
+			}
+		}
 	}
 	if spread {
 		// Neither P nor the header's primary.
@@ -312,8 +324,28 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			mine = append(mine, o)
 		}
 	}
-	if hd.OSD != h.Primary || !hd.Settled || len(mine) != held {
-		fail("observe-held: the primary osd.%d does not list exactly %d operations of the subject: %s", h.Primary, held, text(hd))
+	// heldHere is the appends PG A's primary holds: on the multi-PG pool
+	// entry 1 is PG B's, which its own primary lists.
+	heldHere := held
+	var secondMine []nativeRBDJournalHeldOp
+	if multi {
+		heldHere = 1
+		if hd.Second == nil {
+			fail("observe-held: PG B's read is missing")
+			return problems
+		}
+		for _, o := range hd.Second.Ops {
+			if o.Client == client {
+				secondMine = append(secondMine, o)
+			}
+		}
+		if hd.Second.OSD != h.Multi.SecondPrimary || !hd.Second.Settled || len(secondMine) != 1 {
+			fail("observe-held: PG B's primary osd.%d does not list exactly 1 operation of the subject: %s", h.Multi.SecondPrimary, text(hd.Second))
+			return problems
+		}
+	}
+	if hd.OSD != h.Primary || !hd.Settled || len(mine) != heldHere {
+		fail("observe-held: the primary osd.%d does not list exactly %d operations of the subject: %s", h.Primary, heldHere, text(hd))
 		return problems
 	}
 	replicas := slices.DeleteFunc(members(acting), func(o int32) bool { return o == h.Primary })
@@ -330,14 +362,21 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			}
 			continue
 		}
-		at := slices.IndexFunc(mine, func(o nativeRBDJournalHeldOp) bool {
+		ops, waiting := mine, waiting
+		if multi && i == 1 {
+			// PG B's primary, waiting for its own replicas.
+			ops = secondMine
+			others := slices.DeleteFunc(members(acting), func(o int32) bool { return o == h.Multi.SecondPrimary })
+			waiting = fmt.Sprintf("waiting for subops from %d,%d", others[0], others[1])
+		}
+		at := slices.IndexFunc(ops, func(o nativeRBDJournalHeldOp) bool {
 			return strings.Contains(o.Description, ":::"+c.Entry.ObjectName+":head [call journal.append")
 		})
 		if at < 0 {
 			fail("observe-held: the primary lists no append of the subject to %s", c.Entry.ObjectName)
 			continue
 		}
-		op := mine[at]
+		op := ops[at]
 		if !strings.HasSuffix(op.Description, " e"+strconv.FormatUint(uint64(c.NamedEpoch), 10)+")") || op.Transaction == 0 || slices.Contains(listed, op.Transaction) {
 			fail("observe-held: the subject's operation on %s is not one append at epoch %d: %s", c.Entry.ObjectName, c.NamedEpoch, text(op))
 		}
@@ -356,6 +395,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				fail("observe-held: entry %d, held for its map, has progressed into its PG: %s", i, text(op))
 			}
 		}
+	}
+	if multi {
+		rbdJournalMultiPGClaims(r, reached, acting, pl, listed, fail)
 	}
 	if !h.PendingAfterHeld {
 		fail("observe-held: a caller was not pending after the held observation")
@@ -394,7 +436,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			if len(fc.Also) != 1 || fc.Also[0].PGID == "" || fc.Also[0].PGID == pl.PGID || fc.Also[0].Epoch < fc.Epoch || fc.Also[0].State != "active+clean" {
 				fail("fence: the image header's PG did not reach the fenced epoch %d: %s", fc.Epoch, text(fc.Also))
 			}
-		} else if fc != nil && len(fc.Also) != 0 {
+		} else if fc != nil && len(fc.Also) != 0 && !multiFenced {
 			fail("fence: another PG was waited for outside the fenced spread cell: %s", text(fc.Also))
 		}
 		if reached < 2 {
@@ -472,7 +514,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				continue
 			}
 			// The fenced cells cancel no wait: every append is answered.
-			canceled := !fenced && i == rbdJournalHeldPendingCanceled
+			canceled := !fenced && !multi && i == rbdJournalHeldPendingCanceled
 			if erasure && (canceled && o.OperationCode != nil || !canceled && (o.OperationCode == nil || *o.OperationCode != 0)) ||
 				!canceled && o.OperationCode != nil && *o.OperationCode != 0 {
 				fail("outcome: entry %d has the wrong operation result: %s", i, text(o))
@@ -659,6 +701,19 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		if r.DialsBeforeClose == nil || *r.DialsBeforeClose != before || r.DialsTotal == nil || *r.DialsTotal != before+1 || g.Connections != before+1 || h.AppendConnection != before {
 			fail("transmission: not %d subject connections with the appends on the primary's before its death and one after its restart: gate %s, dials before close %s, in total %s",
 				before, text(g), text(r.DialsBeforeClose), text(r.DialsTotal))
+		}
+	case multi:
+		// The lock's connection carried entry 0, a second one, to PG B's
+		// primary, entry 1; under an override of PG A the subject read
+		// journal object 0 before it from A's CRUSH primary, a third
+		// connection unless that is B's primary.
+		want := 2
+		if a := h.Multi.Align; a != nil && len(a.Commands) != 0 && a.Before.ActingPrimary != h.Multi.SecondPrimary {
+			want = 3
+		}
+		if r.DialsTotal == nil || *r.DialsTotal != want || g.Connections != want || h.AppendConnection != 1 || len(h.Multi.Connections) != 2 || h.Multi.Connections[0] != 1 || h.Multi.Connections[1] == 1 {
+			fail("transmission: not %d subject connections with entry 0 on the lock's and entry 1 on another: gate %s, dials %s, entries on %v", want, text(g), text(r.DialsTotal),
+				h.Multi.Connections)
 		}
 	case spread:
 		// The connection that took the lock carried the stat, the
