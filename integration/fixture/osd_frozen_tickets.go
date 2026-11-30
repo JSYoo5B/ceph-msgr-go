@@ -14,15 +14,15 @@ package main
 //     src/auth/cephx/CephxKeyServer.cc:95-135) and replaces the oldest of
 //     them once the current one expires, one auth_mon_ticket_ttl apart
 //     (KeyServer::_rotate_secret, CephxKeyServer.cc:285-331, and
-//     RotatingSecrets::add, src/auth/Auth.h:196-216). A ticket stays decodable only while its
-//     secret is one of the three: as little as one validity, 12 s, after it
-//     was issued.
+//     RotatingSecrets::add, src/auth/Auth.h:196-216). A ticket stays
+//     decodable only while its secret is one of the three: as little as one
+//     validity, 12 s, after it was issued.
 //   - A native MonClient renews its AUTH ticket at three quarters of its
 //     validity (src/auth/cephx/CephxProtocol.cc:218-223), on its one-second
 //     tick, and presents the old ticket in the renewal
 //     (CephxClientHandler::build_request,
-//     src/auth/cephx/CephxClientHandler.cc:57-104). So a paused OSD resumes with a
-//     ticket up to about 9 s old plus the pause.
+//     src/auth/cephx/CephxClientHandler.cc:57-104). So a paused OSD resumes
+//     with a ticket up to about 9 s old plus the pause.
 //   - The MON refuses a ticket whose secret it no longer holds with -EACCES
 //     (CephxServiceHandler::verify_old_ticket,
 //     src/auth/cephx/CephxServiceHandler.cc:73-150) and closes that session
