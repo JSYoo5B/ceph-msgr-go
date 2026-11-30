@@ -32,9 +32,12 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		return []string{"record: a held-request record carries another variant's part"}
 	}
 	mode := rbdJournalHeldMode(h.Mode)
-	beforeDown := mode == rbdJournalVariantPrimaryRestartBeforeDown
+	rollback := mode == rbdJournalVariantRollback
+	beforeDown := mode == rbdJournalVariantPrimaryRestartBeforeDown || rollback
 	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
-	fenced := mode == rbdJournalVariantFencedPendingHold
+	between := mode == rbdJournalVariantFencedBetween
+	spread := mode == rbdJournalVariantFencedSpread
+	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread
 	erasure := rbdJournalErasure(h.Mode)
 	f := h.Fenced
 	if fenced != (f != nil) || fenced && f.LockerAddress == "" {
@@ -56,6 +59,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	}
 	if !beforeDown && (p.KeepUp != nil || p.Dead != nil || p.AddressDead != "") || beforeDown && h.Lost != nil {
 		return []string{"record: the pre-down restart's part does not match the mode"}
+	}
+	if rollback != (p.ShardKill != nil) || !rollback && p.ShardStartedUTC != "" || rollback && (h.Lease != nil || !erasure) {
+		return []string{"record: the killed shard's part does not match the mode"}
 	}
 	// inventory is the setup observation's journal object count: every
 	// later observation must list exactly as many objects, each with its
@@ -167,9 +173,16 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	every := func(applied bool) []bool {
 		a := make([]bool, len(p.Calls))
 		for i := range a {
-			a[i] = applied
+			// An append sent after the fence is refused before it executes.
+			a[i] = applied && holds[i] != rbdJournalHoldFenced
 		}
 		return a
+	}
+	// held is the number of appends sent before the fence: every one but a
+	// fenced-between cell's probe.
+	held := len(p.Calls)
+	if between || spread {
+		held--
 	}
 	members := func(osds []int32) []int32 { sorted := slices.Clone(osds); slices.Sort(sorted); return sorted }
 	placedOn := func(name string, read *nativeRBDJournalHeldRead, acting []int32, primary int32) {
@@ -266,7 +279,24 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	if paused == h.Primary {
 		paused = acting[1]
 	}
-	if h.Replica != paused || h.Lease == nil || h.Lease.Daemon != fmt.Sprintf("osd.%d", h.Replica) || h.Lease.Deadline == 0 {
+	if spread {
+		// Neither P nor the header's primary.
+		for _, member := range acting {
+			if member != h.Primary && member != h.HeaderPrimary {
+				paused = member
+			}
+		}
+	}
+	if rollback {
+		// Killed instead of paused, before the appends were sent.
+		k := p.ShardKill
+		killed, killErr := time.Parse(time.RFC3339Nano, k.RequestedUTC)
+		submitted, submitErr := time.Parse(time.RFC3339Nano, h.SubmittedUTC)
+		if h.Replica != paused || k.Daemon != fmt.Sprintf("osd.%d", h.Replica) || k.ExitCode != rbdJournalHeldKilledExit || k.OOMKilled || killErr != nil || submitErr != nil ||
+			!killed.Before(submitted) {
+			fail("shard: the last acting member other than the primary, osd.%d, was not killed with SIGKILL before the appends: replica osd.%d, kill %s", paused, h.Replica, text(k))
+		}
+	} else if h.Replica != paused || h.Lease == nil || h.Lease.Daemon != fmt.Sprintf("osd.%d", h.Replica) || h.Lease.Deadline == 0 {
 		fail("pause: the last acting member other than the primary, osd.%d, was not the one paused under a lease: replica osd.%d, lease %s", paused, h.Replica, text(h.Lease))
 	}
 	placedOn("observe-held", hd, acting, h.Primary)
@@ -282,8 +312,8 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			mine = append(mine, o)
 		}
 	}
-	if hd.OSD != h.Primary || !hd.Settled || len(mine) != len(p.Calls) {
-		fail("observe-held: the primary osd.%d does not list exactly %d operations of the subject: %s", h.Primary, len(p.Calls), text(hd))
+	if hd.OSD != h.Primary || !hd.Settled || len(mine) != held {
+		fail("observe-held: the primary osd.%d does not list exactly %d operations of the subject: %s", h.Primary, held, text(hd))
 		return problems
 	}
 	replicas := slices.DeleteFunc(members(acting), func(o int32) bool { return o == h.Primary })
@@ -291,6 +321,15 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	// listed is the transaction the primary listed for each entry.
 	listed := make([]uint64, len(p.Calls))
 	for i, c := range p.Calls {
+		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldAdmitted {
+			// Not yet sent: the fence comes first.
+			if slices.ContainsFunc(mine, func(o nativeRBDJournalHeldOp) bool {
+				return strings.Contains(o.Description, ":::"+c.Entry.ObjectName+":head ")
+			}) {
+				fail("observe-held: the primary lists an operation on %s, which the subject sends only after the fence", c.Entry.ObjectName)
+			}
+			continue
+		}
 		at := slices.IndexFunc(mine, func(o nativeRBDJournalHeldOp) bool {
 			return strings.Contains(o.Description, ":::"+c.Entry.ObjectName+":head [call journal.append")
 		})
@@ -321,8 +360,15 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	if !h.PendingAfterHeld {
 		fail("observe-held: a caller was not pending after the held observation")
 	}
-	if g.Bound || g.LargeWrites != len(p.Calls) || g.Error != "" {
-		fail("transmission: not one write of the append size per entry, or the gate withheld a reply: %s", text(g))
+	// A fenced-between cell's probe is sent after the fence: judged at
+	// observe-held, its write may not be counted yet; a fenced spread cell's
+	// second append follows the probe, so not at refusal_recorded either.
+	counted := 1
+	if spread {
+		counted = 2
+	}
+	if g.Bound || g.LargeWrites != len(p.Calls) && (reached >= counted || g.LargeWrites != held) || g.Error != "" {
+		fail("transmission: not one write of the append size per entry sent, or the gate withheld a reply: %s", text(g))
 	}
 	if reached < 1 {
 		return problems
@@ -337,7 +383,20 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				mine = append(mine, o)
 			}
 		}
-		rbdJournalFencedFenceClaims(r, pl.PGID, hd.Epoch, mine, fail)
+		probe := "stat_fenced"
+		if between {
+			probe = p.Calls[rbdJournalFencedBetweenEntry].Label
+		}
+		rbdJournalFencedFenceClaims(r, pl.PGID, hd.Epoch, mine, probe, fail)
+		if fc := f.Fence; spread && fc != nil {
+			// The probe's PG, the image header's on another OSD, had the
+			// fenced map too.
+			if len(fc.Also) != 1 || fc.Also[0].PGID == "" || fc.Also[0].PGID == pl.PGID || fc.Also[0].Epoch < fc.Epoch || fc.Also[0].State != "active+clean" {
+				fail("fence: the image header's PG did not reach the fenced epoch %d: %s", fc.Epoch, text(fc.Also))
+			}
+		} else if fc != nil && len(fc.Also) != 0 {
+			fail("fence: another PG was waited for outside the fenced spread cell: %s", text(fc.Also))
+		}
 		if reached < 2 {
 			return problems
 		}
@@ -349,6 +408,26 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		o := c.Outcome
 		if o == nil {
 			fail("outcome: entry %d has no outcome", i)
+			continue
+		}
+		if c.Hold == rbdJournalHoldAdmitted {
+			// Sent once after the fence, a transaction after every one the
+			// primary listed and after the probe's.
+			if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID ||
+				o.Submission.Transaction <= slices.Max(listed) || o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" || f == nil || f.Refusal == nil ||
+				o.Submission.Transaction <= f.Refusal.Submission.Transaction {
+				fail("outcome: entry %d is not one invocation sent after the fence's probe: %s", i, text(o))
+			}
+			continue
+		}
+		if c.Hold == rbdJournalHoldFenced {
+			// The probe: one invocation, a transaction after every one the
+			// primary listed, the fence's refusal.
+			if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID ||
+				o.Submission.Transaction <= slices.Max(listed) || o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" || f == nil || f.Refusal == nil ||
+				f.Refusal.Submission != o.Submission {
+				fail("outcome: entry %d is not the one probe of the fence, a transaction the primary did not list: %s", i, text(o))
+			}
 			continue
 		}
 		if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID || o.Submission.Transaction != listed[i] ||
@@ -382,6 +461,14 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		for i, c := range p.Calls {
 			o := c.Outcome
 			if o == nil {
+				continue
+			}
+			if c.Hold == rbdJournalHoldFenced {
+				// Refused at once, with the member still paused.
+				if o.Class != "refused" || o.UnknownOutcome || o.Canceled || o.ReplyCode != rbdOSDBlocklisted || o.ReplyTransaction != o.Submission.Transaction {
+					fail("outcome: entry %d, sent after the fence, is not one known refusal %d: %s", i, rbdOSDBlocklisted, text(o))
+				}
+				recordedBefore(fmt.Sprintf("entry %d's refusal was recorded", i), o.RecordedUTC, lease())
 				continue
 			}
 			// The fenced cells cancel no wait: every append is answered.
@@ -441,7 +528,10 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		if k := h.Kill; k == nil || k.Daemon != fmt.Sprintf("osd.%d", h.Primary) || k.ExitCode != rbdJournalHeldKilledExit || k.OOMKilled {
 			fail("kill: the primary osd.%d was not killed with SIGKILL: %s", h.Primary, text(k))
 		}
-		l := lease()
+		var l *rbdJournalHeldLease
+		if !rollback {
+			l = lease()
+		}
 		for i, c := range p.Calls {
 			o := c.Outcome
 			if o == nil {
@@ -471,6 +561,10 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			// may instead have been rolled back on every shard, which the
 			// native readback shows and the replay must then agree with.
 			applied = rbdJournalBeforeDownApplied(r, restarted, locked)
+			if rollback && applied[0] {
+				fail("observe-restarted: entry 0 was not rolled back: journal object %d is %d bytes, %d before the appends", e.Object, restarted.ObjectSizes[e.Object],
+					locked.ObjectSizes[e.Object])
+			}
 			journal("observe-restarted", restarted, applied)
 			lockRecord("observe-restarted", restarted, false)
 			unmoved("observe-restarted", restarted)
@@ -565,6 +659,12 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		if r.DialsBeforeClose == nil || *r.DialsBeforeClose != before || r.DialsTotal == nil || *r.DialsTotal != before+1 || g.Connections != before+1 || h.AppendConnection != before {
 			fail("transmission: not %d subject connections with the appends on the primary's before its death and one after its restart: gate %s, dials before close %s, in total %s",
 				before, text(g), text(r.DialsBeforeClose), text(r.DialsTotal))
+		}
+	case spread:
+		// The connection that took the lock carried the stat, the
+		// second one, to P, the appends.
+		if r.DialsTotal == nil || *r.DialsTotal != 2 || g.Connections != 2 || h.AppendConnection != 2 {
+			fail("transmission: not two subject connections with the appends on the second: gate %s, dials %s, appends on %d", text(g), text(r.DialsTotal), h.AppendConnection)
 		}
 	case fenced:
 		// The connection that took the lock carried the appends and the

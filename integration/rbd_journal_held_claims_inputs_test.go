@@ -240,6 +240,11 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 	samples[rbdJournalVariantFencedPendingHold] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedPendingSample(false, false) }
 	samples["erasure-"+rbdJournalVariantFencedPendingHold] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedPendingSample(true, false) }
 	samples["erasure-"+rbdJournalVariantFencedPendingHold+", overridden"] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedPendingSample(true, true) }
+	samples["erasure-"+rbdJournalVariantRollback] = rbdJournalErasureRollbackSample
+	samples["erasure-"+rbdJournalVariantFencedSpread] = rbdJournalFencedSpreadSample
+	samples[rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(false, false) }
+	samples["erasure-"+rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, false) }
+	samples["erasure-"+rbdJournalVariantFencedBetween+", overridden"] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, true) }
 	for _, name := range slices.Sorted(maps.Keys(samples)) {
 		sample := samples[name]
 		mode := sample().Held.Mode

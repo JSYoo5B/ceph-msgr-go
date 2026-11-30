@@ -244,7 +244,7 @@ func rbdJournalFencedHoldClaims(r *rbdJournalLostAppendRecord, stage string) []s
 		return problems
 	}
 
-	rbdJournalFencedFenceClaims(r, pl.PGID, hd.Epoch, held, fail)
+	rbdJournalFencedFenceClaims(r, pl.PGID, hd.Epoch, held, "stat_fenced", fail)
 	if reached < 2 {
 		return problems
 	}
@@ -337,6 +337,26 @@ func rbdJournalFencedAlignClaims(r *rbdJournalLostAppendRecord, pl *nativeRBDJou
 	h, e, text := r.Held, r.Entry, rbdJournalHeldText
 	a := h.Fenced.Align
 	target := h.Primary
+	if rbdJournalHeldMode(h.Mode) == rbdJournalVariantFencedSpread {
+		// Kept apart: P is the PG's CRUSH primary unless that was the
+		// header's, then its first other member.
+		header := h.HeaderPrimary
+		want := acting[0]
+		if want == header {
+			want = acting[1]
+		}
+		commands := []string{}
+		if acting[0] == header {
+			commands = append(commands, fmt.Sprintf("osd primary-temp %s %d", pl.PGID, want))
+		}
+		if a == nil || header == target || target != want || a.Header.ActingPrimary != header || a.Header.Object != "rbd_header."+r.ImageID || a.Header.Pool != r.Pool ||
+			a.Before.Object != e.ObjectName || a.Before.PGID != pl.PGID || !slices.Equal(a.Before.Acting, acting) || a.Before.ActingPrimary != acting[0] ||
+			a.After.PGID != pl.PGID || !slices.Equal(a.After.Acting, acting) || !slices.Equal(a.After.Up, acting) || a.After.ActingPrimary != target ||
+			a.After.Epoch < a.Before.Epoch || !slices.Equal(a.Commands, commands) || a.Query == nil || a.Query.State != "active+clean" || !slices.Equal(a.Query.Acting, acting) {
+			fail("align-primary: the erasure-coded journal PG is not led apart from the header's primary osd.%d with every shard in its slot: %s", header, text(a))
+		}
+		return
+	}
 	if a == nil || h.HeaderPrimary != target || a.Header.ActingPrimary != target || a.Header.Object != "rbd_header."+r.ImageID || a.Header.Pool != r.Pool ||
 		a.Before.Object != e.ObjectName || a.Before.PGID != pl.PGID || !slices.Equal(a.Before.Acting, acting) || a.Before.ActingPrimary != acting[0] ||
 		a.After.PGID != pl.PGID || !slices.Equal(a.After.Acting, acting) || !slices.Equal(a.After.Up, acting) || a.After.ActingPrimary != target || a.After.Epoch < a.Before.Epoch {
@@ -358,7 +378,7 @@ func rbdJournalFencedAlignClaims(r *rbdJournalLostAppendRecord, pl *nativeRBDJou
 // read's epoch, P still lists every held operation of the subject unchanged
 // and no other, every caller is still pending, and P refuses the subject's
 // next request on the same connection once with -108.
-func rbdJournalFencedFenceClaims(r *rbdJournalLostAppendRecord, pgid string, heldEpoch uint32, held []nativeRBDJournalHeldOp, fail func(string, ...any)) {
+func rbdJournalFencedFenceClaims(r *rbdJournalLostAppendRecord, pgid string, heldEpoch uint32, held []nativeRBDJournalHeldOp, probe string, fail func(string, ...any)) {
 	h, f, text := r.Held, r.Held.Fenced, rbdJournalHeldText
 	client := fmt.Sprintf("client.%d", r.SubjectGlobalID)
 	blocked := func(blocks []nativeRBDBlock, address string) bool {
@@ -397,10 +417,10 @@ func rbdJournalFencedFenceClaims(r *rbdJournalLostAppendRecord, pgid string, hel
 		fail("fence: an append's caller was answered during the fence or the probe (after fence %v, after probe %v)", f.PendingAfterFence, f.PendingAfterRefusal)
 	}
 	x := f.Refusal
-	if x == nil || x.Label != "stat_fenced" || x.Invocations != 1 || x.Class != "refused" || x.Code != rbdOSDBlocklisted || x.ErrorCode != rbdOSDBlocklisted || x.UnknownOutcome ||
+	if x == nil || x.Label != probe || x.Invocations != 1 || x.Class != "refused" || x.Code != rbdOSDBlocklisted || x.ErrorCode != rbdOSDBlocklisted || x.UnknownOutcome ||
 		x.Canceled || x.Submission.GlobalID != r.SubjectGlobalID || x.Submission.Transaction == 0 ||
 		slices.ContainsFunc(held, func(o nativeRBDJournalHeldOp) bool { return o.Transaction == x.Submission.Transaction }) ||
 		x.ReplyTransaction != x.Submission.Transaction || x.ReplyMapEpoch < fc.Epoch {
-		fail("fence: the subject's stat on the appends' connection was not refused once with %d at the fenced epoch %d or later: %s", rbdOSDBlocklisted, fc.Epoch, text(x))
+		fail("fence: the subject's %s on the appends' connection was not refused once with %d at the fenced epoch %d or later: %s", probe, rbdOSDBlocklisted, fc.Epoch, text(x))
 	}
 }

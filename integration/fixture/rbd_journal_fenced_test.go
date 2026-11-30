@@ -17,6 +17,11 @@ const (
 	rbdJournalFencedPendingSelector            = "^TestCephRBDJournalFencedPendingHoldIntegration$"
 	rbdJournalErasureFencedPendingSelector     = "^TestCephRBDJournalErasureFencedPendingHoldIntegration$"
 	rbdJournalErasureRestartBeforeDownSelector = "^TestCephRBDJournalErasurePrimaryRestartBeforeDownIntegration$"
+
+	rbdJournalErasureRollbackSelector      = "^TestCephRBDJournalErasureRollbackIntegration$"
+	rbdJournalErasureFencedSpreadSelector  = "^TestCephRBDJournalErasureFencedSpreadIntegration$"
+	rbdJournalFencedBetweenSelector        = "^TestCephRBDJournalFencedBetweenIntegration$"
+	rbdJournalErasureFencedBetweenSelector = "^TestCephRBDJournalErasureFencedBetweenIntegration$"
 )
 
 // The fenced-hold, fenced pending and pre-down restart sequences are
@@ -30,17 +35,20 @@ func TestRBDJournalFencedSelectorsAreExclusive(t *testing.T) {
 	token := strings.Repeat("a1", 16)
 	for selector, want := range map[string][]string{rbdJournalFencedHoldSelector: rbdJournalFencedHoldActions, rbdJournalErasureFencedHoldSelector: rbdJournalErasureFencedHoldActions,
 		rbdJournalRestartBeforeDownSelector: rbdJournalPrimaryRestartBeforeDownActions, rbdJournalFencedPendingSelector: rbdJournalFencedHoldActions,
-		rbdJournalErasureFencedPendingSelector: rbdJournalErasureFencedHoldActions, rbdJournalErasureRestartBeforeDownSelector: rbdJournalPrimaryRestartBeforeDownActions} {
+		rbdJournalErasureFencedPendingSelector: rbdJournalErasureFencedHoldActions, rbdJournalErasureRestartBeforeDownSelector: rbdJournalPrimaryRestartBeforeDownActions,
+		rbdJournalFencedBetweenSelector: rbdJournalFencedHoldActions, rbdJournalErasureFencedBetweenSelector: rbdJournalErasureFencedHoldActions,
+		rbdJournalErasureRollbackSelector: rbdJournalPrimaryRestartBeforeDownActions, rbdJournalErasureFencedSpreadSelector: rbdJournalErasureFencedHoldActions} {
 		p, err := rbdJournalProfile(t, three, selector)
 		if err != nil || p.testRun != selector || p.rbdReplicas() != "3" || p.osdTopology().poolSize != 3 || !slices.Equal(rbdJournalActionsFor(p), want) ||
 			!slices.Equal(rbdLockActionsFor(p), rbdLockActions) {
 			t.Fatal("selector admission differs", selector, p.testRun, err)
 		}
-		erasure := selector == rbdJournalErasureFencedHoldSelector || selector == rbdJournalErasureFencedPendingSelector || selector == rbdJournalErasureRestartBeforeDownSelector
+		erasure := selector == rbdJournalErasureFencedHoldSelector || selector == rbdJournalErasureFencedPendingSelector || selector == rbdJournalErasureRestartBeforeDownSelector ||
+			selector == rbdJournalErasureFencedBetweenSelector || selector == rbdJournalErasureRollbackSelector || selector == rbdJournalErasureFencedSpreadSelector
 		if p.rbdJournalErasure() != erasure || (rbdJournalPlanOf(token, p).JournalPool != "") != erasure {
 			t.Fatal("erasure-coded journal pool selection differs", selector)
 		}
-		beforeDown := selector == rbdJournalRestartBeforeDownSelector || selector == rbdJournalErasureRestartBeforeDownSelector
+		beforeDown := selector == rbdJournalRestartBeforeDownSelector || selector == rbdJournalErasureRestartBeforeDownSelector || selector == rbdJournalErasureRollbackSelector
 		if p.rbdJournalFencedSequence() == beforeDown || p.rbdJournalBeforeDownSequence() != beforeDown ||
 			p.rbdJournalAlignedSequence() != (erasure && !beforeDown) {
 			t.Fatal("fenced-sequence classification differs", selector)
@@ -64,6 +72,10 @@ func TestRBDJournalFencedSelectorsAreExclusive(t *testing.T) {
 		rbdJournalErasureRestartBeforeDownSelector: {{"journal_data.3.ab.0", true}, {"journal_data.3.ab.1", false}},
 		rbdJournalFencedPendingSelector:            {{"journal_data.3.ab.0", true}, {"journal_data.3.ab.1", true}, {"journal_data.3.ab.2", true}},
 		rbdJournalErasureFencedPendingSelector:     {{"journal_data.3.ab.0", true}, {"journal_data.3.ab.1", true}, {"journal_data.3.ab.2", true}},
+		rbdJournalErasureRollbackSelector:          {{"journal_data.3.ab.0", true}, {"journal_data.3.ab.1", false}},
+		rbdJournalErasureFencedSpreadSelector:      {{"journal_data.3.ab.0", true}},
+		rbdJournalFencedBetweenSelector:            {{"journal_data.3.ab.0", true}},
+		rbdJournalErasureFencedBetweenSelector:     {{"journal_data.3.ab.0", true}},
 	} {
 		p, err := rbdJournalProfile(t, three, selector)
 		if got := rbdJournalHeldAwaited(p, 3, "ab"); err != nil || !slices.Equal(got, want) {
@@ -157,7 +169,7 @@ func (f *fakeRBDJournalFence) ops() rbdJournalFenceOps {
 func TestRBDJournalFenceAddress(t *testing.T) {
 	ctx := context.Background()
 	f := &fakeRBDJournalFence{epoch: 30, pg: []uint32{30, 30, 31}}
-	r, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", f.ops())
+	r, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", nil, f.ops())
 	if err != nil || !slices.Equal(f.added, []string{"10.0.0.11:0/7"}) || !slices.Equal(r.Commands, []string{"osd blocklist add 10.0.0.11:0/7"}) || len(r.BlocklistBefore) != 0 ||
 		len(r.Blocklist) != 1 || r.Epoch != 31 || r.PGEpoch != 31 || r.Polls != 3 || len(r.Ops) != 1 || r.Ops[0].OSD != 0 {
 		t.Fatal("fence differs", r, err)
@@ -168,14 +180,14 @@ func TestRBDJournalFenceAddress(t *testing.T) {
 		"MON lists no entry":   {epoch: 30, pg: []uint32{31}, ignored: true},
 		"PG never has the map": {epoch: 30, pg: []uint32{30}},
 	} {
-		if _, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", f.ops()); err == nil {
+		if _, err := rbdJournalFenceAddress(ctx, "10.0.0.11:0/7", 0, "3.0", nil, f.ops()); err == nil {
 			t.Fatal("fence accepted:", name)
 		}
 		if name == "blocklisted before" && len(f.added) != 0 {
 			t.Fatal("an address blocklisted before was blocklisted again")
 		}
 	}
-	if _, err := rbdJournalFenceAddress(ctx, "", 0, "3.0", (&fakeRBDJournalFence{}).ops()); err == nil {
+	if _, err := rbdJournalFenceAddress(ctx, "", 0, "3.0", nil, (&fakeRBDJournalFence{}).ops()); err == nil {
 		t.Fatal("a fence without an address accepted")
 	}
 }
@@ -186,7 +198,7 @@ func TestRBDJournalAlignPrimary(t *testing.T) {
 		return rbdJournalPlacement{Epoch: epoch, Pool: pool, Object: object, PGID: map[string]string{"p": "3.0", "ec": "4.0"}[pool], Up: slices.Clone(acting), UpPrimary: acting[0],
 			Acting: slices.Clone(acting), ActingPrimary: primary}
 	}
-	run := func(header, before rbdJournalPlacement, moves, clean bool) (rbdJournalAlign, []string, error) {
+	run := func(header, before rbdJournalPlacement, moves, clean bool, apart ...bool) (rbdJournalAlign, []string, error) {
 		var commands []string
 		current := before
 		ops := rbdJournalAlignOps{bound: 50 * time.Millisecond, pause: time.Millisecond,
@@ -210,7 +222,7 @@ func TestRBDJournalAlignPrimary(t *testing.T) {
 				}
 				return nil
 			}}
-		r, err := rbdJournalAlignPrimary(ctx, "p", "ec", "rbd_header.ab", "journal_data.3.ab.0", ops)
+		r, err := rbdJournalAlignPrimary(ctx, "p", "ec", "rbd_header.ab", "journal_data.3.ab.0", len(apart) != 0 && apart[0], ops)
 		return r, commands, err
 	}
 	header := placement("p", "rbd_header.ab", 30, []int{0, 1, 2}, 0)
@@ -225,6 +237,17 @@ func TestRBDJournalAlignPrimary(t *testing.T) {
 	if err != nil || !slices.Equal(commands, []string{"4.0"}) || !slices.Equal(r.Commands, []string{"osd primary-temp 4.0 0"}) || r.After.ActingPrimary != 0 ||
 		!slices.Equal(r.After.Acting, []int{1, 0, 2}) || r.Query == nil {
 		t.Fatal("overridden PG differs", r, commands, err)
+	}
+	// Kept apart: a PG led by the header's primary moves to its first other
+	// member, shards in place; one led by another member stays.
+	r, commands, err = run(header, placement("ec", "journal_data.3.ab.0", 30, []int{0, 2, 1}, 0), true, true, true)
+	if err != nil || !slices.Equal(commands, []string{"4.0"}) || !slices.Equal(r.Commands, []string{"osd primary-temp 4.0 2"}) || r.After.ActingPrimary != 2 ||
+		!slices.Equal(r.After.Acting, []int{0, 2, 1}) || r.Query == nil {
+		t.Fatal("PG kept apart differs", r, commands, err)
+	}
+	r, commands, err = run(header, placement("ec", "journal_data.3.ab.0", 30, []int{1, 0, 2}, 1), false, true, true)
+	if err != nil || len(commands) != 0 || len(r.Commands) != 0 || r.After.ActingPrimary != 1 {
+		t.Fatal("PG already apart differs", r, commands, err)
 	}
 	for name, c := range map[string]struct {
 		before       rbdJournalPlacement

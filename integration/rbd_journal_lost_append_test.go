@@ -879,7 +879,8 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		variant == rbdJournalVariantFencedHold
 	// The fenced erasure cells give the journal PG a primary override, so
 	// its acting primary need not be the first member of its acting set.
-	primaryOverride := variant == "erasure-"+rbdJournalVariantFencedHold || variant == "erasure-"+rbdJournalVariantFencedPendingHold
+	primaryOverride := variant == "erasure-"+rbdJournalVariantFencedHold || variant == "erasure-"+rbdJournalVariantFencedPendingHold ||
+		variant == "erasure-"+rbdJournalVariantFencedBetween || variant == "erasure-"+rbdJournalVariantFencedSpread
 	consumer := variant == rbdJournalVariantConsumer
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
@@ -946,7 +947,8 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	case rbdJournalVariantConsumer:
 		results = "rbd-journal-consumer-results.json"
 	case rbdJournalVariantReplicaHold, rbdJournalVariantHeldPrimaryChange, rbdJournalVariantDeadPrimary, rbdJournalVariantPendingHold, rbdJournalVariantPrimaryRestart, rbdJournalVariantErasureHold,
-		rbdJournalVariantPrimaryRestartBeforeDown, rbdJournalVariantFencedHold, rbdJournalVariantFencedPendingHold:
+		rbdJournalVariantPrimaryRestartBeforeDown, rbdJournalVariantFencedHold, rbdJournalVariantFencedPendingHold, rbdJournalVariantFencedBetween, rbdJournalVariantRollback,
+		rbdJournalVariantFencedSpread:
 		results, outcomeFile = "rbd-journal-"+variant+"-results.json", "rbd-journal-"+variant+"-outcome.json"
 	}
 

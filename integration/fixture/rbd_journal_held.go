@@ -128,11 +128,12 @@ var capRBDJournalErasurePendingHold = defineExclusiveCapability(fixtureRBD, "rbd
 
 func (p profile) rbdJournalErasureFault() bool {
 	return p.declares(capRBDJournalErasureDeadPrimary) || p.declares(capRBDJournalErasureHeldPrimaryChange) || p.declares(capRBDJournalErasurePendingHold) ||
-		p.declares(capRBDJournalErasurePrimaryRestartBeforeDown)
+		p.declares(capRBDJournalErasurePrimaryRestartBeforeDown) || p.declares(capRBDJournalErasureRollback)
 }
 
 func (p profile) rbdJournalErasure() bool {
-	return p.declares(capRBDJournalErasureHold) || p.declares(capRBDJournalErasureFencedHold) || p.declares(capRBDJournalErasureFencedPendingHold) || p.rbdJournalErasureFault()
+	return p.declares(capRBDJournalErasureHold) || p.declares(capRBDJournalErasureFencedHold) || p.declares(capRBDJournalErasureFencedPendingHold) ||
+		p.declares(capRBDJournalErasureFencedBetween) || p.declares(capRBDJournalErasureFencedSpread) || p.rbdJournalErasureFault()
 }
 
 // rbdJournalErasureK and rbdJournalErasureM are the erasure-coded journal

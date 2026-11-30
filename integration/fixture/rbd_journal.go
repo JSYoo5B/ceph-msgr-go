@@ -219,6 +219,10 @@ func rbdJournalActionsFor(p profile) []string {
 		return rbdJournalFencedHoldActions
 	case p.admits(capRBDJournalErasureFencedPendingHold):
 		return rbdJournalErasureFencedHoldActions
+	case p.admits(capRBDJournalFencedBetween):
+		return rbdJournalFencedHoldActions
+	case p.admits(capRBDJournalErasureFencedBetween) || p.admits(capRBDJournalErasureFencedSpread):
+		return rbdJournalErasureFencedHoldActions
 	case p.rbdJournalBeforeDownSequence():
 		return rbdJournalPrimaryRestartBeforeDownActions
 	case p.admits(capRBDJournalForcedBreakInflight):
