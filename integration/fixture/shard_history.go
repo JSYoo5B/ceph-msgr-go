@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,14 @@ import (
 // atomic snapshot across stores and they do not drain device I/O that was
 // already in flight; the placement brackets around the whole capture belong
 // to the owned-pool oracle (tools/osd_pool_oracle.py mode shardhistory).
+//
+// A degraded erasure-coded PG has an empty acting position where its lost
+// shard was. The request may name the lost OSD whose stopped container held
+// that one empty position: its store is then copied the same way, without a
+// pause, from a container that must be stopped before and after the copy,
+// so the copy is of a store no process had open. Its read is recorded at the
+// empty position as absent and lost. Nothing says that this shard would
+// return as it was read.
 
 const (
 	// shardHistoryMarker tells the selected test that the fixture admits the
@@ -96,7 +105,10 @@ func (p profile) pgIntervalSelected() bool {
 type shardStoreCopy struct {
 	// ReaderIsolated: the reader's only network mode is "none".
 	ReaderIsolated bool `json:"reader_isolated"`
-	Paused         bool `json:"paused"`
+	// Stopped: the OSD's container was stopped before and after the copy of
+	// a lost shard's store, which pauses nothing.
+	Stopped bool `json:"stopped"`
+	Paused  bool `json:"paused"`
 	// Resumed: the paused OSD container was resumed, also after a failed copy.
 	Resumed      bool  `json:"resumed"`
 	PausedMillis int64 `json:"paused_ms"`
@@ -117,8 +129,12 @@ type shardHistoryShard struct {
 	OSD   int    `json:"osd"`
 	SPG   string `json:"spg"`
 	// Absent: the position is empty in the bracket's acting vector (a lost
-	// shard of a degraded erasure-coded PG) and nothing was copied.
+	// shard of a degraded erasure-coded PG). Nothing was copied for it,
+	// unless Lost.
 	Absent bool `json:"absent"`
+	// Lost: OSD is the stopped OSD that the request named for the empty
+	// position, and its store was copied and read.
+	Lost bool `json:"lost"`
 	shardStoreCopy
 	InfoCode   *int   `json:"info_exit_code"`
 	InfoBytes  int    `json:"info_bytes"`
@@ -206,6 +222,8 @@ type shardHistoryEngine interface {
 	// reader starts a fresh reader and reports whether it has no network.
 	reader(ctx context.Context) (shardHistoryReader, bool, error)
 	pause(ctx context.Context, osd int) (resume func(context.Context) error, err error)
+	// stopped reports whether the OSD's container exists and is stopped.
+	stopped(ctx context.Context, osd int) (bool, error)
 	// copyStore streams the OSD's data directory into the reader.
 	copyStore(ctx context.Context, osd int, to shardHistoryReader) (int64, error)
 }
@@ -217,6 +235,13 @@ type shardHistoryEngine interface {
 // removed on every path; a step is never repeated. fail records the first
 // failure of a step; read runs only when no step failed.
 func withShardStoreCopy(ctx context.Context, engine shardHistoryEngine, osd int, record *shardStoreCopy, fail func(step string, err error), read func(reader shardHistoryReader)) {
+	withStoreCopy(ctx, engine, osd, false, record, fail, read)
+}
+
+// withStoreCopy is withShardStoreCopy, and with stopped the copy of a lost
+// OSD's store: nothing is paused, and the OSD's container must be stopped
+// before and after the copy.
+func withStoreCopy(ctx context.Context, engine shardHistoryEngine, osd int, stopped bool, record *shardStoreCopy, fail func(step string, err error), read func(reader shardHistoryReader)) {
 	reader, isolated, err := engine.reader(ctx)
 	if reader != nil {
 		defer func() {
@@ -240,6 +265,13 @@ func withShardStoreCopy(ctx context.Context, engine shardHistoryEngine, osd int,
 		return
 	}
 
+	if stopped {
+		if !copyStoppedStore(ctx, engine, osd, reader, record, fail) {
+			return
+		}
+		readStoreCopy(ctx, osd, reader, record, fail, read)
+		return
+	}
 	resume, err := engine.pause(ctx, osd)
 	if err != nil {
 		fail("pause the OSD", err)
@@ -271,7 +303,45 @@ func withShardStoreCopy(ctx context.Context, engine shardHistoryEngine, osd int,
 	if failed {
 		return
 	}
+	readStoreCopy(ctx, osd, reader, record, fail, read)
+}
 
+// copyStoppedStore copies a stopped OSD's data directory into the reader:
+// the container must be stopped before and after the copy. It reports
+// whether every step passed.
+func copyStoppedStore(ctx context.Context, engine shardHistoryEngine, osd int, reader shardHistoryReader, record *shardStoreCopy, fail func(step string, err error)) bool {
+	check := func(when string) bool {
+		ok, err := engine.stopped(ctx, osd)
+		if err == nil && !ok {
+			err = errors.New("its container is not stopped")
+		}
+		if err != nil {
+			fail("check the lost OSD is stopped "+when+" the copy", err)
+			return false
+		}
+		return true
+	}
+	if !check("before") {
+		return false
+	}
+	copying, stop := context.WithTimeout(ctx, shardHistoryCopyBudget)
+	var err error
+	record.ArchiveBytes, err = engine.copyStore(copying, osd, reader)
+	stop()
+	if err != nil {
+		fail("copy the stopped OSD's data directory", err)
+		return false
+	}
+	if !check("after") {
+		return false
+	}
+	record.Stopped = true
+	return true
+}
+
+// readStoreCopy attributes the copy in the reader (its whoami and block
+// layout) and then runs read on it.
+func readStoreCopy(ctx context.Context, osd int, reader shardHistoryReader, record *shardStoreCopy, fail func(step string, err error), read func(reader shardHistoryReader)) {
 	store := shardHistoryReaderRoot + "/ceph-" + strconv.Itoa(osd)
 	code, raw, _, err := reader.run(ctx, []string{"cat", store + "/whoami"}, 64)
 	if err == nil && code != 0 {
@@ -304,15 +374,16 @@ func withShardStoreCopy(ctx context.Context, engine shardHistoryEngine, osd int,
 	read(reader)
 }
 
-// captureShardHistory copies and reads one acting shard.
-func captureShardHistory(ctx context.Context, engine shardHistoryEngine, out, pgid string, index, osd int) (shard shardHistoryShard) {
-	shard = shardHistoryShard{Index: index, OSD: osd, SPG: pgid + "s" + strconv.Itoa(index)}
+// captureShardHistory copies and reads one acting shard, or with lost the
+// stopped OSD that held an empty position.
+func captureShardHistory(ctx context.Context, engine shardHistoryEngine, out, pgid string, index, osd int, lost bool) (shard shardHistoryShard) {
+	shard = shardHistoryShard{Index: index, OSD: osd, SPG: pgid + "s" + strconv.Itoa(index), Absent: lost, Lost: lost}
 	fail := func(step string, err error) {
 		if shard.Failure == "" {
 			shard.Failure = fmt.Sprintf("%s: %v", step, err)
 		}
 	}
-	withShardStoreCopy(ctx, engine, osd, &shard.shardStoreCopy, fail, func(reader shardHistoryReader) {
+	withStoreCopy(ctx, engine, osd, lost, &shard.shardStoreCopy, fail, func(reader shardHistoryReader) {
 		for _, op := range []string{"info", "log"} {
 			tool, stop := context.WithTimeout(ctx, shardHistoryToolBudget)
 			code, stdout, stderr, err := reader.run(tool, shardHistoryToolArgv(osd, shard.SPG, op), shardHistoryOutputLimit)
@@ -342,24 +413,39 @@ func captureShardHistory(ctx context.Context, engine shardHistoryEngine, out, pg
 
 // captureShardHistories captures every present index of the acting vector
 // in order, records an empty one as absent without touching any OSD, and
-// stops at the first shard that failed.
-func captureShardHistories(ctx context.Context, engine shardHistoryEngine, out string, before []byte, owned []int) (shardHistoryReceipt, error) {
+// stops at the first shard that failed. lost, unless negative, is the
+// stopped owned OSD that held the one empty position: its store is read at
+// that position (captureShardHistory with lost).
+func captureShardHistories(ctx context.Context, engine shardHistoryEngine, out string, before []byte, owned []int, lost int) (shardHistoryReceipt, error) {
 	digest := sha256.Sum256(before)
 	receipt := shardHistoryReceipt{Schema: 1, Source: nativeEncoderCommit, BeforeSHA256: hex.EncodeToString(digest[:]), Shards: []shardHistoryShard{}}
 	pgid, acting, err := shardHistoryPlan(before, owned)
 	if err != nil {
 		return receipt, err
 	}
+	empty := 0
+	for _, osd := range acting {
+		if osd == crushItemNone {
+			empty++
+		}
+	}
+	if lost >= 0 && (!slices.Contains(owned, lost) || slices.Contains(acting, lost) || empty != 1) {
+		return receipt, fmt.Errorf("lost osd.%d is not an owned OSD outside acting %v with its one empty position", lost, acting)
+	}
 	receipt.PGID, receipt.Acting = pgid, acting
 	for index, osd := range acting {
-		if osd == crushItemNone {
+		if osd == crushItemNone && lost < 0 {
 			receipt.Shards = append(receipt.Shards, shardHistoryShard{Index: index, OSD: osd, SPG: pgid + "s" + strconv.Itoa(index), Absent: true})
 			continue
 		}
-		shard := captureShardHistory(ctx, engine, out, pgid, index, osd)
+		read := osd
+		if osd == crushItemNone {
+			read = lost
+		}
+		shard := captureShardHistory(ctx, engine, out, pgid, index, read, osd == crushItemNone)
 		receipt.Shards = append(receipt.Shards, shard)
 		if shard.Failure != "" || !shard.ReaderRemoved {
-			return receipt, fmt.Errorf("shard %s on osd.%d: %s", shard.SPG, osd, shard.Failure)
+			return receipt, fmt.Errorf("shard %s on osd.%d: %s", shard.SPG, read, shard.Failure)
 		}
 	}
 	receipt.Complete = true
@@ -386,8 +472,14 @@ func (c *fixtureCluster) controlOSDShardHistoryRequest(ctx context.Context, out 
 	if err != nil || fields == nil {
 		return err
 	}
-	if len(fields) != 1 || !c.profile.shardHistorySelected() {
-		return errors.New("shard-history capture requires its exclusive erasure-capacity BlueStore selector and takes no argument")
+	if len(fields) > 2 || !c.profile.shardHistorySelected() {
+		return errors.New("shard-history capture requires its exclusive erasure-capacity BlueStore selector and takes no argument or one lost OSD")
+	}
+	lost := -1
+	if len(fields) == 2 {
+		if lost, err = strconv.Atoi(fields[1]); err != nil || lost < 0 || strconv.Itoa(lost) != fields[1] {
+			return errors.New("shard-history capture takes no argument or one lost OSD")
+		}
 	}
 	if err := removeShardHistoryOutputs(out); err != nil {
 		return err
@@ -409,7 +501,7 @@ func (c *fixtureCluster) controlOSDShardHistoryRequest(ctx context.Context, out 
 	if engine.docker, err = testcontainers.NewDockerClientWithOpts(ctx); err != nil {
 		return fmt.Errorf("create shard-history Docker client: %w", err)
 	}
-	receipt, captureErr := captureShardHistories(ctx, engine, out, before, owned)
+	receipt, captureErr := captureShardHistories(ctx, engine, out, before, owned, lost)
 	closeErr := engine.docker.Close()
 	raw, err := json.Marshal(receipt)
 	if err == nil {
@@ -464,6 +556,18 @@ func (e *dockerShardHistory) reader(ctx context.Context) (shardHistoryReader, bo
 		return reader, isolated, errors.Join(err, fmt.Errorf("prepare the reader: exit %d", code))
 	}
 	return reader, isolated, nil
+}
+
+func (e *dockerShardHistory) stopped(ctx context.Context, osd int) (bool, error) {
+	if e.containers[osd] == nil {
+		return false, errors.New("not an owned OSD")
+	}
+	inspected, err := e.docker.ContainerInspect(ctx, e.containers[osd].GetContainerID(), client.ContainerInspectOptions{})
+	if err != nil {
+		return false, err
+	}
+	state := inspected.Container.State
+	return state != nil && !state.Running && !state.Paused && !state.Restarting, nil
 }
 
 func (e *dockerShardHistory) pause(ctx context.Context, osd int) (func(context.Context) error, error) {

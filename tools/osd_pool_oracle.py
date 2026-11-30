@@ -668,13 +668,17 @@ def mode_shardhistory(rados, cluster, request, out):
     Phase before stores the native placement of the object; the fixture's
     capture takes its PG and ordered acting vector from that stored record.
     Phase after reads the placement again after the last offline dump and
-    requires the two complete records to be identical. Neither phase copies a
-    store or contacts an OSD; presence in each shard's own log is reported,
-    absence is never established.
+    requires the two complete records to be identical. With ``lost_osd`` the
+    fixture also read that stopped OSD's store at the one empty position.
+    Neither phase copies a store or contacts an OSD; presence in each shard's
+    own log is reported, absence is never established.
     """
     phase = request.get("phase")
-    if phase not in ("before", "after") or set(request) - {"phase", "slot", "object", "namespace", "targets"}:
+    if phase not in ("before", "after") or set(request) - {"phase", "slot", "object", "namespace", "targets", "lost_osd"}:
         raise ValueError("shardhistory needs phase before or after and no unknown field")
+    lost_osd = request.get("lost_osd")
+    if lost_osd is not None and (phase != "after" or type(lost_osd) is not int or lost_osd < 0):
+        raise ValueError("shardhistory lost_osd is one OSD ID of phase after")
     pool = pool_name(request["slot"])
     _, namespace = object_request(request)
     targets = request.get("targets")
@@ -718,7 +722,7 @@ def mode_shardhistory(rados, cluster, request, out):
         nonprimary = shard_history.parse_written_shards(descriptor.get("nonprimary_shards"), 0)
     except shard_history.HistoryError:
         nonprimary = []
-    receipt = shard_history.snapshot(before, after, capture, dumps, targets, nonprimary)
+    receipt = shard_history.snapshot(before, after, capture, dumps, targets, nonprimary, lost_osd)
     # One bracket admits one judgement.
     stored.unlink()
     return {"shard_history": receipt}

@@ -26,6 +26,8 @@ type copyLossShardReceipt struct {
 	CopyVersion  string `json:"copy_version"`
 	SourceExtra  int    `json:"first_source_extra_index"`
 	PausedMillis int64  `json:"paused_ms"`
+	// Lost: the lost primary's own store, read from its stopped container.
+	Lost bool `json:"lost,omitempty"`
 }
 
 // copyLossShardObservation judges where one complete PG log, a shard's own
@@ -68,20 +70,45 @@ func copyLossShardObservation(copyKey, firstWrite []pgHistoryLocation, absent []
 	return *extra.ExtraIndex, nil
 }
 
+// copyLossJudge judges one complete PG log's locations of the targets of
+// copyLossTargets after the one explicit resubmission. A head copy must be
+// copyLossShardObservation's shape; it returns the first source write's
+// extra index. A copy from a clone must hold the copy once at version and
+// none of the other identities, the clone's source requests included
+// (copyEntryOnly); it returns -1.
+func copyLossJudge(r *copyPrimaryChangeRun, got [][]pgHistoryLocation, object, version string, firstUser uint64) (int, error) {
+	if len(r.snapshotSources) != 0 {
+		return -1, copyEntryOnly(got[0], object, version, got[1:]...)
+	}
+	return copyLossShardObservation(got[0], got[1], got[2:], object, version, firstUser)
+}
+
+// copyLossLocations lists the locations of every target of one log, in order.
+func copyLossLocations(got []struct {
+	Reqid     string              `json:"reqid"`
+	Locations []pgHistoryLocation `json:"locations"`
+}) [][]pgHistoryLocation {
+	var all [][]pgHistoryLocation
+	for _, target := range got {
+		all = append(all, target.Locations)
+	}
+	return all
+}
+
 // copyLossShardHistory follows a destination-primary loss cell that ended
 // with one explicit resubmission and recovery: the original destination
 // primary leads again on the original acting set. The live primary's PG log
-// is judged first (copyLossShardObservation), then every acting shard's
-// store is copied while its container is paused and read offline, between
-// two identical placement records, with the interval witness after the
-// capture (shardPGHistory). Each shard's own log must hold the copy once at
-// the resubmission's version with the first source write as its second
-// extra request ID, no duplicate entry, and, after the held final
-// transaction, nothing of the blocker write lost with the primary. The
-// primary's offline log must repeat its live answer. This establishes what
-// every shard persisted for these identities after recovery; it claims no
-// absence outside these complete logs, and nothing about the shards' state
-// before recovery.
+// is judged first (copyLossJudge), then every acting shard's store is copied
+// while its container is paused and read offline, between two identical
+// placement records, with the interval witness after the capture
+// (shardPGHistory). Each shard's own log must hold the copy once at the
+// resubmission's version, for a head copy with the first source write as its
+// second extra request ID and for a copy from a clone without any source
+// request, no duplicate entry, and, after the held final transaction,
+// nothing of the blocker write lost with the primary. The primary's offline
+// log must repeat its live answer. This establishes what every shard
+// persisted for these identities after recovery; it claims no absence
+// outside these complete logs.
 func copyLossShardHistory(t *testing.T, ctx context.Context, r *copyPrimaryChangeRun, h *copyChunkHold, facts erasureFacts, receipt *copyErasurePairLossReceipt) {
 	t.Helper()
 	if receipt.Unknown == nil || receipt.Reply.Attempt != 1 || receipt.Reply.TID != h.op.TID || receipt.Reply.Replay == "" {
@@ -93,17 +120,12 @@ func copyLossShardHistory(t *testing.T, ctx context.Context, r *copyPrimaryChang
 		t.Fatalf("the destination PG is not back on its original placement: %+v; was %+v", route, r.dstRoute)
 	}
 	targets := copyLossTargets(t, r, h, receipt)
-	copyKey, writeKey := targets[0], targets[1]
 	object, version := hobjectHead(route), receipt.Reply.Replay
 	judge := func(where string, got []struct {
 		Reqid     string              `json:"reqid"`
 		Locations []pgHistoryLocation `json:"locations"`
 	}) int {
-		var absent [][]pgHistoryLocation
-		for _, target := range got[2:] {
-			absent = append(absent, target.Locations)
-		}
-		index, err := copyLossShardObservation(got[0].Locations, got[1].Locations, absent, object, version, h.write.UserVersion)
+		index, err := copyLossJudge(r, copyLossLocations(got), object, version, h.write.UserVersion)
 		if err != nil {
 			t.Fatalf("%s: %v", where, err)
 		}
@@ -125,8 +147,8 @@ func copyLossShardHistory(t *testing.T, ctx context.Context, r *copyPrimaryChang
 		}
 		receipt.ShardHistory = append(receipt.ShardHistory, copyLossShardReceipt{SPG: shard.SPG, OSD: shard.OSD, SHA256: shard.SHA256, Head: shard.Head, LastEntry: shard.LastEntry,
 			LogEntries: shard.LogEntries, ExtraReqids: shard.ExtraReqidEntries, DupEntries: shard.DupEntries, CopyVersion: version, SourceExtra: index, PausedMillis: shard.PausedMillis})
-		t.Logf("shard %s (osd.%d): copy %s once at %s with source %s as extra %d; %d entries, %d extra request IDs, %d duplicates",
-			shard.SPG, shard.OSD, copyKey, version, writeKey, index, shard.LogEntries, shard.ExtraReqidEntries, shard.DupEntries)
+		t.Logf("shard %s (osd.%d): copy %s once at %s, first source write as extra %d; %d entries, %d extra request IDs, %d duplicates",
+			shard.SPG, shard.OSD, targets[0], version, index, shard.LogEntries, shard.ExtraReqidEntries, shard.DupEntries)
 	}
 	// Every OSD was paused once for its copy; the next cell starts from a
 	// clean map.
@@ -134,15 +156,22 @@ func copyLossShardHistory(t *testing.T, ctx context.Context, r *copyPrimaryChang
 }
 
 // copyLossTargets are the identities a lost-copy history looks up: the
-// copy, the first source write, two near misses of the copy and, after a
-// held final transaction, the blocker write lost with the primary.
+// copy; the first source write, or for a copy from a clone the source write
+// and the cloning write; two near misses of the copy; and, after a held
+// final transaction, the blocker write lost with the primary.
 func copyLossTargets(t *testing.T, r *copyPrimaryChangeRun, h *copyChunkHold, receipt *copyErasurePairLossReceipt) []pgHistoryTarget {
 	t.Helper()
 	copyKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryCopyIncarnation, TID: h.op.TID}
-	writeKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: h.write.Transaction}
-	targets := []pgHistoryTarget{copyKey, writeKey,
-		{Type: "client", Num: copyKey.Num, Inc: copyKey.Inc + 1, TID: copyKey.TID},
-		{Type: "client", Num: copyKey.Num, Inc: copyKey.Inc, TID: copyKey.TID + 1<<20}}
+	sources := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: h.write.Transaction}}
+	if len(r.snapshotSources) != 0 {
+		if r.snapshotSources[0] != sources[0] {
+			t.Fatalf("the clone's source write %s is not the held write %s", r.snapshotSources[0], sources[0])
+		}
+		sources = r.snapshotSources
+	}
+	targets := append([]pgHistoryTarget{copyKey}, sources...)
+	targets = append(targets, pgHistoryTarget{Type: "client", Num: copyKey.Num, Inc: copyKey.Inc + 1, TID: copyKey.TID},
+		pgHistoryTarget{Type: "client", Num: copyKey.Num, Inc: copyKey.Inc, TID: copyKey.TID + 1<<20})
 	if receipt.Held != nil {
 		if receipt.Held.BlockerSubmitTID == 0 {
 			t.Fatal("the held cell recorded no blocker submission")
@@ -154,7 +183,8 @@ func copyLossTargets(t *testing.T, r *copyPrimaryChangeRun, h *copyChunkHold, re
 
 // copyLossDegradedReceipt is one offline capture of the degraded
 // destination PG: its stage, the placement it was bracketed by, the empty
-// position of the lost primary and every present shard's part.
+// position of the lost primary, every present shard's part and the lost
+// primary's own store read at that position.
 type copyLossDegradedReceipt struct {
 	Stage   string                 `json:"stage"`
 	Epoch   uint32                 `json:"epoch"`
@@ -162,11 +192,13 @@ type copyLossDegradedReceipt struct {
 	Acting  []int32                `json:"acting"`
 	Absent  []int                  `json:"absent_shards"`
 	Shards  []copyLossShardReceipt `json:"shards"`
+	Lost    *copyLossShardReceipt  `json:"lost_store"`
 }
 
 // copyLossLostShardObservation judges one complete PG log of a survivor of
-// the lost primary before any resubmission: none of the identities occurs.
-// It is an observation of that log only.
+// the lost primary before any resubmission, or of the lost primary's own
+// stopped store: none of the identities occurs. It is an observation of
+// that log only.
 func copyLossLostShardObservation(targets [][]pgHistoryLocation) error {
 	for i, locations := range targets {
 		if len(locations) != 0 {
@@ -176,30 +208,38 @@ func copyLossLostShardObservation(targets [][]pgHistoryLocation) error {
 	return nil
 }
 
-// copyLossDegradedHistory runs inside settleDestinationLoss while the
+// copyLossDegradedHistory runs inside settleDestinationLoss, or
+// settleSnapshotDestinationLoss for a copy from a clone, while the
 // destination PG is degraded by its lost primary: route is the PG under its
 // new primary (a pg_temp), and the lost primary's shard is an empty position
 // of its acting vector. The live primary's log is judged first, then every
-// present shard's store is copied and read offline (shardPGHistory), which
-// records the empty position as absent and reads nothing for it: the lost
-// OSD is down and no other OSD holds that shard yet.
+// present shard's store is copied and read offline, and the lost primary's
+// own store is copied from its stopped container and read at the empty
+// position (shardPGHistoryLost).
 //
-//   - Stage "lost", before the second source write: no log, the live
-//     primary's or any survivor's own, holds the copy, the first source
-//     write, a near miss or the blocker lost with the primary. Chunk writes
-//     to the temporary object carry no log entry (simple_opc_submit,
+//   - Stage "lost", before any second source write or resubmission: no log,
+//     the live primary's or any survivor's own, holds the copy, a source
+//     request, a near miss or the blocker lost with the primary. Chunk
+//     writes to the temporary object carry no log entry (simple_opc_submit,
 //     src/osd/PrimaryLogPG.cc:11608-11626, from process_copy_chunk
 //     :9784-9790), and the final transaction was never applied on the
 //     survivors.
 //   - Stage "resubmitted", after the one explicit resubmission and before
 //     recovery: every survivor holds the copy once at the resubmission's
-//     version with the first source write as its second extra request ID
-//     (copyLossShardObservation), from the sub-write the new primary sent it
-//     and not by peering with the lost shard.
+//     version (copyLossJudge: with the first source write as its second
+//     extra request ID, or for a copy from a clone without a source
+//     request), from the sub-write the new primary sent it and not by
+//     peering with the lost shard.
+//   - The lost primary's own store, at both stages, holds none of the
+//     identities: the copy's final transaction was never generated for it
+//     (between chunks, or held behind the EC write queue, ECCommon.cc
+//     :773-916) and it was stopped before the resubmission. Its log is the
+//     same at both stages, so nothing started it in between.
 //
 // The new primary's offline log must equal its live answer at both stages.
-// No log is evidence of absence elsewhere, and nothing is said about the
-// lost OSD's own store.
+// No log is evidence of absence elsewhere, and the lost store is an
+// observation of what that OSD persisted, not of what it would serve when it
+// returns.
 func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryChangeRun, h *copyChunkHold, facts erasureFacts, receipt *copyErasurePairLossReceipt, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply) {
 	t.Helper()
 	lost := int(h.route.Shard)
@@ -218,17 +258,14 @@ func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryCh
 		Reqid     string              `json:"reqid"`
 		Locations []pgHistoryLocation `json:"locations"`
 	}) int {
-		var all [][]pgHistoryLocation
-		for _, target := range got {
-			all = append(all, target.Locations)
-		}
+		all := copyLossLocations(got)
 		if answered == nil {
 			if err := copyLossLostShardObservation(all); err != nil {
 				t.Fatalf("%s before the resubmission: %v", where, err)
 			}
 			return -1
 		}
-		index, err := copyLossShardObservation(all[0], all[1], all[2:], object, version, h.write.UserVersion)
+		index, err := copyLossJudge(r, all, object, version, h.write.UserVersion)
 		if err != nil {
 			t.Fatalf("%s after the resubmission: %v", where, err)
 		}
@@ -238,17 +275,33 @@ func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryCh
 	requirePGHistoryOnRoute(t, live, route)
 	judge(fmt.Sprintf("live primary osd.%d", route.ID), live.Targets)
 
-	shards := shardPGHistory(t, ctx, 2, r.dest, route, targets, facts.nonprimary)
+	shards := shardPGHistoryLost(t, ctx, 2, r.dest, route, targets, facts.nonprimary, h.route.ID)
 	capture := copyLossDegradedReceipt{Stage: stage, Epoch: shards.Before.Epoch, Primary: route.ID, Acting: slices.Clone(route.Acting), Absent: shards.AbsentShards}
 	if !slices.Equal(shards.AbsentShards, []int{lost}) {
 		t.Fatalf("the degraded capture reports absent shards %v; the lost primary held shard %d", shards.AbsentShards, lost)
 	}
 	for i, shard := range shards.Shards {
-		if shard.Absent {
-			t.Logf("shard %s: absent, the lost osd.%d's position; nothing read", shard.SPG, h.route.ID)
+		part := copyLossShardReceipt{SPG: shard.SPG, OSD: shard.OSD, SHA256: shard.SHA256, Head: shard.Head, LastEntry: shard.LastEntry,
+			LogEntries: shard.LogEntries, ExtraReqids: shard.ExtraReqidEntries, DupEntries: shard.DupEntries, SourceExtra: -1, Lost: shard.Lost}
+		if shard.Lost {
+			if i != lost || shard.OSD != h.route.ID {
+				t.Fatalf("the lost store read at %s is osd.%d; the lost primary osd.%d held shard %d", shard.SPG, shard.OSD, h.route.ID, lost)
+			}
+			if err := copyLossLostShardObservation(copyLossLocations(shard.Targets)); err != nil {
+				t.Fatalf("the lost primary osd.%d's own store %s at stage %s: %v", shard.OSD, shard.SPG, stage, err)
+			}
+			if n := len(receipt.DegradedHistory); n != 0 {
+				if earlier := receipt.DegradedHistory[n-1].Lost; earlier == nil || earlier.SHA256 != shard.SHA256 || earlier.Head != shard.Head {
+					t.Fatalf("the lost primary's own store %s changed between the degraded captures: %+v, now head %s sha256 %s", shard.SPG, earlier, shard.Head, shard.SHA256)
+				}
+			}
+			capture.Lost = &part
+			t.Logf("lost primary osd.%d's own store %s at stage %s (stopped, copied without a pause): none of the identities; %d entries, head %s, last entry %s, sha256 %s",
+				shard.OSD, shard.SPG, stage, shard.LogEntries, shard.Head, shard.LastEntry, shard.SHA256)
 			continue
 		}
-		index := judge(fmt.Sprintf("shard %s (osd.%d)", shard.SPG, shard.OSD), shard.Targets)
+		part.SourceExtra = judge(fmt.Sprintf("shard %s (osd.%d)", shard.SPG, shard.OSD), shard.Targets)
+		part.CopyVersion, part.PausedMillis = version, shard.PausedMillis
 		if shard.DupEntries != 0 {
 			t.Fatalf("shard %s holds %d duplicate entries; nothing was trimmed", shard.SPG, shard.DupEntries)
 		}
@@ -256,11 +309,33 @@ func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryCh
 			shard.ExtraReqidEntries != live.ExtraReqidEntries || !reflect.DeepEqual(shard.Targets, live.Targets)) {
 			t.Fatalf("the new primary's store copy %s differs from its live PG log: head %s tail %s vs live head %s tail %s", shard.SPG, shard.Head, shard.Tail, live.Head, live.Tail)
 		}
-		capture.Shards = append(capture.Shards, copyLossShardReceipt{SPG: shard.SPG, OSD: shard.OSD, SHA256: shard.SHA256, Head: shard.Head, LastEntry: shard.LastEntry,
-			LogEntries: shard.LogEntries, ExtraReqids: shard.ExtraReqidEntries, DupEntries: shard.DupEntries, CopyVersion: version, SourceExtra: index, PausedMillis: shard.PausedMillis})
-		t.Logf("degraded shard %s (osd.%d) at stage %s: copy at %q, first source write as extra %d; %d entries, head %s", shard.SPG, shard.OSD, stage, version, index, shard.LogEntries, shard.Head)
+		capture.Shards = append(capture.Shards, part)
+		t.Logf("degraded shard %s (osd.%d) at stage %s: copy at %q, first source write as extra %d; %d entries, head %s", shard.SPG, shard.OSD, stage, version, part.SourceExtra, shard.LogEntries, shard.Head)
+	}
+	if capture.Lost == nil {
+		t.Fatalf("the degraded capture did not read the lost primary osd.%d's own store", h.route.ID)
 	}
 	receipt.DegradedHistory = append(receipt.DegradedHistory, capture)
+}
+
+// copyLossHistoryCells are the cells of a loss-history row: for COPY_FROM and
+// COPY_FROM2, the destination primary lost between two chunks and while the
+// final transaction is held, of a head copy or of a copy from a clone.
+func copyLossHistoryCells(snapshot bool) []copyErasurePairLossCell {
+	var cells []copyErasurePairLossCell
+	for _, tc := range copyPrimaryChangeCases {
+		cells = append(cells, copyErasurePairLossCell{tc, "destination", false, snapshot}, copyErasurePairLossCell{tc, "destination-before-commit", false, snapshot})
+	}
+	return cells
+}
+
+// runCopyErasureLossHistory runs the loss-history cells on pair, each
+// followed by the shard captures, and publishes their receipts as name.
+func runCopyErasureLossHistory(t *testing.T, pair erasureCopyPair, name string, snapshot bool) {
+	if os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {
+		t.Skip("requires the fixture-selected exclusive shard-history capture marker")
+	}
+	runCopyErasurePairLoss(t, pair, name, copyLossHistoryCells(snapshot), copyErasurePairLossHooks{after: copyLossShardHistory, degraded: copyLossDegradedHistory})
 }
 
 // For COPY_FROM and COPY_FROM2, the two destination-primary loss cells of
@@ -285,23 +360,35 @@ func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryCh
 // after the loss is settled, when no survivor's log holds the copy, the
 // source write or the blocker, and once after the resubmission, when every
 // survivor holds the copy once with the source lineage. The lost primary's
-// shard is then an empty acting position: the capture records it absent and
-// reads nothing for it. Absence outside these complete logs is not
-// established, and the lost OSD's own store is not read. Not exercised: the
-// other width pairs and snapshot sources.
+// shard is then an empty acting position, and the lost primary's own store
+// is read there from its stopped container at both captures: it holds none
+// of the identities and does not change. Absence outside these complete
+// logs is not established. The same captures run on the other pairs and
+// for copies from a clone (the rows below and
+// osd_erasure_copyfrom_pairs_test.go).
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasurelosshistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-shard-history
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasurelosshistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, pauses each acting OSD for a store copy, sets pause, lowers a copy chunk at runtime
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {
-		t.Skip("requires the fixture-selected exclusive shard-history capture marker")
-	}
-	var cells []copyErasurePairLossCell
-	for _, tc := range copyPrimaryChangeCases {
-		cells = append(cells, copyErasurePairLossCell{tc, "destination", false, false}, copyErasurePairLossCell{tc, "destination-before-commit", false, false})
-	}
-	runCopyErasurePairLoss(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-loss-history-results.json", cells, copyErasurePairLossHooks{after: copyLossShardHistory, degraded: copyLossDegradedHistory})
+	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-loss-history-results.json", false)
+}
+
+// The same captures for a copy from a clone (the snapshot cells of
+// TestCephOSDErasureOptimizedCopyFromErasureToErasureSnapshotLossIntegration)
+// on the k=2,m=2 to k=3,m=1 pair: the destination primary is lost between
+// two chunks or in the held final transaction, and one explicit
+// resubmission with the same snap id copies the clone. The copy's entry
+// names no source request (the clone's own source log entries carry an
+// empty request ID for the cloning write, PrimaryLogPG.cc:8777-8782), so
+// every log that holds the copy holds it once with none of the source
+// requests (copyLossJudge).
+//
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromsnapshotlosshistory key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets,osd-shard-history
+//scenario:covers CLIENT to OSD
+//fixture:isolated freezes and SIGKILLs OSDs, pauses acting OSDs for store copies, sets pause, lowers a copy chunk, allocates snapshots
+func TestCephOSDErasureOptimizedCopyFromSnapshotLossHistoryIntegration(t *testing.T) {
+	runCopyErasureLossHistory(t, erasurePairK2M2ToK3M1, "osd-erasure-copyfrom-snapshot-loss-history-results.json", true)
 }
 
 func TestCopyLossShardObservation(t *testing.T) {

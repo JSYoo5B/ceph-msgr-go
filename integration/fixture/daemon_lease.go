@@ -28,8 +28,8 @@ import (
 //     Unix nanoseconds. The test and the fixture run on one host and read
 //     one wall clock (containers share the host's kernel clock).
 //   - "end-daemon-lease.<request ID>.request" holds
-//     "<request ID> <lease ID> <why>", why being resume, cancel or cleanup.
-//     Ending names the lease, never the daemon.
+//     "<request ID> <lease ID> <why>", why being resume, cancel, cleanup or
+//     kill. Ending names the lease, never the daemon.
 //   - Every transition is acknowledged as "daemon-lease-<state>.<lease ID>",
 //     state requested, paused or ended, holding the lease's record
 //     (daemonLeaseRecord). The test treats a lease as settled only on its
@@ -75,8 +75,19 @@ import (
 // still serves the other ends and the deadlines, so a bad request never
 // keeps a held daemon paused past its deadline.
 //
+// An end with why kill SIGKILLs the paused daemon instead of resuming it
+// (killed), so it never runs again before a control starts it: Docker
+// delivers the signal and then thaws the container, and the process ends
+// before it runs any of its own code. The kill call is bounded like a
+// resume and is never repeated; the stopped container's hold is then
+// completed. A kill that fails leaves the lease held, and the next poll
+// resumes it (kill-failed); the failure is the fixture's. An end with kill
+// that the fixture claims before the pause, or after the deadline resumed
+// the daemon, leaves the lease ended for that reason and kills nothing.
+//
 // Not covered: a daemon that a control stops, kills or restarts while a
-// lease holds it. The tests end a lease before they kill its daemon.
+// lease holds it. The tests end a lease, by kill or otherwise, before a
+// control acts on its daemon.
 
 // The lease states and the reasons a lease ended.
 const (
@@ -104,6 +115,12 @@ const (
 	// leasePauseFailed: the pause call failed; a daemon it may have frozen
 	// was resumed. The failure is the fixture's.
 	leasePauseFailed = "pause-failed"
+	// leaseKilled: an end with kill SIGKILLed the paused daemon, which
+	// stopped with ExitCode.
+	leaseKilled = "killed"
+	// leaseKillFailed: the kill call failed and the daemon was resumed
+	// instead. The failure is the fixture's.
+	leaseKillFailed = "kill-failed"
 )
 
 // maxDaemonLease bounds a lease from the claim of its pause to its deadline.
@@ -121,6 +138,8 @@ type daemonLeaseRecord struct {
 	Deadline int64  `json:"deadline,omitempty"`
 	PausedAt int64  `json:"paused_at,omitempty"`
 	EndedAt  int64  `json:"ended_at,omitempty"`
+	// ExitCode is the stopped daemon's exit code of a killed lease.
+	ExitCode *int `json:"exit_code,omitempty"`
 }
 
 // daemonLeaseRejected names the acknowledgement of a rejected request.
@@ -140,13 +159,16 @@ type daemonLease struct {
 	record daemonLeaseRecord
 	// hold is the paused daemon, nil when the lease holds none.
 	hold daemonHold
-	// call is the daemon call that is outstanding: "", "pause" or "resume".
+	// call is the daemon call that is outstanding: "", "pause", "resume"
+	// or "kill".
 	call string
 	// endWhy is the end request that named the lease while it still held
-	// its daemon: resume, cancel or cleanup.
+	// its daemon: resume, cancel, cleanup or kill.
 	endWhy string
 	// pauseFailed: the pause call failed but left a hold to resume.
 	pauseFailed bool
+	// killFailed: the kill call failed; the hold is resumed instead.
+	killFailed bool
 }
 
 // due says whether a held lease must be resumed now.
@@ -159,6 +181,8 @@ func (l *daemonLease) endReason() (string, string) {
 	switch {
 	case l.pauseFailed:
 		return leasePauseFailed, l.endWhy
+	case l.killFailed:
+		return leaseKillFailed, l.endWhy
 	case l.endWhy != "":
 		return leaseResumed, l.endWhy
 	}
@@ -181,8 +205,9 @@ type daemonLeases struct {
 	reported []error
 	// calls counts the outstanding daemon calls.
 	calls sync.WaitGroup
-	// settled, when set, is told each daemon call ("pause" or "resume") and
-	// its lease once the call's outcome is recorded (the tests use it).
+	// settled, when set, is told each daemon call ("pause", "resume" or
+	// "kill") and its lease once the call's outcome is recorded (the tests
+	// use it).
 	settled func(call, lease string)
 
 	now func() time.Time
@@ -191,10 +216,13 @@ type daemonLeases struct {
 	// pause pauses one daemon. It may return a hold with an error: a hold
 	// whose pause outcome is uncertain, which must be resumed.
 	pause func(ctx context.Context, kind, name string) (daemonHold, error)
+	// kill SIGKILLs one paused daemon and returns its exit code once it
+	// stopped.
+	kill func(ctx context.Context, kind, name string) (int, error)
 }
 
-func newDaemonLeases(now func() time.Time, admitted func(string) bool, pause func(context.Context, string, string) (daemonHold, error)) *daemonLeases {
-	return &daemonLeases{leases: map[string]*daemonLease{}, held: map[string]*daemonLease{}, now: now, admitted: admitted, pause: pause}
+func newDaemonLeases(now func() time.Time, admitted func(string) bool, pause func(context.Context, string, string) (daemonHold, error), kill func(context.Context, string, string) (int, error)) *daemonLeases {
+	return &daemonLeases{leases: map[string]*daemonLease{}, held: map[string]*daemonLease{}, now: now, admitted: admitted, pause: pause, kill: kill}
 }
 
 // fixtureDaemonLeases are the leases of the fixture's own daemons.
@@ -213,6 +241,20 @@ func (c *fixtureCluster) fixtureDaemonLeases() *daemonLeases {
 			return nil, err
 		}
 		return lease, err
+	}, func(ctx context.Context, kind, name string) (int, error) {
+		if !c.profile.forcedKillAdmitted(kind) {
+			return 0, errors.New("forced crash is restricted to disposable OSDs and the selected MON forced-kill cells")
+		}
+		daemon, err := c.daemon(ctx, kind, name)
+		if err != nil {
+			return 0, err
+		}
+		// Docker sends SIGKILL to a paused container and then thaws it.
+		state, err := forceKill(ctx, dockerKill(daemon.GetContainerID()), daemon.State, forcedKillTimeout)
+		if err != nil {
+			return 0, err
+		}
+		return state.ExitCode, nil
 	})
 }
 
@@ -426,7 +468,7 @@ func (s *daemonLeases) runPause(ctx context.Context, out string, l *daemonLease,
 
 // end serves one end request.
 func (s *daemonLeases) end(ctx context.Context, out string, fields []string) error {
-	if len(fields) != 3 || (fields[2] != "resume" && fields[2] != "cancel" && fields[2] != "cleanup") {
+	if len(fields) != 3 || !slices.Contains([]string{"resume", "cancel", "cleanup", "kill"}, fields[2]) {
 		return invalidLeaseRequest("invalid daemon lease end request")
 	}
 	id, err := leaseID(fields[1])
@@ -443,8 +485,8 @@ func (s *daemonLeases) end(ctx context.Context, out string, fields []string) err
 		// Its ended acknowledgement stands; publish it again in case the
 		// test removed it.
 		return s.publish(out, l)
-	case l.call == "resume":
-		// The resume that ends the lease is outstanding already.
+	case l.call == "resume" || l.call == "kill":
+		// The call that ends the lease is outstanding already.
 		return nil
 	}
 	l.endWhy = fields[2]
@@ -467,12 +509,48 @@ func (s *daemonLeases) expire(ctx context.Context, out string) {
 	}
 }
 
-// startResume starts the resume call of a held lease.
+// startResume starts the call that ends a held lease: its kill when an end
+// with kill named it and neither its pause nor an earlier kill failed, and
+// its resume otherwise.
 func (s *daemonLeases) startResume(ctx context.Context, out string, l *daemonLease) {
+	if l.endWhy == "kill" && !l.pauseFailed && !l.killFailed {
+		l.call = "kill"
+		s.calls.Add(1)
+		go s.runKill(ctx, out, l)
+		return
+	}
 	reason, end := l.endReason()
 	l.call = "resume"
 	s.calls.Add(1)
 	go s.runResume(ctx, out, l, reason, end)
+}
+
+// runKill runs one kill call, bounded like a resume, and ends the lease as
+// killed. The stopped container's hold is then completed (a resume of a
+// stopped container starts nothing). A failed kill keeps the lease held and
+// marks it, so the next poll resumes it instead.
+func (s *daemonLeases) runKill(ctx context.Context, out string, l *daemonLease) {
+	defer s.calls.Done()
+	kind, name, _ := strings.Cut(l.record.Daemon, ".")
+	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), daemonLeaseResumeBound)
+	defer cancel()
+	code, err := s.kill(call, kind, name)
+	if err == nil {
+		err = l.hold.Resume(call)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.notify("kill", l)
+	l.call = ""
+	if err != nil {
+		s.report(fmt.Errorf("kill %s under lease %s: %w", l.record.Daemon, l.record.Lease, err))
+		l.killFailed = true
+		return
+	}
+	delete(s.held, l.record.Daemon)
+	l.hold = nil
+	l.record.ExitCode = &code
+	s.report(s.finish(out, l, leaseKilled, l.endWhy))
 }
 
 // runResume runs one resume call and ends the lease. A failed resume keeps

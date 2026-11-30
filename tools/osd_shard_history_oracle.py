@@ -49,8 +49,14 @@ placement records are identical. Anything else fails closed.
 A degraded erasure-coded PG keeps a lost shard's position in its acting
 vector as CRUSH_ITEM_NONE. The fixture copies nothing for it and records it
 as absent; the receipt lists those positions in ``absent_shards`` and then
-does not claim ``all_acting_shards``. Such a position has no store to read,
-so nothing is reported for it.
+does not claim ``all_acting_shards``. Such a position has no acting store to
+read, so nothing is reported for it, with one exception: the caller may name
+the lost OSD that held the one empty position (``lost_osd``). The fixture
+then copied that OSD's store from its container, which had to be stopped
+before and after the copy, without a pause, and read it at that position.
+That shard is judged like a present one, attributed to the lost OSD, and is
+reported as absent and lost; it is what the stopped OSD persisted, not a
+member of the acting set.
 
 A complete receipt reports where an exact identity occurs in each acting
 shard's own log at that bracketed placement. The copies are sequential and
@@ -69,7 +75,7 @@ MAX_SHARD_BYTES = 64 << 10
 MAX_RECORD_BYTES = 64 << 10
 MAX_SHARDS = 8
 SOURCE_COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
-SHARD_KEYS = {"index", "osd", "spg", "absent", "reader_isolated", "paused", "resumed", "paused_ms", "store_archive_bytes", "whoami",
+SHARD_KEYS = {"index", "osd", "spg", "absent", "lost", "reader_isolated", "stopped", "paused", "resumed", "paused_ms", "store_archive_bytes", "whoami",
               "unsupported_layout", "info_exit_code", "info_bytes", "info_stderr", "info_file", "log_exit_code", "log_bytes",
               "log_stderr", "log_file", "reader_removed"}
 HistoryError = history.HistoryError
@@ -78,7 +84,7 @@ MAX_SHARD_ID = 128
 # CRUSH_ITEM_NONE: an empty position of an erasure-coded acting vector.
 CRUSH_ITEM_NONE = 0x7fffffff
 # What the fixture records for an empty position: nothing copied or read.
-ABSENT_RECORD = {"absent": True, "reader_isolated": False, "paused": False, "resumed": False, "paused_ms": 0,
+ABSENT_RECORD = {"absent": True, "lost": False, "reader_isolated": False, "stopped": False, "paused": False, "resumed": False, "paused_ms": 0,
                  "store_archive_bytes": 0, "whoami": "", "unsupported_layout": "", "info_exit_code": None, "info_bytes": 0,
                  "info_stderr": "", "info_file": "", "log_exit_code": None, "log_bytes": 0, "log_stderr": "", "log_file": "",
                  "reader_removed": False}
@@ -184,14 +190,17 @@ def advanced_head_failure(index, parsed, info):
     return None
 
 
-def _shard(index, osd, pgid, record, dumps, identities, nonprimary=()):
+def _shard(index, osd, pgid, record, dumps, identities, nonprimary=(), lost=False):
     """One shard's receipt. ``record`` is the fixture's capture of that index.
 
     ``nonprimary`` are the pool's native nonprimary shard IDs; only such a
-    shard may show a log head newer than its last entry.
+    shard may show a log head newer than its last entry. With ``lost`` the
+    index is an empty position and ``osd`` the stopped lost OSD read there.
     """
     spg = "%ss%d" % (pgid, index)
     receipt = {"index": index, "osd": osd, "spg": spg, "limit_bytes": MAX_SHARD_BYTES}
+    if lost:
+        receipt.update(absent=True, lost=True)
     failures = []
     if not isinstance(record, dict) or not SHARD_KEYS <= set(record) or set(record) - SHARD_KEYS - {"failure"}:
         return dict(receipt, complete=False, failures=["capture record has an unexpected shape"])
@@ -201,17 +210,27 @@ def _shard(index, osd, pgid, record, dumps, identities, nonprimary=()):
                  and all(record[key] == value and type(record[key]) is type(value) for key, value in ABSENT_RECORD.items()))
         return dict(receipt, absent=True, complete=empty, failures=[] if empty else ["an empty position has a capture"])
     receipt.update(whoami=record["whoami"], paused_ms=record["paused_ms"], store_archive_bytes=record["store_archive_bytes"])
-    if record["absent"] is not False:
-        failures.append("a present member is recorded absent")
+    if record["absent"] is not lost or record["lost"] is not lost:
+        failures.append("the lost OSD's read is not recorded absent and lost" if lost else "a present member is recorded absent or lost")
     if record.get("failure"):
         failures.append("capture failed: " + str(record["failure"])[:200])
     if record["index"] != index or record["osd"] != osd or record["spg"] != spg:
         failures.append("capture is for index %r, osd %r, %r" % (record["index"], record["osd"], record["spg"]))
     if record["whoami"] != str(osd):
         failures.append("the copy's whoami is %r, not osd.%d" % (str(record["whoami"])[:20], osd))
-    for flag, text in (("reader_isolated", "the reader was not isolated from every network"), ("paused", "the OSD was not paused for the copy"),
-                       ("resumed", "the OSD was not resumed"), ("reader_removed", "the reader and its copy were not removed")):
-        if record[flag] is not True:
+    if lost:
+        # A stopped store is copied without a pause.
+        flags = (("reader_isolated", True, "the reader was not isolated from every network"),
+                 ("stopped", True, "the lost OSD's container was not stopped around the copy"),
+                 ("paused", False, "the lost OSD was paused"), ("resumed", False, "the lost OSD was resumed"),
+                 ("reader_removed", True, "the reader and its copy were not removed"))
+    else:
+        flags = (("reader_isolated", True, "the reader was not isolated from every network"),
+                 ("stopped", False, "a present member was copied as stopped"),
+                 ("paused", True, "the OSD was not paused for the copy"), ("resumed", True, "the OSD was not resumed"),
+                 ("reader_removed", True, "the reader and its copy were not removed"))
+    for flag, want, text in flags:
+        if record[flag] is not want:
             failures.append(text)
     if record["unsupported_layout"] != "":
         failures.append("unsupported block layout: " + str(record["unsupported_layout"])[:80])
@@ -282,21 +301,26 @@ def _shard(index, osd, pgid, record, dumps, identities, nonprimary=()):
     return receipt
 
 
-def snapshot(before_raw, after, capture_raw, dumps, targets, nonprimary=()):
+def snapshot(before_raw, after, capture_raw, dumps, targets, nonprimary=(), lost_osd=None):
     """One fail-closed receipt over every acting shard.
 
     ``before_raw`` is the stored first placement record, ``after`` the
     placement read after the last dump, ``capture_raw`` the fixture's capture
     record and ``dumps(name, limit)`` returns one raw dump of at most limit
     bytes. ``nonprimary`` are the pool's native nonprimary shard IDs.
+    ``lost_osd``, when given, is the stopped OSD the fixture read at the one
+    empty position of the acting vector.
     """
     nonprimary = sorted(nonprimary)
     if any(type(shard) is not int or not 0 <= shard < MAX_SHARD_ID for shard in nonprimary):
         raise ValueError("invalid nonprimary shard IDs")
+    if lost_osd is not None and (type(lost_osd) is not int or not 0 <= lost_osd < CRUSH_ITEM_NONE):
+        raise ValueError("invalid lost OSD")
     identities = [history.target_identity(t) for t in targets]
     if not 1 <= len(identities) <= history.MAX_TARGETS:
         raise ValueError("between 1 and %d history targets are required" % history.MAX_TARGETS)
-    receipt = {"after": after, "all_acting_shards": True, "absence_established": False, "shards": [], "nonprimary_shards": nonprimary}
+    receipt = {"after": after, "all_acting_shards": True, "absence_established": False, "shards": [], "nonprimary_shards": nonprimary,
+               "lost_osd": lost_osd}
     failures = []
 
     def finish():
@@ -338,11 +362,17 @@ def snapshot(before_raw, after, capture_raw, dumps, targets, nonprimary=()):
         return finish()
     receipt["absent_shards"] = [index for index, osd in enumerate(acting) if osd == CRUSH_ITEM_NONE]
     receipt["all_acting_shards"] = not receipt["absent_shards"]
+    if lost_osd is not None and (len(receipt["absent_shards"]) != 1 or lost_osd in acting):
+        failures.append("the lost osd.%d is not outside an acting vector with one empty position" % lost_osd)
+        return finish()
     if len(capture["shards"]) != len(acting):
         failures.append("the capture has %d shards for %d acting members" % (len(capture["shards"]), len(acting)))
     for index, osd in enumerate(acting):
         record = capture["shards"][index] if index < len(capture["shards"]) else None
-        shard = _shard(index, osd, pgid, record, dumps, identities, nonprimary)
+        if osd == CRUSH_ITEM_NONE and lost_osd is not None:
+            shard = _shard(index, lost_osd, pgid, record, dumps, identities, nonprimary, lost=True)
+        else:
+            shard = _shard(index, osd, pgid, record, dumps, identities, nonprimary)
         receipt["shards"].append(shard)
         failures.extend("shard %d (osd.%d): %s" % (index, osd, text) for text in shard["failures"])
     return finish()

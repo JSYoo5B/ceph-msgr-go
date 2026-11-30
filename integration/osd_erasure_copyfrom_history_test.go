@@ -38,8 +38,10 @@ type shardHistoryShard struct {
 	OSD   int32  `json:"osd"`
 	SPG   string `json:"spg"`
 	// Absent: the position is empty in a degraded erasure-coded acting
-	// vector; nothing was copied or read for it.
-	Absent            bool     `json:"absent"`
+	// vector; nothing was copied or read for it, unless Lost.
+	Absent bool `json:"absent"`
+	// Lost: OSD is the stopped lost OSD read at that empty position.
+	Lost              bool     `json:"lost"`
 	Whoami            string   `json:"whoami"`
 	PausedMillis      int64    `json:"paused_ms"`
 	ArchiveBytes      int64    `json:"store_archive_bytes"`
@@ -95,6 +97,8 @@ type shardHistorySnapshot struct {
 	// NonprimaryShards are the pool's native nonprimary shard IDs as the
 	// oracle read them: the only shards it lets show HeadPastEntries.
 	NonprimaryShards []int `json:"nonprimary_shards"`
+	// LostOSD is the stopped OSD read at the one empty position, if any.
+	LostOSD *int32 `json:"lost_osd"`
 	// IntervalSince is the start of the interval that the witness after the
 	// capture showed holding (shardHistoryAttributed); the oracle does not
 	// set it.
@@ -180,6 +184,15 @@ func shardHistoryAwaitAttributed(observe func() copyIntervalObservation, s shard
 // entry, and the oracle must then have admitted that shape for exactly these
 // shards as the pool's nonprimary shards.
 func checkShardHistory(s shardHistorySnapshot, route osdFixtureOracle, targets []pgHistoryTarget, past []int) error {
+	return checkShardHistoryLost(s, route, targets, past, -1)
+}
+
+// checkShardHistoryLost is checkShardHistory with lost, unless negative, the
+// stopped OSD that the capture read at the one empty position of route's
+// acting vector: that position must be reported absent and lost, attributed
+// to lost and checked like a present shard (it is the lost OSD's own store,
+// not an acting member).
+func checkShardHistoryLost(s shardHistorySnapshot, route osdFixtureOracle, targets []pgHistoryTarget, past []int, lost int32) error {
 	if !s.Complete || len(s.Failures) != 0 {
 		return fmt.Errorf("shard-history receipt is incomplete: %q", s.Failures)
 	}
@@ -191,6 +204,9 @@ func checkShardHistory(s shardHistorySnapshot, route osdFixtureOracle, targets [
 	}
 	if s.AllActingShards != (len(absent) == 0) || !slices.Equal(s.AbsentShards, absent) || s.AbsenceEstablished {
 		return fmt.Errorf("shard-history receipt scope differs: all acting shards %t, absent %v (want %v)", s.AllActingShards, s.AbsentShards, absent)
+	}
+	if lost >= 0 && (len(absent) != 1 || s.LostOSD == nil || *s.LostOSD != lost) || lost < 0 && s.LostOSD != nil {
+		return fmt.Errorf("shard-history receipt read lost OSD %v at absent positions %v; want osd.%d", s.LostOSD, absent, lost)
 	}
 	if !reflect.DeepEqual(s.Before, s.After) {
 		return fmt.Errorf("placement changed between the brackets: before %+v after %+v", s.Before, s.After)
@@ -207,15 +223,18 @@ func checkShardHistory(s shardHistorySnapshot, route osdFixtureOracle, targets [
 	}
 	for i, shard := range s.Shards {
 		osd := route.Acting[i]
-		if shard.Absent != (osd == crushItemNone) {
-			return fmt.Errorf("shard %d of osd.%d is reported absent %t", i, osd, shard.Absent)
+		if shard.Absent != (osd == crushItemNone) || shard.Lost != (osd == crushItemNone && lost >= 0) {
+			return fmt.Errorf("shard %d of osd.%d is reported absent %t, lost %t", i, osd, shard.Absent, shard.Lost)
 		}
-		if shard.Absent {
+		if shard.Absent && !shard.Lost {
 			if !shard.Complete || len(shard.Failures) != 0 || shard.Index != i || shard.OSD != osd || shard.SPG != route.PGID+"s"+strconv.Itoa(i) ||
 				shard.Raw != "" || shard.Whoami != "" || len(shard.Targets) != 0 {
 				return fmt.Errorf("the empty position %d has a capture: %+v", i, shard)
 			}
 			continue
+		}
+		if shard.Lost {
+			osd = lost
 		}
 		if !shard.Complete || len(shard.Failures) != 0 {
 			return fmt.Errorf("shard %d is incomplete: %q", i, shard.Failures)
@@ -314,14 +333,29 @@ func copyFromShardObservation(copyKey, sourceKey []pgHistoryLocation, want copyF
 // than their last entry; nil admits none.
 func shardPGHistory(t *testing.T, ctx context.Context, slot int, object string, route osdFixtureOracle, targets []pgHistoryTarget, past []int) shardHistorySnapshot {
 	t.Helper()
+	return shardPGHistoryLost(t, ctx, slot, object, route, targets, past, -1)
+}
+
+// shardPGHistoryLost is shardPGHistory that, with lost not negative, also
+// reads the store of lost, a stopped OSD that held the one empty position
+// of route's degraded acting vector, at that position
+// (checkShardHistoryLost).
+func shardPGHistoryLost(t *testing.T, ctx context.Context, slot int, object string, route osdFixtureOracle, targets []pgHistoryTarget, past []int, lost int32) shardHistorySnapshot {
+	t.Helper()
 	first := nativePool(t, ctx, "shardhistory", map[string]any{"phase": "before", "slot": slot, "object": object}).Placement
 	if first.PGID != route.PGID || !slices.Equal(first.Acting, route.Acting) || first.PrimaryID != route.PrimaryID {
 		t.Fatalf("placement moved before the shard capture: %+v vs %+v", first, route)
 	}
-	if err := testcluster.RequestControl(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), "capture-osd-shard-history", "osd-shard-history"); err != nil {
+	var args []string
+	after := map[string]any{"phase": "after", "slot": slot, "object": object, "targets": targets}
+	if lost >= 0 {
+		args = append(args, strconv.Itoa(int(lost)))
+		after["lost_osd"] = lost
+	}
+	if err := testcluster.RequestControl(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), "capture-osd-shard-history", "osd-shard-history", args...); err != nil {
 		t.Fatal("shard-history capture:", err)
 	}
-	s := nativePool(t, ctx, "shardhistory", map[string]any{"phase": "after", "slot": slot, "object": object, "targets": targets}).ShardHistory
+	s := nativePool(t, ctx, "shardhistory", after).ShardHistory
 	for _, shard := range s.Shards {
 		raw, _ := base64.StdEncoding.DecodeString(shard.Raw)
 		t.Logf("shard copy %s of osd.%d (whoami %q, paused %d ms, %d archive bytes): complete=%t %q, %d bytes sha256 %s, head %s tail %s last entry %s, %d log entries, %d extra reqids, %d dups, %d missing",
@@ -331,7 +365,7 @@ func shardPGHistory(t *testing.T, ctx context.Context, slot int, object string, 
 			t.Logf("complete offline log dump of %s: %s", shard.SPG, raw)
 		}
 	}
-	content := checkShardHistory(s, route, targets, past)
+	content := checkShardHistoryLost(s, route, targets, past, lost)
 	o, n, err := shardHistoryAwaitAttributed(func() copyIntervalObservation { return copyInterval(t, ctx, slot, route.Name) }, s, route, shardHistoryObservations,
 		func() { time.Sleep(shardHistoryPause) })
 	verdict := "accepted"
@@ -843,6 +877,45 @@ func TestCheckShardHistory(t *testing.T) {
 	}
 	if err := checkShardHistory(lost(), route, targets, nil); err == nil {
 		t.Error("a degraded receipt accepted for the full placement")
+	}
+
+	// The stopped lost osd.2 read at the empty position: checked like a
+	// present shard, attributed to osd.2, and only when it was asked for.
+	read := func() shardHistorySnapshot {
+		s := lost()
+		full := build()
+		s.Shards[2] = full.Shards[2]
+		s.Shards[2].Absent, s.Shards[2].Lost = true, true
+		two := int32(2)
+		s.LostOSD = &two
+		return s
+	}
+	if err := checkShardHistoryLost(read(), degraded, targets, nil, 2); err != nil {
+		t.Fatal("the lost OSD's read refused:", err)
+	}
+	if err := checkShardHistoryLost(lost(), degraded, targets, nil, 2); err == nil {
+		t.Error("a capture without the lost OSD's read accepted when it was asked for")
+	}
+	if err := checkShardHistory(read(), degraded, targets, nil); err == nil {
+		t.Error("a lost OSD's read accepted when none was asked for")
+	}
+	for name, edit := range map[string]func(*shardHistorySnapshot){
+		"another lost OSD":       func(s *shardHistorySnapshot) { three := int32(3); s.LostOSD = &three },
+		"no lost OSD":            func(s *shardHistorySnapshot) { s.LostOSD = nil },
+		"not recorded lost":      func(s *shardHistorySnapshot) { s.Shards[2].Lost = false },
+		"not recorded absent":    func(s *shardHistorySnapshot) { s.Shards[2].Absent = false },
+		"another store":          func(s *shardHistorySnapshot) { s.Shards[2].Whoami = "3" },
+		"attributed to the slot": func(s *shardHistorySnapshot) { s.Shards[2].OSD = crushItemNone },
+		"incomplete":             func(s *shardHistorySnapshot) { s.Shards[2].Complete = false },
+		"behind its head":        func(s *shardHistorySnapshot) { s.Shards[2].LastComplete = "28'2" },
+		"identity miscounted":    func(s *shardHistorySnapshot) { s.Shards[2].Targets[0].Locations = nil },
+		"a present shard lost":   func(s *shardHistorySnapshot) { s.Shards[1].Lost = true },
+	} {
+		s := read()
+		edit(&s)
+		if err := checkShardHistoryLost(s, degraded, targets, nil, 2); err == nil {
+			t.Error("lost-store receipt accepted:", name)
+		}
 	}
 }
 

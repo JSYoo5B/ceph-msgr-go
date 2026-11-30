@@ -55,7 +55,7 @@ MAX_OBJECT = 256 << 10
 MAX_REFERENCES = 3
 CRUSH_ITEM_NONE = 0x7fffffff
 LABEL = re.compile(r"[a-z][a-z0-9-]{0,31}")
-STORE_KEYS = {"reader_isolated", "paused", "resumed", "paused_ms", "store_archive_bytes", "whoami", "unsupported_layout", "reader_removed"}
+STORE_KEYS = {"reader_isolated", "stopped", "paused", "resumed", "paused_ms", "store_archive_bytes", "whoami", "unsupported_layout", "reader_removed"}
 SHARD_KEYS = STORE_KEYS | {"index", "osd", "spg", "absent", "list_exit_code", "list_bytes", "list_stderr", "list_file", "selected",
                            "bytes_exit_code", "bytes_stderr", "bytes_length", "bytes_file"}
 # The pinned ghobject_t::dump of a head on a shard: hobject_t::dump, then
@@ -232,6 +232,8 @@ def _shard(index, osd, pgid, pool, name, record, files, expected):
                        ("resumed", "the OSD was not resumed"), ("reader_removed", "the reader and its copy were not removed")):
         if record[flag] is not True:
             failures.append(text)
+    if record["stopped"] is not False:
+        failures.append("a present member was copied as stopped")
     if record["unsupported_layout"] != "":
         failures.append("unsupported block layout: " + str(record["unsupported_layout"])[:80])
     for op in ("list", "bytes"):

@@ -19,7 +19,8 @@ class OSDErasureSixRowsTest(ci_row_catalog.RowsTestCase):
         # capability; every other row declares the six-OSD topology's own
         # exclusive capability and selects one exact k=4,m=2 test. A
         # shard-history row also declares the capture, and an interval row the
-        # pginterval mode that extends it; the fixture admits both there.
+        # pginterval mode that extends it; the fixture admits both there. A
+        # row that pauses an OSD for a held copy declares osd-frozen-tickets.
         default = "^TestCephOSDErasureOptimizedK4M2Integration$"
         self.assertEqual([row for row in rows if "capabilities" not in row], [dict(base, test_run=default)])
         self.assertGreater(len(rows), 1)
@@ -30,7 +31,9 @@ class OSDErasureSixRowsTest(ci_row_catalog.RowsTestCase):
             self.assertRegex(row["test_run"], r"^\^TestCephOSDErasure(Optimized)?K4M2[A-Za-z0-9]*Integration\$$")
             if row["test_run"] != default:
                 self.assertIn(row["capabilities"], {"osd-erasure-width-six", "osd-erasure-width-six,osd-shard-history",
-                                                    "osd-erasure-width-six,osd-pg-interval,osd-shard-history"})
+                                                    "osd-erasure-width-six,osd-pg-interval,osd-shard-history",
+                                                    "osd-erasure-width-six,osd-frozen-tickets",
+                                                    "osd-erasure-width-six,osd-frozen-tickets,osd-shard-history"})
             name = row["test_run"][1:-1]
             selector = re.compile(row["test_run"])
             self.assertEqual({test for test in self.declared if selector.search(test)}, {name})

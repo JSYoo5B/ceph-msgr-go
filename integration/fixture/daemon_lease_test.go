@@ -90,6 +90,20 @@ func (d *fakeDaemons) pause(_ context.Context, kind, name string) (daemonHold, e
 	return fakeHold{d, daemon}, d.uncertain["pause "+daemon]
 }
 
+// kill SIGKILLs a paused daemon: it stops, so it is no longer paused.
+func (d *fakeDaemons) kill(_ context.Context, kind, name string) (int, error) {
+	daemon := kind + "." + name
+	d.wait("kill " + daemon)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, "kill "+daemon)
+	if err := d.failure["kill "+daemon]; err != nil {
+		return 0, err
+	}
+	delete(d.paused, daemon)
+	return 137, nil
+}
+
 func (d *fakeDaemons) record() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -108,7 +122,7 @@ func newTestLeases() (*daemonLeases, *leaseClock, *fakeDaemons) {
 	clock := &leaseClock{now: leaseEpoch}
 	daemons := &fakeDaemons{}
 	admitted := func(kind string) bool { return kind == "mon" || kind == "mgr" || kind == "osd" }
-	return newDaemonLeases(clock.Now, admitted, daemons.pause), clock, daemons
+	return newDaemonLeases(clock.Now, admitted, daemons.pause, daemons.kill), clock, daemons
 }
 
 // The requests below are the exact text internal/testcluster DaemonLease
@@ -194,6 +208,95 @@ func TestDaemonLeasePausesAndEndsByLeaseID(t *testing.T) {
 	pollLeases(t, s, out)
 	if again, _ := leaseAck(t, out, leaseEnded, 7); again != ended || !slices.Equal(daemons.record(), []string{"pause osd.2", "resume osd.2"}) {
 		t.Fatal("a second end changed the lease", again, daemons.record())
+	}
+}
+
+// An end with kill SIGKILLs the paused daemon instead of resuming it, then
+// completes its hold, and the lease ends as killed with the exit code; a
+// second end changes nothing. Ended before its pause, or by its deadline, a
+// kill end kills nothing.
+func TestDaemonLeaseKillsThePausedDaemon(t *testing.T) {
+	out := t.TempDir()
+	s, clock, daemons := newTestLeases()
+	deadline := leaseEpoch.Add(10 * time.Second)
+	publishPause(t, out, 11, 7, "osd.2", deadline)
+	pollLeases(t, s, out)
+	clock.set(leaseEpoch.Add(3 * time.Second))
+	publishEnd(t, out, 12, 7, "kill")
+	pollLeases(t, s, out)
+	ended, ok := leaseAck(t, out, leaseEnded, 7)
+	if !ok || ended.Reason != leaseKilled || ended.End != "kill" || ended.ExitCode == nil || *ended.ExitCode != 137 || ended.EndedAt != clock.Now().UnixNano() {
+		t.Fatal("killed acknowledgement", ended, ok)
+	}
+	if calls := daemons.record(); !slices.Equal(calls, []string{"pause osd.2", "kill osd.2", "resume osd.2"}) || daemons.isPaused("osd.2") || s.held["osd.2"] != nil {
+		t.Fatal("the kill did not stop the paused daemon once and complete its hold", calls)
+	}
+	publishEnd(t, out, 13, 7, "cleanup")
+	clock.set(leaseEpoch.Add(time.Minute))
+	pollLeases(t, s, out)
+	if again, _ := leaseAck(t, out, leaseEnded, 7); again.Reason != leaseKilled || len(daemons.record()) != 3 {
+		t.Fatal("a later end or the deadline changed the killed lease", again, daemons.record())
+	}
+
+	// Ended before its pause: nothing is killed or paused.
+	publishEnd(t, out, 21, 8, "kill")
+	publishPause(t, out, 22, 8, "osd.1", clock.Now().Add(time.Minute))
+	pollLeases(t, s, out)
+	if r, ok := leaseAck(t, out, leaseEnded, 8); !ok || r.Reason != leaseEndedBeforePause || r.ExitCode != nil || len(daemons.record()) != 3 {
+		t.Fatal("a kill before the pause", r, ok, daemons.record())
+	}
+
+	// Resumed by its deadline before the kill: the kill finds it ended.
+	publishPause(t, out, 31, 9, "osd.3", clock.Now().Add(5*time.Second))
+	pollLeases(t, s, out)
+	clock.set(clock.Now().Add(6 * time.Second))
+	pollLeases(t, s, out)
+	publishEnd(t, out, 32, 9, "kill")
+	pollLeases(t, s, out)
+	if r, ok := leaseAck(t, out, leaseEnded, 9); !ok || r.Reason != leaseExpired || r.ExitCode != nil || slices.Contains(daemons.record(), "kill osd.3") {
+		t.Fatal("a kill after the deadline", r, ok, daemons.record())
+	}
+}
+
+// A kill end that names a lease whose pause is outstanding kills the daemon
+// once the pause settles; a kill call that fails is the fixture's failure,
+// and the next poll resumes the daemon instead (kill-failed).
+func TestDaemonLeaseKillsAfterAnOutstandingPauseAndResumesAFailedKill(t *testing.T) {
+	out := t.TempDir()
+	s, _, daemons := newTestLeases()
+	release := daemons.hold("pause osd.2")
+	publishPause(t, out, 11, 7, "osd.2", leaseEpoch.Add(10*time.Second))
+	if err := s.poll(context.Background(), out); err != nil {
+		t.Fatal(err)
+	}
+	publishEnd(t, out, 12, 7, "kill")
+	if err := s.poll(context.Background(), out); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	pollLeases(t, s, out)
+	if r, ok := leaseAck(t, out, leaseEnded, 7); !ok || r.Reason != leaseKilled || !slices.Equal(daemons.record(), []string{"pause osd.2", "kill osd.2", "resume osd.2"}) {
+		t.Fatal("a kill behind an outstanding pause", r, ok, daemons.record())
+	}
+
+	daemons.failure = map[string]error{"kill osd.1": errors.New("synthetic kill failure")}
+	publishPause(t, out, 21, 8, "osd.1", leaseEpoch.Add(10*time.Second))
+	pollLeases(t, s, out)
+	publishEnd(t, out, 22, 8, "kill")
+	if err := pollSettled(s, out); err == nil || !strings.Contains(err.Error(), "synthetic kill failure") {
+		t.Fatal("a failed kill was not reported", err)
+	}
+	if _, ok := leaseAck(t, out, leaseEnded, 8); ok || !daemons.isPaused("osd.1") {
+		t.Fatal("a failed kill ended the lease or released the daemon")
+	}
+	if err := pollSettled(s, out); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := leaseAck(t, out, leaseEnded, 8); !ok || r.Reason != leaseKillFailed || r.End != "kill" || r.ExitCode != nil || daemons.isPaused("osd.1") {
+		t.Fatal("a failed kill was not followed by a resume", r, ok)
+	}
+	if calls := daemons.record(); !slices.Equal(calls[3:], []string{"pause osd.1", "kill osd.1", "resume osd.1"}) {
+		t.Fatal("calls after a failed kill", calls)
 	}
 }
 
