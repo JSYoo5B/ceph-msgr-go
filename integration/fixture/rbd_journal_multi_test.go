@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -56,5 +57,30 @@ func TestRBDJournalMultiPGSelectors(t *testing.T) {
 	}
 	if !strings.Contains(rbdJournalNativePython, "def rjenkins(") || !strings.Contains(rbdJournalNativePython, "SPLIT_TRIES = 16") {
 		t.Fatal("native journal driver lacks the split")
+	}
+}
+
+// OSDMap::dump writes primary_temp as alternating bare pgids and OSD
+// numbers; the reader matches the pgids and refuses any other shape.
+func TestRBDJournalPrimaryTempNames(t *testing.T) {
+	var values []json.RawMessage
+	if err := json.Unmarshal([]byte(`["4.0",0,"4.1",2]`), &values); err != nil {
+		t.Fatal(err)
+	}
+	for pgid, want := range map[string]bool{"4.0": true, "4.1": true, "4.2": false, "0": false} {
+		if got, err := rbdJournalPrimaryTempNames(values, pgid); err != nil || got != want {
+			t.Fatal("primary_temp lookup differs", pgid, got, err)
+		}
+	}
+	if got, err := rbdJournalPrimaryTempNames(nil, "4.0"); err != nil || got {
+		t.Fatal("empty primary_temp differs", got, err)
+	}
+	for _, bad := range []string{`["4.0"]`, `[{"pgid":"4.0","osd":0}]`, `[0,"4.0"]`} {
+		if err := json.Unmarshal([]byte(bad), &values); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rbdJournalPrimaryTempNames(values, "4.0"); err == nil {
+			t.Fatal("primary_temp shape accepted", bad)
+		}
 	}
 }

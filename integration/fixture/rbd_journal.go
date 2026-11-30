@@ -475,16 +475,30 @@ func (c *fixtureCluster) rbdJournalReadPrimaryTemp(ctx context.Context, pgid str
 		return false, err
 	}
 	var dump struct {
-		FSID        string `json:"fsid"`
-		PrimaryTemp []struct {
-			PGID string `json:"pgid"`
-		} `json:"primary_temp"`
+		FSID        string            `json:"fsid"`
+		PrimaryTemp []json.RawMessage `json:"primary_temp"`
 	}
 	if len(data) > mdsFreshJSONLimit || json.Unmarshal(data, &dump) != nil || dump.FSID != c.profile.fsid || dump.PrimaryTemp == nil {
 		return false, errors.New("native OSDMap primary_temp unavailable")
 	}
-	for _, temp := range dump.PrimaryTemp {
-		if temp.PGID == pgid {
+	return rbdJournalPrimaryTempNames(dump.PrimaryTemp, pgid)
+}
+
+// rbdJournalPrimaryTempNames says whether the primary_temp array of `osd
+// dump` names pgid. OSDMap::dump writes each override into the array as
+// its bare pgid string followed by its bare osd number, not as an object
+// (osd/OSDMap.cc at rbdBaseSource), so the array alternates the two.
+func rbdJournalPrimaryTempNames(values []json.RawMessage, pgid string) (bool, error) {
+	if len(values)%2 != 0 {
+		return false, errors.New("native OSDMap primary_temp is not pgid and osd pairs")
+	}
+	for i := 0; i < len(values); i += 2 {
+		var name string
+		var osd int
+		if json.Unmarshal(values[i], &name) != nil || json.Unmarshal(values[i+1], &osd) != nil {
+			return false, errors.New("native OSDMap primary_temp is not pgid and osd pairs")
+		}
+		if name == pgid {
 			return true, nil
 		}
 	}
