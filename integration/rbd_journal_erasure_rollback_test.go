@@ -32,22 +32,25 @@ import "testing"
 //     "oldest for ec_pool"); every newer entry is divergent and is rolled
 //     back from its rollback information before activation
 //     (osd/PeeringState.cc proc_master_log, osd/PGLog.cc
-//     rewind_divergent_log, osd/PGBackend.cc rollback_append). Started again while
-//     the OSDMap still names the dead primary up, the shard boots as a new
-//     instance (OSDMonitor::prepare_boot marks its old instance down first),
-//     and once the primary's own boot marks the old primary down, the
-//     surviving shard and the restarted shard peer without the primary: the
-//     restarted shard's last update is the oldest.
-//   - The primary that comes back last joins a PG whose last_epoch_started
-//     is past its own, and its own copy of the entry is divergent as well.
+//     rewind_divergent_log, osd/PGBackend.cc rollback_append). Started again,
+//     the shard boots as a new instance with its store as it was before the
+//     append (OSDMonitor::prepare_boot marks its old instance down first),
+//     and it peers with the same last_epoch_started as the members that
+//     committed the entry: no interval since the append went active. Its
+//     last update is the oldest, so the entry is divergent on every other
+//     member, the restarted primary's copy included.
+//
+// The order of the two starts does not decide this: the test starts the
+// shard first, and a temporary control that started the primary first
+// observed the same rollback.
 //
 // The subject never resends an append; native librbd's replay is the only
 // consumer of what the journal holds. Consumer choices kept explicit here:
 // the shard killed (the last acting member other than the primary, the
-// coding shard of the k=2/m=1 PG), the nodown flags, the order of the two
-// starts and the restart cells' watch timeout. Not covered: a rollback of
-// several entries and a rollback on a PG whose primary is marked down by
-// its peers.
+// coding shard of the k=2/m=1 PG), the nodown flags, the shard started
+// before the primary and the restart cells' watch timeout. Not covered: a
+// rollback of several entries and a rollback on a PG whose primary is
+// marked down by its peers.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.
