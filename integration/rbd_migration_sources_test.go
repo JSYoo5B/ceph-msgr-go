@@ -94,6 +94,8 @@ type nativeRBDMigrationSourcesPlan struct {
 	JournaledDest    string            `json:"journaled_destination"`
 	Snapshotted      string            `json:"snapshotted"`
 	SnapshottedDest  string            `json:"snapshotted_destination"`
+	Moded            string            `json:"moded"`
+	ModedDest        string            `json:"moded_destination"`
 	Order            int               `json:"order"`
 	Size             uint64            `json:"size"`
 	Features         uint64            `json:"features"`
@@ -104,6 +106,7 @@ type nativeRBDMigrationSourcesPlan struct {
 	FlattenWrites    []nativeRBDExtent `json:"flatten_writes"`
 	JournalWrites    []nativeRBDExtent `json:"journal_writes"`
 	SnapshotWrites   []nativeRBDExtent `json:"snapshot_writes"`
+	ModeWrites       []nativeRBDExtent `json:"mode_writes"`
 }
 
 type nativeRBDMigrationSourcesImage struct {
@@ -183,7 +186,8 @@ type rbdMigrationSourcesState struct {
 	Mirror            *rbdMirrorImage `json:",omitempty"`
 	MirrorCode        int32
 	JournalClients    string
-	// Snapshots are s's and s2's snapshot records, in ascending ID order.
+	// Snapshots are s's, s2's, m's and m2's snapshot records, in ascending
+	// ID order.
 	Snapshots []rbdMirrorGoSnapshot `json:",omitempty"`
 	Objects   []string
 }
@@ -201,24 +205,26 @@ type rbdMigrationSourcesEvidence struct {
 
 // TestCephRBDMigrationSourcesIntegration follows native RBD migration of
 // two clones, one of them flattened, and of a journaling image mirrored in
-// journal mode, and the refused migration of an image mirrored in snapshot
-// mode, with the explicit OSD API; every mutation stays with native librbd. In the fixture's RBD
+// journal mode, the refused migration of an image mirrored in snapshot mode
+// and a migration that mirrors its destination in snapshot mode, with the
+// explicit OSD API; every mutation stays with native librbd. In the fixture's RBD
 // pool native librbd creates the parent p (layering, exclusive-lock,
 // object-map, fast-diff) with writes and one snapshot, its clones c and f
 // (clone format 2) with writes of their own, both owned pools in the image
 // mirror mode, the image j (layering, exclusive-lock, journaling) with
 // writes and journal-mode mirroring enabled, and the image s (layering,
-// exclusive-lock) with writes and snapshot-mode mirroring enabled. It then
-// migrates c to c2, f to f2 with flatten and j to j2 in the second owned
-// pool, each by prepare, execute and commit, and asks to prepare the
-// migration of s to s2 there.
+// exclusive-lock) with writes and snapshot-mode mirroring enabled, and the
+// image m (layering, exclusive-lock) with writes. It then migrates c to c2,
+// f to f2 with flatten and j to j2 in the second owned pool, each by
+// prepare, execute and commit, asks to prepare the migration of s to s2
+// there, and migrates m to m2 there with snapshot as m2's mirror image mode.
 //
 // After every native step the Go client sends, in the pool of each image,
 // rbd.dir_get_id for its name to rbd_directory and, to its header,
 // rbd.migration_get, rbd.get_features, rbd.parent_get and
 // rbd.parent_overlap_get; to p's header rbd.children_list for the snapshot;
 // for j and j2 rbd.mirror_image_get to rbd_mirroring and journal.client_list
-// to the image's journal header; for s and s2 rbd.mirror_image_get,
+// to the image's journal header; for s, s2, m and m2 rbd.mirror_image_get,
 // rbd.get_snapcontext and rbd.snapshot_get of each snapshot; and stat and
 // read to every head data object. Every raw class input, result code and output is compared with
 // native librados exec of the same input, and every data object with native
@@ -268,10 +274,22 @@ type rbdMigrationSourcesEvidence struct {
 //     librbd logs that reason and nothing else. s keeps
 //     its mirror record, global ID, mirror snapshot and bytes, it holds no
 //     MigrationSpec, it stays in its directory, and s2 does not exist.
+//   - prepare-mode, execute-mode and commit-mode: m, which is not mirrored,
+//     is migrated to m2 with the destination's mirror image mode set to
+//     snapshot (the rbd CLI's --mirror-image-mode, an image option of the
+//     prepare). m2's MigrationSpec records mirroring in snapshot mode, m's
+//     records none (set_src_migration writes it before create_dst_image
+//     reads the option), and neither image has a mirror record or a
+//     snapshot; after
+//     commit m2's mirror record is ENABLED in snapshot mode with a global ID
+//     of its own and m2 holds exactly one mirror-namespace snapshot, its
+//     first primary snapshot, as native librbd lists it; m's header is gone
+//     and native librbd reads m2 as m's bytes.
 //
-// Finally native librbd removes j2, c2, f2, s (after disabling its
-// mirroring), the parent snapshot and p and disables both pools' mirror
-// mode, and the Go reads of the removed headers answer ENOENT.
+// Finally native librbd removes j2, c2, f2, m2 and s (disabling the
+// mirroring of the two with a mirror snapshot first), the parent snapshot
+// and p and disables both pools' mirror mode, and the Go reads of the
+// removed headers answer ENOENT.
 //
 // Transport and consumer stay apart here: the Go client carries the class
 // calls and the object reads; the parent attachment of the destination, the
@@ -286,7 +304,7 @@ type rbdMigrationSourcesEvidence struct {
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigrationsources key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration-sources
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigrationsources key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration-sources
 //scenario:covers RBD underlying I/O
-//fixture:isolated adds a second owned pool and mirror modes; natively migrates two clones (one flattened) and a journal-mirrored image, and is refused a snapshot-mirrored one
+//fixture:isolated adds a second owned pool and mirror modes; natively migrates two clones (one flattened), a journal-mirrored image and one mirrored by its migration, and is refused a snapshot-mirrored one
 func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
@@ -412,7 +430,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	if plan.Pool != oracle.Plan.Pool || plan.SecondPool != second.Name || plan.Parent != "ceph-msgr-mpar-"+token || plan.ParentSnapshot != "ceph-msgr-mpsnap"+short ||
 		plan.Clone != "ceph-msgr-mcln-"+token || plan.CloneDest != "ceph-msgr-mclnd-"+token || plan.Journaled != "ceph-msgr-mjnl-"+token ||
 		plan.JournaledDest != "ceph-msgr-mjnld-"+token || plan.Flattened != "ceph-msgr-mflt-"+token || plan.FlattenedDest != "ceph-msgr-mfltd-"+token ||
-		plan.Snapshotted != "ceph-msgr-msnp-"+token || plan.SnapshottedDest != "ceph-msgr-msnpd-"+token || plan.Order != 16 || plan.Size != 192<<10 ||
+		plan.Snapshotted != "ceph-msgr-msnp-"+token || plan.SnapshottedDest != "ceph-msgr-msnpd-"+token || plan.Moded != "ceph-msgr-mmod-"+token ||
+		plan.ModedDest != "ceph-msgr-mmodd-"+token || plan.Order != 16 || plan.Size != 192<<10 ||
 		plan.Features != 1|4|8|16 || plan.JournalFeatures != 1|4|rbdFeatureJournaling || plan.SnapshotFeatures != 1|4 {
 		t.Fatal("RBD migration-sources plan differs", plan)
 	}
@@ -422,7 +441,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	for _, w := range []struct {
 		key     string
 		extents []nativeRBDExtent
-	}{{"p", plan.ParentWrites}, {"c", plan.CloneWrites}, {"f", plan.FlattenWrites}, {"j", plan.JournalWrites}, {"s", plan.SnapshotWrites}} {
+	}{{"p", plan.ParentWrites}, {"c", plan.CloneWrites}, {"f", plan.FlattenWrites}, {"j", plan.JournalWrites}, {"s", plan.SnapshotWrites}, {"m", plan.ModeWrites}} {
 		for _, e := range w.extents {
 			sum := sha256.Sum256(rbdMigrationSourcesPattern(token, w.key, e.Offset, e.Length))
 			if i >= len(setup.Writes) || setup.Writes[i].Image != w.key || setup.Writes[i].Offset != e.Offset || setup.Writes[i].Length != e.Length ||
@@ -439,7 +458,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		view := make([]byte, plan.Size)
 		for _, key := range keys {
 			for _, e := range map[string][]nativeRBDExtent{"p": plan.ParentWrites, "c": plan.CloneWrites, "f": plan.FlattenWrites, "j": plan.JournalWrites,
-				"s": plan.SnapshotWrites}[key] {
+				"s": plan.SnapshotWrites, "m": plan.ModeWrites}[key] {
 				copy(view[e.Offset:], rbdMigrationSourcesPattern(token, key, e.Offset, e.Length))
 			}
 		}
@@ -449,7 +468,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		sum := sha256.Sum256(bytesOf(keys...))
 		return hex.EncodeToString(sum[:])
 	}
-	cloneImage, journalImage, flattenedImage, snapshotImage := image("p", "c"), image("j"), image("p", "f"), image("s")
+	cloneImage, journalImage, flattenedImage, snapshotImage, modeImage := image("p", "c"), image("j"), image("p", "f"), image("s"), image("m")
 	if setup.ParentSnapID == 0 {
 		t.Fatal("native RBD migration-sources parent snapshot is unknown")
 	}
@@ -530,10 +549,11 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		return reply.Operations[0].Data
 	}
 	ids := map[string]string{}
-	keys := []string{"p", "c", "c2", "f", "f2", "j", "j2", "s", "s2"}
-	poolOfKey := map[string]int64{"p": poolID, "c": poolID, "c2": secondID, "f": poolID, "f2": secondID, "j": poolID, "j2": secondID, "s": poolID, "s2": secondID}
+	keys := []string{"p", "c", "c2", "f", "f2", "j", "j2", "s", "s2", "m", "m2"}
+	poolOfKey := map[string]int64{"p": poolID, "c": poolID, "c2": secondID, "f": poolID, "f2": secondID, "j": poolID, "j2": secondID, "s": poolID, "s2": secondID,
+		"m": poolID, "m2": secondID}
 	nameOf := map[string]string{"p": plan.Parent, "c": plan.Clone, "c2": plan.CloneDest, "f": plan.Flattened, "f2": plan.FlattenedDest, "j": plan.Journaled,
-		"j2": plan.JournaledDest, "s": plan.Snapshotted, "s2": plan.SnapshottedDest}
+		"j2": plan.JournaledDest, "s": plan.Snapshotted, "s2": plan.SnapshottedDest, "m": plan.Moded, "m2": plan.ModedDest}
 	objectSize := uint64(1) << plan.Order
 	// flattenedData is f2's head data objects as the Go reads of the last
 	// observation returned them, nil for an absent object.
@@ -635,7 +655,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 					st.JournalClients = hex.EncodeToString(out)
 				}
 			}
-			if key == "s" || key == "s2" {
+			if slices.Contains([]string{"s", "s2", "m", "m2"}, key) {
 				st.MirrorCode = calls[0].Code
 				if out := next("rbd_mirroring", "rbd", "mirror_image_get", rbdGroupString(nil, v.ImageID)); out != nil {
 					m, err := decodeRBDMirrorImage(out)
@@ -759,8 +779,10 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 
 	// setup
 	st := observe(t, "setup", setup)
-	check("setup", st["p"].HeaderExists && st["c"].HeaderExists && st["f"].HeaderExists && st["j"].HeaderExists && st["s"].HeaderExists && st["c2"].ImageID == "" &&
-		st["f2"].ImageID == "" && st["j2"].ImageID == "" && st["s2"].ImageID == "", "images differ from the plan: %+v", st)
+	check("setup", st["p"].HeaderExists && st["c"].HeaderExists && st["f"].HeaderExists && st["j"].HeaderExists && st["s"].HeaderExists && st["m"].HeaderExists &&
+		st["c2"].ImageID == "" && st["f2"].ImageID == "" && st["j2"].ImageID == "" && st["s2"].ImageID == "" && st["m2"].ImageID == "", "images differ from the plan: %+v", st)
+	check("setup", st["m"].Mirror == nil && st["m"].MirrorCode == -2 && len(st["m"].Snapshots) == 0 && nativeView(setup, "m").Native.HeadSHA256 == modeImage,
+		"m is mirrored, holds a snapshot or reads otherwise: %+v", st["m"])
 	parentOf("setup", st["c"], nativeView(setup, "c"))
 	parentOf("setup", st["f"], nativeView(setup, "f"))
 	childrenAre("setup", st, setup, "c", "f")
@@ -900,9 +922,42 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	mirrorSnapshots("prepare-snapshot", "s", st["s"], nativeView(n, "s"), 1)
 	refusal := *n.RefusalErrno
 
+	// A migration that mirrors an image which is not: the destination's
+	// mirror image mode, an image option of the prepare, is kept in m2's
+	// MigrationSpec (librbd/api/Migration.cc create_dst_image), and the
+	// commit enables m2 in that mode (enable_mirroring). m's own record,
+	// written by set_src_migration before create_dst_image reads the
+	// option, keeps the source's state: not mirrored.
+	n = native(t, "prepare-mode")
+	st = observe(t, "prepare-mode", n)
+	m = st["m2"].Migration
+	check("prepare-mode", m != nil && m.HeaderType == rbdMigrationHeaderDestination && m.PoolID == poolID && m.ImageName == plan.Moded && m.ImageID == ids["m"] && m.Mirroring &&
+		m.MirrorImageMode == rbdMirrorImageModeSnapshot && m.State == rbdMigrationStatePrepared && st["m"].Migration != nil && st["m"].Migration.HeaderType == rbdMigrationHeaderSource &&
+		!st["m"].Migration.Mirroring && st["m"].IDSource == "trash" && st["m"].Mirror == nil && st["m"].MirrorCode == -2 &&
+		st["m2"].Mirror == nil && st["m2"].MirrorCode == -2, "m2's migration record does not keep snapshot-mode mirroring, or an image is mirrored: m2 %+v, m %+v, mirror %+v %+v", m,
+		st["m"].Migration, st["m"].Mirror, st["m2"].Mirror)
+	mirrorSnapshots("prepare-mode", "m2", st["m2"], nativeView(n, "m2"), 0)
+	modeObjects := st["m"].Objects
+	n = native(t, "execute-mode")
+	st = observe(t, "execute-mode", n)
+	m = st["m2"].Migration
+	check("execute-mode", m != nil && m.ImageID == ids["m"] && m.Mirroring && m.MirrorImageMode == rbdMirrorImageModeSnapshot && m.State == rbdMigrationStateExecuted &&
+		st["m2"].Mirror == nil && st["m2"].MirrorCode == -2 && slices.Equal(st["m2"].Objects, modeObjects), "m2 is not the EXECUTED destination of m with mirroring deferred: %+v", m)
+	mirrorSnapshots("execute-mode", "m2", st["m2"], nativeView(n, "m2"), 0)
+	n = native(t, "commit-mode")
+	st = observe(t, "commit-mode", n)
+	mm, nm := st["m2"].Mirror, nativeView(n, "m2").Native
+	// Enabling snapshot mode on commit takes m2's first primary mirror
+	// snapshot.
+	check("commit-mode", mm != nil && mm.State == rbdMirrorImageStateEnabled && mm.Mode == rbdMirrorImageModeSnapshot && mm.GlobalID != "" &&
+		!slices.Contains([]string{firstGlobalID, jm.GlobalID, snapshotGlobalID}, mm.GlobalID) && nm.Mirror != nil && nm.Mirror.GlobalID == mm.GlobalID && nm.Mirror.Primary &&
+		nm.Mirror.Mode != nil && *nm.Mirror.Mode == rbdMirrorImageModeSnapshot && st["m2"].Migration == nil && !st["m"].HeaderExists && nm.HeadSHA256 == modeImage &&
+		slices.Equal(st["m2"].Objects, modeObjects), "m2 is not mirrored in snapshot mode with its own global ID and m's bytes after commit: %+v, native %+v", mm, nm.Mirror)
+	mirrorSnapshots("commit-mode", "m2", st["m2"], nativeView(n, "m2"), 1)
+
 	// cleanup
 	n = native(t, "cleanup")
-	if len(n.Removed) != 5 || !slices.Equal(n.MirrorModes, []int{0, 0}) || !slices.Equal(n.ImagesListed, []string{plan.Pool + "/" + oracle.Plan.Image}) {
+	if len(n.Removed) != 6 || !slices.Equal(n.MirrorModes, []int{0, 0}) || !slices.Equal(n.ImagesListed, []string{plan.Pool + "/" + oracle.Plan.Image}) {
 		t.Fatal("native RBD migration-sources cleanup differs", n.MirrorModes, n.ImagesListed)
 	}
 	for _, r := range n.Removed {
@@ -914,6 +969,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			InputHex: hex.EncodeToString(binary.LittleEndian.AppendUint64(nil, rbdNoSnap)), Code: -2}, "rbd_header."+r.ImageID, "rbd", "get_features",
 			binary.LittleEndian.AppendUint64(nil, rbdNoSnap))
 	}
-	t.Logf("go rbd migration sources parent=%s clone=%s->%s flattened=%s->%s journaled=%s->%s snapshotted=%s refused=%d mirror_global_ids=%s,%s,%s requests=%d", ids["p"],
-		ids["c"], ids["c2"], ids["f"], ids["f2"], ids["j"], ids["j2"], ids["s"], refusal, firstGlobalID, jm.GlobalID, snapshotGlobalID, len(evidence.Requests))
+	t.Logf("go rbd migration sources parent=%s clone=%s->%s flattened=%s->%s journaled=%s->%s snapshotted=%s refused=%d moded=%s->%s mirror_global_ids=%s,%s,%s,%s requests=%d",
+		ids["p"], ids["c"], ids["c2"], ids["f"], ids["f2"], ids["j"], ids["j2"], ids["s"], refusal, ids["m"], ids["m2"], firstGlobalID, jm.GlobalID, snapshotGlobalID, mm.GlobalID,
+		len(evidence.Requests))
 }
