@@ -609,8 +609,10 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			last = x.EntryTID
 		}
 	}
+	// The native inspection lists no owned entry as an empty list, which the
+	// expectation of a rolled-back entry builds as nil.
 	if replay.InspectTotal == nil || replay.InspectErrors == nil || setup.InspectTotal == nil || *replay.InspectTotal != *setup.InspectTotal+len(owned) || *replay.InspectErrors != 0 ||
-		!reflect.DeepEqual(replay.InspectOwned, owned) || !slices.Equal(replay.InspectOther, setup.InspectOther) {
+		len(replay.InspectOwned) != len(owned) || len(owned) != 0 && !reflect.DeepEqual(replay.InspectOwned, owned) || !slices.Equal(replay.InspectOther, setup.InspectOther) {
 		fail("replay: rbd journal inspect does not replay the setup entries and the %d existing entries in order (%v)", len(owned), replay.InspectOwned)
 	}
 	if !replay.LockFree || replay.SubjectWatcher {
