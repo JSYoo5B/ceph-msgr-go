@@ -261,7 +261,7 @@ func copyErasureLostShard(dst, src osdFixtureOracle) (int32, int, error) {
 // The k=3,m=1 and k=4,m=2 destinations follow. Not verified: a source
 // primary lost between chunks onto an erasure-coded destination.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk2m2copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK2M2CopyFromChunkLossIntegration(t *testing.T) {
@@ -278,7 +278,7 @@ func TestCephOSDErasureOptimizedK2M2CopyFromChunkLossIntegration(t *testing.T) {
 // write in shard 1 of a blocker one three-chunk stripe long; the frozen
 // shard and the killed primary leave three shards after the thaw.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedk3m1copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK3M1CopyFromChunkLossIntegration(t *testing.T) {
@@ -290,7 +290,7 @@ func TestCephOSDErasureOptimizedK3M1CopyFromChunkLossIntegration(t *testing.T) {
 // primary, six shard collections listing the temporary object, and a blocker
 // one four-chunk stripe long.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-6.osd-profile-replicated-pg-v8.t-osderasureoptimizedk4m2copyfromchunkloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=6 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width-six,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDErasureOptimizedK4M2CopyFromChunkLossIntegration(t *testing.T) {
@@ -593,11 +593,12 @@ func checkCommitHeld(ops opsInFlightSnapshot, objecter objecterRequestsSnapshot,
 // copyHeldCopy is what the held final transaction copies and what it loses:
 // the source head, unversioned or pinned to the written user version, or the
 // head's clone of a self-managed snapshot (unversioned or pinned to the
-// clone's user version); and the destination primary, or with replica a
+// clone's user version); and the destination primary, with replica a
 // destination shard that is neither the primary, the frozen OSD nor the
-// source primary (osd_erasure_copyfrom_held_test.go).
+// source primary, or with frozen the frozen OSD itself
+// (osd_erasure_copyfrom_held_test.go).
 type copyHeldCopy struct {
-	pinned, snapshot, replica bool
+	pinned, snapshot, replica, frozen bool
 }
 
 // suffix tells the run's object names of the kinds apart; the plain head
@@ -609,6 +610,9 @@ func (c copyHeldCopy) suffix() string {
 	}
 	if c.replica {
 		suffix += "-replica"
+	}
+	if c.frozen {
+		suffix += "-frozen"
 	}
 	return suffix + copyPinnedSuffix(c.pinned)
 }
@@ -640,6 +644,10 @@ type copyErasureHold struct {
 	copyKey, writeKey   pgHistoryTarget
 	// want is the clone a snapshot copy reads.
 	want copySnapshotLossWant
+	// kind is what the hold copies and loses; firstAssert is the version
+	// every first copy-get asserts, zero for none.
+	kind        copyHeldCopy
+	firstAssert uint64
 }
 
 // For COPY_FROM and COPY_FROM2 onto the optimized isa k=2,m=2 destination,
@@ -709,8 +717,12 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 	e := holdErasureFinalCommit(t, ctx, pools, recovery, facts, width, limit, cell, receipt, sourceK, kind)
 	defer e.stopWork()
 	r, h, held := e.r, e.h, e.held
-	if kind.replica {
+	switch {
+	case kind.replica:
 		r.loseHeldReplica(e, receipt)
+		return r, h, e.want
+	case kind.frozen:
+		r.loseHeldFrozen(e, receipt)
 		return r, h, e.want
 	}
 	receipt.KillExit = r.recovery.kill(t, ctx, e.primary)
@@ -767,12 +779,15 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	held := &copyHeldCommit{Frozen: frozen, BlockerShard: 1}
 	receipt.Held, receipt.Lost, receipt.Shard = held, primary, int(r.dstRoute.Shard)
 	receipt.SourcePrimary, receipt.Primary = r.srcRoute.ID, primary
-	if kind.replica {
+	switch {
+	case kind.replica:
 		lost, shard, err := copyHeldLostReplica(r.dstRoute, frozen, r.srcRoute.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		receipt.Lost, receipt.Shard = lost, shard
+	case kind.frozen:
+		receipt.Lost, receipt.Shard = frozen, held.BlockerShard
 	}
 	r.lowerCopyChunk(&receipt.ChunkRestore, &receipt.ChunkReadback)
 	seeded := r.seedDestination()
@@ -839,7 +854,8 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	thawDeadline := start.Add(16 * time.Second)
 	work, stopWork := context.WithDeadline(ctx, thawDeadline.Add(-3*time.Second))
 	e := &copyErasureHold{r: r, h: h, held: held, request: request, primary: primary, frozen: frozen, seeded: seeded, blocker: blocker, blockerSeed: blockerSeed,
-		start: start, thawDeadline: thawDeadline, work: work, stopWork: stopWork, data: data, copyKey: copyKey, writeKey: writeKey, want: want}
+		start: start, thawDeadline: thawDeadline, work: work, stopWork: stopWork, data: data, copyKey: copyKey, writeKey: writeKey, want: want,
+		kind: kind, firstAssert: firstAssert}
 	r.recovery.freeze(t, work, frozen, thawDeadline)
 	blockerAt := poolPlace(t, work, 2, blocker, "")
 	e.blockerAt = blockerAt

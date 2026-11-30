@@ -15,7 +15,8 @@ import (
 
 // The held final transaction of copyErasureHeldCommitLoss
 // (osd_erasure_copyfrom_sources_test.go) with a pinned head copy, a copy
-// from a clone, and a destination replica lost instead of the primary. The
+// from a clone, and a destination replica or the frozen shard lost instead
+// of the primary, each for every copy kind. The
 // hold is the same in every case: the copy's source read is complete, its
 // final transaction waits in the destination PG's EC write queue behind a
 // blocker write that reads a page from a frozen data shard, and the
@@ -61,13 +62,36 @@ import (
 // holds its 16 bytes, and the primary's PG log holds the copy once, bound to
 // the source write, and the blocker once. After recovery a fresh session
 // reads the copy, a delayed readback agrees, and no shard lists a temporary
-// object.
+// object (settleRequeuedHeldCopy). A pinned head copy asserts the same
+// version again when it restarts and ends the same. A copy from a clone
+// ends with the clone's bytes and user version, its PG-log entry without
+// any source request ID (the request IDs of the clone's own source log
+// entries, of which the cloning entry carries an empty one,
+// src/osd/PrimaryLogPG.cc:8777-8782 and 9439-9446), and the source head and
+// clone natively unchanged.
+//
+// The frozen shard itself lost in the held interval: pauserd is set again,
+// and the frozen OSD is SIGKILLed while it is still paused (its lease ends
+// with kill, integration/fixture/daemon_lease.go), so it never answers the
+// blocker's read. It is marked down. The primary stays, so on_change requeues
+// the copy and the blocker and removes the temporary objects as above; this
+// time nothing up is left unanswered, and the PG peers without the frozen
+// OSD at once. The copy then restarts from its first chunk under the same
+// client op (the same pinned version, or the same clone), which the
+// restart's first copy-get, held unsent under pauserd, shows with the
+// temporary object gone from every survivor (observeCopyRestart). The
+// blocker's write reads the page it needs from the remaining shards. Once
+// pause is cleared, both are settled as for a replica's loss.
 
 // copyHeldReplicaLoss is the part of a held cell's receipt that records a
-// destination replica lost in the held interval.
+// destination shard other than the primary lost in the held interval: a
+// replica, or with FrozenShard the frozen OSD itself. The observations after
+// the kill belong to a replica's loss; a frozen shard's loss records the
+// restarted copy-get in the cell's receipt instead.
 type copyHeldReplicaLoss struct {
 	OSD            int32    `json:"osd"`
 	Shard          int      `json:"shard"`
+	FrozenShard    bool     `json:"frozen_shard"`
 	PlacementEpoch uint32   `json:"after_kill_placement_epoch"`
 	Acting         []int32  `json:"after_kill_acting"`
 	CopyPoint      string   `json:"copy_flag_point_after_kill"`
@@ -185,25 +209,69 @@ func (r *copyPrimaryChangeRun) loseHeldReplica(e *copyErasureHold, receipt *copy
 	}
 	e.stopWork()
 	held.FrozenFor = time.Since(e.start).Round(10 * time.Millisecond).String()
+	r.settleRequeuedHeldCopy(e, receipt, "after the frozen OSD was resumed")
+}
 
+// loseHeldFrozen SIGKILLs the frozen OSD itself in the held interval of e,
+// while it is still paused, and checks what the package comment above
+// describes for that loss.
+func (r *copyPrimaryChangeRun) loseHeldFrozen(e *copyErasureHold, receipt *copyErasureLossReceipt) {
+	t, ctx := r.t, r.ctx
+	t.Helper()
+	h, held := e.h, e.held
+	loss := &copyHeldReplicaLoss{OSD: e.frozen, Shard: receipt.Shard, FrozenShard: true}
+	held.Replica = loss
+	// The copy restarts as soon as the PG peers without the frozen OSD;
+	// pauserd keeps the restarted copy's first copy-get unsent.
+	r.recovery.setPauseReads(t, e.work)
+	receipt.KillExit = r.recovery.killFrozen(t, e.work, e.frozen)
+	e.stopWork()
+	held.FrozenFor = time.Since(e.start).Round(10 * time.Millisecond).String()
+	r.recovery.markDown(t, ctx, e.frozen)
+	now := r.observeCopyRestart(h, e.frozen, e.firstAssert, &receipt.copyChunkLossReceipt)
+	loss.PlacementEpoch, loss.Acting = now.Epoch, slices.Clone(now.Acting)
+	loss.ObservedAfter = time.Since(e.start).Round(10 * time.Millisecond).String()
+	t.Logf("frozen osd.%d (shard %d) SIGKILLed while paused in the held interval (exit %d): pg at epoch %d acting %v under osd.%d; copy %s restarted with copy-get %q unsent, %s after the freeze",
+		e.frozen, loss.Shard, receipt.KillExit, now.Epoch, now.Acting, now.ID, h.op.Reqid, receipt.Restarted, loss.ObservedAfter)
+	r.recovery.clearPauseReads(t, ctx)
+	r.settleRequeuedHeldCopy(e, receipt, "after the frozen OSD was lost")
+}
+
+// settleRequeuedHeldCopy checks a held copy and its blocker that the
+// destination primary, which stayed, requeued at the interval change of a
+// lost destination shard: each is answered once on its original
+// connection at attempt 0 (the copy with the user version of what it
+// reads), the destination is natively that copy and the blocker holds its
+// one write, and the primary's PG log holds the blocker once and the copy
+// once, bound to the source write for a head copy and without any source
+// request for a copy from a clone. After recovery a fresh session reads the
+// copy, a delayed readback agrees, and no shard lists a temporary object.
+func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receipt *copyErasureLossReceipt, stage string) {
+	t, ctx := r.t, r.ctx
+	t.Helper()
+	h, held, loss := e.h, e.held, e.held.Replica
+	user := h.write.UserVersion
+	if e.kind.snapshot {
+		user = e.want.clone.Version
+	}
 	var got copyChunkOutcome
 	select {
 	case got = <-h.done:
 	case <-time.After(120 * time.Second):
-		t.Fatal("the requeued copy was not answered after the frozen OSD was resumed")
+		t.Fatal("the requeued copy was not answered " + stage)
 	}
 	receipt.recordReply(got.reply)
 	t.Logf("copy answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
 	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
-		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != h.write.UserVersion {
-		t.Fatalf("the requeued copy was not answered once for the held write: %+v %v", receipt.Reply, got.err)
+		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != user {
+		t.Fatalf("the requeued copy was not answered once with user version %d: %+v %v", user, receipt.Reply, got.err)
 	}
 	var answered copyChunkOutcome
 	select {
 	case answered = <-e.blocked:
 	case <-time.After(120 * time.Second):
-		t.Fatal("the requeued blocker was not answered after the frozen OSD was resumed")
+		t.Fatal("the requeued blocker was not answered " + stage)
 	}
 	b := answered.reply
 	loss.BlockerCode, loss.BlockerAttempt, loss.BlockerUser, loss.BlockerReplay = b.Code, b.RetryAttempt, b.UserVersion, replayVersion(b)
@@ -215,10 +283,16 @@ func (r *copyPrimaryChangeRun) loseHeldReplica(e *copyErasureHold, receipt *copy
 	h.o.Close()
 	e.blockerConn.Close()
 
-	written := r.observeWritten(h, e.data)
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	receipt.Native = nativeDigest(after)
-	if !sameCopy(after, written, h.write.UserVersion) {
+	var written nativeXattrSnapshot
+	if e.kind.snapshot {
+		r.checkSnapshotSource(e.want)
+		written = e.want.clone
+	} else {
+		written = r.observeWritten(h, e.data)
+	}
+	if !sameCopy(after, written, user) {
 		t.Fatalf("the destination is not the complete copy: %s; source %s", nativeDigest(after), nativeDigest(written))
 	}
 	wantBlocker := slices.Clone(e.blockerSeed.Data)
@@ -230,15 +304,31 @@ func (r *copyPrimaryChangeRun) loseHeldReplica(e *copyErasureHold, receipt *copy
 	}
 	route := poolPlace(t, ctx, 2, r.dest, "")
 	blockerKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyHeldBlockerIncarnation, TID: b.Transaction}
-	binding := copyFromHistoryWant{object: hobjectHead(route), version: replayVersion(got.reply), sourceUserVersion: h.write.UserVersion}
-	s := r.history(route, e.copyKey, e.writeKey, blockerKey)
-	if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
-		t.Fatalf("osd.%d after the requeued copy: %v", route.ID, err)
+	version := replayVersion(got.reply)
+	if e.kind.snapshot {
+		s := r.history(route, e.copyKey, append(slices.Clone(e.want.sourceKeys), blockerKey)...)
+		var sources [][]pgHistoryLocation
+		for i := range e.want.sourceKeys {
+			sources = append(sources, s.Targets[1+i].Locations)
+		}
+		if err := copyEntryOnly(s.Targets[0].Locations, hobjectHead(route), version, sources...); err != nil {
+			t.Fatalf("osd.%d after the requeued snapshot copy: %v", route.ID, err)
+		}
+		if err := copyEntryOnly(s.Targets[1+len(e.want.sourceKeys)].Locations, hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
+			t.Fatalf("osd.%d after the requeued blocker: %v", route.ID, err)
+		}
+		r.finishEntryOnly(after, got.reply.Transaction, e.copyKey, e.want, version)
+	} else {
+		binding := copyFromHistoryWant{object: hobjectHead(route), version: version, sourceUserVersion: h.write.UserVersion}
+		s := r.history(route, e.copyKey, e.writeKey, blockerKey)
+		if err := copyFromDestinationBinding(s.Targets[0].Locations, s.Targets[1].Locations, binding); err != nil {
+			t.Fatalf("osd.%d after the requeued copy: %v", route.ID, err)
+		}
+		if err := copyEntryOnly(s.Targets[2].Locations, hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
+			t.Fatalf("osd.%d after the requeued blocker: %v", route.ID, err)
+		}
+		r.finish(after, got.reply.Transaction, e.copyKey, e.writeKey, binding)
 	}
-	if err := copyEntryOnly(s.Targets[2].Locations, hobjectHead(e.blockerAt), replayVersion(b)); err != nil {
-		t.Fatalf("osd.%d after the requeued blocker: %v", route.ID, err)
-	}
-	r.finish(after, got.reply.Transaction, e.copyKey, e.writeKey, binding)
 	receipt.Final = nativeDigest(after)
 	for _, osd := range r.dstRoute.Acting {
 		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {

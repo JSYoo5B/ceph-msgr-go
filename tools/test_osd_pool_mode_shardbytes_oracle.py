@@ -80,7 +80,7 @@ def capture(up, contents):
     for index, osd in enumerate(up):
         spg = "4.2s%d" % index
         if osd == NONE:
-            shards.append({"index": index, "osd": osd, "spg": spg, "absent": True, "reader_isolated": False, "paused": False, "resumed": False,
+            shards.append({"index": index, "osd": osd, "spg": spg, "absent": True, "reader_isolated": False, "stopped": False, "paused": False, "resumed": False,
                            "paused_ms": 0, "store_archive_bytes": 0, "whoami": "", "unsupported_layout": "", "reader_removed": False,
                            "list_exit_code": None, "list_bytes": 0, "list_stderr": "", "list_file": "", "selected": "",
                            "bytes_exit_code": None, "bytes_stderr": "", "bytes_length": 0, "bytes_file": ""})
@@ -88,7 +88,7 @@ def capture(up, contents):
         listed, selected = listing(spg, index)
         files["osd-shard-bytes-s%d-list.json" % index] = listed
         files["osd-shard-bytes-s%d-data.bin" % index] = contents[index]
-        shards.append({"index": index, "osd": osd, "spg": spg, "absent": False, "reader_isolated": True, "paused": True, "resumed": True,
+        shards.append({"index": index, "osd": osd, "spg": spg, "absent": False, "reader_isolated": True, "stopped": False, "paused": True, "resumed": True,
                        "paused_ms": 700, "store_archive_bytes": 4096, "whoami": str(osd), "unsupported_layout": "", "reader_removed": True,
                        "list_exit_code": 0, "list_bytes": len(listed), "list_stderr": "", "list_file": "osd-shard-bytes-s%d-list.json" % index,
                        "selected": selected, "bytes_exit_code": 0, "bytes_stderr": "", "bytes_length": len(contents[index]),

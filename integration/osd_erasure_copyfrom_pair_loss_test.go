@@ -57,8 +57,9 @@ type copyErasureSourceMove struct {
 type copyErasurePairLossCell struct {
 	copyPrimaryChangeCase
 	// lost is destination, shard or source between chunks, or
-	// destination-before-commit or replica-before-commit in the held
-	// interval before the destination primary's local commit.
+	// destination-before-commit, replica-before-commit or
+	// frozen-before-commit in the held interval before the destination
+	// primary's local commit.
 	lost             string
 	pinned, snapshot bool
 }
@@ -66,7 +67,7 @@ type copyErasurePairLossCell struct {
 // held says whether the cell holds the copy's final transaction
 // (copyErasureHeldCommitLoss) instead of holding it between chunks.
 func (c copyErasurePairLossCell) held() bool {
-	return c.lost == "destination-before-commit" || c.lost == "replica-before-commit"
+	return strings.HasSuffix(c.lost, "-before-commit")
 }
 
 func (c copyErasurePairLossCell) label() string {
@@ -79,8 +80,9 @@ func (c copyErasurePairLossCell) label() string {
 
 // copyErasurePairHeadLossCells are the head cells every pair runs: the
 // destination primary, a shared shard and the source primary lost between
-// chunks (the last also pinned), the destination primary lost before its
-// local commit (also pinned), and a destination replica lost there.
+// chunks (the last also pinned), and in the held interval before the
+// destination primary's local commit the primary, a destination replica or
+// the frozen shard itself, each also pinned.
 func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 	var cells []copyErasurePairLossCell
 	for _, tc := range copyPrimaryChangeCases {
@@ -88,10 +90,10 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 			copyErasurePairLossCell{tc, "destination", false, false},
 			copyErasurePairLossCell{tc, "shard", false, false},
 			copyErasurePairLossCell{tc, "source", false, false},
-			copyErasurePairLossCell{tc, "source", true, false},
-			copyErasurePairLossCell{tc, "destination-before-commit", false, false},
-			copyErasurePairLossCell{tc, "destination-before-commit", true, false},
-			copyErasurePairLossCell{tc, "replica-before-commit", false, false})
+			copyErasurePairLossCell{tc, "source", true, false})
+		for _, lost := range []string{"destination-before-commit", "replica-before-commit", "frozen-before-commit"} {
+			cells = append(cells, copyErasurePairLossCell{tc, lost, false, false}, copyErasurePairLossCell{tc, lost, true, false})
+		}
 	}
 	return cells
 }
@@ -144,9 +146,11 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // destination needs the BlueStore commit stall of
 // osd_copyfrom_precommit_test.go instead. The same hold runs with the copy
 // pinned to the source write, which the resubmission keeps, and with a
-// destination replica lost instead of the primary: the copy and the
-// blocker are requeued, wait for the PG to peer with the frozen OSD, and
-// are then answered once at attempt 0 (osd_erasure_copyfrom_held_test.go).
+// destination replica or the frozen shard itself lost instead of the
+// primary, each unversioned and pinned: the copy and the blocker are
+// requeued until the PG peers (with the frozen OSD, or without it once it
+// is SIGKILLed while still paused), and are then answered once at attempt 0
+// (osd_erasure_copyfrom_held_test.go).
 //
 // These are the same cancellation and temporary-object rules exercised by
 // copyErasureChunkLoss (Ceph v20.2.4, src/osd/PrimaryLogPG.cc on_change,
@@ -166,7 +170,7 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // and copies from a snapshot on this pair in
 // osd_erasure_copyfrom_snapshot_loss_test.go.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, restores owned pools and profiles
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureLossIntegration(t *testing.T) {
@@ -232,10 +236,7 @@ func runCopyErasurePairLoss(t *testing.T, pair erasureCopyPair, name string, cel
 			var r *copyPrimaryChangeRun
 			var h *copyChunkHold
 			if cell.held() {
-				kind := copyHeldCopy{pinned: cell.pinned, snapshot: cell.snapshot, replica: cell.lost == "replica-before-commit"}
-				if kind.replica && (cell.pinned || cell.snapshot) {
-					t.Fatal("the replica lost in the held interval runs an unversioned head copy only")
-				}
+				kind := copyHeldCopy{pinned: cell.pinned, snapshot: cell.snapshot, replica: cell.lost == "replica-before-commit", frozen: cell.lost == "frozen-before-commit"}
 				var want copySnapshotLossWant
 				r, h, want = copyErasureHeldCommitLoss(t, ctx, pools, recovery, dstFacts, pair.dest, limit, copyChunkLossCell{cell.copyPrimaryChangeCase, cell.lost},
 					&receipt.copyErasureLossReceipt, pair.source.k, kind)
@@ -287,6 +288,7 @@ func (r *copyPrimaryChangeRun) snapshotWant(source nativeXattrSnapshot, data []b
 		t.Fatalf("native source head after the cloning write: code %d version %d (cloning reply %d, clone %d)", want.head.Code, want.head.Version, cloning.UserVersion, source.Version)
 	}
 	want.sourceKeys = []pgHistoryTarget{writeKey, {Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: cloning.Transaction}}
+	r.snapshotSources = want.sourceKeys
 	return want
 }
 

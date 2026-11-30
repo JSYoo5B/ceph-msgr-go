@@ -305,10 +305,12 @@ type copyPrimaryRecovery struct {
 	leases    map[int32]*testcluster.DaemonLease
 	killed    map[int32]bool
 	restarted bool
-	// degraded, when set, runs inside settleDestinationLoss while the
+	// degraded, when set, runs inside settleDestinationLoss, and inside
+	// settleSnapshotDestinationLoss for a copy from a clone, while the
 	// destination PG is degraded: at stage "lost" once the loss is settled,
-	// before the second source write, and at stage "resubmitted" with the
-	// resubmission's reply, before recovery. It may only observe.
+	// before any second source write or resubmission, and at stage
+	// "resubmitted" with the resubmission's reply, before recovery. It may
+	// only observe.
 	degraded func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply)
 }
 
@@ -400,6 +402,27 @@ func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32)
 		t.Fatalf("expected SIGKILL evidence for osd.%d: %+v %v", osd, crash, err)
 	}
 	return *crash.ExitCode
+}
+
+// killFrozen SIGKILLs a frozen OSD while it is still paused: its lease ends
+// with kill (integration/fixture/daemon_lease.go), so the OSD runs none of
+// its own code again until restore starts it. It returns the exit code.
+func (r *copyPrimaryRecovery) killFrozen(t *testing.T, ctx context.Context, osd int32) int {
+	t.Helper()
+	lease := r.leases[osd]
+	if lease == nil || !r.frozen[osd] {
+		t.Fatalf("osd.%d is not frozen under a lease", osd)
+	}
+	// Recorded before the request: an uncertain kill still gets a start.
+	r.killed[osd] = true
+	end, stop := context.WithDeadline(ctx, lease.Deadline)
+	defer stop()
+	record, err := lease.End(end, "kill")
+	if err != nil || record.Reason != testcluster.DaemonLeaseKilled || record.ExitCode == nil || *record.ExitCode != 137 {
+		t.Fatalf("SIGKILL the frozen osd.%d under its lease: %+v %v", osd, record, err)
+	}
+	delete(r.frozen, osd)
+	return *record.ExitCode
 }
 
 // markDown marks a killed OSD down instead of waiting for failure reports.
@@ -541,6 +564,10 @@ type copyPrimaryChangeRun struct {
 	// rounds the lowered limit up to its stripe width; zero is
 	// multiChunkLimit.
 	chunkMax int
+	// snapshotSources are the source requests of a copy from a clone (the
+	// write and the cloning write), which its destination entry never names
+	// (snapshotWant); nil for a head copy.
+	snapshotSources []pgHistoryTarget
 }
 
 // copyGetMax is the max every copy-get of the run's multi-chunk copy

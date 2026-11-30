@@ -12,12 +12,13 @@ import (
 )
 
 // copyErasurePairSnapshotLossCells are the snapshot cells: each loss
-// between chunks of a copy from a clone, and the destination primary lost
-// before its local commit, unversioned and pinned.
+// between chunks of a copy from a clone, and the destination primary, a
+// destination replica or the frozen shard lost before the primary's local
+// commit, unversioned and pinned.
 func copyErasurePairSnapshotLossCells() []copyErasurePairLossCell {
 	var cells []copyErasurePairLossCell
 	for _, tc := range copyPrimaryChangeCases {
-		for _, lost := range []string{"destination", "shard", "source", "destination-before-commit"} {
+		for _, lost := range []string{"destination", "shard", "source", "destination-before-commit", "replica-before-commit", "frozen-before-commit"} {
 			for _, pinned := range []bool{false, true} {
 				cells = append(cells, copyErasurePairLossCell{tc, lost, pinned, true})
 			}
@@ -77,14 +78,17 @@ func copyErasurePairSnapshotLossCells() []copyErasurePairLossCell {
 // instead (copyErasureHeldCommitLoss with a snapshot copy): the clone is
 // read completely, the destination primary is lost before its local commit,
 // and one explicit resubmission with the same snap id and version copies
-// the clone once, with the blocker kept as its seed. The same cells run on
-// the k=3,m=1 onto k=2,m=2 and k=4,m=2 onto k=3,m=1 pairs
+// the clone once, with the blocker kept as its seed. Four more lose a
+// destination replica or the frozen shard itself in that interval instead,
+// unversioned and pinned: the copy and the blocker are requeued, and the
+// original connection is answered once with the clone
+// (osd_erasure_copyfrom_held_test.go). The same cells run on the k=3,m=1
+// onto k=2,m=2 and k=4,m=2 onto k=3,m=1 pairs
 // (osd_erasure_copyfrom_pairs_test.go).
 //
-// Not verified: a trimmed clone, pool snapshots, and a replica lost in the
-// held interval of a snapshot copy.
+// Not verified: a trimmed clone and pool snapshots.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width
+//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasuresnapshotloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD
 //fixture:isolated freezes and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, allocates owned snapshots
 func TestCephOSDErasureOptimizedCopyFromErasureToErasureSnapshotLossIntegration(t *testing.T) {
@@ -131,6 +135,9 @@ func (r *copyPrimaryChangeRun) settleSnapshotDestinationLoss(h *copyChunkHold, c
 		}
 	}
 	t.Logf("seed kept after losing osd.%d while it held the snapshot copy: new primary osd.%d at epoch %d; temporary removed on osd %v", h.route.ID, moved.ID, moved.Epoch, receipt.TempRemoved)
+	if r.recovery.degraded != nil {
+		r.recovery.degraded(r, h, "lost", moved, nil)
+	}
 	r.resubmitSnapshotCopy(h, code, request, lost, moved, copyKey, want, receipt)
 }
 
@@ -207,6 +214,9 @@ func (r *copyPrimaryChangeRun) resubmitSnapshotCopy(h *copyChunkHold, code cephm
 	if err := r.entryOnly(moved, copyKey, want, replayVersion(answered)); err != nil {
 		t.Fatalf("new primary osd.%d after the resubmission: %v", moved.ID, err)
 	}
+	if r.recovery.degraded != nil {
+		r.recovery.degraded(r, h, "resubmitted", moved, &answered)
+	}
 	r.finishEntryOnly(after, answered.Transaction, copyKey, want, replayVersion(answered))
 	receipt.Final = nativeDigest(after)
 }
@@ -280,31 +290,29 @@ func TestCopyFromErasureSnapshotLossCells(t *testing.T) {
 	for _, cell := range append(slices.Clone(head), snapshot...) {
 		labels = append(labels, cell.label())
 	}
-	want := []string{
-		"COPY_FROM/destination", "COPY_FROM/shard", "COPY_FROM/source", "COPY_FROM/source-pinned",
-		"COPY_FROM/destination-before-commit", "COPY_FROM/destination-before-commit-pinned", "COPY_FROM/replica-before-commit",
-		"COPY_FROM2/destination", "COPY_FROM2/shard", "COPY_FROM2/source", "COPY_FROM2/source-pinned",
-		"COPY_FROM2/destination-before-commit", "COPY_FROM2/destination-before-commit-pinned", "COPY_FROM2/replica-before-commit",
-		"COPY_FROM/snapshot/destination", "COPY_FROM/snapshot/destination-pinned", "COPY_FROM/snapshot/shard", "COPY_FROM/snapshot/shard-pinned",
-		"COPY_FROM/snapshot/source", "COPY_FROM/snapshot/source-pinned",
-		"COPY_FROM/snapshot/destination-before-commit", "COPY_FROM/snapshot/destination-before-commit-pinned",
-		"COPY_FROM2/snapshot/destination", "COPY_FROM2/snapshot/destination-pinned", "COPY_FROM2/snapshot/shard", "COPY_FROM2/snapshot/shard-pinned",
-		"COPY_FROM2/snapshot/source", "COPY_FROM2/snapshot/source-pinned",
-		"COPY_FROM2/snapshot/destination-before-commit", "COPY_FROM2/snapshot/destination-before-commit-pinned",
+	var want []string
+	for _, opcode := range []string{"COPY_FROM", "COPY_FROM2"} {
+		want = append(want, opcode+"/destination", opcode+"/shard", opcode+"/source", opcode+"/source-pinned")
+		for _, lost := range []string{"destination", "replica", "frozen"} {
+			want = append(want, opcode+"/"+lost+"-before-commit", opcode+"/"+lost+"-before-commit-pinned")
+		}
 	}
-	if !slices.Equal(labels, want) {
+	for _, opcode := range []string{"COPY_FROM", "COPY_FROM2"} {
+		for _, lost := range []string{"destination", "shard", "source", "destination-before-commit", "replica-before-commit", "frozen-before-commit"} {
+			want = append(want, opcode+"/snapshot/"+lost, opcode+"/snapshot/"+lost+"-pinned")
+		}
+	}
+	if !slices.Equal(labels, want) || len(want) != 44 {
 		t.Fatalf("cells %q", labels)
 	}
 	for _, cell := range head {
-		if cell.snapshot || cell.pinned && cell.lost != "source" && cell.lost != "destination-before-commit" {
+		if cell.snapshot || cell.pinned && cell.lost != "source" && !cell.held() {
 			t.Fatalf("head cell %s", cell.label())
 		}
 	}
-	// A replica lost in the held interval is a head copy, unversioned; the
-	// held cells are exactly the before-commit ones.
+	// The held cells are exactly the before-commit ones.
 	for _, cell := range append(head, snapshot...) {
-		if cell.held() != strings.HasSuffix(strings.TrimSuffix(cell.lost, "-pinned"), "-before-commit") ||
-			cell.lost == "replica-before-commit" && (cell.pinned || cell.snapshot) {
+		if cell.held() != strings.HasSuffix(cell.lost, "-before-commit") {
 			t.Fatalf("held cell %s", cell.label())
 		}
 	}
@@ -312,7 +320,9 @@ func TestCopyFromErasureSnapshotLossCells(t *testing.T) {
 		kind copyHeldCopy
 		want string
 	}{{copyHeldCopy{}, ""}, {copyHeldCopy{pinned: true}, "-pinned"}, {copyHeldCopy{snapshot: true}, "-snap"},
-		{copyHeldCopy{snapshot: true, pinned: true}, "-snap-pinned"}, {copyHeldCopy{replica: true}, "-replica"}} {
+		{copyHeldCopy{snapshot: true, pinned: true}, "-snap-pinned"}, {copyHeldCopy{replica: true}, "-replica"},
+		{copyHeldCopy{snapshot: true, replica: true, pinned: true}, "-snap-replica-pinned"}, {copyHeldCopy{frozen: true}, "-frozen"},
+		{copyHeldCopy{snapshot: true, frozen: true}, "-snap-frozen"}} {
 		if got := c.kind.suffix(); got != c.want {
 			t.Errorf("%+v: suffix %q, want %q", c.kind, got, c.want)
 		}
