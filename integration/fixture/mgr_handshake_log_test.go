@@ -115,7 +115,7 @@ func TestMgrHandshakesBoundsAndEndpoints(t *testing.T) {
 	if _, _, _, err := scanMgrHandshakes(strings.NewReader(mgrHandshakeSampleLog), endpoints, 1<<20, 3); !errors.Is(err, errHandshakeEventsExceedBound) {
 		t.Fatal("event bound", err)
 	}
-	for in, want := range map[string]string{"192.0.2.1:41000/77": "v2:192.0.2.1:41000/77", "[2001:db8::1]:6800/3": "v2:[2001:db8::1]:6800/3"} {
+	for in, want := range map[string]string{"192.0.2.1:41000/77": "v2:192.0.2.1:41000/77", "[2001:db8::1]:6800/3": "v2:[2001:db8::1]:6800/3", "any:192.0.2.2:0/1988": "192.0.2.2:0/1988"} {
 		if got, err := parseHandshakeEndpoint(in); err != nil || got != want {
 			t.Fatal(in, got, err)
 		}
@@ -127,6 +127,12 @@ func TestMgrHandshakesBoundsAndEndpoints(t *testing.T) {
 	}
 	if addressNames("[v2:192.0.2.1:41000/770,v1:192.0.2.1:41001/77]", "v2:192.0.2.1:41000/77") {
 		t.Fatal("prefix of a longer nonce matched")
+	}
+	if !addressNames("192.0.2.2:0/1988", "192.0.2.2:0/1988") || addressNames("v2:192.0.2.2:0/1988", "192.0.2.2:0/1988") {
+		t.Fatal("an address of type ANY is matched only as printed")
+	}
+	if !addressNames("[2001:db8::2]:0/1988", "[2001:db8::2]:0/1988") || !addressNames("[v2:[2001:db8::1]:6800/3,v1:[2001:db8::1]:6789/3]", "v2:[2001:db8::1]:6800/3") {
+		t.Fatal("an IPv6 entry lost its own bracket")
 	}
 }
 
