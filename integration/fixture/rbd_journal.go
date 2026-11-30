@@ -210,6 +210,9 @@ var rbdJournalTrimActions = []string{"setup", "observe-locked", "observe-committ
 
 // rbdJournalActionsFor returns the action sequence the profile admits.
 func rbdJournalActionsFor(p profile) []string {
+	if actions := rbdJournalMultiPGActionsFor(p); actions != nil {
+		return actions
+	}
 	switch {
 	case p.admits(capRBDJournalFencedHold):
 		return rbdJournalFencedHoldActions
@@ -609,18 +612,22 @@ type rbdJournalPlan struct {
 	// JournalPool is the pool of the journal's data objects, the
 	// erasure-coded second owned pool of the erasure-hold sequence; empty
 	// keeps them in Pool.
-	JournalPool  string            `json:"journal_pool,omitempty"`
-	Pool         string            `json:"pool"`
-	BaseImage    string            `json:"base_image"`
-	Image        string            `json:"image"`
-	Order        int               `json:"order"`
-	Size         uint64            `json:"size"`
-	Features     uint64            `json:"features"`
-	OracleClient string            `json:"oracle_client"`
-	GoClient     string            `json:"go_client"`
-	SetupEvents  []rbdJournalEvent `json:"setup_events"`
-	WriteEvents  []rbdJournalEvent `json:"write_events"`
-	GoWrites     []rbdBaseExtent   `json:"go_writes"`
+	JournalPool string `json:"journal_pool,omitempty"`
+	// JournalSplitPGs is the multi-PG journal pool's PG count: the setup
+	// creates the image until journal objects 0 and 1 hash to different
+	// PGs of it (rbd_journal_multi.go); 0 for every other plan.
+	JournalSplitPGs int               `json:"journal_split_pgs,omitempty"`
+	Pool            string            `json:"pool"`
+	BaseImage       string            `json:"base_image"`
+	Image           string            `json:"image"`
+	Order           int               `json:"order"`
+	Size            uint64            `json:"size"`
+	Features        uint64            `json:"features"`
+	OracleClient    string            `json:"oracle_client"`
+	GoClient        string            `json:"go_client"`
+	SetupEvents     []rbdJournalEvent `json:"setup_events"`
+	WriteEvents     []rbdJournalEvent `json:"write_events"`
+	GoWrites        []rbdBaseExtent   `json:"go_writes"`
 
 	ConcurrentOwnerEvents []rbdJournalEvent `json:"concurrent_owner_events"`
 	GoConcurrentWrites    []rbdBaseExtent   `json:"go_concurrent_writes"`
@@ -725,6 +732,7 @@ if (len(token) != 32 or any(c not in '0123456789abcdef' for c in token) or ident
         or plan.get('image') != 'ceph-msgr-journal-' + token or plan.get('features') != 69
         or plan.get('oracle_client') != 'ceph-msgr-oracle-' + token[:8] or plan.get('go_client') != 'ceph-msgr-mirror-' + token[:8]
         or plan.get('journal_order') not in (0, 12) or plan.get('journal_pool', '') not in ('', 'ceph-msgr-rbd2-' + token)
+        or plan.get('journal_split_pgs', 0) not in (0, 2) or plan.get('journal_split_pgs', 0) and not plan.get('journal_pool')
         or action not in ACTIONS or not request_id.isdecimal()):
     raise ValueError('native RBD journal driver scope is not owned')
 OUT = '/out'
@@ -739,6 +747,43 @@ pool, name = plan['pool'], plan['image']
 # after the header's pool (journal/Journaler.cc); every other plan's are in
 # the image's pool.
 JOURNAL_POOL = plan.get('journal_pool', '')
+SPLIT_TRIES = 16
+
+def rjenkins(data):
+    # ceph_str_hash_rjenkins (common/ceph_hash.cc): Bob Jenkins' lookup2 with
+    # the golden ratio initial values, 12 bytes per round, the length added
+    # to c before the last mix. Independent restatement, no code copied.
+    m = 0xffffffff
+    def mix(a, b, c):
+        a = ((a - b - c) & m) ^ (c >> 13)
+        b = ((b - c - a) & m) ^ ((a << 8) & m)
+        c = ((c - a - b) & m) ^ (b >> 13)
+        a = ((a - b - c) & m) ^ (c >> 12)
+        b = ((b - c - a) & m) ^ ((a << 16) & m)
+        c = ((c - a - b) & m) ^ (b >> 5)
+        a = ((a - b - c) & m) ^ (c >> 3)
+        b = ((b - c - a) & m) ^ ((a << 10) & m)
+        c = ((c - a - b) & m) ^ (b >> 15)
+        return a, b, c
+    a = b = 0x9e3779b9
+    c, i, left = 0, 0, len(data)
+    word = lambda j: data[j] | data[j + 1] << 8 | data[j + 2] << 16 | data[j + 3] << 24
+    while left >= 12:
+        a, b, c = (a + word(i)) & m, (b + word(i + 4)) & m, (c + word(i + 8)) & m
+        a, b, c = mix(a, b, c)
+        i, left = i + 12, left - 12
+    c = (c + len(data)) & m
+    tail = data[i:]
+    for k, shift in ((10, 24), (9, 16), (8, 8)):
+        if left > k:
+            c = (c + (tail[k] << shift)) & m
+    for k, shift in ((7, 24), (6, 16), (5, 8), (4, 0)):
+        if left > k:
+            b = (b + (tail[k] << shift)) & m
+    for k, shift in ((3, 24), (2, 16), (1, 8), (0, 0)):
+        if left > k:
+            a = (a + (tail[k] << shift)) & m
+    return mix(a, b, c)[2]
 journal_io = None
 PREFIX = 'rbd-journal-%s-' % action
 # The trim plan creates the journal with small objects; its takeover waits
@@ -1219,9 +1264,24 @@ try:
             planned = (plan['base_image'], 'ceph-msgr-parent-' + token, 'ceph-msgr-clone-' + token)
             if plan['base_image'] not in listed or any(i not in planned for i in listed):
                 raise ValueError('owned RBD pool holds an unplanned image')
-            rbd.RBD().create(ioctx, name, plan['size'], order=plan['order'], old_format=False, features=plan['features'])
-            with rbd.Image(ioctx, name, read_only=True) as image:
-                image_id = text(image.id())
+            split = plan.get('journal_split_pgs', 0)
+            for attempt in range(1, SPLIT_TRIES + 1):
+                rbd.RBD().create(ioctx, name, plan['size'], order=plan['order'], old_format=False, features=plan['features'])
+                with rbd.Image(ioctx, name, read_only=True) as image:
+                    image_id = text(image.id())
+                if not split:
+                    break
+                # The multi-PG plan keeps the image only when journal objects
+                # 0 and 1 hash to different PGs of the journal pool (no
+                # HASHPSPOOL: the PG is the name's hash modulo pg_num).
+                names = ['journal_data.%d.%s.%d' % (out['pool_id'], image_id, n) for n in (0, 1)]
+                hashes = [rjenkins(n.encode()) for n in names]
+                out['split'] = {'attempts': attempt, 'objects': names, 'hashes': hashes, 'pgs': [h % split for h in hashes]}
+                if hashes[0] % split != hashes[1] % split:
+                    break
+                rbd.RBD().remove(ioctx, name)
+            else:
+                raise ValueError('no journal image split its first two objects across PGs')
             # A native journal client at an empty commit position, as
             # cls_journal client_register records it, keeps every entry
             # replayable for rbd journal inspect.
@@ -1409,15 +1469,23 @@ type rbdJournalNative struct {
 	Inspect        *rbdJournalCLI         `json:"inspect,omitempty"`
 	Blobs          map[string]rbdBaseBlob `json:"blobs"`
 	OracleRegister *rbdWriteClassCall     `json:"oracle_register,omitempty"`
-	Events         []rbdJournalApplied    `json:"events,omitempty"`
-	CloseNS        int64                  `json:"close_ns,omitempty"`
-	AcquireNS      int64                  `json:"acquire_ns,omitempty"`
-	Owner          *bool                  `json:"owner,omitempty"`
-	Phases         []rbdJournalPhase      `json:"phases,omitempty"`
-	AioReturns     []int64                `json:"aio_return_values,omitempty"`
-	FinalWaitNS    int64                  `json:"final_wait_ns,omitempty"`
-	WriteNS        int64                  `json:"write_ns,omitempty"`
-	ForceBreak     *rbdJournalForceBreak  `json:"force_break,omitempty"`
+	// Split is the multi-PG setup's record of the image it kept: its
+	// creation attempts, journal objects 0 and 1, their hashes and PGs.
+	Split *struct {
+		Attempts int      `json:"attempts"`
+		Objects  []string `json:"objects"`
+		Hashes   []uint32 `json:"hashes"`
+		PGs      []int    `json:"pgs"`
+	} `json:"split,omitempty"`
+	Events      []rbdJournalApplied   `json:"events,omitempty"`
+	CloseNS     int64                 `json:"close_ns,omitempty"`
+	AcquireNS   int64                 `json:"acquire_ns,omitempty"`
+	Owner       *bool                 `json:"owner,omitempty"`
+	Phases      []rbdJournalPhase     `json:"phases,omitempty"`
+	AioReturns  []int64               `json:"aio_return_values,omitempty"`
+	FinalWaitNS int64                 `json:"final_wait_ns,omitempty"`
+	WriteNS     int64                 `json:"write_ns,omitempty"`
+	ForceBreak  *rbdJournalForceBreak `json:"force_break,omitempty"`
 	// The OSDMap blocklist after the action, and for the actions that may
 	// break a lock also before it.
 	BlocklistBefore *[]rbdLockBlocklistEntry `json:"blocklist_before,omitempty"`
@@ -1671,7 +1739,9 @@ func decodeRBDJournalNative(action, token string, request int64, plan rbdJournal
 	ok = ok && (action == "concurrent") == (result.Phases != nil) && (action == "concurrent") == (result.AioReturns != nil) && (action == "concurrent" || action == "produce") == (result.FinalWaitNS > 0)
 	ok = ok && (action == "produce") == (result.ProducePhases != nil) && (action == "produce") == (result.LaggyLog != nil) &&
 		(action != "produce" || plan.consumer() && rbdJournalProducePhasesValid(result.ProducePhases, plan, result.JournalHeader) && result.LaggyLog.validWithin(rbdJournalLaggyLines))
-	ok = ok && (action == "setup") == (result.OracleRegister != nil) && (action == "replay" || action == "takeover") == (result.Owner != nil) && (action == "replay") == (result.AcquireNS > 0)
+	ok = ok && (action == "setup" && plan.JournalSplitPGs > 0) == (result.Split != nil) &&
+		(result.Split == nil || result.Split.Attempts >= 1 && result.Split.Attempts <= rbdJournalSplitTries && len(result.Split.Objects) == 2 && len(result.Split.Hashes) == 2 &&
+			len(result.Split.PGs) == 2) && (action == "setup") == (result.OracleRegister != nil) && (action == "replay" || action == "takeover") == (result.Owner != nil) && (action == "replay") == (result.AcquireNS > 0)
 	ok = ok && (action == "takeover") == (result.WriteNS > 0) && (action == "force-break") == (result.ForceBreak != nil) && (action != "force-break" || result.ForceBreak.valid())
 	ok = ok && rbdJournalBlocklisted(action) == (result.Blocklist != nil) && (!rbdJournalBlocklisted(action) || rbdLockBlocklistValid(result.Blocklist))
 	ok = ok && (action == "takeover") == (result.BlocklistBefore != nil) && (action != "takeover" || rbdLockBlocklistValid(result.BlocklistBefore))
