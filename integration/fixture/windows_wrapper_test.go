@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,5 +89,57 @@ func TestWindowsWrapperEnvironmentIsAdmittedByTheFixture(t *testing.T) {
 		p.mgrCount != "2" || p.connectionMode != "secure" || p.modeRejection != "" ||
 		!strings.HasPrefix(p.image, "quay.io/ceph/ceph:v20.2.4@sha256:") {
 		t.Fatalf("the Windows wrapper's profile is %+v", p)
+	}
+}
+
+// A serve that exits before it acquires any fixture resource records its
+// cause in provider.error and says so with provider.unstarted; it never
+// writes provider.stopped, the confirmation of a cleanup of acquired
+// resources (integration/windows-fixture.sh, tools/windows_interop.py).
+func TestServeRecordsAnExitBeforeAcquiringResources(t *testing.T) {
+	project, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		args []string
+		want string
+	}{
+		"input admission": {env: map[string]string{"CEPH_MSGR_TEST_UNREAD_BY_ANY_INPUT": "1"},
+			want: "no fixture input reads CEPH_MSGR_TEST_UNREAD_BY_ANY_INPUT"},
+		"serve on another runtime": {env: map[string]string{"CEPH_MSGR_TEST_RUNTIME": "container"},
+			want: "serve requires CEPH_MSGR_TEST_RUNTIME=host"},
+		"missing product checkout": {args: []string{"-project", t.TempDir()}, want: "product checkout"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, entry := range os.Environ() {
+				if variable, _, _ := strings.Cut(entry, "="); strings.HasPrefix(variable, "CEPH_MSGR_") {
+					t.Setenv(variable, "")
+					os.Unsetenv(variable)
+				}
+			}
+			for variable, value := range tc.env {
+				t.Setenv(variable, value)
+			}
+			out := t.TempDir()
+			args := append([]string{"serve", "-project", project, "-output", out}, tc.args...)
+			err := command(context.Background(), args)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("command(%v) = %v, want %q", args, err, tc.want)
+			}
+			recorded, readErr := os.ReadFile(filepath.Join(out, "provider.error"))
+			if readErr != nil || !strings.Contains(string(recorded), tc.want) {
+				t.Fatalf("provider.error = %q, %v; want the cause %q", recorded, readErr, tc.want)
+			}
+			if _, statErr := os.Stat(filepath.Join(out, "provider.unstarted")); statErr != nil {
+				t.Fatalf("no provider.unstarted beside the cause: %v", statErr)
+			}
+			for _, marker := range []string{"provider.stopped", "provider.ready", "provider.cleanup.error"} {
+				if _, statErr := os.Stat(filepath.Join(out, marker)); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("an exit before acquisition wrote %s (%v)", marker, statErr)
+				}
+			}
+		})
 	}
 }
