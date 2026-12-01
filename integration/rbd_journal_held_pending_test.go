@@ -890,8 +890,12 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	r.DialsTotal = &total
 	s.judge(t, "replay")
 	for _, c := range p.Calls {
-		t.Logf("go journal held pending append mode=%s primary=osd.%d replica=osd.%d tag=%d entry=%d object=%s hold=%s named_epoch=%d submission_tid=%d class=%s code=%d",
-			s.mode, h.Primary, h.Replica, c.Entry.Tag, c.Entry.EntryTID, c.Entry.ObjectName, c.Hold, c.NamedEpoch, c.Outcome.Submission.Transaction, c.Outcome.Class, c.Outcome.ReplyCode)
+		t.Logf("go journal held pending append mode=%s primary=osd.%d replica=osd.%d tag=%d entry=%d object=%s hold=%s named_epoch=%d submission_tid=%d class=%s code=%d reply_epoch=%d",
+			s.mode, h.Primary, h.Replica, c.Entry.Tag, c.Entry.EntryTID, c.Entry.ObjectName, c.Hold, c.NamedEpoch, c.Outcome.Submission.Transaction, c.Outcome.Class, c.Outcome.ReplyCode,
+			c.Outcome.ReplyMapEpoch)
+	}
+	if f := h.Fenced; f != nil && f.Fence != nil {
+		t.Logf("go journal held pending fence mode=%s epoch=%d pg_epoch=%d also=%+v", s.mode, f.Fence.Epoch, f.Fence.PGEpoch, f.Fence.Also)
 	}
 }
 
