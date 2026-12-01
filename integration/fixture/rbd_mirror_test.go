@@ -133,6 +133,14 @@ func TestRBDMirrorControlEnforcesPhaseOrder(t *testing.T) {
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "restore"}}, "journal-group-snapshot"},
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "journal-group-snapshot"}}, "journal-group-snapshot"},
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "group-snapshot", Error: "group-snapshot: failed"}}, "journal-group-snapshot"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "group-snapshot"}}, "journal-cut"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "journal-group-snapshot"}}, "journal-restore"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "journal-cut", Error: "journal-cut: failed"}}, "journal-restore"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "journal-cut"}}, "migration-prepare"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "journal-restore"}}, "migration-execute"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "migration-prepare"}}, "migration-commit"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "migration-commit"}}, "migration-commit"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "migration-commit"}}, "journal-cut"},
 	} {
 		out := t.TempDir()
 		if err := writeRequestFile(out, "rbd-mirror", "7 "+tc.action+"\n"); err != nil {
@@ -345,5 +353,38 @@ func TestRBDMirrorJournalGroupHelpers(t *testing.T) {
 	}
 	if lines := rbdMirrorStderrLines(bytes.Repeat([]byte("x\n"), 40)); len(lines) != 16 {
 		t.Fatal("stderr lines exceed their bound", len(lines))
+	}
+}
+
+// The journal status projection requires every field of `rbd journal
+// status --format json` and finds the settled state only with the image
+// client and one peer at the same newest position.
+func TestRBDMirrorJournalStatusProjection(t *testing.T) {
+	const raw = `{"minimum_set":0,"active_set":0,"registered_clients":[
+{"id":"","data":"0000","commit_position":{"object_positions":[{"object_number":1,"tag_tid":3,"entry_tid":9},{"object_number":0,"tag_tid":3,"entry_tid":8}]},"state":"connected"},
+{"id":"6a2f","data":"0101","commit_position":{"object_positions":[{"object_number":1,"tag_tid":3,"entry_tid":9}]},"state":"connected"}]}`
+	s, err := parseRBDMirrorJournalStatus([]byte(raw))
+	if err != nil || len(s.Clients) != 2 || s.client("") == nil || s.peer() == nil || s.peer().ID != "6a2f" || !s.settled() ||
+		s.client("").Positions[1] != (rbdMirrorJournalPosition{0, 3, 8}) {
+		t.Fatal("journal status projection differs", s, err)
+	}
+	behind := strings.Replace(raw, `"object_positions":[{"object_number":1,"tag_tid":3,"entry_tid":9}]}`, `"object_positions":[{"object_number":0,"tag_tid":3,"entry_tid":8}]}`, 1)
+	if s, err := parseRBDMirrorJournalStatus([]byte(behind)); err != nil || s.settled() {
+		t.Fatal("a peer behind the image client is settled", s, err)
+	}
+	third := strings.Replace(raw, `"state":"connected"}]}`, `"state":"connected"},{"id":"7b","data":"","commit_position":{"object_positions":[]},"state":"connected"}]}`, 1)
+	if s, err := parseRBDMirrorJournalStatus([]byte(third)); err != nil || s.peer() != nil || s.settled() {
+		t.Fatal("two peers are settled", s, err)
+	}
+	for _, bad := range []string{
+		strings.Replace(raw, `"minimum_set":0,`, ``, 1),
+		strings.Replace(raw, `"id":"",`, ``, 1),
+		strings.Replace(raw, `"tag_tid":3,"entry_tid":9},{`, `"entry_tid":9},{`, 1),
+		strings.Replace(raw, `"commit_position":{"object_positions":[{"object_number":1,"tag_tid":3,"entry_tid":9}]},`, ``, 1),
+		`[]`,
+	} {
+		if _, err := parseRBDMirrorJournalStatus([]byte(bad)); err == nil {
+			t.Fatal("malformed journal status accepted", bad)
+		}
 	}
 }

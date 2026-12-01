@@ -151,7 +151,11 @@ type rbdMirrorReceipt struct {
 		DestinationGroups    []string        `json:"destination_groups"`
 		DestinationStderr    []string        `json:"destination_snapshot_stderr"`
 	} `json:"journal_group_snapshot"`
-	Cleanup struct {
+	// JournalFault and Migration are the journal-mode phases' receipts
+	// (rbd_mirror_journal_test.go).
+	JournalFault rbdMirrorJournalFault `json:"journal_fault"`
+	Migration    rbdMirrorMigration    `json:"migration"`
+	Cleanup      struct {
 		Attempted  bool `json:"attempted"`
 		Containers int  `json:"containers"`
 		Confirmed  bool `json:"confirmed"`
@@ -219,9 +223,9 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 // Go session is the control that attributes the fault to one peer path.
 // Attribution relies on native session state, netem counters and mirror
 // status; the encrypted daemon-to-OSD frames are not captured. Only this one
-// profile, outbound loss from the source OSD, one fault and one restore are
-// exercised: a fault on a journal-mode image, pool scope, IPv6, CRC mode and
-// faults on the MON or destination paths are not.
+// profile, outbound loss from the source OSD, is exercised, once on the
+// snapshot-mode image and once on the journal-mode one (below): pool scope,
+// IPv6, CRC mode and faults on the MON or destination paths are not.
 //
 // After the restore the fixture's group-snapshot phase puts the mirrored
 // primary image into a group in the mirrored pool, snapshots the group and
@@ -262,6 +266,30 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 // whose group it cannot name (librbd/api/Snapshot.cc GetGroupVisitor), and
 // has no group: Tentacle has no group mirroring.
 //
+// The journal-cut and journal-restore phases then fault the journal path of
+// jpath (rbdMirrorJournalFaultClaims): the same directed loss while native
+// librbd journals a distinguishable 8 KiB patch and a flush under the
+// primary's own tag. The daemon's peer client stays at its commit position
+// and the destination's data object stays as it was; Go decodes the
+// patch's entries after that position, and replaying them onto its earlier
+// read of the source object gives its later one. After the restore the destination
+// holds those bytes, replaying no entry behind, and both journal clients,
+// as Go reads them and native status lists them, are at the newest entry Go
+// decoded.
+//
+// The migration-prepare, migration-execute and migration-commit phases
+// migrate a third journal-mirrored image, jmig, to jmig2 in the mirrored
+// pool while the daemon runs (rbdMirrorMigrationClaims): v20.2.4 admits the
+// prepare, which disables jmig's mirroring, so the daemon moves its
+// replica to the trash; the commit enables jmig2's mirroring under a new
+// global ID, which the daemon replays to the destination. Go reads the
+// directory, both migration records, the mirror records and the data
+// objects at every reachable phase, against native `rbd status`, `rbd
+// info` and the destination's listings and data object. Not covered: an
+// abort of a mirrored migration, a snapshot-mode image (refused, see
+// TestCephRBDMigrationSourcesIntegration) and a fault during the
+// migration.
+//
 //scenario:row rbd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmirrorpathrecovery key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 capabilities=rbd-mirror
 //scenario:covers Service-induced paths
 //fixture:isolated creates pool msgr-mirror with mirroring and a peer user, kept after finish; starts mirror containers
@@ -271,7 +299,7 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	}
 	c, _, oracle, data := osdFixture(t)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 38*time.Minute)
 	defer cancel()
 	var r rbdMirrorReceipt
 	read := func() {
@@ -456,6 +484,22 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 
 	step("journal-group-snapshot", 9*time.Minute)
 	rbdMirrorJournalGroupClaims(t, ctx, c, o, r, summary)
+
+	// The journal path's fault and recovery, from Go's read of jpath's
+	// data object before it.
+	journalBefore := rbdMirrorGoObject(t, ctx, c, o, fmt.Sprintf("rbd_data.%s.%016x", r.JournalGroupSnapshot.SourceImageID, 0))
+	step("journal-cut", 4*time.Minute)
+	rbdMirrorJournalFaultClaims(t, ctx, c, o, r, journalBefore, true, summary)
+	step("journal-restore", 7*time.Minute)
+	rbdMirrorJournalFaultClaims(t, ctx, c, o, r, journalBefore, false, summary)
+
+	// A journal-mode migration while the daemon runs.
+	step("migration-prepare", 10*time.Minute)
+	rbdMirrorMigrationClaims(t, ctx, c, o, r, "prepare", summary)
+	step("migration-execute", 4*time.Minute)
+	rbdMirrorMigrationClaims(t, ctx, c, o, r, "execute", summary)
+	step("migration-commit", 6*time.Minute)
+	rbdMirrorMigrationClaims(t, ctx, c, o, r, "commit", summary)
 
 	step("finish", 4*time.Minute)
 	if !r.Cleanup.Attempted || !r.Cleanup.Confirmed || !r.Cleanup.Network || r.Cleanup.Containers == 0 {
