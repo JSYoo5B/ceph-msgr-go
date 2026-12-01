@@ -143,10 +143,25 @@ jobs:
           exit "$result"
       # The merge proof leaves the Basic CI job above (CEPH_MSGR_MERGE_PROOF_JOB)
       # and runs here. Every one of its tests must run: a skip fails the step.
+      # Each nested run writes its whole output (go test -json events) to
+      # CEPH_MSGR_MERGE_PROOF_EVIDENCE before the proof removes its tree.
       - name: Merge proof of independent native test registrations
+        id: merge_proof
+        env:
+          CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: |
           python3 -m unittest discover -s tools -p 'test_merge_proof.py' -v --durations 20 2>&1 | tee "$RUNNER_TEMP/merge-proof.log"
           test "$(tail -n 1 "$RUNNER_TEMP/merge-proof.log")" = OK
+      - name: Preserve failed merge proof runs
+        if: failure() && steps.merge_proof.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: merge-proof-evidence
+          path: |
+            ${{ runner.temp }}/merge-proof.log
+            ${{ runner.temp }}/merge-proof/
+          retention-days: 14
+          if-no-files-found: warn
       - name: Preserve fixture test evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

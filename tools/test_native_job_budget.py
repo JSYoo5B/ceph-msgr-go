@@ -7,10 +7,11 @@ checks keep the run step's copy of the budget equal to the job's, the clock
 first, and the variable the one the fixture reads.
 """
 import re
-import subprocess
 import time
 import unittest
 from pathlib import Path
+
+import posix_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "native-scenarios.yml"
@@ -29,6 +30,12 @@ def step(text, name):
 
 
 class NativeJobBudgetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # An explicit, probed Bash: on Windows a bare "bash" is the WSL
+        # launcher, which runs no block without an installed distribution.
+        cls.bash = posix_bash.resolve()
+
     def test_the_run_step_copies_the_job_timeout_verbatim(self):
         text = job_text()
         job = re.findall(r"(?m)^    timeout-minutes: (.+)$", text)
@@ -68,8 +75,7 @@ class NativeJobBudgetTests(unittest.TestCase):
 
     def run_block(self, started, minutes):
         script = self.deadline_block() + '\nprintf %s "$CEPH_MSGR_JOB_DEADLINE"'
-        return subprocess.run(["bash", "-eo", "pipefail", "-c", script], capture_output=True, text=True,
-                              env={"PATH": "/usr/bin:/bin", "JOB_STARTED": started, "JOB_BUDGET_MINUTES": minutes})
+        return self.bash.run(script, {"JOB_STARTED": started, "JOB_BUDGET_MINUTES": minutes})
 
     def test_the_deadline_arithmetic_is_the_job_end_less_the_reserve(self):
         reserve = int(re.search(r"POST_RUN_RESERVE=(\d+)", self.deadline_block())[1])
@@ -77,7 +83,7 @@ class NativeJobBudgetTests(unittest.TestCase):
         for minutes in ("45", "120"):
             with self.subTest(minutes=minutes):
                 result = self.run_block(str(now), minutes)
-                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(int(result.stdout), now + int(minutes) * 60 - reserve)
 
     def test_a_missing_clock_or_a_spent_budget_stops_before_the_runner(self):
@@ -89,7 +95,7 @@ class NativeJobBudgetTests(unittest.TestCase):
                                          (str(now - 45 * 60), "45", "the job budget is spent")):
             with self.subTest(started=started, minutes=minutes):
                 result = self.run_block(started, minutes)
-                self.assertNotEqual(result.returncode, 0)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("::error::", result.stdout)
                 self.assertIn(reason, result.stdout)
 

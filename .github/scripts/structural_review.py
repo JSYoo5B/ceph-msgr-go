@@ -27,12 +27,17 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import resource
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import time
+try:
+    import resource
+except ImportError:
+    # Windows has no getrusage. The structural job runs on Linux; the module
+    # must still import where its tests run (the tools suites of every OS).
+    resource = None
 
 SCHEMA = "ceph-structural-review/v1"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
@@ -433,9 +438,9 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError):
         print("::warning::Structural measurement unavailable; no quality verdict was produced.")
     elapsed = round(time.monotonic()-started, 3)
-    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    details += ("\nMeasurement took %.3f s, tool builds and both collections included; maximum child-process RSS %d "
-                "(KiB on Linux). Cache state affects both.\n" % (elapsed, peak))
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss if resource is not None else None
+    details += ("\nMeasurement took %.3f s, tool builds and both collections included; maximum child-process RSS %s "
+                "(KiB on Linux). Cache state affects both.\n" % (elapsed, "unavailable" if peak is None else "%d" % peak))
     (output/"summary.md").write_text(text, encoding="utf-8")
     (output/"details.md").write_text(details, encoding="utf-8")
     receipt = {"schema": SCHEMA, "base": args.base, "head": args.head, "target_base": args.target_base, "status": status,

@@ -523,5 +523,85 @@ class ForegroundProviderCleanupTest(unittest.TestCase):
         self.assertFalse((self.output / "provider.stopped").exists())
 
 
+
+class ControllerOutcomeTest(unittest.TestCase):
+    """An exit keeps its recorded cause, and an exit before resource
+    acquisition is told apart from an unconfirmed cleanup."""
+
+    REFUSAL = "no fixture input reads CEPH_MSGR_TEST_UNREAD_EXAMPLE"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.output = Path(directory.name)
+        self.provider = mock.Mock(spec=subprocess.Popen, pid=41234)
+
+    def refused_before_serve(self):
+        # What the controller writes when profile admission refuses it.
+        (self.output / "provider.pid").write_text("41234\n", encoding="utf-8")
+        (self.output / "provider.error").write_text(self.REFUSAL + "\n", encoding="utf-8")
+        (self.output / "provider.unstarted").touch()
+
+    def test_an_exit_before_acquisition_reports_its_recorded_cause(self):
+        self.refused_before_serve()
+        self.provider.poll.return_value = 1
+        with self.assertRaises(RuntimeError) as raised:
+            verifier.wait_for_provider(self.provider, self.output)
+        message = str(raised.exception)
+        self.assertIn("exited unexpectedly with code 1", message)
+        self.assertIn("before acquiring fixture resources", message)
+        self.assertIn(self.REFUSAL, message)
+        self.provider.wait.assert_not_called()
+
+    def test_a_failure_after_acquisition_is_not_called_an_exit_before_it(self):
+        for name in ("provider.pid", "provider.stopped"):
+            (self.output / name).touch()
+        (self.output / "provider.error").write_text("starting the MON failed\n", encoding="utf-8")
+        self.provider.poll.return_value = 1
+        with self.assertRaises(RuntimeError) as raised:
+            verifier.wait_for_provider(self.provider, self.output)
+        self.assertIn("the fixture controller failed: starting the MON failed", str(raised.exception))
+        self.assertNotIn("before acquiring", str(raised.exception))
+
+    def test_an_exit_before_acquisition_needs_no_cleanup_confirmation(self):
+        self.refused_before_serve()
+        self.provider.wait.return_value = 1
+        self.assertEqual(verifier.finish_provider(self.provider, self.output, mock.Mock()), 1)
+        # Nothing is fabricated: the cleanup confirmation stays absent.
+        self.assertFalse((self.output / "provider.stopped").exists())
+
+    def test_an_exit_before_acquisition_cannot_mask_a_cleanup_error(self):
+        self.refused_before_serve()
+        (self.output / "provider.cleanup.error").write_text("cleanup failed\n", encoding="utf-8")
+        self.provider.wait.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, "cleanup failed.*ownership retained"):
+            verifier.finish_provider(self.provider, self.output, mock.Mock())
+
+    def test_an_exit_after_acquisition_without_confirmation_keeps_ownership(self):
+        (self.output / "provider.pid").write_text("41234\n", encoding="utf-8")
+        (self.output / "provider.error").write_text("lost the controller\n", encoding="utf-8")
+        self.provider.wait.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, "without confirming cleanup"):
+            verifier.finish_provider(self.provider, self.output, mock.Mock())
+
+    def test_a_cleanup_failure_keeps_the_cause_it_followed(self):
+        primary = RuntimeError("foreground WSL fixture exited unexpectedly with code 1; " + self.REFUSAL)
+        cleanup = RuntimeError("fixture controller exited without confirming cleanup")
+        combined = verifier.combined_failure(primary, cleanup)
+        self.assertIn(self.REFUSAL, str(combined))
+        self.assertIn("without confirming cleanup", str(combined))
+        self.assertIs(verifier.combined_failure(None, cleanup), cleanup)
+
+    def test_the_markers_are_kept_with_bounded_texts(self):
+        self.refused_before_serve()
+        (self.output / "provider.cleanup.error").write_text("x" * (verifier.CAUSE_LIMIT + 10), encoding="utf-8")
+        (self.output / "unrelated").write_text("not a marker", encoding="utf-8")
+        markers = verifier.controller_markers(self.output)
+        self.assertEqual(set(markers), {"provider.pid", "provider.error", "provider.unstarted", "provider.cleanup.error"})
+        self.assertEqual(markers["provider.error"], self.REFUSAL)
+        self.assertEqual(markers["provider.unstarted"], "")
+        self.assertTrue(markers["provider.cleanup.error"].endswith(" [truncated]"))
+
+
 if __name__ == "__main__":
     unittest.main()

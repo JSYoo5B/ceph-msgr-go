@@ -392,7 +392,7 @@ func TestProfileEnvironmentContracts(t *testing.T) {
 		"CEPH_MSGR_TEST_MAPPED_IPV6": "0", "CEPH_MSGR_TEST_OSD": "0",
 		"CEPH_MSGR_TEST_OSD_STORE": "memstore", "CEPH_MSGR_TEST_OSD_REPLICAS": "1",
 		"CEPH_MSGR_TEST_OSD_PROFILE": "legacy-v6",
-		"CEPH_MSGR_STRESS_DURATION":  "3m", "CEPH_MSGR_TEST_OSD_SOAK": "", "CEPH_MSGR_TEST_MON_FREEZE": "", "CEPH_MSGR_TEST_CONTROL_DIAGNOSTICS": "1",
+		"CEPH_MSGR_STRESS_DURATION":  "3m", "CEPH_MSGR_TEST_OSD_SOAK": "", "CEPH_MSGR_TEST_MON_FREEZE": "",
 	}
 	// Each declared input reaches the container with its fallback; the
 	// pinned variables are compared on their own.
@@ -512,5 +512,26 @@ func TestOSDPGProfileGateKeepsBothExplicitV8ModesAndRejectsAliases(t *testing.T)
 	}
 	if (profile{osdProfile: "legacy-v6"}).osdPGV8() {
 		t.Fatal("legacy profile changed routing gate")
+	}
+}
+
+// The environment the Ceph client container reports (containerEnvironment),
+// which capability requirements are read against, names only fixture
+// inputs: fed back to the fixture's own admission it is accepted. A name no
+// input reads could be neither forwarded by a row nor required by a
+// capability.
+func TestContainerEnvironmentNamesOnlyFixtureInputs(t *testing.T) {
+	for _, environ := range [][]string{nil, {"CEPH_MSGR_TEST_RUNTIME=host", "CEPH_MSGR_TEST_IP_FAMILY=4"}} {
+		p, err := loadEnvironmentProfile(environ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reported []string
+		for name, value := range p.containerEnvironment() {
+			reported = append(reported, name+"="+value)
+		}
+		if _, err := loadEnvironmentProfile(reported); err != nil {
+			t.Fatalf("the container environment of %v is not admitted: %v", environ, err)
+		}
 	}
 }

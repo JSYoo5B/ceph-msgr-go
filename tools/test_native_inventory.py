@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -263,7 +264,13 @@ class RecordTests(unittest.TestCase):
         state = json.loads((self.root / inv.BEFORE).read_text())
         self.assertEqual(state["docker"], BEFORE)
         self.assertRegex(state["token"], r"^[0-9a-f]{32}$")
-        self.assertEqual(Path(state["tmpdir"]).stat().st_mode & 0o777, 0o700)
+        # The run's private directory is created 0700. Windows reports no
+        # POSIX permission bits for it (its access is an ACL), so the mode is
+        # checked where it is meaningful, as the other tools tests do.
+        tmpdir = Path(state["tmpdir"])
+        self.assertTrue(tmpdir.is_dir())
+        if os.name == "posix":
+            self.assertEqual(tmpdir.stat().st_mode & 0o777, 0o700)
 
     def test_a_retained_private_directory_is_a_leak(self):
         result = self.run_job(after(), "Testcontainers session: %s\n" % OURS, leave="ceph-msgr-integration-1")

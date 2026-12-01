@@ -75,6 +75,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
+
+import go_test_annotations
 
 
 # Set in the merged tree of Case D, whose whole tools suite runs this module
@@ -85,6 +88,15 @@ NESTED = "CEPH_MSGR_MERGE_PROOF_NESTED"
 # requires the named job to run this proof itself, without the variable,
 # and to fail when the proof is skipped there.
 ELSEWHERE = "CEPH_MSGR_MERGE_PROOF_JOB"
+# Set by a workflow step to a directory outside the proof's scratch tree,
+# which the step uploads when it fails. Every nested run writes its complete
+# output there as soon as it exits (go test runs their -json -fullpath event
+# streams), so a failure keeps its first failing test after the scratch tree
+# is removed. Unset, nothing outlives the proof.
+EVIDENCE = "CEPH_MSGR_MERGE_PROOF_EVIDENCE"
+# The bound of each part of a nested failure's message.
+SUMMARY_LIMIT = 8000
+TAIL_LIMIT = 2000
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / ".github" / "scenarios" / "README.md"
 BASIC_CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -435,6 +447,108 @@ def remove_tree(path):
         shutil.rmtree(path, onerror=writable)
 
 
+def preserve(name, text):
+    """Write a nested run's output to the evidence directory, if one is set;
+    returns where it went, or None."""
+    directory = os.environ.get(EVIDENCE)
+    if not directory:
+        return None
+    target = Path(directory) / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(text.encode("utf-8"))
+    return target
+
+
+def text_projection(events):
+    """The -v text of a go test -json stream: the Output of each event in
+    order. A line that is not an event (output go test prints itself) is kept
+    as it is."""
+    parts = []
+    for line in events.splitlines(keepends=True):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if isinstance(event, dict) and isinstance(event.get("Action"), str):
+            if isinstance(event.get("Output"), str):
+                parts.append(event["Output"])
+        else:
+            parts.append(line)
+    return "".join(parts)
+
+
+def unescape(value):
+    return value.replace("%3A", ":").replace("%2C", ",").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%")
+
+
+def bounded(text, limit):
+    return text if len(text) <= limit else text[:limit] + "\n[truncated]"
+
+
+def go_failure_summary(events, status, root):
+    """The failed tests of a go test -json stream, first failure first, with
+    their file:line assertions, as tools/go_test_annotations.py reports them
+    for the unit jobs; bounded plain text, not workflow commands."""
+    lines = []
+    for annotation in go_test_annotations.annotations(events.splitlines(), status, root):
+        match = re.fullmatch(r"::error (?:file=([^,]*),line=(\d+),)?title=[^:]*::(.*)", annotation, re.S)
+        lines.append(unescape(match.group(3)) if match else annotation)
+    return bounded("\n".join(lines), SUMMARY_LIMIT)
+
+
+def unittest_failure_summary(output):
+    """The FAIL and ERROR headers of a unittest run, in the order it reports
+    them, so the first failures survive when the output is long."""
+    headers = re.findall(r"(?m)^(?:FAIL|ERROR): .*$", output)
+    return bounded("\n".join(headers), SUMMARY_LIMIT)
+
+
+def indent(text):
+    return "".join("    " + line for line in text.splitlines(keepends=True))
+
+
+def kept(path):
+    if path is None:
+        return "not retained (%s is not set)" % EVIDENCE
+    return str(path)
+
+
+def nested_go(name, args, cwd, env, root):
+    """Run one nested go test with -json -fullpath and return its -v text.
+
+    The event stream and stderr are preserved before anything is checked,
+    and a nonzero exit fails with the first failed tests and their
+    assertions (tools/go_test_annotations.py), not only the last lines."""
+    command = ["go", "test", "-json", "-fullpath", *args]
+    run = subprocess.run(command, cwd=str(cwd), env=env, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=TIMEOUT)
+    events = preserve(name + ".jsonl", run.stdout)
+    preserve(name + ".stderr.txt", run.stderr)
+    text = text_projection(run.stdout)
+    if run.returncode != 0:
+        raise AssertionError("%s (in %s) exited with status %d.\nFailed tests, first failure first:\n%s\n"
+                             "Last output:\n%s\nstderr:\n%s\nFull event stream: %s"
+                             % (" ".join(command), name, run.returncode,
+                                indent(go_failure_summary(run.stdout, run.returncode, root)),
+                                indent(text[-TAIL_LIMIT:]), indent(run.stderr[-TAIL_LIMIT:]), kept(events)))
+    return text
+
+
+def nested_python(name, args, cwd, env):
+    """Run one nested unittest suite; its output is preserved before it is
+    checked, and a failure names every failed test, not only the last
+    lines."""
+    run = subprocess.run(args, cwd=str(cwd), env=env, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=TIMEOUT)
+    output = run.stdout + run.stderr
+    log = preserve(name + ".txt", output)
+    if run.returncode != 0:
+        raise AssertionError("%s (in %s) exited with status %d.\nFailed tests:\n%s\nLast output:\n%s\nFull output: %s"
+                             % (" ".join(args), name, run.returncode, indent(unittest_failure_summary(output)),
+                                indent(output[-SUMMARY_LIMIT:]), kept(log)))
+    return run
+
+
 def readme_patterns(text=None, section=SECTION):
     """The file patterns of a README section ("Adding a native test", or
     "Adding other registrations")."""
@@ -511,6 +625,7 @@ class MergeProofTest(unittest.TestCase):
         """Run the validators of the merged tree in it and check they saw the
         added rows, tests and capabilities."""
         repo, python = self.repo, sys.executable
+        case = "-".join(author.name.lower() for author in authors)
         added = [author.id for author in authors] + [author.checkpoint_id for author in authors]
         listed = repo.run(python, "tools/scenario_plan.py", "list").stdout.split()
         self.assertEqual(sorted(sid for sid in listed if sid not in self.base_ids), sorted(added))
@@ -541,12 +656,11 @@ class MergeProofTest(unittest.TestCase):
             self.assertIn(author.helper, names)
             self.assertNotIn(author.test, names)
         env = dict(repo.env, GOWORK="off", CGO_ENABLED="0")
-        run = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-v", "-run", selector, "./integration"],
-                             cwd=str(repo.path), env=env, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=TIMEOUT)
+        # The result gate reads the -v text, projected from the events.
+        text = nested_go(case + "-cluster-free", ["-mod=readonly", "-count=1", "-v", "-run", selector, "./integration"],
+                         repo.path, env, repo.path)
         log = self.scratch / "cluster-free.log"
-        log.write_text(run.stdout, encoding="utf-8")
-        self.assertEqual(run.returncode, 0, "cluster-free tests failed:\n" + (run.stdout + run.stderr)[-6000:])
+        log.write_bytes(text.encode("utf-8"))
         repo.run(python, "tools/cluster_free_tests.py", "verify", "--log", str(log))
 
         # The one reader of the //scenario: lines reads both branches'
@@ -556,25 +670,24 @@ class MergeProofTest(unittest.TestCase):
         for author in authors:
             self.assertIn("%s %s" % (author.test, author.path), covered)
 
-        fixture = subprocess.run(["go", "test", "-mod=readonly", "-count=1", "-v", "./..."], cwd=str(repo.path / "integration" / "fixture"),
-                                 env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT)
-        self.assertEqual(fixture.returncode, 0, "fixture module tests failed:\n" + (fixture.stdout + fixture.stderr)[-6000:])
+        fixture = nested_go(case + "-fixture", ["-mod=readonly", "-count=1", "-v", "./..."],
+                            repo.path / "integration" / "fixture", env, repo.path)
         for test in ("TestFixtureCapabilityDefinitions", "TestCatalogRowsAreAdmittedByTheFixture",
                      "TestCICatalogInventory",
                      "TestExclusiveCapabilityAdmitsOneTestOfItsOwnFixture",
                      "TestOwnedPoolOracleModesAreDeclaredBesideTheirHandlers", "TestDiagnosticFilesAreDeclaredBesideTheirControls",
                      "TestSaveMetadataCopiesOnlyDeclaredFiles"):
-            self.assertRegex(fixture.stdout, r"(?m)^--- PASS: %s \(" % test)
+            self.assertRegex(fixture, r"(?m)^--- PASS: %s \(" % test)
         # The fixture admits both branches' modes from their own modules and
         # collects both branches' receipts, though neither edited a list.
-        admitted = set(re.search(r"declared owned-pool oracle modes: ([a-z0-9 ]+)", fixture.stdout).group(1).split())
-        collected = set(re.search(r"declared diagnostic files: (\S+(?: \S+)*)", fixture.stdout).group(1).split())
+        admitted = set(re.search(r"declared owned-pool oracle modes: ([a-z0-9 ]+)", fixture).group(1).split())
+        collected = set(re.search(r"declared diagnostic files: (\S+(?: \S+)*)", fixture).group(1).split())
         for author in authors:
             self.assertTrue(author.mode in admitted, "the merged fixture does not admit mode " + author.mode)
             self.assertTrue(author.receipt in collected, "the merged fixture does not collect " + author.receipt)
         # The fixture polls both branches' controls, though neither edited a
         # sequence.
-        polled = set(re.search(r"declared fixture controls after the recorded order: ([a-z0-9 -]*)", fixture.stdout).group(1).split())
+        polled = set(re.search(r"declared fixture controls after the recorded order: ([a-z0-9 -]*)", fixture).group(1).split())
         for author in authors:
             self.assertIn(author.control, polled, "the merged fixture does not poll control " + author.control)
         # Validate ran both branches' checks, and the collector reads both
@@ -598,14 +711,14 @@ class MergeProofTest(unittest.TestCase):
         registered = repo.run(python, "-c", "import osd_pool_oracle as o; print(' '.join(sorted(o.HANDLERS)))",
                               cwd=repo.path / "tools").stdout.split()
         self.assertEqual(set(registered), admitted)
-        oracle_tests = repo.run(python, "-m", "unittest", "test_osd_pool_oracle", "-v", check=False, cwd=repo.path / "tools")
-        self.assertEqual(oracle_tests.returncode, 0, "owned-pool oracle tests failed:\n" + oracle_tests.stderr[-6000:])
+        oracle_tests = nested_python(case + "-owned-pool-oracle", [python, "-m", "unittest", "test_osd_pool_oracle", "-v"],
+                                     repo.path / "tools", repo.env)
         self.assertRegex(oracle_tests.stderr, r"test_registered_modes_are_exactly_the_declared_ones .*\.\.\. ok")
 
         repo.run(python, "-m", "unittest", "discover", "-s", "tools", "-p", "test_scenario_catalog.py")
 
-        checks = repo.run(python, "-m", "unittest", "discover", "-s", "tools", "-p", "test_ci_rows_*.py", "-v", check=False)
-        self.assertEqual(checks.returncode, 0, "row checks failed:\n" + checks.stderr[-6000:])
+        checks = nested_python(case + "-row-checks", [python, "-m", "unittest", "discover", "-s", "tools", "-p", "test_ci_rows_*.py", "-v"],
+                               repo.path, repo.env)
         for author in authors:
             self.assertRegex(checks.stderr, r"test_row_selects_only_its_test_with_its_capability \(test_ci_rows_[a-z_]+%s\.MergeProof%sRowsTest"
                              % (author.snake, author.name))
@@ -662,13 +775,12 @@ class MergeProofTest(unittest.TestCase):
         for key in keys[1:]:
             self.merge("all", self.branches[key])
         env = dict(repo.env, GOWORK="off", **{NESTED: "1"})
-        for args, cwd in (([sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"], repo.path),
-                          ([sys.executable, "-m", "unittest", "discover", "-s", ".github/scripts", "-p", "test_*.py"], repo.path),
-                          (["go", "test", "-mod=readonly", "-count=1", "./..."], repo.path / "integration" / "fixture")):
-            result = subprocess.run(args, cwd=str(cwd), env=env, capture_output=True, text=True, encoding="utf-8",
-                                    errors="replace", timeout=TIMEOUT)
-            self.assertEqual(result.returncode, 0, "%s failed on the tree of every branch:\n%s"
-                             % (" ".join(args), (result.stdout + result.stderr)[-8000:]))
+        env.pop(EVIDENCE, None)
+        nested_python("all-tools-suite", [sys.executable, "-m", "unittest", "discover", "-s", "tools", "-p", "test_*.py"],
+                      repo.path, env)
+        nested_python("all-scripts-suite", [sys.executable, "-m", "unittest", "discover", "-s", ".github/scripts", "-p", "test_*.py"],
+                      repo.path, env)
+        nested_go("all-fixture", ["-mod=readonly", "-count=1", "./..."], repo.path / "integration" / "fixture", env, repo.path)
         self.assertEqual(repo.git("status", "--porcelain", "--untracked-files=no").stdout, "")
 
     def same_area(self, first, second):
@@ -679,6 +791,84 @@ class MergeProofTest(unittest.TestCase):
             self.assertIn(author.declaration(), self.repo.read(author.paths()["test"]))
             self.assertIn("//scenario:covers %s\n" % author.path, self.repo.read(author.paths()["test"]))
         self.validate([ours, theirs])
+
+
+class NestedRunReportTest(unittest.TestCase):
+    """A nested run that fails reports its first failed test and keeps its
+    whole output outside the scratch tree, which the proof removes."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="merge-proof-report-")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.evidence = self.root / "evidence"
+
+    def test_the_summary_keeps_the_first_failure_that_a_tail_loses(self):
+        source = self.root / "integration" / "early_test.go"
+        events = [{"Action": "run", "Package": "example.invalid/m/integration", "Test": "TestEarly"},
+                  {"Action": "output", "Package": "example.invalid/m/integration", "Test": "TestEarly",
+                   "Output": "    %s:12: the early assertion\n" % source},
+                  {"Action": "fail", "Package": "example.invalid/m/integration", "Test": "TestEarly"}]
+        for number in range(700):
+            name = "TestLater%03d" % number
+            events += [{"Action": "output", "Package": "example.invalid/m/integration", "Test": name,
+                        "Output": "--- PASS: %s (0.00s)\n" % name},
+                       {"Action": "pass", "Package": "example.invalid/m/integration", "Test": name}]
+        events.append({"Action": "fail", "Package": "example.invalid/m/integration"})
+        stream = "".join(json.dumps(event) + "\n" for event in events)
+        self.assertNotIn("the early assertion", text_projection(stream)[-6000:])
+        summary = go_failure_summary(stream, 1, self.root)
+        self.assertIn("TestEarly", summary)
+        self.assertIn("integration/early_test.go:12: the early assertion", summary)
+        self.assertNotIn("::error", summary)
+        self.assertLessEqual(len(summary), SUMMARY_LIMIT + len("\n[truncated]"))
+
+    def test_a_failing_nested_go_test_keeps_its_status_events_and_assertion(self):
+        if shutil.which("go") is None:
+            raise AssertionError("the merge proof needs go on PATH")
+        module = self.root / "module"
+        module.mkdir()
+        (module / "go.mod").write_bytes(b"module example.invalid/m\n\ngo 1.21\n")
+        (module / "m_test.go").write_bytes(
+            b'package m\n\nimport "testing"\n\nfunc TestFirst(t *testing.T) { t.Fatal("the first assertion") }\n\n'
+            b'func TestSecond(t *testing.T) {}\n')
+        env = dict(os.environ, GOWORK="off", GOFLAGS="", CGO_ENABLED="0")
+        with unittest.mock.patch.dict(os.environ, {EVIDENCE: str(self.evidence)}):
+            with self.assertRaises(AssertionError) as failure:
+                nested_go("case-cluster-free", ["-count=1", "-v", "./..."], module, env, self.root)
+            message = str(failure.exception)
+            self.assertIn("exited with status 1", message)
+            self.assertIn("TestFirst", message)
+            self.assertIn("module/m_test.go:5: the first assertion", message)
+            kept_events = self.evidence / "case-cluster-free.jsonl"
+            self.assertIn(str(kept_events), message)
+            self.assertIn('"Action":"fail"', kept_events.read_text(encoding="utf-8"))
+            self.assertTrue((self.evidence / "case-cluster-free.stderr.txt").is_file())
+            # A passing run returns the -v text that the result gate reads.
+            (module / "m_test.go").write_bytes(b'package m\n\nimport "testing"\n\nfunc TestFirst(t *testing.T) {}\n')
+            text = nested_go("case-passing", ["-count=1", "-v", "./..."], module, env, self.root)
+            self.assertRegex(text, r"(?m)^--- PASS: TestFirst \([^\r\n]*\)$")
+        with unittest.mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(EVIDENCE, None)
+            with self.assertRaises(AssertionError) as failure:
+                (module / "m_test.go").write_bytes(b'package m\n\nimport "testing"\n\nfunc TestFirst(t *testing.T) { t.Fail() }\n')
+                nested_go("unkept", ["-count=1", "./..."], module, env, self.root)
+            self.assertIn("not retained (%s is not set)" % EVIDENCE, str(failure.exception))
+
+    def test_a_failing_nested_suite_names_its_first_failure_and_keeps_its_output(self):
+        suite = self.root / "suite"
+        suite.mkdir()
+        cases = "".join("    def test_%03d(self):\n        self.fail('case %03d')\n" % (number, number) for number in range(300))
+        (suite / "test_many.py").write_bytes(("import unittest\n\nclass Many(unittest.TestCase):\n" + cases).encode())
+        with unittest.mock.patch.dict(os.environ, {EVIDENCE: str(self.evidence)}):
+            with self.assertRaises(AssertionError) as failure:
+                nested_python("all-tools-suite", [sys.executable, "-m", "unittest", "discover", "-s", str(suite)],
+                              self.root, dict(os.environ))
+        message = str(failure.exception)
+        self.assertIn("FAIL: test_000 (test_many.Many", message)
+        self.assertIn("exited with status 1", message)
+        self.assertIn("case 299", (self.evidence / "all-tools-suite.txt").read_text(encoding="utf-8"))
+        self.assertIn("case 000", (self.evidence / "all-tools-suite.txt").read_text(encoding="utf-8"))
 
 
 class AuthorInstructionsTest(unittest.TestCase):

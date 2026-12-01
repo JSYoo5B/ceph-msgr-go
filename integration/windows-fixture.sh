@@ -51,7 +51,16 @@ case "$action" in
             if ! kill -0 "$provider_pid" 2>/dev/null; then
                 # The controller may publish its final marker and exit between
                 # the loop condition and this process check.
-                test -f "$out/provider.stopped" || { echo 'fixture controller exited without confirming cleanup' >&2; exit 1; }
+                test ! -f "$out/provider.stopped" || break
+                if test -f "$out/provider.unstarted"; then
+                    # It recorded that it exited before acquiring any fixture
+                    # resource (cause in provider.error): nothing to clean up.
+                    test ! -f "$out/provider.cleanup.error" || { echo 'fixture controller cleanup failed; output retained' >&2; exit 1; }
+                    echo 'fixture controller exited before acquiring fixture resources' >&2
+                    exit 0
+                fi
+                echo 'fixture controller exited without confirming cleanup' >&2
+                exit 1
             fi
             sleep 1
         done
@@ -60,6 +69,7 @@ case "$action" in
         ;;
     diagnostics)
         read_provider || { echo 'fixture controller was not launched' >&2; exit 1; }
+        test ! -f "$out/provider.unstarted" || { echo 'fixture controller exited before acquiring fixture resources' >&2; exit 1; }
         rm -f "$out/provider.diagnostics.done"
         touch "$out/provider.diagnostics"
         deadline=$(($(date +%s) + 45))
@@ -95,6 +105,9 @@ test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64 || 
 
 # The controller owns the source snapshot, Ceph container and network. Keep the
 # Windows profile independent of inherited settings for other test clusters.
+# The controller refuses a CEPH_MSGR_TEST_ name no fixture input reads, so only
+# inputs are exported (integration/fixture/windows_wrapper_test.go checks them
+# against its admission); diagnostics are requested with -diagnostics below.
 for name in $(env | sed -n 's/^\(CEPH_MSGR_[A-Za-z0-9_]*\)=.*/\1/p'); do
     unset "$name"
 done
@@ -103,7 +116,6 @@ export CEPH_MSGR_TEST_KEY_TYPE=aes256k
 export CEPH_MSGR_TEST_SERVICE_CIPHER=aes256k
 export CEPH_MSGR_TEST_IP_FAMILY=4
 export CEPH_MSGR_TEST_MGR_COUNT=2
-export CEPH_MSGR_TEST_CONTROL_DIAGNOSTICS=1
 export CEPH_MSGR_TEST_CONNECTION_MODE=secure
 export CEPH_MSGR_TEST_RUNTIME=host
 diagnostics=${3:-$out/diagnostics}
