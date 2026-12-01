@@ -8,9 +8,9 @@ scenario-result/result.json (native_terminal.py) in its scenario-* artifact.
 A read-only job of the controller downloads the plan and those artifacts and
 runs this check, which passes only when:
 
-- the plan's batches dispatch each planned job exactly once, in order, within
-  the matrix limit (scenario_plan.batch_problems), so no row or fixture
-  sequence row is left out or run twice;
+- the plan's batches are numbered in order, within the matrix limit, and run
+  no row or fixture sequence row twice (scenario_plan.batch_problems); the
+  planner refused to print batches that leave out a planned job;
 - every planned job, identified by the rows it runs, has a result of this run
   on the requested commit, and the latest attempt that recorded it recorded
   it once, accepted, with result success;
@@ -59,7 +59,7 @@ def verdict(planned, records, sha, run_id, attempt):
     problems = list(scenario_plan.batch_problems(planned))
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
         problems.append("requested commit %r is not a full SHA" % sha)
-    jobs = [tuple(scenario_plan.job_rows(job)) for job in planned.get("include") or []]
+    jobs = [tuple(scenario_plan.job_rows(job)) for job in scenario_plan.dispatched_jobs(planned)]
     found = {job: [] for job in jobs}
     for source, record in records:
         rows = record.get("scenarios")

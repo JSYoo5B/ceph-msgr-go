@@ -22,7 +22,8 @@ and `env` read local files and Git objects only.
   scenario_plan.py validate               invariants, fixed jobs, selector targets, documented
                                           reproductions, fixture admission of every row
   scenario_plan.py list                   one identifier per line
-  scenario_plan.py plan --select S        matrix JSON on stdout, explanation on stderr
+  scenario_plan.py plan --select S        batched plan JSON on stdout, explanation on stderr
+  scenario_plan.py outputs FILE           a controller's step outputs for a printed plan
   scenario_plan.py env ID [ID ...]        shell exports of the native workflow's environment for one row,
                                           or for the one job that several rows of one fixture share
   scenario_plan.py sharing                every row's fixture sharing value and the jobs of the default
@@ -92,15 +93,23 @@ their union in test_run, the row identifiers in scenarios and its first row in
 scenario. sharing lists, per configuration, the shareable and isolated rows
 and the default coverage's job count.
 
-GitHub generates at most MATRIX_JOB_LIMIT jobs from one matrix, so plan also
-cuts its planned jobs, in order, into consecutive batches of at most that many
-(`batches`, each {"batch": N, "include": [...]}, and their numbers in
-`batch_ids`). A fixture sequence is one job and never spans two batches. The
-controllers (ci-command.yml, periodic.yml) call native-scenarios.yml once per
-batch, and a job is identified in its run by its batch and its index within
-the batch. `include` keeps every planned job for the explanation and for the
-aggregate verdict (native_verdict.py); a controller never passes it to the
-native workflow. batch_problems checks a plan's batches against its jobs.
+GitHub generates at most MATRIX_JOB_LIMIT jobs from one matrix, so plan
+prints the planned jobs, in order, cut into consecutive batches of at most that
+many: {"batches": [{"batch": N, "include": [...]}], "batch_ids": [...],
+"fixed": [...]} (dispatch). Each job appears once, in its batch; a fixture
+sequence is one job and never spans two batches. The controllers
+(ci-command.yml, periodic.yml) call native-scenarios.yml once per batch, and a
+job is identified in its run by its batch and its index within the batch.
+batch_problems checks a plan's batches, and plan refuses to print a plan that
+fails it or that exceeds PLAN_OUTPUT_LIMIT, the job output a controller keeps
+it in.
+
+`outputs FILE` prints, for a printed plan, the small step outputs a
+controller decides with (native=true|false, has_checks=true|false and
+checks={"fixed": [...]} for the platform workflow), so no condition reads an
+element of the plan and no step receives the plan in its environment: one
+environment string is limited to 128 KiB on Linux, and the full plan is
+larger.
 
 validate refuses a documented `env ID` of an unknown row, a documented `env`
 that is not this checked form, and a hand-written reproduction that selects
@@ -170,6 +179,9 @@ SEQUENCE_PARAMS = ("test_sequence", "scenarios", "sequence_rows")
 # The most jobs GitHub generates from one matrix; native-scenarios.yml expands
 # one batch of the plan per call.
 MATRIX_JOB_LIMIT = 256
+# GitHub keeps at most 1 MB of outputs per job; a controller's planning job
+# holds the printed plan in one output.
+PLAN_OUTPUT_LIMIT = 1000 * 1000
 
 
 class PlanError(Exception):
@@ -680,16 +692,22 @@ def job_rows(job):
     return job.get("scenarios", job["scenario"]).split()
 
 
-def batch_problems(planned, limit=MATRIX_JOB_LIMIT):
-    """Why a plan's batches do not dispatch each of its jobs exactly once,
-    in order, within the matrix limit; empty when they do."""
+def dispatched_jobs(document):
+    """Every job of a printed plan, in batch order."""
+    return [job for chunk in document.get("batches") or [] if isinstance(chunk, dict)
+            for job in chunk.get("include") or []]
+
+
+def batch_problems(document, planned=None, limit=MATRIX_JOB_LIMIT):
+    """Why a printed plan's batches do not dispatch its jobs exactly once
+    within the matrix limit (and, given the planned jobs, all of them in
+    order); empty when they do."""
     problems = []
-    chunks = planned.get("batches")
+    chunks = document.get("batches")
     if not isinstance(chunks, list):
         return ["the plan has no batches"]
-    if planned.get("batch_ids") != list(range(len(chunks))):
-        problems.append("batch_ids %r do not number the %d batches" % (planned.get("batch_ids"), len(chunks)))
-    dispatched = []
+    if document.get("batch_ids") != list(range(len(chunks))):
+        problems.append("batch_ids %r do not number the %d batches" % (document.get("batch_ids"), len(chunks)))
     for number, chunk in enumerate(chunks):
         if not isinstance(chunk, dict) or chunk.get("batch") != number or not isinstance(chunk.get("include"), list):
             problems.append("batch %d is not {\"batch\": %d, \"include\": [...]}" % (number, number))
@@ -698,24 +716,38 @@ def batch_problems(planned, limit=MATRIX_JOB_LIMIT):
             problems.append("batch %d is empty" % number)
         if len(chunk["include"]) > limit:
             problems.append("batch %d has %d jobs, more than the matrix limit of %d" % (number, len(chunk["include"]), limit))
-        dispatched += chunk["include"]
-    if dispatched != planned.get("include"):
-        problems.append("the batches dispatch %d jobs, not the %d planned jobs in order"
-                        % (len(dispatched), len(planned.get("include") or [])))
+    dispatched = dispatched_jobs(document)
+    if planned is not None and dispatched != planned:
+        problems.append("the batches dispatch %d jobs, not the %d planned jobs in order" % (len(dispatched), len(planned)))
     rows = [row for job in dispatched for row in job_rows(job)]
     problems += ["row %s is dispatched %d times" % (row, rows.count(row)) for row in sorted(set(rows)) if rows.count(row) > 1]
     return problems
 
 
+def dispatch(planned):
+    """The printed plan of a matrix: its jobs in batches, and its fixed checks."""
+    chunks = batches(planned["include"])
+    return {"batches": chunks, "batch_ids": [chunk["batch"] for chunk in chunks], "fixed": planned["fixed"]}
+
+
+def controller_outputs(document):
+    """[(name, value)] a controller step writes for a printed plan."""
+    problems = batch_problems(document)
+    fixed = document.get("fixed")
+    if not isinstance(fixed, list) or not all(isinstance(check, str) for check in fixed):
+        problems.append("the plan's fixed checks are not a list of names")
+    if problems:
+        raise PlanError("; ".join(problems))
+    return [("native", "true" if document["batches"] else "false"),
+            ("has_checks", "true" if fixed else "false"),
+            ("checks", json.dumps({"fixed": fixed}, separators=(",", ":")))]
+
+
 def matrix(entries, declared=None):
     native = [entry for entry in entries if "check" not in entry["params"]]
-    include = [job_parameters(job) for job in jobs(native, declared)]
-    chunks = batches(include)
     return {
-        "include": include,
+        "include": [job_parameters(job) for job in jobs(native, declared)],
         "fixed": [entry["params"]["check"] for entry in entries if "check" in entry["params"]],
-        "batches": chunks,
-        "batch_ids": [chunk["batch"] for chunk in chunks],
     }
 
 
@@ -744,6 +776,8 @@ def main(argv=None):
     plan = sub.add_parser("plan")
     plan.add_argument("--select", action="append", required=True)
     plan.add_argument("--revision")
+    outputs = sub.add_parser("outputs")
+    outputs.add_argument("plan")
     sub.add_parser("sharing")
     sub.add_parser("rows")
     env = sub.add_parser("env")
@@ -832,7 +866,7 @@ def main(argv=None):
                 raise PlanError(str(error)) from None
             for name, value in forwarded.items():
                 print("export %s=%s" % (name, shlex.quote(value)))
-        else:
+        elif args.command == "plan":
             document = plan_document(args.revision, args.select)
             scenarios = document["scenarios"]
             # A request of check suites only reads no row (plan_document).
@@ -852,12 +886,25 @@ def main(argv=None):
             for job in sequences:
                 print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)
             print("%d native jobs" % len(planned["include"]), file=sys.stderr)
-            print("%d batches of at most %d jobs: %s" % (len(planned["batches"]), MATRIX_JOB_LIMIT, " ".join(
-                str(len(chunk["include"])) for chunk in planned["batches"]) or "none"), file=sys.stderr)
-            problems = batch_problems(planned)
+            document = dispatch(planned)
+            print("%d batches of at most %d jobs: %s" % (len(document["batches"]), MATRIX_JOB_LIMIT, " ".join(
+                str(len(chunk["include"])) for chunk in document["batches"]) or "none"), file=sys.stderr)
+            problems = batch_problems(document, planned["include"])
             if problems:
                 raise PlanError("; ".join(problems))
-            print(json.dumps(planned, separators=(",", ":")))
+            text = json.dumps(document, separators=(",", ":"))
+            if len(text.encode("utf-8")) + 1 > PLAN_OUTPUT_LIMIT:
+                raise PlanError("the plan is %d bytes, more than a job output's %d" % (len(text.encode("utf-8")) + 1, PLAN_OUTPUT_LIMIT))
+            print(text)
+        elif args.command == "outputs":
+            try:
+                document = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise PlanError("the plan is unreadable: %s" % error) from None
+            if not isinstance(document, dict):
+                raise PlanError("the plan is not a plan object")
+            for name, value in controller_outputs(document):
+                print("%s=%s" % (name, value))
     except PlanError as error:
         print("scenario_plan: %s" % error, file=sys.stderr)
         return 2

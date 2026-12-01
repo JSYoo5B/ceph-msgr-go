@@ -165,11 +165,18 @@ func ciPlannedJobs(t *testing.T) []map[string]string {
 	if err != nil {
 		t.Fatal("planner:", err)
 	}
+	// The planner prints each job once, in its batch.
 	var plan struct {
-		Include []map[string]string `json:"include"`
+		Batches []struct {
+			Include []map[string]string `json:"include"`
+		} `json:"batches"`
 	}
-	if err := json.Unmarshal(output, &plan); err != nil || len(plan.Include) == 0 {
+	if err := json.Unmarshal(output, &plan); err != nil || len(plan.Batches) == 0 {
 		t.Fatal("planner output:", err)
 	}
-	return plan.Include
+	var jobs []map[string]string
+	for _, batch := range plan.Batches {
+		jobs = append(jobs, batch.Include...)
+	}
+	return jobs
 }
