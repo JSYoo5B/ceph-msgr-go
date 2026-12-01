@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import native_inventory
 import native_terminal
 
 
@@ -32,7 +33,9 @@ class TerminalTests(unittest.TestCase):
         result = self.record()
         self.assertTrue(result["accepted"])
         self.assertEqual(result["test_evidence"], "completed")
-        self.assertEqual(result["native_cleanup"], "unverified")
+        # No cleanup inventory: cleanup is not established either way.
+        self.assertEqual(result["native_cleanup"], "inconclusive")
+        self.assertFalse((self.root / "scenario-result" / native_inventory.RECORD).exists())
         self.assertEqual(result["result_artifact_upload"], "unobserved")
 
     def test_cancelled_after_parent_pass_preserves_gate_without_acceptance(self):
@@ -108,7 +111,8 @@ class TerminalTests(unittest.TestCase):
                              EVIDENCE_COLLECTION="success", EVIDENCE_UPLOAD="failure")
         self.assertEqual(result["test_result"], "passed")
         self.assertEqual(result["evidence_result"], "incomplete")
-        self.assertEqual(result["native_cleanup"], "verified")
+        # A validated evidence family no longer establishes cleanup.
+        self.assertEqual(result["native_cleanup"], "inconclusive")
         self.assertFalse(result["accepted"])
 
     def test_complete_bundle_acceptance(self):
@@ -116,8 +120,37 @@ class TerminalTests(unittest.TestCase):
         result = self.record(EVIDENCE_PILOT="true",
                              EVIDENCE_COLLECTION="success", EVIDENCE_UPLOAD="success")
         self.assertTrue(result["accepted"])
-        self.assertEqual(result["native_cleanup"], "verified")
         self.assertEqual(result["result_artifact_upload"], "unobserved")
+
+    def inventory(self, verdict):
+        record = {"schema_version": 1, "verdict": verdict, "reasons": [], "leaked": {}}
+        (self.root / native_inventory.RECORD).write_text(json.dumps(record))
+        return record
+
+    def test_cleanup_comes_from_the_inventory(self):
+        self.log("--- PASS: TestNative (1s)\n")
+        for verdict, accepted in (("verified", True), ("inconclusive", True), ("leaked", False)):
+            with self.subTest(verdict=verdict):
+                record = self.inventory(verdict)
+                result = self.record()
+                self.assertEqual(result["native_cleanup"], verdict)
+                self.assertEqual(result["accepted"], accepted)
+                self.assertEqual(result["result"], "success" if accepted else "failure")
+                copy = self.root / "scenario-result" / native_inventory.RECORD
+                self.assertEqual(json.loads(copy.read_text()), record)
+                for path in (self.root / "scenario-result").iterdir():
+                    path.unlink()
+                (self.root / "scenario-result").rmdir()
+
+    def test_an_unreadable_inventory_is_inconclusive(self):
+        self.log("--- PASS: TestNative (1s)\n")
+        for text in ("not json", json.dumps({"verdict": "clean"}), json.dumps([])):
+            with self.subTest(text=text):
+                (self.root / native_inventory.RECORD).write_text(text)
+                self.assertEqual(self.record()["native_cleanup"], "inconclusive")
+                for path in (self.root / "scenario-result").iterdir():
+                    path.unlink()
+                (self.root / "scenario-result").rmdir()
 
     def test_cli_records_missing_verdict_and_exits_unsuccessfully(self):
         self.log("=== RUN   TestNative\n")
