@@ -213,6 +213,7 @@ func ignoreCacheProbeCommand(ctx context.Context, args []string) (result error) 
 	if err = validateIgnoreCacheProbeProfile(p); err != nil {
 		return err
 	}
+	announceSession(os.Stderr)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	root, err := filepath.Abs(*project)
