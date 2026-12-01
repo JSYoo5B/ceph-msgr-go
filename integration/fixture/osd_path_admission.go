@@ -23,6 +23,7 @@ const osdPathAdmissionFile = "osd-path-admission.json"
 
 // osdPathCapabilities are the capabilities osd-path-admission answers for.
 var osdPathCapabilities = map[string]*fixtureCapability{
+	"osd-heartbeat":      capOSDHeartbeat,
 	"osd-recovery-paths": capOSDRecoveryPaths,
 }
 
