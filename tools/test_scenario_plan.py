@@ -538,7 +538,7 @@ class PlannerTests(unittest.TestCase):
         document = {"fixed_jobs": [{"id": "race"}, {"id": "windows-ceph"}]}
         vocabulary = self.scenarios + plan.fixed_entries(document)
         selected, _ = plan.select(vocabulary, ["race", "windows-ceph"])
-        self.assertEqual(plan.matrix(selected), {"include": [], "fixed": ["race", "windows-ceph"]})
+        self.assertEqual(plan.matrix(selected), {"include": [], "fixed": ["race", "windows-ceph"], "batches": [], "batch_ids": []})
         selected, _ = plan.select(vocabulary, ["m1", "group:checks"])
         result = plan.matrix(selected)
         self.assertEqual([r["scenario"] for r in result["include"]], ["m1"])
