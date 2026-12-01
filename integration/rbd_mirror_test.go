@@ -299,7 +299,8 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	}
 	c, _, oracle, data := osdFixture(t)
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	ctx, cancel := context.WithTimeout(context.Background(), 38*time.Minute)
+	// Below the suite's 30 min -test.timeout with the 3 min cleanup.
+	ctx, cancel := context.WithTimeout(context.Background(), 26*time.Minute)
 	defer cancel()
 	var r rbdMirrorReceipt
 	read := func() {
