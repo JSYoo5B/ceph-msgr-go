@@ -17,9 +17,12 @@ scenarios, run ID and attempt, job and step outcomes):
   step, so a cancelled step can keep a completed PASS while its attempt stays
   unaccepted, and missing evidence never yields acceptance.
 - evidence_collection and evidence_upload keep their own step outcomes; a
-  requested bundle needs both. native_cleanup is verified only when
-  collection validated the family's cleanup fields, never for an interrupted
-  job whose containers were removed later.
+  requested bundle needs both.
+- native_cleanup is the verdict of the trusted cleanup inventory
+  (native_inventory.py record, cleanup-inventory.json, copied beside
+  result.json): verified, leaked or inconclusive. Without that record it is
+  inconclusive. A leaked job is never accepted; an inconclusive one keeps
+  its other verdicts, and only verified establishes cleanup.
 - result_artifact_upload is unobserved: this result precedes its own upload,
   and only the Actions API or artifact listing establishes publication.
 
@@ -36,6 +39,7 @@ from pathlib import Path
 import re
 import shutil
 
+import native_inventory
 import native_test_results
 
 
@@ -78,8 +82,18 @@ def record(env, directory):
     evidence = "not_requested"
     if pilot:
         evidence = "complete" if collection == upload == "success" else "incomplete"
+    cleanup = "inconclusive"
+    inventory = root / native_inventory.RECORD
+    if inventory.is_file():
+        try:
+            verdict = json.loads(inventory.read_text())["verdict"]
+        except (ValueError, KeyError, TypeError):
+            verdict = None
+        if verdict in ("verified", "leaked", "inconclusive"):
+            cleanup = verdict
+        shutil.copyfile(inventory, output / native_inventory.RECORD)
     accepted = (env["RESULT"] == "success" and test_result == "passed"
-                and evidence in ("complete", "not_requested"))
+                and evidence in ("complete", "not_requested") and cleanup != "leaked")
     result = {
         "schema_version": 1,
         "execution_source": env.get("EXECUTION_SOURCE", "github-actions"),
@@ -99,9 +113,9 @@ def record(env, directory):
         "evidence_result": evidence,
         "evidence_collection": collection,
         "evidence_upload": upload,
-        # A validated success bundle includes reviewed native cleanup flags.
-        # An interrupted job or missing bundle cannot establish cleanup.
-        "native_cleanup": "verified" if collection == "success" else "unverified",
+        # The independent inventory of what the job still owned after its
+        # runner exited; the evidence family's own cleanup fields are not it.
+        "native_cleanup": cleanup,
         "result_artifact_upload": "unobserved",
         "accepted": accepted,
     }

@@ -173,8 +173,72 @@ func writeLeaseRecord(t *testing.T, dir string, r testcluster.DaemonLeaseRecord)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, "daemon-lease-"+r.State+"."+r.Lease), data, 0o600); err != nil {
+	if err = publishLeaseAck(dir, "daemon-lease-"+r.State+"."+r.Lease, data, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// publishLeaseAck publishes a test double's lease acknowledgement the way
+// the fixture does (integration/fixture/daemon_lease.go publishAckData): the
+// whole record is written to a temporary file in dir and renamed to name, so
+// a lease client polling name never reads a partial record. beforeRename,
+// when set, runs with the complete temporary file in place and name not yet
+// published.
+func publishLeaseAck(dir, name string, data []byte, beforeRename func(temporary string)) error {
+	f, err := os.CreateTemp(dir, "ack-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if beforeRename != nil {
+		beforeRename(f.Name())
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, name))
+}
+
+// A lease acknowledgement of a test double becomes visible only whole, and
+// a partial record at the published name remains a lease client error.
+func TestLeaseAckPublicationIsAtomic(t *testing.T) {
+	dir := t.TempDir()
+	lease := testcluster.NewDaemonLease(dir, "osd", "1", time.Now().Add(time.Minute))
+	id := strconv.FormatInt(lease.ID, 10)
+	data, err := json.Marshal(testcluster.DaemonLeaseRecord{Lease: id, Daemon: "osd.1", State: testcluster.DaemonLeaseEnded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "daemon-lease-" + testcluster.DaemonLeaseEnded + "." + id
+	final := filepath.Join(dir, name)
+	err = publishLeaseAck(dir, name, data, func(temporary string) {
+		if _, err := os.Stat(final); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is visible before its record is complete: %v", name, err)
+		}
+		if got, err := os.ReadFile(temporary); err != nil || string(got) != string(data) {
+			t.Errorf("the temporary record holds %q (%v) before the rename, want %q", got, err, data)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(final); err != nil || string(got) != string(data) {
+		t.Fatalf("published %q (%v), want %q", got, err, data)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "ack-*")); len(left) != 0 {
+		t.Fatal("temporary records remain", left)
+	}
+	// The reader still refuses a partial record: atomic publication is what
+	// keeps the test doubles from producing one.
+	if err = os.WriteFile(final, data[:len(data)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ended, err := lease.Ended(); err == nil || ended {
+		t.Fatal("a partial acknowledgement was accepted", ended, err)
 	}
 }
 

@@ -35,7 +35,13 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go: ['1.25.0', '1.27.x']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # The job limit is the sum of the bounds of its two long steps (tools
+    # suite, product unit tests) and a reserve for every other step: checkout,
+    # both Go installs with their caches, the toolchain check, vet, the
+    # dependency policy, the failure upload and the post steps. A step that
+    # exceeds its bound fails, so the failure uploads still run inside the job.
+    # tools/test_platform_unit_budget.py holds the observed durations.
+    timeout-minutes: 35
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -58,6 +64,7 @@ jobs:
       # whole output (go test -json events) outside its removed tree.
       - name: Test CI diagnostic tools
         id: tools_suite
+        timeout-minutes: 25
         env:
           CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: |
@@ -85,6 +92,7 @@ jobs:
           esac
       - name: Unit tests with per-test failure annotations
         id: unit_tests
+        timeout-minutes: 5
         run: |
           result=0
           go test -json -fullpath ./... > "$RUNNER_TEMP/go-tests.jsonl" 2>&1 || result=$?

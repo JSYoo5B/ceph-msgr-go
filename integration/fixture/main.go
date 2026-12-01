@@ -164,6 +164,7 @@ func command(ctx context.Context, args []string) (result error) {
 	if _, err := os.Stat(filepath.Join(root, "SPEC.md")); err != nil {
 		return fmt.Errorf("product checkout: %w", err)
 	}
+	announceSession(os.Stderr)
 	if p.rgwNative == "1" {
 		// A routed RGW checkpoint starts and removes its own owned cluster.
 		if args[0] != "run" {

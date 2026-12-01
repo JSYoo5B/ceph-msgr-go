@@ -66,6 +66,9 @@ type fixtureCluster struct {
 	rbdMirror *rbdMirrorScope
 	// mgrVIP owns the MGR VIP helpers and public_addr overrides (mgr_vip.go).
 	mgrVIP *mgrVIPScope
+	// osdHeartbeat owns the cluster-endpoint cut of the OSD heartbeat
+	// control (osd_heartbeat.go).
+	osdHeartbeat *osdHeartbeatScope
 	// startState is the snapshot recorded once the fixture was ready, before
 	// its control loop started; startStateErr explains a missing snapshot.
 	startState    *startStateSnapshot
@@ -159,7 +162,7 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 	}
 	var errs []error
 	errs = append(errs, c.restoreMgrServiceConfig(ctx), c.terminateMgrVIP(ctx))
-	errs = append(errs, c.finishMDSFresh(ctx), c.finishRBDBase(ctx), c.finishOSDCachePools(ctx))
+	errs = append(errs, c.finishMDSFresh(ctx), c.finishRBDBase(ctx), c.finishOSDCachePools(ctx), c.finishOSDHeartbeat(ctx))
 	// Restore paused containers before requesting their orderly cleanup.
 	if c.leases != nil {
 		errs = append(errs, c.leases.resumeAll(ctx))
@@ -333,6 +336,11 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	} else {
 		clusterConfig = clusterConfig.WithManagerCount(2)
 	}
+	if p.admits(capOSDHeartbeat) {
+		// The heartbeat control cuts one OSD's cluster endpoint while its
+		// public endpoint stays (osd_heartbeat.go).
+		networkConfig = networkConfig.WithSeparateClusterNetwork()
+	}
 	if p.mappedIPv6 == "1" {
 		networkConfig = networkConfig.WithAddressFamily(ceph.AddressIPv4MappedIPv6)
 	} else if p.ipFamily == "6" {
@@ -482,6 +490,11 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	}
 	env := p.containerEnvironment()
 	env["CEPH_MSGR_NATIVE_MONITORS"] = nativeMonitors
+	// The oracles run from the bind-mounted private directory as root, and a
+	// root-owned __pycache__ there kept the runner from removing the
+	// directory after the run (a leaked path of the cleanup inventory,
+	// tools/native_inventory.py).
+	env["PYTHONDONTWRITEBYTECODE"] = "1"
 	clientOpts := []testcontainers.ContainerCustomizer{cluster.WithClient(ceph.ClientContainerOptions{}.WithMessengerPolicy(ceph.ClientMessengerPolicy{MonitorsAndManagers: []ceph.MessengerConnectionMode{ceph.MessengerSecure, ceph.MessengerCRC}, OtherDaemons: []ceph.MessengerConnectionMode{ceph.MessengerSecure, ceph.MessengerCRC}})), ceph.WithIdleEntrypoint(), testcontainers.WithEnv(env), testcontainers.WithLabels(map[string]string{"ceph-msgr-go.integration": "true"}), testcontainers.WithHostConfigModifier(func(host *container.HostConfig) {
 		monHost, _, _ := net.SplitHostPort(peers["mon.a"])
 		ip, _ := netip.ParseAddr(monHost)

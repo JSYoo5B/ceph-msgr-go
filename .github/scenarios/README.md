@@ -170,6 +170,17 @@ A row's fixture inputs need no workflow change: the trusted
 to the runner step only, so a pull request's new input runs in that pull
 request.
 
+Every native job also records what it still owns after its runner exits
+(`tools/native_inventory.py`): the containers, networks and volumes of the
+Testcontainers sessions announced by the runner and by any process it starts
+that creates resources (a routed RGW checkpoint), the entries left in the
+runner's private `TMPDIR` and the processes still carrying the run's token,
+listed against a snapshot taken before the runner so that another run's
+resources never count. `result.json` reports it as `native_cleanup`:
+`verified`, `leaked` (the job is not accepted; `cleanup-inventory.json`
+beside it lists what remained) or `inconclusive`. A test's own cleanup
+assertions and an evidence family's cleanup fields are not this record.
+
 The controller and the native workflow it calls are always the default
 branch's, also for a manual dispatch, so a change to either is first
 exercised by the first request after it lands; no pull request can run its
