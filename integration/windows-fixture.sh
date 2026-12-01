@@ -51,7 +51,16 @@ case "$action" in
             if ! kill -0 "$provider_pid" 2>/dev/null; then
                 # The controller may publish its final marker and exit between
                 # the loop condition and this process check.
-                test -f "$out/provider.stopped" || { echo 'fixture controller exited without confirming cleanup' >&2; exit 1; }
+                test ! -f "$out/provider.stopped" || break
+                if test -f "$out/provider.unstarted"; then
+                    # It recorded that it exited before acquiring any fixture
+                    # resource (cause in provider.error): nothing to clean up.
+                    test ! -f "$out/provider.cleanup.error" || { echo 'fixture controller cleanup failed; output retained' >&2; exit 1; }
+                    echo 'fixture controller exited before acquiring fixture resources' >&2
+                    exit 0
+                fi
+                echo 'fixture controller exited without confirming cleanup' >&2
+                exit 1
             fi
             sleep 1
         done
@@ -60,6 +69,7 @@ case "$action" in
         ;;
     diagnostics)
         read_provider || { echo 'fixture controller was not launched' >&2; exit 1; }
+        test ! -f "$out/provider.unstarted" || { echo 'fixture controller exited before acquiring fixture resources' >&2; exit 1; }
         rm -f "$out/provider.diagnostics.done"
         touch "$out/provider.diagnostics"
         deadline=$(($(date +%s) + 45))

@@ -31,6 +31,12 @@ out = Path(args[args.index("-output") + 1])
 mode = os.environ.get("MOCK_PROVIDER_MODE", "")
 (out / "captured.json").write_text(json.dumps({"args": args, "env": {
     key: value for key, value in os.environ.items() if key.startswith("CEPH_MSGR_")}}))
+if mode == "admission-refused":
+    # The controller's exit before serve acquires anything: its cause and
+    # provider.unstarted, never provider.stopped.
+    (out / "provider.error").write_text("no fixture input reads CEPH_MSGR_TEST_UNREAD\n")
+    (out / "provider.unstarted").touch()
+    sys.exit(1)
 if mode in ("bootstrap-error", "bootstrap-cleanup-error"):
     (out / "provider.error").write_text("mock bootstrap failed\n")
     if mode == "bootstrap-cleanup-error":
@@ -201,6 +207,31 @@ esac
         self.assertFalse((self.out / "provider.pid").exists())
         self.assertEqual(self.action("stop").returncode, 0)
         self.assertFalse((self.root / "docker-calls").exists())
+
+    def test_refusal_before_serve_needs_no_cleanup_and_fabricates_no_confirmation(self):
+        self.env["MOCK_PROVIDER_MODE"] = "admission-refused"
+        provider = self.launch()
+        self.assertNotEqual(provider.wait(timeout=5), 0)
+        self.assertTrue((self.out / "provider.pid").exists())
+        diagnostics = self.action("diagnostics")
+        self.assertNotEqual(diagnostics.returncode, 0)
+        self.assertIn("before acquiring fixture resources", diagnostics.stderr)
+        stopped = self.action("stop")
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertIn("before acquiring fixture resources", stopped.stderr)
+        self.assertNotIn("without confirming cleanup", stopped.stderr)
+        self.assertFalse((self.out / "provider.stopped").exists())
+        self.assertIn("no fixture input reads", (self.out / "provider.error").read_text())
+
+    def test_unstarted_marker_cannot_mask_a_cleanup_error(self):
+        finished = subprocess.Popen([SHELL, "-c", "exit 0"])
+        finished.wait(timeout=5)
+        (self.out / "provider.pid").write_text(str(finished.pid))
+        (self.out / "provider.unstarted").touch()
+        (self.out / "provider.cleanup.error").write_text("mock cleanup failed\n")
+        stopped = self.action("stop")
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertIn("cleanup failed", stopped.stderr)
 
     def test_partial_bootstrap_error_does_not_mislabel_successful_cleanup(self):
         self.env["MOCK_PROVIDER_MODE"] = "bootstrap-error"
