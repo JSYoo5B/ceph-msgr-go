@@ -260,6 +260,8 @@ var rbdJournalHeldPendingHolds = map[string][]string{
 	rbdJournalVariantMultiPGHold:              {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
 	rbdJournalVariantMultiPGFenced:            {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
 	rbdJournalVariantMultiPGThree:             {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldUnread},
+	rbdJournalVariantMultiPGThreeFenced:       {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldUnread},
+	rbdJournalVariantMultiPGLockPaused:        {rbdJournalHoldUnread, rbdJournalHoldSubOps},
 }
 
 // rbdJournalHeldPendingCanceled is the entry whose local wait the
@@ -387,7 +389,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
 	between := mode == rbdJournalVariantFencedBetween
 	spread := mode == rbdJournalVariantFencedSpread
-	multi, multiFenced := rbdJournalMultiPGMode(mode), mode == rbdJournalVariantMultiPGFenced
+	multi, multiFenced := rbdJournalMultiPGMode(mode), rbdJournalMultiPGFencedMode(mode)
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(s.mode)
 	separate := erasure || multi
@@ -418,7 +420,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			rbdJournalFencedReceipt(t, s, "align-primary", "align", h.Fenced.Align)
 		}
 	}
-	three := mode == rbdJournalVariantMultiPGThree
+	three := rbdJournalMultiPGThreeMode(mode)
 	if multi {
 		// PG A led by the header's primary, PG B apart from it, and in the
 		// three-PG cells PG C by the OSD that leads neither.
@@ -487,6 +489,11 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			if member != targetRoute.Primary && member != second.Primary {
 				h.Replica = member
 			}
+		}
+		if mode == rbdJournalVariantMultiPGLockPaused {
+			// The member paused is H itself, PG A's primary, which serves
+			// the lock's connection; PG B holds entry 1 for it as a replica.
+			h.Replica = targetRoute.Primary
 		}
 		if three {
 			// PG C: journal object 2, led by the member paused.
@@ -672,7 +679,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		class, detail := rbdMutationOutcome(reply, err)
 		p.Calls[i].Outcome = &rbdJournalLostAppendOutcome{Label: p.Calls[i].Label, CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown),
 			Canceled: errors.Is(err, context.Canceled), Error: detail, Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyCode: reply.Code,
-			RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+			ReplyMapEpoch: reply.MapEpoch, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 		if reply.Transaction != 0 && len(reply.Operations) == 1 {
 			p.Calls[i].Outcome.OperationCode = &reply.Operations[0].Result
 		}

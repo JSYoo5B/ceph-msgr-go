@@ -92,8 +92,17 @@ func rbdJournalHeldBreakers(views []string) []rbdJournalHeldBreaker {
 	part("gate state missing", func(r *rbdJournalLostAppendRecord) bool { r.Gate = nil; return true })
 	part("outcome missing", func(r *rbdJournalLostAppendRecord) bool { r.Outcome = nil; return true })
 	part("dial count missing", func(r *rbdJournalLostAppendRecord) bool { r.DialsTotal = nil; return true })
-	part("held ops missing", func(r *rbdJournalLostAppendRecord) bool { r.Held.Held.Ops = nil; return true })
+	// A read that lists no op (the lock-paused cell's PG A) has none to
+	// take away.
+	part("held ops missing", func(r *rbdJournalLostAppendRecord) bool {
+		had := len(r.Held.Held.Ops) != 0
+		r.Held.Held.Ops = nil
+		return had
+	})
 	part("held op without events", func(r *rbdJournalLostAppendRecord) bool {
+		if len(r.Held.Held.Ops) == 0 {
+			return false
+		}
 		for i := range r.Held.Held.Ops {
 			r.Held.Held.Ops[i].Events = nil
 		}
@@ -248,6 +257,8 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 	samples["erasure-"+rbdJournalVariantMultiPGFenced] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(true, true) }
 	samples[rbdJournalVariantMultiPGThree] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGThreeSample(false) }
 	samples["erasure-"+rbdJournalVariantMultiPGThree] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGThreeSample(true) }
+	samples[rbdJournalVariantMultiPGThreeFenced] = rbdJournalMultiPGThreeFencedSample
+	samples[rbdJournalVariantMultiPGLockPaused] = rbdJournalMultiPGLockPausedSample
 	samples[rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(false, false) }
 	samples["erasure-"+rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, false) }
 	samples["erasure-"+rbdJournalVariantFencedBetween+", overridden"] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, true) }

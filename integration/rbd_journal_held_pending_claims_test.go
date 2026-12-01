@@ -37,8 +37,10 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	restart := mode == rbdJournalVariantPrimaryRestart || beforeDown
 	between := mode == rbdJournalVariantFencedBetween
 	spread := mode == rbdJournalVariantFencedSpread
-	multi, multiFenced := rbdJournalMultiPGMode(mode), mode == rbdJournalVariantMultiPGFenced
-	three := mode == rbdJournalVariantMultiPGThree
+	multi, multiFenced := rbdJournalMultiPGMode(mode), rbdJournalMultiPGFencedMode(mode)
+	three := rbdJournalMultiPGThreeMode(mode)
+	// lockPaused pauses PG A's primary, which reads nothing while held.
+	lockPaused := mode == rbdJournalVariantMultiPGLockPaused
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(h.Mode)
 	f := h.Fenced
@@ -297,11 +299,14 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		paused = acting[1]
 	}
 	if multi {
-		// Neither PG's primary.
+		// Neither PG's primary, or in the lock-paused cell PG A's.
 		for _, member := range acting {
 			if member != h.Primary && member != h.Multi.SecondPrimary {
 				paused = member
 			}
+		}
+		if lockPaused {
+			paused = h.Primary
 		}
 	}
 	if spread {
@@ -325,7 +330,13 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		fail("pause: the last acting member other than the primary, osd.%d, was not the one paused under a lease: replica osd.%d, lease %s", paused, h.Replica, text(h.Lease))
 	}
 	placedOn("observe-held", hd, acting, h.Primary)
-	if q := queried("observe-held", hd, "active+clean", acting); q != nil && placedQuery != nil && q.SameIntervalSince != placedQuery.SameIntervalSince {
+	if lockPaused {
+		// A's primary is paused: read for its placement only, still up in
+		// the OSDMap at the epoch of the appends.
+		if hd.Query != nil || hd.OSD != -1 || len(hd.Ops) != 0 || !hd.Settled || hd.Epoch < h.SentAtEpoch {
+			fail("observe-held: PG A's paused primary was queried or its operations read, or the OSDMap is before the appends' epoch %d: %s", h.SentAtEpoch, text(hd))
+		}
+	} else if q := queried("observe-held", hd, "active+clean", acting); q != nil && placedQuery != nil && q.SameIntervalSince != placedQuery.SameIntervalSince {
 		fail("observe-held: the PG's interval changed while the appends were held (%d, before %d)", q.SameIntervalSince, placedQuery.SameIntervalSince)
 	}
 	if len(hd.Down) != 0 {
@@ -343,6 +354,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	var secondMine []nativeRBDJournalHeldOp
 	if multi {
 		heldHere = 1
+		if lockPaused {
+			heldHere = 0
+		}
 		if hd.Second == nil {
 			fail("observe-held: PG B's read is missing")
 			return problems
@@ -357,7 +371,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			return problems
 		}
 	}
-	if hd.OSD != h.Primary || !hd.Settled || len(mine) != heldHere {
+	if !lockPaused && hd.OSD != h.Primary || !hd.Settled || len(mine) != heldHere {
 		fail("observe-held: the primary osd.%d does not list exactly %d operations of the subject: %s", h.Primary, heldHere, text(hd))
 		return problems
 	}
@@ -498,6 +512,13 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID ||
 				slices.Contains(listed, o.Submission.Transaction) || o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" {
 				fail("outcome: entry %d is not one invocation of a transaction no primary listed: %s", i, text(o))
+			}
+			// A PG executes an op only with a map at least as new as the one
+			// it names (PrimaryLogPG::do_request queues it on
+			// waiting_for_map until then; an MOSDOp's min epoch is its map
+			// epoch, messages/MOSDFastDispatchOp.h), and answers with its own.
+			if reached >= 1 && o.ReplyTransaction != 0 && o.ReplyMapEpoch < c.NamedEpoch {
+				fail("outcome: entry %d was answered at map epoch %d, before the epoch %d it names", i, o.ReplyMapEpoch, c.NamedEpoch)
 			}
 			continue
 		}

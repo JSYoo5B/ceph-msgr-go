@@ -637,7 +637,16 @@ func (c *fixtureCluster) rbdJournalHeldControl(ctx context.Context, action strin
 	case "observe-primary-back":
 		wait.osd, wait.acting = x.journalHeldPrimary, x.journalHeldActing
 	}
-	read, err := rbdJournalHeldObserve(ctx, action, objects, wait, c.rbdJournalHeldOps())
+	var read rbdJournalHeldRead
+	var err error
+	if action == "observe-held" && c.profile.rbdJournalMultiPGLockPaused() {
+		// PG A's primary is the paused member: its placement only.
+		var only *rbdJournalHeldRead
+		only, err = rbdJournalHeldPlacementOnly(ctx, objects[0], c.rbdJournalHeldOps())
+		read = *only
+	} else {
+		read, err = rbdJournalHeldObserve(ctx, action, objects, wait, c.rbdJournalHeldOps())
+	}
 	if err == nil && action == "observe-primary-back" && c.profile.rbdJournalBeforeDownSequence() {
 		// When and how the restarted primary came back: the epochs its old
 		// instance was marked down at and its new one up from.

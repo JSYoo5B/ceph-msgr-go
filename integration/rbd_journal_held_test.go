@@ -345,7 +345,7 @@ func rbdJournalHeldPlan(mode string) (stages, order []string) {
 		return rbdJournalPrimaryRestartBeforeDownStages, rbdJournalRollbackOrder
 	case rbdJournalVariantFencedSpread:
 		return rbdJournalFencedPendingHoldStages, rbdJournalFencedSpreadOrder
-	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree:
+	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree, rbdJournalVariantMultiPGThreeFenced, rbdJournalVariantMultiPGLockPaused:
 		return rbdJournalMultiPGPlan(mode)
 	}
 	return nil, nil

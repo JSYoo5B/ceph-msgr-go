@@ -29,6 +29,33 @@ func rbdJournalMultiPGThreeSample(erasure bool) *rbdJournalLostAppendRecord {
 	return rbdJournalMultiPGSampleOf(erasure, false, true)
 }
 
+// rbdJournalMultiPGThreeFencedSample is a consistent record of one three-PG
+// fenced run: the three-PG sample fenced at epoch 31 while held, PG A's
+// stat refused as transaction 13 and PG B's admitted with -2 as transaction
+// 14; entry 2 is answered after the resume by PG C at epoch 31, and PG C
+// queries at epoch 31 once settled.
+func rbdJournalMultiPGThreeFencedSample() *rbdJournalLostAppendRecord {
+	return rbdJournalMultiPGSampleOf(false, true, true)
+}
+
+// rbdJournalMultiPGLockPausedSample is a consistent record of one
+// lock-paused run: the two-PG hold sample with osd.0, PG A's primary and
+// the header's, paused instead of osd.2. PG A is read for its placement
+// only while held; entry 0, on the lock's connection, is listed by no
+// primary and answered 0 after the resume; entry 1 is held at osd.1 for the
+// paused member as B's replica.
+func rbdJournalMultiPGLockPausedSample() *rbdJournalLostAppendRecord {
+	r := rbdJournalMultiPGSample(false, false)
+	h := r.Held
+	h.Mode = rbdJournalVariantMultiPGLockPaused
+	_, order := rbdJournalHeldPlan(h.Mode)
+	r.Order = slices.Clone(order)
+	h.Pending.Calls[0].Hold = rbdJournalHoldUnread
+	h.Replica, h.Lease.Daemon = 0, "osd.0"
+	h.Held.Query, h.Held.OSD, h.Held.Ops = nil, -1, []nativeRBDJournalHeldOp{}
+	return r
+}
+
 func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppendRecord {
 	n := func(v int) *int { return &v }
 	var r *rbdJournalLostAppendRecord
@@ -38,6 +65,9 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 	}
 	if fenced {
 		mode = rbdJournalVariantMultiPGFenced
+		if three {
+			mode = rbdJournalVariantMultiPGThreeFenced
+		}
 		r = rbdJournalFencedPendingSample(erasure, false)
 		r.Held.Fenced.Align = nil
 	} else {
@@ -66,6 +96,10 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 		p.Calls[2].Hold = rbdJournalHoldUnread
 	} else {
 		p.Calls = p.Calls[:2]
+	}
+	// Each answering PG had the map the appends named.
+	for i := range p.Calls {
+		p.Calls[i].Outcome.ReplyMapEpoch = 30
 	}
 	h.JournalPool, h.JournalPoolID, h.HeaderPrimary = "ceph-msgr-rbd2-"+r.Token, 4, 0
 	// PG A: journal object 0 alone, in pool 4.
@@ -145,7 +179,13 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 		m.Split.Objects, m.Split.Hashes, m.Split.PGs = append(m.Split.Objects, "journal_data.3.ab.2"), append(m.Split.Hashes, 0x32), append(m.Split.PGs, 2)
 		m.Split3 = &nativeRBDJournalAlign{Header: header, Before: placeC, After: placeC, Commands: []string{}, Query: h.Placed.Third.Query, Polls: 1}
 		r.Gate.LargeWrites, r.Gate.Connections, r.DialsTotal = 3, 3, n(3)
-		return r
+		if !fenced {
+			return r
+		}
+		// Fenced: entry 2 answered by C's primary at the fenced epoch, and
+		// C's PG settled there.
+		p.Calls[2].Outcome.ReplyMapEpoch = 31
+		h.Settled.Third.Query.Epoch, h.Settled.Third.Epoch = 31, 31
 	}
 	answered := "observe-answered"
 	if fenced {
@@ -171,6 +211,9 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 			e := rbdWriteRequestEvidence{Label: q.label, Route: rbdRoute{Object: q.object, Pool: 4, PGID: q.pgid, Primary: q.primary, Epoch: 30}, Transaction: q.tid}
 			e.Submission.Transaction = q.tid
 			r.Requests = append(r.Requests, e)
+		}
+		if three {
+			return r
 		}
 	}
 	locked := r.Views["observe-locked"]
@@ -515,6 +558,133 @@ func TestRBDJournalMultiPGErasureReadHold(t *testing.T) {
 				if want := change.ok && erasure; want != (len(problems) == 0) {
 					t.Errorf("%s, %s (erasure %v): admitted %v, want %v: %v", name, change.label, erasure, len(problems) == 0, want, problems)
 				}
+			}
+		}
+	}
+}
+
+// TestRBDJournalMultiPGThreeFencedClaims feeds the three-PG fenced claims
+// contradictory records: the consistent sample passes at every stage, and
+// each change fails at the stage named and not before it.
+func TestRBDJournalMultiPGThreeFencedClaims(t *testing.T) {
+	type rec = rbdJournalLostAppendRecord
+	m := func(r *rec) *rbdJournalMultiPG { return r.Held.Multi }
+	rbdJournalMultiPGCases(t, rbdJournalMultiPGThreeFencedSample, map[string]rbdJournalMultiPGCase{
+		"PG C waited for by the fence": {"refusal_recorded", func(r *rec) {
+			f := r.Held.Fenced.Fence
+			f.Also = append(f.Also, f.Also[0])
+			f.Also[1].PGID = "4.2"
+		}},
+		"PG A's stat admitted": {"refusal_recorded", func(r *rec) {
+			x := r.Held.Fenced.Refusal
+			x.Class, x.Code, x.ErrorCode = "refused", -2, -2
+		}},
+		"PG B's stat refused": {"observe-fenced", func(r *rec) {
+			x := m(r).SecondProbe
+			x.Code, x.ErrorCode = rbdOSDBlocklisted, rbdOSDBlocklisted
+		}},
+		"PG C settled before the fence":    {"observe-fenced", func(r *rec) { r.Held.Settled.Third.Query.Epoch = 30 }},
+		"PG C settled without its query":   {"observe-fenced", func(r *rec) { r.Held.Settled.Third.Query = nil }},
+		"entry 2 answered at an older map": {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 29 }},
+		"entry 2 refused by the fence": {"observe-fenced", func(r *rec) {
+			o := r.Held.Pending.Calls[2].Outcome
+			o.Class, o.ReplyCode = "refused", rbdOSDBlocklisted
+		}},
+		"entry 2 answered before the resume": {"observe-fenced", func(r *rec) {
+			r.Held.Pending.Calls[2].Outcome.RecordedUTC = "2026-11-23T13:33:50Z"
+		}},
+		"entry 2 listed by PG A's primary": {"observe-held", func(r *rec) {
+			op := r.Held.Held.Ops[0]
+			op.Transaction, op.Description = 12, strings.Replace(op.Description, "journal_data.3.ab.0", "journal_data.3.ab.2", 1)
+			r.Held.Held.Ops = append(r.Held.Held.Ops, op)
+		}},
+		"entry 2 absent after": {"observe-fenced", func(r *rec) {
+			v, locked := r.Views["observe-fenced"], r.Views["observe-locked"]
+			v.ObjectSizes[2], v.ObjectSHA256[2] = locked.ObjectSizes[2], locked.ObjectSHA256[2]
+		}},
+		"replay without entry 2": {"replay", func(r *rec) {
+			v := r.Views["replay"]
+			v.InspectOwned = v.InspectOwned[:2]
+			*v.InspectTotal--
+		}},
+	})
+}
+
+// TestRBDJournalMultiPGLockPausedClaims feeds the lock-paused claims
+// contradictory records: the consistent sample passes at every stage, and
+// each change fails at the stage named and not before it.
+func TestRBDJournalMultiPGLockPausedClaims(t *testing.T) {
+	type rec = rbdJournalLostAppendRecord
+	m := func(r *rec) *rbdJournalMultiPG { return r.Held.Multi }
+	rbdJournalMultiPGCases(t, rbdJournalMultiPGLockPausedSample, map[string]rbdJournalMultiPGCase{
+		"paused primary queried": {"observe-held", func(r *rec) {
+			q := *r.Held.Placed.Query
+			r.Held.Held.Query = &q
+		}},
+		"paused primary's ops read": {"observe-held", func(r *rec) { r.Held.Held.OSD = 0 }},
+		"entry 0 listed by the paused primary": {"observe-held", func(r *rec) {
+			op := r.Held.Held.Second.Ops[0]
+			op.OSD, op.Transaction, op.Description = 0, 10, strings.Replace(op.Description, "journal_data.3.ab.1", "journal_data.3.ab.0", 1)
+			r.Held.Held.Ops = []nativeRBDJournalHeldOp{op}
+		}},
+		"the third OSD paused":             {"observe-held", func(r *rec) { r.Held.Replica, r.Held.Lease.Daemon = 2, "osd.2" }},
+		"PG A's placement moved":           {"observe-held", func(r *rec) { r.Held.Held.Objects[0].ActingPrimary = 1 }},
+		"PG A's OSDMap before the appends": {"observe-held", func(r *rec) { r.Held.Held.Epoch = 29 }},
+		"entry 1 not held":                 {"observe-held", func(r *rec) { r.Held.Held.Second.Ops = nil }},
+		"entry 0 answered before the resume": {"observe-answered", func(r *rec) {
+			r.Held.Pending.Calls[0].Outcome.RecordedUTC = "2026-11-23T13:33:50Z"
+		}},
+		"entry 0 answered at an older map": {"observe-answered", func(r *rec) { r.Held.Pending.Calls[0].Outcome.ReplyMapEpoch = 29 }},
+		"entry 0 sent twice":               {"observe-answered", func(r *rec) { r.Held.Pending.Calls[0].Outcome.CallerInvocations = 2 }},
+		"entry 0 absent after": {"observe-answered", func(r *rec) {
+			v, locked := r.Views["observe-answered"], r.Views["observe-locked"]
+			v.ObjectSizes[0], v.ObjectSHA256[0] = locked.ObjectSizes[0], locked.ObjectSHA256[0]
+		}},
+		"entry 0 on another connection": {"replay", func(r *rec) { m(r).Connections[0] = 2 }},
+		"replay without entry 0": {"replay", func(r *rec) {
+			v := r.Views["replay"]
+			v.InspectOwned = v.InspectOwned[1:]
+			*v.InspectTotal--
+		}},
+	})
+}
+
+// rbdJournalMultiPGCase is one contradiction: the stage it must fail at,
+// and the change.
+type rbdJournalMultiPGCase struct {
+	stage  string
+	change func(*rbdJournalLostAppendRecord)
+}
+
+// rbdJournalMultiPGCases judges a consistent sample at every stage, then
+// each case: refused from its stage on and not before.
+func rbdJournalMultiPGCases(t *testing.T, sample func() *rbdJournalLostAppendRecord, cases map[string]rbdJournalMultiPGCase) {
+	t.Helper()
+	judge := func(r *rbdJournalLostAppendRecord, full []string, stage string) []string {
+		_, order := rbdJournalHeldPlan(r.Held.Mode)
+		r.Order = slices.Clone(full[:min(len(full), slices.Index(order, stage)+1)])
+		return rbdJournalLostAppendClaims(r, stage)
+	}
+	stages, _ := rbdJournalHeldPlan(sample().Held.Mode)
+	for _, stage := range stages {
+		r := sample()
+		if problems := judge(r, r.Order, stage); len(problems) != 0 {
+			t.Fatalf("consistent %s record refused at %s: %v", r.Held.Mode, stage, problems)
+		}
+	}
+	for name, c := range cases {
+		at := slices.Index(stages, c.stage)
+		if at < 0 {
+			t.Fatalf("%s: unknown stage %s", name, c.stage)
+		}
+		for _, stage := range stages {
+			r := sample()
+			c.change(r)
+			problems := judge(r, slices.Clone(r.Order), stage)
+			if before := slices.Index(stages, stage) < at; before && len(problems) != 0 {
+				t.Errorf("%s: refused at %s, before %s: %v", name, stage, c.stage, problems)
+			} else if !before && len(problems) == 0 {
+				t.Errorf("%s: admitted at %s", name, stage)
 			}
 		}
 	}

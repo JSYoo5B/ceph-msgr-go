@@ -48,13 +48,35 @@ import (
 // osd/PrimaryLogPG.cc do_op, eval_repop). The pause is bounded below
 // osd_heartbeat_grace, so no map marks the member down meanwhile.
 //
+// The three-PG fenced cell fences the owner while all three appends are
+// pending. The blocklist check runs once per op, at admission, against the
+// request's source address and the PG's own map (osd/PrimaryLogPG.cc
+// do_op). Entries 0 and 1 were admitted before the fence; entry 2, sent
+// before it, reaches C's primary's do_op only after the resume, after the
+// MONs committed the entry: an admission decision taken after the fence
+// for an op issued before it. The lock record's address is the lock
+// connection's and entry 2 travels on C's connection with its own nonce, so
+// C admits it whichever map C's PG holds then; which one is not observable
+// and not claimed, and the reply's map epoch is recorded.
+//
+// The lock-paused cell pauses H itself, PG A's primary and the image
+// header's, whose session from the subject carries the lock's watch and
+// entry 0: entry 0 stays unread in H's socket, and entry 1, applied at B's
+// primary, waits for H as B's replica (osd/ReplicatedBackend.cc,
+// PrimaryLogPG::eval_repop). The paused OSD is at once the primary of the
+// lock connection's op and the replica that holds the other PG's op. The
+// pause stays below osd_heartbeat_grace and the watch's 30 s timeout
+// (osd/Watch.cc), so H is neither marked down nor loses the watch.
+//
 // The subject never resends an append and never applies or commits an
 // entry. Consumer choices kept explicit here: the two- and four-PG pools,
 // the alignment of A with H and the split of B and C, the paused member,
 // the connection to it dialled before its pause, and the two stats that
-// probe the fence. Not covered: a fence over three PGs, a paused primary of
-// a PG that holds an append of the lock's connection, and an owner whose
-// OSD connections share one nonce.
+// probe the fence. Not covered: an owner whose OSD connections share one
+// nonce (the open nonce decision), erasure-coded forms of the three-PG
+// fence and of the lock-paused hold (the admission check and the messenger
+// read do not depend on the backend), and a fence while the lock's own
+// primary is paused.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.
@@ -177,17 +199,86 @@ func TestCephRBDJournalErasureMultiPGThreeIntegration(t *testing.T) {
 	runRBDJournalLostAppend(t, "erasure-"+rbdJournalVariantMultiPGThree)
 }
 
+// TestCephRBDJournalMultiPGThreeFencedIntegration fences the subject while
+// its entries 0, 1 and 2 are pending in PGs A, B and C of the replicated
+// four-PG journal pool, PG C's primary the paused member, as in the
+// three-PG hold. The fixture's fence blocklists the lock record's address
+// and records, for A and for B, the epoch of the PG's own map once it had
+// the fenced one; it cannot query C, whose primary is paused. A's and B's
+// primaries still list their op unchanged and every caller is pending. On
+// the lock's connection the subject stats an object of PG A, which A's
+// primary refuses at once with -108; on its connection to B's primary it
+// stats an object of PG B, admitted with -2. After the resume entries 0
+// and 1 each get one known answer 0 for the transaction their primary
+// listed, and entry 2, read and admitted by C's primary only after the
+// fence, one known answer 0 for a transaction no primary listed, recorded
+// after the resume with its reply's map epoch; C's PG then queries at the
+// fenced epoch or later. A native observation shows the three entries once
+// each, the lock record still the subject's, its watch gone and its address
+// blocklisted; native librbd then breaks the record and replays the three
+// entries once each, in order.
+//
+//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthreefenced key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
+//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthreefenced key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
+//scenario:covers RBD underlying I/O
+//fixture:isolated adds a four-PG replicated journal pool with primary overrides, fences the Go lock owner, pauses one OSD, a PG primary
+func TestCephRBDJournalMultiPGThreeFencedIntegration(t *testing.T) {
+	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGThreeFenced)
+}
+
+// TestCephRBDJournalMultiPGLockPausedIntegration holds entries 0 and 1 in
+// PGs A and B of the replicated two-PG journal pool with the member paused
+// being H, A's primary and the image header's, which serves the lock's
+// connection. After a watch ping the subject leases a pause of H, sends
+// entry 0 to journal object 0 on the lock's connection to H and entry 1 to
+// journal object 1 on its connection to B's primary. B's primary lists
+// exactly its own op of the subject at "waiting for sub ops" with one
+// replica commit, the third OSD's; A's placement is unchanged, H still up
+// in the OSDMap and read for nothing but placement. The subject resumes H
+// within the lease and each caller receives one known answer 0, entry 1 for
+// the transaction B's primary listed and entry 0, unlisted, only after the
+// resume; each PG is then in the same interval with every peer at its
+// primary's new last update. A native observation shows journal objects 0
+// and 1 each as its earlier bytes followed by exactly its entry; the
+// subject releases the lock and native librbd replays the two entries once
+// each, in order.
+//
+//scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipglockpaused key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-lock-paused
+//scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipglockpaused key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-lock-paused
+//scenario:covers RBD underlying I/O
+//fixture:isolated adds a two-PG replicated journal pool with primary overrides and pauses the image header's primary under a lease
+func TestCephRBDJournalMultiPGLockPausedIntegration(t *testing.T) {
+	runRBDJournalLostAppend(t, rbdJournalVariantMultiPGLockPaused)
+}
+
 // The variants of runRBDJournalLostAppend this file adds.
 const (
-	rbdJournalVariantMultiPGHold   = "multi-pg-hold"
-	rbdJournalVariantMultiPGFenced = "multi-pg-fenced"
-	rbdJournalVariantMultiPGThree  = "multi-pg-three"
+	rbdJournalVariantMultiPGHold        = "multi-pg-hold"
+	rbdJournalVariantMultiPGFenced      = "multi-pg-fenced"
+	rbdJournalVariantMultiPGThree       = "multi-pg-three"
+	rbdJournalVariantMultiPGThreeFenced = "multi-pg-three-fenced"
+	rbdJournalVariantMultiPGLockPaused  = "multi-pg-lock-paused"
 )
 
 // rbdJournalMultiPGMode says whether a held mode is one of this file's.
 func rbdJournalMultiPGMode(mode string) bool {
+	switch rbdJournalHeldMode(mode) {
+	case rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree, rbdJournalVariantMultiPGThreeFenced, rbdJournalVariantMultiPGLockPaused:
+		return true
+	}
+	return false
+}
+
+// rbdJournalMultiPGThreeMode says whether a held mode has PG C, and
+// rbdJournalMultiPGFencedMode whether it fences the owner.
+func rbdJournalMultiPGThreeMode(mode string) bool {
 	mode = rbdJournalHeldMode(mode)
-	return mode == rbdJournalVariantMultiPGHold || mode == rbdJournalVariantMultiPGFenced || mode == rbdJournalVariantMultiPGThree
+	return mode == rbdJournalVariantMultiPGThree || mode == rbdJournalVariantMultiPGThreeFenced
+}
+
+func rbdJournalMultiPGFencedMode(mode string) bool {
+	mode = rbdJournalHeldMode(mode)
+	return mode == rbdJournalVariantMultiPGFenced || mode == rbdJournalVariantMultiPGThreeFenced
 }
 
 // The orders and stages of the two modes.
@@ -200,6 +291,9 @@ var (
 		"replay"}
 	rbdJournalMultiPGThreeOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "third-primary", "observe-placed",
 		"replica_paused", "appends_submitted", "observe-held", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-answered", "unlock", "unwatch", "replay"}
+	rbdJournalMultiPGThreeFencedOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "third-primary",
+		"observe-placed", "replica_paused", "appends_submitted", "observe-held", "fence", "refusal_recorded", "second_probe_recorded", "replica_resumed", "outcomes_recorded",
+		"observe-settled", "observe-fenced", "replay"}
 )
 
 // rbdJournalMultiPGPlan returns the stages and the order of a multi-PG mode.
@@ -209,6 +303,8 @@ func rbdJournalMultiPGPlan(mode string) (stages, order []string) {
 		return rbdJournalFencedPendingHoldStages, rbdJournalMultiPGFencedOrder
 	case rbdJournalVariantMultiPGThree:
 		return rbdJournalMultiPGHoldStages, rbdJournalMultiPGThreeOrder
+	case rbdJournalVariantMultiPGThreeFenced:
+		return rbdJournalFencedPendingHoldStages, rbdJournalMultiPGThreeFencedOrder
 	}
 	return rbdJournalMultiPGHoldStages, rbdJournalMultiPGHoldOrder
 }
@@ -334,8 +430,7 @@ func rbdJournalMultiPGMembers(osds []int32) []int32 {
 // claims'.
 func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting []int32, pl *nativeRBDJournalHeldRead, listed []uint64, fail func(string, ...any)) {
 	h, e, m, text := r.Held, r.Entry, r.Held.Multi, rbdJournalHeldText
-	fenced := rbdJournalHeldMode(h.Mode) == rbdJournalVariantMultiPGFenced
-	three := rbdJournalHeldMode(h.Mode) == rbdJournalVariantMultiPGThree
+	fenced, three := rbdJournalMultiPGFencedMode(h.Mode), rbdJournalMultiPGThreeMode(h.Mode)
 	erasure := rbdJournalErasure(h.Mode)
 	prefix := e.ObjectName[:len(e.ObjectName)-1]
 	second, third := prefix+"1", prefix+"2"
@@ -550,7 +645,13 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		}
 		settled("B", secondRead("observe-settled", h.Settled.Second), placed)
 		if three {
-			settled("C", read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, 0), thirdPlaced)
+			q := read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, 0)
+			settled("C", q, thirdPlaced)
+			// The fence could not wait for C's map while C's primary was
+			// paused: once resumed, C's PG has the fenced map.
+			if fenced && q != nil && (h.Fenced.Fence == nil || q.Epoch < h.Fenced.Fence.Epoch) {
+				fail("observe-settled: PG C's map epoch %d is before the fenced epoch: %s", q.Epoch, text(h.Fenced.Fence))
+			}
 		}
 	}
 }
