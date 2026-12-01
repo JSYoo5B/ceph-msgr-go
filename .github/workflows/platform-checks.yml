@@ -200,7 +200,13 @@ jobs:
   fuzz:
     if: contains(fromJSON(inputs.matrix).fixed, 'fuzz')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The job limit is the sum of the bounds of its two long steps (tools
+    # suite with the merge proof; compiled discovery and every registered
+    # target at 20 s each) and a reserve for every other step: checkout,
+    # setup-go and its cache, the uploads and the post steps. A step that
+    # exceeds its bound fails, so the evidence uploads still run inside the
+    # job. tools/test_platform_fuzz_budget.py holds the observed durations.
+    timeout-minutes: 45
     env:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
@@ -215,6 +221,7 @@ jobs:
           go-version: '1.27.x'
       - name: Test development crash metadata selection
         id: tools_suite
+        timeout-minutes: 20
         env:
           CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: python3 -m unittest discover -s tools -p 'test_*.py'
@@ -228,6 +235,7 @@ jobs:
           if-no-files-found: warn
           compression-level: 9
       - name: Run every registered compiled fuzz target
+        timeout-minutes: 20
         run: python3 tools/fuzz_targets.py run --output "$RUNNER_TEMP/fuzz-results"
       - name: Preserve fuzz execution evidence
         if: always()

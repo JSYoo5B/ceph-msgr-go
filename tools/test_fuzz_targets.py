@@ -102,7 +102,7 @@ class FuzzTargetsTests(unittest.TestCase):
         section = workflow.split("  fuzz:\n", 1)[1].split("  windows-ceph:\n", 1)[0]
         self.assertIn("tools/fuzz_targets.py run", section)
         self.assertNotIn("-fuzz '^Fuzz", section)
-        self.assertIn("timeout-minutes: 20", section)
+        # tools/test_platform_fuzz_budget.py checks the job's phases and budget.
         basic = (fuzz.ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("tools/fuzz_targets.py verify", basic)
         self.assertNotIn("tools/fuzz_targets.py run", basic)
