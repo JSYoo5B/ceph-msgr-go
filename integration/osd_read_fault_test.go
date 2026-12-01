@@ -114,22 +114,67 @@ func ecSubreads(t *testing.T, ctx context.Context, osd int32, object string) int
 	return len(readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osd, "object": object}).Subreads)
 }
 
+// historicPublish bounds how long a completed op may take to appear in an
+// OSD's op history. The reply does not order it: in the pinned
+// src/common/TrackedOp.cc, OpHistory::insert only queues the op, and
+// OpHistoryServiceThread inserts it from its own thread.
+const historicPublish = 30 * time.Second
+
 // historicOp returns the one op of submission in osd's op history for
-// object.
+// object. An op not yet published is read again until historicPublish
+// passes; more than one op with the request ID fails at once.
 func historicOp(t *testing.T, ctx context.Context, osd int32, object string, submission cephmsgr.OSDSubmission) readFaultOp {
 	t.Helper()
 	reqid := fmt.Sprintf("client.%d.%d:%d", submission.GlobalID, submission.ClientIncarnation, submission.Transaction)
-	r := readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osd, "object": object})
+	deadline := time.Now().Add(historicPublish)
+	for reads := 1; ; reads++ {
+		r := readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osd, "object": object})
+		op, err := historicMatch(r.Ops, reqid)
+		if err == nil {
+			if reads > 1 {
+				t.Logf("osd.%d published %s on %s at read %d of its history", osd, reqid, object, reads)
+			}
+			return op
+		}
+		if err != errHistoricAbsent || time.Now().After(deadline) || ctx.Err() != nil {
+			t.Fatalf("osd.%d history after %d reads: %v on %s; ops of the object: %s", osd, reads, err, object, historicSummary(r.Ops))
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// errHistoricAbsent is the one history observation read again: the op is
+// not published yet.
+var errHistoricAbsent = fmt.Errorf("no op holds the request ID")
+
+// historicMatch is the one op of ops with reqid.
+func historicMatch(ops []readFaultOp, reqid string) (readFaultOp, error) {
 	var found []readFaultOp
-	for _, op := range r.Ops {
+	for _, op := range ops {
 		if op.Reqid == reqid {
 			found = append(found, op)
 		}
 	}
-	if len(found) != 1 {
-		t.Fatalf("osd.%d history holds %d ops of %s on %s (of %d ops of the object)", osd, len(found), reqid, object, len(r.Ops))
+	switch len(found) {
+	case 0:
+		return readFaultOp{}, errHistoricAbsent
+	case 1:
+		return found[0], nil
 	}
-	return found[0]
+	return readFaultOp{}, fmt.Errorf("%d ops hold the request ID %s", len(found), reqid)
+}
+
+// historicSummary keeps each observed op's request ID, description and
+// events for a failure message.
+func historicSummary(ops []readFaultOp) string {
+	parts := make([]string, 0, len(ops))
+	for _, op := range ops {
+		parts = append(parts, fmt.Sprintf("%s %q %q", op.Reqid, op.Description, op.Events))
+	}
+	return fmt.Sprintf("%d [%s]", len(ops), strings.Join(parts, "; "))
 }
 
 // missingObjectEvent is the delay of a request parked for an unreadable
@@ -201,6 +246,20 @@ func TestReadFaultVerdictsRefuseEachDifference(t *testing.T) {
 		if parkedThenRun(sample.events, sample.started) == nil {
 			t.Error("accepted", name)
 		}
+	}
+	a := readFaultOp{Reqid: "client.4785.0:4", Description: "osd_op(read)", Events: []string{"done"}}
+	b := readFaultOp{Reqid: "client.4785.0:5", Description: "osd_op(read)", Events: []string{"done"}}
+	if op, err := historicMatch([]readFaultOp{b, a}, a.Reqid); err != nil || op.Reqid != a.Reqid {
+		t.Fatal("history match:", op, err)
+	}
+	if _, err := historicMatch([]readFaultOp{b}, a.Reqid); err != errHistoricAbsent {
+		t.Error("an unpublished op is not the one retried observation:", err)
+	}
+	if _, err := historicMatch([]readFaultOp{a, b, a}, a.Reqid); err == nil || err == errHistoricAbsent {
+		t.Error("accepted or retried two ops with one request ID:", err)
+	}
+	if got := historicSummary([]readFaultOp{a}); !strings.Contains(got, a.Reqid) || !strings.Contains(got, "osd_op(read)") {
+		t.Error("the failure summary drops the observed op:", got)
 	}
 	if err := notParked([]string{"queued_for_pg", "reached_pg", "started", "done"}); err != nil {
 		t.Fatal(err)
