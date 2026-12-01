@@ -17,6 +17,21 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// requireCopyPairProfile admits the failover controls only on a
+// replicated-PG profile. They need a source and a destination whose primaries
+// differ. On the object-hash profile createOwnedPools makes each owned pool
+// with one PG and without HASHPSPOOL, so every object of a pool has the same
+// primary and no name can change it: there the precondition can never hold,
+// and the test says so before it creates anything instead of searching. On a
+// replicated-PG profile each pool has eight PGs and a search that finds no
+// pair fails.
+func requireCopyPairProfile(t *testing.T) {
+	t.Helper()
+	if !isReplicatedPGFixtureProfile() {
+		t.Skip("needs a replicated-PG profile: on the object-hash profile each owned pool has one PG, so the source and destination primaries cannot be chosen")
+	}
+}
+
 // The destination primary performs COPY_FROM by reading the source through
 // its own internal client. With the source's primary frozen (docker pause),
 // that read cannot finish until the cluster marks the frozen OSD down and the
@@ -26,17 +41,16 @@ import (
 // resumed, SIGKILLed and restarted: one frozen past its heartbeat grace did not
 // return to clean PGs in time when only thawed.
 //
+//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromsourcefailover key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromsourcefailover key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses, kills and restarts an OSD; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
 		t.Skip("source failover needs three BlueStore replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	requireCopyPairProfile(t)
+	c, _, base, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -45,7 +59,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 	var srcRoute, dstRoute osdFixtureOracle
 	for i := 0; ; i++ {
 		if i == 40 {
-			t.Skip("no source/destination pair with different primaries")
+			t.Fatal("no source/destination pair with different primaries among 40 names of two multi-PG pools")
 		}
 		source, destination = fmt.Sprintf("copy-failover-src-%d", i), fmt.Sprintf("copy-failover-dst-%d", i)
 		srcRoute, dstRoute = poolPlace(t, ctx, 1, source, ""), poolPlace(t, ctx, 2, destination, "")
@@ -115,17 +129,16 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 // destination is either absent or an exact copy, never partial, and it does
 // not change afterwards.
 //
+//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromdestinationcrash key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromdestinationcrash key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and kills OSDs and restarts them; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
 		t.Skip("destination crash needs three BlueStore replicas")
 	}
-	fixture := osdFixture
-	if isReplicatedPGFixtureProfile() {
-		fixture = replicatedPGFixture
-	}
-	c, _, base, _ := fixture(t)
+	requireCopyPairProfile(t)
+	c, _, base, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 360*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -134,7 +147,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	var srcRoute, dstRoute osdFixtureOracle
 	for i := 0; ; i++ {
 		if i == 40 {
-			t.Skip("no source/destination pair with different primaries")
+			t.Fatal("no source/destination pair with different primaries among 40 names of two multi-PG pools")
 		}
 		source, destination = fmt.Sprintf("copy-crash-src-%d", i), fmt.Sprintf("copy-crash-dst-%d", i)
 		srcRoute, dstRoute = poolPlace(t, ctx, 1, source, ""), poolPlace(t, ctx, 2, destination, "")

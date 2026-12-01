@@ -83,7 +83,13 @@ const (
 // operation that returns output (STAT, GETXATTR, GETXATTRS, the OMAP reads,
 // CALL), because the pinned EC primary runs such a vector again after the
 // read and, depending on the order, returns that output once per run and
-// runs a CALL's method each time. BalanceReads and LocalizeReads are refused
+// runs a CALL's method each time. An extent read the EC primary cannot
+// complete (too few shards answer) fails the vector with -EIO at that read
+// when it runs again; a later extent read of the same pass whose read also
+// failed reports -EIO as its own result although it did not run again, and
+// the client keeps these per-op results as the server sent them. A shard
+// that misses the object or fails its read with enough shards left is decoded
+// around, invisibly to the client. BalanceReads and LocalizeReads are refused
 // the same way: the pinned native client sends such a read to a replica only
 // on a replicated pool (osdc/Objecter.cc _calc_target), while the OSD would
 // serve it on any shard that is not the primary, a path this client keeps
