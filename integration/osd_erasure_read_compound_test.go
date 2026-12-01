@@ -55,8 +55,12 @@ import (
 // that READ), and once beside STAT without an extent read. The pool's bytes,
 // version, mtime and xattrs are unchanged at the end.
 //
-// Not verified: other EC widths and plugins, a non-optimized EC pool, a
-// degraded EC PG, CHECKSUM and SPARSE_READ standalone on EC, and the
+// A degraded or recovering PG and shard read errors are covered by
+// TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration and
+// TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration.
+//
+// Not verified: other EC widths and plugins, a non-optimized EC pool,
+// CHECKSUM and SPARSE_READ standalone on EC, and the
 // object-hash profile, on which the client names no placement and so cannot
 // refuse the doubled shapes.
 //
