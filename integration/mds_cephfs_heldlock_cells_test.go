@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
@@ -282,7 +281,7 @@ func (r heldFlockRecipe) expectedCalls(client, second uint64) []heldFlockCall {
 		waiter = w.Lock.held(client, second)
 		result := int32(0)
 		if w.Interrupt {
-			result = -int32(syscall.EINTR)
+			result = -cephEINTR
 		}
 		want = append(want, heldFlockWantCall(waiter, waiter.Rule, waiter.Type, result))
 		if w.Interrupt {

@@ -141,22 +141,74 @@ def wait_for_holder(holder, output, timeout=30):
         time.sleep(0.1)
 
 
-def require_provider_running(provider):
+# The controller's markers in its output directory: provider.error holds its
+# failure; provider.unstarted (written beside it) means it exited before it
+# acquired any fixture resource, so there is nothing for it to clean up;
+# provider.stopped confirms the cleanup of what it acquired, and
+# provider.cleanup.error reports that cleanup failing.
+CONTROLLER_MARKERS = ("provider.pid", "provider.ready", "provider.error", "provider.unstarted",
+                      "provider.stopped", "provider.cleanup.error")
+CAUSE_LIMIT = 4096
+
+
+def marker_text(output, name):
+    """The bounded text of one controller marker, or None when it is absent."""
+    try:
+        with (output / name).open("r", encoding="utf-8", errors="replace") as marker:
+            text = marker.read(CAUSE_LIMIT + 1)
+    except FileNotFoundError:
+        return None
+    text = text.strip()
+    return text[:CAUSE_LIMIT] + " [truncated]" if len(text) > CAUSE_LIMIT else text
+
+
+def controller_outcome(output):
+    """What the controller's markers say about an exit, for an error message."""
+    cause = marker_text(output, "provider.error")
+    if (output / "provider.unstarted").exists():
+        return "the fixture controller exited before acquiring fixture resources: " + (cause or "no recorded cause")
+    if cause:
+        return "the fixture controller failed: " + cause
+    return "the fixture controller recorded no cause; see provider.log"
+
+
+def controller_markers(output):
+    """The controller's markers and their texts, kept with the diagnostics
+    because the output directory itself is removed after a confirmed cleanup."""
+    return {name: marker_text(output, name) for name in CONTROLLER_MARKERS if (output / name).exists()}
+
+
+def describe(error):
+    return type(error).__name__ + ": " + str(error)
+
+
+def combined_failure(primary, cleanup):
+    """One error that keeps an earlier failure beside the cleanup failure that
+    followed it; a cleanup failure must not replace the cause it followed."""
+    if primary is None:
+        return cleanup
+    return RuntimeError(describe(primary) + "; cleanup after it also failed: " + describe(cleanup))
+
+
+def require_provider_running(provider, output=None):
     code = provider.poll()
     if code is not None:
-        raise RuntimeError("foreground WSL fixture exited unexpectedly with code " + str(code))
+        message = "foreground WSL fixture exited unexpectedly with code " + str(code)
+        if output is not None:
+            message += "; " + controller_outcome(output)
+        raise RuntimeError(message)
 
 
 def wait_for_provider(provider, output, timeout=900):
     deadline = time.monotonic() + timeout
     while not (output / "provider.ready").exists():
-        require_provider_running(provider)
+        require_provider_running(provider, output)
         if (output / "provider.error").exists() or (output / "provider.stopped").exists():
-            raise RuntimeError("fixture controller failed before readiness; see provider.log")
+            raise RuntimeError("fixture controller failed before readiness; " + controller_outcome(output))
         if time.monotonic() >= deadline:
             raise RuntimeError("foreground WSL fixture did not become ready")
         time.sleep(0.1)
-    require_provider_running(provider)
+    require_provider_running(provider, output)
     version = (output / "daemon-version").read_text(encoding="utf-8").strip()
     if version != DAEMON_VERSION:
         raise RuntimeError("fixture daemon version does not match the fixed Tentacle reference")
@@ -179,7 +231,10 @@ def finish_provider(provider, output, stop_fixture, timeout=30):
     if (output / "provider.cleanup.error").exists():
         raise RuntimeError("fixture controller cleanup failed; ownership retained") from stop_error
     if (output / "provider.pid").exists():
-        if not (output / "provider.stopped").exists():
+        # A controller that exited before acquiring anything says so with
+        # provider.unstarted; it never writes provider.stopped, which stays
+        # the confirmation of a cleanup of acquired resources.
+        if not (output / "provider.stopped").exists() and not (output / "provider.unstarted").exists():
             raise RuntimeError("fixture controller exited without confirming cleanup") from stop_error
     # The joined foreground process cannot publish a late PID. Its final
     # markers, rather than an interrupted stop command, establish cleanup.
@@ -236,6 +291,7 @@ def run(distro, diagnostics):
     # --exec preserves argv: a default shell consumes Windows backslashes.
     wsl = ["wsl.exe", "--distribution", distro, "--user", "root", "--exec"]
     attempted = False
+    primary = None
     provider = None
     provider_output = None
     provider_exit = None
@@ -311,12 +367,15 @@ def run(distro, diagnostics):
             require_provider_running(provider)
             report["suites"][name] = required_passes(lines, full_package, tests)
         fixture_action("diagnostics")
-    except BaseException:
-        if attempted:
+    except BaseException as error:
+        primary = error
+        if attempted and (out / "provider.unstarted").exists():
+            print("No fixture diagnostics to collect: " + controller_outcome(out), file=sys.stderr)
+        elif attempted:
             try:
                 fixture_action("diagnostics")
-            except Exception as error:
-                print("Could not collect fixture diagnostics: " + str(error), file=sys.stderr)
+            except Exception as diagnostics_error:
+                print("Could not collect fixture diagnostics: " + str(diagnostics_error), file=sys.stderr)
         raise
     finally:
         try:
@@ -340,14 +399,21 @@ def run(distro, diagnostics):
                 "provider_session_pid": provider.pid if provider is not None else None,
                 "holder_pid": holder.pid if holder is not None else None,
                 "error": str(error),
+                "primary_error": describe(primary) if primary is not None else None,
+                "controller_markers": controller_markers(out),
             }, indent=2) + "\n", encoding="utf-8")
-            # Keep the ownership handle for the caller to complete cleanup.
+            # Keep the ownership handle for the caller to complete cleanup,
+            # and the cause the cleanup followed.
+            if primary is not None:
+                raise combined_failure(primary, error) from error
             raise
         finally:
             if provider_output is not None:
                 provider_output.close()
             if holder_output is not None:
                 holder_output.close()
+        (diagnostics / "controller-markers.json").write_text(
+            json.dumps(controller_markers(out), indent=2) + "\n", encoding="utf-8")
         shutil.rmtree(out)
     if provider_exit not in (None, 0):
         raise RuntimeError("foreground WSL fixture finished with code " + str(provider_exit))

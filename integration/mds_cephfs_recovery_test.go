@@ -1630,7 +1630,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			}
 			removal.Result = first.Result
 			switch {
-			case first.Result == -int32(syscall.ENOENT):
+			case first.Result == -cephENOENT:
 				removal.Absent = true
 				return
 			case first.Result != 0:
@@ -2325,7 +2325,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				if safe := waitSafe(t, sessionR2, call, first, e, false); first.Result != 0 || safe.Result != 0 {
 					t.Fatalf("the interrupt of the waiting acquire failed: %d %d", first.Result, safe.Result)
 				}
-				if reply := awaitWaiter(t); reply.Result != -int32(syscall.EINTR) {
+				if reply := awaitWaiter(t); reply.Result != -cephEINTR {
 					t.Fatal("the interrupted waiting acquire did not answer -EINTR", reply.Result)
 				}
 				inflightCheck(t, "after-interrupt", false)

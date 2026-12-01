@@ -136,6 +136,16 @@ func command(ctx context.Context, args []string) (result error) {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
+	// A serve that ends before serve acquires anything records why, beside
+	// provider.unstarted (recordUnstarted).
+	served := false
+	if args[0] == "serve" && *output != "" {
+		defer func() {
+			if result != nil && !served {
+				result = recordUnstarted(*output, result)
+			}
+		}()
+	}
 	p, err := loadEnvironmentProfile(os.Environ())
 	if err != nil {
 		return err
@@ -193,6 +203,7 @@ func command(ctx context.Context, args []string) (result error) {
 		if _, err := os.Stat(out); err != nil {
 			return err
 		}
+		served = true
 		return serve(ctx, root, out, p)
 	}
 	arch, err := imageArchitecture(ctx, p.image)
@@ -334,12 +345,29 @@ func (c *fixtureCluster) runSuite(ctx context.Context, out, proxy string, p prof
 	return nil
 }
 
+// recordUnstarted records a serve that ended before it acquired any fixture
+// resource: the cause in provider.error, then provider.unstarted. Nothing
+// was acquired, so there is nothing to clean up, and provider.stopped (the
+// confirmation of a cleanup of acquired resources) is not written. The
+// Windows wrapper and driver (integration/windows-fixture.sh,
+// tools/windows_interop.py) tell this exit apart from a controller that
+// ended without confirming its cleanup.
+func recordUnstarted(out string, cause error) error {
+	err := os.WriteFile(filepath.Join(out, "provider.error"), []byte(cause.Error()+"\n"), 0o600)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(out, "provider.unstarted"), nil, 0o600)
+	}
+	return errors.Join(cause, err)
+}
+
 func serve(ctx context.Context, project, out string, p profile) (result error) {
 	if p.runtime != "host" {
-		return errors.New("serve requires CEPH_MSGR_TEST_RUNTIME=host")
+		return recordUnstarted(out, errors.New("serve requires CEPH_MSGR_TEST_RUNTIME=host"))
 	}
+	// Staging copies files into the output directory; the cluster below is
+	// the first fixture resource.
 	if err := stageAssets(project, out, p); err != nil {
-		return err
+		return recordUnstarted(out, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()

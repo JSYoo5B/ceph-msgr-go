@@ -60,10 +60,24 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: integration/fixture/go.sum
+      # The suite includes the merge proof, whose nested runs keep their
+      # whole output (go test -json events) outside its removed tree.
       - name: Test CI diagnostic tools
+        id: tools_suite
         timeout-minutes: 25
+        env:
+          CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: |
           "$DIAGNOSTIC_PYTHON" -m unittest discover -s tools -p 'test_*.py'
+      - name: Preserve failed merge proof runs
+        if: failure() && steps.tools_suite.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: merge-proof-${{ matrix.os }}-${{ matrix.go }}
+          path: ${{ runner.temp }}/merge-proof/
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 9
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go }}
@@ -200,7 +214,19 @@ jobs:
         with:
           go-version: '1.27.x'
       - name: Test development crash metadata selection
+        id: tools_suite
+        env:
+          CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - name: Preserve failed merge proof runs
+        if: failure() && steps.tools_suite.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: merge-proof-fuzz
+          path: ${{ runner.temp }}/merge-proof/
+          retention-days: 14
+          if-no-files-found: warn
+          compression-level: 9
       - name: Run every registered compiled fuzz target
         run: python3 tools/fuzz_targets.py run --output "$RUNNER_TEMP/fuzz-results"
       - name: Preserve fuzz execution evidence
