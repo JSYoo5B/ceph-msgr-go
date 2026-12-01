@@ -74,6 +74,8 @@ jobs:
           # The RGW gate loads each checkpoint's receipt check from beside it.
           cp .trusted-native/tools/rgw_native_gate_*.py "$RUNNER_TEMP/"
           cp .trusted-native/tools/native_terminal.py "$RUNNER_TEMP/native_terminal.py"
+          # The recorder reads the cleanup inventory this tool writes.
+          cp .trusted-native/tools/native_inventory.py "$RUNNER_TEMP/native_inventory.py"
           cp .trusted-native/tools/native_evidence.py "$RUNNER_TEMP/native_evidence.py"
           # The collector imports its families (native_evidence_<name>.py)
           # from its own directory only.
@@ -192,6 +194,13 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+      # The cleanup inventory's baseline: what the engine held before the
+      # runner, and the runner's private TMPDIR and process token
+      # (tools/native_inventory.py). Without it the record is inconclusive.
+      - name: Record the engine's resources before the fixture runner
+        id: inventory_before
+        continue-on-error: true
+        run: python3 "$RUNNER_TEMP/native_inventory.py" snapshot --directory "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
       - name: Real MON, MGR and opt-in OSD protocol verification
         id: ceph
         run: |
@@ -223,6 +232,9 @@ jobs:
           # helper forwards each matrix parameter p as CEPH_MSGR_TEST_<P>
           # (tools/native_env.py), so a new input adds no line here.
           python3 "$RUNNER_TEMP/native_env.py" -- sh integration/run.sh 2>&1 | tee "$RUNNER_TEMP/ceph-tests.log" || result=$?
+          # The cleanup inventory must finish within the reaper's window
+          # after this time (tools/native_inventory.py REAPER_WINDOW).
+          echo "exited=$(date +%s)" >> "$GITHUB_OUTPUT"
           if ! python3 "$RUNNER_TEMP/native_test_results.py" verify \
             --expected "$RUNNER_TEMP/expected-tests.json" --log "$RUNNER_TEMP/ceph-tests.log" \
             --output "$RUNNER_TEMP/native-tests.json"; then
@@ -247,6 +259,20 @@ jobs:
           RGW_ROUTED: ${{ matrix.rgw_native || '0' }}
           # The one fixture input the workflow sets itself (native_env.RESERVED).
           CEPH_MSGR_TEST_DIAGNOSTICS: ${{ runner.temp }}/ceph-diagnostics
+          # The run's private temporary directory and the token its processes
+          # carry; whatever is left of either after the runner is a leak.
+          TMPDIR: ${{ steps.inventory_before.outputs.tmpdir }}
+          NATIVE_OWNER_TOKEN: ${{ steps.inventory_before.outputs.token }}
+      # Directly after the runner, before the session's reaper may remove
+      # what the runner left: the job's own containers, networks, volumes,
+      # TMPDIR entries and processes, scoped by the session the fixture
+      # announced. The recorder turns it into native_cleanup.
+      - name: Record what the job still owns after the fixture runner
+        if: always() && steps.inventory_before.outcome == 'success' && steps.ceph.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          RUNNER_EXITED: ${{ steps.ceph.outputs.exited }}
+        run: python3 "$RUNNER_TEMP/native_inventory.py" record --directory "$RUNNER_TEMP" --runner-exited "$RUNNER_EXITED"
       - name: Confirm that a routed RGW checkpoint left no container
         if: always() && matrix.rgw_native == '1' && steps.ceph.outcome != 'skipped'
         run: |
