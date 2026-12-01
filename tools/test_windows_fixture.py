@@ -155,8 +155,7 @@ esac
         self.assertEqual({key: value for key, value in captured["env"].items() if key != "CEPH_MSGR_TEST_IMAGE"}, {
             "CEPH_MSGR_TEST_KEY_TYPE": "aes256k", "CEPH_MSGR_TEST_SERVICE_CIPHER": "aes256k",
             "CEPH_MSGR_TEST_IP_FAMILY": "4", "CEPH_MSGR_TEST_MGR_COUNT": "2",
-            "CEPH_MSGR_TEST_CONTROL_DIAGNOSTICS": "1", "CEPH_MSGR_TEST_CONNECTION_MODE": "secure",
-            "CEPH_MSGR_TEST_RUNTIME": "host"})
+            "CEPH_MSGR_TEST_CONNECTION_MODE": "secure", "CEPH_MSGR_TEST_RUNTIME": "host"})
         self.assertIn("@sha256:", captured["env"]["CEPH_MSGR_TEST_IMAGE"])
         for count in (1, 2):
             diagnostics = self.action("diagnostics")

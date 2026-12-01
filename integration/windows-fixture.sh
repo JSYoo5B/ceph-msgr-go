@@ -95,6 +95,9 @@ test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64 || 
 
 # The controller owns the source snapshot, Ceph container and network. Keep the
 # Windows profile independent of inherited settings for other test clusters.
+# The controller refuses a CEPH_MSGR_TEST_ name no fixture input reads, so only
+# inputs are exported (integration/fixture/windows_wrapper_test.go checks them
+# against its admission); diagnostics are requested with -diagnostics below.
 for name in $(env | sed -n 's/^\(CEPH_MSGR_[A-Za-z0-9_]*\)=.*/\1/p'); do
     unset "$name"
 done
@@ -103,7 +106,6 @@ export CEPH_MSGR_TEST_KEY_TYPE=aes256k
 export CEPH_MSGR_TEST_SERVICE_CIPHER=aes256k
 export CEPH_MSGR_TEST_IP_FAMILY=4
 export CEPH_MSGR_TEST_MGR_COUNT=2
-export CEPH_MSGR_TEST_CONTROL_DIAGNOSTICS=1
 export CEPH_MSGR_TEST_CONNECTION_MODE=secure
 export CEPH_MSGR_TEST_RUNTIME=host
 diagnostics=${3:-$out/diagnostics}
