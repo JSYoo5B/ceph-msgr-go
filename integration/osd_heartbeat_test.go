@@ -109,7 +109,7 @@ func heartbeatLogTime(line string) (time.Time, error) {
 }
 
 // heartbeatRecords returns, in order, the matches of pattern for osd whose
-// time stamps fall in w. A matching line without a usable time stamp makes
+// time stamps fall in w, each with its whole line appended. A matching line without a usable time stamp makes
 // the attribution inconclusive and is an error; a match outside w is
 // another event's and is left out.
 func heartbeatRecords(lines []string, pattern *regexp.Regexp, osd int, w heartbeatWindow) ([][]string, error) {
@@ -124,7 +124,7 @@ func heartbeatRecords(lines []string, pattern *regexp.Regexp, osd int, w heartbe
 			return nil, err
 		}
 		if !at.Before(w.from) && !at.After(w.until) {
-			found = append(found, match)
+			found = append(found, append(match, line))
 		}
 	}
 	return found, nil
@@ -143,7 +143,7 @@ func parseHeartbeatFailure(lines []string, osd int, w heartbeatWindow) (heartbea
 	if err := errors.Join(err0, err1, err2); err != nil {
 		return heartbeatFailure{}, false, err
 	}
-	return heartbeatFailure{Reporters: reporters, Subtree: match[3], After: after, Grace: grace, Line: match[0]}, true, nil
+	return heartbeatFailure{Reporters: reporters, Subtree: match[3], After: after, Grace: grace, Line: match[len(match)-1]}, true, nil
 }
 
 // parseHeartbeatDead returns the epoch of the last "marked itself dead"
@@ -455,7 +455,7 @@ func TestHeartbeatJudgesTheProviderRecipe(t *testing.T) {
 	}
 	r.Phase = "exit"
 	failure, dead, err := judgeHeartbeatExit(r, down)
-	if err != nil || failure.Reporters != 2 || failure.Subtree != "host" || failure.After != 29.000055 || failure.Grace != 20 || dead != 19 {
+	if err != nil || failure.Reporters != 2 || failure.Subtree != "host" || failure.After != 29.000055 || failure.Grace != 20 || dead != 19 || failure.Line != heartbeatClusterLogSample[0] {
 		t.Fatal("exit:", failure, dead, err)
 	}
 	r.Phase, r.Restored, r.Started = "restore", true, true
