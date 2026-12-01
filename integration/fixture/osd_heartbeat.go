@@ -106,10 +106,13 @@ type osdHeartbeatFixtureReceipt struct {
 	MinReporters   string           `json:"mon_osd_min_down_reporters"`
 	SubtreeLevel   string           `json:"mon_osd_reporter_subtree_level"`
 	Before         *osdHeartbeatMap `json:"before,omitempty"`
+	CutStartedAt   time.Time        `json:"cut_started_at"`
 	CutAt          time.Time        `json:"cut_at"`
 	Down           *osdHeartbeatMap `json:"down,omitempty"`
+	DownSeenAt     time.Time        `json:"down_seen_at"`
 	MarkedAfter    float64          `json:"marked_after_s"`
 	Exited         bool             `json:"exited"`
+	ExitSeenAt     time.Time        `json:"exit_seen_at"`
 	ExitCode       int              `json:"exit_code"`
 	RebindLines    []string         `json:"rebind_lines"`
 	ClusterLog     []string         `json:"cluster_log"`
@@ -209,6 +212,11 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 			return err
 		}
 		s.receipt.Before = &before
+		// The clock of this process bounds the records the test attributes
+		// to this cut: nothing logged before the cut started or after the
+		// map with the OSD down (or its container's exit) was read belongs to
+		// it.
+		s.receipt.CutStartedAt = time.Now().UTC()
 		cutCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		cut, err := fault.InterruptNetwork(cutCtx, c.cluster, s.target, ceph.ClusterNetworkPlane)
 		cancel()
@@ -229,7 +237,8 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 		if err != nil {
 			return err
 		}
-		s.receipt.Down, s.receipt.MarkedAfter = &down, time.Since(s.receipt.CutAt).Round(time.Second).Seconds()
+		s.receipt.DownSeenAt = time.Now().UTC()
+		s.receipt.Down, s.receipt.MarkedAfter = &down, s.receipt.DownSeenAt.Sub(s.receipt.CutAt).Round(time.Second).Seconds()
 	case "exit":
 		if s == nil || s.target.ID != id || s.receipt.Phase != "cut" {
 			return errors.New("an exit request needs the cut of the same OSD first")
@@ -238,7 +247,7 @@ func (c *fixtureCluster) osdHeartbeatRequest(ctx context.Context, out string, fi
 		for {
 			state, err := s.target.State(wait)
 			if err == nil && !state.Running {
-				s.receipt.Exited, s.receipt.ExitCode = true, state.ExitCode
+				s.receipt.Exited, s.receipt.ExitCode, s.receipt.ExitSeenAt = true, state.ExitCode, time.Now().UTC()
 				break
 			}
 			select {
