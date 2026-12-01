@@ -55,7 +55,44 @@ class FuzzTargetsTests(unittest.TestCase):
             self.assertEqual(code, 1)
             report = json.loads((output / "results.json").read_text())
             self.assertEqual(report["results"][0]["outcome"], "failed")
+            self.assertTrue(report["complete"])
             self.assertTrue((output / report["results"][0]["log"]).exists())
+
+    def test_each_target_runs_at_the_ci_fuzztime_within_its_two_bounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            def run(args, **kwargs):
+                calls.append((args, kwargs["timeout"]))
+                kwargs["stdout"].write(events({"Action": "run", "Test": "FuzzA"}, {"Action": "pass", "Test": "FuzzA"},
+                                              {"Action": "pass"}))
+                return mock.Mock(returncode=0)
+            with mock.patch.object(fuzz, "verify", return_value=[("internal/a", "FuzzA")]), \
+                    mock.patch.object(fuzz.subprocess, "run", side_effect=run):
+                self.assertEqual(fuzz.main(["run", "--output", str(Path(directory) / "results")]), 0)
+            args, timeout = calls[0]
+            self.assertIn("-fuzztime=20s", args)
+            self.assertIn("-timeout=90s", args)
+            self.assertEqual(timeout, 120)
+
+    def test_a_run_stopped_from_outside_leaves_its_finished_targets_as_incomplete(self):
+        # A step or job limit stops the runner between or inside targets; the
+        # evidence it leaves must not read as a complete run.
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "results"
+            seen = []
+            def run(args, **kwargs):
+                seen.append(json.loads((output / "results.json").read_text()))
+                if len(seen) == 2:
+                    raise KeyboardInterrupt
+                kwargs["stdout"].write(events({"Action": "run", "Test": "FuzzA"}, {"Action": "pass", "Test": "FuzzA"},
+                                              {"Action": "pass"}))
+                return mock.Mock(returncode=0)
+            with mock.patch.object(fuzz.subprocess, "run", side_effect=run), self.assertRaises(KeyboardInterrupt):
+                fuzz.run_targets(Path(directory), [("internal/a", "FuzzA"), ("internal/b", "FuzzB")], output, "1s")
+            self.assertEqual((seen[0]["complete"], seen[0]["results"]), (False, []))
+            self.assertEqual((seen[1]["complete"], [r["outcome"] for r in seen[1]["results"]]), (False, ["passed"]))
+            final = json.loads((output / "results.json").read_text())
+            self.assertEqual((final["complete"], final["expected"], len(final["results"])), (False, 2, 1))
 
     def test_repository_workflow_uses_inventory_and_bounded_runner(self):
         targets = fuzz.inventory(fuzz.ROOT)
