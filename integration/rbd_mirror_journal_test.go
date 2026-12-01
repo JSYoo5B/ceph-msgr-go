@@ -403,9 +403,11 @@ func rbdMirrorJournalFaultClaims(t *testing.T, ctx context.Context, c *cephmsgr.
 //     jmig.
 //   - execute: jmig2's record is EXECUTED as native status lists it, and
 //     its data object, as Go reads it, is jmig's.
-//   - commit: jmig's header is gone, jmig2 has no MigrationSpec and its
-//     mirror record, as Go reads it, is ENABLED in journal mode under a new
-//     global ID, the one native librbd reports with jmig2 primary; the
+//   - commit: jmig's header is gone, jmig2 has no MigrationSpec (its
+//     migration_get answers -EINVAL once the MIGRATING feature is cleared)
+//     and its mirror record, as Go reads it, is ENABLED in journal mode
+//     under a new global ID, the one native librbd reports with jmig2
+//     primary; the
 //     daemon replays jmig2 to the destination under that ID, non-primary,
 //     with no entry behind and the data object Go reads at the source.
 func rbdMirrorMigrationClaims(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, step string, summary map[string]any) {
@@ -496,7 +498,9 @@ func rbdMirrorMigrationClaims(t *testing.T, ctx context.Context, c *cephmsgr.Cli
 		_, code1 := spec(target)
 		_, code2 := rbdMirrorGoCall(t, ctx, c, o, "rbd_header."+src, "rbd", "get_features", binary.LittleEndian.AppendUint64(nil, rbdNoSnap))
 		mi, code3 := mirror(target)
-		if code != 0 || m.TargetInfo.ID != target || code1 != -2 || code2 != -2 || code3 != 0 || mi.State != rbdMirrorImageStateEnabled || mi.Mode != rbdMirrorImageModeJournal ||
+		// Without the MIGRATING feature migration_get answers -EINVAL
+		// (cls/rbd/cls_rbd.cc read_migration).
+		if code != 0 || m.TargetInfo.ID != target || code1 != -22 || code2 != -2 || code3 != 0 || mi.State != rbdMirrorImageStateEnabled || mi.Mode != rbdMirrorImageModeJournal ||
 			mi.GlobalID == "" || mi.GlobalID == cr.GlobalID || ti == nil || ti.GlobalID != mi.GlobalID || !ti.Primary || ti.Mode != "journal" || ti.State != "enabled" ||
 			m.Committed != nil {
 			t.Fatalf("after the commit jmig2 is not mirrored in journal mode under a new global ID: %+v (%d), migration %d, jmig header %d, native %+v", mi, code3, code1, code2, ti)
