@@ -55,6 +55,29 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(set(receipt["files"]), {"summary.md", "details.md"})
             self.assertIn("No clean result is inferred", (output/"summary.md").read_text())
 
+    def test_the_collector_imports_and_reports_without_unix_resource_usage(self):
+        # Windows has no resource module; the module still imports there and
+        # reports the child RSS as unavailable instead of failing.
+        import importlib
+        import sys
+        with mock.patch.dict(sys.modules, {"resource": None}):
+            module = importlib.reload(review)
+            self.assertIsNone(module.resource)
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp)/"report"
+                with mock.patch("sys.argv", ["collector", "--base", "a"*40, "--head", "b"*40, "--output", str(output)]), \
+                        mock.patch.object(module.shutil, "which", return_value="lint"), \
+                        mock.patch.object(module, "collect", side_effect=subprocess.CalledProcessError(1, "lint")), \
+                        mock.patch.object(module, "git", return_value=b"c"*40+b"\n"), \
+                        mock.patch.dict(module.os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+                    self.assertEqual(module.main(), 1)
+                self.assertIsNone(json.loads((output/"receipt.json").read_text())["maximum_child_rss_kib"])
+                self.assertIn("maximum child-process RSS unavailable", (output/"details.md").read_text())
+        # Restore the module as the platform imports it.
+        importlib.reload(review)
+        if os.name == "posix":
+            self.assertIsNotNone(review.resource)
+
 
 class EligibilityTests(unittest.TestCase):
     def decide(self, *pairs, nested=("integration/goceph/probe",)):
