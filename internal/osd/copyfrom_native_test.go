@@ -28,8 +28,9 @@ import (
 // COPY_FROM2, and src/osd/PrimaryLogPG.cc 8126-8135 reads it only with
 // TRUNCATE_SEQ. Go keeps its shorter flagless form, so for the two flagless
 // COPY_FROM2 vectors the test requires exactly twelve trailing native zero bytes
-// and equality of every other byte instead of claiming parity. No v8 or v9 copy
-// vector exists.
+// and equality of every other byte instead of claiming parity. The v8 and v9
+// requests and the v6 shapes these five do not cover are compared by
+// TestCopyFromAdmittedShapesMatchFreshNativeRequests.
 func TestCopyFromFreshNativeRequests(t *testing.T) {
 	raw, err := os.ReadFile("testdata/copy-from-native.json")
 	if err != nil {
