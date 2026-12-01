@@ -296,7 +296,12 @@ class NativeEvidenceTests(unittest.TestCase):
             evidence.bounded_output([sys.executable, "-c", "import sys; sys.stdout.write('x' * (1 << 22))"], 4096)
         with self.assertRaisesRegex(evidence.EvidenceError, "provider-pin"):
             evidence.bounded_output([sys.executable, "-c", "import sys; sys.exit(3)"], 4096)
-        self.assertEqual(evidence.bounded_output([sys.executable, "-c", "print('ok')"], 4096), b"ok\n")
+        # The child writes exact bytes through the binary stream, so the
+        # fixture is the same on every OS (print() would add the platform's
+        # newline). The collector returns them unchanged, carriage return
+        # included; it never normalizes line endings.
+        exact = "import sys; sys.stdout.buffer.write(b'ok\\r\\nend\\n')"
+        self.assertEqual(evidence.bounded_output([sys.executable, "-c", exact], 4096), b"ok\r\nend\n")
 
     def test_the_tested_pin_uses_the_go_module_parser(self):
         module = evidence.PROVIDER
