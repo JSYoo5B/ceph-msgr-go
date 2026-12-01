@@ -53,7 +53,7 @@ func TestCopyFromThawSettlesOnTheFixtureEnd(t *testing.T) {
 			record := func(fields []string, state, reason string) {
 				t.Helper()
 				data, _ := json.Marshal(testcluster.DaemonLeaseRecord{Lease: fields[1], Daemon: "osd.2", State: state, Reason: reason, PausedAt: 1, EndedAt: 2, Deadline: 3})
-				if err := os.WriteFile(filepath.Join(dir, "daemon-lease-"+state+"."+fields[1]), data, 0o600); err != nil {
+				if err := publishLeaseAck(dir, "daemon-lease-"+state+"."+fields[1], data, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
