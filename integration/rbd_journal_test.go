@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -51,9 +53,35 @@ import (
 // from concurrent goroutines; their wire overlap is not observed) while
 // native aio writes wait for the lock, applies them to the data objects and commits the image
 // client's position, and native librbd then appends its queued writes under
-// a new tag. Two lock owners appending at once is not valid librbd behaviour
-// and is not attempted. The client cannot express FADVISE_DONTNEED, so the
-// compat append form sends APPEND without it (an OSD cache hint only).
+// a new tag. The client cannot express FADVISE_DONTNEED, so the compat
+// append form sends APPEND without it (an OSD cache hint only).
+//
+// Simultaneous native and Go appends to one image journal do not exist in
+// a valid configuration at ceph/ceph/blob/v20.2.4/src/, so the session
+// records the ownership restriction instead of an overlap. librbd appends
+// only while it owns the exclusive lock: a write without the lock is
+// queued by exclusive_lock::ImageDispatch::needs_exclusive_lock
+// (librbd/exclusive_lock/ImageDispatch.cc); the journal is opened and its
+// local tag allocated only after the lock is acquired
+// (librbd/exclusive_lock/PostAcquireRequest.cc send_open_journal,
+// send_allocate_journal_tag); and a release flushes in-flight I/O and
+// closes the journal, flushing its appends, before it unlocks
+// (librbd/exclusive_lock/PreReleaseRequest.cc send_flush_io,
+// send_close_journal, then send_unlock). The lock is an exclusive
+// cls_lock on rbd_header.<id>, and cls_journal's append checks no lock
+// (see the guarded append below), so a second appender is excluded only
+// by that client protocol. A replay could not use one either:
+// journal::JournalPlayer replays one tag at a time and, when an entry of a
+// newer tag reaches the playback position, takes the older tag as ended
+// and prunes its later entries as stale (journal/JournalPlayer.cc
+// verify_playback_ready, prune_tag). The session observes the restriction:
+// right before Go's release every journal object of set 0 is its bytes at
+// Go's acquisition followed by Go's entries alone, every native aio write
+// was submitted before Go sent its unlock and completed after it, and the
+// native entries are under the tag allocated on reacquisition, whose
+// predecessor is Go's last entry. Queued lock waiting is not concurrent
+// execution: the original requirement of independent simultaneous native
+// and Go appenders is not met, and cannot be met with valid ownership.
 // Not covered: a Go consumer replaying or mirroring entries, object sets
 // beyond set 0, trimming, events other than AioWrite and AioDiscard, a
 // separate journal pool, more than one handoff cycle, native replay of Go
@@ -1927,10 +1955,10 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	// The concurrent session: native librbd keeps the image open read-write
 	// throughout, and the image's exclusive lock goes native -> Go -> native
 	// by librbd's own protocol (RequestLock, ReleasedLock, AcquiredLock).
-	// Native aio writes are issued while Go owns the lock, so both clients
-	// have journal appends outstanding at once; the lock decides who appends.
-	// Go appends, applies and commits as a librbd lock owner would, and
-	// releases when native librbd asks. Simultaneous appends by two lock
+	// Native aio writes are issued while Go owns the lock; librbd queues
+	// them, so they are submitted but not appended, and the lock decides who
+	// appends. Go appends, applies and commits as a librbd lock owner would,
+	// and releases when native librbd asks. Simultaneous appends by two lock
 	// owners are not a valid librbd configuration and are not attempted.
 	t.Run("concurrent_appenders", func(t *testing.T) {
 		before := replayView
@@ -2446,10 +2474,29 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		journalNotify(t, "concurrent_journal_notify_commit")
 		evidence.Positions["image_after_go"] = goCommitted
 
+		// Ownership, the moment before the release: the native aio writes
+		// issued while Go owns the lock have appended nothing. Every journal
+		// object of set 0 is its bytes at Go's acquisition followed by Go's
+		// own entries alone, and set 1 does not exist.
+		goAppended := map[uint64][][]byte{}
+		for i, e := range entries {
+			object := before.ActiveSet*splay + uint64(i)%splay
+			goAppended[object] = append(goAppended[object], e)
+		}
+		beforeRelease := map[uint64][]byte{}
+		for i := uint64(0); i < 2*splay; i++ {
+			object := before.ActiveSet*splay + i
+			beforeRelease[object] = readRaw(t, fmt.Sprintf("concurrent_before_release_object_%d", object), prefix+strconv.FormatUint(object, 10), 256<<10)
+		}
+		if err := rbdJournalOwnerOnly(olds, goAppended, beforeRelease); err != nil {
+			t.Fatal("a journal object changed by another appender while Go owned the lock:", err)
+		}
+
 		// Release as librbd's ReleaseRequest does; native librbd then
 		// reacquires the lock for its queued writes.
 		mark = notifications()
 		responder.setOwning(false)
+		releaseSentNS := time.Now().UnixNano()
 		vector(t, "concurrent_lock_unlock", header, 0, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(cookie)))
 		unlocked = true
 		evidence.Timings["concurrent_go_lock_held"] = time.Since(lockedAt).String()
@@ -2464,6 +2511,15 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		if !completed.IsOwner || len(completed.AioReturnValues) != len(plan.ConcurrentEvents) {
 			t.Fatal("native librbd does not own the lock after its queued writes", completed)
 		}
+		// Submission and completion: every native aio write was submitted
+		// while Go owned the lock and completed only after Go sent its
+		// unlock, so its journal append is no earlier than the release.
+		if err := rbdJournalQueuedBehindRelease(issued.Events, completed.Events, releaseSentNS); err != nil {
+			t.Fatal("native aio writes were not queued behind Go's ownership:", err)
+		}
+		evidence.Timings["concurrent_native_completed_after_release"] = time.Duration(slices.MinFunc(completed.Events, func(a, b nativeRBDJournalApplied) int {
+			return cmp.Compare(a.FinishedNS, b.FinishedNS)
+		}).FinishedNS - releaseSentNS).String()
 		for i, rv := range completed.AioReturnValues {
 			if rv != 0 {
 				t.Fatalf("native aio write %d returned %d", i, rv)
@@ -2605,4 +2661,123 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			ledgerOf("concurrent_append_0")["transaction"], ledgerOf("concurrent_append_0")["user_version"], concurrent[0].reply.Transaction, concurrent[1].reply.Transaction,
 			concurrent[0].reply.UserVersion, concurrent[1].reply.UserVersion, ownOps, nativeOps, evidence.Timings["concurrent_go_lock_held"], n.AioReturns, n.CloseNS/1000)
 	})
+}
+
+// rbdJournalOwnerOnly says whether every journal object read while Go
+// owned the image's lock is its bytes at Go's acquisition followed by Go's
+// own entries in order, and nothing else: atLock and now are keyed by
+// object number (an absent object is nil), goAppended lists Go's entries
+// per object in append order. An object missing from now is an error.
+func rbdJournalOwnerOnly(atLock map[uint64][]byte, goAppended map[uint64][][]byte, now map[uint64][]byte) error {
+	for object := range goAppended {
+		if _, ok := now[object]; !ok {
+			return fmt.Errorf("journal object %d holds Go entries but was not read", object)
+		}
+	}
+	for _, object := range slices.Sorted(maps.Keys(now)) {
+		want := slices.Clone(atLock[object])
+		for _, e := range goAppended[object] {
+			want = append(want, e...)
+		}
+		got := now[object]
+		if (want == nil) != (got == nil) || !bytes.Equal(got, want) {
+			return fmt.Errorf("journal object %d is %d bytes, want %d: its bytes at Go's acquisition followed by %d Go entries", object, len(got), len(want), len(goAppended[object]))
+		}
+	}
+	return nil
+}
+
+// rbdJournalQueuedBehindRelease says whether every native aio write was
+// submitted before releaseSentNS, when Go sent its unlock, and completed
+// after it, issued and completed being the native driver's records of the
+// same writes in the same order (wall-clock nanoseconds of the host the
+// fixture and the test share).
+func rbdJournalQueuedBehindRelease(issued, completed []nativeRBDJournalApplied, releaseSentNS int64) error {
+	if len(issued) == 0 || len(issued) != len(completed) {
+		return fmt.Errorf("%d native writes issued, %d completed", len(issued), len(completed))
+	}
+	for i, w := range issued {
+		c := completed[i]
+		if c.Offset != w.Offset || c.Length != w.Length || c.SHA256 != w.SHA256 || c.StartedNS != w.StartedNS {
+			return fmt.Errorf("native write %d differs between its issue and its completion: %+v, %+v", i, w, c)
+		}
+		if w.StartedNS <= 0 || w.StartedNS >= releaseSentNS {
+			return fmt.Errorf("native write %d was submitted at %d, not before Go's release at %d", i, w.StartedNS, releaseSentNS)
+		}
+		if c.FinishedNS <= releaseSentNS {
+			return fmt.Errorf("native write %d completed at %d, not after Go's release at %d", i, c.FinishedNS, releaseSentNS)
+		}
+	}
+	return nil
+}
+
+// TestRBDJournalOwnerOnly refuses a journal object read during Go's
+// ownership that holds anything but its earlier bytes followed by Go's own
+// entries, and native writes not queued behind Go's release.
+func TestRBDJournalOwnerOnly(t *testing.T) {
+	at := map[uint64][]byte{0: []byte("e0"), 1: []byte("e1"), 2: nil}
+	goAppended := map[uint64][][]byte{0: {[]byte("g0")}, 1: {[]byte("g1"), []byte("g3")}}
+	good := func() map[uint64][]byte {
+		return map[uint64][]byte{0: []byte("e0g0"), 1: []byte("e1g1g3"), 2: nil, 4: nil}
+	}
+	if err := rbdJournalOwnerOnly(at, goAppended, good()); err != nil {
+		t.Fatal("Go's own appends refused:", err)
+	}
+	for name, change := range map[string]func(map[uint64][]byte){
+		"a native entry after Go's":    func(m map[uint64][]byte) { m[0] = append(m[0], 'n') },
+		"a native entry before Go's":   func(m map[uint64][]byte) { m[1] = []byte("e1ng1g3") },
+		"Go's entries out of order":    func(m map[uint64][]byte) { m[1] = []byte("e1g3g1") },
+		"Go's entry missing":           func(m map[uint64][]byte) { m[0] = []byte("e0") },
+		"an object of set 1 created":   func(m map[uint64][]byte) { m[4] = []byte("n") },
+		"an untouched object appended": func(m map[uint64][]byte) { m[2] = []byte("n") },
+		"an untouched object emptied":  func(m map[uint64][]byte) { m[2] = []byte{} },
+		"a Go object not read":         func(m map[uint64][]byte) { delete(m, 1) },
+	} {
+		now := good()
+		change(now)
+		if err := rbdJournalOwnerOnly(at, goAppended, now); err == nil {
+			t.Errorf("%s: admitted", name)
+		}
+	}
+
+	issued := []nativeRBDJournalApplied{{Phase: "concurrent", Kind: "write", Offset: 4096, Length: 4096, SHA256: "a", StartedNS: 100},
+		{Phase: "concurrent", Kind: "write", Offset: 8192, Length: 4096, SHA256: "b", StartedNS: 110}}
+	completed := func() []nativeRBDJournalApplied {
+		c := slices.Clone(issued)
+		c[0].FinishedNS, c[1].FinishedNS = 300, 310
+		return c
+	}
+	if err := rbdJournalQueuedBehindRelease(issued, completed(), 200); err != nil {
+		t.Fatal("queued native writes refused:", err)
+	}
+	for name, change := range map[string]func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64){
+		"completed before the release": func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64) {
+			c[1].FinishedNS = 150
+			return c, 200
+		},
+		"completed at the release": func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64) {
+			c[0].FinishedNS = 200
+			return c, 200
+		},
+		"submitted after the release": func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64) { return c, 105 },
+		"a write not completed":       func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64) { return c[:1], 200 },
+		"another write completed":     func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64) { c[1].Offset = 0; return c, 200 },
+		"no submission time": func(c []nativeRBDJournalApplied) ([]nativeRBDJournalApplied, int64) {
+			c[0].StartedNS = 0
+			return c, 200
+		},
+	} {
+		c, release := change(completed())
+		in := issued
+		if name == "no submission time" {
+			in = slices.Clone(issued)
+			in[0].StartedNS = 0
+		}
+		if err := rbdJournalQueuedBehindRelease(in, c, release); err == nil {
+			t.Errorf("%s: admitted", name)
+		}
+	}
+	if err := rbdJournalQueuedBehindRelease(nil, nil, 200); err == nil {
+		t.Error("no native write admitted")
+	}
 }

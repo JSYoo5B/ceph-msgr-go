@@ -264,8 +264,10 @@ type rbdJournalLostAppendOutcome struct {
 	Submission        cephmsgr.OSDSubmission
 	ReplyTransaction  uint64
 	ReplyCode         int32
-	OperationCode     *int32 `json:",omitempty"`
-	RecordedUTC       string
+	// ReplyMapEpoch is the map epoch of the PG that answered.
+	ReplyMapEpoch uint32 `json:",omitempty"`
+	OperationCode *int32 `json:",omitempty"`
+	RecordedUTC   string
 }
 
 type rbdJournalLostAppendRecord struct {
@@ -953,7 +955,8 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		results = "rbd-journal-consumer-results.json"
 	case rbdJournalVariantReplicaHold, rbdJournalVariantHeldPrimaryChange, rbdJournalVariantDeadPrimary, rbdJournalVariantPendingHold, rbdJournalVariantPrimaryRestart, rbdJournalVariantErasureHold,
 		rbdJournalVariantPrimaryRestartBeforeDown, rbdJournalVariantFencedHold, rbdJournalVariantFencedPendingHold, rbdJournalVariantFencedBetween, rbdJournalVariantRollback,
-		rbdJournalVariantFencedSpread, rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree:
+		rbdJournalVariantFencedSpread, rbdJournalVariantMultiPGHold, rbdJournalVariantMultiPGFenced, rbdJournalVariantMultiPGThree, rbdJournalVariantMultiPGThreeFenced,
+		rbdJournalVariantMultiPGLockPaused:
 		results, outcomeFile = "rbd-journal-"+variant+"-results.json", "rbd-journal-"+variant+"-outcome.json"
 	}
 

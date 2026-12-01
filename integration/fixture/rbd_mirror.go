@@ -215,7 +215,11 @@ type rbdMirrorFixtureReceipt struct {
 	// snapshotted there, with both sides' snapshot listings once the
 	// destination replayed the journal.
 	JournalGroupSnapshot rbdMirrorJournalGroupReceipt `json:"journal_group_snapshot"`
-	Cleanup              struct {
+	// JournalFault is the journal-cut and journal-restore phases', and
+	// Migration the migration phases' (rbd_mirror_journal.go).
+	JournalFault rbdMirrorJournalFaultReceipt `json:"journal_fault"`
+	Migration    rbdMirrorMigrationReceipt    `json:"migration"`
+	Cleanup      struct {
 		Attempted  bool `json:"attempted"`
 		Containers int  `json:"containers"`
 		Confirmed  bool `json:"confirmed"`
@@ -317,9 +321,11 @@ type rbdMirrorScope struct {
 	daemon      *rbdmirror.Daemon
 	osd         *ceph.OSDContainer
 	lease       *fault.NetworkProfileLease
-	peer        netip.Addr
-	baseline    rbdMirrorProgress
-	receipt     rbdMirrorFixtureReceipt
+	// journalLease is the journal-cut phase's fault.
+	journalLease *fault.NetworkProfileLease
+	peer         netip.Addr
+	baseline     rbdMirrorProgress
+	receipt      rbdMirrorFixtureReceipt
 	// issued names the teardown phases already issued, owned the Docker
 	// containers the teardown must remove, and inventoried whether the
 	// destination network's members are among them.
@@ -338,9 +344,13 @@ func (s *rbdMirrorScope) save() error {
 	return os.WriteFile(filepath.Join(s.out, rbdMirrorReceipt), append(raw, '\n'), 0o644)
 }
 
-// controlRBDMirrorRequest serves "rbd-mirror
-// <start|cut|restore|group-snapshot|journal-group-snapshot|finish>", strictly
-// in that order and once each.
+// rbdMirrorPhases are the checkpoint's phases after start, each admitted
+// once and only after the one before it completed without error.
+var rbdMirrorPhases = []string{"start", "cut", "restore", "group-snapshot", "journal-group-snapshot", "journal-cut", "journal-restore", "migration-prepare",
+	"migration-execute", "migration-commit"}
+
+// controlRBDMirrorRequest serves "rbd-mirror <phase|finish>", the phases of
+// rbdMirrorPhases strictly in that order and once each.
 func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string) error {
 	fields, err := c.request(out, "rbd-mirror")
 	if err != nil || fields == nil {
@@ -356,19 +366,13 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 	// finish is admitted once after any earlier phase, so that a failed
 	// checkpoint still releases its owned resources.
 	var admitted bool
-	switch fields[1] {
-	case "start":
-		admitted = c.rbdMirror == nil
-	case "cut":
-		admitted = c.rbdMirror != nil && phase == "start" && c.rbdMirror.receipt.Error == ""
-	case "restore":
-		admitted = c.rbdMirror != nil && phase == "cut" && c.rbdMirror.receipt.Error == ""
-	case "group-snapshot":
-		admitted = c.rbdMirror != nil && phase == "restore" && c.rbdMirror.receipt.Error == ""
-	case "journal-group-snapshot":
-		admitted = c.rbdMirror != nil && phase == "group-snapshot" && c.rbdMirror.receipt.Error == ""
-	case "finish":
+	switch at := slices.Index(rbdMirrorPhases, fields[1]); {
+	case fields[1] == "finish":
 		admitted = c.rbdMirror != nil && !c.rbdMirror.finished
+	case at == 0:
+		admitted = c.rbdMirror == nil
+	case at > 0:
+		admitted = c.rbdMirror != nil && phase == rbdMirrorPhases[at-1] && c.rbdMirror.receipt.Error == ""
 	default:
 		return errors.New("invalid RBD mirror checkpoint action")
 	}
@@ -380,7 +384,8 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 	}
 	s := c.rbdMirror
 	bounds := map[string]time.Duration{"start": 10 * time.Minute, "cut": 3 * time.Minute, "restore": 6 * time.Minute, "group-snapshot": 4 * time.Minute,
-		"journal-group-snapshot": 8 * time.Minute, "finish": 3 * time.Minute}
+		"journal-group-snapshot": 8 * time.Minute, "journal-cut": 3 * time.Minute, "journal-restore": 6 * time.Minute, "migration-prepare": 9 * time.Minute,
+		"migration-execute": 3 * time.Minute, "migration-commit": 5 * time.Minute, "finish": 3 * time.Minute}
 	actionCtx, stop := context.WithTimeout(ctx, bounds[fields[1]])
 	defer stop()
 	switch fields[1] {
@@ -394,6 +399,16 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 		err = c.rbdMirrorGroupSnapshot(actionCtx, s)
 	case "journal-group-snapshot":
 		err = c.rbdMirrorJournalGroupSnapshot(actionCtx, s)
+	case "journal-cut":
+		err = c.rbdMirrorJournalCut(actionCtx, s)
+	case "journal-restore":
+		err = c.rbdMirrorJournalRestore(actionCtx, s)
+	case "migration-prepare":
+		err = c.rbdMirrorMigrationPrepare(actionCtx, s)
+	case "migration-execute":
+		err = c.rbdMirrorMigrationExecute(actionCtx, s)
+	case "migration-commit":
+		err = c.rbdMirrorMigrationCommit(actionCtx, s)
 	case "finish":
 		err = s.finish(actionCtx)
 	}
@@ -408,8 +423,7 @@ func (c *fixtureCluster) controlRBDMirrorRequest(ctx context.Context, out string
 	if err != nil && fields[1] == "finish" {
 		return fmt.Errorf("RBD mirror checkpoint cleanup: %w", err)
 	}
-	// A failed start, cut or restore is acknowledged with its error in the
-	// receipt, so that the controller stays available for the test's finish
+	// A failed phase is acknowledged with its error in the receipt, so that the controller stays available for the test's finish
 	// request; the test fails on the recorded error.
 	return publishAck(out, "rbd-mirror-done."+fields[0])
 }
@@ -982,6 +996,9 @@ func (s *rbdMirrorScope) finish(ctx context.Context) error {
 	var phases []rbdMirrorPhase
 	if s.lease != nil && !s.receipt.Restore.Restored {
 		phases = append(phases, rbdMirrorPhase{"directed fault restore", s.lease.Restore})
+	}
+	if s.journalLease != nil && !s.receipt.JournalFault.Restored {
+		phases = append(phases, rbdMirrorPhase{"journal fault restore", s.journalLease.Restore})
 	}
 	var daemons []string
 	if s.mirror != nil {

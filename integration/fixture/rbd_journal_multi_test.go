@@ -11,25 +11,28 @@ import (
 // three BlueStore OSDs, each with its own actions; their journal plan names
 // the separate pool and its two PGs, four in the three-PG sequences, the
 // erasure-coded ones only on the erasure-coded pool, and split-primary and
-// third-primary are admitted in no other sequence.
+// third-primary are admitted in no other sequence. The lock-paused sequence
+// is the only one that reads PG A's placement alone while held.
 func TestRBDJournalMultiPGSelectors(t *testing.T) {
 	three := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_RBD": "1", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_STORE": "bluestore"}
 	one := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_RBD": "1"}
 	token := strings.Repeat("a1", 16)
 	for selector, want := range map[string]struct {
-		actions                []string
-		erasure, fenced, third bool
+		actions                        []string
+		erasure, fenced, third, paused bool
 	}{
-		"^TestCephRBDJournalMultiPGHoldIntegration$":          {rbdJournalMultiPGHoldActions, false, false, false},
-		"^TestCephRBDJournalErasureMultiPGHoldIntegration$":   {rbdJournalMultiPGHoldActions, true, false, false},
-		"^TestCephRBDJournalMultiPGFencedIntegration$":        {rbdJournalMultiPGFencedActions, false, true, false},
-		"^TestCephRBDJournalErasureMultiPGFencedIntegration$": {rbdJournalMultiPGFencedActions, true, true, false},
-		"^TestCephRBDJournalMultiPGThreeIntegration$":         {rbdJournalMultiPGThreeActions, false, false, true},
-		"^TestCephRBDJournalErasureMultiPGThreeIntegration$":  {rbdJournalMultiPGThreeActions, true, false, true},
+		"^TestCephRBDJournalMultiPGHoldIntegration$":          {rbdJournalMultiPGHoldActions, false, false, false, false},
+		"^TestCephRBDJournalErasureMultiPGHoldIntegration$":   {rbdJournalMultiPGHoldActions, true, false, false, false},
+		"^TestCephRBDJournalMultiPGFencedIntegration$":        {rbdJournalMultiPGFencedActions, false, true, false, false},
+		"^TestCephRBDJournalErasureMultiPGFencedIntegration$": {rbdJournalMultiPGFencedActions, true, true, false, false},
+		"^TestCephRBDJournalMultiPGThreeIntegration$":         {rbdJournalMultiPGThreeActions, false, false, true, false},
+		"^TestCephRBDJournalErasureMultiPGThreeIntegration$":  {rbdJournalMultiPGThreeActions, true, false, true, false},
+		"^TestCephRBDJournalMultiPGThreeFencedIntegration$":   {rbdJournalMultiPGThreeFencedActions, false, true, true, false},
+		"^TestCephRBDJournalMultiPGLockPausedIntegration$":    {rbdJournalMultiPGHoldActions, false, false, false, true},
 	} {
 		p, err := rbdJournalProfile(t, three, selector)
 		if err != nil || !p.rbdJournalMultiPG() || p.rbdJournalMultiPGErasure() != want.erasure || p.rbdJournalErasure() != want.erasure ||
-			p.rbdJournalMultiPGFenced() != want.fenced || p.rbdJournalFencedSequence() != want.fenced || p.rbdJournalMultiPGThree() != want.third ||
+			p.rbdJournalMultiPGFenced() != want.fenced || p.rbdJournalFencedSequence() != want.fenced || p.rbdJournalMultiPGThree() != want.third || p.rbdJournalMultiPGLockPaused() != want.paused ||
 			!p.rbdJournalAlignedSequence() || !p.rbdJournalThreeOSD() || !slices.Equal(rbdJournalActionsFor(p), want.actions) ||
 			want.third != slices.Contains(rbdJournalActionsFor(p), "third-primary") {
 			t.Fatal("multi-PG selector admission differs", selector, err)
@@ -55,7 +58,7 @@ func TestRBDJournalMultiPGSelectors(t *testing.T) {
 		t.Fatal("a single-PG sequence selects the multi-PG plan", err)
 	}
 	for _, actions := range [][]string{rbdJournalActions, rbdJournalReplicaHoldActions, rbdJournalErasureFencedHoldActions, rbdJournalPrimaryRestartBeforeDownActions,
-		rbdJournalMultiPGHoldActions, rbdJournalMultiPGFencedActions} {
+		rbdJournalMultiPGHoldActions, rbdJournalMultiPGFencedActions, rbdJournalMultiPGThreeFencedActions} {
 		for next := 0; next <= len(actions); next++ {
 			for _, action := range []string{"split-primary", "third-primary"} {
 				if slices.Contains(actions, action) {

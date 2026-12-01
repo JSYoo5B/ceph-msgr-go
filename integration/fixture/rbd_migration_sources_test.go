@@ -26,6 +26,8 @@ func TestRBDMigrationSourcesPlanAndRequests(t *testing.T) {
 		"flatten onto the clone":        func(p *rbdMigrationSourcesPlan) { p.FlattenedDest = p.CloneDest },
 		"snapshot image journaled":      func(p *rbdMigrationSourcesPlan) { p.SnapshotFeatures = p.JournalFeatures },
 		"no snapshot writes":            func(p *rbdMigrationSourcesPlan) { p.SnapshotWrites = nil },
+		"abort onto its own source":     func(p *rbdMigrationSourcesPlan) { p.RevertedDest = p.Reverted },
+		"no prepared-destination write": func(p *rbdMigrationSourcesPlan) { p.RevertDestWrites = nil },
 	} {
 		foreign := rbdMigrationSourcesPlanFor(token)
 		mutate(&foreign)
@@ -88,6 +90,25 @@ func TestRBDMigrationSourcesPlanAndRequests(t *testing.T) {
 	} {
 		if _, err := decodeRBDMigrationSourcesNative("execute-clone", token, 7, plan, output("execute-clone", change)); err == nil {
 			t.Fatal("RBD migration-sources output admitted:", name)
+		}
+	}
+	// write-revert alone reports writes after setup: one per planned write
+	// of the prepared destination.
+	writes := func(n int) func(map[string]any) {
+		return func(o map[string]any) {
+			w := []any{}
+			for range n {
+				w = append(w, map[string]any{"image": "r2", "offset": 0, "length": 1, "sha256": "00"})
+			}
+			o["writes"] = w
+		}
+	}
+	if _, err := decodeRBDMigrationSourcesNative("write-revert", token, 7, plan, output("write-revert", writes(len(plan.RevertDestWrites)))); err != nil {
+		t.Fatal("RBD migration-sources write-revert output refused", err)
+	}
+	for _, change := range []func(map[string]any){writes(0), writes(1), writes(3), nil} {
+		if _, err := decodeRBDMigrationSourcesNative("write-revert", token, 7, plan, output("write-revert", change)); err == nil {
+			t.Fatal("RBD migration-sources write-revert output admitted without its writes")
 		}
 	}
 }
