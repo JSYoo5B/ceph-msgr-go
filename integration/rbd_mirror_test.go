@@ -616,12 +616,9 @@ func decodeRBDMirrorJournalEvent(data []byte) (rbdMirrorJournalEvent, error) {
 	switch e.Type {
 	case rbdJournalEventSnapCreate, rbdJournalEventSnapRemove:
 		e.OpTID, e.SnapName = body.u64(), body.str()
-		_, ns := body.header(1)
-		e.NamespaceType = ns.u32()
-		if e.NamespaceType == rbdSnapshotNamespaceTypeGroup {
-			e.GroupPool, e.GroupID, e.GroupSnapshotID = int64(ns.u64()), ns.str(), ns.str()
-			body.adopt(ns)
-		}
+		var ns rbdSnapshotNamespace
+		ns, body.err = decodeRBDSnapshotNamespace(body)
+		e.NamespaceType, e.GroupPool, e.GroupID, e.GroupSnapshotID = ns.Type, ns.GroupPool, ns.GroupID, ns.GroupSnapshotID
 	case rbdJournalEventOpFinish:
 		op, again := body.u64(), body.u64()
 		e.OpTID, e.Result = op, int32(body.u32())
@@ -710,6 +707,67 @@ func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *cephmsgr.Client, o
 	return entries
 }
 
+// rbdSnapshotNamespace is one cls::rbd::SnapshotNamespace as decoded here:
+// its type, and a group namespace's pool, group and group snapshot.
+type rbdSnapshotNamespace struct {
+	Type                     uint32
+	GroupPool                int64
+	GroupID, GroupSnapshotID string
+}
+
+// decodeRBDSnapshotNamespace decodes the SnapshotNamespace envelope at d
+// (ENCODE_START(1, 1), the u32 type) and the fields of each type
+// cls/rbd/cls_rbd_types.cc encodes: none for a user namespace; the s64
+// pool and two strings for a group; the original name and u32 type for a
+// trash namespace; and for a mirror namespace the u8 state, the bool
+// complete, the set of peer UUIDs, the primary's mirror UUID, the u64
+// primary snapshot ID, the u64 last copied object number and the
+// snapshot sequence map. Every branch must consume its envelope exactly;
+// an unknown type, a short envelope or trailing bytes are errors, and so is
+// any earlier error of d. It returns d's error state.
+func decodeRBDSnapshotNamespace(d *rbdDecoder) (rbdSnapshotNamespace, error) {
+	var n rbdSnapshotNamespace
+	_, ns := d.header(1)
+	n.Type = ns.u32()
+	switch n.Type {
+	case rbdSnapshotNamespaceTypeUser:
+	case rbdSnapshotNamespaceTypeGroup:
+		n.GroupPool, n.GroupID, n.GroupSnapshotID = int64(ns.u64()), ns.str(), ns.str()
+	case rbdSnapshotNamespaceTypeTrash:
+		_, _ = ns.str(), ns.u32()
+	case rbdSnapshotNamespaceTypeMirror:
+		_, _ = ns.u8(), ns.u8()
+		for i, peers := uint32(0), ns.u32(); i < peers && ns.err == nil; i++ {
+			if i >= 16 {
+				ns.err = errors.New("mirror snapshot namespace lists too many peers")
+				break
+			}
+			_ = ns.str()
+		}
+		_, _, _ = ns.str(), ns.u64(), ns.u64()
+		for i, seqs := uint32(0), ns.u32(); i < seqs && ns.err == nil; i++ {
+			if i >= 64 {
+				ns.err = errors.New("mirror snapshot namespace maps too many snapshots")
+				break
+			}
+			_, _ = ns.u64(), ns.u64()
+		}
+	default:
+		if ns.err == nil {
+			ns.err = fmt.Errorf("unknown snapshot namespace type %d", n.Type)
+		}
+	}
+	d.adopt(ns)
+	return n, d.err
+}
+
+// cls::rbd::SnapshotNamespaceType values besides the group's and the
+// mirror's.
+const (
+	rbdSnapshotNamespaceTypeUser  = 0
+	rbdSnapshotNamespaceTypeTrash = 2
+)
+
 // rbdMirrorGoSnapshot is one snapshot_get answer: the namespace type, and
 // for a group namespace its group pool, group ID and group snapshot ID.
 type rbdMirrorGoSnapshot struct {
@@ -723,22 +781,16 @@ type rbdMirrorGoSnapshot struct {
 // rbdSnapshotNamespaceTypeMirror is cls::rbd::SNAPSHOT_NAMESPACE_TYPE_MIRROR.
 const rbdSnapshotNamespaceTypeMirror = 3
 
-// decodeRBDMirrorGoSnapshot decodes snapshot_get's cls::rbd::SnapshotInfo
-// with a namespace of any type: a group namespace is decoded, any other is
-// kept as its type.
+// decodeRBDMirrorGoSnapshot decodes snapshot_get's cls::rbd::SnapshotInfo:
+// its namespace of any type decodeRBDSnapshotNamespace knows, fully
+// consumed, of which a group namespace's fields are kept.
 func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
 	var s rbdMirrorGoSnapshot
 	d := &rbdDecoder{data: data}
 	_, body := d.header(1)
 	s.ID = body.u64()
-	_, ns := body.header(1)
-	s.NamespaceType = ns.u32()
-	if s.NamespaceType == rbdSnapshotNamespaceTypeGroup {
-		s.GroupPool, s.GroupID, s.GroupSnapshotID = int64(ns.u64()), ns.str(), ns.str()
-		if err := ns.done(); err != nil {
-			return s, err
-		}
-	}
+	ns, _ := decodeRBDSnapshotNamespace(body)
+	s.NamespaceType, s.GroupPool, s.GroupID, s.GroupSnapshotID = ns.Type, ns.GroupPool, ns.GroupID, ns.GroupSnapshotID
 	s.Name = body.str()
 	_, _, _, _ = body.u64(), body.u32(), body.u32(), body.u32()
 	return s, errors.Join(body.done(), d.done())
@@ -875,9 +927,72 @@ func TestRBDMirrorJournalEventDecoding(t *testing.T) {
 		"op tids differ":              opFinish(7, 8, 0),
 		"trailing namespace bytes":    snapCreate(append(slices.Clone(group), 0)),
 		"unknown event":               append(envelope(5, binary.LittleEndian.AppendUint32(nil, 99)), meta...),
+		// The user namespace is checked as strictly as the group's.
+		"empty namespace envelope":  snapCreate(nil),
+		"truncated user namespace":  snapCreate([]byte{0, 0}),
+		"trailing user namespace":   snapCreate(append(binary.LittleEndian.AppendUint32(nil, 0), 0x63)),
+		"truncated group namespace": snapCreate(group[:len(group)-1]),
+		"unknown namespace":         snapCreate(binary.LittleEndian.AppendUint32(nil, 9)),
 	} {
 		if e, err := decodeRBDMirrorJournalEvent(bad); err == nil {
 			t.Fatal(name, "accepted", e)
+		}
+	}
+}
+
+// TestRBDSnapshotNamespaceDecoding checks every namespace form the
+// decoder knows against hand-built encodings, through snapshot_get's
+// SnapshotInfo, and refuses short and trailing forms of each.
+func TestRBDSnapshotNamespaceDecoding(t *testing.T) {
+	envelope := func(body []byte) []byte {
+		return append(binary.LittleEndian.AppendUint32([]byte{1, 1}, uint32(len(body))), body...)
+	}
+	info := func(ns []byte) []byte {
+		body := append(binary.LittleEndian.AppendUint64(nil, 4), envelope(ns)...)
+		body = append(body, rbdGroupString(nil, "snap")...)
+		body = binary.LittleEndian.AppendUint64(body, 1<<20)
+		body = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(body, 1700000000), 5)
+		body = binary.LittleEndian.AppendUint32(body, 0)
+		return append(binary.LittleEndian.AppendUint32([]byte{1, 1}, uint32(len(body))), body...)
+	}
+	typed := func(kind uint32, fields ...[]byte) []byte {
+		b := binary.LittleEndian.AppendUint32(nil, kind)
+		for _, f := range fields {
+			b = append(b, f...)
+		}
+		return b
+	}
+	u32 := func(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+	u64 := func(v uint64) []byte { return binary.LittleEndian.AppendUint64(nil, v) }
+	str := func(v string) []byte { return rbdGroupString(nil, v) }
+	mirror := typed(rbdSnapshotNamespaceTypeMirror, []byte{0, 1}, u32(1), str("peer-uuid"), str(""), u64(0), u64(0), u32(1), u64(3), u64(5))
+	forms := map[string]struct {
+		ns   []byte
+		kind uint32
+	}{
+		"user":   {typed(rbdSnapshotNamespaceTypeUser), rbdSnapshotNamespaceTypeUser},
+		"group":  {typed(rbdSnapshotNamespaceTypeGroup, u64(2), str("ab"), str("cd")), rbdSnapshotNamespaceTypeGroup},
+		"trash":  {typed(rbdSnapshotNamespaceTypeTrash, str("old"), u32(0)), rbdSnapshotNamespaceTypeTrash},
+		"mirror": {mirror, rbdSnapshotNamespaceTypeMirror},
+	}
+	for name, f := range forms {
+		s, err := decodeRBDMirrorGoSnapshot(info(f.ns))
+		if err != nil || s.ID != 4 || s.Name != "snap" || s.NamespaceType != f.kind || f.kind == rbdSnapshotNamespaceTypeGroup && (s.GroupPool != 2 || s.GroupID != "ab" ||
+			s.GroupSnapshotID != "cd") {
+			t.Fatal(name, "namespace decoded as", s, err)
+		}
+		if _, err := decodeRBDMirrorGoSnapshot(info(append(slices.Clone(f.ns), 0))); err == nil {
+			t.Fatal(name, "namespace with a trailing byte accepted")
+		}
+		if len(f.ns) > 4 {
+			if _, err := decodeRBDMirrorGoSnapshot(info(f.ns[:len(f.ns)-1])); err == nil {
+				t.Fatal(name, "truncated namespace accepted")
+			}
+		}
+	}
+	for name, ns := range map[string][]byte{"empty": nil, "short type": {0, 0}, "unknown type": typed(9)} {
+		if _, err := decodeRBDMirrorGoSnapshot(info(ns)); err == nil {
+			t.Fatal(name, "namespace accepted")
 		}
 	}
 }
