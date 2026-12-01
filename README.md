@@ -211,7 +211,14 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
 - **MDS and CephFS.** Raw MDS commands go to an explicitly selected daemon.
   The opt-in CephFS profile provides sessions, Messenger resume, reconnect and
   bounded metadata, capability and push messages; it is not a mount, and the
-  consumer owns path, inode, cache and writeback state.
+  consumer owns path, inode, cache and writeback state. Replies (`Wait`) and
+  pushes (`Next`) reach the consumer separately, ordered by `Arrival`. A
+  capability message's `IssueSeq` is the cap sequence of the last reply that
+  issued that cap, so a consumer applies that reply before it handles the
+  message, as the native client does on its single connection. Otherwise a
+  revoke of the caps that reply issued can go unacknowledged, and the MDS then
+  holds the lock transition, and every request that needs the lock, without
+  a timeout.
 - **RBD.** RBD has no wire role of its own: its class calls, watches,
   notifications and object I/O are OSD requests, and image layout, locking
   and journal policy belong to the consumer. Without `EnableCephFS` each OSD
