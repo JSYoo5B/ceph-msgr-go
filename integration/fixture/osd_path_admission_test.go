@@ -68,12 +68,23 @@ func TestOSDPathAdmissionAnswersOnlyForItsCapabilities(t *testing.T) {
 		t.Fatal("declared osd-recovery-paths not admitted alone", admitted, err)
 	}
 	for name, change := range map[string]map[string]string{
-		"one-OSD topology": {"CEPH_MSGR_TEST_OSD_REPLICAS": "1"},
-		"host runtime":     {"CEPH_MSGR_TEST_RUNTIME": "host"},
-		"IPv6":             {"CEPH_MSGR_TEST_IP_FAMILY": "6"},
+		"one-OSD topology":  {"CEPH_MSGR_TEST_OSD_REPLICAS": "1"},
+		"four-OSD topology": {"CEPH_MSGR_TEST_OSD_REPLICAS": "4"},
+		"mapped IPv6":       {"CEPH_MSGR_TEST_MAPPED_IPV6": "1"},
+		"undeclared":        {"CEPH_MSGR_TEST_CAPABILITIES": ""},
+		"broad selector":    {"CEPH_MSGR_TEST_RUN": "^TestCephOSD.*Integration$"},
 	} {
 		if p, err := load(change); err == nil && p.admits(capOSDHeartbeat) {
 			t.Fatal("osd-heartbeat admitted on", name)
+		}
+	}
+	// Both cells of the three-replica topology admit it.
+	for name, change := range map[string]map[string]string{
+		"CRC IPv4 host":         {"CEPH_MSGR_TEST_RUNTIME": "host", "CEPH_MSGR_TEST_CONNECTION_MODE": "crc", "CEPH_MSGR_TEST_KEY_TYPE": "aes", "CEPH_MSGR_TEST_SERVICE_CIPHER": "aes"},
+		"secure IPv6 container": {"CEPH_MSGR_TEST_IP_FAMILY": "6"},
+	} {
+		if p, err := load(change); err != nil || !p.admits(capOSDHeartbeat) {
+			t.Fatal("osd-heartbeat refused on", name, err)
 		}
 	}
 }
@@ -86,7 +97,7 @@ func TestOSDHeartbeatRefusesRequestsOutOfOrder(t *testing.T) {
 	if err := c.osdHeartbeatRequest(context.Background(), out, []string{"1", "cut", "2"}); err == nil {
 		t.Fatal("a cut without the capability was accepted")
 	}
-	c.profile = profile{osd: "1", osdReplicas: "3", osdStore: "bluestore", osdProfile: "replicated-pg-v8", runtime: "container", ipFamily: "4",
+	c.profile = profile{osd: "1", osdReplicas: "3", osdStore: "bluestore", osdProfile: "replicated-pg-v8", runtime: "container", ipFamily: "4", mappedIPv6: "0",
 		testRun: "^TestCephOSDHeartbeatClusterNetworkIntegration$", capabilities: "osd-heartbeat"}
 	if !c.profile.admits(capOSDHeartbeat) {
 		t.Fatal("the direct profile does not admit osd-heartbeat")

@@ -22,7 +22,9 @@ import (
 // internal/integration/osd_heartbeat_topology_integration_helpers_test.go
 // and docs/guides/fault-injection.md) through the provider's public API on
 // this fixture's three OSDs, which its capability gives a separate cluster
-// network (ceph.NetworkConfig.WithSeparateClusterNetwork).
+// network (ceph.NetworkConfig.WithSeparateClusterNetwork; the provider
+// refuses it with IPv4-mapped IPv6 addresses, and with IPv6 both bridges
+// carry the IPv6 subnets).
 //
 // Pinned ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc check_failure: the MON
 // marks an OSD down once failure reports from at least
@@ -52,7 +54,7 @@ import (
 // started when the fixture terminates.
 var capOSDHeartbeat = defineCapability("osd-heartbeat",
 	"give the three OSDs a separate cluster network and let one test cut one OSD's cluster endpoint, then restore the endpoint and start the OSD",
-	"OSD=1 OSD_STORE=bluestore OSD_REPLICAS=3 RUNTIME=container IP_FAMILY=4", nil)
+	"OSD=1 OSD_STORE=bluestore OSD_REPLICAS=3 MAPPED_IPV6=0", nil)
 
 const (
 	osdHeartbeatReceiptFile = "osd-heartbeat-receipt.json"

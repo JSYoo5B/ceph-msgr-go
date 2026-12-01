@@ -234,7 +234,8 @@ func heartbeatControl(t *testing.T, ctx context.Context, action string, target i
 // established: a daemon that keeps running under packet loss, the heartbeat
 // messages themselves (the product has no OSD role), and other topologies.
 //
-//scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdheartbeatclusternetwork key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-heartbeat
+//scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdheartbeatclusternetwork key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-heartbeat
+//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdheartbeatclusternetwork key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8 capabilities=osd-heartbeat
 //scenario:covers Daemon-to-daemon
 //scenario:covers CLIENT to OSD
 //fixture:isolated cuts one OSD's cluster endpoint until the OSD exits, then restores the endpoint and starts it
