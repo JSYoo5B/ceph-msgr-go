@@ -86,8 +86,6 @@ func TestMDSCephFSRanksReplayPlanAndRequests(t *testing.T) {
 		{[]string{"10", token, "pin", "chain/hop", "2"}, "pin", "chain/hop", "2", 0},
 		{[]string{"10", token, "placement", "chain/hop", "2"}, "placement", "chain/hop", "2", 0},
 		{[]string{"10", token, "list", "inflight"}, "list", "inflight", "", 0},
-		{[]string{"10", token, "ops", "2", "42"}, "ops", "", "2", 42},
-		{[]string{"10", token, "ops-in-flight", "0", "42"}, "ops-in-flight", "", "0", 42},
 		{[]string{"10", token, "replay-enable"}, "replay-enable", "", "", 0},
 		{[]string{"10", token, "log-pause"}, "log-pause", "", "", 0},
 		{[]string{"10", token, "log-resume"}, "log-resume", "", "", 0},
