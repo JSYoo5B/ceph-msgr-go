@@ -13,17 +13,19 @@ from its own trusted revision, like the result gate, and runs it twice:
       and NATIVE_OWNER_TOKEN.
   native_inventory.py record --directory DIR [--runner-exited EPOCH]
       right after the runner step: lists the engine again, reads the
-      session the fixture announced in DIR/ceph-tests.log, and writes
+      sessions announced in DIR/ceph-tests.log, and writes
       DIR/cleanup-inventory.json with the verdict. native_terminal.py
       copies that verdict into result.json as native_cleanup.
 
 What the job owns:
 
 - Docker containers, networks and volumes labelled with a Testcontainers
-  session (org.testcontainers.sessionId) that the fixture announced in the
-  log ("Testcontainers session: <id>", integration/fixture/session.go).
-  The provider and the fixture label every container, network and volume
-  they create with that session. The session's own reaper container
+  session (org.testcontainers.sessionId) announced in the log
+  ("Testcontainers session: <id>", integration/fixture/session.go). The
+  session is derived from a process's parent, so every process that creates
+  resources announces its own: the runner, and a routed RGW checkpoint's
+  go test child (rgwNativeStartFixture). The provider and the fixture label
+  every container, network and volume they create with that session. The session's own reaper container
   (org.testcontainers.reaper=true) is the one owned container allowed to
   remain: it removes itself and its session's resources once the runner's
   connection has been closed for its reconnection timeout.
@@ -47,7 +49,8 @@ Verdicts:
 - leaked: an owned resource other than the reaper remains; the record lists
   each one. A leak is a leak whatever else could not be observed.
 - inconclusive: nothing owned was seen to remain, but the inventory could
-  not establish that: no snapshot, a failed listing, an unattributed
+  not establish that: no snapshot, no announced session, a failed listing
+  of any kind (the kinds that were listed still count), an unattributed
   resource, an announced session that already existed at the snapshot
   (whose resources are then treated as another run's), no process table,
   or a record finished REAPER_WINDOW seconds or more after the runner
@@ -57,8 +60,9 @@ Verdicts:
 
 Limits: images, the build and module caches and files outside the private
 TMPDIR are not owned resources. A child that drops NATIVE_OWNER_TOKEN from
-its environment, or a resource created with a session the fixture also
-announced for someone else's run, is outside this record.
+its environment is outside this record, and a process that creates
+resources without announcing its session leaves them unattributed, so the
+record is inconclusive rather than verified.
 """
 import argparse
 import json
@@ -105,30 +109,38 @@ class InventoryError(Exception):
 
 
 def docker_resources(run=subprocess.run):
-    """{kind: [resource]} of the whole engine; InventoryError if a listing fails."""
-    result = {}
+    """({kind: [resource]}, [error]) of the whole engine. A kind whose
+    listing fails is left out with its error; the other kinds' observations
+    are kept, so a leak seen in one listing survives another's failure."""
+    result, errors = {}, []
     for kind, (argv, template) in LISTINGS.items():
         try:
-            done = run(argv + [template], capture_output=True, text=True,
-                       timeout=DOCKER_TIMEOUT, check=False)
-        except (OSError, subprocess.SubprocessError) as error:
-            raise InventoryError("docker %s listing: %s" % (kind, error)) from error
-        if done.returncode != 0:
-            raise InventoryError("docker %s listing exited %d: %s"
-                                 % (kind, done.returncode, done.stderr.strip()[:500]))
-        items = []
-        for line in done.stdout.splitlines():
-            if not line.strip():
-                continue
-            try:
-                item = json.loads(line)
-            except ValueError as error:
-                raise InventoryError("docker %s listing: undecodable line %r" % (kind, line[:200])) from error
-            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
-                raise InventoryError("docker %s listing: no identity in %r" % (kind, line[:200]))
-            items.append(item)
-        result[kind] = items
-    return result
+            result[kind] = _listing(kind, argv + [template], run)
+        except InventoryError as error:
+            errors.append(str(error))
+    return result, errors
+
+
+def _listing(kind, argv, run):
+    try:
+        done = run(argv, capture_output=True, text=True, timeout=DOCKER_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise InventoryError("docker %s listing: %s" % (kind, error)) from error
+    if done.returncode != 0:
+        raise InventoryError("docker %s listing exited %d: %s"
+                             % (kind, done.returncode, done.stderr.strip()[:500]))
+    items = []
+    for line in done.stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError as error:
+            raise InventoryError("docker %s listing: undecodable line %r" % (kind, line[:200])) from error
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
+            raise InventoryError("docker %s listing: no identity in %r" % (kind, line[:200]))
+        items.append(item)
+    return items
 
 
 def owned_processes(token, proc=Path("/proc"), own_pid=None):
@@ -175,8 +187,10 @@ def classify(before, after, announced, paths, processes, runner_exited, finished
     """The cleanup record of one job.
 
     before: the snapshot's {kind: [resource]} or None; after: the current
-    {kind: [resource]} or None (listing failed, its reason in problems);
-    announced: the sessions the fixture announced; paths and processes: the
+    {kind: [resource]} or None; a kind missing from either was not listed
+    (its error in problems), and the kinds that were listed still count.
+    announced: the sessions the runner and its checkpoint processes
+    announced; paths and processes: the
     leftovers found, or None when they could not be read (reason in
     problems); runner_exited: epoch seconds or None; finished: epoch seconds
     of this inventory."""
@@ -187,6 +201,12 @@ def classify(before, after, announced, paths, processes, runner_exited, finished
     claimed = set(announced)
     if before is None:
         reasons.append("no pre-run snapshot of the engine")
+    else:
+        reasons.extend("no pre-run listing of %s" % kind for kind in KINDS if kind not in before)
+    if after is None:
+        reasons.append("no listing of the engine after the runner")
+    else:
+        reasons.extend("no listing of %s after the runner" % kind for kind in KINDS if kind not in after)
     before_ids = set()
     before_sessions = set()
     for kind in KINDS:
@@ -199,6 +219,10 @@ def classify(before, after, announced, paths, processes, runner_exited, finished
     for session in sorted(claimed & before_sessions):
         reasons.append("announced session %s already had resources at the snapshot" % session)
     claimed -= before_sessions
+    if not claimed:
+        # Without an announced session of its own no labelled resource can
+        # be this job's, so an empty owned set would establish nothing.
+        reasons.append("the runner announced no Testcontainers session")
     if after is not None:
         for kind in KINDS:
             for item in after.get(kind, []):
@@ -250,8 +274,11 @@ def snapshot(directory, list_resources=docker_resources, now=time.time):
     tmpdir = root / TMPDIR
     tmpdir.mkdir(mode=0o700)
     token = secrets.token_hex(16)
+    # A failed listing is recorded, not raised: the runner still gets its
+    # private TMPDIR and token, and the record names the missing kind.
+    docker, errors = list_resources()
     state = {"schema_version": SCHEMA_VERSION, "taken": now(), "token": token,
-             "tmpdir": str(tmpdir), "docker": list_resources()}
+             "tmpdir": str(tmpdir), "docker": docker, "docker_errors": errors}
     path = root / BEFORE
     with path.open("x") as handle:
         json.dump(state, handle, indent=2)
@@ -267,14 +294,12 @@ def record(directory, runner_exited=None, list_resources=docker_resources,
     try:
         state = json.loads((root / BEFORE).read_text())
         before, token, tmpdir = state["docker"], state["token"], state["tmpdir"]
+        problems.extend("pre-run %s" % error for error in state.get("docker_errors", []))
     except (OSError, ValueError, KeyError, TypeError) as error:
         problems.append("pre-run snapshot unreadable: %s" % error)
         before = None
-    try:
-        after = list_resources()
-    except InventoryError as error:
-        problems.append(str(error))
-        after = None
+    after, errors = list_resources()
+    problems.extend(errors)
     try:
         announced = announced_sessions((root / LOG).read_text(errors="replace"))
     except OSError as error:
@@ -319,7 +344,7 @@ def main(argv=None):
     if args.command == "snapshot":
         try:
             state = snapshot(args.directory)
-        except (InventoryError, OSError) as error:
+        except OSError as error:
             print("native_inventory: %s" % error, file=sys.stderr)
             return 1
         print("tmpdir=%s" % state["tmpdir"])

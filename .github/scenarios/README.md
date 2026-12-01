@@ -172,7 +172,8 @@ request.
 
 Every native job also records what it still owns after its runner exits
 (`tools/native_inventory.py`): the containers, networks and volumes of the
-Testcontainers session the fixture announces, the entries left in the
+Testcontainers sessions announced by the runner and by any process it starts
+that creates resources (a routed RGW checkpoint), the entries left in the
 runner's private `TMPDIR` and the processes still carrying the run's token,
 listed against a snapshot taken before the runner so that another run's
 resources never count. `result.json` reports it as `native_cleanup`:

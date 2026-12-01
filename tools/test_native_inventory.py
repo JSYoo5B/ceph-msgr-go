@@ -12,6 +12,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "native-scenarios.yml"
 OURS = "a" * 64
 OTHER = "b" * 64
 LATE = "c" * 64
+# A routed RGW checkpoint's go test child, a session of its own.
+CHILD = "d" * 64
 
 
 def container(id, session="", reaper="", image="quay.io/ceph/ceph"):
@@ -93,6 +95,48 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in result["unattributed"]], ["late-mon"])
         self.assertFalse(any(result["leaked"].values()))
 
+    def test_without_an_announcement_nothing_is_verified(self):
+        # No marker and nothing new on the engine: an empty owned set would
+        # establish nothing without the job's identity.
+        result = classify(BEFORE, announced=())
+        self.assertEqual(result["verdict"], "inconclusive")
+        self.assertIn("the runner announced no Testcontainers session", result["reasons"])
+        self.assertEqual(result["unattributed"], [])
+        # A pre-existing session announced alone leaves no identity either.
+        self.assertIn("the runner announced no Testcontainers session",
+                      classify(BEFORE, announced=(OTHER,))["reasons"])
+
+    def test_a_routed_checkpoint_child_session_is_owned(self):
+        child_ryuk = container("child-ryuk", CHILD, "true", "testcontainers/ryuk:0.14.0")
+        both = (OURS, CHILD)
+        result = classify(after(containers=[child_ryuk]), announced=both)
+        self.assertEqual(result["verdict"], "verified", result["reasons"])
+        self.assertEqual(sorted(r["id"] for r in result["reapers"]), ["child-ryuk", "our-ryuk"])
+        leaked = classify(after(containers=[child_ryuk, container("rgw-mon", CHILD)],
+                                networks=[network("rgw-net", CHILD)], volumes=[volume("rgw-vol", CHILD)]),
+                          announced=both)
+        self.assertEqual(leaked["verdict"], "leaked")
+        self.assertEqual({k: [i["id"] for i in v] for k, v in leaked["leaked"].items() if v},
+                         {"containers": ["rgw-mon"], "networks": ["rgw-net"], "volumes": ["rgw-vol"]})
+        # Without the child's announcement the same leftovers are only
+        # unattributed: the gap this announcement closes.
+        self.assertEqual(classify(after(containers=[container("rgw-mon", CHILD)]))["verdict"], "inconclusive")
+
+    def test_a_failed_listing_keeps_the_other_kinds_leaks(self):
+        current = after(containers=[container("our-mon", OURS)])
+        del current["networks"]
+        result = classify(current, problems=["docker networks listing exited 1: x"])
+        self.assertEqual(result["verdict"], "leaked")
+        self.assertEqual([i["id"] for i in result["leaked"]["containers"]], ["our-mon"])
+        self.assertIn("no listing of networks after the runner", result["reasons"])
+        # Without a leak the missing kind makes it inconclusive, before or after.
+        clean = after()
+        del clean["volumes"]
+        self.assertEqual(classify(clean)["verdict"], "inconclusive")
+        partial = dict(BEFORE)
+        del partial["containers"]
+        self.assertIn("no pre-run listing of containers", classify(after(), before=partial)["reasons"])
+
     def test_without_an_announcement_the_jobs_own_reaper_is_unattributed(self):
         # A tested revision without the announcement cannot be verified.
         result = classify(after(), announced=())
@@ -145,7 +189,8 @@ class ListingTests(unittest.TestCase):
     def test_lines_decode_with_their_labels(self):
         run = FakeRun({"containers": (0, json.dumps(container("x", OURS, "true")) + "\n\n"),
                        "volumes": (0, json.dumps(volume("v", OTHER)) + "\n")})
-        resources = inv.docker_resources(run)
+        resources, errors = inv.docker_resources(run)
+        self.assertEqual(errors, [])
         self.assertEqual(resources["containers"][0]["session"], OURS)
         self.assertEqual(resources["networks"], [])
         self.assertEqual(resources["volumes"][0]["id"], "v")
@@ -156,10 +201,17 @@ class ListingTests(unittest.TestCase):
         self.assertIn("--all", run.calls[0])
         self.assertIn("--no-trunc", run.calls[1])
 
-    def test_a_failed_or_undecodable_listing_raises(self):
-        for outputs in ({"networks": (1, "")}, {"volumes": (0, "not json\n")}, {"containers": (0, '{"id": ""}\n')}):
-            with self.subTest(outputs=outputs), self.assertRaises(inv.InventoryError):
-                inv.docker_resources(FakeRun(outputs))
+    def test_a_failed_or_undecodable_listing_is_left_out_with_its_error(self):
+        leak = json.dumps(container("our-mon", OURS)) + "\n"
+        for kind, outputs in (("networks", {"networks": (1, "")}), ("volumes", {"volumes": (0, "not json\n")}),
+                              ("networks", {"networks": (0, '{"id": ""}\n')})):
+            with self.subTest(outputs=outputs):
+                resources, errors = inv.docker_resources(FakeRun(dict(outputs, containers=(0, leak))))
+                self.assertEqual(len(errors), 1)
+                self.assertTrue(errors[0].startswith("docker %s listing" % kind))
+                self.assertNotIn(kind, resources)
+                # The kind observed before the failure is kept.
+                self.assertEqual(resources["containers"][0]["id"], "our-mon")
 
     def test_templates_are_valid_json_shapes(self):
         # Replace each Go template action by a JSON string and decode.
@@ -197,11 +249,11 @@ class RecordTests(unittest.TestCase):
         self.root = Path(temp.name)
 
     def run_job(self, after_state, log, leave=None, exited=100, finished=101):
-        state = inv.snapshot(self.root, list_resources=lambda: BEFORE, now=lambda: 90)
+        state = inv.snapshot(self.root, list_resources=lambda: (BEFORE, []), now=lambda: 90)
         if leave:
             (Path(state["tmpdir"]) / leave).mkdir()
         (self.root / inv.LOG).write_text(log)
-        return inv.record(self.root, exited, list_resources=lambda: after_state,
+        return inv.record(self.root, exited, list_resources=lambda: (after_state, []),
                           processes=lambda token: [], now=lambda: finished)
 
     def test_a_clean_run_is_verified_and_recorded(self):
@@ -221,19 +273,33 @@ class RecordTests(unittest.TestCase):
     def test_snapshot_and_record_refuse_to_overwrite(self):
         self.run_job(after(), "")
         with self.assertRaises(FileExistsError):
-            inv.snapshot(self.root, list_resources=lambda: BEFORE)
+            inv.snapshot(self.root, list_resources=lambda: (BEFORE, []))
         with self.assertRaises(FileExistsError):
-            inv.record(self.root, 1, list_resources=lambda: BEFORE, processes=lambda token: [])
+            inv.record(self.root, 1, list_resources=lambda: (BEFORE, []), processes=lambda token: [])
 
     def test_a_missing_snapshot_or_failed_listing_is_inconclusive(self):
         (self.root / inv.LOG).write_text("Testcontainers session: %s\n" % OURS)
 
         def failing():
-            raise inv.InventoryError("docker containers listing exited 1: no daemon")
+            return {}, ["docker containers listing exited 1: no daemon"]
         result = inv.record(self.root, 100, list_resources=failing, processes=lambda token: [], now=lambda: 101)
         self.assertEqual(result["verdict"], "inconclusive")
         self.assertTrue(result["reasons"][0].startswith("pre-run snapshot unreadable"))
         self.assertIn("docker containers listing exited 1: no daemon", result["reasons"])
+
+    def test_a_partial_snapshot_still_gives_the_runner_its_identity(self):
+        partial = {"containers": BEFORE["containers"], "networks": BEFORE["networks"]}
+        state = inv.snapshot(self.root, list_resources=lambda: (partial, ["docker volumes listing exited 1: x"]),
+                             now=lambda: 90)
+        self.assertTrue(Path(state["tmpdir"]).is_dir())
+        self.assertRegex(state["token"], r"^[0-9a-f]{32}$")
+        (self.root / inv.LOG).write_text("Testcontainers session: %s\n" % OURS)
+        leak = after(containers=[container("our-mon", OURS)])
+        result = inv.record(self.root, 100, list_resources=lambda: (leak, []), processes=lambda token: [],
+                            now=lambda: 101)
+        self.assertEqual(result["verdict"], "leaked")
+        self.assertIn("pre-run docker volumes listing exited 1: x", result["reasons"])
+        self.assertIn("no pre-run listing of volumes", result["reasons"])
 
     def test_announcements_are_whole_lines(self):
         log = ("Testcontainers session: %s\r\n  Testcontainers session: %s\nTestcontainers session: %sx\n"
@@ -245,6 +311,11 @@ class RecordTests(unittest.TestCase):
         prefix = re.search(r'const sessionMarkerPrefix = "([^"]*)"', source)[1]
         self.assertTrue(inv.SESSION_MARKER.pattern.startswith("(?m)^" + re.escape(prefix).replace("\\ ", " ")))
         self.assertIn("announceSession(os.Stderr)", (ROOT / "integration/fixture/main.go").read_text())
+        # The routed checkpoint's go test child announces its own session
+        # before it starts its cluster.
+        checkpoint = (ROOT / "integration/fixture/rgw_native_fixture_test.go").read_text()
+        start = checkpoint.index("func rgwNativeStartFixture(")
+        self.assertLess(checkpoint.index("announceSession(os.Stdout)", start), checkpoint.index("rgw.Run(", start))
 
     def test_cli_runner_exit_time(self):
         self.assertIsNone(inv.epoch(""))

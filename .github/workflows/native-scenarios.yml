@@ -265,8 +265,9 @@ jobs:
           NATIVE_OWNER_TOKEN: ${{ steps.inventory_before.outputs.token }}
       # Directly after the runner, before the session's reaper may remove
       # what the runner left: the job's own containers, networks, volumes,
-      # TMPDIR entries and processes, scoped by the session the fixture
-      # announced. The recorder turns it into native_cleanup.
+      # TMPDIR entries and processes, scoped by the sessions the runner and
+      # its checkpoint processes announced. The recorder turns it into
+      # native_cleanup.
       - name: Record what the job still owns after the fixture runner
         if: always() && steps.inventory_before.outcome == 'success' && steps.ceph.outcome != 'skipped'
         continue-on-error: true
