@@ -92,6 +92,16 @@ their union in test_run, the row identifiers in scenarios and its first row in
 scenario. sharing lists, per configuration, the shareable and isolated rows
 and the default coverage's job count.
 
+GitHub generates at most MATRIX_JOB_LIMIT jobs from one matrix, so plan also
+cuts its planned jobs, in order, into consecutive batches of at most that many
+(`batches`, each {"batch": N, "include": [...]}, and their numbers in
+`batch_ids`). A fixture sequence is one job and never spans two batches. The
+controllers (ci-command.yml, periodic.yml) call native-scenarios.yml once per
+batch, and a job is identified in its run by its batch and its index within
+the batch. `include` keeps every planned job for the explanation and for the
+aggregate verdict (native_verdict.py); a controller never passes it to the
+native workflow. batch_problems checks a plan's batches against its jobs.
+
 validate refuses a documented `env ID` of an unknown row, a documented `env`
 that is not this checked form, and a hand-written reproduction that selects
 the exact test of a row with capabilities but does not declare them. It also
@@ -157,6 +167,9 @@ DOCUMENTED_RUNNER = re.compile(r"integration/run\.sh|integration/fixture run ")
 MAX_SEQUENCE_ROWS = 8
 # Matrix parameters only the planner sets, for a fixture sequence.
 SEQUENCE_PARAMS = ("test_sequence", "scenarios", "sequence_rows")
+# The most jobs GitHub generates from one matrix; native-scenarios.yml expands
+# one batch of the plan per call.
+MATRIX_JOB_LIMIT = 256
 
 
 class PlanError(Exception):
@@ -655,11 +668,54 @@ def job_parameters(job):
                 sequence_rows=str(len(job)), test_run="|".join(runs), test_sequence=" ".join(runs))
 
 
+def batches(include, limit=MATRIX_JOB_LIMIT):
+    """The planned jobs in consecutive batches of at most limit jobs, in
+    order, each numbered from 0."""
+    return [{"batch": number, "include": include[start:start + limit]}
+            for number, start in enumerate(range(0, len(include), limit))]
+
+
+def job_rows(job):
+    """The row identifiers one planned job runs, in order."""
+    return job.get("scenarios", job["scenario"]).split()
+
+
+def batch_problems(planned, limit=MATRIX_JOB_LIMIT):
+    """Why a plan's batches do not dispatch each of its jobs exactly once,
+    in order, within the matrix limit; empty when they do."""
+    problems = []
+    chunks = planned.get("batches")
+    if not isinstance(chunks, list):
+        return ["the plan has no batches"]
+    if planned.get("batch_ids") != list(range(len(chunks))):
+        problems.append("batch_ids %r do not number the %d batches" % (planned.get("batch_ids"), len(chunks)))
+    dispatched = []
+    for number, chunk in enumerate(chunks):
+        if not isinstance(chunk, dict) or chunk.get("batch") != number or not isinstance(chunk.get("include"), list):
+            problems.append("batch %d is not {\"batch\": %d, \"include\": [...]}" % (number, number))
+            continue
+        if not chunk["include"]:
+            problems.append("batch %d is empty" % number)
+        if len(chunk["include"]) > limit:
+            problems.append("batch %d has %d jobs, more than the matrix limit of %d" % (number, len(chunk["include"]), limit))
+        dispatched += chunk["include"]
+    if dispatched != planned.get("include"):
+        problems.append("the batches dispatch %d jobs, not the %d planned jobs in order"
+                        % (len(dispatched), len(planned.get("include") or [])))
+    rows = [row for job in dispatched for row in job_rows(job)]
+    problems += ["row %s is dispatched %d times" % (row, rows.count(row)) for row in sorted(set(rows)) if rows.count(row) > 1]
+    return problems
+
+
 def matrix(entries, declared=None):
     native = [entry for entry in entries if "check" not in entry["params"]]
+    include = [job_parameters(job) for job in jobs(native, declared)]
+    chunks = batches(include)
     return {
-        "include": [job_parameters(job) for job in jobs(native, declared)],
+        "include": include,
         "fixed": [entry["params"]["check"] for entry in entries if "check" in entry["params"]],
+        "batches": chunks,
+        "batch_ids": [chunk["batch"] for chunk in chunks],
     }
 
 
@@ -796,6 +852,11 @@ def main(argv=None):
             for job in sequences:
                 print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)
             print("%d native jobs" % len(planned["include"]), file=sys.stderr)
+            print("%d batches of at most %d jobs: %s" % (len(planned["batches"]), MATRIX_JOB_LIMIT, " ".join(
+                str(len(chunk["include"])) for chunk in planned["batches"]) or "none"), file=sys.stderr)
+            problems = batch_problems(planned)
+            if problems:
+                raise PlanError("; ".join(problems))
             print(json.dumps(planned, separators=(",", ":")))
     except PlanError as error:
         print("scenario_plan: %s" % error, file=sys.stderr)

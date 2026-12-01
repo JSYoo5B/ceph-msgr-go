@@ -148,7 +148,7 @@ class RevisionTests(unittest.TestCase):
             arguments = [word for selector in selectors for word in ("--select", selector)]
             code, out, err = self.plan("plan", "--revision", revision, *arguments)
             self.assertEqual(code, 0, err)
-            self.assertEqual(json.loads(out), {"include": [], "fixed": wanted})
+            self.assertEqual(json.loads(out), {"include": [], "fixed": wanted, "batches": [], "batch_ids": []})
         for selectors in ([fixed[0], "osd.a"], [fixed[0], "group:osd"]):
             arguments = [word for selector in selectors for word in ("--select", selector)]
             code, _, err = self.plan("plan", "--revision", revision, *arguments)
