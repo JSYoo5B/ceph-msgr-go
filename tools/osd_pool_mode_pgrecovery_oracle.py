@@ -6,7 +6,9 @@ from backfill (Ceph 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964):
 
 - the state, the primary's map epoch, and the up and acting sets
   (src/osd/PeeringState.cc PeeringState::dump_peering_state);
-- the primary's own last_update, last_complete and log_tail, and its
+- the answering OSD's own pgid (with s<shard> for an erasure-coded PG),
+  which tells which shard's info the reply carries, and that OSD's
+  last_update, last_complete and log_tail, and its
   stat_sum counts num_objects, num_objects_recovered and
   num_objects_degraded (src/osd/osd_types.cc pg_info_t::dump and
   object_stat_sum_t::dump);
@@ -30,6 +32,9 @@ from osd_pool_oracle import SLOTS, find_pool, integer, oracle_mode, pool_name
 
 MAX_QUERY_BYTES = 4 << 20
 PGID = re.compile(r"[0-9]{1,10}\.[0-9a-f]{1,8}")
+# spg_t as pg_info_t::dump prints it: the pgid, and s<shard> for a shard of
+# an erasure-coded PG.
+SPGID = re.compile(r"[0-9]{1,10}\.[0-9a-f]{1,8}(s[0-9]{1,3})?")
 EVERSION = re.compile(r"[0-9]{1,10}'[0-9]{1,20}")
 # One pg_shard_t: osd for a replicated PG, osd(shard) for an erasure-coded one.
 PEER = re.compile(r"(0|[1-9][0-9]{0,9})(\((0|[1-9][0-9]{0,2})\))?")
@@ -41,6 +46,12 @@ STATS = ("num_objects", "num_objects_recovered", "num_objects_degraded")
 def eversion(value, label):
     if not isinstance(value, str) or not EVERSION.fullmatch(value):
         raise ValueError("pg query %s is not an eversion" % label)
+    return value
+
+
+def spgid(value):
+    if not isinstance(value, str) or not SPGID.fullmatch(value):
+        raise ValueError("pg query info has no usable pgid")
     return value
 
 
@@ -105,7 +116,8 @@ def parse(raw):
         raise ValueError("pg query has no usable peer_info array")
     parsed = {"state": document["state"], "epoch": document["epoch"],
               "up": osd_set(document["up"], "up"), "acting": osd_set(document["acting"], "acting"),
-              "info": {"last_update": eversion(info.get("last_update"), "info last_update"),
+              "info": {"pgid": spgid(info.get("pgid")),
+                       "last_update": eversion(info.get("last_update"), "info last_update"),
                        "last_complete": eversion(info.get("last_complete"), "info last_complete"),
                        "log_tail": eversion(info.get("log_tail"), "info log_tail")},
               "stat_sum": stat_sum(info), "peers": [], "backfill_targets": backfill_targets(document["recovery_state"])}

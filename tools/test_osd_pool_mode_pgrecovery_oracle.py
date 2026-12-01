@@ -44,7 +44,7 @@ class PGRecovery(unittest.TestCase):
         result = pgrecovery.mode_pgrecovery(rados, "cluster", {"pgid": "6.0", "osd": 1}, None)["pg_recovery"]
         self.assertEqual(result["state"], "active+undersized+degraded+remapped+backfilling")
         self.assertEqual((result["epoch"], result["up"], result["acting"]), (30, [1, 2, 0], [1, 2147483647, 0]))
-        self.assertEqual(result["info"], {"last_update": "30'85", "last_complete": "30'85", "log_tail": "30'74"})
+        self.assertEqual(result["info"], {"pgid": "6.0s0", "last_update": "30'85", "last_complete": "30'85", "log_tail": "30'74"})
         self.assertEqual(result["stat_sum"], {"num_objects": 85, "num_objects_recovered": 5, "num_objects_degraded": 85})
         self.assertEqual(result["peers"][1], {"peer": "2(1)", "last_update": "30'85", "last_complete": "30'85", "last_backfill": "MIN"})
         self.assertEqual(result["backfill_targets"], ["2(1)"])
@@ -94,6 +94,8 @@ class PGRecovery(unittest.TestCase):
             "string acting": lambda d: d.update(acting=["1"]),
             "empty state": lambda d: d.update(state=""),
             "no log tail": lambda d: d["info"].pop("log_tail"),
+            "no info pgid": lambda d: d["info"].pop("pgid"),
+            "malformed info pgid": lambda d: d["info"].update(pgid="6.0(0)"),
             "not an eversion": lambda d: d["info"].update(last_update="latest"),
             "no stat_sum": lambda d: d["info"].pop("stats"),
             "negative recovered": lambda d: d["info"]["stats"]["stat_sum"].update(num_objects_recovered=-1),
