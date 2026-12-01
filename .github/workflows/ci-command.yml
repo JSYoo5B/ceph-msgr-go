@@ -67,6 +67,9 @@ jobs:
       accepted: ${{ steps.verdict.outputs.accepted }}
       sha: ${{ steps.pull.outputs.sha }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      native: ${{ steps.plan.outputs.native }}
+      has_checks: ${{ steps.plan.outputs.has_checks }}
+      checks: ${{ steps.plan.outputs.checks }}
       selectors: ${{ steps.parse.outputs.selectors }}
       number: ${{ steps.parse.outputs.number }}
     steps:
@@ -133,9 +136,16 @@ jobs:
           git fetch --no-tags --depth=1 origin "$SHA"
           args=()
           for selector in $SELECTORS; do args+=(--select "$selector"); done
-          if matrix=$(python3 tools/scenario_plan.py plan --revision "$SHA" "${args[@]}" 2> "$RUNNER_TEMP/plan.txt"); then
-            echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-            printf '%s\n' "$matrix" > "$RUNNER_TEMP/native-plan.json"
+          # The plan stays in a file and one job output; the decisions read
+          # only its small outputs (scenario_plan.py outputs), since one
+          # environment string is limited to 128 KiB on Linux.
+          if python3 tools/scenario_plan.py plan --revision "$SHA" "${args[@]}" \
+              > "$RUNNER_TEMP/native-plan.json" 2> "$RUNNER_TEMP/plan.txt" &&
+            python3 tools/scenario_plan.py outputs "$RUNNER_TEMP/native-plan.json" \
+              > "$RUNNER_TEMP/plan-outputs.txt" 2>> "$RUNNER_TEMP/plan.txt"; then
+            echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
+            cat "$RUNNER_TEMP/plan-outputs.txt" >> "$GITHUB_OUTPUT"
+            echo "planned=true" >> "$GITHUB_OUTPUT"
           else
             echo "reason=$(tr '\n' ' ' < "$RUNNER_TEMP/plan.txt")" >> "$GITHUB_OUTPUT"
           fi
@@ -146,7 +156,7 @@ jobs:
           REFUSAL: ${{ steps.parse.outputs.reason }}
           PULL: ${{ steps.pullcheck.outputs.pull }}
           PULL_REFUSAL: ${{ steps.pullcheck.outputs.reason }}
-          MATRIX: ${{ steps.plan.outputs.matrix }}
+          PLANNED: ${{ steps.plan.outputs.planned }}
           PLAN_REFUSAL: ${{ steps.plan.outputs.reason }}
           TARGET: ${{ steps.parse.outputs.target }}
         run: |
@@ -154,7 +164,7 @@ jobs:
           if test "$COMMAND" = refused; then reason=$REFUSAL
           elif test "$COMMAND" = accepted; then
             if test "$TARGET" = pull && test "$PULL" != accepted; then reason=$PULL_REFUSAL
-            elif test -z "$MATRIX"; then reason=${PLAN_REFUSAL:-the selectors could not be resolved}
+            elif test "$PLANNED" != true; then reason=${PLAN_REFUSAL:-the selectors could not be resolved}
             fi
           else
             echo "accepted=false" >> "$GITHUB_OUTPUT"
@@ -200,7 +210,7 @@ jobs:
   run:
     name: Scenarios
     needs: request
-    if: needs.request.outputs.accepted == 'true' && fromJSON(needs.request.outputs.matrix).batch_ids[0] != null
+    if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:
       contents: read
     # One call per batch; one batch at a time keeps the request within one
@@ -218,7 +228,7 @@ jobs:
   verdict:
     name: Native aggregate verdict
     needs: [request, run]
-    if: always() && needs.request.outputs.accepted == 'true' && fromJSON(needs.request.outputs.matrix).batch_ids[0] != null
+    if: always() && needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -250,12 +260,12 @@ jobs:
   checks:
     name: Selected platform checks
     needs: request
-    if: needs.request.outputs.accepted == 'true' && fromJSON(needs.request.outputs.matrix).fixed[0] != null
+    if: needs.request.outputs.accepted == 'true' && needs.request.outputs.has_checks == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/platform-checks.yml
     with:
-      matrix: ${{ needs.request.outputs.matrix }}
+      matrix: ${{ needs.request.outputs.checks }}
       ref: ${{ needs.request.outputs.sha }}
 
   report:
@@ -281,8 +291,8 @@ jobs:
           SELECTORS: ${{ needs.request.outputs.selectors }}
           NATIVE: ${{ needs.run.result == 'success' && needs.verdict.result || needs.run.result }}
           CHECKS: ${{ needs.checks.result }}
-          HAS_NATIVE: ${{ fromJSON(needs.request.outputs.matrix).batch_ids[0] != null }}
-          HAS_CHECKS: ${{ fromJSON(needs.request.outputs.matrix).fixed[0] != null }}
+          HAS_NATIVE: ${{ needs.request.outputs.native == 'true' }}
+          HAS_CHECKS: ${{ needs.request.outputs.has_checks == 'true' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           RESULT=success

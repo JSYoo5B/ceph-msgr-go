@@ -33,6 +33,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      native: ${{ steps.plan.outputs.native }}
+      checks: ${{ steps.plan.outputs.checks }}
       scenarios: ${{ steps.plan.outputs.scenarios }}
       sha: ${{ steps.plan.outputs.sha }}
     steps:
@@ -53,6 +55,8 @@ jobs:
           python3 tools/scenario_plan.py validate
           python3 tools/scenario_plan.py plan --select all > "$RUNNER_TEMP/native-plan.json"
           echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
+          # Decisions read these small outputs, never an element of the plan.
+          python3 tools/scenario_plan.py outputs "$RUNNER_TEMP/native-plan.json" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "scenarios=$(python3 tools/scenario_plan.py list | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
       # The verdict judges the results against the plan that was dispatched.
@@ -68,6 +72,7 @@ jobs:
   ceph:
     name: ceph
     needs: plan
+    if: needs.plan.outputs.native == 'true'
     # One call per batch; one batch at a time keeps the run within one
     # batch's max-parallel of native jobs.
     strategy:
@@ -87,7 +92,7 @@ jobs:
     needs: plan
     uses: ./.github/workflows/platform-checks.yml
     with:
-      matrix: ${{ needs.plan.outputs.matrix }}
+      matrix: ${{ needs.plan.outputs.checks }}
       ref: ${{ needs.plan.outputs.sha }}
 
   summary:
