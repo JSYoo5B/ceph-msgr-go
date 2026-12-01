@@ -676,7 +676,6 @@ func (p profile) containerEnvironment() map[string]string {
 		"CEPH_MSGR_STRESS_DURATION":              p.stressDuration,
 		"CEPH_MSGR_TEST_OSD_SOAK":                p.osdSoak,
 		"CEPH_MSGR_TEST_MON_FREEZE":              p.monFreeze,
-		"CEPH_MSGR_TEST_CONTROL_DIAGNOSTICS":     "1",
 	}
 	// A declared input reaches the native tests and capability requirement
 	// terms as its own variable.
