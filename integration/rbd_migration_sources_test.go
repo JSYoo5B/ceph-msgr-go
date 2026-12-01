@@ -96,6 +96,8 @@ type nativeRBDMigrationSourcesPlan struct {
 	SnapshottedDest  string            `json:"snapshotted_destination"`
 	Moded            string            `json:"moded"`
 	ModedDest        string            `json:"moded_destination"`
+	Reverted         string            `json:"reverted"`
+	RevertedDest     string            `json:"reverted_destination"`
 	Order            int               `json:"order"`
 	Size             uint64            `json:"size"`
 	Features         uint64            `json:"features"`
@@ -107,6 +109,8 @@ type nativeRBDMigrationSourcesPlan struct {
 	JournalWrites    []nativeRBDExtent `json:"journal_writes"`
 	SnapshotWrites   []nativeRBDExtent `json:"snapshot_writes"`
 	ModeWrites       []nativeRBDExtent `json:"mode_writes"`
+	RevertWrites     []nativeRBDExtent `json:"revert_writes"`
+	RevertDestWrites []nativeRBDExtent `json:"revert_destination_writes"`
 }
 
 type nativeRBDMigrationSourcesImage struct {
@@ -214,10 +218,12 @@ type rbdMigrationSourcesEvidence struct {
 // mirror mode, the image j (layering, exclusive-lock, journaling) with
 // writes and journal-mode mirroring enabled, and the image s (layering,
 // exclusive-lock) with writes and snapshot-mode mirroring enabled, and the
-// image m (layering, exclusive-lock) with writes. It then migrates c to c2,
-// f to f2 with flatten and j to j2 in the second owned pool, each by
+// images m and r (layering, exclusive-lock) with writes. It then migrates c
+// to c2, f to f2 with flatten and j to j2 in the second owned pool, each by
 // prepare, execute and commit, asks to prepare the migration of s to s2
-// there, and migrates m to m2 there with snapshot as m2's mirror image mode.
+// there, migrates m to m2 there with snapshot as m2's mirror image mode,
+// and migrates r to r2 there, writes r2 while it is prepared, executes and
+// aborts that migration.
 //
 // After every native step the Go client sends, in the pool of each image,
 // rbd.dir_get_id for its name to rbd_directory and, to its header,
@@ -285,8 +291,24 @@ type rbdMigrationSourcesEvidence struct {
 //     of its own and m2 holds exactly one mirror-namespace snapshot, its
 //     first primary snapshot, as native librbd lists it; m's header is gone
 //     and native librbd reads m2 as m's bytes.
+//   - prepare-revert, write-revert, execute-revert and abort-revert: the
+//     migration-abort lifecycle. After prepare r2 holds a destination
+//     MigrationSpec naming r and no data object, r a source record in the
+//     trash, and native librbd reads r2 through r as r's bytes. Native
+//     librbd's writes to the prepared r2 copy up the source's object first
+//     (an absent source object as zeros): r2's written objects, as Go reads
+//     them, are r's bytes under the new writes, its other objects absent,
+//     and r's objects unchanged. After execute r2 is EXECUTED with every
+//     object of that image. Migration::abort accepts any state, sets
+//     ABORTING, copies r2's head back to r (revert_data), removes r2 and
+//     relinks r (librbd/api/Migration.cc abort): afterwards r is back in its
+//     directory with no MigrationSpec, its objects, as Go reads them, hold
+//     the writes made through r2, r2's header and objects are gone, and
+//     native librbd reads r as those bytes. revert_data's result is not
+//     checked by abort at v20.2.4, so the Go reads of r are the evidence
+//     that the copy back happened.
 //
-// Finally native librbd removes j2, c2, f2, m2 and s (disabling the
+// Finally native librbd removes j2, c2, f2, m2, s and r (disabling the
 // mirroring of the two with a mirror snapshot first), the parent snapshot
 // and p and disables both pools' mirror mode, and the Go reads of the
 // removed headers answer ENOENT.
@@ -298,8 +320,9 @@ type rbdMigrationSourcesEvidence struct {
 // observed through those reads; so is native librbd's report of a
 // flattening destination's parent. Not covered: a migration of a clone
 // whose parent is itself migrating, a mirrored image whose journal or
-// mirror snapshots have a registered peer, abort, and migration with
-// rbd-mirror running.
+// mirror snapshots have a registered peer, an abort that fails part way,
+// an abort of a mirrored or cloned image, and migration with rbd-mirror
+// running (TestCephRBDMirrorPathRecoveryIntegration's migration phases).
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigrationsources key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration-sources
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmigrationsources key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-migration-sources
@@ -431,7 +454,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		plan.Clone != "ceph-msgr-mcln-"+token || plan.CloneDest != "ceph-msgr-mclnd-"+token || plan.Journaled != "ceph-msgr-mjnl-"+token ||
 		plan.JournaledDest != "ceph-msgr-mjnld-"+token || plan.Flattened != "ceph-msgr-mflt-"+token || plan.FlattenedDest != "ceph-msgr-mfltd-"+token ||
 		plan.Snapshotted != "ceph-msgr-msnp-"+token || plan.SnapshottedDest != "ceph-msgr-msnpd-"+token || plan.Moded != "ceph-msgr-mmod-"+token ||
-		plan.ModedDest != "ceph-msgr-mmodd-"+token || plan.Order != 16 || plan.Size != 192<<10 ||
+		plan.ModedDest != "ceph-msgr-mmodd-"+token || plan.Reverted != "ceph-msgr-mrev-"+token || plan.RevertedDest != "ceph-msgr-mrevd-"+token || plan.Order != 16 ||
+		plan.Size != 192<<10 ||
 		plan.Features != 1|4|8|16 || plan.JournalFeatures != 1|4|rbdFeatureJournaling || plan.SnapshotFeatures != 1|4 {
 		t.Fatal("RBD migration-sources plan differs", plan)
 	}
@@ -441,7 +465,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	for _, w := range []struct {
 		key     string
 		extents []nativeRBDExtent
-	}{{"p", plan.ParentWrites}, {"c", plan.CloneWrites}, {"f", plan.FlattenWrites}, {"j", plan.JournalWrites}, {"s", plan.SnapshotWrites}, {"m", plan.ModeWrites}} {
+	}{{"p", plan.ParentWrites}, {"c", plan.CloneWrites}, {"f", plan.FlattenWrites}, {"j", plan.JournalWrites}, {"s", plan.SnapshotWrites}, {"m", plan.ModeWrites},
+		{"r", plan.RevertWrites}} {
 		for _, e := range w.extents {
 			sum := sha256.Sum256(rbdMigrationSourcesPattern(token, w.key, e.Offset, e.Length))
 			if i >= len(setup.Writes) || setup.Writes[i].Image != w.key || setup.Writes[i].Offset != e.Offset || setup.Writes[i].Length != e.Length ||
@@ -458,7 +483,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		view := make([]byte, plan.Size)
 		for _, key := range keys {
 			for _, e := range map[string][]nativeRBDExtent{"p": plan.ParentWrites, "c": plan.CloneWrites, "f": plan.FlattenWrites, "j": plan.JournalWrites,
-				"s": plan.SnapshotWrites, "m": plan.ModeWrites}[key] {
+				"s": plan.SnapshotWrites, "m": plan.ModeWrites, "r": plan.RevertWrites, "r2": plan.RevertDestWrites}[key] {
 				copy(view[e.Offset:], rbdMigrationSourcesPattern(token, key, e.Offset, e.Length))
 			}
 		}
@@ -549,15 +574,15 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		return reply.Operations[0].Data
 	}
 	ids := map[string]string{}
-	keys := []string{"p", "c", "c2", "f", "f2", "j", "j2", "s", "s2", "m", "m2"}
+	keys := []string{"p", "c", "c2", "f", "f2", "j", "j2", "s", "s2", "m", "m2", "r", "r2"}
 	poolOfKey := map[string]int64{"p": poolID, "c": poolID, "c2": secondID, "f": poolID, "f2": secondID, "j": poolID, "j2": secondID, "s": poolID, "s2": secondID,
-		"m": poolID, "m2": secondID}
+		"m": poolID, "m2": secondID, "r": poolID, "r2": secondID}
 	nameOf := map[string]string{"p": plan.Parent, "c": plan.Clone, "c2": plan.CloneDest, "f": plan.Flattened, "f2": plan.FlattenedDest, "j": plan.Journaled,
-		"j2": plan.JournaledDest, "s": plan.Snapshotted, "s2": plan.SnapshottedDest, "m": plan.Moded, "m2": plan.ModedDest}
+		"j2": plan.JournaledDest, "s": plan.Snapshotted, "s2": plan.SnapshottedDest, "m": plan.Moded, "m2": plan.ModedDest, "r": plan.Reverted, "r2": plan.RevertedDest}
 	objectSize := uint64(1) << plan.Order
-	// flattenedData is f2's head data objects as the Go reads of the last
-	// observation returned them, nil for an absent object.
-	var flattenedData [][]byte
+	// objectData is f2's, r's and r2's head data objects as the Go reads of
+	// the last observation returned them, nil for an absent object.
+	objectData := map[string][][]byte{}
 	// observe repeats every native read of one observation and returns what
 	// the Go reads established, by key.
 	observe := func(t *testing.T, phase string, n *nativeRBDMigrationSources) map[string]rbdMigrationSourcesState {
@@ -689,8 +714,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				t.Fatalf("%s: native observation lists %d class calls the test does not send", label, len(calls))
 			}
 			// The head data objects, each against native librados.
-			if key == "f2" {
-				flattenedData = make([][]byte, len(v.Objects))
+			if slices.Contains([]string{"f2", "r", "r2"}, key) {
+				objectData[key] = make([][]byte, len(v.Objects))
 			}
 			for j, o := range v.Objects {
 				object := fmt.Sprintf("rbd_data.%s.%016x", v.ImageID, j)
@@ -711,8 +736,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 				if uint64(len(reply.Operations[1].Data)) != o.Size || hex.EncodeToString(sum[:]) != o.SHA256 {
 					t.Fatalf("%s object %d bytes differ from native librados", label, j)
 				}
-				if key == "f2" {
-					flattenedData[j] = reply.Operations[1].Data
+				if data := objectData[key]; data != nil {
+					data[j] = reply.Operations[1].Data
 				}
 				st.Objects = append(st.Objects, o.SHA256)
 			}
@@ -780,7 +805,8 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	// setup
 	st := observe(t, "setup", setup)
 	check("setup", st["p"].HeaderExists && st["c"].HeaderExists && st["f"].HeaderExists && st["j"].HeaderExists && st["s"].HeaderExists && st["m"].HeaderExists &&
-		st["c2"].ImageID == "" && st["f2"].ImageID == "" && st["j2"].ImageID == "" && st["s2"].ImageID == "" && st["m2"].ImageID == "", "images differ from the plan: %+v", st)
+		st["r"].HeaderExists && st["c2"].ImageID == "" && st["f2"].ImageID == "" && st["j2"].ImageID == "" && st["s2"].ImageID == "" && st["m2"].ImageID == "" &&
+		st["r2"].ImageID == "", "images differ from the plan: %+v", st)
 	check("setup", st["m"].Mirror == nil && st["m"].MirrorCode == -2 && len(st["m"].Snapshots) == 0 && nativeView(setup, "m").Native.HeadSHA256 == modeImage,
 		"m is mirrored, holds a snapshot or reads otherwise: %+v", st["m"])
 	parentOf("setup", st["c"], nativeView(setup, "c"))
@@ -866,7 +892,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	// The executed copy holds the parent's bytes under the clone's own
 	// writes in its own objects, as the Go reads returned them.
 	flat := bytesOf("p", "f")
-	for j, data := range flattenedData {
+	for j, data := range objectData["f2"] {
 		want := flat[uint64(j)*objectSize : uint64(j+1)*objectSize]
 		got := make([]byte, objectSize)
 		copy(got, data)
@@ -955,9 +981,77 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		slices.Equal(st["m2"].Objects, modeObjects), "m2 is not mirrored in snapshot mode with its own global ID and m's bytes after commit: %+v, native %+v", mm, nm.Mirror)
 	mirrorSnapshots("commit-mode", "m2", st["m2"], nativeView(n, "m2"), 1)
 
+	// The migration-abort lifecycle.
+	revertSource := st["r"]
+	check("commit-mode", revertSource.Migration == nil && revertSource.IDSource == "directory" && nativeView(n, "r").Native.HeadSHA256 == image("r"),
+		"r is migrating or reads otherwise before its migration: %+v", revertSource)
+	// objectsAre requires the Go reads of one image's objects to be the
+	// bytes of an image, each read zero-padded to the object size, and an
+	// object absent where the image's object is all zeros.
+	objectsAre := func(phase, key string, want []byte, absent ...int) {
+		t.Helper()
+		data := objectData[key]
+		check(phase, len(data) == int(plan.Size/objectSize), "%s's objects were not read", key)
+		for j, got := range data {
+			slot := want[uint64(j)*objectSize : uint64(j+1)*objectSize]
+			if slices.Contains(absent, j) {
+				check(phase, got == nil, "%s's object %d exists (%d bytes)", key, j, len(got))
+				continue
+			}
+			padded := make([]byte, objectSize)
+			copy(padded, got)
+			check(phase, got != nil && uint64(len(got)) <= objectSize && bytes.Equal(padded, slot), "%s's object %d read by Go is not the expected bytes (%d bytes)", key, j,
+				len(got))
+		}
+	}
+	reverted := bytesOf("r", "r2")
+	revertedImage := image("r", "r2")
+	n = native(t, "prepare-revert")
+	st = observe(t, "prepare-revert", n)
+	m = st["r2"].Migration
+	check("prepare-revert", m != nil && m.HeaderType == rbdMigrationHeaderDestination && m.PoolID == poolID && m.ImageName == plan.Reverted && m.ImageID == ids["r"] && !m.Flatten &&
+		!m.Mirroring && m.State == rbdMigrationStatePrepared && st["r"].Migration != nil && st["r"].Migration.HeaderType == rbdMigrationHeaderSource && st["r"].IDSource == "trash" &&
+		slices.Equal(st["r"].Objects, revertSource.Objects) && nativeView(n, "r2").Native.HeadSHA256 == image("r"),
+		"r2 is not the PREPARED destination of r reading through it: r2 %+v, r %+v", m, st["r"].Migration)
+	objectsAre("prepare-revert", "r2", bytesOf("r"), 0, 1, 2)
+	n = native(t, "write-revert")
+	if len(n.Writes) != len(plan.RevertDestWrites) {
+		t.Fatal("native writes of the prepared destination differ from the plan", n.Writes)
+	}
+	for i, e := range plan.RevertDestWrites {
+		sum := sha256.Sum256(rbdMigrationSourcesPattern(token, "r2", e.Offset, e.Length))
+		if w := n.Writes[i]; w.Image != "r2" || w.Offset != e.Offset || w.Length != e.Length || w.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Fatal("test-only RBD migration-sources pattern differs from the native write of the prepared destination", i)
+		}
+	}
+	st = observe(t, "write-revert", n)
+	m = st["r2"].Migration
+	check("write-revert", m != nil && m.ImageID == ids["r"] && m.State == rbdMigrationStatePrepared && st["r"].IDSource == "trash" &&
+		slices.Equal(st["r"].Objects, revertSource.Objects) && nativeView(n, "r2").Native.HeadSHA256 == revertedImage,
+		"after the writes through r2 it is not the PREPARED destination reading r's bytes under them, or r changed: r2 %+v", m)
+	// Objects 0 and 1 are written; object 2 still reads through r.
+	objectsAre("write-revert", "r2", reverted, 2)
+	n = native(t, "execute-revert")
+	st = observe(t, "execute-revert", n)
+	m = st["r2"].Migration
+	check("execute-revert", m != nil && m.ImageID == ids["r"] && m.State == rbdMigrationStateExecuted && st["r"].IDSource == "trash" &&
+		slices.Equal(st["r"].Objects, revertSource.Objects) && nativeView(n, "r2").Native.HeadSHA256 == revertedImage,
+		"r2 is not the EXECUTED destination of r with its own writes: %+v", m)
+	objectsAre("execute-revert", "r2", reverted)
+	revertedDest := st["r2"]
+	n = native(t, "abort-revert")
+	st = observe(t, "abort-revert", n)
+	check("abort-revert", st["r"].Migration == nil && st["r"].IDSource == "directory" && st["r"].HeaderExists && st["r"].ImageID == ids["r"] &&
+		nativeView(n, "r").Native.HeadSHA256 == revertedImage && st["r2"].ImageID == ids["r2"] && st["r2"].IDSource == "known" && !st["r2"].HeaderExists &&
+		!slices.Equal(st["r"].Objects, revertSource.Objects),
+		"after abort r is not back in its directory without a migration record and with r2's writes, or r2 remains: r %+v, r2 %+v", st["r"], st["r2"])
+	objectsAre("abort-revert", "r", reverted)
+	objectsAre("abort-revert", "r2", reverted, 0, 1, 2)
+	evidence.Timings["revert_objects"] = fmt.Sprintf("source %v, destination %v, reverted %v", revertSource.Objects, revertedDest.Objects, st["r"].Objects)
+
 	// cleanup
 	n = native(t, "cleanup")
-	if len(n.Removed) != 6 || !slices.Equal(n.MirrorModes, []int{0, 0}) || !slices.Equal(n.ImagesListed, []string{plan.Pool + "/" + oracle.Plan.Image}) {
+	if len(n.Removed) != 7 || !slices.Equal(n.MirrorModes, []int{0, 0}) || !slices.Equal(n.ImagesListed, []string{plan.Pool + "/" + oracle.Plan.Image}) {
 		t.Fatal("native RBD migration-sources cleanup differs", n.MirrorModes, n.ImagesListed)
 	}
 	for _, r := range n.Removed {
@@ -969,7 +1063,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			InputHex: hex.EncodeToString(binary.LittleEndian.AppendUint64(nil, rbdNoSnap)), Code: -2}, "rbd_header."+r.ImageID, "rbd", "get_features",
 			binary.LittleEndian.AppendUint64(nil, rbdNoSnap))
 	}
-	t.Logf("go rbd migration sources parent=%s clone=%s->%s flattened=%s->%s journaled=%s->%s snapshotted=%s refused=%d moded=%s->%s mirror_global_ids=%s,%s,%s,%s requests=%d",
-		ids["p"], ids["c"], ids["c2"], ids["f"], ids["f2"], ids["j"], ids["j2"], ids["s"], refusal, ids["m"], ids["m2"], firstGlobalID, jm.GlobalID, snapshotGlobalID, mm.GlobalID,
-		len(evidence.Requests))
+	t.Logf("go rbd migration sources parent=%s clone=%s->%s flattened=%s->%s journaled=%s->%s snapshotted=%s refused=%d moded=%s->%s aborted=%s->%s mirror_global_ids=%s,%s,%s,%s requests=%d",
+		ids["p"], ids["c"], ids["c2"], ids["f"], ids["f2"], ids["j"], ids["j2"], ids["s"], refusal, ids["m"], ids["m2"], ids["r"], ids["r2"], firstGlobalID, jm.GlobalID,
+		snapshotGlobalID, mm.GlobalID, len(evidence.Requests))
 }
