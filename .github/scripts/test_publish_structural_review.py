@@ -419,7 +419,7 @@ class WorkflowTests(unittest.TestCase):
         for step in steps[3:-1]:
             self.assertIn("if: steps.scope.outputs.eligible == 'true'", step)
         self.assertIn("steps.structural.outcome != 'skipped'", steps[-1])
-        self.assertIn(reporter.SOURCE_WORKFLOW, str(root/reporter.SOURCE_WORKFLOW))
+        self.assertIn(reporter.SOURCE_WORKFLOW, (root/reporter.SOURCE_WORKFLOW).as_posix())
         self.assertTrue((root/reporter.SOURCE_WORKFLOW).is_file())
         self.assertIn("group: structural-report-${{ github.event.workflow_run.head_sha }}", workflow)
         self.assertIn("workflow_run:", workflow)
