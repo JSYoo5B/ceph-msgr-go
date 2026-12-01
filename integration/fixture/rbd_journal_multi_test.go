@@ -9,29 +9,35 @@ import (
 
 // The multi-PG sequences are admitted only under their exact selectors on
 // three BlueStore OSDs, each with its own actions; their journal plan names
-// the separate pool and its two PGs, the erasure-coded ones only on the
-// erasure-coded pool, and split-primary is admitted in no other sequence.
+// the separate pool and its two PGs, four in the three-PG sequences, the
+// erasure-coded ones only on the erasure-coded pool, and split-primary and
+// third-primary are admitted in no other sequence.
 func TestRBDJournalMultiPGSelectors(t *testing.T) {
 	three := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_RBD": "1", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_STORE": "bluestore"}
 	one := map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_RBD": "1"}
 	token := strings.Repeat("a1", 16)
 	for selector, want := range map[string]struct {
-		actions         []string
-		erasure, fenced bool
+		actions                []string
+		erasure, fenced, third bool
 	}{
-		"^TestCephRBDJournalMultiPGHoldIntegration$":          {rbdJournalMultiPGHoldActions, false, false},
-		"^TestCephRBDJournalErasureMultiPGHoldIntegration$":   {rbdJournalMultiPGHoldActions, true, false},
-		"^TestCephRBDJournalMultiPGFencedIntegration$":        {rbdJournalMultiPGFencedActions, false, true},
-		"^TestCephRBDJournalErasureMultiPGFencedIntegration$": {rbdJournalMultiPGFencedActions, true, true},
+		"^TestCephRBDJournalMultiPGHoldIntegration$":          {rbdJournalMultiPGHoldActions, false, false, false},
+		"^TestCephRBDJournalErasureMultiPGHoldIntegration$":   {rbdJournalMultiPGHoldActions, true, false, false},
+		"^TestCephRBDJournalMultiPGFencedIntegration$":        {rbdJournalMultiPGFencedActions, false, true, false},
+		"^TestCephRBDJournalErasureMultiPGFencedIntegration$": {rbdJournalMultiPGFencedActions, true, true, false},
+		"^TestCephRBDJournalMultiPGThreeIntegration$":         {rbdJournalMultiPGThreeActions, false, false, true},
+		"^TestCephRBDJournalErasureMultiPGThreeIntegration$":  {rbdJournalMultiPGThreeActions, true, false, true},
 	} {
 		p, err := rbdJournalProfile(t, three, selector)
 		if err != nil || !p.rbdJournalMultiPG() || p.rbdJournalMultiPGErasure() != want.erasure || p.rbdJournalErasure() != want.erasure ||
-			p.rbdJournalMultiPGFenced() != want.fenced || p.rbdJournalFencedSequence() != want.fenced || !p.rbdJournalAlignedSequence() || !p.rbdJournalThreeOSD() ||
-			!slices.Equal(rbdJournalActionsFor(p), want.actions) {
+			p.rbdJournalMultiPGFenced() != want.fenced || p.rbdJournalFencedSequence() != want.fenced || p.rbdJournalMultiPGThree() != want.third ||
+			!p.rbdJournalAlignedSequence() || !p.rbdJournalThreeOSD() || !slices.Equal(rbdJournalActionsFor(p), want.actions) ||
+			want.third != slices.Contains(rbdJournalActionsFor(p), "third-primary") {
 			t.Fatal("multi-PG selector admission differs", selector, err)
 		}
 		plan := rbdJournalPlanOf(token, p)
-		if plan.JournalPool != rbdGroupSecondPoolName(token) || plan.JournalSplitPGs != rbdJournalSplitPGs {
+		wantPGs := map[bool]int{false: 2, true: 4}[want.third]
+		if plan.JournalPool != rbdGroupSecondPoolName(token) || plan.JournalSplitPGs != wantPGs ||
+			rbdJournalSplitObjects(plan.JournalSplitPGs) != map[bool]int{false: 2, true: 3}[want.third] {
 			t.Fatal("multi-PG journal plan differs", selector, plan.JournalPool, plan.JournalSplitPGs)
 		}
 		if _, err := rbdJournalProfile(t, one, selector); err == nil {
@@ -48,12 +54,21 @@ func TestRBDJournalMultiPGSelectors(t *testing.T) {
 	if err != nil || p.rbdJournalMultiPG() || rbdJournalPlanOf(token, p).JournalSplitPGs != 0 || slices.Contains(rbdJournalActionsFor(p), "split-primary") {
 		t.Fatal("a single-PG sequence selects the multi-PG plan", err)
 	}
-	for _, actions := range [][]string{rbdJournalActions, rbdJournalReplicaHoldActions, rbdJournalErasureFencedHoldActions, rbdJournalPrimaryRestartBeforeDownActions} {
+	for _, actions := range [][]string{rbdJournalActions, rbdJournalReplicaHoldActions, rbdJournalErasureFencedHoldActions, rbdJournalPrimaryRestartBeforeDownActions,
+		rbdJournalMultiPGHoldActions, rbdJournalMultiPGFencedActions} {
 		for next := 0; next <= len(actions); next++ {
-			if _, _, err := parseRBDJournalRequest(actions, []string{"7", token, "split-primary"}, token, 6, next); err == nil {
-				t.Fatal("split-primary admitted in another sequence", next)
+			for _, action := range []string{"split-primary", "third-primary"} {
+				if slices.Contains(actions, action) {
+					continue
+				}
+				if _, _, err := parseRBDJournalRequest(actions, []string{"7", token, action}, token, 6, next); err == nil {
+					t.Fatal(action, "admitted in another sequence", next)
+				}
 			}
 		}
+	}
+	if rbdJournalSplitObjects(2) != 2 || rbdJournalSplitObjects(4) != 3 || rbdJournalSplitObjects(0) != 0 || rbdJournalSplitObjects(3) != 0 {
+		t.Fatal("split object counts differ")
 	}
 	if !strings.Contains(rbdJournalNativePython, "def rjenkins(") || !strings.Contains(rbdJournalNativePython, "SPLIT_TRIES = 16") {
 		t.Fatal("native journal driver lacks the split")

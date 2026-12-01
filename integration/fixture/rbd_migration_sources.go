@@ -24,68 +24,104 @@ import (
 //     with writes and one snapshot, and the clone c of that snapshot (clone
 //     format 2) with writes of its own, migrated to c2 in the second pool by
 //     prepare-clone, execute-clone and commit-clone;
+//   - a second clone f of the same snapshot with writes of its own,
+//     migrated with flatten to f2 in the second pool by prepare-flatten,
+//     execute-flatten and commit-flatten;
 //   - a journaling image mirrored in journal mode: both owned pools in the
 //     image mirror mode, the image j (layering, exclusive-lock, journaling)
 //     with writes and journal-mode mirroring enabled, migrated to j2 in the
-//     second pool by prepare-mirror, execute-mirror and commit-mirror.
+//     second pool by prepare-mirror, execute-mirror and commit-mirror;
+//   - an image mirrored in snapshot mode: the image s (layering,
+//     exclusive-lock) with writes and snapshot-mode mirroring enabled, which
+//     takes its first primary mirror snapshot; prepare-snapshot asks to
+//     migrate it to s2 in the second pool, which v20.2.4 refuses with EBUSY
+//     before any change (librbd/api/Migration.cc list_src_snaps refuses a
+//     source with a non-user snapshot, and validate_src_snaps runs before
+//     disable_mirroring), and records the refusal's errno;
+//   - an image that is not mirrored, m (layering, exclusive-lock) with
+//     writes, migrated to m2 in the second pool with the destination's
+//     mirror image mode set to snapshot, by prepare-mode (the rbd CLI's
+//     `migration prepare --mirror-image-mode snapshot`, an image option
+//     pybind/rbd/rbd.pyx does not offer), execute-mode and commit-mode.
 //
 // After every action the driver lists, for every image of the plan, the
 // librados exec results of the read class methods the Go test sends (the
 // image's directory entry, its header's migration record, features, parent
 // and parent overlap, the parent's children of its snapshot, the image's
-// mirror record and its journal's registered clients) and the head data
-// objects' sizes and digests, and what native librbd reports for the same
-// image. cleanup removes j2, c2, the parent snapshot and p and disables the
-// pools' mirror mode, each followed by a native absence read.
+// mirror record and its journal's registered clients, and for s and s2 the
+// snapshot context and each snapshot's record) and the head data objects'
+// sizes and digests, and what native librbd reports for the same image.
+// cleanup removes j2, c2, f2, m2 and s (each after disabling its mirroring
+// where it has a mirror snapshot), the parent
+// snapshot and p and disables the pools' mirror mode, each followed by a
+// native absence read.
 //
 // Native behavior relied upon, at rbdBaseSource: librbd/api/Migration.cc
 // (prepare, execute and commit; disable_mirroring of the source and
-// enable_mirroring of the destination; the parent of a clone destination and
-// the reattachment of children), librbd/image/AttachChildRequest.cc,
-// librbd/mirror/DisableRequest.cc and EnableRequest.cc,
-// cls/rbd/cls_rbd.cc (parent_get, parent_overlap_get, children_list,
-// mirror_image_get, migration_get, get_features, dir_get_id),
+// enable_mirroring of the destination; the parent of a clone destination,
+// the parentless destination of a flattening migration and the
+// reattachment of children), librbd/image/AttachChildRequest.cc,
+// librbd/mirror/DisableRequest.cc (the removal of the mirror snapshots) and
+// EnableRequest.cc, cls/rbd/cls_rbd.cc (parent_get, parent_overlap_get,
+// children_list, mirror_image_get, migration_get, get_features, dir_get_id,
+// get_snapcontext, snapshot_get),
 // cls/journal/cls_journal.cc (client_list) and pybind/rbd/rbd.pyx
 // (LGPL-2.1 references; no code copied).
 
 // capRBDMigrationSources admits the migration-sources acceptance. Its test
 // runs alone on a fresh RBD fixture with the second owned pool.
 var capRBDMigrationSources = defineExclusiveCapability(fixtureRBD, "rbd-migration-sources",
-	"run one test alone on a fresh RBD fixture with a second owned pool and the native migration of a clone and of a journal-mirrored image",
+	"run one test alone on a fresh RBD fixture with a second owned pool and the native migration of clones, with and without flatten, and of journal- and snapshot-mirrored images",
 	"RBD=1", nil)
 
 // rbdMigrationSourcesActions is the closed, ordered action sequence.
-var rbdMigrationSourcesActions = []string{"setup", "prepare-clone", "execute-clone", "commit-clone", "prepare-mirror", "execute-mirror", "commit-mirror", "cleanup"}
+var rbdMigrationSourcesActions = []string{"setup", "prepare-clone", "execute-clone", "commit-clone", "prepare-flatten", "execute-flatten", "commit-flatten", "prepare-mirror",
+	"execute-mirror", "commit-mirror", "prepare-snapshot", "prepare-mode", "execute-mode", "commit-mode", "cleanup"}
 
 // rbdMigrationSourcesKeys are the image keys: the parent p, the clone c and
-// its destination c2, the mirrored journaling image j and its destination j2.
-var rbdMigrationSourcesKeys = []string{"p", "c", "c2", "j", "j2"}
+// its destination c2, the flattened clone f and its destination f2, the
+// mirrored journaling image j and its destination j2, and the
+// snapshot-mirrored image s and its destination s2, and the image m and its
+// destination m2 that the migration mirrors in snapshot mode.
+var rbdMigrationSourcesKeys = []string{"p", "c", "c2", "f", "f2", "j", "j2", "s", "s2", "m", "m2"}
 
-// rbdMigrationSourcesPlan is the fixed recipe. Pool holds p, c and j;
-// SecondPool holds c2 and j2.
+// rbdMigrationSourcesPlan is the fixed recipe. Pool holds p, c, f, j, s and
+// m; SecondPool holds c2, f2, j2 and m2, and would hold s2.
 type rbdMigrationSourcesPlan struct {
-	Pool            string          `json:"pool"`
-	SecondPool      string          `json:"second_pool"`
-	BaseImage       string          `json:"base_image"`
-	Parent          string          `json:"parent"`
-	ParentSnapshot  string          `json:"parent_snapshot"`
-	Clone           string          `json:"clone"`
-	CloneDest       string          `json:"clone_destination"`
-	Journaled       string          `json:"journaled"`
-	JournaledDest   string          `json:"journaled_destination"`
-	Order           int             `json:"order"`
-	Size            uint64          `json:"size"`
-	Features        uint64          `json:"features"`
-	JournalFeatures uint64          `json:"journal_features"`
-	ParentWrites    []rbdBaseExtent `json:"parent_writes"`
-	CloneWrites     []rbdBaseExtent `json:"clone_writes"`
-	JournalWrites   []rbdBaseExtent `json:"journal_writes"`
+	Pool             string          `json:"pool"`
+	SecondPool       string          `json:"second_pool"`
+	BaseImage        string          `json:"base_image"`
+	Parent           string          `json:"parent"`
+	ParentSnapshot   string          `json:"parent_snapshot"`
+	Clone            string          `json:"clone"`
+	CloneDest        string          `json:"clone_destination"`
+	Flattened        string          `json:"flattened"`
+	FlattenedDest    string          `json:"flattened_destination"`
+	Journaled        string          `json:"journaled"`
+	JournaledDest    string          `json:"journaled_destination"`
+	Snapshotted      string          `json:"snapshotted"`
+	SnapshottedDest  string          `json:"snapshotted_destination"`
+	Moded            string          `json:"moded"`
+	ModedDest        string          `json:"moded_destination"`
+	Order            int             `json:"order"`
+	Size             uint64          `json:"size"`
+	Features         uint64          `json:"features"`
+	JournalFeatures  uint64          `json:"journal_features"`
+	SnapshotFeatures uint64          `json:"snapshot_features"`
+	ParentWrites     []rbdBaseExtent `json:"parent_writes"`
+	CloneWrites      []rbdBaseExtent `json:"clone_writes"`
+	FlattenWrites    []rbdBaseExtent `json:"flatten_writes"`
+	JournalWrites    []rbdBaseExtent `json:"journal_writes"`
+	SnapshotWrites   []rbdBaseExtent `json:"snapshot_writes"`
+	ModeWrites       []rbdBaseExtent `json:"mode_writes"`
 }
 
 // rbdMigrationSourcesPlanFor places three-object images: the parent has
 // objects 0 and 1 partly written before its snapshot, the clone rewrites
-// part of object 1 and writes object 2, and the journaling image has parts of
-// objects 0 and 2.
+// part of object 1 and writes object 2, the flattened clone rewrites part of
+// object 0 and writes object 2 elsewhere, the journaling image has parts of
+// objects 0 and 2, the snapshot-mirrored image parts of objects 1 and 2, and
+// m parts of objects 0 and 1.
 func rbdMigrationSourcesPlanFor(token string) rbdMigrationSourcesPlan {
 	const k = 1 << 10
 	short := ""
@@ -94,9 +130,11 @@ func rbdMigrationSourcesPlanFor(token string) rbdMigrationSourcesPlan {
 	}
 	return rbdMigrationSourcesPlan{Pool: "ceph-msgr-rbd-" + token, SecondPool: rbdGroupSecondPoolName(token), BaseImage: "ceph-msgr-image-" + token,
 		Parent: "ceph-msgr-mpar-" + token, ParentSnapshot: "ceph-msgr-mpsnap" + short, Clone: "ceph-msgr-mcln-" + token, CloneDest: "ceph-msgr-mclnd-" + token,
-		Journaled: "ceph-msgr-mjnl-" + token, JournaledDest: "ceph-msgr-mjnld-" + token, Order: 16, Size: 192 * k, Features: rbdGroupFeatures, JournalFeatures: 1 | 4 | 64,
-		ParentWrites: []rbdBaseExtent{{0, 40 * k}, {72 * k, 24 * k}}, CloneWrites: []rbdBaseExtent{{80 * k, 8 * k}, {136 * k, 16 * k}},
-		JournalWrites: []rbdBaseExtent{{4 * k, 12 * k}, {140 * k, 20 * k}}}
+		Flattened: "ceph-msgr-mflt-" + token, FlattenedDest: "ceph-msgr-mfltd-" + token, Journaled: "ceph-msgr-mjnl-" + token, JournaledDest: "ceph-msgr-mjnld-" + token,
+		Snapshotted: "ceph-msgr-msnp-" + token, SnapshottedDest: "ceph-msgr-msnpd-" + token, Moded: "ceph-msgr-mmod-" + token, ModedDest: "ceph-msgr-mmodd-" + token, Order: 16, Size: 192 * k, Features: rbdGroupFeatures, JournalFeatures: 1 | 4 | 64,
+		SnapshotFeatures: 1 | 4, ParentWrites: []rbdBaseExtent{{0, 40 * k}, {72 * k, 24 * k}}, CloneWrites: []rbdBaseExtent{{80 * k, 8 * k}, {136 * k, 16 * k}},
+		FlattenWrites: []rbdBaseExtent{{8 * k, 8 * k}, {160 * k, 12 * k}}, JournalWrites: []rbdBaseExtent{{4 * k, 12 * k}, {140 * k, 20 * k}},
+		SnapshotWrites: []rbdBaseExtent{{68 * k, 16 * k}, {130 * k, 6 * k}}, ModeWrites: []rbdBaseExtent{{20 * k, 4 * k}, {100 * k, 12 * k}}}
 }
 
 func (p rbdMigrationSourcesPlan) owned(token string) bool {
@@ -105,9 +143,12 @@ func (p rbdMigrationSourcesPlan) owned(token string) bool {
 	}
 	want := rbdMigrationSourcesPlanFor(token)
 	return p.Pool == want.Pool && p.SecondPool == want.SecondPool && p.BaseImage == want.BaseImage && p.Parent == want.Parent && p.ParentSnapshot == want.ParentSnapshot &&
-		p.Clone == want.Clone && p.CloneDest == want.CloneDest && p.Journaled == want.Journaled && p.JournaledDest == want.JournaledDest && p.Order == want.Order &&
-		p.Size == want.Size && p.Features == want.Features && p.JournalFeatures == want.JournalFeatures && slices.Equal(p.ParentWrites, want.ParentWrites) &&
-		slices.Equal(p.CloneWrites, want.CloneWrites) && slices.Equal(p.JournalWrites, want.JournalWrites)
+		p.Clone == want.Clone && p.CloneDest == want.CloneDest && p.Flattened == want.Flattened && p.FlattenedDest == want.FlattenedDest && p.Journaled == want.Journaled &&
+		p.JournaledDest == want.JournaledDest && p.Snapshotted == want.Snapshotted && p.SnapshottedDest == want.SnapshottedDest && p.Moded == want.Moded &&
+		p.ModedDest == want.ModedDest && p.Order == want.Order &&
+		p.Size == want.Size && p.Features == want.Features && p.JournalFeatures == want.JournalFeatures && p.SnapshotFeatures == want.SnapshotFeatures &&
+		slices.Equal(p.ParentWrites, want.ParentWrites) && slices.Equal(p.CloneWrites, want.CloneWrites) && slices.Equal(p.FlattenWrites, want.FlattenWrites) &&
+		slices.Equal(p.JournalWrites, want.JournalWrites) && slices.Equal(p.SnapshotWrites, want.SnapshotWrites) && slices.Equal(p.ModeWrites, want.ModeWrites)
 }
 
 // rbdMigrationSourcesState is the control's part of the RBD base scope.
@@ -124,23 +165,32 @@ type rbdMigrationSourcesState struct {
 // method. Sources: pybind/rbd/rbd.pyx and pybind/rados/rados.pyx at
 // rbdBaseSource; independent driver, no code copied.
 const rbdMigrationSourcesNativePython = `
-import hashlib, json, os, struct, sys
+import hashlib, json, os, struct, subprocess, sys
 import rados, rbd
 identity, action, token, request_id, plan_json, ids_json = sys.argv[1:7]
 plan, known = json.loads(plan_json), json.loads(ids_json)
-ACTIONS = ('setup', 'prepare-clone', 'execute-clone', 'commit-clone', 'prepare-mirror', 'execute-mirror', 'commit-mirror', 'cleanup')
+ACTIONS = ('setup', 'prepare-clone', 'execute-clone', 'commit-clone', 'prepare-flatten', 'execute-flatten', 'commit-flatten', 'prepare-mirror',
+           'execute-mirror', 'commit-mirror', 'prepare-snapshot', 'prepare-mode', 'execute-mode', 'commit-mode', 'cleanup')
+KEYS = ('p', 'c', 'c2', 'f', 'f2', 'j', 'j2', 's', 's2', 'm', 'm2')
 short = '-' + token[:8]
 if (len(token) != 32 or any(c not in '0123456789abcdef' for c in token) or identity != 'client.rbd-base-native-' + token
         or plan.get('pool') != 'ceph-msgr-rbd-' + token or plan.get('second_pool') != 'ceph-msgr-rbd2-' + token
         or plan.get('base_image') != 'ceph-msgr-image-' + token or plan.get('parent') != 'ceph-msgr-mpar-' + token
         or plan.get('parent_snapshot') != 'ceph-msgr-mpsnap' + short or plan.get('clone') != 'ceph-msgr-mcln-' + token
         or plan.get('clone_destination') != 'ceph-msgr-mclnd-' + token or plan.get('journaled') != 'ceph-msgr-mjnl-' + token
-        or plan.get('journaled_destination') != 'ceph-msgr-mjnld-' + token or action not in ACTIONS or not request_id.isdecimal()
-        or any(k not in ('p', 'c', 'c2', 'j', 'j2') or not isinstance(v, str) or not v or len(v) > 64 for k, v in known.items())):
+        or plan.get('journaled_destination') != 'ceph-msgr-mjnld-' + token or plan.get('flattened') != 'ceph-msgr-mflt-' + token
+        or plan.get('flattened_destination') != 'ceph-msgr-mfltd-' + token or plan.get('snapshotted') != 'ceph-msgr-msnp-' + token
+        or plan.get('snapshotted_destination') != 'ceph-msgr-msnpd-' + token or plan.get('moded') != 'ceph-msgr-mmod-' + token
+        or plan.get('moded_destination') != 'ceph-msgr-mmodd-' + token or action not in ACTIONS or not request_id.isdecimal()
+        or any(k not in KEYS or not isinstance(v, str) or not v or len(v) > 64 for k, v in known.items())):
     raise ValueError('native RBD migration-sources driver scope is not owned')
 pool, second = plan['pool'], plan['second_pool']
 IMAGES = {'p': (plan['parent'], pool), 'c': (plan['clone'], pool), 'c2': (plan['clone_destination'], second),
-          'j': (plan['journaled'], pool), 'j2': (plan['journaled_destination'], second)}
+          'f': (plan['flattened'], pool), 'f2': (plan['flattened_destination'], second),
+          'j': (plan['journaled'], pool), 'j2': (plan['journaled_destination'], second),
+          's': (plan['snapshotted'], pool), 's2': (plan['snapshotted_destination'], second),
+          'm': (plan['moded'], pool), 'm2': (plan['moded_destination'], second)}
+MIRRORED = ('s', 's2', 'm', 'm2')
 CEPH_NOSNAP = 0xfffffffffffffffe
 
 def text(value):
@@ -242,6 +292,18 @@ def observe(key, parent_snap):
     if key in ('j', 'j2'):
         view['calls'].append(call(ioctx, 'rbd_mirroring', 'rbd', 'mirror_image_get', lstr(iid)))
         view['calls'].append(call(ioctx, 'journal.' + iid, 'journal', 'client_list', lstr('') + struct.pack('<Q', 16)))
+    if key in MIRRORED:
+        view['calls'].append(call(ioctx, 'rbd_mirroring', 'rbd', 'mirror_image_get', lstr(iid)))
+        if view['header_errno'] == 0:
+            # get_snapcontext: the u64 sequence, then a u32 count of u64 IDs;
+            # snapshot_get of each ID in ascending order.
+            entry = call(ioctx, header, 'rbd', 'get_snapcontext', b'')
+            view['calls'].append(entry)
+            if entry['code'] == 0:
+                output = bytes.fromhex(entry['output_hex'])
+                count = struct.unpack_from('<I', output, 8)[0]
+                for snap in sorted(struct.unpack_from('<%dQ' % count, output, 12)):
+                    view['calls'].append(call(ioctx, header, 'rbd', 'snapshot_get', struct.pack('<Q', snap)))
     prefix = 'rbd_data.' + iid
     for index in range(plan['size'] >> plan['order']):
         oid = '%s.%016x' % (prefix, index)
@@ -265,9 +327,13 @@ def observe(key, parent_snap):
                 n['parent'] = None
             if key == 'p':
                 n['children'] = sorted('%s/%s' % (text(c['pool']), text(c['id'])) for c in image.list_children2())
-            if key in ('j', 'j2'):
+            if key in ('j', 'j2') + MIRRORED:
                 info = image.mirror_image_get_info()
                 n['mirror'] = {'state': info['state'], 'global_id': text(info['global_id']), 'primary': bool(info['primary'])}
+                if info['state'] == rbd.RBD_MIRROR_IMAGE_ENABLED:
+                    n['mirror']['mode'] = image.mirror_image_get_mode()
+            if key in MIRRORED:
+                n['snaps'] = [{'id': s['id'], 'name': text(s['name']), 'namespace': s['namespace']} for s in image.list_snaps()]
         n['errno'] = 0
     except rbd.Error as error:
         n.clear()
@@ -293,10 +359,11 @@ try:
             writes += [write(image, 'p', e) for e in plan['parent_writes']]
             image.flush()
             image.create_snap(plan['parent_snapshot'])
-        rbd.RBD().clone(src_io, plan['parent'], plan['parent_snapshot'], src_io, plan['clone'], features=plan['features'], order=plan['order'], clone_format=2)
-        with rbd.Image(src_io, plan['clone']) as image:
-            writes += [write(image, 'c', e) for e in plan['clone_writes']]
-            image.flush()
+        for key, name in (('c', 'clone'), ('f', 'flattened')):
+            rbd.RBD().clone(src_io, plan['parent'], plan['parent_snapshot'], src_io, plan[name], features=plan['features'], order=plan['order'], clone_format=2)
+            with rbd.Image(src_io, plan[name]) as image:
+                writes += [write(image, key, e) for e in plan[{'c': 'clone_writes', 'f': 'flatten_writes'}[key]]]
+                image.flush()
         for io in (src_io, dst_io):
             rbd.RBD().mirror_mode_set(io, rbd.RBD_MIRROR_MODE_IMAGE)
         rbd.RBD().create(src_io, plan['journaled'], plan['size'], order=plan['order'], old_format=False, features=plan['journal_features'])
@@ -304,12 +371,40 @@ try:
             writes += [write(image, 'j', e) for e in plan['journal_writes']]
             image.flush()
             image.mirror_image_enable(rbd.RBD_MIRROR_IMAGE_MODE_JOURNAL)
+        rbd.RBD().create(src_io, plan['snapshotted'], plan['size'], order=plan['order'], old_format=False, features=plan['snapshot_features'])
+        with rbd.Image(src_io, plan['snapshotted']) as image:
+            writes += [write(image, 's', e) for e in plan['snapshot_writes']]
+            image.flush()
+            image.mirror_image_enable(rbd.RBD_MIRROR_IMAGE_MODE_SNAPSHOT)
+        rbd.RBD().create(src_io, plan['moded'], plan['size'], order=plan['order'], old_format=False, features=plan['snapshot_features'])
+        with rbd.Image(src_io, plan['moded']) as image:
+            writes += [write(image, 'm', e) for e in plan['mode_writes']]
+            image.flush()
         out['writes'] = writes
-    elif action.endswith('-clone') or action.endswith('-mirror'):
+    elif action != 'cleanup':
         step, kind = action.split('-')
-        source, dest = ('clone', 'clone_destination') if kind == 'clone' else ('journaled', 'journaled_destination')
-        if step == 'prepare':
-            rbd.RBD().migration_prepare(src_io, plan[source], dst_io, plan[dest])
+        source, dest = {'clone': ('clone', 'clone_destination'), 'flatten': ('flattened', 'flattened_destination'),
+                        'mirror': ('journaled', 'journaled_destination'), 'snapshot': ('snapshotted', 'snapshotted_destination'),
+                        'mode': ('moded', 'moded_destination')}[kind]
+        if step == 'prepare' and kind == 'mode':
+            # The destination's mirror image mode is an image option of the
+            # rbd CLI only.
+            done = subprocess.run(['rbd', '--conf', '/tmp/ceph-msgr-test/ceph.conf', '--id', identity[len('client.'):], '--keyring', native_keyring_file(identity),
+                                   '--rbd_default_clone_format=2', '--log_to_stderr=false', '--err_to_stderr=true', 'migration', 'prepare', '--mirror-image-mode',
+                                   'snapshot', '%s/%s' % (pool, plan[source]), '%s/%s' % (second, plan[dest])], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            if done.returncode != 0 or len(done.stderr) > 4096:
+                raise ValueError('rbd migration prepare --mirror-image-mode snapshot failed: %r' % done.stderr[-2000:])
+            if done.stderr:
+                sys.stderr.write(text(done.stderr))
+        elif step == 'prepare' and kind == 'snapshot':
+            # The refusal is the observation: its errno, 0 if admitted.
+            try:
+                rbd.RBD().migration_prepare(src_io, plan[source], dst_io, plan[dest])
+                out['refusal_errno'] = 0
+            except rbd.Error as error:
+                out['refusal_errno'] = error_number(error)
+        elif step == 'prepare':
+            rbd.RBD().migration_prepare(src_io, plan[source], dst_io, plan[dest], flatten=(kind == 'flatten'))
         elif step == 'execute':
             rbd.RBD().migration_execute(src_io, plan[source])
         else:
@@ -317,14 +412,17 @@ try:
     if action != 'cleanup':
         parent_snap = snap_id(src_io)
         out['parent_snap_id'] = parent_snap
-        out['images'] = [observe(key, parent_snap) for key in ('p', 'c', 'c2', 'j', 'j2')]
+        out['images'] = [observe(key, parent_snap) for key in KEYS]
     else:
         removed = []
-        for key in ('j2', 'c2'):
+        for key in ('j2', 'c2', 'f2', 'm2', 's'):
             name, p = IMAGES[key]
             io = ioctxs[p]
-            with rbd.Image(io, name, read_only=True) as image:
+            with rbd.Image(io, name) as image:
                 iid = text(image.id())
+                if key in ('m2', 's'):
+                    # Its primary mirror snapshot goes with its mirroring.
+                    image.mirror_image_disable(False)
             rbd.RBD().remove(io, name)
             removed.append({'key': key, 'image_id': iid, 'header_errno': errno_of(io, 'rbd_header.' + iid), 'id_errno': errno_of(io, 'rbd_id.' + name)})
         with rbd.Image(src_io, plan['parent']) as image:
@@ -378,7 +476,13 @@ type rbdMigrationSourcesImage struct {
 			State    int    `json:"state"`
 			GlobalID string `json:"global_id"`
 			Primary  bool   `json:"primary"`
+			Mode     *int   `json:"mode"`
 		} `json:"mirror"`
+		Snaps []struct {
+			ID        uint64 `json:"id"`
+			Name      string `json:"name"`
+			Namespace int    `json:"namespace"`
+		} `json:"snaps"`
 	} `json:"native"`
 }
 
@@ -402,6 +506,8 @@ type rbdMigrationSourcesNative struct {
 	} `json:"removed"`
 	MirrorModes  []int    `json:"mirror_modes"`
 	ImagesListed []string `json:"images_listed"`
+	// RefusalErrno is prepare-snapshot's errno, 0 when it was admitted.
+	RefusalErrno *int `json:"refusal_errno"`
 }
 
 type rbdMigrationSourcesWrite struct {
@@ -414,7 +520,7 @@ type rbdMigrationSourcesWrite struct {
 // rbdMigrationSourcesImageValid checks one image observation's structure.
 func rbdMigrationSourcesImageValid(v rbdMigrationSourcesImage, key string, plan rbdMigrationSourcesPlan) bool {
 	name, pool := plan.image(key)
-	ok := v.Key == key && v.Name == name && v.Pool == pool && v.PoolID >= 0 && len(v.Calls) >= 1 && len(v.Calls) <= 8 &&
+	ok := v.Key == key && v.Name == name && v.Pool == pool && v.PoolID >= 0 && len(v.Calls) >= 1 && len(v.Calls) <= 12 && len(v.Native.Snaps) <= 4 &&
 		rbdGroupCallValid(&v.Calls[0], "rbd_directory", "rbd", "dir_get_id") && (v.HeaderErrno == 0 || v.HeaderErrno == 2) && v.Native.Errno >= 0 && v.Native.Errno < 4096 &&
 		len(v.Native.Children) <= 8
 	if v.ImageID == "" {
@@ -422,7 +528,7 @@ func rbdMigrationSourcesImageValid(v rbdMigrationSourcesImage, key string, plan 
 	}
 	ok = ok && rbdGroupIDValid(v.ImageID) && slices.Contains([]string{"directory", "trash", "known"}, v.IDSource) && len(v.Objects) == int(plan.Size>>plan.Order)
 	for i, call := range v.Calls[1:] {
-		ok = ok && call.Code <= 0 && len(call.OutputHex) <= 16384 && call.Class != "" && call.Method != "" && i < 7
+		ok = ok && call.Code <= 0 && len(call.OutputHex) <= 16384 && call.Class != "" && call.Method != "" && i < 11
 	}
 	for i, o := range v.Objects {
 		ok = ok && o.Index == uint64(i) && o.Size <= 1<<plan.Order && (o.Errno == 0 && len(o.SHA256) == 64 || o.Errno == 2 && o.Size == 0 && o.SHA256 == "")
@@ -439,10 +545,22 @@ func (p rbdMigrationSourcesPlan) image(k string) (name, pool string) {
 		return p.Clone, p.Pool
 	case "c2":
 		return p.CloneDest, p.SecondPool
+	case "f":
+		return p.Flattened, p.Pool
+	case "f2":
+		return p.FlattenedDest, p.SecondPool
 	case "j":
 		return p.Journaled, p.Pool
 	case "j2":
 		return p.JournaledDest, p.SecondPool
+	case "s":
+		return p.Snapshotted, p.Pool
+	case "s2":
+		return p.SnapshottedDest, p.SecondPool
+	case "m":
+		return p.Moded, p.Pool
+	case "m2":
+		return p.ModedDest, p.SecondPool
 	}
 	return "", ""
 }
@@ -463,7 +581,10 @@ func decodeRBDMigrationSourcesNative(action, token string, request int64, plan r
 		result.PoolID == result.SecondPoolID || result.NativeGlobalID == 0 {
 		return rbdMigrationSourcesNative{}, errors.New("native RBD migration-sources output identity differs")
 	}
-	ok := action == "setup" && len(result.Writes) == len(plan.ParentWrites)+len(plan.CloneWrites)+len(plan.JournalWrites) || action != "setup" && result.Writes == nil
+	ok := action == "setup" && len(result.Writes) == len(plan.ParentWrites)+len(plan.CloneWrites)+len(plan.FlattenWrites)+len(plan.JournalWrites)+len(plan.SnapshotWrites)+
+		len(plan.ModeWrites) ||
+		action != "setup" && result.Writes == nil
+	ok = ok && (action == "prepare-snapshot") == (result.RefusalErrno != nil) && (result.RefusalErrno == nil || *result.RefusalErrno >= 0 && *result.RefusalErrno < 4096)
 	if action != "cleanup" {
 		ok = ok && result.Removed == nil && result.MirrorModes == nil && result.ImagesListed == nil && len(result.Images) == len(rbdMigrationSourcesKeys)
 		for i, v := range result.Images {
@@ -472,7 +593,7 @@ func decodeRBDMigrationSourcesNative(action, token string, request int64, plan r
 			}
 		}
 	} else {
-		ok = ok && result.Images == nil && len(result.Removed) == 3 && len(result.MirrorModes) == 2 && len(result.ImagesListed) <= 16
+		ok = ok && result.Images == nil && len(result.Removed) == 6 && len(result.MirrorModes) == 2 && len(result.ImagesListed) <= 16
 		for _, r := range result.Removed {
 			ok = ok && rbdGroupIDValid(r.ImageID) && (r.HeaderErrno == 0 || r.HeaderErrno == 2) && (r.IDErrno == 0 || r.IDErrno == 2)
 		}
@@ -528,13 +649,21 @@ func parseRBDMigrationSourcesRequest(fields []string, token string, previousID i
 func rbdMigrationSourcesTarget(plan rbdMigrationSourcesPlan, action string) string {
 	switch action {
 	case "setup":
-		return plan.Pool + "/" + plan.Parent + "@" + plan.ParentSnapshot + "," + plan.Pool + "/" + plan.Clone + "," + plan.Pool + "/" + plan.Journaled + ",mirror-mode"
+		return plan.Pool + "/" + plan.Parent + "@" + plan.ParentSnapshot + "," + plan.Pool + "/" + plan.Clone + "," + plan.Pool + "/" + plan.Flattened + "," + plan.Pool + "/" +
+			plan.Journaled + "," + plan.Pool + "/" + plan.Snapshotted + "," + plan.Pool + "/" + plan.Moded + ",mirror-mode"
 	case "prepare-clone", "execute-clone", "commit-clone":
 		return plan.Pool + "/" + plan.Clone + "->" + plan.SecondPool + "/" + plan.CloneDest + ":" + action
+	case "prepare-flatten", "execute-flatten", "commit-flatten":
+		return plan.Pool + "/" + plan.Flattened + "->" + plan.SecondPool + "/" + plan.FlattenedDest + ":" + action
 	case "prepare-mirror", "execute-mirror", "commit-mirror":
 		return plan.Pool + "/" + plan.Journaled + "->" + plan.SecondPool + "/" + plan.JournaledDest + ":" + action
+	case "prepare-snapshot":
+		return plan.Pool + "/" + plan.Snapshotted + "->" + plan.SecondPool + "/" + plan.SnapshottedDest + ":" + action
+	case "prepare-mode", "execute-mode", "commit-mode":
+		return plan.Pool + "/" + plan.Moded + "->" + plan.SecondPool + "/" + plan.ModedDest + ":" + action
 	}
-	return plan.SecondPool + "/" + plan.JournaledDest + "," + plan.SecondPool + "/" + plan.CloneDest + "," + plan.Pool + "/" + plan.Parent + ",mirror-mode:removed"
+	return plan.SecondPool + "/" + plan.JournaledDest + "," + plan.SecondPool + "/" + plan.CloneDest + "," + plan.SecondPool + "/" + plan.FlattenedDest + "," + plan.SecondPool + "/" +
+		plan.ModedDest + "," + plan.Pool + "/" + plan.Snapshotted + "," + plan.Pool + "/" + plan.Parent + ",mirror-mode:removed"
 }
 
 // rbdMigrationSourcesControl runs one native action of the closed sequence,
@@ -609,11 +738,18 @@ var _ = defineRequestControl("rbd-migration-sources", controlAfterRanked, (*fixt
 var _ = collectDiagnosticFiles(
 	"rbd-migration-sources-cleanup.json",
 	"rbd-migration-sources-commit-clone.json",
+	"rbd-migration-sources-commit-flatten.json",
 	"rbd-migration-sources-commit-mirror.json",
+	"rbd-migration-sources-commit-mode.json",
 	"rbd-migration-sources-execute-clone.json",
+	"rbd-migration-sources-execute-flatten.json",
 	"rbd-migration-sources-execute-mirror.json",
+	"rbd-migration-sources-execute-mode.json",
 	"rbd-migration-sources-prepare-clone.json",
+	"rbd-migration-sources-prepare-flatten.json",
 	"rbd-migration-sources-prepare-mirror.json",
+	"rbd-migration-sources-prepare-mode.json",
+	"rbd-migration-sources-prepare-snapshot.json",
 	"rbd-migration-sources-results.json",
 	"rbd-migration-sources-setup.json",
 )

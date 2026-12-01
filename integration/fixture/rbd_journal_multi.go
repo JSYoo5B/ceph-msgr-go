@@ -11,13 +11,15 @@ import (
 )
 
 // The multi-PG journal sequences put the journal's data objects in a pool
-// of their own with rbdJournalSplitPGs PGs, replicated (size 3) or
-// erasure-coded (k=2, m=1), on the three BlueStore OSDs, while the image and
-// journal headers stay in the owned pool. The native setup creates the
-// journaling image until journal objects 0 and 1 hash to different PGs of
-// that pool (it removes a rejected image before the next try, at most
+// of their own, replicated (size 3) or erasure-coded (k=2, m=1), on the
+// three BlueStore OSDs, while the image and journal headers stay in the
+// owned pool. The pool has two PGs, or four in the three-PG sequences. The
+// native setup creates the journaling image until journal objects 0 and 1,
+// and 2 in the three-PG sequences, hash to different PGs of that pool (it
+// removes a rejected image before the next try, at most
 // rbdJournalSplitTries times; no Go request has been sent then), so that
-// entries 0 and 1 of the Go lock owner are held in two PGs at once:
+// entries 0 and 1 (and 2) of the Go lock owner are held in two (three) PGs
+// at once:
 //
 //   - `align-primary` makes the PG of journal object 0 (A) led by the image
 //     header's primary H, as in the erasure fenced hold, and the new
@@ -28,18 +30,49 @@ import (
 //     primary of neither.
 //   - observe-placed, observe-held and observe-settled read both PGs: the
 //     receipt's own fields are PG A's, and Second is PG B's, with the
-//     operations in flight of its own primary.
+//     operations in flight of its own primary. On the erasure-coded pool a
+//     PG's new primary has no cached stripe of its journal object, so its
+//     append may first read the partial stripe from the paused shard; after
+//     rbdJournalHeldErasureRead observe-held also settles on an append
+//     listed at "started" with no sub-write.
 //   - the fenced sequence's `fence` covers PG B as well, recording the
 //     epoch of each PG's own map once it had the fenced one.
+//   - the three-PG sequences' `third-primary` makes the PG of journal
+//     object 2 (C) led by the OSD that leads neither A nor B, the member the
+//     test pauses, with one `osd primary-temp` only when CRUSH did not
+//     already place it so; observe-placed and observe-settled read PG C as
+//     Third with its query, and observe-held reads only its placement and
+//     the OSDMap, since its primary is paused and answers no query.
 //
 // What the reads mean is the test's to judge.
 
-// rbdJournalSplitPGs is the multi-PG journal pool's PG count, and
 // rbdJournalSplitTries bounds the native setup's image creations.
-const (
-	rbdJournalSplitPGs   = 2
-	rbdJournalSplitTries = 16
-)
+const rbdJournalSplitTries = 16
+
+// rbdJournalSplitPGs is the multi-PG journal pool's PG count for the
+// profile: four in the three-PG sequences, two in the other multi-PG ones,
+// 0 for every other profile.
+func (p profile) rbdJournalSplitPGs() int {
+	switch {
+	case p.rbdJournalMultiPGThree():
+		return 4
+	case p.rbdJournalMultiPG():
+		return 2
+	}
+	return 0
+}
+
+// rbdJournalSplitObjects is the number of journal objects the native setup
+// splits across a pool of pgs PGs.
+func rbdJournalSplitObjects(pgs int) int {
+	switch pgs {
+	case 2:
+		return 2
+	case 4:
+		return 3
+	}
+	return 0
+}
 
 var capRBDJournalMultiPGHold = defineExclusiveCapability(fixtureRBD, "rbd-journal-multi-pg-hold",
 	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in a two-PG replicated pool, with two appends held in two PGs led by different OSDs",
@@ -53,19 +86,32 @@ var capRBDJournalMultiPGFenced = defineExclusiveCapability(fixtureRBD, "rbd-jour
 	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in a two-PG replicated pool, with the lock owner blocklisted while two appends are held in two PGs",
 	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
 
+var capRBDJournalMultiPGThree = defineExclusiveCapability(fixtureRBD, "rbd-journal-multi-pg-three",
+	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in a four-PG replicated pool, with three appends held in three PGs, one led by the paused OSD",
+	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
+
+var capRBDJournalErasureMultiPGThree = defineExclusiveCapability(fixtureRBD, "rbd-journal-erasure-multi-pg-three",
+	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in a four-PG erasure-coded pool, with three appends held in three PGs, one led by the paused OSD",
+	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
+
 var capRBDJournalErasureMultiPGFenced = defineExclusiveCapability(fixtureRBD, "rbd-journal-erasure-multi-pg-fenced",
 	"run one test alone on a fresh three-OSD RBD fixture whose journal data objects are in a two-PG erasure-coded pool, with the lock owner blocklisted while two appends are held in two PGs",
 	"RBD=1 OSD_REPLICAS=3 OSD_STORE=bluestore", nil)
 
 // rbdJournalMultiPG says whether the profile selects a multi-PG journal
-// sequence, rbdJournalMultiPGErasure one on the erasure-coded pool and
-// rbdJournalMultiPGFenced a fenced one.
+// sequence, rbdJournalMultiPGErasure one on the erasure-coded pool,
+// rbdJournalMultiPGFenced a fenced one and rbdJournalMultiPGThree a three-PG
+// one.
 func (p profile) rbdJournalMultiPG() bool {
-	return p.declares(capRBDJournalMultiPGHold) || p.declares(capRBDJournalErasureMultiPGHold) || p.rbdJournalMultiPGFenced()
+	return p.declares(capRBDJournalMultiPGHold) || p.declares(capRBDJournalErasureMultiPGHold) || p.rbdJournalMultiPGFenced() || p.rbdJournalMultiPGThree()
 }
 
 func (p profile) rbdJournalMultiPGErasure() bool {
-	return p.declares(capRBDJournalErasureMultiPGHold) || p.declares(capRBDJournalErasureMultiPGFenced)
+	return p.declares(capRBDJournalErasureMultiPGHold) || p.declares(capRBDJournalErasureMultiPGFenced) || p.declares(capRBDJournalErasureMultiPGThree)
+}
+
+func (p profile) rbdJournalMultiPGThree() bool {
+	return p.declares(capRBDJournalMultiPGThree) || p.declares(capRBDJournalErasureMultiPGThree)
 }
 
 func (p profile) rbdJournalMultiPGFenced() bool {
@@ -78,6 +124,8 @@ var (
 	rbdJournalMultiPGHoldActions   = []string{"setup", "observe-locked", "align-primary", "split-primary", "observe-placed", "observe-held", "observe-settled", "observe-answered", "replay"}
 	rbdJournalMultiPGFencedActions = []string{"setup", "observe-locked", "align-primary", "split-primary", "observe-placed", "observe-held", "fence", "observe-settled", "observe-fenced",
 		"replay"}
+	rbdJournalMultiPGThreeActions = []string{"setup", "observe-locked", "align-primary", "split-primary", "third-primary", "observe-placed", "observe-held", "observe-settled",
+		"observe-answered", "replay"}
 )
 
 // rbdJournalMultiPGActionsFor returns the profile's multi-PG sequence, or
@@ -88,13 +136,20 @@ func rbdJournalMultiPGActionsFor(p profile) []string {
 		return rbdJournalMultiPGHoldActions
 	case p.admits(capRBDJournalMultiPGFenced) || p.admits(capRBDJournalErasureMultiPGFenced):
 		return rbdJournalMultiPGFencedActions
+	case p.admits(capRBDJournalMultiPGThree) || p.admits(capRBDJournalErasureMultiPGThree):
+		return rbdJournalMultiPGThreeActions
 	}
 	return nil
 }
 
-// rbdJournalSecondObject is journal object 1, the one PG B leads.
+// rbdJournalSecondObject is journal object 1, the one PG B leads, and
+// rbdJournalThirdObject journal object 2, PG C's.
 func rbdJournalSecondObject(poolID int64, imageID string) string {
 	return fmt.Sprintf("journal_data.%d.%s.1", poolID, imageID)
+}
+
+func rbdJournalThirdObject(poolID int64, imageID string) string {
+	return fmt.Sprintf("journal_data.%d.%s.2", poolID, imageID)
 }
 
 // rbdJournalSplitPrimary is `split-primary`: PG B led apart from the image
@@ -130,6 +185,76 @@ func (c *fixtureCluster) rbdJournalSplitPrimary(ctx context.Context) (rbdJournal
 	return rbdJournalAlignPrimary(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], rbdJournalSecondObject(x.poolID, x.journalImageID), true, ops)
 }
 
+// rbdJournalThirdPrimary is `third-primary`: PG C led by the member that
+// leads neither PG A, the header's primary's, nor PG B, as split-primary
+// left them; one override at most, recorded for the cleanup.
+func (c *fixtureCluster) rbdJournalThirdPrimary(ctx context.Context) (rbdJournalAlign, error) {
+	x := c.rbdBase
+	if !c.profile.rbdJournalMultiPGThree() || x.journalPlan.JournalPool == "" {
+		return rbdJournalAlign{}, errors.New("the third PG has no three-PG journal pool")
+	}
+	held := c.rbdJournalHeldOps()
+	second, err := held.place(ctx, rbdJournalSecondObject(x.poolID, x.journalImageID))
+	if err != nil {
+		return rbdJournalAlign{}, err
+	}
+	ops := rbdJournalAlignOps{place: held.place, query: held.query, bound: 30 * time.Second, pause: 200 * time.Millisecond,
+		primaryTemp: func(ctx context.Context, pgid string, osd int) error {
+			if x.group.secondPool == nil || !c.rbdJournalOwnedJournalPG(pgid) || pgid == x.journalPrimaryTemp || pgid == x.journalPrimaryTempSecond {
+				return errors.New("primary override does not name the owned journal PG C")
+			}
+			set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
+			if err != nil {
+				return err
+			}
+			if set {
+				return errors.New("owned journal PG C already has a primary override")
+			}
+			// Recorded before the command, so that the cleanup removes it
+			// whatever the command's outcome.
+			x.journalPrimaryTempThird = pgid
+			if err := c.rbdBaseJournal(); err != nil {
+				return err
+			}
+			_, err = c.cluster.Ceph(ctx, "osd", "primary-temp", pgid, strconv.Itoa(osd))
+			return err
+		}}
+	objects := rbdJournalPrimaryObjects(x.poolID, x.journalImageID)
+	return rbdJournalAlignPrimaryTo(ctx, x.plan.Pool, x.journalPlan.JournalPool, objects[0], rbdJournalThirdObject(x.poolID, x.journalImageID),
+		func(header, before rbdJournalPlacement) int {
+			for _, member := range before.Acting {
+				if member != header.ActingPrimary && member != second.ActingPrimary {
+					return member
+				}
+			}
+			return -1
+		}, ops)
+}
+
+// rbdJournalHeldThird is a three-PG sequence's read of PG C for one
+// held-request observation. Its primary is the paused member during
+// observe-held, so that read is its placement and the OSDMap only: no query
+// and no operations, which a paused OSD does not answer.
+func (c *fixtureCluster) rbdJournalHeldThird(ctx context.Context, action string) (*rbdJournalHeldRead, error) {
+	x := c.rbdBase
+	object := rbdJournalThirdObject(x.poolID, x.journalImageID)
+	ops := c.rbdJournalHeldOps()
+	if action != "observe-held" {
+		read, err := rbdJournalHeldObserve(ctx, action, []string{object}, rbdJournalHeldWait{osd: -1}, ops)
+		return &read, err
+	}
+	started := time.Now()
+	read := &rbdJournalHeldRead{Objects: []rbdJournalPlacement{}, OSD: -1, Ops: []rbdJournalHeldOp{}, Down: []int{}, Settled: true, Polls: 1}
+	defer func() { read.ElapsedMS = time.Since(started).Milliseconds() }()
+	p, err := ops.place(ctx, object)
+	if err != nil {
+		return read, err
+	}
+	read.Objects, read.PGID = append(read.Objects, p), p.PGID
+	read.Epoch, read.Down, err = ops.down(ctx)
+	return read, err
+}
+
 // rbdJournalOwnedJournalPG says whether pgid is a PG of the owned journal
 // pool.
 func (c *fixtureCluster) rbdJournalOwnedJournalPG(pgid string) bool {
@@ -145,6 +270,9 @@ func (c *fixtureCluster) rbdJournalHeldSecond(ctx context.Context, action string
 	wait := rbdJournalHeldWait{osd: -1}
 	if action == "observe-held" {
 		wait.osd, wait.ops = x.journalHeldSecondPrimary, []rbdJournalHeldAwait{{object, true}}
+		if c.profile.rbdJournalMultiPGErasure() {
+			wait.readAfter = rbdJournalHeldErasureRead
+		}
 	}
 	read, err := rbdJournalHeldObserve(ctx, action, []string{object}, wait, c.rbdJournalHeldOps())
 	if err == nil && action == "observe-placed" {

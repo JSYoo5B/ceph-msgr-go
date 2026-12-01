@@ -246,6 +246,8 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 	samples["erasure-"+rbdJournalVariantMultiPGHold] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(true, false) }
 	samples[rbdJournalVariantMultiPGFenced] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(false, true) }
 	samples["erasure-"+rbdJournalVariantMultiPGFenced] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGSample(true, true) }
+	samples[rbdJournalVariantMultiPGThree] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGThreeSample(false) }
+	samples["erasure-"+rbdJournalVariantMultiPGThree] = func() *rbdJournalLostAppendRecord { return rbdJournalMultiPGThreeSample(true) }
 	samples[rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(false, false) }
 	samples["erasure-"+rbdJournalVariantFencedBetween] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, false) }
 	samples["erasure-"+rbdJournalVariantFencedBetween+", overridden"] = func() *rbdJournalLostAppendRecord { return rbdJournalFencedBetweenSample(true, true) }

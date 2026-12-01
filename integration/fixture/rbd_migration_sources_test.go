@@ -23,6 +23,9 @@ func TestRBDMigrationSourcesPlanAndRequests(t *testing.T) {
 		"clone as its own destination":  func(p *rbdMigrationSourcesPlan) { p.CloneDest = p.Clone },
 		"journaling dropped":            func(p *rbdMigrationSourcesPlan) { p.JournalFeatures = 1 | 4 },
 		"no clone writes":               func(p *rbdMigrationSourcesPlan) { p.CloneWrites = nil },
+		"flatten onto the clone":        func(p *rbdMigrationSourcesPlan) { p.FlattenedDest = p.CloneDest },
+		"snapshot image journaled":      func(p *rbdMigrationSourcesPlan) { p.SnapshotFeatures = p.JournalFeatures },
+		"no snapshot writes":            func(p *rbdMigrationSourcesPlan) { p.SnapshotWrites = nil },
 	} {
 		foreign := rbdMigrationSourcesPlanFor(token)
 		mutate(&foreign)
@@ -52,7 +55,7 @@ func TestRBDMigrationSourcesPlanAndRequests(t *testing.T) {
 		t.Fatal("RBD migration-sources action admitted after the sequence ended")
 	}
 
-	// One observation of every image, the c2 and j2 slots without an image.
+	// One observation of every image, the destination slots without an image.
 	images := []map[string]any{}
 	for _, key := range rbdMigrationSourcesKeys {
 		name, pool := plan.image(key)
@@ -97,7 +100,8 @@ func TestRBDMigrationSourcesNativeDriverCompiles(t *testing.T) {
 	if strings.Contains(script, ".keyring") || strings.Contains(script, "'keyring'") || !strings.Contains(script, "NATIVE_KEY") {
 		t.Fatal("RBD migration-sources driver names a keyring path")
 	}
-	reads := []string{"'dir_get_id'", "'migration_get'", "'get_features'", "'parent_get'", "'parent_overlap_get'", "'children_list'", "'mirror_image_get'", "'client_list'"}
+	reads := []string{"'dir_get_id'", "'migration_get'", "'get_features'", "'parent_get'", "'parent_overlap_get'", "'children_list'", "'mirror_image_get'", "'client_list'",
+		"'get_snapcontext'", "'snapshot_get'"}
 	count := 0
 	for _, method := range reads {
 		if !strings.Contains(script, method) {

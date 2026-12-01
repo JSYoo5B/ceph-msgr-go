@@ -185,6 +185,8 @@ type rbdBaseScope struct {
 	// (rbd_journal_multi.go), journalHeldSecondPrimary PG B's primary.
 	journalPrimaryTempSecond string
 	journalHeldSecondPrimary int
+	// journalPrimaryTempThird is the three-PG sequences' override of PG C.
+	journalPrimaryTempThird string
 	// journalHeldPrimary is the PG primary the held-request sequences'
 	// observe-placed found (rbd_journal_held.go), -1 before it, and
 	// journalHeldActing the PG's acting set it found.
@@ -262,6 +264,9 @@ func (c *fixtureCluster) rbdBaseJournal() error {
 	}
 	if x.journalPrimaryTempSecond != "" {
 		owned["journal_primary_temp_second"] = x.journalPrimaryTempSecond
+	}
+	if x.journalPrimaryTempThird != "" {
+		owned["journal_primary_temp_third"] = x.journalPrimaryTempThird
 	}
 	if len(x.osdsNoDown) != 0 {
 		owned["osds_nodown"] = x.osdsNoDown
@@ -738,8 +743,8 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 		}
 	} else if p.rbdJournalMultiPG() && !p.rbdJournalMultiPGErasure() {
 		// The replicated multi-PG journal pool (rbd_journal_multi.go): the
-		// owned pool's policy with rbdJournalSplitPGs PGs.
-		if err := c.prepareRBDGroupPool(ctx, ceph.PoolConfig{PGNum: rbdJournalSplitPGs, Replicas: topology.poolSize, MinSize: topology.poolMinSize, Application: "rbd",
+		// owned pool's policy with the sequence's PG count.
+		if err := c.prepareRBDGroupPool(ctx, ceph.PoolConfig{PGNum: p.rbdJournalSplitPGs(), Replicas: topology.poolSize, MinSize: topology.poolMinSize, Application: "rbd",
 			NoHashPSPool: true}); err != nil {
 			return err
 		}
@@ -756,7 +761,7 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 		}
 		journalPGs := pgs
 		if p.rbdJournalMultiPGErasure() {
-			journalPGs = rbdJournalSplitPGs
+			journalPGs = p.rbdJournalSplitPGs()
 		}
 		if err := c.prepareRBDGroupPool(ctx, ceph.PoolConfig{PGNum: journalPGs, MinSize: minSize, Application: "rbd", NoHashPSPool: true,
 			ErasureCode: &ceph.ErasureCodeConfig{K: rbdJournalErasureK, M: rbdJournalErasureM, AllowOverwrites: true}}); err != nil {
@@ -959,6 +964,9 @@ type rbdBaseCleanup struct {
 	// The multi-PG sequences' second override and its removal.
 	JournalPrimaryTempSecond         string `json:"journal_primary_temp_second,omitempty"`
 	JournalPrimaryTempSecondRestored *bool  `json:"journal_primary_temp_second_restored,omitempty"`
+	// The three-PG sequences' third override and its removal.
+	JournalPrimaryTempThird         string `json:"journal_primary_temp_third,omitempty"`
+	JournalPrimaryTempThirdRestored *bool  `json:"journal_primary_temp_third_restored,omitempty"`
 	// The pre-down restart sequence only: the OSDs it flagged nodown, and
 	// those a following OSDMap read shows without the flag.
 	OSDsNoDown        []int `json:"osds_nodown,omitempty"`
@@ -1068,6 +1076,18 @@ func (c *fixtureCluster) finishRBDBase(ctx context.Context) error {
 		receipt.JournalPrimaryTempSecondRestored = &restored
 		if set {
 			fail(errors.New("owned journal PG B retained its primary override"))
+		}
+	}
+	if pgid := x.journalPrimaryTempThird; pgid != "" {
+		receipt.JournalPrimaryTempThird = pgid
+		_, err := c.cluster.Ceph(ctx, "osd", "rm-primary-temp", pgid)
+		fail(err)
+		set, err := c.rbdJournalReadPrimaryTemp(ctx, pgid)
+		fail(err)
+		restored := err == nil && !set
+		receipt.JournalPrimaryTempThirdRestored = &restored
+		if set {
+			fail(errors.New("owned journal PG C retained its primary override"))
 		}
 	}
 	if len(x.osdsNoDown) != 0 {

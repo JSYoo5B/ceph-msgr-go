@@ -366,6 +366,26 @@ type rbdJournalAlignOps struct {
 // instead keeps them different: when the journal object's acting primary is
 // the header's, the first other member of its acting set becomes it.
 func rbdJournalAlignPrimary(ctx context.Context, pool, journalPool, header, object string, apart bool, ops rbdJournalAlignOps) (r rbdJournalAlign, err error) {
+	return rbdJournalAlignPrimaryTo(ctx, pool, journalPool, header, object, func(header, before rbdJournalPlacement) int {
+		target := header.ActingPrimary
+		if apart {
+			target = before.ActingPrimary
+			for _, member := range before.Acting {
+				if target != header.ActingPrimary {
+					break
+				}
+				target = member
+			}
+		}
+		return target
+	}, ops)
+}
+
+// rbdJournalAlignPrimaryTo makes the journal object's acting primary the
+// member choose picks from the header's and the object's placements,
+// keeping every member in its slot; -1 refuses the placement.
+func rbdJournalAlignPrimaryTo(ctx context.Context, pool, journalPool, header, object string, choose func(header, before rbdJournalPlacement) int,
+	ops rbdJournalAlignOps) (r rbdJournalAlign, err error) {
 	started := time.Now()
 	r = rbdJournalAlign{Commands: []string{}}
 	defer func() { r.ElapsedMS = time.Since(started).Milliseconds() }()
@@ -379,15 +399,9 @@ func rbdJournalAlignPrimary(ctx context.Context, pool, journalPool, header, obje
 	if !r.Header.settled(pool, header) || !r.Before.settled(journalPool, object) {
 		return r, errors.New("the header or the journal object is not on a settled three-member placement")
 	}
-	target := r.Header.ActingPrimary
-	if apart {
-		target = r.Before.ActingPrimary
-		for _, member := range r.Before.Acting {
-			if target != r.Header.ActingPrimary {
-				break
-			}
-			target = member
-		}
+	target := choose(r.Header, r.Before)
+	if target < 0 {
+		return r, errors.New("no member of the journal object's acting set can lead it")
 	}
 	if r.Before.ActingPrimary != target {
 		r.Commands = append(r.Commands, fmt.Sprintf("osd primary-temp %s %d", r.Before.PGID, target))
@@ -551,7 +565,7 @@ func rbdJournalObservePrimaryDead(ctx context.Context, osd int, address string, 
 
 // rbdJournalFencedAdmin names this file's fixture-own actions.
 func rbdJournalFencedAdmin(action string) bool {
-	return slices.Contains([]string{"fence", "align-primary", "split-primary", "keep-up", "observe-primary-dead"}, action)
+	return slices.Contains([]string{"fence", "align-primary", "split-primary", "third-primary", "keep-up", "observe-primary-dead"}, action)
 }
 
 // rbdJournalFencedControl runs one of this file's fixture-own actions and
@@ -628,6 +642,9 @@ func (c *fixtureCluster) rbdJournalFencedControl(ctx context.Context, action str
 	case "split-primary":
 		split, err := c.rbdJournalSplitPrimary(ctx)
 		return "split", split, err
+	case "third-primary":
+		third, err := c.rbdJournalThirdPrimary(ctx)
+		return "third", third, err
 	case "keep-up":
 		if !c.profile.rbdJournalBeforeDownSequence() || x.journalHeldPrimary < 0 {
 			return "keep_up", nil, errors.New("keep-up has no primary")
@@ -716,6 +733,11 @@ var _ = collectDiagnosticFiles(
 	"rbd-journal-erasure-rollback-results.json",
 	"rbd-journal-fence.json",
 	"rbd-journal-split-primary.json",
+	"rbd-journal-third-primary.json",
+	"rbd-journal-multi-pg-three-outcome.json",
+	"rbd-journal-multi-pg-three-results.json",
+	"rbd-journal-erasure-multi-pg-three-outcome.json",
+	"rbd-journal-erasure-multi-pg-three-results.json",
 	"rbd-journal-multi-pg-hold-outcome.json",
 	"rbd-journal-multi-pg-hold-results.json",
 	"rbd-journal-multi-pg-fenced-outcome.json",

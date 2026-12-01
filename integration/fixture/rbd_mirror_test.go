@@ -130,6 +130,9 @@ func TestRBDMirrorControlEnforcesPhaseOrder(t *testing.T) {
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "start"}}, "replay"},
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "cut"}}, "group-snapshot"},
 		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "group-snapshot"}}, "group-snapshot"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "restore"}}, "journal-group-snapshot"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "journal-group-snapshot"}}, "journal-group-snapshot"},
+		{&rbdMirrorScope{receipt: rbdMirrorFixtureReceipt{Phase: "group-snapshot", Error: "group-snapshot: failed"}}, "journal-group-snapshot"},
 	} {
 		out := t.TempDir()
 		if err := writeRequestFile(out, "rbd-mirror", "7 "+tc.action+"\n"); err != nil {
@@ -313,5 +316,34 @@ func TestRBDMirrorSnapshotListing(t *testing.T) {
 	}
 	if _, err := parseRBDMirrorSnaps([]byte("{")); err == nil {
 		t.Fatal("malformed snapshot listing accepted")
+	}
+}
+
+// The journal phase polls until the destination names every group-namespace
+// snapshot of the source, and keeps the stderr of the listing as lines.
+func TestRBDMirrorJournalGroupHelpers(t *testing.T) {
+	source := []rbdMirrorSnap{{ID: 4, Name: ".group.2_ab_cd", Namespace: "group", GroupPool: "msgr-mirror", Group: "msgr-mirror-jgroup", GroupSnapshot: "msgr-mirror-jgsnap"}}
+	replayed := []rbdMirrorSnap{{ID: 3, Name: ".group.2_ab_cd", Namespace: "group"}}
+	if !rbdMirrorSnapNamed(replayed, source) {
+		t.Fatal("replayed member snapshot not recognized")
+	}
+	for name, tc := range map[string]struct{ destination, source []rbdMirrorSnap }{
+		"not yet replayed":           {nil, source},
+		"another name":               {[]rbdMirrorSnap{{ID: 3, Name: ".group.2_ab_ef", Namespace: "group"}}, source},
+		"no group snapshot to await": {replayed, []rbdMirrorSnap{{ID: 5, Name: ".mirror.primary.x", Namespace: "mirror"}}},
+	} {
+		if rbdMirrorSnapNamed(tc.destination, tc.source) {
+			t.Fatal(name, "admitted")
+		}
+	}
+	lines := rbdMirrorStderrLines([]byte("\n  a -1 librbd: failed to retrieve group name: (2) No such file or directory \n\nb\n"))
+	if len(lines) != 2 || lines[0] != "a -1 librbd: failed to retrieve group name: (2) No such file or directory" || lines[1] != "b" {
+		t.Fatal("stderr lines differ", lines)
+	}
+	if lines := rbdMirrorStderrLines(nil); lines == nil || len(lines) != 0 {
+		t.Fatal("empty stderr differs", lines)
+	}
+	if lines := rbdMirrorStderrLines(bytes.Repeat([]byte("x\n"), 40)); len(lines) != 16 {
+		t.Fatal("stderr lines exceed their bound", len(lines))
 	}
 }

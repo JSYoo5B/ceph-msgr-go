@@ -38,6 +38,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	between := mode == rbdJournalVariantFencedBetween
 	spread := mode == rbdJournalVariantFencedSpread
 	multi, multiFenced := rbdJournalMultiPGMode(mode), mode == rbdJournalVariantMultiPGFenced
+	three := mode == rbdJournalVariantMultiPGThree
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(h.Mode)
 	f := h.Fenced
@@ -201,6 +202,12 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			}
 		}
 	}
+	// readingA says whether PG A's primary holds entry 0 for its read of the
+	// paused shard (the erasure-coded multi-PG pool only): PrimaryLogPG's
+	// issue_repop projects the op's version onto the peers' infos
+	// (PeeringState::pre_submit_op) before the RMW read, and the primary's
+	// own info reaches it only when its log is appended after the read.
+	readingA := multi && erasure && h.Held != nil && rbdJournalHeldReading(h.Held.Ops, fmt.Sprintf("client.%d", r.SubjectGlobalID), e.ObjectName)
 	queried := func(name string, read *nativeRBDJournalHeldRead, state string, acting []int32) *nativeRBDJournalPGQuery {
 		q := read.Query
 		if q == nil {
@@ -224,12 +231,18 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				fail("%s: peer shard differs from placement: %s", name, text(peer))
 			}
 			peers = append(peers, peer.Peer)
-			if state == "active+clean" && peer.LastUpdate != q.LastUpdate {
+			if !(name == "observe-held" && readingA) && state == "active+clean" && peer.LastUpdate != q.LastUpdate {
 				fail("%s: peer osd.%d is at %s, the primary at %s", name, peer.Peer, peer.LastUpdate, q.LastUpdate)
 			}
 		}
 		if want := slices.DeleteFunc(members(acting), func(o int32) bool { return o == h.Primary }); !slices.Equal(members(peers), want) {
 			fail("%s: the PG query lists peers %v, want %v", name, peers, want)
+		}
+		if name == "observe-held" && readingA {
+			// Every peer at the version projected for entry 0.
+			if problem := rbdJournalProjectedProblem(q, p.Calls[0].NamedEpoch); problem != "" {
+				fail("%s: the primary reads for entry 0, but %s: %s", name, problem, text(q))
+			}
 		}
 		return q
 	}
@@ -353,12 +366,14 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	// listed is the transaction the primary listed for each entry.
 	listed := make([]uint64, len(p.Calls))
 	for i, c := range p.Calls {
-		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldAdmitted {
-			// Not yet sent: the fence comes first.
-			if slices.ContainsFunc(mine, func(o nativeRBDJournalHeldOp) bool {
+		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldAdmitted || c.Hold == rbdJournalHoldUnread {
+			// Not yet sent, the fence coming first, or sent to the paused
+			// member, which reads it only once resumed: PG A's primary lists
+			// nothing of it either.
+			if slices.ContainsFunc(append(slices.Clone(mine), secondMine...), func(o nativeRBDJournalHeldOp) bool {
 				return strings.Contains(o.Description, ":::"+c.Entry.ObjectName+":head ")
 			}) {
-				fail("observe-held: the primary lists an operation on %s, which the subject sends only after the fence", c.Entry.ObjectName)
+				fail("observe-held: a primary lists an operation on %s, which is %s", c.Entry.ObjectName, c.Hold)
 			}
 			continue
 		}
@@ -384,8 +399,13 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		switch c.Hold {
 		case rbdJournalHoldSubOps:
 			if erasure {
-				if op.FlagPoint != "started" || !rbdJournalHeldEvents(op.Events, append(slices.Clone(rbdJournalHeldInPG), "sub_op_started"), "sub_op_committed") {
-					fail("observe-held: entry %d does not show its primary shard commit: %s", i, text(op))
+				// On the multi-PG pool the PG's new primary may first read
+				// the partial stripe from the paused shard: started, no
+				// sub-write yet (osd/ECCommonL.cc RMWPipeline::try_state_to_reads).
+				committed := op.FlagPoint == "started" && rbdJournalHeldEvents(op.Events, append(slices.Clone(rbdJournalHeldInPG), "sub_op_started"), "sub_op_committed")
+				reading := multi && op.FlagPoint == "started" && rbdJournalHeldEvents(op.Events, rbdJournalHeldInPG)
+				if !committed && !reading {
+					fail("observe-held: entry %d does not show its primary shard commit, nor a read for the paused shard: %s", i, text(op))
 				}
 			} else if op.FlagPoint != rbdJournalHeldSubOpsFlag || !rbdJournalHeldEvents(op.Events, append(slices.Clone(rbdJournalHeldInPG), waiting), "op_commit", "sub_op_commit_rec") {
 				fail("observe-held: entry %d is not waiting for one of its two replica commits on the primary: %s", i, text(op))
@@ -472,6 +492,15 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			}
 			continue
 		}
+		if c.Hold == rbdJournalHoldUnread {
+			// Held unread by its paused primary: one invocation, a
+			// transaction no primary listed, at the epoch it names.
+			if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID ||
+				slices.Contains(listed, o.Submission.Transaction) || o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" {
+				fail("outcome: entry %d is not one invocation of a transaction no primary listed: %s", i, text(o))
+			}
+			continue
+		}
 		if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID || o.Submission.Transaction != listed[i] ||
 			o.Submission.MapEpoch != c.NamedEpoch || o.RecordedUTC == "" {
 			fail("outcome: entry %d is not one invocation submitted as the transaction %d the primary listed: %s", i, listed[i], text(o))
@@ -519,9 +548,9 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				!canceled && o.OperationCode != nil && *o.OperationCode != 0 {
 				fail("outcome: entry %d has the wrong operation result: %s", i, text(o))
 			}
-			if fenced {
-				// A fenced owner's append is answered only once the member
-				// resumed.
+			if fenced || c.Hold == rbdJournalHoldUnread {
+				// A fenced owner's append, and one its paused primary holds
+				// unread, is answered only once the member resumed.
 				if l := lease(); l != nil {
 					if at, err := time.Parse(time.RFC3339Nano, o.RecordedUTC); err != nil || l.EndedAt >= at.UnixNano() {
 						fail("replica_resumed: entry %d was answered before the member was resumed", i)
@@ -701,6 +730,15 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		if r.DialsBeforeClose == nil || *r.DialsBeforeClose != before || r.DialsTotal == nil || *r.DialsTotal != before+1 || g.Connections != before+1 || h.AppendConnection != before {
 			fail("transmission: not %d subject connections with the appends on the primary's before its death and one after its restart: gate %s, dials before close %s, in total %s",
 				before, text(g), text(r.DialsBeforeClose), text(r.DialsTotal))
+		}
+	case three:
+		// One connection to each of the three OSDs: the lock's carried entry
+		// 0, the others entries 1 and 2, the one to PG C's primary dialled
+		// before its pause. A connection the subject used to read journal
+		// object 0 before an override of PG A is one of them.
+		c := h.Multi.Connections
+		if r.DialsTotal == nil || *r.DialsTotal != 3 || g.Connections != 3 || h.AppendConnection != 1 || len(c) != 3 || c[0] != 1 || c[1] == c[0] || c[2] == c[0] || c[2] == c[1] {
+			fail("transmission: not one subject connection per OSD with entry 0 on the lock's: gate %s, dials %s, entries on %v", text(g), text(r.DialsTotal), c)
 		}
 	case multi:
 		// The lock's connection carried entry 0, a second one, to PG B's

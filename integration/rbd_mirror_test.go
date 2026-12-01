@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,6 +133,24 @@ type rbdMirrorReceipt struct {
 		SourceSnapshots      []rbdMirrorSnap   `json:"source_snapshots"`
 		DestinationSnapshots []rbdMirrorSnap   `json:"destination_snapshots"`
 	} `json:"group_snapshot"`
+	JournalGroupSnapshot struct {
+		Image                string          `json:"image"`
+		Group                string          `json:"group"`
+		Snapshot             string          `json:"snapshot"`
+		SourceImageID        string          `json:"source_image_id"`
+		Features             []string        `json:"features"`
+		State                string          `json:"state"`
+		Description          string          `json:"description"`
+		EntriesBehind        *int64          `json:"entries_behind_primary"`
+		Polls                int             `json:"polls"`
+		ReplaySeconds        float64         `json:"replay_seconds"`
+		DestinationImageID   string          `json:"destination_image_id"`
+		DestinationSHA256    string          `json:"destination_object_sha256"`
+		SourceSnapshots      []rbdMirrorSnap `json:"source_snapshots"`
+		DestinationSnapshots []rbdMirrorSnap `json:"destination_snapshots"`
+		DestinationGroups    []string        `json:"destination_groups"`
+		DestinationStderr    []string        `json:"destination_snapshot_stderr"`
+	} `json:"journal_group_snapshot"`
 	Cleanup struct {
 		Attempted  bool `json:"attempted"`
 		Containers int  `json:"containers"`
@@ -200,8 +220,8 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 // Attribution relies on native session state, netem counters and mirror
 // status; the encrypted daemon-to-OSD frames are not captured. Only this one
 // profile, outbound loss from the source OSD, one fault and one restore are
-// exercised: journal mode, pool scope, IPv6, CRC mode and faults on the MON or
-// destination paths are not.
+// exercised: a fault on a journal-mode image, pool scope, IPv6, CRC mode and
+// faults on the MON or destination paths are not.
 //
 // After the restore the fixture's group-snapshot phase puts the mirrored
 // primary image into a group in the mirrored pool, snapshots the group and
@@ -218,6 +238,29 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 // source listing names it. The native destination listing has no
 // group-namespace snapshot: the group snapshot of a mirrored primary image is
 // not replicated.
+//
+// The journal-group-snapshot phase then creates a second image, jpath
+// (layering, exclusive-lock, journaling), enables its mirroring in journal
+// mode, writes four 4 KiB blocks, puts it into a group of its own and
+// snapshots that group, and the fixture polls until the destination lists
+// a snapshot of the source's member name with no entry behind the
+// primary; Go reads the source's data object, whose bytes native librados
+// finds in the destination's. At ceph/ceph/blob/v20.2.4/src/ the group
+// snapshot creates the member snapshot through
+// Operations::execute_snap_create (librbd/api/Group.cc), whose request
+// appends a SnapCreateEvent with the group namespace to the image's
+// journal (librbd/operation/SnapshotCreateRequest.cc,
+// librbd/journal/Types.cc), and the journal replayer replays it as it is
+// (librbd/journal/Replay.cc; tools/rbd_mirror/image_replayer/journal/
+// EventPreprocessor.cc rewrites rename events only). So the journal path,
+// unlike the snapshot path, does carry the member snapshot: Go reads the
+// source image's one snapshot record, a group namespace naming the source
+// pool, the group's ID and the group snapshot's ID, and reads and decodes
+// the source journal's data objects, whose one SnapCreateEvent carries that
+// name and that namespace and is followed by its OpFinishEvent with result
+// 0. The destination lists one snapshot of that name in the group namespace
+// whose group it cannot name (librbd/api/Snapshot.cc GetGroupVisitor), and
+// has no group: Tentacle has no group mirroring.
 //
 //scenario:row rbd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdmirrorpathrecovery key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 capabilities=rbd-mirror
 //scenario:covers Service-induced paths
@@ -411,6 +454,9 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	}
 	summary["group_snapshot_source_snapshots"], summary["group_snapshot_destination_snapshots"] = len(g.SourceSnapshots), len(g.DestinationSnapshots)
 
+	step("journal-group-snapshot", 9*time.Minute)
+	rbdMirrorJournalGroupClaims(t, ctx, c, o, r, summary)
+
 	step("finish", 4*time.Minute)
 	if !r.Cleanup.Attempted || !r.Cleanup.Confirmed || !r.Cleanup.Network || r.Cleanup.Containers == 0 {
 		t.Fatalf("RBD mirror cleanup: %+v", r.Cleanup)
@@ -421,6 +467,306 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 		r.Source.FSID, r.Destination.FSID, r.Source.OSD, r.Restore.DropsBeforeRestore, r.Mirror.Daemon, r.Cut.Peer, r.Cut.Samples, r.Cut.SampleSeconds, r.Cut.Progress.State, r.Initial.Progress.Remote,
 		oracle.ID, r.Restore.CatchUpSeconds, r.Restore.Progress.Remote, r.Restore.Progress.LastSnapshotBytes, r.Cleanup.Containers)
 }
+
+// rbdMirrorJournalGroupClaims judges the journal-group-snapshot phase. The
+// native listings: the source image, journaling, holds exactly one snapshot,
+// of the group namespace naming the phase's group and group snapshot; the
+// destination image, with no entry behind the primary, holds exactly one
+// snapshot of the same name and of the group namespace whose group the
+// destination cannot name; the destination pool has no group. The Go reads
+// through the session to the source OSD: the source image's data object,
+// whose bytes are the destination's as native librados reads them; its one
+// snapshot record, a group namespace naming the source pool, the group's ID
+// and the group snapshot's ID that the member name encodes; and the source
+// journal's entries, in which the one group-namespace SnapCreateEvent
+// carries that name and that namespace and is followed by its OpFinishEvent
+// (its operation tid in its tag) with result 0. Besides it the journal holds
+// the phase's four 4 KiB AioWrite events, each within the data object, and,
+// possibly, the rbd-mirror daemon's own creation and removal of a
+// user-namespace sync point snapshot with their OpFinishEvents
+// (tools/rbd_mirror/image_sync/SyncPointCreateRequest.cc and
+// SyncPointPruneRequest.cc).
+func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, summary map[string]any) {
+	t.Helper()
+	g := r.JournalGroupSnapshot
+	if g.Image != "jpath" || g.Group != "msgr-mirror-jgroup" || g.Snapshot != "msgr-mirror-jgsnap" || g.SourceImageID == "" || !slices.Contains(g.Features, "journaling") ||
+		len(g.DestinationSHA256) != 64 || g.DestinationImageID == "" || g.State != "up+replaying" || g.EntriesBehind == nil || *g.EntriesBehind != 0 {
+		t.Fatalf("journal-mirrored image at the destination: %+v", g)
+	}
+	if len(g.SourceSnapshots) != 1 || g.SourceSnapshots[0].Namespace != "group" || g.SourceSnapshots[0].GroupPool != "msgr-mirror" || g.SourceSnapshots[0].Group != g.Group ||
+		g.SourceSnapshots[0].GroupSnapshot != g.Snapshot {
+		t.Fatalf("source snapshots of the journal-mirrored image: %+v", g.SourceSnapshots)
+	}
+	member := g.SourceSnapshots[0]
+	// The destination's member snapshot: the replayed event's name and
+	// namespace type, its group unknown to that cluster.
+	if len(g.DestinationSnapshots) != 1 || g.DestinationSnapshots[0].Name != member.Name || g.DestinationSnapshots[0].Namespace != "group" ||
+		g.DestinationSnapshots[0].GroupPool != "" || g.DestinationSnapshots[0].Group != "" || g.DestinationSnapshots[0].GroupSnapshot != "" || g.DestinationGroups == nil ||
+		len(g.DestinationGroups) != 0 {
+		t.Fatalf("destination snapshots or groups of the journal-mirrored image: %+v, groups %v", g.DestinationSnapshots, g.DestinationGroups)
+	}
+	goSnaps := rbdMirrorGoSnapshots(t, ctx, c, o, g.SourceImageID)
+	pool, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", "rbd_header."+g.SourceImageID)
+	if err != nil {
+		t.Fatal("source image header placement", err)
+	}
+	if len(goSnaps) != 1 {
+		t.Fatalf("Go reads %d snapshots of the journal-mirrored source image", len(goSnaps))
+	}
+	s := goSnaps[0]
+	if s.ID != member.ID || s.Name != member.Name || s.NamespaceType != rbdSnapshotNamespaceTypeGroup || s.GroupPool != pool.PoolID || s.GroupID == "" || s.GroupSnapshotID == "" ||
+		s.Name != rbdGroupImageSnapName(s.GroupPool, s.GroupID, s.GroupSnapshotID) {
+		t.Fatalf("Go snapshot_get of the journal-mirrored source image differs from the native listing or its member name: Go %+v, native %+v", s, member)
+	}
+	// The source image's one data object, as Go reads it, holds the bytes of
+	// the destination's data object as native librados reads it there, and
+	// the extent of every write of the journal (checked below).
+	data := rbdMirrorGoObject(t, ctx, c, o, fmt.Sprintf("rbd_data.%s.%016x", g.SourceImageID, 0))
+	if sum := fmt.Sprintf("%x", sha256.Sum256(data)); sum != g.DestinationSHA256 || len(data) < 4096 {
+		t.Fatalf("the destination's data object %s is not the source object Go read (%s, %d bytes)", g.DestinationSHA256, sum, len(data))
+	}
+	entries := rbdMirrorGoJournal(t, ctx, c, o, pool.PoolID, g.SourceImageID)
+	var group []rbdMirrorJournalEvent
+	// Operation tids count per journal tag, one tag per lock owner, so an
+	// OpFinishEvent belongs to the operation of its tid in its tag.
+	type operation struct{ tag, tid uint64 }
+	finished := map[operation][]rbdMirrorJournalEvent{}
+	syncPoints := map[uint32]int{}
+	writes := 0
+	for i, e := range entries {
+		ev, err := decodeRBDMirrorJournalEvent(e.Payload)
+		if err != nil {
+			t.Fatalf("source journal entry %d (tag %d entry %d): %v", i, e.Tag, e.EntryID, err)
+		}
+		ev.Index, ev.Tag = i, e.Tag
+		switch ev.Type {
+		case rbdJournalEventSnapCreate, rbdJournalEventSnapRemove:
+			if ev.Type == rbdJournalEventSnapCreate && ev.NamespaceType == rbdSnapshotNamespaceTypeGroup {
+				group = append(group, ev)
+			} else if ev.NamespaceType != 0 || !strings.HasPrefix(ev.SnapName, ".rbd-mirror.") {
+				t.Fatalf("source journal entry %d is a snapshot operation other than the member's or a sync point's: %+v", i, ev)
+			} else {
+				syncPoints[ev.Type]++
+			}
+		case rbdJournalEventOpFinish:
+			finished[operation{ev.Tag, ev.OpTID}] = append(finished[operation{ev.Tag, ev.OpTID}], ev)
+		case rbdJournalEventWrite:
+			// rbd bench's 4 KiB writes, each within the object Go read.
+			if ev.Length != 4096 || ev.Offset+ev.Length > uint64(len(data)) {
+				t.Fatalf("source journal write %d is not a 4 KiB write within the %d-byte data object: %+v", writes, len(data), ev)
+			}
+			writes++
+		case rbdJournalEventFlush:
+		default:
+			t.Fatalf("source journal entry %d is an unplanned event: %+v", i, ev)
+		}
+	}
+	if len(group) != 1 || writes != 4 || syncPoints[rbdJournalEventSnapCreate] > 1 || syncPoints[rbdJournalEventSnapRemove] > syncPoints[rbdJournalEventSnapCreate] {
+		t.Fatalf("source journal holds %d group snapshot creations, %d writes and sync point operations %v, want 1, 4 and at most one sync point", len(group), writes, syncPoints)
+	}
+	sc := group[0]
+	of := finished[operation{sc.Tag, sc.OpTID}]
+	if sc.SnapName != s.Name || sc.NamespaceType != rbdSnapshotNamespaceTypeGroup || sc.GroupPool != s.GroupPool || sc.GroupID != s.GroupID || sc.GroupSnapshotID != s.GroupSnapshotID ||
+		sc.OpTID == 0 || len(of) != 1 || of[0].Result != 0 || of[0].Index <= sc.Index {
+		t.Fatalf("source journal's snapshot creation does not carry the member snapshot's name and group namespace, finished once with 0: %+v, %+v, snapshot %+v", sc, of, s)
+	}
+	summary["journal_group_entries"], summary["journal_group_replay_seconds"], summary["journal_group_destination_stderr"] = len(entries), g.ReplaySeconds, len(g.DestinationStderr)
+	t.Logf("RBD_MIRROR_JOURNAL_GROUP_SNAPSHOT image=%s member=%s group_pool=%d group=%s group_snap=%s op_tid=%d journal_entries=%d destination_snapshot=%d destination_stderr=%q",
+		g.SourceImageID, s.Name, s.GroupPool, s.GroupID, s.GroupSnapshotID, sc.OpTID, len(entries), g.DestinationSnapshots[0].ID, g.DestinationStderr)
+}
+
+// librbd::journal::EventType values the journal-group-snapshot phase
+// decodes besides the writes and flushes (librbd/journal/Types.h).
+const (
+	rbdJournalEventOpFinish   = 3
+	rbdJournalEventSnapCreate = 4
+	rbdJournalEventSnapRemove = 5
+)
+
+// rbdMirrorJournalEvent is one librbd EventEntry of a mirrored image's
+// journal: a SnapCreateEvent or SnapRemoveEvent (its operation, name and
+// namespace), an OpFinishEvent (its operation and result), or a write,
+// discard or flush as decodeRBDJournalEvent decodes them. Index is the
+// entry's position in the journal's order and Tag its entry's tag.
+type rbdMirrorJournalEvent struct {
+	Index                    int
+	Tag                      uint64
+	Type                     uint32
+	OpTID                    uint64
+	SnapName                 string
+	NamespaceType            uint32
+	GroupPool                int64
+	GroupID, GroupSnapshotID string
+	Result                   int32
+	Offset, Length           uint64
+}
+
+// decodeRBDMirrorJournalEvent decodes EventEntry (ENCODE_START(5, 1)): a
+// SnapCreateEvent or SnapRemoveEvent (both SnapEventBase) is OpEventBase's
+// u64 op tid, the snapshot name and the
+// SnapshotNamespace envelope (its u32 type, and for a group the s64 pool
+// and two strings); an OpFinishEvent is the op tid, the op tid again and
+// the s32 result; both are followed by the metadata envelope with the
+// timestamp (librbd/journal/Types.cc, cls/rbd/cls_rbd_types.cc; LGPL-2.1
+// references, no code copied). Other events go to decodeRBDJournalEvent.
+func decodeRBDMirrorJournalEvent(data []byte) (rbdMirrorJournalEvent, error) {
+	d := &rbdDecoder{data: data}
+	v, body := d.header(1)
+	e := rbdMirrorJournalEvent{Type: body.u32()}
+	switch e.Type {
+	case rbdJournalEventSnapCreate, rbdJournalEventSnapRemove:
+		e.OpTID, e.SnapName = body.u64(), body.str()
+		var ns rbdSnapshotNamespace
+		ns, body.err = decodeRBDSnapshotNamespace(body)
+		e.NamespaceType, e.GroupPool, e.GroupID, e.GroupSnapshotID = ns.Type, ns.GroupPool, ns.GroupID, ns.GroupSnapshotID
+	case rbdJournalEventOpFinish:
+		op, again := body.u64(), body.u64()
+		e.OpTID, e.Result = op, int32(body.u32())
+		if body.err == nil && op != again {
+			body.err = fmt.Errorf("OpFinishEvent op tids differ: %d, %d", op, again)
+		}
+	default:
+		w, err := decodeRBDJournalEvent(data)
+		return rbdMirrorJournalEvent{Type: w.Type, Offset: w.Offset, Length: w.Length}, err
+	}
+	if body.err == nil && len(body.data) != 0 {
+		body.err = fmt.Errorf("%d trailing event bytes", len(body.data))
+	}
+	d.adopt(body)
+	if v < 5 && d.err == nil {
+		return e, fmt.Errorf("EventEntry version %d predates its metadata", v)
+	}
+	_, m := d.header(1)
+	_, _ = m.u32(), m.u32()
+	d.adopt(m)
+	return e, d.done()
+}
+
+// rbdMirrorGoObject reads one object of the mirrored pool whole through the
+// Go session to the source OSD, its stat's size and its bytes agreeing.
+func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, name string) []byte {
+	t.Helper()
+	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
+	if err != nil {
+		t.Fatal("source object placement", err)
+	}
+	call, stop := context.WithTimeout(ctx, 20*time.Second)
+	defer stop()
+	reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: name, Hash: p.Hash},
+		Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: 4 << 20}}})
+	if err != nil || len(reply.Operations) != 2 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(reply.Operations[1].Data)) {
+		t.Fatal("Go read of source object", name, err)
+	}
+	return reply.Operations[1].Data
+}
+
+// rbdMirrorGoJournal reads the source image's journal data objects through
+// the Go session to the source OSD, the first set's four objects and any
+// later one up to the first that does not exist, and decodes their entries
+// in tag and entry order.
+func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, poolID int64, imageID string) []rbdJournalEntry {
+	t.Helper()
+	var entries []rbdJournalEntry
+	for n := uint64(0); n < 8; n++ {
+		name := fmt.Sprintf("journal_data.%d.%s.%d", poolID, imageID, n)
+		p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
+		if err != nil {
+			t.Fatal("source journal object placement", err)
+		}
+		call, stop := context.WithTimeout(ctx, 20*time.Second)
+		reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: name, Hash: p.Hash},
+			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: 1 << 20}}})
+		stop()
+		var server *cephmsgr.OSDError
+		if errors.As(err, &server) && server.Code == -2 {
+			// An object of the first set may stay absent; one beyond the
+			// default splay width of 4 ends the journal.
+			if n >= 4 {
+				break
+			}
+			continue
+		}
+		if err != nil || len(reply.Operations) != 2 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(reply.Operations[1].Data)) {
+			t.Fatal("Go read of source journal object", n, err)
+		}
+		decoded, err := decodeRBDJournalObject(n, reply.Operations[1].Data)
+		if err != nil {
+			t.Fatal("source journal object", n, err)
+		}
+		entries = append(entries, decoded...)
+	}
+	if len(entries) == 0 {
+		t.Fatal("the source journal holds no entry")
+	}
+	slices.SortFunc(entries, func(a, b rbdJournalEntry) int {
+		if a.Tag != b.Tag {
+			return cmp.Compare(a.Tag, b.Tag)
+		}
+		return cmp.Compare(a.EntryID, b.EntryID)
+	})
+	return entries
+}
+
+// rbdSnapshotNamespace is one cls::rbd::SnapshotNamespace as decoded here:
+// its type, and a group namespace's pool, group and group snapshot.
+type rbdSnapshotNamespace struct {
+	Type                     uint32
+	GroupPool                int64
+	GroupID, GroupSnapshotID string
+}
+
+// decodeRBDSnapshotNamespace decodes the SnapshotNamespace envelope at d
+// (ENCODE_START(1, 1), the u32 type) and the fields of each type
+// cls/rbd/cls_rbd_types.cc encodes: none for a user namespace; the s64
+// pool and two strings for a group; the original name and u32 type for a
+// trash namespace; and for a mirror namespace the u8 state, the bool
+// complete, the set of peer UUIDs, the primary's mirror UUID, the u64
+// primary snapshot ID, the u64 last copied object number and the
+// snapshot sequence map. Every branch must consume its envelope exactly;
+// an unknown type, a short envelope or trailing bytes are errors, and so is
+// any earlier error of d. It returns d's error state.
+func decodeRBDSnapshotNamespace(d *rbdDecoder) (rbdSnapshotNamespace, error) {
+	var n rbdSnapshotNamespace
+	_, ns := d.header(1)
+	n.Type = ns.u32()
+	switch n.Type {
+	case rbdSnapshotNamespaceTypeUser:
+	case rbdSnapshotNamespaceTypeGroup:
+		n.GroupPool, n.GroupID, n.GroupSnapshotID = int64(ns.u64()), ns.str(), ns.str()
+	case rbdSnapshotNamespaceTypeTrash:
+		_, _ = ns.str(), ns.u32()
+	case rbdSnapshotNamespaceTypeMirror:
+		_, _ = ns.u8(), ns.u8()
+		for i, peers := uint32(0), ns.u32(); i < peers && ns.err == nil; i++ {
+			if i >= 16 {
+				ns.err = errors.New("mirror snapshot namespace lists too many peers")
+				break
+			}
+			_ = ns.str()
+		}
+		_, _, _ = ns.str(), ns.u64(), ns.u64()
+		for i, seqs := uint32(0), ns.u32(); i < seqs && ns.err == nil; i++ {
+			if i >= 64 {
+				ns.err = errors.New("mirror snapshot namespace maps too many snapshots")
+				break
+			}
+			_, _ = ns.u64(), ns.u64()
+		}
+	default:
+		if ns.err == nil {
+			ns.err = fmt.Errorf("unknown snapshot namespace type %d", n.Type)
+		}
+	}
+	d.adopt(ns)
+	return n, d.err
+}
+
+// cls::rbd::SnapshotNamespaceType values besides the group's and the
+// mirror's.
+const (
+	rbdSnapshotNamespaceTypeUser  = 0
+	rbdSnapshotNamespaceTypeTrash = 2
+)
 
 // rbdMirrorGoSnapshot is one snapshot_get answer: the namespace type, and
 // for a group namespace its group pool, group ID and group snapshot ID.
@@ -435,22 +781,16 @@ type rbdMirrorGoSnapshot struct {
 // rbdSnapshotNamespaceTypeMirror is cls::rbd::SNAPSHOT_NAMESPACE_TYPE_MIRROR.
 const rbdSnapshotNamespaceTypeMirror = 3
 
-// decodeRBDMirrorGoSnapshot decodes snapshot_get's cls::rbd::SnapshotInfo
-// with a namespace of any type: a group namespace is decoded, any other is
-// kept as its type.
+// decodeRBDMirrorGoSnapshot decodes snapshot_get's cls::rbd::SnapshotInfo:
+// its namespace of any type decodeRBDSnapshotNamespace knows, fully
+// consumed, of which a group namespace's fields are kept.
 func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
 	var s rbdMirrorGoSnapshot
 	d := &rbdDecoder{data: data}
 	_, body := d.header(1)
 	s.ID = body.u64()
-	_, ns := body.header(1)
-	s.NamespaceType = ns.u32()
-	if s.NamespaceType == rbdSnapshotNamespaceTypeGroup {
-		s.GroupPool, s.GroupID, s.GroupSnapshotID = int64(ns.u64()), ns.str(), ns.str()
-		if err := ns.done(); err != nil {
-			return s, err
-		}
-	}
+	ns, _ := decodeRBDSnapshotNamespace(body)
+	s.NamespaceType, s.GroupPool, s.GroupID, s.GroupSnapshotID = ns.Type, ns.GroupPool, ns.GroupID, ns.GroupSnapshotID
 	s.Name = body.str()
 	_, _, _, _ = body.u64(), body.u32(), body.u32(), body.u32()
 	return s, errors.Join(body.done(), d.done())
@@ -537,5 +877,122 @@ func TestRBDMirrorRequiresExclusiveMarker(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("unselected checkpoint published a fixture control", err)
+	}
+}
+
+// TestRBDMirrorJournalEventDecoding checks the SnapCreateEvent and
+// OpFinishEvent decoder against hand-built encodings, and that a truncated
+// or inconsistent event is refused.
+func TestRBDMirrorJournalEventDecoding(t *testing.T) {
+	envelope := func(v uint8, body []byte) []byte {
+		return append(binary.LittleEndian.AppendUint32([]byte{v, 1}, uint32(len(body))), body...)
+	}
+	meta := envelope(1, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, 1700000000), 5))
+	group := binary.LittleEndian.AppendUint32(nil, rbdSnapshotNamespaceTypeGroup)
+	group = append(binary.LittleEndian.AppendUint64(group, 2), append(rbdGroupString(nil, "ab"), rbdGroupString(nil, "cd")...)...)
+	snapCreate := func(ns []byte) []byte {
+		body := binary.LittleEndian.AppendUint32(nil, rbdJournalEventSnapCreate)
+		body = append(binary.LittleEndian.AppendUint64(body, 7), rbdGroupString(nil, ".group.2_ab_cd")...)
+		return append(envelope(5, append(body, envelope(1, ns)...)), meta...)
+	}
+	opFinish := func(first, second uint64, result int32) []byte {
+		body := binary.LittleEndian.AppendUint32(nil, rbdJournalEventOpFinish)
+		body = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(body, first), second)
+		return append(envelope(5, binary.LittleEndian.AppendUint32(body, uint32(result))), meta...)
+	}
+	e, err := decodeRBDMirrorJournalEvent(snapCreate(group))
+	if err != nil || e.Type != rbdJournalEventSnapCreate || e.OpTID != 7 || e.SnapName != ".group.2_ab_cd" || e.NamespaceType != rbdSnapshotNamespaceTypeGroup || e.GroupPool != 2 ||
+		e.GroupID != "ab" || e.GroupSnapshotID != "cd" {
+		t.Fatal("SnapCreateEvent", e, err)
+	}
+	if e, err := decodeRBDMirrorJournalEvent(snapCreate(binary.LittleEndian.AppendUint32(nil, 0))); err != nil || e.NamespaceType != 0 || e.GroupID != "" {
+		t.Fatal("user-namespace SnapCreateEvent", e, err)
+	}
+	remove := snapCreate(binary.LittleEndian.AppendUint32(nil, 0))
+	binary.LittleEndian.PutUint32(remove[6:], rbdJournalEventSnapRemove)
+	if e, err := decodeRBDMirrorJournalEvent(remove); err != nil || e.Type != rbdJournalEventSnapRemove || e.OpTID != 7 || e.SnapName != ".group.2_ab_cd" || e.NamespaceType != 0 {
+		t.Fatal("SnapRemoveEvent", e, err)
+	}
+	if e, err := decodeRBDMirrorJournalEvent(opFinish(7, 7, -16)); err != nil || e.Type != rbdJournalEventOpFinish || e.OpTID != 7 || e.Result != -16 {
+		t.Fatal("OpFinishEvent", e, err)
+	}
+	write := rbdJournalWriteEvent(4096, []byte("abcd"), cephmsgr.OSDTime{Seconds: 1})
+	if e, err := decodeRBDMirrorJournalEvent(write); err != nil || e.Type != rbdJournalEventWrite || e.Offset != 4096 || e.Length != 4 {
+		t.Fatal("AioWriteEvent", e, err)
+	}
+	full := snapCreate(group)
+	for name, bad := range map[string][]byte{
+		"truncated snapshot creation": full[:len(full)-len(meta)-3],
+		"no metadata":                 full[:len(full)-len(meta)],
+		"op tids differ":              opFinish(7, 8, 0),
+		"trailing namespace bytes":    snapCreate(append(slices.Clone(group), 0)),
+		"unknown event":               append(envelope(5, binary.LittleEndian.AppendUint32(nil, 99)), meta...),
+		// The user namespace is checked as strictly as the group's.
+		"empty namespace envelope":  snapCreate(nil),
+		"truncated user namespace":  snapCreate([]byte{0, 0}),
+		"trailing user namespace":   snapCreate(append(binary.LittleEndian.AppendUint32(nil, 0), 0x63)),
+		"truncated group namespace": snapCreate(group[:len(group)-1]),
+		"unknown namespace":         snapCreate(binary.LittleEndian.AppendUint32(nil, 9)),
+	} {
+		if e, err := decodeRBDMirrorJournalEvent(bad); err == nil {
+			t.Fatal(name, "accepted", e)
+		}
+	}
+}
+
+// TestRBDSnapshotNamespaceDecoding checks every namespace form the
+// decoder knows against hand-built encodings, through snapshot_get's
+// SnapshotInfo, and refuses short and trailing forms of each.
+func TestRBDSnapshotNamespaceDecoding(t *testing.T) {
+	envelope := func(body []byte) []byte {
+		return append(binary.LittleEndian.AppendUint32([]byte{1, 1}, uint32(len(body))), body...)
+	}
+	info := func(ns []byte) []byte {
+		body := append(binary.LittleEndian.AppendUint64(nil, 4), envelope(ns)...)
+		body = append(body, rbdGroupString(nil, "snap")...)
+		body = binary.LittleEndian.AppendUint64(body, 1<<20)
+		body = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(body, 1700000000), 5)
+		body = binary.LittleEndian.AppendUint32(body, 0)
+		return append(binary.LittleEndian.AppendUint32([]byte{1, 1}, uint32(len(body))), body...)
+	}
+	typed := func(kind uint32, fields ...[]byte) []byte {
+		b := binary.LittleEndian.AppendUint32(nil, kind)
+		for _, f := range fields {
+			b = append(b, f...)
+		}
+		return b
+	}
+	u32 := func(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+	u64 := func(v uint64) []byte { return binary.LittleEndian.AppendUint64(nil, v) }
+	str := func(v string) []byte { return rbdGroupString(nil, v) }
+	mirror := typed(rbdSnapshotNamespaceTypeMirror, []byte{0, 1}, u32(1), str("peer-uuid"), str(""), u64(0), u64(0), u32(1), u64(3), u64(5))
+	forms := map[string]struct {
+		ns   []byte
+		kind uint32
+	}{
+		"user":   {typed(rbdSnapshotNamespaceTypeUser), rbdSnapshotNamespaceTypeUser},
+		"group":  {typed(rbdSnapshotNamespaceTypeGroup, u64(2), str("ab"), str("cd")), rbdSnapshotNamespaceTypeGroup},
+		"trash":  {typed(rbdSnapshotNamespaceTypeTrash, str("old"), u32(0)), rbdSnapshotNamespaceTypeTrash},
+		"mirror": {mirror, rbdSnapshotNamespaceTypeMirror},
+	}
+	for name, f := range forms {
+		s, err := decodeRBDMirrorGoSnapshot(info(f.ns))
+		if err != nil || s.ID != 4 || s.Name != "snap" || s.NamespaceType != f.kind || f.kind == rbdSnapshotNamespaceTypeGroup && (s.GroupPool != 2 || s.GroupID != "ab" ||
+			s.GroupSnapshotID != "cd") {
+			t.Fatal(name, "namespace decoded as", s, err)
+		}
+		if _, err := decodeRBDMirrorGoSnapshot(info(append(slices.Clone(f.ns), 0))); err == nil {
+			t.Fatal(name, "namespace with a trailing byte accepted")
+		}
+		if len(f.ns) > 4 {
+			if _, err := decodeRBDMirrorGoSnapshot(info(f.ns[:len(f.ns)-1])); err == nil {
+				t.Fatal(name, "truncated namespace accepted")
+			}
+		}
+	}
+	for name, ns := range map[string][]byte{"empty": nil, "short type": {0, 0}, "unknown type": typed(9)} {
+		if _, err := decodeRBDMirrorGoSnapshot(info(ns)); err == nil {
+			t.Fatal(name, "namespace accepted")
+		}
 	}
 }

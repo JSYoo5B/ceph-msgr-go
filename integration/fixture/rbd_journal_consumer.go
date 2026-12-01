@@ -85,7 +85,7 @@ func rbdJournalPlanOf(token string, p profile) rbdJournalPlan {
 		plan.JournalPool = rbdGroupSecondPoolName(token)
 	}
 	if p.rbdJournalMultiPG() {
-		plan.JournalSplitPGs = rbdJournalSplitPGs
+		plan.JournalSplitPGs = p.rbdJournalSplitPGs()
 	}
 	return plan
 }
