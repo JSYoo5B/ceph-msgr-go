@@ -41,6 +41,7 @@ import (
 // context cache.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdsparsereadcompoundprimarystoreerror key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
+//scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdsparsereadcompoundprimarystoreerror key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:covers CLIENT to OSD
 //fixture:isolated sets bluestore_debug_inject_read_err on one OSD and injects a repaired data error; config rm restores it
 func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
