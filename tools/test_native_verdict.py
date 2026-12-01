@@ -1,8 +1,11 @@
 import copy
+import errno
 import io
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -25,8 +28,8 @@ def rows(count):
 
 
 def planned(count):
-    """A plan of count single-row jobs (no sharing declarations)."""
-    return plan.matrix(rows(count))
+    """The printed plan of count single-row jobs (no sharing declarations)."""
+    return plan.dispatch(plan.matrix(rows(count)))
 
 
 def record(job, attempt=1, **changes):
@@ -38,11 +41,15 @@ def record(job, attempt=1, **changes):
 
 
 def passing(document):
-    return [record(job) for job in document["include"]]
+    return [record(job) for job in plan.dispatched_jobs(document)]
+
+
+def full_matrix():
+    return plan.matrix(plan.load_catalog(), plan.plan_sources())
 
 
 def full_plan():
-    return plan.matrix(plan.load_catalog(), plan.plan_sources())
+    return plan.dispatch(full_matrix())
 
 
 class BatchTests(unittest.TestCase):
@@ -57,9 +64,12 @@ class BatchTests(unittest.TestCase):
 
     def test_full_plan_dispatches_every_row_and_sequence_row_once(self):
         catalog = plan.load_catalog()
-        document = full_plan()
-        self.assertEqual(plan.batch_problems(document), [])
-        self.assertGreater(len(document["include"]), plan.MATRIX_JOB_LIMIT,
+        jobs = full_matrix()["include"]
+        document = plan.dispatch(full_matrix())
+        self.assertEqual(plan.batch_problems(document, jobs), [])
+        self.assertEqual(plan.dispatched_jobs(document), jobs)
+        self.assertNotIn("include", document, "each job is printed once, in its batch")
+        self.assertGreater(len(jobs), plan.MATRIX_JOB_LIMIT,
                            "the current full plan needs more than one batch")
         self.assertTrue(all(len(chunk["include"]) <= plan.MATRIX_JOB_LIMIT for chunk in document["batches"]))
         dispatched = [row for chunk in document["batches"] for job in chunk["include"] for row in plan.job_rows(job)]
@@ -72,21 +82,22 @@ class BatchTests(unittest.TestCase):
 
     def test_batch_problems_refuse_a_lost_duplicated_or_oversized_dispatch(self):
         document = planned(257)
+        jobs = plan.dispatched_jobs(document)
         lost = copy.deepcopy(document)
         lost["batches"][1]["include"] = []
         self.assertIn("batch 1 is empty", plan.batch_problems(lost))
-        self.assertTrue(any("not the 257 planned jobs" in problem for problem in plan.batch_problems(lost)))
+        self.assertTrue(any("not the 257 planned jobs" in problem for problem in plan.batch_problems(lost, jobs)))
         twice = copy.deepcopy(document)
         twice["batches"][1]["include"].append(twice["batches"][0]["include"][0])
         self.assertIn("row osd.r0000 is dispatched 2 times", plan.batch_problems(twice))
         merged = copy.deepcopy(document)
-        merged["batches"] = [{"batch": 0, "include": merged["include"]}]
+        merged["batches"] = [{"batch": 0, "include": jobs}]
         merged["batch_ids"] = [0]
         self.assertIn("batch 0 has 257 jobs, more than the matrix limit of 256", plan.batch_problems(merged))
         numbered = copy.deepcopy(document)
         numbered["batch_ids"] = [0]
         self.assertTrue(plan.batch_problems(numbered))
-        self.assertEqual(plan.batch_problems({"include": []}), ["the plan has no batches"])
+        self.assertEqual(plan.batch_problems({"fixed": []}), ["the plan has no batches"])
 
     def test_the_planner_refuses_to_print_an_unbatched_plan(self):
         oversized = lambda include, limit=plan.MATRIX_JOB_LIMIT: [{"batch": 0, "include": include}]
@@ -136,7 +147,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_the_latest_attempt_of_a_job_decides(self):
         document = planned(2)
-        first, second = document["include"]
+        first, second = plan.dispatched_jobs(document)
         rerun = [record(first), record(second, result="failure", accepted=False), record(second, attempt=2)]
         self.assertEqual(self.check(document, rerun, attempt=2), [])
         regressed = [record(first), record(second), record(second, attempt=2, result="failure", accepted=False)]
@@ -144,7 +155,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_an_unbatched_plan_fails(self):
         document = planned(257)
-        document["batches"] = [{"batch": 0, "include": document["include"]}]
+        document["batches"] = [{"batch": 0, "include": plan.dispatched_jobs(document)}]
         document["batch_ids"] = [0]
         self.assertTrue(any("matrix limit" in problem for problem in self.check(document, passing(document))))
 
@@ -257,6 +268,312 @@ class WorkflowTests(unittest.TestCase):
         report = job_slice(command, "report")
         self.assertIn("needs: [request, run, verdict, checks]", report)
         self.assertIn("NATIVE: ${{ needs.run.result == 'success' && needs.verdict.result || needs.run.result }}", report)
+
+
+
+# A GitHub Actions expression evaluator for the operators the controllers'
+# conditions use, with the documented loose equality: operands of different
+# types are converted to numbers (null 0, booleans 1/0, strings parsed or
+# NaN, arrays and objects NaN), and strings compare case-insensitively.
+TOKEN = re.compile(r"\s*(?:(\|\||&&|==|!=|[()!.\[\],])|'((?:[^']|'')*)'|(\d+)|([A-Za-z_][A-Za-z0-9_-]*))")
+
+
+def number(value):
+    if value is None:
+        return 0.0
+    if isinstance(value, bool):
+        return 1.0 if value else 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip()) if value.strip() else 0.0
+        except ValueError:
+            return float("nan")
+    return float("nan")
+
+
+def loose_equal(left, right):
+    if isinstance(left, str) and isinstance(right, str):
+        return left.lower() == right.lower()
+    if type(left) is type(right) and not isinstance(left, (dict, list)):
+        return left == right
+    if isinstance(left, (dict, list)) and isinstance(right, (dict, list)):
+        return left is right
+    return number(left) == number(right)
+
+
+def truthy(value):
+    if isinstance(value, float) and value != value:
+        return False
+    return value not in (None, False, 0, "") or isinstance(value, (dict, list))
+
+
+def evaluate(expression, context):
+    tokens = []
+    position = 0
+    while position < len(expression.rstrip()):
+        match = TOKEN.match(expression, position)
+        assert match, "cannot read %r" % expression[position:]
+        tokens.append(match.groups())
+        position = match.end()
+    stream = iter(tokens + [(None, None, None, None)])
+    current = [next(stream)]
+
+    def peek():
+        return current[0]
+
+    def take():
+        token = current[0]
+        current[0] = next(stream)
+        return token
+
+    def expect(symbol):
+        token = take()
+        assert token[0] == symbol, (symbol, token)
+
+    def disjunction():
+        value = conjunction()
+        while peek()[0] == "||":
+            take()
+            right = conjunction()
+            value = value if truthy(value) else right
+        return value
+
+    def conjunction():
+        value = comparison()
+        while peek()[0] == "&&":
+            take()
+            right = comparison()
+            value = right if truthy(value) else value
+        return value
+
+    def comparison():
+        value = unary()
+        if peek()[0] in ("==", "!="):
+            operator = take()[0]
+            equal = loose_equal(value, unary())
+            return equal if operator == "==" else not equal
+        return value
+
+    def unary():
+        if peek()[0] == "!":
+            take()
+            return not truthy(unary())
+        return postfix()
+
+    def postfix():
+        value = primary()
+        while peek()[0] in (".", "["):
+            if take()[0] == ".":
+                key = take()[3]
+                value = value.get(key) if isinstance(value, dict) else None
+            else:
+                index = disjunction()
+                expect("]")
+                if isinstance(value, list) and isinstance(index, (int, float)) and 0 <= index < len(value):
+                    value = value[int(index)]
+                elif isinstance(value, dict) and isinstance(index, str):
+                    value = value.get(index)
+                else:
+                    value = None
+        return value
+
+    def primary():
+        symbol, string, digits, name = take()
+        if symbol == "(":
+            value = disjunction()
+            expect(")")
+            return value
+        if string is not None:
+            return string.replace("''", "'")
+        if digits is not None:
+            return int(digits)
+        if name in ("true", "false"):
+            return name == "true"
+        if name == "null":
+            return None
+        if peek()[0] == "(":
+            take()
+            arguments = []
+            while peek()[0] != ")":
+                arguments.append(disjunction())
+                if peek()[0] == ",":
+                    take()
+            expect(")")
+            if name == "always":
+                return True
+            if name == "fromJSON":
+                return json.loads(arguments[0])
+            raise AssertionError("function %s" % name)
+        return context.get(name)
+
+    value = disjunction()
+    assert peek()[0] is None and peek()[3] is None, "trailing input in %r" % expression
+    return value
+
+
+def job_condition(text, job):
+    return re.search(r"^    if: (.*)$", job_slice(text, job), re.M).group(1)
+
+
+def step_expression(text, job, name):
+    return re.search(r"^\s+%s: \$\{\{ (.*) \}\}$" % name, job_slice(text, job), re.M).group(1)
+
+
+def selections():
+    """(name, printed plan) for no native job, one batch and several."""
+    return [("checks only", plan.dispatch({"include": [], "fixed": ["unit"]})),
+            ("one batch", plan.dispatch(plan.matrix(rows(1)))),
+            ("one full batch", plan.dispatch(plan.matrix(rows(256)))),
+            ("three batches", plan.dispatch(plan.matrix(rows(513))))]
+
+
+def controller_outputs(document):
+    return dict(plan.controller_outputs(document), matrix=json.dumps(document, separators=(",", ":")))
+
+
+class ExpressionTests(unittest.TestCase):
+    def test_evaluator_follows_documented_coercion(self):
+        self.assertTrue(evaluate("0 == null", {}))
+        self.assertFalse(evaluate("0 != null", {}))
+        self.assertTrue(evaluate("'true' == 'TRUE'", {}))
+        self.assertFalse(evaluate("'false' == 'true'", {}))
+        self.assertTrue(evaluate("'unit' != null", {}))
+        self.assertTrue(evaluate("always() && 'a' == 'a'", {}))
+
+    def test_the_old_batch_predicate_skips_batch_zero(self):
+        # The control: the condition this replaced is false for every plan
+        # with native jobs, because its first batch number is 0.
+        old = "needs.request.outputs.accepted == 'true' && fromJSON(needs.request.outputs.matrix).batch_ids[0] != null"
+        for name, document in selections()[1:]:
+            context = {"needs": {"request": {"outputs": dict(controller_outputs(document), accepted="true")}}}
+            self.assertFalse(evaluate(old, context), name)
+
+    def test_request_conditions_follow_the_plan(self):
+        text = (WORKFLOWS / "ci-command.yml").read_text(encoding="utf-8")
+        for name, document in selections():
+            with self.subTest(name):
+                native = bool(document["batches"])
+                outputs = dict(controller_outputs(document), accepted="true")
+                context = {"needs": {"request": {"outputs": outputs}}}
+                self.assertEqual(truthy(evaluate(job_condition(text, "run"), context)), native)
+                self.assertEqual(truthy(evaluate(job_condition(text, "verdict"), context)), native)
+                self.assertEqual(truthy(evaluate(job_condition(text, "checks"), context)), bool(document["fixed"]))
+                self.assertEqual(evaluate(step_expression(text, "report", "HAS_NATIVE"), context), native)
+                self.assertEqual(evaluate(step_expression(text, "report", "HAS_CHECKS"), context), bool(document["fixed"]))
+                matrix = evaluate("fromJSON(needs.request.outputs.checks)", context)
+                self.assertEqual(matrix, {"fixed": document["fixed"]})
+                outputs["accepted"] = "false"
+                for job in ("run", "verdict", "checks"):
+                    self.assertFalse(truthy(evaluate(job_condition(text, job), context)), job)
+
+    def test_periodic_conditions_follow_the_plan(self):
+        text = (WORKFLOWS / "periodic.yml").read_text(encoding="utf-8")
+        for name, document in selections():
+            with self.subTest(name):
+                context = {"needs": {"plan": {"outputs": controller_outputs(document)}}}
+                self.assertEqual(truthy(evaluate(job_condition(text, "ceph"), context)), bool(document["batches"]))
+                if document["batches"]:
+                    batches = evaluate(re.search(r"batch: \$\{\{ (.*) \}\}", job_slice(text, "ceph")).group(1), context)
+                    self.assertEqual(batches, list(range(len(document["batches"]))))
+
+    def test_conditions_never_compare_an_element_with_null(self):
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r"\]\s*[!=]=\s*null", text), [], path.name)
+            self.assertNotIn("outputs.matrix).include", text, path.name)
+            self.assertNotIn("outputs.matrix).fixed", text, path.name)
+
+    def test_outputs_command_prints_the_controller_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, document in selections():
+                path = Path(directory) / "plan.json"
+                path.write_text(json.dumps(document))
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(plan.main(["outputs", str(path)]), 0)
+                lines = dict(line.split("=", 1) for line in out.getvalue().splitlines())
+                self.assertEqual(lines["native"], "true" if document["batches"] else "false", name)
+                self.assertEqual(json.loads(lines["checks"]), {"fixed": document["fixed"]})
+            broken = copy.deepcopy(selections()[-1][1])
+            broken["batch_ids"] = [0]
+            path.write_text(json.dumps(broken))
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                self.assertEqual(plan.main(["outputs", str(path)]), 2)
+            self.assertEqual(out.getvalue(), "")
+
+
+# The largest current selections, as the controllers carry them.
+LARGE_SELECTIONS = (["all"], ["group:osd"])
+# Linux's limit on one environment string (MAX_ARG_STRLEN, 32 pages of 4 KiB).
+ENVIRONMENT_STRING_LIMIT = 32 * 4096
+
+
+def printed(selectors):
+    arguments = [word for selector in selectors for word in ("--select", selector)]
+    with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+        assert plan.main(["plan", *arguments]) == 0
+    return out.getvalue()
+
+
+def environment_values(text):
+    """Every ${{ }} value of an env: mapping in a workflow."""
+    values, inside, indent = [], False, 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        current = len(line) - len(line.lstrip())
+        if stripped == "env:":
+            inside, indent = True, current
+            continue
+        if inside and stripped and current <= indent:
+            inside = False
+        if inside and stripped and not stripped.startswith("#"):
+            values += re.findall(r"\$\{\{ (.*?) \}\}", stripped)
+    return values
+
+
+class TransportTests(unittest.TestCase):
+    def test_no_plan_reaches_a_step_environment(self):
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for value in environment_values(path.read_text(encoding="utf-8")):
+                with self.subTest(workflow=path.name, value=value):
+                    self.assertNotRegex(value, r"outputs\.matrix\b")
+                    self.assertTrue("inputs.matrix" not in value or value == "fromJSON(inputs.matrix).batch", value)
+
+    def test_large_selections_fit_their_transports(self):
+        for selectors in LARGE_SELECTIONS:
+            with self.subTest(selectors=selectors):
+                text = printed(selectors)
+                document = json.loads(text)
+                # The planning job's output and every per-batch workflow input.
+                self.assertLess(len(text.encode()), plan.PLAN_OUTPUT_LIMIT)
+                for chunk in document["batches"]:
+                    self.assertLessEqual(len(chunk["include"]), plan.MATRIX_JOB_LIMIT)
+                # Only these small values reach an environment.
+                for name, value in plan.controller_outputs(document):
+                    self.assertLess(len(("%s=%s" % (name, value)).encode()), 4096, name)
+                self.assertGreater(len(text.encode()), 64 * 1024, "a large selection for this control")
+
+    def test_a_plan_sized_environment_string_cannot_start_a_process(self):
+        # The transport this replaced: on Linux, one environment string of the
+        # full plan's size cannot start the step's shell, while the outputs
+        # that replaced it can.
+        text = printed(["all"])
+        self.assertGreater(len(text.encode()), ENVIRONMENT_STRING_LIMIT)
+        small = dict(plan.controller_outputs(json.loads(text)))
+        if not sys.platform.startswith("linux"):
+            return
+        with self.assertRaises(OSError) as raised:
+            subprocess.run(["/bin/sh", "-c", "true"], env={"MATRIX": text}, check=True)
+        self.assertEqual(raised.exception.errno, errno.E2BIG)
+        subprocess.run(["/bin/sh", "-c", "true"], env={"NATIVE": small["native"], "CHECKS": small["checks"]}, check=True)
+
+    def test_the_planner_refuses_a_plan_beyond_a_job_output(self):
+        with mock.patch.object(plan, "PLAN_OUTPUT_LIMIT", 1000), redirect_stdout(io.StringIO()) as out, \
+                redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(plan.main(["plan", "--select", "all"]), 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("more than a job output's 1000", err.getvalue())
 
 
 if __name__ == "__main__":
