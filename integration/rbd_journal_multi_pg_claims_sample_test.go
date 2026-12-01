@@ -427,12 +427,27 @@ func TestRBDJournalMultiPGThreeClaims(t *testing.T) {
 func TestRBDJournalMultiPGErasureReadHold(t *testing.T) {
 	// readingIn holds a PG's append for its read: the op at "started" with
 	// no sub-write, the primary's own last update still the placed one and
-	// its peers at the version projected for the append.
+	// its peers at the version projected for the append, the query's epoch
+	// 30 and the placed version plus one.
 	readingIn := func(held, placed *nativeRBDJournalHeldRead) {
 		op := &held.Ops[0]
 		op.FlagPoint, op.Events = "started", append(slices.Clone(rbdJournalHeldPrePG), rbdJournalHeldInPG...)
 		q := *held.Query
 		q.LastUpdate = placed.Query.LastUpdate
+		_, version, _ := rbdJournalEversion(q.LastUpdate)
+		q.Peers = slices.Clone(q.Peers)
+		for i := range q.Peers {
+			q.Peers[i].LastUpdate = fmt.Sprintf("30'%d", version+1)
+		}
+		held.Query = &q
+	}
+	// peersAt sets every peer of a held read's query to one version.
+	peersAt := func(held *nativeRBDJournalHeldRead, version string) {
+		q := *held.Query
+		q.Peers = slices.Clone(q.Peers)
+		for i := range q.Peers {
+			q.Peers[i].LastUpdate = version
+		}
 		held.Query = &q
 	}
 	half := func(held, placed *nativeRBDJournalHeldRead) {
@@ -463,6 +478,20 @@ func TestRBDJournalMultiPGErasureReadHold(t *testing.T) {
 				readingIn(pgB(r))
 			}, true},
 			{"PG A sub-write uncommitted", func(r *rbdJournalLostAppendRecord) { half(pgA(r)) }, false},
+			// A projection must be the PG's next version at an epoch between
+			// the append's (30) and the query's (30): A's primary is at
+			// 29'51, B's at 29'40.
+			{"PG A reading, peers at 999'999", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)); peersAt(r.Held.Held, "999'999") }, false},
+			{"PG A reading, peers at 30'1", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)); peersAt(r.Held.Held, "30'1") }, false},
+			{"PG A reading, peers two versions on", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)); peersAt(r.Held.Held, "30'53") }, false},
+			{"PG A reading, peers before the append's epoch", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)); peersAt(r.Held.Held, "29'52") }, false},
+			{"PG A reading, peers past the query's epoch", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)); peersAt(r.Held.Held, "31'52") }, false},
+			{"PG A reading, peers malformed", func(r *rbdJournalLostAppendRecord) { readingIn(pgA(r)); peersAt(r.Held.Held, "30'052") }, false},
+			{"PG B reading, peers at 999'999", func(r *rbdJournalLostAppendRecord) { readingIn(pgB(r)); peersAt(r.Held.Held.Second, "999'999") }, false},
+			{"PG B reading, peers at 30'1", func(r *rbdJournalLostAppendRecord) { readingIn(pgB(r)); peersAt(r.Held.Held.Second, "30'1") }, false},
+			{"PG B reading, peers two versions on", func(r *rbdJournalLostAppendRecord) { readingIn(pgB(r)); peersAt(r.Held.Held.Second, "30'42") }, false},
+			{"PG B reading, peers before the append's epoch", func(r *rbdJournalLostAppendRecord) { readingIn(pgB(r)); peersAt(r.Held.Held.Second, "29'41") }, false},
+			{"PG B reading, peers past the query's epoch", func(r *rbdJournalLostAppendRecord) { readingIn(pgB(r)); peersAt(r.Held.Held.Second, "31'41") }, false},
 			{"PG A reading, peers not projected", func(r *rbdJournalLostAppendRecord) {
 				readingIn(pgA(r))
 				q := *r.Held.Held.Query

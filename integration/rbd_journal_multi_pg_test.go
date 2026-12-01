@@ -277,18 +277,45 @@ func rbdJournalHeldReading(ops []nativeRBDJournalHeldOp, client, object string) 
 	return found == 1 && reading
 }
 
-// rbdJournalEversionAfter says whether eversion a ("epoch'version") is
-// after b; either malformed is not.
-func rbdJournalEversionAfter(a, b string) bool {
-	parse := func(v string) (uint64, uint64, bool) {
-		epoch, version, ok := strings.Cut(v, "'")
-		e, err1 := strconv.ParseUint(epoch, 10, 32)
-		n, err2 := strconv.ParseUint(version, 10, 64)
-		return e, n, ok && err1 == nil && err2 == nil
+// rbdJournalEversion parses an eversion as a PG query prints it,
+// "epoch'version".
+func rbdJournalEversion(v string) (epoch uint32, version uint64, ok bool) {
+	e, n, cut := strings.Cut(v, "'")
+	parsedEpoch, err1 := strconv.ParseUint(e, 10, 32)
+	parsedVersion, err2 := strconv.ParseUint(n, 10, 64)
+	return uint32(parsedEpoch), parsedVersion, cut && err1 == nil && err2 == nil && strconv.FormatUint(parsedEpoch, 10) == e &&
+		strconv.FormatUint(parsedVersion, 10) == n
+}
+
+// rbdJournalProjectedProblem judges every peer of a PG query whose primary
+// holds the subject's one append of the PG for its stripe read: each must
+// be at the version PrimaryLogPG gave that op and PeeringState::
+// pre_submit_op projected onto the peers. That version is the PG's map
+// epoch when it executed the op (get_next_version), which is no earlier
+// than the epoch the append names and the PG's interval and no later than
+// the query's epoch, and the primary's last update plus one, since the
+// subject has no other op in the PG and the primary's own info has not
+// reached it. It returns "" or the first problem.
+func rbdJournalProjectedProblem(q *nativeRBDJournalPGQuery, named uint32) string {
+	_, base, ok := rbdJournalEversion(q.LastUpdate)
+	if !ok || len(q.Peers) == 0 {
+		return fmt.Sprintf("the primary's last update %q or the peers are missing", q.LastUpdate)
 	}
-	ae, av, aok := parse(a)
-	be, bv, bok := parse(b)
-	return aok && bok && (ae > be || ae == be && av > bv)
+	for _, peer := range q.Peers {
+		epoch, version, ok := rbdJournalEversion(peer.LastUpdate)
+		switch {
+		case !ok:
+			return fmt.Sprintf("peer osd.%d's last update %q is malformed", peer.Peer, peer.LastUpdate)
+		case version != base+1:
+			return fmt.Sprintf("peer osd.%d is at %s, not the version after the primary's %s", peer.Peer, peer.LastUpdate, q.LastUpdate)
+		case epoch < named || epoch < q.SameIntervalSince || epoch > q.Epoch:
+			return fmt.Sprintf("peer osd.%d is at epoch %d, outside the append's epoch %d, the interval since %d and the query's epoch %d", peer.Peer, epoch, named,
+				q.SameIntervalSince, q.Epoch)
+		case peer.LastUpdate != q.Peers[0].LastUpdate:
+			return fmt.Sprintf("peers are at %s and %s, not one projected version", q.Peers[0].LastUpdate, peer.LastUpdate)
+		}
+	}
+	return ""
 }
 
 // rbdJournalMultiPGMembers sorts a set of OSDs.
@@ -383,8 +410,11 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	// other than the primary at the primary's last update, and on the
 	// erasure-coded pool each shard at its acting index. A read without a
 	// query is PG C's while its primary is paused: placement only.
+	// A read whose primary holds its append for the stripe read names the
+	// epoch that append named (projected); 0 judges its peers at the
+	// primary's last update.
 	read := func(pg, name string, rd *nativeRBDJournalHeldRead, object, pgid string, members []int32, primary int32, queried bool,
-		projected bool) *nativeRBDJournalPGQuery {
+		projected uint32) *nativeRBDJournalPGQuery {
 		if rd == nil || len(rd.Objects) != 1 || rd.PGID != pgid {
 			fail("%s: PG %s's read is missing: %s", name, pg, text(rd))
 			return nil
@@ -419,17 +449,17 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		if erasure && !shardAt(q.Shard, primary) || !erasure && q.Shard != nil {
 			fail("%s: PG %s's primary shard differs from its placement: %s", name, pg, text(q))
 		}
+		// A primary that reads for its append has projected the append's
+		// version onto its peers, not yet onto itself.
+		if projected != 0 {
+			if problem := rbdJournalProjectedProblem(q, projected); problem != "" {
+				fail("%s: PG %s's primary reads for its append, but %s: %s", name, pg, problem, text(q))
+			}
+		}
 		peers := []int32{}
 		for _, peer := range q.Peers {
-			// A primary that reads for its append has projected the
-			// append's version onto its peers, not yet onto itself.
-			at := peer.LastUpdate == q.LastUpdate
-			if projected {
-				at = peer.LastUpdate == q.Peers[0].LastUpdate && rbdJournalEversionAfter(peer.LastUpdate, q.LastUpdate)
-			}
-			if erasure && !shardAt(peer.Shard, peer.Peer) || !erasure && peer.Shard != nil || !at {
-				fail("%s: PG %s's peer osd.%d is not at its shard or at the primary's last update %s (projected %v): %s", name, pg, peer.Peer, q.LastUpdate, projected,
-					text(peer))
+			if erasure && !shardAt(peer.Shard, peer.Peer) || !erasure && peer.Shard != nil || projected == 0 && peer.LastUpdate != q.LastUpdate {
+				fail("%s: PG %s's peer osd.%d is not at its shard or at the primary's last update %s: %s", name, pg, peer.Peer, q.LastUpdate, text(peer))
 			}
 			peers = append(peers, peer.Peer)
 		}
@@ -439,7 +469,10 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		return q
 	}
 	secondRead := func(name string, rd *nativeRBDJournalHeldRead) *nativeRBDJournalPGQuery {
-		projected := name == "observe-held" && erasure && rd != nil && rbdJournalHeldReading(rd.Ops, fmt.Sprintf("client.%d", r.SubjectGlobalID), second)
+		projected := uint32(0)
+		if name == "observe-held" && erasure && rd != nil && len(h.Pending.Calls) > 1 && rbdJournalHeldReading(rd.Ops, fmt.Sprintf("client.%d", r.SubjectGlobalID), second) {
+			projected = h.Pending.Calls[1].NamedEpoch
+		}
 		return read("B", name, rd, second, b.After.PGID, m.SecondActing, m.SecondPrimary, true, projected)
 	}
 	placed, held := secondRead("observe-placed", pl.Second), secondRead("observe-held", h.Held.Second)
@@ -451,11 +484,11 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 	}
 	var thirdPlaced *nativeRBDJournalPGQuery
 	if three {
-		thirdPlaced = read("C", "observe-placed", pl.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, false)
+		thirdPlaced = read("C", "observe-placed", pl.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, 0)
 		// Held: C's primary is the paused member, still up in the OSDMap at
 		// the epoch of the appends, and nothing of it is read but placement.
 		if ht := h.Held.Third; ht != nil {
-			read("C", "observe-held", ht, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, false, false)
+			read("C", "observe-held", ht, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, false, 0)
 			if ht.Epoch != h.Held.Epoch || ht.Objects[0].Epoch > h.SentAtEpoch {
 				fail("observe-held: PG C's placement is not the one of the appends' epoch %d: %s", h.SentAtEpoch, text(ht))
 			}
@@ -517,7 +550,7 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 		}
 		settled("B", secondRead("observe-settled", h.Settled.Second), placed)
 		if three {
-			settled("C", read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, false), thirdPlaced)
+			settled("C", read("C", "observe-settled", h.Settled.Third, third, c.After.PGID, m.ThirdActing, m.ThirdPrimary, true, 0), thirdPlaced)
 		}
 	}
 }

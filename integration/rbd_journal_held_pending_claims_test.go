@@ -231,14 +231,18 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				fail("%s: peer shard differs from placement: %s", name, text(peer))
 			}
 			peers = append(peers, peer.Peer)
-			if projected := name == "observe-held" && readingA; projected && (peer.LastUpdate != q.Peers[0].LastUpdate || !rbdJournalEversionAfter(peer.LastUpdate, q.LastUpdate)) {
-				fail("%s: peer osd.%d is not at the version projected past the primary's %s for the append it reads for: %s", name, peer.Peer, q.LastUpdate, peer.LastUpdate)
-			} else if !projected && state == "active+clean" && peer.LastUpdate != q.LastUpdate {
+			if !(name == "observe-held" && readingA) && state == "active+clean" && peer.LastUpdate != q.LastUpdate {
 				fail("%s: peer osd.%d is at %s, the primary at %s", name, peer.Peer, peer.LastUpdate, q.LastUpdate)
 			}
 		}
 		if want := slices.DeleteFunc(members(acting), func(o int32) bool { return o == h.Primary }); !slices.Equal(members(peers), want) {
 			fail("%s: the PG query lists peers %v, want %v", name, peers, want)
+		}
+		if name == "observe-held" && readingA {
+			// Every peer at the version projected for entry 0.
+			if problem := rbdJournalProjectedProblem(q, p.Calls[0].NamedEpoch); problem != "" {
+				fail("%s: the primary reads for entry 0, but %s: %s", name, problem, text(q))
+			}
 		}
 		return q
 	}
