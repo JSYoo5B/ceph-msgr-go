@@ -277,17 +277,37 @@ func run(ctx context.Context, project, out string, p profile, budget jobBudget) 
 	// start of the teardown reserve (job_budget.go).
 	finish, stopFinish := budget.workContext(ctx, p)
 	defer stopFinish()
-	if err := c.finishMDSFresh(finish); err != nil {
-		return err
-	}
-	if err := c.finishRBDBase(finish); err != nil {
-		return err
-	}
-	if err := c.finishOSDCachePools(finish); err != nil {
+	if err := c.finishSteps(finish); err != nil {
 		return err
 	}
 	return saveMetadata(out, p.diagnostics)
 }
+
+// finishSteps follow a fixture's passing suites: the owned MDS fresh, RBD
+// base and cache-pool controls verify and reconcile their state while the
+// cluster still exists. run takes them after its suites; serve takes them
+// when its client, whose own tests passed, requests provider.finish
+// (integration/windows-fixture.sh finish).
+func (c *fixtureCluster) finishSteps(ctx context.Context) error {
+	if err := c.finishMDSFresh(ctx); err != nil {
+		return err
+	}
+	if err := c.finishRBDBase(ctx); err != nil {
+		return err
+	}
+	return c.finishOSDCachePools(ctx)
+}
+
+// serveFinishTimeout bounds serve's finish steps. The MDS fresh finish alone
+// takes at most 190 s (mds_fresh.go); the Windows wrapper allows 300 s.
+const serveFinishTimeout = 4 * time.Minute
+
+// serveTestEnvironment is the file in which serve publishes, before
+// provider.ready, the environment run gives a host-runtime suite
+// (testEnvironment), so a client that runs the suites itself
+// (tools/windows_interop.py) takes the fixture's own description of the
+// cluster instead of rebuilding it.
+const serveTestEnvironment = "test-environment.json"
 
 // coldBootstrapProofBudget bounds the read-only removal proof of the
 // cold-bootstrap fixture after termination; teardownReserve counts it.
@@ -402,7 +422,15 @@ func serve(ctx context.Context, project, out string, p profile) (result error) {
 		return err
 	}
 	p = c.profile
-	if _, err := prepareEvidence(ctx, c, out, p); err != nil {
+	proxy, err := prepareEvidence(ctx, c, out, p)
+	if err != nil {
+		return err
+	}
+	environment, err := json.MarshalIndent(p.testEnvironment(out, proxy), "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(out, serveTestEnvironment), append(environment, '\n'), 0o600); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(out, "provider.ready"), nil, 0o600); err != nil {
@@ -426,6 +454,23 @@ func serve(ctx context.Context, project, out string, p profile) (result error) {
 					return err
 				}
 				if err := os.WriteFile(filepath.Join(out, "provider.diagnostics.done"), nil, 0o600); err != nil {
+					return err
+				}
+			}
+			if fileExists(filepath.Join(out, "provider.finish")) {
+				// The client's tests passed: the finish steps run as after
+				// run's suites. A failure ends serve, which records it in
+				// provider.error and cleans up.
+				finish, stopFinish := context.WithTimeout(ctx, serveFinishTimeout)
+				err := c.finishSteps(finish)
+				stopFinish()
+				if err != nil {
+					return err
+				}
+				if err := os.Remove(filepath.Join(out, "provider.finish")); err != nil {
+					return err
+				}
+				if err := os.WriteFile(filepath.Join(out, "provider.finished"), nil, 0o600); err != nil {
 					return err
 				}
 			}

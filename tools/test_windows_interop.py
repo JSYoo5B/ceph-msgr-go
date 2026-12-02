@@ -4,15 +4,18 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
+import scenario_plan
 import windows_interop as verifier
 from test_product_dependencies import graph_output, product_graph
 
 
 PACKAGE = "github.com/JSYoo5B/ceph-msgr-go/integration"
+POPEN = subprocess.Popen
 REQUIRED = ("TestMonTransport", "TestMgrTransport")
 
 
@@ -601,6 +604,297 @@ class ControllerOutcomeTest(unittest.TestCase):
         self.assertEqual(markers["provider.error"], self.REFUSAL)
         self.assertEqual(markers["provider.unstarted"], "")
         self.assertTrue(markers["provider.cleanup.error"].endswith(" [truncated]"))
+
+
+class WindowsProfilesTest(unittest.TestCase):
+    """The Windows fixtures are catalog rows the relay serves, and their tests
+    are tests of those rows, so each Linux row is the control of its
+    Windows tests."""
+
+    def test_each_profile_is_a_host_ipv4_catalog_row_on_the_pinned_image(self):
+        rows = {entry["id"]: entry["params"] for entry in scenario_plan.load_catalog()}
+        self.assertEqual([row for row, _ in verifier.PROFILES], [
+            "mon-mgr.aes256k.ip4.host", "osd.aes256k.ip4.host",
+            "mds-sessions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions"])
+        for row, _ in verifier.PROFILES:
+            with self.subTest(row=row):
+                self.assertIn(row, rows)
+                self.assertEqual(rows[row].get("runtime"), "host")
+                self.assertEqual(rows[row].get("family"), "4")
+                self.assertNotIn("image", rows[row])
+        self.assertIn(verifier.IMAGE, (verifier.PROJECT / ".github/workflows/native-scenarios.yml").read_text(encoding="utf-8"))
+
+    def test_each_test_is_a_test_of_its_row_in_its_suite_package(self):
+        rows = {entry["id"]: entry["params"] for entry in scenario_plan.load_catalog()}
+        for row, suites in verifier.PROFILES:
+            self.assertEqual([suite for suite, _, _ in suites],
+                             [suite for suite in verifier.SUITE_PACKAGES if suite in {s for s, _, _ in suites}])
+            for suite, tests, minutes in suites:
+                directory = verifier.PROJECT / verifier.SUITE_PACKAGES[suite]
+                sources = "".join(path.read_text(encoding="utf-8") for path in directory.glob("*_test.go"))
+                self.assertGreater(minutes, 0)
+                for test in tests:
+                    with self.subTest(row=row, test=test):
+                        self.assertRegex(sources, r"(?m)^func %s\(t \*testing\.T\) \{" % test)
+                        # A row with a selector runs only what it selects; a
+                        # suite row runs its whole fixture.
+                        if "test_run" in rows[row]:
+                            self.assertRegex(test, "^(?:%s)$" % rows[row]["test_run"])
+
+    def test_the_mon_mgr_profile_keeps_the_previous_windows_tests(self):
+        self.assertEqual(dict((suite, tests) for suite, tests, _ in verifier.PROFILES[0][1]), {
+            "api": ("TestCephContextAdmissionIntegration", "TestCephTellIntegration",
+                    "TestCephNamedMonitorTellIntegration", "TestCephReadinessIntegration",
+                    "TestCephSnapshotIntegration", "TestCephLogWatchIntegration",
+                    "TestCephConfigStreamIntegration", "TestCephDigestIntegration",
+                    "TestCephHostnameConfigIntegration",
+                    "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration"),
+            "client": ("TestCephIntegration",)})
+
+    def test_the_driver_lists_its_rows(self):
+        listed = subprocess.run([sys.executable, str(verifier.PROJECT / "tools/windows_interop.py"), "rows"],
+                                check=True, text=True, capture_output=True, timeout=60).stdout
+        self.assertEqual(listed.splitlines(), [row for row, _ in verifier.PROFILES])
+
+    def test_the_fixture_profile_must_be_one_the_relay_serves(self):
+        manifest = {"image": verifier.IMAGE, "architecture": "amd64", "runtime": "host", "key_type": "aes",
+                    "service_cipher": "aes", "connection_mode": "crc", "ip_family": "4", "osd": "1",
+                    "osd_store": "bluestore", "osd_replicas": "1", "osd_profile": "legacy-v6", "unrelated": "x"}
+        self.assertEqual(verifier.fixture_profile(manifest),
+                         {name: value for name, value in manifest.items() if name != "unrelated"})
+        for name, value in (("image", "quay.io/ceph/ceph:v20.2.3"), ("runtime", "container"),
+                            ("ip_family", "6"), ("osd_store", None)):
+            with self.subTest(name=name), self.assertRaises(RuntimeError):
+                verifier.fixture_profile(dict(manifest, **{name: value}))
+
+
+class WindowsTestEnvironmentTest(unittest.TestCase):
+    FIXTURE = "/mnt/c/runner/temp/ceph-msgr-windows-abc"
+    WINDOWS = "C:\\runner\\temp\\ceph-msgr-windows-abc"
+
+    def test_paths_in_the_fixture_directory_become_windows_paths(self):
+        published = {"CEPH_MSGR_CONTROL_DIR": self.FIXTURE, "CEPH_MSGR_KEY_FILE": self.FIXTURE + "/key",
+                     "CEPH_MSGR_MDS_FRESH_KEY_FILE": self.FIXTURE + "/mds-fresh.key",
+                     "CEPH_MSGR_TEST_PEERS": '{"mon.a":"10.0.0.2:3300"}', "CEPH_MSGR_TEST_OSD": "1",
+                     "CEPH_MSGR_TEST_RUN": "", "CEPH_MSGR_TEST_PROXY": "127.0.0.1:40001"}
+        self.assertEqual(verifier.windows_test_environment(published, self.FIXTURE, self.WINDOWS), dict(
+            published, CEPH_MSGR_CONTROL_DIR=self.WINDOWS, CEPH_MSGR_KEY_FILE=self.WINDOWS + "\\key",
+            CEPH_MSGR_MDS_FRESH_KEY_FILE=self.WINDOWS + "\\mds-fresh.key"))
+
+    def test_an_unmappable_or_foreign_entry_is_refused(self):
+        for published in ({}, [], {"PATH": "x"}, {"CEPH_MSGR_TEST_OSD": 1},
+                          {"CEPH_MSGR_KEYS": "a=" + self.FIXTURE + "/key"},
+                          {"CEPH_MSGR_KEY_FILE": self.FIXTURE + "-other/key"}):
+            with self.subTest(published=published), self.assertRaises(RuntimeError):
+                verifier.windows_test_environment(published, self.FIXTURE, self.WINDOWS)
+
+
+class OwnedResourcesTest(unittest.TestCase):
+    OWNERSHIP = {"container_id": "a" * 64, "network": "ceph-msgr-net",
+                 "containers": {"mon.a": "b" * 64, "osd.0": "c" * 64}}
+
+    def test_nothing_owned_remains(self):
+        self.assertEqual(verifier.remaining_owned(self.OWNERSHIP, ["d" * 64, ""], ["bridge", "host"]), [])
+        self.assertEqual(verifier.remaining_owned({}, ["d" * 64], ["bridge"]), [])
+
+    def test_a_remaining_container_or_network_is_reported(self):
+        self.assertEqual(verifier.remaining_owned(self.OWNERSHIP, ["c" * 64, "a" * 12], ["ceph-msgr-net"]),
+                         ["container messenger-oracles", "container osd.0", "network ceph-msgr-net"])
+
+    def test_an_owned_container_without_an_id_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            verifier.remaining_owned({"containers": {"mon.a": ""}}, ["d" * 64], [])
+
+
+class VerifyFixtureTest(unittest.TestCase):
+    """One fixture's steps against mocked WSL processes: what the record
+    claims follows what the controller and the engine reported."""
+    VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
+    PROXY = "127.0.0.1:40001"
+    OWNED = "c" * 64
+    SUITES = (("api", ("TestCephOSDIOIntegration", "TestCephOSDXattrsIntegration"), 6),)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.build = self.root / "build"
+        self.build.mkdir()
+        for name in ("relay", "fixture-controller"):
+            (self.build / name).write_text(name, encoding="utf-8")
+        self.evidence = self.root / "evidence"
+        self.evidence.mkdir()
+        (self.root / "temp").mkdir()
+        self.calls = []
+        self.listed = ""
+        self.test_exit = 0
+        self.out = None
+
+    def wsl_path(self, path):
+        return "/mnt/x" + Path(path).as_posix()
+
+    def execute(self, args, **kwargs):
+        self.calls.append(args)
+        if "bash" in args:
+            action = args[args.index("bash") + 2]
+            if action == "stop":
+                (self.out / "provider.stopped").touch()
+            return subprocess.CompletedProcess(args, 0, stdout="")
+        if "ps" in args:
+            return subprocess.CompletedProcess(args, 0, stdout=self.listed)
+        if "network" in args:
+            return subprocess.CompletedProcess(args, 0, stdout="bridge\n")
+        self.fail("unexpected command " + str(args))
+
+    def popen(self, args, **kwargs):
+        process = mock.Mock(spec=POPEN, pid=4000 + len(self.calls))
+        process.poll.return_value = None
+        process.wait.return_value = 0
+        self.calls.append(args)
+        if args[args.index("bash") + 2] == "start":
+            self.assertEqual(args[-1], "osd.aes256k.ip4.host")
+            self.out = Path(args[args.index("bash") + 3][len("/mnt/x"):])
+
+            def stopped(timeout=None):
+                process.poll.return_value = 0
+                return 0
+            process.wait.side_effect = stopped
+        return process
+
+    def ready(self, provider, output, timeout=900):
+        out = self.out
+        (out / "provider.pid").write_text("123\n", encoding="utf-8")
+        (out / "peers.json").write_text(json.dumps({"mon.a": "10.0.0.2:3300"}), encoding="utf-8")
+        (out / "fixture-manifest.json").write_text(json.dumps({
+            "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v0.4.0",
+            "image": verifier.IMAGE, "architecture": "amd64", "runtime": "host", "key_type": "aes256k",
+            "service_cipher": "aes256k", "connection_mode": "secure", "ip_family": "4", "osd": "1",
+            "osd_store": "memstore", "osd_replicas": "1", "osd_profile": "legacy-v6"}), encoding="utf-8")
+        (out / "fixture-ownership.json").write_text(json.dumps({
+            "container_id": "", "network": "ceph-msgr-net", "containers": {"osd.0": self.OWNED}}), encoding="utf-8")
+        fixture = self.wsl_path(out)
+        (out / verifier.TEST_ENVIRONMENT).write_text(json.dumps({
+            "CEPH_MSGR_CONTROL_DIR": fixture, "CEPH_MSGR_KEY_FILE": fixture + "/key",
+            "CEPH_MSGR_TEST_PROXY": self.PROXY, "CEPH_MSGR_TEST_OSD": "1"}), encoding="utf-8")
+        (out / "provider.ready").touch()
+        return self.VERSION, self.PROXY
+
+    def run_tests(self, args, *, cwd, env, log, timeout):
+        self.test_env = env
+        self.test_args = args
+        names = args[-1][len("-test.run=^("):-2].split("|")
+        package = args[args.index("-p") + 1]
+        for name in names:
+            log.write(json.dumps({"Action": "pass", "Package": package, "Test": name}) + "\n")
+        log.write(json.dumps({"Action": "pass", "Package": package}) + "\n")
+        log.flush()
+        return self.test_exit
+
+    def verify(self):
+        record = {"row": "osd.aes256k.ip4.host", "cleanup_complete": False}
+        with mock.patch.dict(os.environ, {"RUNNER_TEMP": str(self.root / "temp")}), \
+                mock.patch.object(verifier.subprocess, "Popen", side_effect=self.popen), \
+                mock.patch.object(verifier, "wait_for_holder"), \
+                mock.patch.object(verifier, "wait_for_provider", side_effect=self.ready), \
+                mock.patch.object(verifier, "check_relay"), \
+                mock.patch.object(verifier, "run_test_process", side_effect=self.run_tests), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                verifier.verify_fixture("osd.aes256k.ip4.host", self.SUITES, record, evidence=self.evidence,
+                                        build=self.build, env={"PATH": "x"}, project=self.root,
+                                        wsl=["wsl.exe", "--exec"], fixture="/mnt/x/fixture.sh",
+                                        execute=self.execute, wsl_path=self.wsl_path)
+                return record, None
+            except Exception as error:
+                return record, error
+
+    def actions(self):
+        return [args[args.index("bash") + 2] for args in self.calls if "bash" in args]
+
+    def test_a_passing_fixture_finishes_and_confirms_its_cleanup(self):
+        record, error = self.verify()
+        self.assertIsNone(error)
+        self.assertEqual(self.actions(), ["hold", "start", "finish", "diagnostics", "stop"])
+        self.assertEqual(record["suites"], {"api": list(self.SUITES[0][1])})
+        self.assertTrue(record["finished"] and record["cleanup_complete"] and record["windows_relay_admission"])
+        self.assertEqual(record["owned_remaining"], [])
+        self.assertEqual(record["profile"]["osd_store"], "memstore")
+        self.assertEqual(self.test_env["CEPH_MSGR_CONTROL_DIR"], str(self.out))
+        self.assertEqual(self.test_env["CEPH_MSGR_KEY_FILE"], str(self.out) + "\\key")
+        self.assertIn("-test.timeout=6m", self.test_args)
+        self.assertFalse(self.out.exists())
+        self.assertTrue((self.evidence / "controller-markers.json").exists())
+
+    def test_a_failed_test_is_not_finished_but_its_cleanup_is_confirmed(self):
+        self.test_exit = 1
+        record, error = self.verify()
+        self.assertIn("api native suite failed", str(error))
+        self.assertEqual(self.actions(), ["hold", "start", "diagnostics", "stop"])
+        self.assertNotIn("finished", record)
+        self.assertTrue(record["cleanup_complete"])
+
+    def test_an_owned_container_left_in_the_engine_leaves_cleanup_unconfirmed(self):
+        self.listed = "d" * 64 + "\n" + self.OWNED + "\n"
+        record, error = self.verify()
+        self.assertIn("still lists owned resources after cleanup: container osd.0", str(error))
+        self.assertFalse(record["cleanup_complete"])
+        failure = json.loads((self.evidence / "cleanup-failure.json").read_text(encoding="utf-8"))
+        self.assertIn("container osd.0", failure["error"])
+        self.assertTrue(self.out.exists())
+
+
+class FixtureSequenceTest(unittest.TestCase):
+    PROFILES = (("row-1", ()), ("row-2", ()), ("row-3", ()))
+
+    def test_every_fixture_runs_in_order_after_a_confirmed_cleanup(self):
+        started = []
+
+        def run_fixture(index, row, suites, record):
+            started.append((index, row))
+            record["cleanup_complete"] = True
+
+        records = []
+        self.assertEqual(verifier.run_profiles(self.PROFILES, run_fixture, records), [])
+        self.assertEqual(started, [(1, "row-1"), (2, "row-2"), (3, "row-3")])
+        self.assertEqual(records, [{"row": row, "cleanup_complete": True} for row, _ in self.PROFILES])
+
+    def test_a_failure_after_a_confirmed_cleanup_does_not_stop_the_next_fixture(self):
+        def run_fixture(index, row, suites, record):
+            record["cleanup_complete"] = True
+            if row == "row-2":
+                raise RuntimeError("api native suite failed")
+
+        records = []
+        failures = verifier.run_profiles(self.PROFILES, run_fixture, records)
+        self.assertEqual([(row, str(error)) for row, error in failures], [("row-2", "api native suite failed")])
+        self.assertEqual([record["row"] for record in records], ["row-1", "row-2", "row-3"])
+        self.assertEqual(records[1]["error"], "RuntimeError: api native suite failed")
+
+    def test_no_fixture_starts_after_an_unconfirmed_cleanup(self):
+        started = []
+
+        def failing(index, row, suites, record):
+            started.append(row)
+            raise RuntimeError("fixture controller exited without confirming cleanup")
+
+        records = []
+        with self.assertRaisesRegex(RuntimeError, "without confirming cleanup"):
+            verifier.run_profiles(self.PROFILES, failing, records)
+        self.assertEqual(started, ["row-1"])
+        self.assertEqual(records, [{"row": "row-1", "cleanup_complete": False,
+                                    "error": "RuntimeError: fixture controller exited without confirming cleanup"}])
+
+        # A fixture that returns without confirming its cleanup is refused
+        # the same way before the next start.
+        started.clear()
+
+        def unconfirmed(index, row, suites, record):
+            started.append(row)
+
+        records = []
+        with self.assertRaisesRegex(RuntimeError, "refusing to start the fixture of row-2 after the unconfirmed cleanup of row-1"):
+            verifier.run_profiles(self.PROFILES, unconfirmed, records)
+        self.assertEqual(started, ["row-1"])
 
 
 if __name__ == "__main__":

@@ -367,9 +367,11 @@ jobs:
   # Windows binaries against a real Tentacle MON and MGR (aes256k, secure, IPv4 relay).
   windows-ceph:
     if: contains(fromJSON(inputs.matrix).fixed, 'windows-ceph')
-    name: Windows native Ceph 20.2.4 (aes256k, secure, IPv4 relay)
+    name: Windows native Ceph 20.2.4 (MON/MGR, OSD and MDS sessions over the IPv4 relay)
     runs-on: windows-2025
-    timeout-minutes: 30
+    # The WSL import, the three fixtures and a reserve for the other steps
+    # (tools/test_platform_windows_budget.py).
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -461,7 +463,10 @@ jobs:
           Remove-Item $archive
           wsl.exe --distribution $fixtureDistro --user root -- uname -m
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 fixture startup failed' }
-      - name: Execute Windows binaries against real MON and MGR
+      # One fixture per catalog row of tools/windows_interop.py, in turn. The
+      # step bound leaves the WSL removal and the evidence upload their time.
+      - name: Execute Windows binaries against real MON, MGR, OSD and MDS
+        timeout-minutes: 40
         run: python tools/windows_interop.py --distro $env:CEPH_MSGR_WSL_DISTRO --diagnostics "$env:RUNNER_TEMP/ceph-windows-diagnostics"
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'

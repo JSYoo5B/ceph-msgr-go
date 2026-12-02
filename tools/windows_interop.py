@@ -22,19 +22,54 @@ import product_dependencies
 GO_LISTING = (None, (".", "integration/fixture"))
 
 
+PROJECT = Path(__file__).resolve().parent.parent
 MODULE = "github.com/JSYoo5B/ceph-msgr-go"
 DAEMON_VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
-SUITES = {
-    "api": ("integration", (
-        "TestCephContextAdmissionIntegration", "TestCephTellIntegration",
-        "TestCephNamedMonitorTellIntegration", "TestCephReadinessIntegration",
-        "TestCephSnapshotIntegration", "TestCephLogWatchIntegration",
-        "TestCephConfigStreamIntegration", "TestCephDigestIntegration",
-        "TestCephHostnameConfigIntegration",
-        "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration",
+IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+# The package of each native suite, in the order a fixture runs them: the
+# fixture's own runSuites runs api before client, whose final recovery test
+# leaves MON a down.
+SUITE_PACKAGES = {"api": "integration", "client": "cephmsgr"}
+API_TESTS = (
+    "TestCephContextAdmissionIntegration", "TestCephTellIntegration",
+    "TestCephNamedMonitorTellIntegration", "TestCephReadinessIntegration",
+    "TestCephSnapshotIntegration", "TestCephLogWatchIntegration",
+    "TestCephConfigStreamIntegration", "TestCephDigestIntegration",
+    "TestCephHostnameConfigIntegration",
+    "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration",
+)
+# The Windows fixtures, started one after another in this order (the frozen
+# Windows set W0 to W2 of #306). Each fixture runs with one catalog row's
+# environment exactly as the native workflow forwards it
+# (integration/windows-fixture.sh start runs tools/scenario_plan.py env ROW),
+# so the platform is the only difference from that Linux row, which is the
+# control of every test here. Each entry is (row, ((suite, tests, minutes),
+# ...)): the fixed tests of a suite and their go test timeout. The longest
+# Linux duration of these tests at ad1710a was 474 s, for
+# TestCephMDSSessionsIntegration (periodic 46814375651); the five OSD tests
+# took 31 s together there.
+PROFILES = (
+    ("mon-mgr.aes256k.ip4.host", (
+        ("api", API_TESTS, 6),
+        ("client", ("TestCephIntegration",), 6),
     )),
-    "client": ("cephmsgr", ("TestCephIntegration",)),
-}
+    ("osd.aes256k.ip4.host", (
+        ("api", ("TestCephOSDIOIntegration", "TestCephOSDMutationsIntegration",
+                 "TestCephOSDCompoundIntegration", "TestCephOSDXattrsIntegration",
+                 "TestCephOSDWatchNotifyIntegration"), 6),
+    )),
+    ("mds-sessions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions", (
+        ("api", ("TestCephMDSSessionsIntegration",), 15),
+    )),
+)
+# The test process bound beyond its go test timeout, for the binary to
+# report the timeout before the driver terminates it.
+TEST_PROCESS_GRACE = 60
+# The fixture's published suite environment (serveTestEnvironment in
+# integration/fixture/main.go).
+TEST_ENVIRONMENT = "test-environment.json"
+# The wrapper's finish request waits 300 s (integration/windows-fixture.sh).
+FINISH_TIMEOUT = 330
 
 
 def required_passes(lines, package, tests):
@@ -263,8 +298,83 @@ def check_relay(proxy, endpoint):
             raise RuntimeError("Windows relay did not reach the fixture MON listener")
 
 
+
+
+def fixture_profile(manifest):
+    """The profile a fixture reports it started (fixture-manifest.json)."""
+    names = ("image", "architecture", "runtime", "key_type", "service_cipher", "connection_mode",
+             "ip_family", "osd", "osd_store", "osd_replicas", "osd_profile")
+    if any(not isinstance(manifest.get(name), str) for name in names):
+        raise RuntimeError("fixture manifest does not describe its profile")
+    if manifest["image"] != IMAGE or manifest["runtime"] != "host" or manifest["ip_family"] != "4":
+        raise RuntimeError("fixture reports a profile the Windows relay does not serve")
+    return {name: manifest[name] for name in names}
+
+
+def windows_test_environment(values, fixture_output, output):
+    """The fixture's published suite environment for the Windows test
+    processes. serve writes it with its own (WSL) path of the output
+    directory; such values become paths in the same directory on Windows.
+    Every name must be a CEPH_MSGR_ input, and no other value may name the
+    WSL directory."""
+    if not isinstance(values, dict) or not values:
+        raise RuntimeError("fixture published no suite environment")
+    result = {}
+    for name, value in values.items():
+        if not isinstance(name, str) or not name.startswith("CEPH_MSGR_") or not isinstance(value, str):
+            raise RuntimeError("fixture suite environment has an entry other than a CEPH_MSGR_ string")
+        if value == fixture_output or value.startswith(fixture_output + "/"):
+            value = str(output) + value[len(fixture_output):].replace("/", "\\")
+        elif fixture_output in value:
+            raise RuntimeError(name + " names the fixture directory in a form the driver cannot map")
+        result[name] = value
+    return result
+
+
+def remaining_owned(ownership, containers, networks):
+    """What a fixture recorded owning (fixture-ownership.json) that its
+    Docker engine still lists after the controller confirmed cleanup."""
+    owned = dict(ownership.get("containers") or {})
+    if ownership.get("container_id"):
+        owned.setdefault("messenger-oracles", ownership["container_id"])
+    remaining = []
+    for name, identifier in sorted(owned.items()):
+        if not isinstance(identifier, str) or not identifier:
+            raise RuntimeError("fixture ownership names container " + str(name) + " without an ID")
+        if any(listed and (listed.startswith(identifier) or identifier.startswith(listed)) for listed in containers):
+            remaining.append("container " + name)
+    network = ownership.get("network")
+    if network and network in networks:
+        remaining.append("network " + network)
+    return remaining
+
+
+def run_profiles(profiles, run_fixture, records):
+    """Run each profile's fixture in turn and return the failures of those
+    whose cleanup was confirmed. A fixture records cleanup_complete only
+    after its controller confirmed cleanup and its engine no longer lists
+    what it owned; no further fixture starts after one that did not, and
+    its error ends the run."""
+    failures = []
+    for index, (row, suites) in enumerate(profiles, 1):
+        unconfirmed = [record["row"] for record in records if record.get("cleanup_complete") is not True]
+        if unconfirmed:
+            raise RuntimeError("refusing to start the fixture of " + row + " after the unconfirmed cleanup of "
+                               + ", ".join(unconfirmed))
+        record = {"row": row, "cleanup_complete": False}
+        records.append(record)
+        try:
+            run_fixture(index, row, suites, record)
+        except Exception as error:
+            record["error"] = describe(error)
+            if record.get("cleanup_complete") is not True:
+                raise
+            failures.append((row, error))
+    return failures
+
+
 def run(distro, diagnostics):
-    project = Path(__file__).resolve().parent.parent
+    project = PROJECT
     diagnostics = diagnostics.resolve()
     diagnostics.mkdir(parents=True, exist_ok=True)
     (diagnostics / "startup.json").write_text(json.dumps({"platform": sys.platform,
@@ -287,26 +397,19 @@ def run(distro, diagnostics):
     toolchain = re.search(r"\bgo([0-9]+)\.([0-9]+)(?:\.[0-9]+)?(?:[a-z]+[0-9]+)?\b", version)
     if toolchain is None or tuple(map(int, toolchain.groups())) < (1, 26):
         raise RuntimeError("the development fixture controller requires Go 1.26 or later")
-    out = Path(tempfile.mkdtemp(prefix="ceph-msgr-windows-", dir=os.getenv("RUNNER_TEMP")))
+    build = Path(tempfile.mkdtemp(prefix="ceph-msgr-windows-build-", dir=os.getenv("RUNNER_TEMP")))
     # --exec preserves argv: a default shell consumes Windows backslashes.
     wsl = ["wsl.exe", "--distribution", distro, "--user", "root", "--exec"]
-    attempted = False
-    primary = None
-    provider = None
-    provider_output = None
-    provider_exit = None
-    holder = None
-    holder_output = None
-    report = {"revision": revision, "go": version, "host": host,
-              "ceph": "20.2.4", "credential": "aes256k", "service_cipher": "aes256k",
-              "connection_mode": "secure", "wire_family": "IPv4", "transport": "WSL loopback relay",
-              "product_dependencies": dependencies, "suites": {}}
+    report = {"revision": revision, "go": version, "host": host, "ceph": "20.2.4",
+              "fixture_image": IMAGE, "transport": "WSL loopback relay",
+              "product_dependencies": dependencies, "fixtures": []}
+    records = []
     try:
-        for name, (package, _) in SUITES.items():
-            execute(["go", "test", "-c", "-o", str(out / (name + ".test.exe")), "./" + package])
+        for suite, package in SUITE_PACKAGES.items():
+            execute(["go", "test", "-c", "-o", str(build / (suite + ".test.exe")), "./" + package])
         linux = dict(env, GOOS="linux", GOARCH="amd64")
-        execute(["go", "build", "-o", str(out / "relay"), "./integration/relay"], env=linux)
-        execute(["go", "build", "-mod=readonly", "-o", str(out / "fixture-controller"), "."],
+        execute(["go", "build", "-o", str(build / "relay"), "./integration/relay"], env=linux)
+        execute(["go", "build", "-mod=readonly", "-o", str(build / "fixture-controller"), "."],
                 cwd=project / "integration/fixture", env=linux)
 
         def wsl_path(path):
@@ -314,44 +417,83 @@ def run(distro, diagnostics):
                            capture=True, timeout=60).stdout.strip()
 
         fixture = wsl_path(project / "integration/windows-fixture.sh")
-        output = wsl_path(out)
-        target = wsl_path(diagnostics)
 
-        def fixture_action(action, timeout=60):
-            return execute(wsl + ["bash", fixture, action, output, target], timeout=timeout)
+        def run_fixture(index, row, suites, record):
+            evidence = diagnostics / ("fixture-" + str(index))
+            evidence.mkdir()
+            record["evidence"] = evidence.name
+            verify_fixture(row, suites, record, evidence=evidence, build=build, env=env, project=project,
+                           wsl=wsl, fixture=fixture, execute=execute, wsl_path=wsl_path)
 
-        holder_output = (diagnostics / "holder.log").open("w", encoding="utf-8")
+        failures = run_profiles(PROFILES, run_fixture, records)
+    finally:
+        (diagnostics / "fixtures.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+        shutil.rmtree(build, ignore_errors=True)
+    if failures:
+        raise RuntimeError("Windows fixtures failed after a confirmed cleanup: " + "; ".join(
+            row + ": " + describe(error) for row, error in failures))
+    report["fixtures"] = records
+    report["cleanup_complete"] = True
+    (diagnostics / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print("Windows native interoperability verified: " + revision, flush=True)
+
+
+def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, fixture, execute, wsl_path):
+    """Start one fixture for a catalog row, run its fixed tests from Windows,
+    take the fixture's finish steps and confirm its cleanup. The record
+    gets cleanup_complete only after that confirmation, also when an
+    earlier step failed."""
+    out = Path(tempfile.mkdtemp(prefix="ceph-msgr-windows-", dir=os.getenv("RUNNER_TEMP")))
+    for name in ("relay", "fixture-controller"):
+        shutil.copyfile(build / name, out / name)
+    output = wsl_path(out)
+    target = wsl_path(evidence)
+
+    def fixture_action(action, timeout=60):
+        return execute(wsl + ["bash", fixture, action, output, target], timeout=timeout)
+
+    attempted = False
+    primary = None
+    provider = None
+    provider_output = None
+    provider_exit = None
+    holder = None
+    holder_output = None
+    try:
+        holder_output = (evidence / "holder.log").open("w", encoding="utf-8")
         holder = subprocess.Popen(wsl + ["bash", fixture, "hold", output, target],
                                   cwd=project, env=env, stdout=holder_output, stderr=subprocess.STDOUT)
         wait_for_holder(holder, out)
-        provider_output = (diagnostics / "provider.log").open("w", encoding="utf-8")
-        provider = subprocess.Popen(wsl + ["bash", fixture, "start", output, target],
+        provider_output = (evidence / "provider.log").open("w", encoding="utf-8")
+        provider = subprocess.Popen(wsl + ["bash", fixture, "start", output, target, row],
                                     cwd=project, env=env, stdout=provider_output, stderr=subprocess.STDOUT)
         attempted = True
         daemon_version, proxy = wait_for_provider(provider, out)
+        record["ready"] = True
         peers = json.loads((out / "peers.json").read_text())
         manifest = json.loads((out / "fixture-manifest.json").read_text())
-        report["fixture_provider"] = fixture_provider(manifest)
-        report["daemon_version"] = daemon_version
-        report["fixture_image"] = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+        record["fixture_provider"] = fixture_provider(manifest)
+        record["daemon_version"] = daemon_version
+        record["profile"] = fixture_profile(manifest)
         check_relay(proxy, peers["mon.a"])
         require_provider_running(provider)
-        report["windows_relay_admission"] = True
-        env.update(CEPH_MSGR_MONITORS=",".join(peers["mon." + name] for name in ("a", "b", "c")),
-                   CEPH_MSGR_KEY_FILE=str(out / "key"), CEPH_MSGR_IDENTITY="client.test",
-                   CEPH_MSGR_FSID=manifest["fsid"], CEPH_MSGR_TEST_PEERS=json.dumps(peers),
-                   CEPH_MSGR_CONTROL_DIR=str(out), CEPH_MSGR_TEST_PROXY=proxy,
-                   CEPH_MSGR_TEST_SERVICE_CIPHER="aes256k", CEPH_MSGR_TEST_MGR_COUNT="2")
-        for name, (package, tests) in SUITES.items():
+        record["windows_relay_admission"] = True
+        published = json.loads((out / TEST_ENVIRONMENT).read_text(encoding="utf-8"))
+        tests_env = dict(env, **windows_test_environment(published, output, out))
+        if tests_env.get("CEPH_MSGR_CONTROL_DIR") != str(out) or tests_env.get("CEPH_MSGR_TEST_PROXY") != proxy:
+            raise RuntimeError("fixture suite environment does not name this fixture's directory and relay")
+        record["suites"] = {}
+        for suite, tests, minutes in suites:
             require_provider_running(provider)
-            full_package = MODULE + "/" + package
-            print("Executing Windows native " + name + " suite", flush=True)
-            log = diagnostics / (name + "-tests.jsonl")
+            full_package = MODULE + "/" + SUITE_PACKAGES[suite]
+            print("Executing Windows native " + suite + " suite for " + row, flush=True)
+            log = evidence / (suite + "-tests.jsonl")
             with log.open("w", encoding="utf-8") as events:
                 result = run_test_process(
-                    ["go", "tool", "test2json", "-p", full_package, str(out / (name + ".test.exe")),
-                     "-test.v=test2json", "-test.timeout=6m", "-test.run=^(" + "|".join(tests) + ")$"],
-                    cwd=project, env=env, log=events, timeout=420)
+                    ["go", "tool", "test2json", "-p", full_package, str(build / (suite + ".test.exe")),
+                     "-test.v=test2json", "-test.timeout=" + str(minutes) + "m",
+                     "-test.run=^(" + "|".join(tests) + ")$"],
+                    cwd=project, env=tests_env, log=events, timeout=minutes * 60 + TEST_PROCESS_GRACE)
             lines = log.read_text(encoding="utf-8").splitlines()
             for line in lines:
                 try:
@@ -363,9 +505,17 @@ def run(distro, diagnostics):
             if result:
                 for annotation in go_test_annotations.annotations(lines, result):
                     print(annotation, flush=True)
-                raise RuntimeError(name + " native suite failed")
+                raise RuntimeError(suite + " native suite failed")
             require_provider_running(provider)
-            report["suites"][name] = required_passes(lines, full_package, tests)
+            record["suites"][suite] = required_passes(lines, full_package, tests)
+        # The tests passed: the fixture verifies and reconciles its owned
+        # state as run does after its suites.
+        try:
+            fixture_action("finish", timeout=FINISH_TIMEOUT)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError("fixture finish steps failed; " + controller_outcome(out)) from error
+        require_provider_running(provider)
+        record["finished"] = True
         fixture_action("diagnostics")
     except BaseException as error:
         primary = error
@@ -382,6 +532,10 @@ def run(distro, diagnostics):
             try:
                 if provider is not None:
                     provider_exit = finish_provider(provider, out, lambda: fixture_action("stop", timeout=150))
+                    record["owned_remaining"] = owned_after_cleanup(out, wsl, execute)
+                    if record["owned_remaining"]:
+                        raise RuntimeError("the fixture engine still lists owned resources after cleanup: "
+                                           + ", ".join(record["owned_remaining"]))
             finally:
                 # Do not end WSL lifetime while foreground startup or cleanup
                 # still owns resources. Failed joins retain both PID handles.
@@ -392,8 +546,8 @@ def run(distro, diagnostics):
         except BaseException as error:
             marker = out / "container-name"
             provider_marker = out / "provider.pid"
-            (diagnostics / "cleanup-failure.json").write_text(json.dumps({
-                "distro": distro, "fixture_output": str(out),
+            (evidence / "cleanup-failure.json").write_text(json.dumps({
+                "row": row, "fixture_output": str(out),
                 "container": marker.read_text(encoding="utf-8").strip() if marker.exists() else None,
                 "provider_pid": provider_marker.read_text(encoding="utf-8").strip() if provider_marker.exists() else None,
                 "provider_session_pid": provider.pid if provider is not None else None,
@@ -412,17 +566,35 @@ def run(distro, diagnostics):
                 provider_output.close()
             if holder_output is not None:
                 holder_output.close()
-        (diagnostics / "controller-markers.json").write_text(
+        (evidence / "controller-markers.json").write_text(
             json.dumps(controller_markers(out), indent=2) + "\n", encoding="utf-8")
         shutil.rmtree(out)
+        record["cleanup_complete"] = True
     if provider_exit not in (None, 0):
         raise RuntimeError("foreground WSL fixture finished with code " + str(provider_exit))
-    report["cleanup_complete"] = True
-    (diagnostics / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print("Windows native interoperability verified: " + revision, flush=True)
+
+
+def owned_after_cleanup(out, wsl, execute):
+    """What the fixture recorded owning that the WSL engine still lists. A
+    controller that acquired nothing recorded no ownership."""
+    ownership_file = out / "fixture-ownership.json"
+    if not ownership_file.exists():
+        return []
+    ownership = json.loads(ownership_file.read_text(encoding="utf-8"))
+    containers = execute(wsl + ["docker", "ps", "--all", "--no-trunc", "--format", "{{.ID}}"],
+                         capture=True, timeout=60).stdout.split()
+    networks = execute(wsl + ["docker", "network", "ls", "--format", "{{.Name}}"],
+                       capture=True, timeout=60).stdout.split()
+    return remaining_owned(ownership, containers, networks)
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["rows"]:
+        # The catalog rows the Windows fixtures run, for the wrapper's
+        # admission test (integration/fixture/windows_wrapper_test.go).
+        for row, _ in PROFILES:
+            print(row)
+        sys.exit(0)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distro", required=True, help="dedicated WSL2 development distribution")
     parser.add_argument("--diagnostics", type=Path, required=True)

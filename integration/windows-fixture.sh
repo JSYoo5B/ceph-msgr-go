@@ -3,12 +3,18 @@
 # The Windows driver owns the output directory and the imported WSL distro.
 set -eu
 
-if test "$#" -lt 2 || test "$#" -gt 3; then
-    echo 'usage: windows-fixture.sh start|hold|diagnostics|stop OUTPUT_PATH [DIAGNOSTICS_PATH]' >&2
+usage() {
+    echo 'usage: windows-fixture.sh start OUTPUT_PATH DIAGNOSTICS_PATH ROW' >&2
+    echo '       windows-fixture.sh hold|diagnostics|finish|stop OUTPUT_PATH [DIAGNOSTICS_PATH]' >&2
     exit 2
-fi
+}
+test "$#" -ge 2 || usage
 action=$1
-case "$action" in start|hold|diagnostics|stop) ;; *) exit 2 ;; esac
+case "$action" in
+    start) test "$#" -eq 4 || usage ;;
+    hold|diagnostics|finish|stop) test "$#" -le 3 || usage ;;
+    *) usage ;;
+esac
 test -d "$2" || { echo 'fixture output directory does not exist' >&2; exit 2; }
 out=$(CDPATH='' cd -- "$2" && pwd)
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -22,6 +28,24 @@ read_provider() {
         exit 2
     esac
     test "$provider_pid" -gt 0 || exit 2
+}
+
+# request MARKER DONE SECONDS STEP asks the running controller for one step
+# and exits when the controller publishes DONE. The controller stopping or
+# exiting first, or the bound, fails the request.
+request() {
+    read_provider || { echo 'fixture controller was not launched' >&2; exit 1; }
+    test ! -f "$out/provider.unstarted" || { echo 'fixture controller exited before acquiring fixture resources' >&2; exit 1; }
+    rm -f "$out/$2"
+    touch "$out/$1"
+    deadline=$(($(date +%s) + $3))
+    while ! test -f "$out/$2"; do
+        test "$(date +%s)" -lt "$deadline" || { echo "fixture controller $action timed out" >&2; exit 1; }
+        test ! -f "$out/provider.stopped" || { echo "fixture controller stopped before $4" >&2; exit 1; }
+        kill -0 "$provider_pid" 2>/dev/null || { echo "fixture controller exited before $4" >&2; exit 1; }
+        sleep 1
+    done
+    exit 0
 }
 
 case "$action" in
@@ -68,18 +92,13 @@ case "$action" in
         exit 0
         ;;
     diagnostics)
-        read_provider || { echo 'fixture controller was not launched' >&2; exit 1; }
-        test ! -f "$out/provider.unstarted" || { echo 'fixture controller exited before acquiring fixture resources' >&2; exit 1; }
-        rm -f "$out/provider.diagnostics.done"
-        touch "$out/provider.diagnostics"
-        deadline=$(($(date +%s) + 45))
-        while ! test -f "$out/provider.diagnostics.done"; do
-            test "$(date +%s)" -lt "$deadline" || { echo 'fixture controller diagnostics timed out' >&2; exit 1; }
-            test ! -f "$out/provider.stopped" || { echo 'fixture controller stopped before collecting diagnostics' >&2; exit 1; }
-            kill -0 "$provider_pid" 2>/dev/null || { echo 'fixture controller exited before collecting diagnostics' >&2; exit 1; }
-            sleep 1
-        done
-        exit 0
+        request provider.diagnostics provider.diagnostics.done 45 'collecting diagnostics'
+        ;;
+    finish)
+        # The Windows tests passed: the controller takes the steps run takes
+        # after its suites (finishSteps, integration/fixture/main.go), whose
+        # longest part, the MDS fresh finish, is bounded by 190 s.
+        request provider.finish provider.finished 300 'finishing'
         ;;
 esac
 
@@ -87,15 +106,43 @@ test "$(id -u)" = 0 || { echo 'start requires root in the disposable WSL distro'
 test -f "$out/relay" || { echo 'Windows driver must build the Linux fixture relay first' >&2; exit 2; }
 test -f "$out/fixture-controller" || { echo 'Windows driver must build the Linux fixture controller first' >&2; exit 2; }
 test ! -f "$out/provider.pid" || { echo 'fixture output directory has already been used' >&2; exit 2; }
+diagnostics=$3
+row=$4
 
-if ! command -v docker > /dev/null 2>&1; then
+missing=
+command -v docker > /dev/null 2>&1 || missing="$missing docker.io"
+command -v python3 > /dev/null 2>&1 || missing="$missing python3"
+if test -n "$missing"; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y --no-install-recommends docker.io python3
+    # One word per package.
+    # shellcheck disable=SC2086
+    apt-get install -y --no-install-recommends $missing
 fi
-if ! docker info > /dev/null 2>&1; then
-    service docker start
-fi
+
+# The controller owns the source snapshot, Ceph container and network. Its
+# environment is exactly the catalog row's as the native workflow forwards it
+# (tools/scenario_plan.py env), independent of inherited settings for other
+# test clusters. integration/fixture/windows_wrapper_test.go runs the block
+# between the markers for every row of tools/windows_interop.py and passes
+# its result through the fixture's real admission.
+# >>> fixture environment
+for name in $(env | sed -n 's/^\(CEPH_MSGR_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    unset "$name"
+done
+row_environment=$(PYTHONDONTWRITEBYTECODE=1 python3 "$project_root/tools/scenario_plan.py" env "$row") || {
+    echo "catalog row $row has no forwarded environment" >&2
+    exit 2
+}
+eval "$row_environment"
+# The Windows relay listens on IPv4 loopback and serves host-runtime suites,
+# and the image is the one this script pulls and checks below.
+test "${CEPH_MSGR_TEST_RUNTIME:-}" = host || { echo "catalog row $row does not use the host runtime" >&2; exit 2; }
+test "${CEPH_MSGR_TEST_IP_FAMILY:-}" = 4 || { echo "catalog row $row is not IPv4" >&2; exit 2; }
+test "${CEPH_MSGR_TEST_IMAGE:-}" = "$image" || { echo "catalog row $row does not use the pinned image" >&2; exit 2; }
+# <<< fixture environment
+
+docker info > /dev/null 2>&1 || service docker start
 docker info > /dev/null
 docker pull "$image"
 test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64 || {
@@ -103,22 +150,6 @@ test "$(docker image inspect --format '{{.Architecture}}' "$image")" = amd64 || 
     exit 1
 }
 
-# The controller owns the source snapshot, Ceph container and network. Keep the
-# Windows profile independent of inherited settings for other test clusters.
-# The controller refuses a CEPH_MSGR_TEST_ name no fixture input reads, so only
-# inputs are exported (integration/fixture/windows_wrapper_test.go checks them
-# against its admission); diagnostics are requested with -diagnostics below.
-for name in $(env | sed -n 's/^\(CEPH_MSGR_[A-Za-z0-9_]*\)=.*/\1/p'); do
-    unset "$name"
-done
-export CEPH_MSGR_TEST_IMAGE="$image"
-export CEPH_MSGR_TEST_KEY_TYPE=aes256k
-export CEPH_MSGR_TEST_SERVICE_CIPHER=aes256k
-export CEPH_MSGR_TEST_IP_FAMILY=4
-export CEPH_MSGR_TEST_MGR_COUNT=2
-export CEPH_MSGR_TEST_CONNECTION_MODE=secure
-export CEPH_MSGR_TEST_RUNTIME=host
-diagnostics=${3:-$out/diagnostics}
 mkdir -p "$diagnostics"
 chmod +x "$out/relay" "$out/fixture-controller"
 test ! -f "$out/provider.stop" || exit 0

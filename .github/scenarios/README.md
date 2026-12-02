@@ -105,6 +105,15 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
   `tools/test_platform_fuzz_budget.py` sizes its runner step bound by the
   number of registered targets, so a registration past that bound raises
   the step and job limits instead of shortening the fuzz time.
+- Windows fixtures: `PROFILES` in `tools/windows_interop.py`. The
+  `windows-ceph` job starts one fixture per listed catalog row, in turn,
+  inside a dedicated WSL2 distribution; `integration/windows-fixture.sh`
+  gives it the row's environment from `scenario_plan.py env`, and only
+  host-runtime IPv4 rows qualify. Windows test executables then run that
+  row's fixed tests through the loopback relay, so the Linux row of the same
+  identifier is their control. A further fixture starts only after the
+  previous cleanup was confirmed. `tools/test_platform_windows_budget.py`
+  sizes the job and driver step bounds by the listed rows.
 
 ## Local commands
 
