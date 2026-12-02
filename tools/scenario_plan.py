@@ -120,15 +120,19 @@ A request may choose the runner architecture of the rows it names with one
 `arch:<architecture>` selector; ARCHITECTURES, this trusted file, lists the
 architectures other than the default (amd64) with their runner label and job
 limit (today arm64 on ubuntu-24.04-arm, at most 3 jobs). An architecture
-request names row identifiers only: `all`, `group:`, check suites and long
-rows are refused with it, so a broad request and the periodic run never
-place a row on another architecture. Its rows are never grouped into a
-fixture sequence, so each runs one fixture in an ordinary 45-minute job, and
-every job carries the planner key arch, which native-scenarios.yml maps to
-the listed runner label (tools/test_scenario_plan_architectures.py). Rows
-never declare an architecture: the same row runs on either runner. No row
-can set arch (native_env.PLANNER_KEYS), and a pull request cannot add an
-architecture: the table and the workflow are the default branch's.
+request names row identifiers only: `all`, `group:`, check suites, long
+rows, routed RGW checkpoints (which write no fixture manifest) and rows on
+another image than the pinned one are refused with it, so a broad request
+and the periodic run never place a row on another architecture, and every
+planned job can record the architecture observations its result needs. Its
+rows are never grouped into a fixture sequence, so each runs one fixture in
+an ordinary 45-minute job, and every job carries the planner key arch,
+which native-scenarios.yml maps to the listed runner label
+(tools/test_scenario_plan_architectures.py) and the evidence collector
+records (native_evidence.py). Rows never declare an architecture: the same
+row runs on either runner. No row can set arch (native_env.PLANNER_KEYS),
+and a pull request cannot add an architecture: the table and the workflow
+are the default branch's.
 
 `outputs FILE` prints, for a printed plan, the small step outputs a
 controller decides with (native=true|false, has_checks=true|false and
@@ -752,8 +756,13 @@ def request_architecture(selectors):
 
 
 def architecture_problems(architecture, selectors, scenarios):
-    """Why an architecture request cannot be planned: it names row
-    identifiers only, no long row, and no more rows than its job limit."""
+    """Why an architecture request cannot be planned. It names row
+    identifiers only and no more rows than its job limit, and every row is
+    one whose job records all the architecture observations the result
+    needs (native_terminal.py): no long row, no routed RGW checkpoint (its
+    backend writes no fixture manifest, so the fixture's image architecture
+    would stay unobserved) and no row on another image than the pinned
+    multi-platform index (native_env.IMAGE)."""
     by_id = {entry["id"]: entry for entry in scenarios}
     problems = []
     for selector in selectors:
@@ -762,6 +771,11 @@ def architecture_problems(architecture, selectors, scenarios):
             problems.append("arch:%s takes row identifiers only, not %r" % (architecture, selector))
         elif long_row_minutes(entry["params"]):
             problems.append("arch:%s does not run long row %s" % (architecture, selector))
+        elif routed(entry["params"]):
+            problems.append("arch:%s does not run routed RGW checkpoint %s, which records no fixture image architecture"
+                            % (architecture, selector))
+        elif entry["params"].get("image", native_env.IMAGE) != native_env.IMAGE:
+            problems.append("arch:%s runs rows on the pinned image only, not %s" % (architecture, selector))
     limit = ARCHITECTURES[architecture][1]
     if len(set(selectors)) > limit:
         problems.append("arch:%s plans at most %d jobs, not %d" % (architecture, limit, len(set(selectors))))
