@@ -1,18 +1,47 @@
 # Snapshot prune observation
 
 `TestCephOSDSnapshotLifecycleReadIntegration` writes its diagnostic timeline in
-`osd-snapshot-lifecycle-read-results.json`, on success and failure. The prune
-budget is 180 seconds including MGR resume acknowledgements. Each resume has a
-15-second wait within that budget and the fixture lease deadline. The receipt
-retains the lease's actual resume time and the caller's acknowledgement interval.
+`osd-snapshot-lifecycle-read-results.json`, on success and failure.
+
+## Holding the MGR digest
+
+The MON drops a removed snapshot from the OSDMap `removed_snaps_queue` only once
+its committed MgrStat digest reports the snapshot purged in every PG of the pool
+(`OSDMonitor::try_prune_purged_snaps`, `PGMap::calc_purged_snaps`). To observe
+the trimmed-but-queued state, the test keeps every MGR from producing a digest:
+it stops both MGRs (daemon `stop` control, standbys first) before the removal and
+starts them again (daemon `start` control) at the beginning of the prune phase.
+`TestCephOSDCopyFromPurgedSnapContextIntegration` holds the digest the same way.
+
+The MGRs are stopped rather than paused. Both tests used to pause them under
+fixture leases, and a resumed MGR could stay unauthenticated for its whole life:
+the fixture's ordinary AUTH ticket is valid for 12 s (`fixtureTicketTTLs`), so a
+process paused for about ten seconds can resume holding a ticket whose rotating
+AUTH secret the MON already dropped. The MON refuses that ticket at every
+reconnection (`integration/fixture/osd_frozen_tickets.go` gives the pinned source
+for this refusal). In the first failure reported in #267, both MGRs logged
+`monclient(hunting): handle_auth_bad_method failed to auth with my available
+methods: (13) Permission denied` once per MON at the resume, the active MGR then
+refused OSD authorizers for a rotating service secret it could no longer fetch,
+the snapshot stayed queued until the 180-second deadline, and the next test found
+both MGR containers running with `MGR_DOWN`. A started MGR authenticates from its
+keyring and presents no old ticket, so the prune no longer depends on the age of
+a ticket when the hold begins.
+
+## Timeline
+
+The prune budget is 180 seconds including the two `start` controls, each limited
+to 30 seconds. The `stop` and `start` controls are retained as observations with
+the MGR they named, and an MGR left stopped by a failure is started by the test's
+cleanup.
 
 A separate sampler reads `mgr dump` through the MON command session, starting
-before resume and continuing through prune or failure. Each read is limited to
-two seconds, with one second between reads; a PG oracle that stalls cannot stop
-this sampler. An additional read follows each acknowledged resume. PG/OSDMap
+before the MGRs start and continuing through prune or failure. Each read is
+limited to two seconds, with one second between reads; a PG oracle that stalls
+cannot stop this sampler. An additional read follows each started MGR. PG/OSDMap
 observations have ten-second waits and 250 milliseconds between reads, all
 bounded by the same prune deadline. A local timeout does not cancel fixture work;
-lease cleanup and pool cleanup still run with independent bounded contexts.
+the MGR start and pool cleanup still run with independent bounded contexts.
 
 Each completed observation retains start, end, effective deadline, error and
 timeout status. The timeline retains every observation, including first, last
@@ -22,13 +51,16 @@ availability are separate from the PG epoch and OSDMap epoch. A failed read has
 no manager state: it must not be interpreted as `available=false`. Records are
 appended in completion order; use their intervals to identify overlap.
 
+## Limits
+
 The prune verdict is separate from the owned-pool cleanup receipt and a fresh
-MON observation after lease restoration. Fixture teardown and a following test's
-readiness remain separate evidence. `available=true` is an advertised MgrMap
-state, not proof that MgrStat committed a digest or that the digest contained
-`purged_snaps`. Neither a pass nor temporal overlap establishes the cause of an
-earlier timeout. If pruning stalls with advertised availability, digest commit
-and the MON's newly purged snapshot state need a subsequent, narrower observation.
+MON observation after the MGRs are started. Fixture teardown and a following
+test's readiness remain separate evidence. `available=true` is an advertised
+MgrMap state, not proof that MgrStat committed a digest or that the digest
+contained `purged_snaps`. If pruning stalls with advertised availability, digest
+commit and the MON's newly purged snapshot state need a subsequent, narrower
+observation. Neither a pass nor temporal overlap establishes the cause of an earlier
+timeout.
 
 The pinned source is Ceph v20.2.4: `src/mon/MgrMonitor.cc` (`mgr dump` reads the
 MgrMap), `src/mon/MgrStatMonitor.cc` (digest handling) and

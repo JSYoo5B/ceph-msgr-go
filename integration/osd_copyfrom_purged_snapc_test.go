@@ -102,15 +102,15 @@ func TestCopyPurgedPhase(t *testing.T) {
 // on_active_advmap). filter_snapc removes a snapshot that is in the
 // snap_trimq or purged_snaps (src/osd/PG.cc), so the two later states differ:
 //
-//   - purged: both MGRs are paused under fixture-owned leases (pauseDaemon)
-//     before the removal, so no digest can report the trim. The state is
+//   - purged: both MGRs are stopped before the removal, so no digest can
+//     report the trim. The state is
 //     reached when the native `pg query` shows the snapshot in purged_snaps
 //     and not in the snap_trimq while `osd dump` still queues it, and the same
 //     observation after the cells confirms it held. A context naming only the
 //     removed snapshot clones nothing but raises the snapset seq; one naming
 //     it over a live snapshot clones the pre-copy head under the removed id
 //     holding only the live one.
-//   - pruned: after the MGRs resume, the native observation shows the
+//   - pruned: after fresh MGR processes start, the native observation shows the
 //     snapshot in neither set and no longer queued. filter_snapc no longer
 //     knows it: a context naming it clones the pre-copy head under it, and the
 //     clone lists the removed snapshot and is readable at its id at the
@@ -129,7 +129,7 @@ func TestCopyPurgedPhase(t *testing.T) {
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdcopyfrompurgedsnapcontext key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses both MGRs and allocates and removes self-managed snapshots in an owned pool it deletes
+//fixture:isolated stops and restarts both MGRs and allocates and removes self-managed snapshots in an owned pool it deletes
 func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// The owned pool takes the selected profile's HASHPSPOOL policy, which
 	// the fixture sets as the global pool default before the daemons start
@@ -159,7 +159,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		Pool         int64                          `json:"pool_id"`
 		Snaps        map[string]uint64              `json:"snaps"`
 		Source       nativeXattrSnapshot            `json:"source"`
-		Managers     []string                       `json:"paused_managers"`
+		Managers     []string                       `json:"stopped_managers"`
 		Removal      cephmsgr.PoolOpResult          `json:"snap_removal"`
 		States       map[string]copyPurgedTrimState `json:"trim_states"`
 		Observations map[string]int                 `json:"observations"`
@@ -229,7 +229,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		t.Fatalf("owned pool does not start without removed snapshots: %+v", s)
 	}
 
-	// Pause both MGRs before the removal, so the MON cannot learn the trim.
+	// Stop both MGRs before the removal, so the MON cannot learn the trim.
 	var dump struct {
 		ActiveName string `json:"active_name"`
 		Standbys   []struct {
@@ -244,24 +244,39 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	for _, s := range dump.Standbys {
 		managers = append(managers, s.Name)
 	}
-	// Each MGR is paused under its own lease; a lease's cleanup resumes it
-	// after a failure.
-	leases := map[string]*testcluster.DaemonLease{}
-	resume := func(ctx context.Context) error {
+	// Stopped, not paused: a resumed process can hold an AUTH ticket the MON
+	// no longer decodes and stay unauthenticated
+	// (TestCephOSDSnapshotLifecycleReadIntegration, #267). A started process
+	// authenticates from its keyring. The cleanup starts an MGR this test
+	// left stopped.
+	stopped := map[string]bool{}
+	start := func(ctx context.Context) error {
 		var errs []error
 		for _, name := range managers {
-			if lease := leases[name]; lease != nil {
-				if _, err := resumeDaemon(ctx, lease); err != nil {
-					errs = append(errs, err)
-				} else {
-					delete(leases, name)
-				}
+			if !stopped[name] {
+				continue
 			}
+			if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", name); err != nil {
+				errs = append(errs, fmt.Errorf("start mgr.%s: %w", name, err))
+				continue
+			}
+			delete(stopped, name)
 		}
 		return errors.Join(errs...)
 	}
-	for _, name := range managers {
-		leases[name] = pauseDaemon(t, ctx, control, "mgr", name, leaseUntil(ctx))
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer stop()
+		if err := start(cleanup); err != nil {
+			t.Error("restart the stopped MGRs", err)
+		}
+	})
+	// The standbys stop first, so none is promoted while the active stops.
+	for i := len(managers) - 1; i >= 0; i-- {
+		stopped[managers[i]] = true
+		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", managers[i]); err != nil {
+			t.Fatalf("stop mgr.%s: %v", managers[i], err)
+		}
 	}
 	receipt.Managers = managers
 	receipt.Removal, err = c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(receipt.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: removed})
@@ -396,8 +411,8 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		check(t, listed, code, "purged-newest", []uint64{live})
 	}
 
-	if err := resume(ctx); err != nil {
-		t.Fatal("resume the MGRs", err)
+	if err := start(ctx); err != nil {
+		t.Fatal("start the MGRs", err)
 	}
 	pruned := wait(t, "pruned", []string{"purged", "unqueued"}, "pruned", 180*time.Second)
 	epoch := uint32(max(pruned.OSDMapEpoch, pruned.Epoch))

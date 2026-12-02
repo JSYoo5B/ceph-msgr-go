@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // These are observation intervals, not simultaneous cluster snapshots. MgrMap
@@ -25,16 +24,17 @@ type pruneMgrState struct {
 	Available  *bool  `json:"available"`
 }
 type pruneObservation struct {
-	Kind     string                         `json:"kind"`
-	Started  time.Time                      `json:"started"`
-	Ended    time.Time                      `json:"ended"`
-	Deadline time.Time                      `json:"deadline"`
-	Error    string                         `json:"error,omitempty"`
-	Canceled bool                           `json:"canceled,omitempty"`
-	Timeout  bool                           `json:"timeout"`
-	Manager  *pruneMgrState                 `json:"manager,omitempty"`
-	Trim     *copyPurgedTrimState           `json:"trim,omitempty"`
-	Resume   *testcluster.DaemonLeaseRecord `json:"resume,omitempty"`
+	Kind     string               `json:"kind"`
+	Started  time.Time            `json:"started"`
+	Ended    time.Time            `json:"ended"`
+	Deadline time.Time            `json:"deadline"`
+	Error    string               `json:"error,omitempty"`
+	Canceled bool                 `json:"canceled,omitempty"`
+	Timeout  bool                 `json:"timeout"`
+	Manager  *pruneMgrState       `json:"manager,omitempty"`
+	Trim     *copyPurgedTrimState `json:"trim,omitempty"`
+	// Daemon is the MGR a stop or start control named.
+	Daemon string `json:"daemon,omitempty"`
 	// PGMap, Status and Code are an active-MGR pg dump; Raw is its
 	// unparsed reply, kept for the terminal sample and an undecodable one.
 	PGMap  *prunePGMapState `json:"pgmap,omitempty"`
