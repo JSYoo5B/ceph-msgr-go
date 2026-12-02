@@ -42,6 +42,16 @@ jobs:
         with:
           persist-credentials: false
           ref: main
+      # The cache locator comes from this workflow's own revision: the tested
+      # revision may predate it (tools/go_cache.py). It keys the entry by the
+      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
       # validate resolves row selectors against Go's own test listing and
       # passes every catalog row through the fixture's own admission, a
       # cluster-free Go test of the fixture module (Go 1.26 or later).
@@ -53,7 +63,9 @@ jobs:
       # the default branch (tools/go_cache.py); this job never saves.
       - name: Locate the Go caches
         id: go_cache
-        run: python3 tools/go_cache.py locate fixture
+        run: |
+          python3 .go-cache-locator/tools/go_cache.py locate fixture
+          rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

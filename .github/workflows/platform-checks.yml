@@ -54,6 +54,16 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # The cache locator comes from this workflow's own revision: the tested
+      # revision may predate it (tools/go_cache.py). It keys the entry by the
+      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
       # The Python tools list Go tests in every module, and the fixture module
       # needs Go 1.26 or later. They run first with Go 1.27.x; the product
       # steps below run with the matrix Go, installed after them.
@@ -66,7 +76,8 @@ jobs:
       - name: Locate the Go caches
         id: go_cache
         run: |
-          "$DIAGNOSTIC_PYTHON" tools/go_cache.py locate platform-unit-${{ matrix.go }}
+          "$DIAGNOSTIC_PYTHON" .go-cache-locator/tools/go_cache.py locate platform-unit-${{ matrix.go }}
+          rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -152,6 +163,16 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # The cache locator comes from this workflow's own revision: the tested
+      # revision may predate it (tools/go_cache.py). It keys the entry by the
+      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
       # Keep the Go 1.26+ Testcontainers module outside the product's Go 1.25 checks.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -159,7 +180,9 @@ jobs:
           cache: false
       - name: Locate the Go caches
         id: go_cache
-        run: python3 tools/go_cache.py locate platform-fixture-tools
+        run: |
+          python3 .go-cache-locator/tools/go_cache.py locate platform-fixture-tools
+          rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -193,13 +216,25 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # The cache locator comes from this workflow's own revision: the tested
+      # revision may predate it (tools/go_cache.py). It keys the entry by the
+      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
           cache: false
       - name: Locate the Go caches
         id: go_cache
-        run: python3 tools/go_cache.py locate platform-race
+        run: |
+          python3 .go-cache-locator/tools/go_cache.py locate platform-race
+          rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -270,13 +305,25 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # The cache locator comes from this workflow's own revision: the tested
+      # revision may predate it (tools/go_cache.py). It keys the entry by the
+      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
           cache: false
       - name: Locate the Go caches
         id: go_cache
-        run: python3 tools/go_cache.py locate platform-fuzz
+        run: |
+          python3 .go-cache-locator/tools/go_cache.py locate platform-fuzz
+          rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -336,13 +383,26 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # The cache locator comes from this workflow's own revision: the tested
+      # revision may predate it (tools/go_cache.py). It keys the entry by the
+      # tested checkout's go.mod/go.sum files and is removed after use.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
           cache: false
       - name: Locate the Go caches
         id: go_cache
-        run: python tools/go_cache.py locate platform-windows-ceph
+        shell: bash
+        run: |
+          python .go-cache-locator/tools/go_cache.py locate platform-windows-ceph
+          rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

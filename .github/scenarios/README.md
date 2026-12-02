@@ -209,6 +209,9 @@ Go module and build caches: every job restores them once, before any step
 runs Go, and only default-branch push and schedule runs save them
 (`tools/go_cache.py`, checked by `tools/test_workflow_go_cache.py`). A
 requested revision never writes an entry another pull request would read.
+The cache locator itself comes from the controller's revision, like the
+result gate, so a requested head from before the locator still runs; the
+entry's key hashes that head's own go.mod and go.sum files.
 
 The controller and the native workflow it calls are always the default
 branch's, also for a manual dispatch, so a change to either is first
