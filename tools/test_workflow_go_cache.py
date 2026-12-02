@@ -26,7 +26,15 @@ The layout this test requires instead (tools/go_cache.py):
   when the restore was not an exact hit, and never when the job failed or was
   cancelled;
 - each family has one writing job, and every family a job restores is
-  written by some job, so no restore waits on an entry nothing creates.
+  written by some job, so no restore waits on an entry nothing creates;
+- the locator comes from the workflow's own revision. A job whose checkouts
+  all take the event's revision (the workflow's own) may run the
+  workspace's `tools/go_cache.py`. A job that checks out another revision
+  (`inputs.ref`, a pull request head, `main`) runs a copy from a checkout of
+  `github.workflow_sha`: directly from that checkout's path, or copied from
+  it to $RUNNER_TEMP before the tested checkout. The tested revision may
+  predate the locator; a `/ci run` request for such a head would otherwise
+  fail before its fixture starts.
 
 Go cache steps that bypass the helper (an actions/cache step whose path
 names the module or build cache) are refused.
@@ -71,9 +79,35 @@ def is_go_cache(step):
     return GO_PATHS.search(inputs(step).get("path", "")) is not None
 
 
+LOCATE_COMMAND = re.compile(r"(?m)(\S*?)go_cache\.py\"? locate (.+?)\s*$")
+WORKFLOW_SHA = "${{ github.workflow_sha }}"
+
+
 def locate_family(step):
-    match = re.search(r"tools/go_cache\.py locate (.+?)\s*$", step, re.M)
-    return match.group(1) if match else None
+    match = LOCATE_COMMAND.search(step)
+    return match.group(2) if match else None
+
+
+def locator_problem(where, all_steps, index):
+    """Why the locate step at index may run a locator the tested revision
+    lacks; None when its source is the workflow's own revision."""
+    source = LOCATE_COMMAND.search(all_steps[index]).group(1).lstrip('"')
+    before = all_steps[:index]
+    checkouts = [inputs(s) for s in before if uses(s, "actions/checkout")]
+    trusted = {c.get("path") for c in checkouts if c.get("ref") == WORKFLOW_SHA and c.get("path")}
+    if source == "tools/":
+        if any("ref" in c for c in checkouts):
+            return "%s: runs the tested checkout's locator after checking out another revision" % where
+        return None
+    if source == "$RUNNER_TEMP/":
+        copied = any(re.search(r"(?m)^\s*cp (\S+)/tools/go_cache\.py \"\$RUNNER_TEMP/go_cache\.py\"\s*$", s)
+                     and re.search(r"(?m)^\s*cp (\S+)/tools/go_cache\.py", s).group(1) in trusted
+                     for s in before)
+        if copied:
+            return None
+    elif source.endswith("/tools/") and source[:-len("/tools/")] in trusted:
+        return None
+    return "%s: runs a locator that no checkout of the workflow's revision provides" % where
 
 
 def job_problems(name, job_name, job):
@@ -108,6 +142,9 @@ def job_problems(name, job_name, job):
             result.append("%s: the Go cache restore does not directly follow the first setup-go and its locate step"
                           % where)
         restored = family
+        problem = locator_problem(where, all_steps, locates[0]) if locates else None
+        if problem:
+            result.append(problem)
     elif locates:
         result.append("%s: locates Go caches it never restores" % where)
     if saves:
@@ -180,6 +217,19 @@ SAVE = """      - name: Save the Go caches from the default branch
 """ % (TRUSTED, RESTORED)
 TOOLS = "      - run: python3 -m unittest discover -s tools -p 'test_*.py'\n"
 PRODUCT = "      - run: go test ./...\n"
+# A /ci run job: the tested revision, then the locator from the workflow's.
+TESTED = ("jobs:\n  unit:\n    steps:\n      - uses: actions/checkout@v\n        with:\n"
+          "          ref: ${{ inputs.ref }}\n"
+          "      - uses: actions/checkout@v\n        with:\n          ref: ${{ github.workflow_sha }}\n"
+          "          path: .go-cache-locator\n"
+          + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + PRODUCT + SAVE).replace(
+    "python3 tools/go_cache.py", "python3 .go-cache-locator/tools/go_cache.py")
+COPIED = ("jobs:\n  native:\n    steps:\n      - uses: actions/checkout@v\n        with:\n"
+          "          ref: ${{ github.workflow_sha }}\n          path: .trusted\n"
+          "      - run: |\n          cp .trusted/tools/go_cache.py \"$RUNNER_TEMP/go_cache.py\"\n"
+          "      - uses: actions/checkout@v\n        with:\n          ref: ${{ inputs.ref }}\n"
+          + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + PRODUCT).replace(
+    "python3 tools/go_cache.py", "python3 \"$RUNNER_TEMP/go_cache.py\"")
 
 # Basic CI's product job as this test requires it, and as it was before:
 # two cached installations, the second restoring over the first.
@@ -296,6 +346,24 @@ class WorkflowGoCacheTest(unittest.TestCase):
                       problems({"ci.yml": other}))
         early = BASIC.replace(SAVE, "").replace(RESTORE, SAVE + RESTORE)
         self.assertIn("ci.yml basic: saves Go caches it did not restore first", problems({"ci.yml": early}))
+
+    def test_the_locator_comes_from_the_workflow_revision(self):
+        self.assertEqual(problems({"t.yml": TESTED}), [])
+        self.assertEqual(problems({"t.yml": TESTED, "n.yml": COPIED}), [])
+        # The layout of #327's first head: the tested revision's own locator,
+        # which a head from before the locator does not have.
+        tested = TESTED.replace("python3 .go-cache-locator/tools/go_cache.py", "python3 tools/go_cache.py")
+        self.assertEqual(problems({"t.yml": tested}),
+                         ["t.yml unit: runs the tested checkout's locator after checking out another revision"])
+        unrelated = TESTED.replace("path: .go-cache-locator", "path: .elsewhere")
+        untrusted = TESTED.replace("ref: ${{ github.workflow_sha }}", "ref: ${{ inputs.ref }}")
+        uncopied = COPIED.replace("cp .trusted/tools/go_cache.py", "cp tools/go_cache.py")
+        for name, text in (("t.yml", unrelated), ("t.yml", untrusted), ("n.yml", uncopied)):
+            with self.subTest(text=text):
+                job = "unit" if name == "t.yml" else "native"
+                found = problems({name: text, "w.yml": BASIC} if name == "n.yml" else {name: text})
+                self.assertIn("%s %s: runs a locator that no checkout of the workflow's revision provides"
+                              % (name, job), found)
 
     def test_family_ownership(self):
         self.assertEqual(problems({"n.yml": READER}),
