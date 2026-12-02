@@ -60,8 +60,19 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 // One OSD is down at a time. The pace keeps other workers' writes during one
 // resolution well inside the PG log's duplicate tracking; a resubmission later
 // than that could execute again (see TestCephOSDResubmitAfterTrimIntegration).
+// The soak monitor (osd_soak_monitor_test.go) follows every worker client's
+// ticket renewals and samples native OSD usage and host headroom.
 // Not verified: two OSDs down at once, PG splits and EC pools.
 //
+// Fault timing is fixed: a cycle starts 15 s after the previous one is clean,
+// keeps its victim down for 12 s, and the next cycle follows active+clean, so
+// cycle starts are at least 27 s apart (tools/osd_soak_receipts.py derives its
+// bounds from that). The 4-minute pair runs this workload after the steady
+// one on one fixture; the 60-minute row runs it alone on its own fixture, in a
+// 90-minute job that only a request naming the row starts (scenario_plan.py
+// LONG_ROW_MINUTES).
+//
+//scenario:row osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoakfailover key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 osd_soak=60m
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 //fixture:isolated repeatedly kills and restarts OSDs; the final wait is active+clean only, no pg_temp proof
@@ -108,6 +119,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 		t.Fatal("native soak objects differ", owned.Objects)
 	}
 	names := owned.Objects[1:]
+	monitor := newSoakMonitor(t, ctx, receipts, workers)
 	var appends, reads, unknowns, resubmissions, resent, replacements, attrs, truncations atomic.Int64
 	faults := 0
 	receipts.counters = func() map[string]int64 {
@@ -121,6 +133,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	receipts.beginWorkload(t)
 	work, stop := context.WithTimeout(ctx, duration)
 	defer stop()
+	monitor.begin(ctx, receipts.started, stop)
 	var wg sync.WaitGroup
 	defer func() {
 		stop()
@@ -151,6 +164,8 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				return
 			}
 			defer c.Close()
+			monitor.attach(w, c)
+			defer monitor.release(w)
 			var route osdFixtureOracle
 			var o *cephmsgr.OSDConnection
 			defer func() {
@@ -348,6 +363,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			t.Fatalf("worker %d: native object differs: %d bytes vs %d expected, xattr %q vs %q", w, len(state.Data), len(r.data), got, r.attr)
 		}
 	}
+	receipts.requireMonitor(t)
 	if faults < 1 || appends.Load() < 100 || reads.Load() < 10 {
 		t.Fatalf("insufficient exercise: faults=%d appends=%d reads=%d", faults, appends.Load(), reads.Load())
 	}

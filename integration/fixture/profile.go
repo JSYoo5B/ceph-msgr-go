@@ -495,8 +495,16 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	if err := capabilityTopologyProblem(p); err != nil {
 		return profile{}, err
 	}
-	if _, err := soakExpectedTests(p); err != nil {
+	labels, err := soakExpectedTests(p)
+	if err != nil {
 		return profile{}, err
+	}
+	if len(labels) != 0 && getenv("CEPH_MSGR_TEST_TIMEOUT") == "" {
+		// The 30-minute OSD bound cannot hold a longer soak; an explicit
+		// selection keeps the static bound under a job deadline.
+		if timeout := soakTestTimeout(p, len(labels)); timeout > 30*time.Minute {
+			p.testTimeout = timeout.String()
+		}
 	}
 	if err := suitePartProblem(p); err != nil {
 		return profile{}, err

@@ -7,13 +7,27 @@ Only closed workload filenames and the fixed fixture manifest are read.
 
 The expected parent set (steady, failover or the pair) comes from the caller,
 never from the receipts. For each parent, verify requires the started, setup,
-four worker, workload and cleanup receipts, and for failover every fault and
-recovery stage with offsets inside the recorded monotonic interval; each worker
-receipt must match full expected and native bytes, xattrs, lengths and digests;
-no original submission may remain unresolved; every owned object must be
-removed or natively absent; fixture termination must be recorded. Receipt
-hashes are emitted only after every check passes. The receipts carry no claim
-about longer soaks, continuous capacity monitoring or ticket renewal.
+four worker, workload, monitor and cleanup receipts, and for failover every
+fault and recovery stage with offsets inside the recorded monotonic interval;
+each worker receipt must match full expected and native bytes, xattrs, lengths
+and digests; no original submission may remain unresolved; every owned object
+must be removed or natively absent; fixture termination must be recorded.
+Receipt hashes are emitted only after every check passes.
+
+The monitor receipt (integration/osd_soak_monitor_test.go) must show, for each
+of the four worker clients, at least one observed renewal of both its AUTH and
+its OSD ticket, no sample with an expired or lost ticket, no renewal received
+after the ticket it replaced had expired, and observations at most
+TICKET_GAP_LIMIT_NS apart; and resource samples covering the workload with
+gaps of at most SAMPLE_GAP_LIMIT_NS, at least half of the planned ones with the
+native per-OSD usage, every OSD below the utilization limit and the host above
+its memory and disk floors. Those limits are this validator's own constants,
+compared with, never taken from, the receipt.
+
+Bounds follow the configured duration, never a receipt: a failover cycle
+starts at least FAULT_CYCLE_NS after the previous one (15 s wait, 12 s down),
+so a workload has at most duration // FAULT_CYCLE_NS + 1 cycles, and the
+receipt entries are bounded by the stage receipts plus three per cycle.
 """
 import argparse
 import base64
@@ -25,7 +39,34 @@ from pathlib import Path
 SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
 TESTS = {"steady": "TestCephOSDSoakIntegration",
          "failover": "TestCephOSDSoakFailoverIntegration"}
-NAME = re.compile(r"osd-soak-v1-(fixture-termination|(steady|failover)-(started|setup|workload|cleanup|recovery-clean|worker-[0-3]|fault-[0-9]{3}-(kill|restart|clean)))\.json")
+NAME = re.compile(r"osd-soak-v1-(fixture-termination|(steady|failover)-(started|setup|workload|monitor|cleanup|recovery-clean|worker-[0-3]|fault-[0-9]{3}-(kill|restart|clean)))\.json")
+# The failover's fixed fault timing (TestCephOSDSoakFailoverIntegration): a
+# cycle waits 15 s, kills its victim and restarts it 12 s later.
+FAULT_CYCLE_NS = 27_000_000_000
+# Stage receipts of one workload: started, setup, workload, monitor, cleanup,
+# recovery-clean and four workers; plus the fixture termination.
+STAGE_RECEIPTS = 10
+# The monitor's fixed sampling and capacity limits (osd_soak_monitor_test.go).
+SAMPLE_INTERVAL_NS = 30_000_000_000
+TICKET_INTERVAL_NS = 1_000_000_000
+# The longest admitted interval between two resource samples, and between
+# two ticket observations of one worker, each stamped when actually read.
+SAMPLE_GAP_LIMIT_NS = 2 * SAMPLE_INTERVAL_NS
+TICKET_GAP_LIMIT_NS = 3 * TICKET_INTERVAL_NS
+OSD_UTILIZATION_LIMIT = 70.0
+HOST_MEMORY_FLOOR = 512 << 20
+HOST_DISK_FLOOR = 2 << 30
+OSD_IDS = {0, 1, 2}
+
+
+def max_faults(duration_ns):
+    """The most failover cycles a workload of this configured duration starts."""
+    return duration_ns // FAULT_CYCLE_NS + 1
+
+
+def receipt_limit(duration_ns, labels):
+    """The most receipt entries one fixture of these workloads writes."""
+    return 1 + STAGE_RECEIPTS * len(labels) + (3 * max_faults(duration_ns) if "failover" in labels else 0)
 
 
 def require(condition, message):
@@ -33,7 +74,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def validate_receipt_names(names):
+def validate_receipt_names(names, limit):
     """Check the closed filename vocabulary before touching receipt contents.
 
     Keep this boundary independent of filesystem filename restrictions so a
@@ -41,7 +82,66 @@ def validate_receipt_names(names):
     """
     for index, name in enumerate(names):
         require(NAME.fullmatch(name) is not None, "invalid workload receipt entry")
-        require(index < 256, "too many workload receipts")
+        require(index < limit, "too many workload receipts")
+
+
+def count(value, minimum=0):
+    return type(value) is int and value >= minimum
+
+
+def validate_monitor(monitor, run, duration_ns, label):
+    """The monitor's renewal and resource oracle for one workload."""
+    require(monitor.get("problems") == [] and monitor.get("capacity_verdict") == "", "monitor reported a problem: " + label)
+    require(monitor.get("sample_interval_ns") == SAMPLE_INTERVAL_NS and monitor.get("ticket_interval_ns") == TICKET_INTERVAL_NS
+            and monitor.get("sample_gap_limit_ns") == SAMPLE_GAP_LIMIT_NS and monitor.get("ticket_gap_limit_ns") == TICKET_GAP_LIMIT_NS
+            and monitor.get("osd_utilization_limit") == OSD_UTILIZATION_LIMIT and monitor.get("host_memory_floor_bytes") == HOST_MEMORY_FLOOR
+            and monitor.get("host_disk_floor_bytes") == HOST_DISK_FLOOR, "monitor limits differ: " + label)
+    renewals = monitor.get("renewals")
+    require(isinstance(renewals, list) and [r.get("worker") if isinstance(r, dict) else None for r in renewals] == [0, 1, 2, 3], "missing worker renewal records: " + label)
+    for record in renewals:
+        for ticket in ("auth", "osd"):
+            k = record.get(ticket)
+            require(isinstance(k, dict) and count(k.get("samples"), 1) and count(k.get("renewals"), 1)
+                    and k.get("expired_samples") == 0 and k.get("empty_samples") == 0 and k.get("lapses") == 0,
+                    "no observed %s renewal or a lapsed ticket: %s worker %s" % (ticket, label, record.get("worker")))
+            # Observations no further apart than the limit: the monitor read
+            # tickets on its own schedule, not behind a slow native read.
+            require(count(k.get("max_observation_gap_ns"), 1) and k["max_observation_gap_ns"] <= TICKET_GAP_LIMIT_NS,
+                    "%s ticket observation gap: %s worker %s" % (ticket, label, record.get("worker")))
+            require(count(k.get("regressions")) and type(k.get("min_margin_ns")) is int and k["min_margin_ns"] > 0
+                    and count(k.get("max_renewal_gap_ns")), "invalid %s renewal record: %s" % (ticket, label))
+    samples = monitor.get("samples")
+    # The monitor samples from the workload's start until the workload
+    # receipt, which records that time, plus once at each end.
+    end = run["after_workload_start_ns"]
+    require(isinstance(samples, list) and 2 <= len(samples) <= end // SAMPLE_INTERVAL_NS + 2, "missing or excessive resource samples: " + label)
+    # Coverage: from the start, through the end of the workload, with no
+    # gap longer than the limit between samples stamped when read.
+    require(isinstance(samples[0], dict) and count(samples[0].get("after_workload_start_ns")) and samples[0]["after_workload_start_ns"] <= SAMPLE_GAP_LIMIT_NS,
+            "resource samples start late: " + label)
+    require(isinstance(samples[-1], dict) and count(samples[-1].get("after_workload_start_ns")) and samples[-1]["after_workload_start_ns"] >= run["actual_workload_ns"],
+            "resource samples end before the workload: " + label)
+    previous, native = samples[0]["after_workload_start_ns"], 0
+    for sample in samples:
+        require(isinstance(sample, dict) and count(sample.get("after_workload_start_ns")) and previous <= sample["after_workload_start_ns"] <= end
+                and sample["after_workload_start_ns"] - previous <= SAMPLE_GAP_LIMIT_NS, "resource sample order or gap: " + label)
+        require(count(sample.get("read_elapsed_ns")) and sample["read_elapsed_ns"] <= sample["after_workload_start_ns"], "missing resource read interval: " + label)
+        previous = sample["after_workload_start_ns"]
+        require(sample.get("host_error") == "" and count(sample.get("host_memory_available_bytes"), HOST_MEMORY_FLOOR)
+                and count(sample.get("host_disk_free_bytes"), HOST_DISK_FLOOR) and count(sample.get("host_disk_total_bytes"), sample["host_disk_free_bytes"]),
+                "host headroom below floor or unread: " + label)
+        require(count(sample.get("goroutines"), 1) and count(sample.get("heap_bytes"), 1), "missing client process sample: " + label)
+        if sample.get("native_error") != "":
+            require(isinstance(sample.get("native_error"), str) and sample.get("osds") is None, "invalid native sample: " + label)
+            continue
+        osds = sample.get("osds")
+        require(isinstance(osds, list) and sorted(o.get("id") for o in osds if isinstance(o, dict)) == sorted(OSD_IDS), "native sample lacks an OSD: " + label)
+        for osd in osds:
+            require(all(count(osd.get(field)) for field in ("kb", "kb_used", "kb_used_data", "kb_used_omap", "kb_used_meta", "kb_avail"))
+                    and osd["kb"] > 0 and isinstance(osd.get("utilization"), (int, float)) and 0 <= osd["utilization"] < OSD_UTILIZATION_LIMIT,
+                    "OSD usage at or above the capacity limit or unread: " + label)
+        native += 1
+    require(native * 2 >= duration_ns // SAMPLE_INTERVAL_NS and native >= 1, "too few native resource samples: " + label)
 
 
 def unique_object(pairs):
@@ -73,7 +173,7 @@ def verify(directory, revision, image, duration_ns, labels=("steady", "failover"
     labels = list(labels)
     files = {}
     paths = sorted(directory.glob("osd-soak-v1-*"))
-    validate_receipt_names(path.name for path in paths)
+    validate_receipt_names((path.name for path in paths), receipt_limit(duration_ns, labels))
     for path in paths:
         require(not path.is_symlink() and path.is_file(), "invalid workload receipt entry")
         files[path.name] = path
@@ -137,6 +237,7 @@ def verify(directory, revision, image, duration_ns, labels=("steady", "failover"
         require(all(type(v) is int and v >= 0 for v in counters.values()), "invalid workload counters: " + label)
         if label == "steady":
             require(counters.get("churns", 0) >= 10, "missing connection churn")
+        validate_monitor(read(prefix + "monitor.json", label, "monitor"), run, duration_ns, label)
         cleanup = read(prefix + "cleanup.json", label, "cleanup")
         require(cleanup.get("removed") is True and cleanup.get("elapsed_ns", 0) > 0, "missing owned-object cleanup: " + label)
         entries = cleanup.get("objects")
@@ -175,7 +276,7 @@ def verify(directory, revision, image, duration_ns, labels=("steady", "failover"
             seen.add((label, worker))
         if label == "failover":
             faults = counters.get("faults", 0)
-            require(1 <= faults <= 64, "missing or excessive fault cycles")
+            require(type(faults) is int and 1 <= faults <= max_faults(duration_ns), "missing or excessive fault cycles")
             require(read(prefix + "recovery-clean.json", label, "recovery-clean").get("passed") is True, "missing final clean-PG recovery")
             previous = 0
             for fault in range(1, faults + 1):

@@ -85,7 +85,8 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 - Rows, suite rows and covered paths: `tools/scenario_declarations.py`, their
   one reader. A row selects the test it is declared beside unless it gives
   an explicit `test_run`; a `//scenario:suite` row runs its whole fixture
-  configuration. Every row is in the default coverage (`all`).
+  configuration. Every row is in the default coverage (`all`) except a
+  long row (below).
 - Suite parts: `integration/fixture/suite_part.go`. A suite row whose
   selection outgrows one native job is declared as rows that differ only in
   `suite_part=K/N` (identifier suffix `.suite-part-K-of-N`), one job each;
@@ -151,7 +152,33 @@ gh workflow run ci-command.yml --ref main \
   -f pull_request=123 -f selectors='unit fixture-tools'
 ```
 
-`periodic.yml` runs every row and check suite on `main` every Sunday.
+`periodic.yml` runs every row but the long rows, and every check suite, on
+`main` every Sunday.
+
+### Long rows
+
+An ordinary native job has 45 minutes and a fixture sequence 120; the
+fixture runner derives its test deadline from that budget. A row whose
+measured interval does not fit is a long row: its parameter value is listed
+in `LONG_ROW_MINUTES` of the trusted `tools/scenario_plan.py`, and
+`native-scenarios.yml` honors exactly the listed budgets. Today these are the
+two 60-minute OSD soak rows (`osd_soak=60m`), 90 minutes each:
+
+```
+/ci run osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoak
+```
+
+```
+/ci run osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoakfailover
+```
+
+A long row runs alone on its own fixture and is planned only when a request
+names its identifier: `all` and `group:` leave it out and say so, so neither
+the periodic run nor a broad request starts it. Requests on one pull request
+are served one at a time, so the two commands above run the workloads one
+after another, at most 180 job-minutes in all. No row sets its own budget
+(`job_minutes` is the planner's), and a pull request cannot add a budget,
+because the planner and the workflow are the default branch's.
 
 GitHub generates at most 256 jobs from one matrix, so both controllers cut
 the planned native jobs, in order, into batches of at most 256

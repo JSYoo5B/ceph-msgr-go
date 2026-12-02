@@ -18,6 +18,7 @@ import native_evidence_soak as family
 import osd_soak_receipts as receipts
 import scenario_plan
 from test_native_evidence import recorded_gate
+from test_osd_soak_receipts import healthy_monitor
 
 DURATION = family.DURATION_NS
 TESTED = "a" * 40
@@ -59,7 +60,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         self.put(self.receipts / ("osd-soak-v1-%s-%s.json" % (label, kind)),
                  dict(value, schema_version=1, test=receipts.TESTS[label], kind=kind))
 
-    def populate(self, faults=1):
+    def populate(self, faults=1, duration=DURATION, labels=family.LABELS):
         manifest = {"key_type": "aes256k", "service_cipher": "aes256k", "connection_mode": "secure", "ip_family": "4", "runtime": "container",
                     "osd": "1", "osd_profile": "legacy-v6", "osd_store": "bluestore", "osd_replicas": "3",
                     "mds_fresh": False, "mds_cephfs_data": False, "rbd_base": False, "image": evidence.IMAGE,
@@ -71,17 +72,18 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         self.put(self.receipts / "osd-soak-v1-fixture-termination.json", {
             "schema_version": 1, "kind": "fixture_termination", "status": "passed", "configured_source_sha": TESTED,
             "configured_image": evidence.IMAGE, "observed_image_id": manifest["image_id"], "architecture": "amd64",
-            "fixture_manifest_sha256": digest, "configured_duration_ns": DURATION, "suite_exit_success": True,
-            "termination_succeeded": True, "termination_elapsed_ns": 7000, "expected_tests": list(family.LABELS)})
-        for label in family.LABELS:
-            self.stage(label, "started", {"configured_source_sha": TESTED, "configured_duration_ns": DURATION, "fixture_manifest_sha256": digest})
+            "fixture_manifest_sha256": digest, "configured_duration_ns": duration, "suite_exit_success": True,
+            "termination_succeeded": True, "termination_elapsed_ns": 7000, "expected_tests": list(labels)})
+        for label in labels:
+            self.stage(label, "started", {"configured_source_sha": TESTED, "configured_duration_ns": duration, "fixture_manifest_sha256": digest})
             owned = ["%s-seed" % label] + ["%s-%d" % (label, worker) for worker in range(4)]
             self.stage(label, "setup", {"elapsed_ns": 1000, "owned_objects": owned})
             counters = {"appends": 1000, "reads": 100, "unknowns": 10, "resubmissions": 10, "xattrs": 100, "truncations": 10}
             counters |= {"churns": 100, "unsent": 0} if label == "steady" else {"faults": faults, "replacements": 10, "resent": 0}
-            self.stage(label, "workload", {"configured_duration_ns": DURATION, "actual_workload_ns": DURATION + 1000,
-                                           "after_workload_start_ns": DURATION + 2000, "test_elapsed_ns": DURATION + 5000, "status": "passed",
+            self.stage(label, "workload", {"configured_duration_ns": duration, "actual_workload_ns": duration + 1000,
+                                           "after_workload_start_ns": duration + 2000, "test_elapsed_ns": duration + 5000, "status": "passed",
                                            "first_error": "", "unresolved_outcomes": [], "counters": counters})
+            self.stage(label, "monitor", self.monitor(duration))
             self.stage(label, "cleanup", {"removed": True, "elapsed_ns": 1000,
                                           "objects": [{"object": name, "code": -2 if index == 2 else 0} for index, name in enumerate(owned)]})
             for worker in range(4):
@@ -103,6 +105,10 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                         when += 1000
                         self.stage(label, "fault-%03d-%s" % (cycle, phase),
                                    {"passed": True, "elapsed_ns": 500, "after_workload_start_ns": when, "victim": str(cycle % 3)})
+
+    @staticmethod
+    def monitor(duration):
+        return healthy_monitor(duration)
 
     def change(self, name, change):
         path = self.receipts / name
@@ -161,7 +167,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         self.assertEqual(soak["workloads"]["steady"]["workers"][1]["mtime_seconds"], 1750000001)
         self.assertEqual(len(soak["workloads"]["failover"]["faults"]), 3)
         inventory = json.loads((self.output / "receipts.json").read_text())
-        self.assertEqual(len(inventory["files"]), 22)
+        self.assertEqual(len(inventory["files"]), 24)
         self.assertEqual(inventory["files"]["osd-soak-v1-steady-worker-0.json"]["sha256"],
                          hashlib.sha256((self.receipts / "osd-soak-v1-steady-worker-0.json").read_bytes()).hexdigest())
         cleanup = json.loads((self.output / "cleanup.json").read_text())
@@ -174,23 +180,160 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         for omitted in (PRIVATE_MARKER, "steady-seed", "steady-0", "expected_data", "attributes", "AP8A", "native_daemon_version", "first_error"):
             self.assertNotIn(omitted, text)
 
-    def test_many_fault_cycles_stay_within_projection_limits(self):
-        self.populate(faults=64)
+    def test_fault_cycles_are_bounded_by_the_configured_duration(self):
+        # Cycles start at least 27 s apart: nine fit in four minutes.
+        self.assertEqual(receipts.max_faults(DURATION), 9)
+        self.populate(faults=9)
         self.collect()
-        self.assertEqual(len(json.loads((self.output / "soak.json").read_text())["workloads"]["failover"]["faults"]), 192)
+        self.assertEqual(len(json.loads((self.output / "soak.json").read_text())["workloads"]["failover"]["faults"]), 27)
+        self.reset_output()
+        self.populate(faults=10)
+        self.rejected("soak-receipts-invalid")
+
+    def test_a_full_hour_of_fault_cycles_stays_within_projection_limits(self):
+        self.use_long_row("failover")
+        faults = receipts.max_faults(family.LONG_DURATION_NS)
+        self.assertEqual(faults, 134)
+        self.populate(faults=faults, duration=family.LONG_DURATION_NS, labels=("failover",))
+        self.collect()
+        soak = json.loads((self.output / "soak.json").read_text())
+        self.assertEqual(len(soak["workloads"]["failover"]["faults"]), 3 * faults)
+        self.assertEqual(len(json.loads((self.output / "receipts.json").read_text())["files"]), 12 + 3 * faults)
         sizes = [p.stat().st_size for p in self.output.iterdir()]
         self.assertLessEqual(max(sizes), evidence.FILE_LIMIT)
         self.assertLessEqual(sum(sizes), evidence.TOTAL_LIMIT)
+        self.assertLessEqual(receipts.receipt_limit(family.LONG_DURATION_NS, ("failover",)), 1 + 2 * 11 + 3 * 999)
 
     def test_projection_budget_is_the_reason_raw_retention_is_not_used(self):
         # Eight maximum-sized raw receipts alone exceed the bundle budget.
         self.assertGreater(8 * family.RECEIPT_LIMIT, evidence.TOTAL_LIMIT)
 
-    def test_catalog_row_is_the_only_admitted_profile(self):
+    def test_catalog_rows_are_the_admitted_profiles(self):
         rows = [row for row in scenario_plan.load_catalog() if row.get("params", {}).get("osd_soak")]
-        self.assertEqual([row["id"] for row in rows], [family.SCENARIO])
-        request = dict(self.request, matrix=dict(rows[0]["params"], scenario=rows[0]["id"]))
-        self.assertEqual(evidence.context(request)["profile"], family.PROFILE)
+        self.assertEqual(sorted(row["id"] for row in rows), sorted([family.SCENARIO] + list(family.LONG_SCENARIOS.values())))
+        for row in rows:
+            with self.subTest(row=row["id"]):
+                job = scenario_plan.job_parameters([row])
+                request = dict(self.request, matrix=job)
+                profile = evidence.context(request)["profile"]
+                self.assertIn(profile, family.PROFILES)
+                self.assertEqual(family.scenario_id(profile), row["id"])
+                self.assertEqual("job_minutes" in job, profile != family.PROFILE)
+
+    # The 60-minute rows ----------------------------------------------------
+
+    def use_long_row(self, label):
+        """Turn the setup into one 60-minute row's job: its matrix, its
+        explicit single-test gate and one workload's receipts."""
+        for path in self.receipts.iterdir():
+            path.unlink()
+        profile = family.LONG[label]
+        self.request = dict(self.request, matrix=dict(profile, scenario=family.LONG_SCENARIOS[label], job_minutes="90"))
+        test = family.TESTS[label]
+        self.put(self.tests, recorded_gate(profile["test_run"], [test], [test], [test]))
+        self.populate(duration=family.LONG_DURATION_NS, labels=(label,))
+
+    def test_each_long_row_retains_its_one_workload(self):
+        for label in family.LABELS:
+            with self.subTest(label=label):
+                self.use_long_row(label)
+                manifest = self.collect()
+                self.assertEqual((manifest["scenario"], manifest["selector"]), (family.LONG_SCENARIOS[label], family.LONG[label]["test_run"]))
+                soak = json.loads((self.output / "soak.json").read_text())
+                self.assertEqual((soak["configured_duration_ns"], soak["observations"], list(soak["workloads"])), (family.LONG_DURATION_NS, 4, [label]))
+                resources = soak["workloads"][label]["resources"]
+                self.assertEqual((resources["samples"], resources["native_samples"]), (121, 121))
+                self.assertEqual(soak["workloads"][label]["renewal"][3]["osd_renewals"], 26)
+                self.assertEqual(evidence.verify(self.output, self.context()), manifest)
+                self.reset_output()
+
+    def test_a_long_row_needs_its_own_selection_duration_and_workload(self):
+        self.use_long_row("steady")
+        both = [family.TESTS[label] for label in family.LABELS]
+        for value in (self.gate(), recorded_gate(family.LONG["failover"]["test_run"], both[1:], both[1:], both[1:])):
+            with self.subTest(selector=value["selector"]):
+                self.put(self.tests, value)
+                self.rejected("required-test-not-passed")
+        test = family.TESTS["steady"]
+        self.put(self.tests, recorded_gate(family.LONG["steady"]["test_run"], [test], [test], [test]))
+        self.change("osd-soak-v1-fixture-termination.json", lambda x: x.update(configured_duration_ns=DURATION))
+        self.rejected("soak-receipts-invalid")
+        self.use_long_row("steady")
+        self.request = dict(self.request, matrix=dict(self.request["matrix"], osd_soak="4m"))
+        with self.assertRaisesRegex(evidence.EvidenceError, "unsupported-profile"):
+            self.context()
+
+    # The monitor's renewal and capacity record ----------------------------
+
+    def test_monitor_receipt_is_required(self):
+        (self.receipts / "osd-soak-v1-steady-monitor.json").unlink()
+        self.rejected("soak-receipts-invalid")
+
+    def test_lapsed_or_unobserved_renewal_is_rejected(self):
+        name = "osd-soak-v1-failover-monitor.json"
+        good = json.loads((self.receipts / name).read_text())
+        for ticket, field, value in (("osd", "renewals", 0), ("auth", "renewals", 0), ("osd", "expired_samples", 1),
+                                     ("auth", "empty_samples", 2), ("osd", "min_margin_ns", 0), ("osd", "samples", 0),
+                                     # A renewal received after the old ticket expired, and a
+                                     # worker whose tickets were not read within the limit.
+                                     ("auth", "lapses", 1), ("osd", "max_observation_gap_ns", receipts.TICKET_GAP_LIMIT_NS + 1),
+                                     ("osd", "max_observation_gap_ns", None)):
+            with self.subTest(ticket=ticket, field=field):
+                self.put(self.receipts / name, good)
+                self.change(name, lambda x: x["renewals"][2][ticket].update({field: value}))
+                self.rejected("soak-receipts-invalid")
+        self.put(self.receipts / name, good)
+        self.change(name, lambda x: x["renewals"].pop())
+        self.rejected("soak-receipts-invalid")
+        self.put(self.receipts / name, good)
+        self.collect()
+
+    def test_capacity_limits_and_sampling_are_the_validators_own(self):
+        name = "osd-soak-v1-steady-monitor.json"
+        good = json.loads((self.receipts / name).read_text())
+        for mutate in (lambda x: x["samples"][3]["osds"][1].update(utilization=70.0),
+                       lambda x: x["samples"][2].update(host_memory_available_bytes=receipts.HOST_MEMORY_FLOOR - 1),
+                       lambda x: x["samples"][2].update(host_disk_free_bytes=receipts.HOST_DISK_FLOOR - 1),
+                       lambda x: x["samples"][2].update(host_error="no control directory"),
+                       lambda x: x["samples"][2]["osds"].pop(),
+                       lambda x: x.update(osd_utilization_limit=99.0),
+                       lambda x: x.update(sample_interval_ns=1),
+                       lambda x: x.update(capacity_verdict="capacity: osd.1 utilization 71.0% reached the 70% limit"),
+                       lambda x: x.update(problems=["worker 0 OSD ticket: renewals=0"]),
+                       lambda x: x.update(problems=None),
+                       lambda x: x.update(samples=x["samples"][:1]),
+                       lambda x: x["samples"].extend(x["samples"][-1:] * 3),
+                       lambda x: x["samples"][4].update(after_workload_start_ns=1),
+                       # Samples are stamped when read: a gap, a late start,
+                       # an early end and a missing read interval are refused.
+                       lambda x: x.update(samples=x["samples"][:3] + x["samples"][5:]),
+                       lambda x: x.update(samples=x["samples"][2:]),
+                       lambda x: x.update(samples=x["samples"][:-1]),
+                       lambda x: x["samples"][3].pop("read_elapsed_ns"),
+                       lambda x: x["samples"][3].update(read_elapsed_ns=x["samples"][3]["after_workload_start_ns"] + 1),
+                       lambda x: x.update(ticket_gap_limit_ns=10 * receipts.TICKET_GAP_LIMIT_NS)):
+            self.put(self.receipts / name, good)
+            self.change(name, mutate)
+            self.rejected("soak-receipts-invalid")
+        self.put(self.receipts / name, good)
+        for index in range(1, 6):
+            self.change(name, lambda x: x["samples"][index].update(osds=None, native_error="MGR command timed out"))
+        # Four of eight planned samples read native usage: still half.
+        self.collect()
+        self.reset_output()
+        self.change(name, lambda x: x["samples"][6].update(osds=None, native_error="MGR command timed out"))
+        self.rejected("soak-receipts-invalid")
+
+    def test_projected_resources_keep_the_extremes(self):
+        self.collect()
+        resources = json.loads((self.output / "soak.json").read_text())["workloads"]["steady"]["resources"]
+        self.assertEqual(resources["osd_kb_used_first"], [100000, 100001, 100002])
+        self.assertEqual(resources["osd_kb_used_last"], [108000, 108001, 108002])
+        self.assertEqual(resources["osd_kb_used_peak"], resources["osd_kb_used_last"])
+        self.assertEqual((resources["max_osd_utilization_centi"], resources["max_goroutines"]), (330, 48))
+        self.rewrite_valid("soak.json", lambda x: x["workloads"]["steady"]["resources"].update(max_osd_utilization_centi=7000))
+        with self.assertRaisesRegex(evidence.EvidenceError, "resource-capacity"):
+            evidence.verify(self.output, self.context())
 
     # Trusted controller boundary -----------------------------------------
 
@@ -420,7 +563,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                      "osd-soak-v1-steady-worker-00.json", "osd-soak-v1-extra", "osd-soak-v1-.._x.json", "osd-soak-v1-steady-started.json\n",
                      "osd-soak-v1-steady-started.json\r", "osd-soak-v1-steady-started.json\x00"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid workload receipt entry"):
-                receipts.validate_receipt_names([name])
+                receipts.validate_receipt_names([name], 1000)
 
     def test_portable_unsafe_receipt_entries_are_refused_by_collector(self):
         for name in ("osd-soak-v1-steady-worker-0.json.bak", "osd-soak-v1-steady-worker-00.json", "osd-soak-v1-extra", "osd-soak-v1-.._x.json"):

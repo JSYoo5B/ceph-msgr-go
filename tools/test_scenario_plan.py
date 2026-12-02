@@ -44,10 +44,11 @@ class CatalogTests(unittest.TestCase):
         document = plan.load_catalog_document()
         scenarios = document["scenarios"]
         self.assertEqual(plan.validate_catalog(scenarios), [])
-        # Default coverage is every catalog row: the periodic run selects
-        # `all`, and `all` leaves no row out.
+        # Default coverage is every catalog row but the long rows: the
+        # periodic run selects `all`, and `all` leaves out only the rows
+        # planned by identifier alone (LONG_ROW_MINUTES).
         chosen, _ = plan.select(scenarios, ["all"])
-        self.assertEqual(chosen, scenarios)
+        self.assertEqual(chosen, [entry for entry in scenarios if not plan.long_row_minutes(entry["params"])])
         periodic = (plan.ROOT / ".github" / "workflows" / "periodic.yml").read_text(encoding="utf-8")
         self.assertIn("scenario_plan.py plan --select all", periodic)
         self.assertEqual(plan.fixed_job_problems(document, plan.CHECKS_WORKFLOW.read_text(encoding="utf-8")), [])

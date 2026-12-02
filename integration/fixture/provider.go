@@ -282,19 +282,41 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 }
 
 // fixtureOSDBlockSize returns an explicit sparse-file capacity only for the
-// closed soak selection. Both four-minute workloads share the same devices:
-// bounded object bytes do not bound BlueStore/RocksDB metadata allocation.
-// With the producer's 1 GiB devices an OSD went full; a full OSD discards
-// write-ordered ops submitted before the full transition without a reply
-// (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), and the workers then
-// end unknown. Sparse files reserve no RAM or disk in advance. Zero leaves the producer's default untouched for every other profile.
+// closed soak selections: the four-minute pair and each 60-minute workload
+// (loadProfile refuses any other soak selection). The four-minute workloads
+// share the same devices: bounded object bytes do not bound BlueStore/RocksDB
+// metadata allocation. With the producer's 1 GiB devices an OSD went full; a
+// full OSD discards write-ordered ops submitted before the full transition
+// without a reply (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), and the
+// workers then end unknown. Sparse files reserve no RAM or disk in advance.
+// The soak monitor (integration/osd_soak_monitor_test.go) ends a workload
+// with a capacity verdict before an OSD reaches 70% of this size. Zero leaves
+// the producer's default untouched for every other profile.
 func fixtureOSDBlockSize(p profile) int64 {
-	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" &&
-		p.osdSoak != "" && p.runsDefault() {
-		return 4 << 30
+	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
+		if duration, err := time.ParseDuration(p.osdSoak); err == nil && duration > soakShortDevicesMax {
+			return soakLongOSDBlockSize
+		}
+		return soakOSDBlockSize
 	}
 	return 0
 }
+
+// The soak OSDs' sparse device sizes. Under the steady workload BlueStore
+// metadata (BlueFS/RocksDB) grew by about 100 MiB a minute per OSD until
+// compaction, and in a 30-minute measurement peaked at 1.83 GiB per OSD
+// while object bytes stayed below 1 MiB (#305): 45% of a 4 GiB device, too
+// close to the soak monitor's 70% limit for a workload of an hour. The
+// four-minute pair keeps 4 GiB; a longer workload gets 16 GiB. The files
+// stay sparse, but freed extents are not returned to the host, so the
+// host allocation grows with the blocks BlueStore has touched (about
+// 150 MiB a minute for the steady workload), which the monitor's host
+// disk floor bounds.
+const (
+	soakOSDBlockSize     = 4 << 30
+	soakLongOSDBlockSize = 16 << 30
+	soakShortDevicesMax  = 10 * time.Minute
+)
 
 func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, error) {
 	if err := ctx.Err(); err != nil {
