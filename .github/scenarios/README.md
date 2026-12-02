@@ -204,6 +204,12 @@ resources never count. `result.json` reports it as `native_cleanup`:
 beside it lists what remained) or `inconclusive`. A test's own cleanup
 assertions and an evidence family's cleanup fields are not this record.
 
+A request runs in the default branch's cache scope, so its jobs only read
+Go module and build caches: every job restores them once, before any step
+runs Go, and only default-branch push and schedule runs save them
+(`tools/go_cache.py`, checked by `tools/test_workflow_go_cache.py`). A
+requested revision never writes an entry another pull request would read.
+
 The controller and the native workflow it calls are always the default
 branch's, also for a manual dispatch, so a change to either is first
 exercised by the first request after it lands; no pull request can run its
