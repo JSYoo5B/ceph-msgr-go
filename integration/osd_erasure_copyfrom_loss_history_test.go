@@ -131,7 +131,7 @@ func copyLossShardHistory(t *testing.T, ctx context.Context, r *copyPrimaryChang
 		}
 		return index
 	}
-	live := primaryPGHistory(t, ctx, 2, r.dest, targets)
+	live := settledPGHistory(t, ctx, 2, r.dest, targets, r.rejectedHistory)
 	requirePGHistoryOnRoute(t, live, route)
 	judge(fmt.Sprintf("live primary osd.%d", route.ID), live.Targets)
 
@@ -271,7 +271,7 @@ func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryCh
 		}
 		return index
 	}
-	live := primaryPGHistory(t, ctx, 2, r.dest, targets)
+	live := settledPGHistory(t, ctx, 2, r.dest, targets, r.rejectedHistory)
 	requirePGHistoryOnRoute(t, live, route)
 	judge(fmt.Sprintf("live primary osd.%d", route.ID), live.Targets)
 

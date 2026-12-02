@@ -554,7 +554,9 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 	heldKey := pgHistoryTarget{Type: "client", Num: gid, Inc: heldIncarnation, TID: sub.Transaction}
 	nearMiss := pgHistoryTarget{Type: "client", Num: gid, Inc: heldIncarnation + 1, TID: sub.Transaction}
 	keys := []pgHistoryTarget{writtenKey, heldKey, nearMiss}
-	history := primaryPGHistory(t, r.ctx, 1, object, keys)
+	// The primary's return re-peers the PGs it holds, so the map may still
+	// advance; an epoch-only rejection is retained and captured again.
+	history := settledPGHistory(t, r.ctx, 1, object, keys, nil)
 	requirePGHistoryOnRoute(t, history, back)
 	if got := history.Targets[0].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Object != hobjectHead(back) || got[0].Version != replayVersion(d.written) {
 		t.Fatalf("the returned primary's log does not hold the overwrite once at %s: %+v", replayVersion(d.written), got)
@@ -587,7 +589,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 		final.Seconds != mutated || xattrInventory(final)[attr] != string(value) {
 		t.Fatal("native state after the resubmission differs", len(final.Data), final.Version, reply.UserVersion, final.Seconds)
 	}
-	after := primaryPGHistory(t, r.ctx, 1, object, keys)
+	after := settledPGHistory(t, r.ctx, 1, object, keys, nil)
 	requirePGHistoryOnRoute(t, after, back)
 	if got := after.Targets[1].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Version != replayVersion(reply) || got[0].Object != hobjectHead(back) ||
 		len(after.Targets[0].Locations) != 1 || len(after.Targets[2].Locations) != 0 {

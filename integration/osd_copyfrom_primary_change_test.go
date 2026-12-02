@@ -568,6 +568,9 @@ type copyPrimaryChangeRun struct {
 	// write and the cloning write), which its destination entry never names
 	// (snapshotWant); nil for a head copy.
 	snapshotSources []pgHistoryTarget
+	// rejectedHistory, when set, is the receipt field that retains the
+	// PG-history captures history rejected (settledPGHistory).
+	rejectedHistory *[]pgHistoryRejection
 }
 
 // copyGetMax is the max every copy-get of the run's multi-chunk copy
@@ -716,6 +719,10 @@ func (r *copyPrimaryChangeRun) waitMoved() osdFixtureOracle {
 
 // history takes one bracketed snapshot of the destination's primary PG log
 // for the copy's identity, the source writes and near misses of the copy.
+// The runs kill, freeze, mark down and restart OSDs, after which the map
+// keeps advancing for a while, so a capture refused only because the epoch
+// advanced is retained and taken again (settledPGHistory); the replacement
+// must still be on route.
 func (r *copyPrimaryChangeRun) history(route osdFixtureOracle, copyKey pgHistoryTarget, sourceKeys ...pgHistoryTarget) pgHistorySnapshot {
 	r.t.Helper()
 	misses := []pgHistoryTarget{
@@ -724,7 +731,7 @@ func (r *copyPrimaryChangeRun) history(route osdFixtureOracle, copyKey pgHistory
 		{Type: "client", Num: copyKey.Num + 1, Inc: copyKey.Inc, TID: copyKey.TID},
 	}
 	targets := append(append([]pgHistoryTarget{copyKey}, sourceKeys...), misses...)
-	s := primaryPGHistory(r.t, r.ctx, 2, r.dest, targets)
+	s := settledPGHistory(r.t, r.ctx, 2, r.dest, targets, r.rejectedHistory)
 	requirePGHistoryOnRoute(r.t, s, route)
 	for i := range misses {
 		if got := s.Targets[1+len(sourceKeys)+i]; len(got.Locations) != 0 {

@@ -565,11 +565,13 @@ func (r *subWriteRun) unchanged(label string) {
 
 // history reads the PG log of the object's current primary, requires it on
 // route, the seed once at its own version and the near miss of tid absent,
-// and returns the held identity's locations.
+// and returns the held identity's locations. Every read follows a resumed,
+// killed or returned shard or primary, after which the map may still
+// advance, so an epoch-only rejection is retained and captured again.
 func (r *subWriteRun) history(label string, route osdFixtureOracle, tid uint64) []pgHistoryLocation {
 	r.t.Helper()
 	nearMiss := pgHistoryTarget{Type: "client", Num: r.gid, Inc: r.incarnation + 1, TID: tid}
-	s := primaryPGHistory(r.t, r.ctx, 1, r.object, []pgHistoryTarget{r.seedKey(), r.key(tid), nearMiss})
+	s := settledPGHistory(r.t, r.ctx, 1, r.object, []pgHistoryTarget{r.seedKey(), r.key(tid), nearMiss}, nil)
 	requirePGHistoryOnRoute(r.t, s, route)
 	if got := s.Targets[0].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Object != hobjectHead(route) || got[0].Version != replayVersion(r.seed) {
 		r.t.Fatalf("%s: the log of osd.%d does not hold the seed once at %s: %+v", label, s.OSD, replayVersion(r.seed), got)
