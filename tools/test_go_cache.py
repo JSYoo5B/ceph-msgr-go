@@ -89,11 +89,35 @@ class LocateTest(unittest.TestCase):
             target = Path(directory) / "output"
             env = dict(os.environ, GITHUB_OUTPUT=str(target), **LINUX)
             subprocess.run([sys.executable, str(go_cache.ROOT / "tools" / "go_cache.py"), "locate", "basic"],
-                           env=env, check=True, capture_output=True)
+                           env=env, check=True, capture_output=True, cwd=go_cache.ROOT)
             values = parse_output(target.read_text(encoding="utf-8"))
         go_env = go_cache.go_environment(go_cache.ROOT)
         self.assertEqual(values["path"].split("\n"), [go_env["GOMODCACHE"], go_env["GOCACHE"]])
         self.assertRegex(values["key"], r"^go-v1-basic-Linux-X64-ubuntu26-go\d+\.\d+(\.\d+)?-[0-9a-f]{32}$")
+
+    def test_a_trusted_copy_keys_a_tested_tree_without_the_locator(self):
+        # A /ci run request may test a head from before tools/go_cache.py:
+        # the workflow runs its own copy from outside that tree, which keys
+        # the entry by the tested tree's dependency files.
+        with tempfile.TemporaryDirectory() as directory:
+            tested = Path(directory) / "tested"
+            (tested / "integration" / "fixture").mkdir(parents=True)
+            (tested / "go.mod").write_text("module example.invalid/tested\n\ngo 1.25.0\n")
+            (tested / "integration" / "fixture" / "go.sum").write_text("x v1 h1:a\n")
+            subprocess.run(["git", "init", "-q"], cwd=tested, check=True)
+            subprocess.run(["git", "add", "go.mod", "integration/fixture/go.sum"], cwd=tested, check=True)
+            self.assertFalse((tested / "tools" / "go_cache.py").exists())
+            copy = Path(directory) / "runner-temp" / "go_cache.py"
+            copy.parent.mkdir()
+            shutil.copy(go_cache.ROOT / "tools" / "go_cache.py", copy)
+            target = Path(directory) / "output"
+            env = dict(os.environ, GITHUB_OUTPUT=str(target), **LINUX)
+            subprocess.run([sys.executable, str(copy), "locate", "fixture"], env=env, check=True,
+                           capture_output=True, cwd=tested)
+            key = parse_output(target.read_text(encoding="utf-8"))["key"]
+            expected = go_cache.dependency_hash(tested, ["go.mod", "integration/fixture/go.sum"])
+            self.assertTrue(key.endswith("-" + expected), key)
+            self.assertNotEqual(expected, go_cache.dependency_hash(go_cache.ROOT, go_cache.dependency_files(go_cache.ROOT)))
 
 
 if __name__ == "__main__":

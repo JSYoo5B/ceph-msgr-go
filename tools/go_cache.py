@@ -7,12 +7,21 @@ cached installation, or one after `go install`, fails with tar's
 `Cannot open: File exists`, and its post step saves on every event, pull
 requests and `/ci run` requests included. Instead a job runs
 
-    tools/go_cache.py locate <family>
+    go_cache.py locate <family>
 
-once, right after its first setup-go and before any step runs Go, restores
+in the root of the checkout it tests, once, right after its first setup-go
+and before any step runs Go, restores
 the outputs with one actions/cache/restore step, and saves them with
 actions/cache/save only from the default branch's push or schedule runs.
 tools/test_workflow_go_cache.py checks that layout in every workflow.
+
+The locator always comes from the workflow's own revision, never from the
+tested checkout: a job that checks out another revision (a `/ci run`
+request's pull request head, the periodic plan's main) runs a copy taken
+from `github.workflow_sha`, because that revision may predate this file. The
+key still hashes the tested checkout's go.mod and go.sum files: the
+dependency files are read from the working directory (--root), not from
+beside this script.
 
 Outputs (appended to $GITHUB_OUTPUT, or printed without it):
 
@@ -39,9 +48,11 @@ import uuid
 
 # The Go listings this tool runs: (subcommands that run Go, or None for every
 # invocation; the module directories Go loads). tools/test_workflow_toolchains.py
-# reads this declaration. Here `go env` runs in the repository root.
-GO_LISTING = (None, (".",))
+# reads this declaration. Here `locate` runs `go env` in the tested checkout's
+# root; a workflow step that only copies this file runs no Go.
+GO_LISTING = (("locate",), (".",))
 
+# This repository, for tests; a run hashes --root (the working directory).
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "v1"
 FAMILY = re.compile(r"[a-z0-9][a-z0-9.-]*")
@@ -99,8 +110,11 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     locate = sub.add_parser("locate", help="write path, key and prefix outputs")
     locate.add_argument("family")
+    locate.add_argument("--root", type=Path, default=Path("."),
+                        help="the tested checkout whose go.mod/go.sum files key the entry (default: .)")
     args = parser.parse_args(argv)
-    values = outputs(args.family, os.environ, go_environment(ROOT), dependency_hash(ROOT, dependency_files(ROOT)))
+    root = args.root.resolve()
+    values = outputs(args.family, os.environ, go_environment(root), dependency_hash(root, dependency_files(root)))
     for name, value in values.items():
         print("%s: %s" % (name, value.replace("\n", ", ")))
     target = os.environ.get("GITHUB_OUTPUT")
