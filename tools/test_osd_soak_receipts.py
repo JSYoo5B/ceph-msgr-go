@@ -12,17 +12,18 @@ import osd_soak_receipts as receipts
 def healthy_monitor(duration):
     """A healthy monitor receipt: samples every interval through the
     configured duration, each worker renewing both tickets."""
-    ticket = {"samples": 240, "empty_samples": 0, "expired_samples": 0, "renewals": 26, "regressions": 0, "min_margin_ns": 2_900_000_000,
-              "max_renewal_gap_ns": 9_100_000_000, "first_expiry_after_workload_start_ns": 11_000_000_000,
+    ticket = {"samples": 240, "empty_samples": 0, "expired_samples": 0, "renewals": 26, "lapses": 0, "regressions": 0, "min_margin_ns": 2_900_000_000,
+              "max_renewal_gap_ns": 9_100_000_000, "max_observation_gap_ns": 1_050_000_000, "first_expiry_after_workload_start_ns": 11_000_000_000,
               "last_expiry_after_workload_start_ns": duration + 5_000_000_000}
     samples = []
     for index in range(duration // receipts.SAMPLE_INTERVAL_NS + 1):
         osds = [{"id": osd, "kb": 4 << 20, "kb_used": 100000 + 1000 * index + osd, "kb_used_data": 1000, "kb_used_omap": 10, "kb_used_meta": 90000,
                  "kb_avail": (4 << 20) - 100000, "utilization": 2.5 + index / 10} for osd in range(3)]
-        samples.append({"after_workload_start_ns": index * receipts.SAMPLE_INTERVAL_NS, "osds": osds, "native_error": "",
+        samples.append({"after_workload_start_ns": index * receipts.SAMPLE_INTERVAL_NS + 2000, "read_elapsed_ns": 1000, "osds": osds, "native_error": "",
                         "host_disk_free_bytes": 40 << 30, "host_disk_total_bytes": 70 << 30, "host_memory_available_bytes": 10 << 30,
                         "host_error": "", "goroutines": 40 + index, "heap_bytes": 8 << 20})
     return {"sample_interval_ns": receipts.SAMPLE_INTERVAL_NS, "ticket_interval_ns": receipts.TICKET_INTERVAL_NS,
+            "sample_gap_limit_ns": receipts.SAMPLE_GAP_LIMIT_NS, "ticket_gap_limit_ns": receipts.TICKET_GAP_LIMIT_NS,
             "osd_utilization_limit": receipts.OSD_UTILIZATION_LIMIT, "host_memory_floor_bytes": receipts.HOST_MEMORY_FLOOR,
             "host_disk_floor_bytes": receipts.HOST_DISK_FLOOR, "samples": samples, "capacity_verdict": "", "problems": [],
             "renewals": [{"worker": worker, "auth": dict(ticket), "osd": dict(ticket)} for worker in range(4)]}

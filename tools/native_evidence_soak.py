@@ -44,8 +44,8 @@ LONG_SCENARIOS = {"steady": "osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.
                   "failover": "osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoakfailover"}
 PROFILES = [PROFILE, LONG["steady"], LONG["failover"]]
 CAPABILITIES = ""
-RENEWAL_FIELDS = ("renewals", "min_margin_ns", "max_renewal_gap_ns")
-RESOURCE_FIELDS = {"samples", "native_samples", "max_osd_utilization_centi", "osd_kb_used_first", "osd_kb_used_peak",
+RENEWAL_FIELDS = ("renewals", "min_margin_ns", "max_renewal_gap_ns", "max_observation_gap_ns")
+RESOURCE_FIELDS = {"samples", "native_samples", "max_sample_gap_ns", "max_osd_utilization_centi", "osd_kb_used_first", "osd_kb_used_peak",
                    "osd_kb_used_last", "min_host_disk_free_bytes", "min_host_memory_available_bytes", "max_goroutines", "max_heap_bytes"}
 
 
@@ -248,7 +248,8 @@ def monitor_projection(monitor):
 
     def used(sample):
         return [next(osd["kb_used"] for osd in sample["osds"] if osd["id"] == osd_id) for osd_id in range(3)]
-    resources = {"samples": len(samples), "native_samples": len(native),
+    times = [sample["after_workload_start_ns"] for sample in samples]
+    resources = {"samples": len(samples), "native_samples": len(native), "max_sample_gap_ns": max(b - a for a, b in zip(times, times[1:])),
                  "max_osd_utilization_centi": max(round(osd["utilization"] * 100) for sample in native for osd in sample["osds"]),
                  "osd_kb_used_first": used(native[0]), "osd_kb_used_last": used(native[-1]),
                  "osd_kb_used_peak": [max(used(sample)[osd_id] for sample in native) for osd_id in range(3)],
@@ -267,11 +268,15 @@ def validate_monitor(renewal, resources, duration):
             integer(item[ticket + "_renewals"], 1)
             integer(item[ticket + "_min_margin_ns"], 1)
             integer(item[ticket + "_max_renewal_gap_ns"])
+            integer(item[ticket + "_max_observation_gap_ns"], 1)
+            need(item[ticket + "_max_observation_gap_ns"] <= trusted_soak_validator().TICKET_GAP_LIMIT_NS, "renewal")
     keys(resources, RESOURCE_FIELDS)
     validator = trusted_soak_validator()
     integer(resources["samples"], 2)
     integer(resources["native_samples"], 1)
     need(resources["native_samples"] <= resources["samples"] and resources["native_samples"] * 2 >= duration // validator.SAMPLE_INTERVAL_NS, "resource-samples")
+    integer(resources["max_sample_gap_ns"])
+    need(resources["max_sample_gap_ns"] <= validator.SAMPLE_GAP_LIMIT_NS, "resource-samples")
     integer(resources["max_osd_utilization_centi"])
     need(resources["max_osd_utilization_centi"] < validator.OSD_UTILIZATION_LIMIT * 100, "resource-capacity")
     for field in ("osd_kb_used_first", "osd_kb_used_last", "osd_kb_used_peak"):

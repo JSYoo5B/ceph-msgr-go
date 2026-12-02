@@ -273,7 +273,11 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         name = "osd-soak-v1-failover-monitor.json"
         good = json.loads((self.receipts / name).read_text())
         for ticket, field, value in (("osd", "renewals", 0), ("auth", "renewals", 0), ("osd", "expired_samples", 1),
-                                     ("auth", "empty_samples", 2), ("osd", "min_margin_ns", 0), ("osd", "samples", 0)):
+                                     ("auth", "empty_samples", 2), ("osd", "min_margin_ns", 0), ("osd", "samples", 0),
+                                     # A renewal received after the old ticket expired, and a
+                                     # worker whose tickets were not read within the limit.
+                                     ("auth", "lapses", 1), ("osd", "max_observation_gap_ns", receipts.TICKET_GAP_LIMIT_NS + 1),
+                                     ("osd", "max_observation_gap_ns", None)):
             with self.subTest(ticket=ticket, field=field):
                 self.put(self.receipts / name, good)
                 self.change(name, lambda x: x["renewals"][2][ticket].update({field: value}))
@@ -299,7 +303,15 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                        lambda x: x.update(problems=None),
                        lambda x: x.update(samples=x["samples"][:1]),
                        lambda x: x["samples"].extend(x["samples"][-1:] * 3),
-                       lambda x: x["samples"][4].update(after_workload_start_ns=1)):
+                       lambda x: x["samples"][4].update(after_workload_start_ns=1),
+                       # Samples are stamped when read: a gap, a late start,
+                       # an early end and a missing read interval are refused.
+                       lambda x: x.update(samples=x["samples"][:3] + x["samples"][5:]),
+                       lambda x: x.update(samples=x["samples"][2:]),
+                       lambda x: x.update(samples=x["samples"][:-1]),
+                       lambda x: x["samples"][3].pop("read_elapsed_ns"),
+                       lambda x: x["samples"][3].update(read_elapsed_ns=x["samples"][3]["after_workload_start_ns"] + 1),
+                       lambda x: x.update(ticket_gap_limit_ns=10 * receipts.TICKET_GAP_LIMIT_NS)):
             self.put(self.receipts / name, good)
             self.change(name, mutate)
             self.rejected("soak-receipts-invalid")

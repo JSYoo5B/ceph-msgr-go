@@ -16,8 +16,10 @@ Receipt hashes are emitted only after every check passes.
 
 The monitor receipt (integration/osd_soak_monitor_test.go) must show, for each
 of the four worker clients, at least one observed renewal of both its AUTH and
-its OSD ticket and no sample with an expired or lost ticket; and resource
-samples at the fixed interval, at least half of the planned ones with the
+its OSD ticket, no sample with an expired or lost ticket, no renewal received
+after the ticket it replaced had expired, and observations at most
+TICKET_GAP_LIMIT_NS apart; and resource samples covering the workload with
+gaps of at most SAMPLE_GAP_LIMIT_NS, at least half of the planned ones with the
 native per-OSD usage, every OSD below the utilization limit and the host above
 its memory and disk floors. Those limits are this validator's own constants,
 compared with, never taken from, the receipt.
@@ -47,6 +49,10 @@ STAGE_RECEIPTS = 10
 # The monitor's fixed sampling and capacity limits (osd_soak_monitor_test.go).
 SAMPLE_INTERVAL_NS = 30_000_000_000
 TICKET_INTERVAL_NS = 1_000_000_000
+# The longest admitted interval between two resource samples, and between
+# two ticket observations of one worker, each stamped when actually read.
+SAMPLE_GAP_LIMIT_NS = 2 * SAMPLE_INTERVAL_NS
+TICKET_GAP_LIMIT_NS = 3 * TICKET_INTERVAL_NS
 OSD_UTILIZATION_LIMIT = 70.0
 HOST_MEMORY_FLOOR = 512 << 20
 HOST_DISK_FLOOR = 2 << 30
@@ -87,6 +93,7 @@ def validate_monitor(monitor, run, duration_ns, label):
     """The monitor's renewal and resource oracle for one workload."""
     require(monitor.get("problems") == [] and monitor.get("capacity_verdict") == "", "monitor reported a problem: " + label)
     require(monitor.get("sample_interval_ns") == SAMPLE_INTERVAL_NS and monitor.get("ticket_interval_ns") == TICKET_INTERVAL_NS
+            and monitor.get("sample_gap_limit_ns") == SAMPLE_GAP_LIMIT_NS and monitor.get("ticket_gap_limit_ns") == TICKET_GAP_LIMIT_NS
             and monitor.get("osd_utilization_limit") == OSD_UTILIZATION_LIMIT and monitor.get("host_memory_floor_bytes") == HOST_MEMORY_FLOOR
             and monitor.get("host_disk_floor_bytes") == HOST_DISK_FLOOR, "monitor limits differ: " + label)
     renewals = monitor.get("renewals")
@@ -95,7 +102,12 @@ def validate_monitor(monitor, run, duration_ns, label):
         for ticket in ("auth", "osd"):
             k = record.get(ticket)
             require(isinstance(k, dict) and count(k.get("samples"), 1) and count(k.get("renewals"), 1)
-                    and k.get("expired_samples") == 0 and k.get("empty_samples") == 0, "no observed %s renewal or a lapsed ticket: %s worker %s" % (ticket, label, record.get("worker")))
+                    and k.get("expired_samples") == 0 and k.get("empty_samples") == 0 and k.get("lapses") == 0,
+                    "no observed %s renewal or a lapsed ticket: %s worker %s" % (ticket, label, record.get("worker")))
+            # Observations no further apart than the limit: the monitor read
+            # tickets on its own schedule, not behind a slow native read.
+            require(count(k.get("max_observation_gap_ns"), 1) and k["max_observation_gap_ns"] <= TICKET_GAP_LIMIT_NS,
+                    "%s ticket observation gap: %s worker %s" % (ticket, label, record.get("worker")))
             require(count(k.get("regressions")) and type(k.get("min_margin_ns")) is int and k["min_margin_ns"] > 0
                     and count(k.get("max_renewal_gap_ns")), "invalid %s renewal record: %s" % (ticket, label))
     samples = monitor.get("samples")
@@ -103,9 +115,17 @@ def validate_monitor(monitor, run, duration_ns, label):
     # receipt, which records that time, plus once at each end.
     end = run["after_workload_start_ns"]
     require(isinstance(samples, list) and 2 <= len(samples) <= end // SAMPLE_INTERVAL_NS + 2, "missing or excessive resource samples: " + label)
-    previous, native = 0, 0
+    # Coverage: from the start, through the end of the workload, with no
+    # gap longer than the limit between samples stamped when read.
+    require(isinstance(samples[0], dict) and count(samples[0].get("after_workload_start_ns")) and samples[0]["after_workload_start_ns"] <= SAMPLE_GAP_LIMIT_NS,
+            "resource samples start late: " + label)
+    require(isinstance(samples[-1], dict) and count(samples[-1].get("after_workload_start_ns")) and samples[-1]["after_workload_start_ns"] >= run["actual_workload_ns"],
+            "resource samples end before the workload: " + label)
+    previous, native = samples[0]["after_workload_start_ns"], 0
     for sample in samples:
-        require(isinstance(sample, dict) and count(sample.get("after_workload_start_ns")) and previous <= sample["after_workload_start_ns"] <= end, "resource sample order: " + label)
+        require(isinstance(sample, dict) and count(sample.get("after_workload_start_ns")) and previous <= sample["after_workload_start_ns"] <= end
+                and sample["after_workload_start_ns"] - previous <= SAMPLE_GAP_LIMIT_NS, "resource sample order or gap: " + label)
+        require(count(sample.get("read_elapsed_ns")) and sample["read_elapsed_ns"] <= sample["after_workload_start_ns"], "missing resource read interval: " + label)
         previous = sample["after_workload_start_ns"]
         require(sample.get("host_error") == "" and count(sample.get("host_memory_available_bytes"), HOST_MEMORY_FLOOR)
                 and count(sample.get("host_disk_free_bytes"), HOST_DISK_FLOOR) and count(sample.get("host_disk_total_bytes"), sample["host_disk_free_bytes"]),
