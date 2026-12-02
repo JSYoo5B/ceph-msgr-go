@@ -51,15 +51,45 @@ availability are separate from the PG epoch and OSDMap epoch. A failed read has
 no manager state: it must not be interpreted as `available=false`. Records are
 appended in completion order; use their intervals to identify overlap.
 
+## Active-MGR PGMap samples
+
+`pgmap_samples` holds the active MGR's own PGMap, read with the MGR command
+`{"prefix":"pg dump","dumpcontents":["all"],"format":"json"}` every five seconds
+during the prune phase by a third sampler, and once more as a `terminal` sample
+after the prune succeeds or on each prune failure path, with its own 15-second
+bound. Each sample is bracketed by two MON-side `mgr dump` reads. The `pg dump`
+is sent only when the first bracket advertises an available MGR, so a stopped or
+starting MGR is not recorded as a failed read. The client does not report which
+MGR answered; a sample is `attributed` only when both brackets read the same
+available map (epoch and active GID). A failed bracket or a map change leaves it
+unattributed.
+
+Each read keeps the reply status and code, `pg_ready`, the PGMap version, stamp
+and `last_osdmap_epoch`, and the owned PG's state, `reported_epoch`,
+`reported_seq`, acting primary and `purged_snaps` (expanded to snap IDs), or no
+row when the PGMap has none. The unparsed reply is kept for the terminal sample
+and for a reply that does not decode. Sample errors stay in their sample and do
+not replace the timeline's first failure.
+
+Pinned sources (Ceph v20.2.4): `src/mgr/DaemonServer.cc` (the `pg dump` reply
+with `pg_ready`), `src/mon/PGMap.cc` (`dump`, `dump_basic`, `dump_pg_stats`) and
+`src/osd/osd_types.cc` (`pg_stat_t::dump`). `dumpcontents` `["summary","pgs"]`
+would return only the summary, and a brief PG dump omits the purge intervals.
+
 ## Limits
 
 The prune verdict is separate from the owned-pool cleanup receipt and a fresh
 MON observation after the MGRs are started. Fixture teardown and a following
 test's readiness remain separate evidence. `available=true` is an advertised
 MgrMap state, not proof that MgrStat committed a digest or that the digest
-contained `purged_snaps`. If pruning stalls with advertised availability, digest
-commit and the MON's newly purged snapshot state need a subsequent, narrower
-observation. Neither a pass nor temporal overlap establishes the cause of an earlier
+contained `purged_snaps`. The PGMap sample is the MGR's view, prepared from OSD
+reports (`ClusterState::ingest_pgstats` stages them and `send_report` applies
+them before encoding the digest); it is not the MON's committed digest, and
+neither a PG row nor `pg_ready=true` proves that the newest report arrived.
+Compare `reported_seq` and `reported_epoch` across samples instead. If pruning
+stalls while the MGR's PGMap already holds the purged snapshot, the MON's digest
+commit and its prune decision need the narrower MON debug observation described
+in #267. Neither a pass nor temporal overlap establishes the cause of an earlier
 timeout.
 
 The pinned source is Ceph v20.2.4: `src/mon/MgrMonitor.cc` (`mgr dump` reads the

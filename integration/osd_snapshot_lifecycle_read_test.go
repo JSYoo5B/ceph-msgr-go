@@ -572,6 +572,9 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	}
 	epoch = receipt.Removal.Epoch
 	var pruneCtx context.Context
+	// pruneTerminal takes the last bracketed PGMap sample of the prune
+	// phase, on success and on each failure path.
+	pruneTerminal := func() {}
 	wait := func(t *testing.T, label string, passing []string, want string, bound time.Duration) copyPurgedTrimState {
 		t.Helper()
 		started := time.Now()
@@ -602,6 +605,9 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			}
 			receipt.Observations[label] = count
 			if o.Error != "" {
+				if label == "pruned" {
+					pruneTerminal()
+				}
 				t.Fatalf("%s observation: %s", label, o.Error)
 			}
 			receipt.States[label] = s
@@ -613,12 +619,14 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			if !slices.Contains(passing, phase) {
 				if label == "pruned" {
 					receipt.Timeline.record(pruneObservation{Kind: "prune-verdict", Started: time.Now().UTC(), Ended: time.Now().UTC(), Error: fmt.Sprintf("unexpected trim phase %q", phase), Trim: &s})
+					pruneTerminal()
 				}
 				t.Fatalf("%s: unexpected trim phase %q: %+v", label, phase, s)
 			}
 			if waitCtx.Err() != nil {
 				if label == "pruned" {
 					receipt.Timeline.record(pruneObservation{Kind: "prune-verdict", Started: time.Now().UTC(), Ended: time.Now().UTC(), Deadline: receipt.Timeline.Deadline, Error: waitCtx.Err().Error(), Timeout: true, Trim: &s})
+					pruneTerminal()
 				}
 				t.Fatalf("%s: the removed snapshot did not reach %s: %+v", label, want, s)
 			}
@@ -657,12 +665,28 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	defer stopPrune()
 	receipt.Timeline.Deadline, _ = pruneCtx.Deadline()
 	receipt.Timeline.Verdict = "incomplete"
-	stopSampler := receipt.Timeline.sampleManagers(pruneCtx, 2*time.Second, time.Second, func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) })
+	manager := func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) }
+	pgid := fmt.Sprintf("%d.0", receipt.Pool)
+	pgDump := func(ctx context.Context) (cephmsgr.Result, error) { return readPrunePGMap(ctx, c) }
+	stopSampler := receipt.Timeline.sampleManagers(pruneCtx, 2*time.Second, time.Second, manager)
 	defer stopSampler()
+	stopPGMaps := receipt.Timeline.samplePGMaps(pruneCtx, 5*time.Second, func(ctx context.Context) prunePGMapSample {
+		return pruneSamplePGMap(ctx, "prune", pgid, false, manager, pgDump)
+	})
+	defer stopPGMaps()
+	// The terminal sample has its own bound: the prune deadline may already
+	// have passed.
+	pruneTerminal = func() {
+		terminal, stop := context.WithTimeout(ctx, 15*time.Second)
+		defer stop()
+		receipt.Timeline.recordPGMap(pruneSamplePGMap(terminal, "terminal", pgid, true, manager, pgDump))
+	}
 	if err := start(pruneCtx); err != nil {
 		t.Fatal("start the MGRs", err)
 	}
 	pruned := wait(t, "pruned", []string{"purged", "unqueued"}, "pruned", 180*time.Second)
+	pruneTerminal()
+	stopPGMaps()
 	stopSampler()
 	receipt.Timeline.Verdict = "pruned"
 	epoch = uint32(max(int64(epoch), pruned.OSDMapEpoch, pruned.Epoch))
