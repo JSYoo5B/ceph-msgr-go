@@ -35,7 +35,12 @@ import (
 // a soak under MON failure, PG splits, EC pools, and durations beyond the
 // configured one.
 //
+// The 4-minute pair runs both workloads on one fixture. The 60-minute row
+// runs this workload alone on its own fixture, in a 90-minute job that only a
+// request naming the row starts (scenario_plan.py LONG_ROW_MINUTES).
+//
 //scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-4m key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 osd_soak=4m
+//scenario:row osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoak key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 osd_soak=60m
 //scenario:covers CLIENT to OSD
 //fixture:shareable workers write owned UUID objects in the fixture pool; checked cleanup removes them
 func TestCephOSDSoakIntegration(t *testing.T) {

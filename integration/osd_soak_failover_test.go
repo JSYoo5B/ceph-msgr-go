@@ -67,8 +67,12 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 // Fault timing is fixed: a cycle starts 15 s after the previous one is clean,
 // keeps its victim down for 12 s, and the next cycle follows active+clean, so
 // cycle starts are at least 27 s apart (tools/osd_soak_receipts.py derives its
-// bounds from that).
+// bounds from that). The 4-minute pair runs this workload after the steady
+// one on one fixture; the 60-minute row runs it alone on its own fixture, in a
+// 90-minute job that only a request naming the row starts (scenario_plan.py
+// LONG_ROW_MINUTES).
 //
+//scenario:row osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoakfailover key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 osd_soak=60m
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
 //fixture:isolated repeatedly kills and restarts OSDs; the final wait is active+clean only, no pg_temp proof
