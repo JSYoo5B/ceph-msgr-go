@@ -14,6 +14,10 @@ runs this check, which passes only when:
 - every planned job, identified by the rows it runs, has a result of this run
   on the requested commit, and the latest attempt that recorded it recorded
   it once, accepted, with result success;
+- a job the plan placed on an architecture (scenario_plan.py ARCH) has a
+  result whose runner and observed image architectures are that one
+  (architecture_check matched, native_terminal.py), so a result from
+  another runner never stands for it;
 - no result belongs to an unplanned job, another run or a later attempt.
 
 A job that was skipped, canceled before its trusted recorder ran, or never
@@ -59,7 +63,9 @@ def verdict(planned, records, sha, run_id, attempt):
     problems = list(scenario_plan.batch_problems(planned))
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
         problems.append("requested commit %r is not a full SHA" % sha)
-    jobs = [tuple(scenario_plan.job_rows(job)) for job in scenario_plan.dispatched_jobs(planned)]
+    dispatched = scenario_plan.dispatched_jobs(planned)
+    jobs = [tuple(scenario_plan.job_rows(job)) for job in dispatched]
+    arch = {tuple(scenario_plan.job_rows(job)): job.get(scenario_plan.ARCH) for job in dispatched}
     found = {job: [] for job in jobs}
     for source, record in records:
         rows = record.get("scenarios")
@@ -95,6 +101,10 @@ def verdict(planned, records, sha, run_id, attempt):
         elif record.get("result") != "success" or record.get("accepted") is not True:
             problems.append("job %s was not accepted: result %r, test %r, cleanup %r (%s)" % (
                 name, record.get("result"), record.get("test_result"), record.get("native_cleanup"), source))
+        elif arch[job] and (record.get("planned_arch"), record.get("runner_arch"), record.get("architecture_check")) != (
+                arch[job], arch[job], "matched"):
+            problems.append("job %s planned on %s ran on %r with architecture check %r (%s)" % (
+                name, arch[job], record.get("runner_arch"), record.get("architecture_check"), source))
         else:
             accepted += 1
     rows = sum(len(job) for job in jobs)

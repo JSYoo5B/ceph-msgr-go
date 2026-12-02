@@ -23,6 +23,18 @@ scenarios, run ID and attempt, job and step outcomes):
   result.json): verified, leaked or inconclusive. Without that record it is
   inconclusive. A leaked job is never accepted; an inconclusive one keeps
   its other verdicts, and only verified establishes cleanup.
+- architecture: planned_arch is the job's planned architecture
+  (PLANNED_ARCH, scenario_plan.py ARCHITECTURES; amd64 by default),
+  runner_arch the runner's own (RUNNER_ARCH), pulled_image_arch the
+  architecture Docker pulled for the pinned image (PULLED_IMAGE_ARCH) and
+  fixture_image_arch the architecture of the image the fixture's container
+  actually ran (fixture-manifest.json in the diagnostics directory).
+  architecture_check is mismatched when any observed value differs from the
+  planned one, matched when all are observed and equal, and unobserved
+  otherwise. A mismatched job is never accepted, and a job planned on an
+  architecture other than the default is accepted only when matched; a
+  default job without the fixture's manifest (a routed RGW checkpoint, for
+  example) keeps its other verdicts.
 - result_artifact_upload is unobserved: this result precedes its own upload,
   and only the Actions API or artifact listing establishes publication.
 
@@ -41,6 +53,50 @@ import shutil
 
 import native_inventory
 import native_test_results
+
+DEFAULT_ARCHITECTURE = "amd64"
+# GitHub's RUNNER_ARCH values in the image architecture names Docker reports.
+RUNNER_ARCHITECTURES = {"X64": "amd64", "ARM64": "arm64"}
+# The fixture's public manifest, saved in the diagnostics directory the run
+# step gives the runner (CEPH_MSGR_TEST_DIAGNOSTICS).
+FIXTURE_MANIFEST = Path("ceph-diagnostics") / "fixture-manifest.json"
+MANIFEST_LIMIT = 1 << 20
+ARCHITECTURE = re.compile(r"[a-z0-9]{1,16}")
+UNOBSERVED = "unobserved"
+
+
+def fixture_architecture(root):
+    """The architecture the fixture's manifest records, or unobserved."""
+    path = Path(root) / FIXTURE_MANIFEST
+    try:
+        if path.stat().st_size > MANIFEST_LIMIT:
+            return UNOBSERVED
+        value = json.loads(path.read_text(encoding="utf-8")).get("architecture")
+    except (OSError, ValueError, AttributeError):
+        return UNOBSERVED
+    return value if isinstance(value, str) and ARCHITECTURE.fullmatch(value) else UNOBSERVED
+
+
+def architectures(env, root):
+    """{planned_arch, runner_arch, pulled_image_arch, fixture_image_arch,
+    architecture_check} of one job."""
+    planned = env.get("PLANNED_ARCH") or DEFAULT_ARCHITECTURE
+    if not ARCHITECTURE.fullmatch(planned):
+        raise ValueError("invalid planned architecture")
+    pulled = env.get("PULLED_IMAGE_ARCH", "")
+    observed = {
+        "runner_arch": RUNNER_ARCHITECTURES.get(env.get("RUNNER_ARCH", ""), UNOBSERVED),
+        "pulled_image_arch": pulled if ARCHITECTURE.fullmatch(pulled) else UNOBSERVED,
+        "fixture_image_arch": fixture_architecture(root),
+    }
+    values = set(observed.values())
+    if values - {planned, UNOBSERVED}:
+        check = "mismatched"
+    elif UNOBSERVED in values:
+        check = UNOBSERVED
+    else:
+        check = "matched"
+    return dict(planned_arch=planned, **observed, architecture_check=check)
 
 
 def record(env, directory):
@@ -92,8 +148,11 @@ def record(env, directory):
         if verdict in ("verified", "leaked", "inconclusive"):
             cleanup = verdict
         shutil.copyfile(inventory, output / native_inventory.RECORD)
+    arch = architectures(env, root)
+    arch_accepted = (arch["architecture_check"] == "matched" if arch["planned_arch"] != DEFAULT_ARCHITECTURE
+                     else arch["architecture_check"] != "mismatched")
     accepted = (env["RESULT"] == "success" and test_result == "passed"
-                and evidence in ("complete", "not_requested") and cleanup != "leaked")
+                and evidence in ("complete", "not_requested") and cleanup != "leaked" and arch_accepted)
     result = {
         "schema_version": 1,
         "execution_source": env.get("EXECUTION_SOURCE", "github-actions"),
@@ -116,6 +175,8 @@ def record(env, directory):
         # The independent inventory of what the job still owned after its
         # runner exited; the evidence family's own cleanup fields are not it.
         "native_cleanup": cleanup,
+        # The planned, runner and image architectures and their check.
+        **arch,
         "result_artifact_upload": "unobserved",
         "accepted": accepted,
     }
