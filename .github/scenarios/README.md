@@ -146,10 +146,11 @@ lookup in any other form.
 ## Requesting native CI
 
 ```
-/ci run <scenario-id | group:<group> | unit | fixture-tools | race | fuzz | windows-ceph | all> ...
+/ci run [arch:arm64] <scenario-id | group:<group> | unit | fixture-tools | race | fuzz | windows-ceph | all> ...
 ```
 
-One command per comment, on its own line, with at most 20 selectors. Only
+One command per comment, on its own line, with at most 20 selectors
+(`arch:arm64` counts as one; see "Runner architectures"). Only
 owners, members and collaborators are accepted; quoted and fenced lines are
 ignored. `group:checks` selects the five check suites. Manual dispatch, on
 the default branch only:
@@ -207,6 +208,43 @@ artifact) and every `scenario-*` result, and `tools/native_verdict.py`
 requires exactly one accepted result on the requested commit for every
 planned job; a missing, failed, skipped or canceled job fails the request or
 the periodic run.
+
+### Runner architectures
+
+Native jobs run on `ubuntu-latest` (Linux amd64) unless the request chooses
+another runner architecture with one `arch:` selector. The architectures and
+their limits are listed in `ARCHITECTURES` of the trusted
+`tools/scenario_plan.py`; today that is `arch:arm64`, which runs the named
+rows on GitHub-hosted `ubuntu-24.04-arm`. A row never declares an
+architecture: the same row runs on either runner, from the same pinned
+multi-platform image. The Linux arm64 set of #306 is one request:
+
+```
+/ci run arch:arm64 mon-mgr.aes256k.ip4 osd.aes256k.ip4.osd-store-bluestore mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7
+```
+
+Manual dispatch takes the same selectors
+(`-f selectors='arch:arm64 <scenario-id> ...'`).
+
+- An `arch:arm64` request names row identifiers only. `all`, `group:`,
+  check suites and long rows are refused with it, so neither a broad
+  request nor the periodic run ever places a row on arm64, and an ordinary
+  request never mixes the two architectures.
+- It plans at most 3 jobs, each one row on its own fixture (no fixture
+  sequence) with the ordinary 45-minute budget: at most 135 job-minutes per
+  request. A larger arm64 selection is several requests, which the request
+  queue serves one after another.
+- Its jobs only restore the Go caches: entries are keyed by the runner's OS
+  and architecture (`tools/go_cache.py`) and only amd64 default-branch runs
+  save them, so an arm64 job builds without a cache entry. The fixture image
+  cache is keyed the same way and written only by the scheduled amd64 run.
+- `result.json` records `planned_arch`, the runner's `runner_arch`, the
+  `pulled_image_arch` Docker pulled from the pinned index and the
+  `fixture_image_arch` of the image the fixture's container actually ran
+  (its `fixture-manifest.json`), with `architecture_check`
+  (`tools/native_terminal.py`). A mismatched job is never accepted; an
+  arm64 job is accepted only when all three observations are `arm64`, and
+  the aggregate verdict requires that of every job planned on arm64.
 
 ### Request queue
 
