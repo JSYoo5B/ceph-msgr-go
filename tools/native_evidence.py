@@ -402,7 +402,10 @@ def context(request):
     keys(request, {"execution_source", "tested_sha", "controller_sha", "run_id", "attempt", "matrix"})
     need(request["execution_source"] in {"github-actions", "linux-runner"}, "execution-source")
     matrix = request["matrix"]
-    need(isinstance(matrix, dict) and set(matrix) <= set(DEFAULTS) | {"scenario", "image", "capabilities"}, "unsupported-matrix-field")
+    # job_minutes is the planner's budget of a long row's job
+    # (scenario_plan.py LONG_ROW_MINUTES); it describes the job, not the
+    # profile, and is not recorded.
+    need(isinstance(matrix, dict) and set(matrix) <= set(DEFAULTS) | {"scenario", "image", "capabilities", "job_minutes"}, "unsupported-matrix-field")
     need(all(isinstance(value, str) for value in matrix.values()), "matrix-value")
     profile = dict(DEFAULTS, **{key: value for key, value in matrix.items() if key in DEFAULTS})
     family = profile_family(profile)

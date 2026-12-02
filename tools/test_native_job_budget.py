@@ -80,7 +80,7 @@ class NativeJobBudgetTests(unittest.TestCase):
     def test_the_deadline_arithmetic_is_the_job_end_less_the_reserve(self):
         reserve = int(re.search(r"POST_RUN_RESERVE=(\d+)", self.deadline_block())[1])
         now = int(time.time())
-        for minutes in ("45", "120"):
+        for minutes in ("45", "90", "120"):
             with self.subTest(minutes=minutes):
                 result = self.run_block(str(now), minutes)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

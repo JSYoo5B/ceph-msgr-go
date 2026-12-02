@@ -9,7 +9,7 @@ before the first dot) and its workflow matrix parameters; the fixed checks are
 the selectable jobs of the reusable platform workflow. This tool validates the
 catalog against those jobs, the tests it selects and the fixture, and prints
 the selected matrix with an explanation. Every row is in the default coverage
-(`all`); there is no separate list of required rows. Rows are planned in
+(`all`) except a long row (below); there is no separate list of required rows. Rows are planned in
 planning order (scenario_declarations.planning_key): the rows that predate the
 declarations in their recorded order, then later rows by identifier. `validate` resolves test selectors against the tests Go
 lists for the native suites (go_test_list.py compiles them and executes no
@@ -104,6 +104,18 @@ batch_problems checks a plan's batches, and plan refuses to print a plan that
 fails it or that exceeds PLAN_OUTPUT_LIMIT, the job output a controller keeps
 it in.
 
+A long row is a row whose measured interval does not fit an ordinary job: a
+parameter value that LONG_ROW_MINUTES, this trusted file, lists (today
+osd_soak=60m, the 60-minute soak rows of #305). Its job runs it alone, never
+in a fixture sequence, and carries job_minutes, the job's budget in minutes,
+which native-scenarios.yml compares with the listed values for its
+timeout-minutes and the run step's deadline; every other job keeps the
+ordinary budget there. A long row is planned only when a request names its
+identifier: `all` and `group:` leave it out and say so, so the periodic run and
+broad requests never start an hour-long job. No row can set job_minutes
+(native_env.PLANNER_KEYS), and a pull request cannot add a value: the table
+and the workflow are the default branch's.
+
 `outputs FILE` prints, for a printed plan, the small step outputs a
 controller decides with (native=true|false, has_checks=true|false and
 checks={"fixed": [...]} for the platform workflow), so no condition reads an
@@ -176,6 +188,15 @@ DOCUMENTED_RUNNER = re.compile(r"integration/run\.sh|integration/fixture run ")
 MAX_SEQUENCE_ROWS = 8
 # Matrix parameters only the planner sets, for a fixture sequence.
 SEQUENCE_PARAMS = ("test_sequence", "scenarios", "sequence_rows")
+# Long rows: {(parameter, value): job minutes}. A row with one of these
+# parameter values runs alone in a job of that budget and is planned only by
+# its identifier (see the module docstring). native-scenarios.yml repeats
+# each budget in its timeout-minutes expression
+# (tools/test_native_job_budget.py); a budget above 180 minutes, or one the
+# workflow does not repeat, is refused there.
+LONG_ROW_MINUTES = {("osd_soak", "60m"): "90"}
+# The planner's job budget key, a native_env.PLANNER_KEYS member.
+JOB_MINUTES = "job_minutes"
 # The most jobs GitHub generates from one matrix; native-scenarios.yml expands
 # one batch of the plan per call.
 MATRIX_JOB_LIMIT = 256
@@ -252,7 +273,7 @@ def validate_catalog(scenarios):
             problem = native_env.parameter_problem(name)
             if problem:
                 problems.append("%s: trusted native runner does not support parameter %s: %s" % (sid, name, problem))
-        for name in SEQUENCE_PARAMS:
+        for name in SEQUENCE_PARAMS + (JOB_MINUTES,):
             if name in params:
                 problems.append("%s: parameter %s is set by the planner, not by a row" % (sid, name))
         for name in REQUIRED_PARAMS:
@@ -548,16 +569,26 @@ def sharing_groups(scenarios, values):
     return [groups[key] for key in order]
 
 
+def long_row_minutes(params):
+    """The job budget of a long row in minutes, as text, or None."""
+    for (name, value), minutes in LONG_ROW_MINUTES.items():
+        if params.get(name) == value:
+            return minutes
+    return None
+
+
 def jobs(entries, declared):
     """[[entry]] in order: the shareable rows of one configuration with an
     explicit test_run (fixture_sharing.shareable_row) form one job of at most
-    MAX_SEQUENCE_ROWS rows, placed where its first row is; every other row is
-    a job of its own. declared is fixture_sharing.test_declarations of the
-    planned sources; None means unknown sources, and then nothing is grouped."""
+    MAX_SEQUENCE_ROWS rows, placed where its first row is; every other row,
+    and every long row, is a job of its own. declared is
+    fixture_sharing.test_declarations of the planned sources; None means
+    unknown sources, and then nothing is grouped."""
     result, open_jobs = [], {}
     for entry in entries:
         params = entry["params"]
-        if declared is None or "check" in params or not sharing_sources.shareable_row(params, declared):
+        if (declared is None or "check" in params or long_row_minutes(params)
+                or not sharing_sources.shareable_row(params, declared)):
             result.append([entry])
             continue
         key = json.dumps(configuration(params), sort_keys=True)
@@ -651,17 +682,23 @@ def select(scenarios, selectors):
         raise PlanError("no selector given")
     by_id = {entry["id"]: entry for entry in scenarios}
     groups = {entry["group"] for entry in scenarios}
+    long_rows = {sid for sid, entry in by_id.items() if long_row_minutes(entry["params"])}
     chosen, explanation = set(), []
+
+    def broad(selector, matched):
+        """A broad selector leaves the long rows out and names them."""
+        left = sorted(matched & long_rows)
+        explanation.append("%s: %d scenarios%s" % (selector, len(matched - long_rows), "".join(
+            "; long row %s is planned only by its identifier" % sid for sid in left)))
+        return matched - long_rows
     for selector in selectors:
         if selector == "all":
-            matched = set(by_id)
-            explanation.append("all: %d scenarios" % len(matched))
+            matched = broad(selector, set(by_id))
         elif selector.startswith("group:"):
             group = selector[len("group:") :]
             if group not in groups:
                 raise PlanError("unknown group %r (known: %s)" % (group, ", ".join(sorted(groups))))
-            matched = {sid for sid, entry in by_id.items() if entry["group"] == group}
-            explanation.append("%s: %d scenarios" % (selector, len(matched)))
+            matched = broad(selector, {sid for sid, entry in by_id.items() if entry["group"] == group})
         elif selector in by_id:
             matched = {selector}
             explanation.append("%s: 1 scenario" % selector)
@@ -672,9 +709,11 @@ def select(scenarios, selectors):
 
 
 def job_parameters(job):
-    """The matrix entry of one job: a row's parameters, or a fixture sequence."""
+    """The matrix entry of one job: a row's parameters, or a fixture sequence.
+    A long row's job also carries its budget (JOB_MINUTES)."""
     if len(job) == 1:
-        return dict(job[0]["params"], scenario=job[0]["id"])
+        minutes = long_row_minutes(job[0]["params"])
+        return dict(job[0]["params"], scenario=job[0]["id"], **({JOB_MINUTES: minutes} if minutes else {}))
     runs = [entry["params"]["test_run"] for entry in job]
     return dict(configuration(job[0]["params"]), scenario=job[0]["id"], scenarios=" ".join(entry["id"] for entry in job),
                 sequence_rows=str(len(job)), test_run="|".join(runs), test_sequence=" ".join(runs))
@@ -813,8 +852,10 @@ def main(argv=None):
                 print(problem, file=sys.stderr)
             if problems:
                 return 1
-            print("catalog valid: %d scenarios, all in default coverage, selecting existing tests, admitted by the fixture,"
-                  " each with a fixture sharing value" % len(scenarios))
+            long_rows = sum(1 for entry in scenarios if long_row_minutes(entry["params"]))
+            print("catalog valid: %d scenarios, %d in default coverage and %d long rows planned only by identifier,"
+                  " selecting existing tests, admitted by the fixture, each with a fixture sharing value"
+                  % (len(scenarios), len(scenarios) - long_rows, long_rows))
         elif args.command == "rows":
             print(json.dumps(planned_rows(load_catalog())))
         elif args.command == "sharing":
