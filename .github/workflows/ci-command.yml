@@ -1,7 +1,9 @@
 name: CI command
 
 # A reviewer asks for named scenarios with a pull-request comment:
-#   /ci run <scenario-id|group:<group>|all> ...
+#   /ci run [arch:<architecture>] <scenario-id|group:<group>|all> ...
+# (arch: places the named rows on another runner architecture; the trusted
+# planner, tools/scenario_plan.py ARCHITECTURES, decides what it admits)
 # issue_comment workflows always execute the default branch's definition, so the
 # parser, planner, this file and ci-command-request.yml are trusted control code.
 #

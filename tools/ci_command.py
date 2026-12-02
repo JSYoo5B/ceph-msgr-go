@@ -11,8 +11,11 @@ Grammar (one command per comment, on its own line):
 
     /ci run <selector> [<selector> ...]
 
-A selector is `all`, `group:<group>` or a scenario identifier made of
-[A-Za-z0-9._-]. Lines inside fenced code blocks or block quotes are ignored, so
+A selector is `all`, `group:<group>`, `arch:<architecture>` or a scenario
+identifier made of [A-Za-z0-9._-]. `arch:` chooses the runner architecture
+of the named rows; which architectures exist and what an architecture
+request may select is the planner's decision (tools/scenario_plan.py
+ARCHITECTURES), so this parser only admits the form. Lines inside fenced code blocks or block quotes are ignored, so
 quoting an earlier command never runs it. A comment without a `/ci` line is not
 a command and is ignored silently; a malformed or ambiguous command is refused
 with an explanation.
@@ -35,10 +38,10 @@ MAX_SELECTORS = 20
 # GitHub's concurrency queue (queue: max): one running and at most this many
 # pending jobs per group; later arrivals are canceled.
 QUEUE_PENDING_LIMIT = 100
-SELECTOR = re.compile(r"^(all|group:[a-z0-9][a-z0-9-]*|[a-z0-9][a-z0-9._-]*)$")
+SELECTOR = re.compile(r"^(all|group:[a-z0-9][a-z0-9-]*|arch:[a-z0-9]+|[a-z0-9][a-z0-9._-]*)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 PR_NUMBER = re.compile(r"^[1-9][0-9]{0,9}$")
-USAGE = "usage: `/ci run <scenario-id|group:<group>|all> ...` on its own line"
+USAGE = "usage: `/ci run [arch:<architecture>] <scenario-id|group:<group>|all> ...` on its own line"
 
 
 class CommandError(Exception):
