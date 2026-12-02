@@ -230,6 +230,11 @@ Manual dispatch takes the same selectors
   check suites and long rows are refused with it, so neither a broad
   request nor the periodic run ever places a row on arm64, and an ordinary
   request never mixes the two architectures.
+- Only rows whose job can record every architecture observation below are
+  admitted. A routed RGW checkpoint (`rgw_native=1`) is refused because its
+  backend writes no fixture manifest. A row on another image than the
+  pinned index (`image=`) is refused because only the pinned index is known
+  to carry linux/arm64.
 - It plans at most 3 jobs, each one row on its own fixture (no fixture
   sequence) with the ordinary 45-minute budget: at most 135 job-minutes per
   request. A larger arm64 selection is several requests, which the request
@@ -245,6 +250,11 @@ Manual dispatch takes the same selectors
   (`tools/native_terminal.py`). A mismatched job is never accepted; an
   arm64 job is accepted only when all three observations are `arm64`, and
   the aggregate verdict requires that of every job planned on arm64.
+- A row whose successful evidence a family collects
+  (`tools/native_evidence.py`) keeps that requirement on arm64. Its bundle
+  records the job's `architecture` and is refused unless the fixture's
+  inspected image has that architecture; `job_minutes` and `arch` are the
+  planner's job keys the collector admits.
 
 ### Request queue
 
