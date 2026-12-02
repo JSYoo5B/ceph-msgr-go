@@ -302,10 +302,16 @@ func fixtureOSDBlockSize(p profile) int64 {
 	return 0
 }
 
-// The soak OSDs' sparse device sizes. BlueStore metadata (BlueFS/RocksDB)
-// grew by about 100 MiB a minute per OSD under the steady workload, while
-// object bytes stayed below 1 MiB (#305 capacity measurement): the 4 GiB
-// devices hold the four-minute pair, a longer workload gets 16 GiB.
+// The soak OSDs' sparse device sizes. Under the steady workload BlueStore
+// metadata (BlueFS/RocksDB) grew by about 100 MiB a minute per OSD until
+// compaction, and in a 30-minute measurement peaked at 1.83 GiB per OSD
+// while object bytes stayed below 1 MiB (#305): 45% of a 4 GiB device, too
+// close to the soak monitor's 70% limit for a workload of an hour. The
+// four-minute pair keeps 4 GiB; a longer workload gets 16 GiB. The files
+// stay sparse, but freed extents are not returned to the host, so the
+// host allocation grows with the blocks BlueStore has touched (about
+// 150 MiB a minute for the steady workload), which the monitor's host
+// disk floor bounds.
 const (
 	soakOSDBlockSize     = 4 << 30
 	soakLongOSDBlockSize = 16 << 30
