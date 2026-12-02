@@ -92,14 +92,15 @@ func TestSnapLifecycleClones(t *testing.T) {
 // with a native read at the same id.
 //
 // The cells run in four phases: live; pending, with nosnaptrim set and both
-// MGRs paused under fixture-owned leases before s1 is removed, and
-// reached when the native pg query and osd dump show s1 in the snap_trimq and
-// the removed_snaps_queue; trimmed, after nosnaptrim is cleared, reached when
-// s1 is in the PG's purged_snaps while still queued; and pruned, after the
-// MGRs resume, reached when s1 is in neither set and no longer queued. The
-// waits end on these native observations, never on elapsed time alone. At
-// s1 only the unchanged object reads, and it reads its head; s2 reads the
-// same in every phase. Refused shapes at a self-managed snap are not sent and
+// MGRs stopped before s1 is removed, so no MGR digest can report the trim,
+// and reached when the native pg query and osd dump show s1 in the snap_trimq
+// and the removed_snaps_queue; trimmed, after nosnaptrim is cleared, reached
+// when s1 is in the PG's purged_snaps while still queued; and pruned, after
+// fresh MGR processes start, reached when s1 is in neither set and no longer
+// queued (osd_snapshot_prune_timeline.md). The waits end on these native
+// observations, never on elapsed time alone. At s1 only the unchanged object
+// reads, and it reads its head; s2 reads the same in every phase. Refused
+// shapes at a self-managed snap are not sent and
 // leave the transaction IDs consecutive; a fresh session reads the same bytes
 // and the native heads and clones are unchanged at the end.
 //
@@ -113,7 +114,7 @@ func TestSnapLifecycleClones(t *testing.T) {
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdsnapshotlifecycleread key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-request-v9-reply-v8.t-osdsnapshotlifecycleread key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-request-v9-reply-v8
 //scenario:covers CLIENT to OSD
-//fixture:isolated pauses both MGRs, toggles nosnaptrim and removes self-managed snapshots in an owned pool it deletes
+//fixture:isolated stops and restarts both MGRs, toggles nosnaptrim and removes self-managed snapshots in an owned pool it deletes
 func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	// The owned pool takes the selected profile's HASHPSPOOL policy (the
 	// legacy-v6 OSD suites also select this test); one PG makes the
@@ -143,7 +144,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		Pool         int64                                     `json:"pool_id"`
 		Snaps        map[string]uint64                         `json:"snaps"`
 		Models       map[string]snapLifecycleModel             `json:"models"`
-		Managers     []string                                  `json:"paused_managers"`
+		Managers     []string                                  `json:"stopped_managers"`
 		Removal      cephmsgr.PoolOpResult                     `json:"snap_removal"`
 		States       map[string]copyPurgedTrimState            `json:"trim_states"`
 		Observations map[string]int                            `json:"observations"`
@@ -499,7 +500,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		return
 	}
 
-	// Pending: nosnaptrim keeps s1 in the PG's snap_trimq; paused MGRs keep
+	// Pending: nosnaptrim keeps s1 in the PG's snap_trimq; stopped MGRs keep
 	// it queued after the trim.
 	snapTrim := holdSnapTrim(t, ctx, c)
 	var dump struct {
@@ -516,32 +517,53 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	for _, s := range dump.Standbys {
 		managers = append(managers, s.Name)
 	}
-	// Each MGR is paused under its own lease; a lease's cleanup resumes it
-	// after a failure.
-	leases := map[string]*testcluster.DaemonLease{}
-	resume := func(ctx context.Context) error {
+	// Both MGRs are stopped, not paused: a process paused past the
+	// fixture's 12 s AUTH ticket can resume with a ticket whose rotating
+	// secret the MON dropped and is refused at every reconnection for its
+	// whole life (integration/fixture/osd_frozen_tickets.go), which left both
+	// MGRs running but unauthenticated, the snapshot unpruned and the MgrMap
+	// unavailable (#267). A started process authenticates from its keyring.
+	// The cleanup starts an MGR this test left stopped.
+	stopped := map[string]bool{}
+	start := func(ctx context.Context) error {
 		var errs []error
 		for _, name := range managers {
-			if lease := leases[name]; lease != nil {
-				o := pruneRead(ctx, "resume", 15*time.Second, func(ctx context.Context, o *pruneObservation) error {
-					r, err := resumeDaemon(ctx, lease)
-					o.Resume = &r
-					return err
-				})
-				receipt.Timeline.record(o)
-				if o.Error != "" {
-					err := errors.New(o.Error)
-					errs = append(errs, err)
-				} else {
-					delete(leases, name)
-					receipt.Timeline.record(pruneRead(ctx, "mgr-after-resume", 2*time.Second, func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) }))
-				}
+			if !stopped[name] {
+				continue
 			}
+			o := pruneRead(ctx, "start", 30*time.Second, func(ctx context.Context, o *pruneObservation) error {
+				o.Daemon = "mgr." + name
+				return testcluster.ControlDaemon(ctx, control, "start", "mgr", name)
+			})
+			receipt.Timeline.record(o)
+			if o.Error != "" {
+				errs = append(errs, fmt.Errorf("start mgr.%s: %s", name, o.Error))
+				continue
+			}
+			delete(stopped, name)
+			receipt.Timeline.record(pruneRead(ctx, "mgr-after-start", 2*time.Second, func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) }))
 		}
 		return errors.Join(errs...)
 	}
-	for _, name := range managers {
-		leases[name] = pauseDaemon(t, ctx, control, "mgr", name, leaseUntil(ctx))
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer stop()
+		if err := start(cleanup); err != nil {
+			t.Error("restart the stopped MGRs", err)
+		}
+	})
+	// The standbys stop first, so none is promoted while the active stops.
+	for i := len(managers) - 1; i >= 0; i-- {
+		name := managers[i]
+		stopped[name] = true
+		o := pruneRead(ctx, "stop", 60*time.Second, func(ctx context.Context, o *pruneObservation) error {
+			o.Daemon = "mgr." + name
+			return testcluster.ControlDaemon(ctx, control, "stop", "mgr", name)
+		})
+		receipt.Timeline.record(o)
+		if o.Error != "" {
+			t.Fatalf("stop mgr.%s: %s", name, o.Error)
+		}
 	}
 	receipt.Managers = managers
 	receipt.Removal, err = c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(receipt.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: s1})
@@ -550,6 +572,9 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	}
 	epoch = receipt.Removal.Epoch
 	var pruneCtx context.Context
+	// pruneTerminal takes the last bracketed PGMap sample of the prune
+	// phase, on success and on each failure path.
+	pruneTerminal := func() {}
 	wait := func(t *testing.T, label string, passing []string, want string, bound time.Duration) copyPurgedTrimState {
 		t.Helper()
 		started := time.Now()
@@ -580,6 +605,9 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			}
 			receipt.Observations[label] = count
 			if o.Error != "" {
+				if label == "pruned" {
+					pruneTerminal()
+				}
 				t.Fatalf("%s observation: %s", label, o.Error)
 			}
 			receipt.States[label] = s
@@ -591,12 +619,14 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			if !slices.Contains(passing, phase) {
 				if label == "pruned" {
 					receipt.Timeline.record(pruneObservation{Kind: "prune-verdict", Started: time.Now().UTC(), Ended: time.Now().UTC(), Error: fmt.Sprintf("unexpected trim phase %q", phase), Trim: &s})
+					pruneTerminal()
 				}
 				t.Fatalf("%s: unexpected trim phase %q: %+v", label, phase, s)
 			}
 			if waitCtx.Err() != nil {
 				if label == "pruned" {
 					receipt.Timeline.record(pruneObservation{Kind: "prune-verdict", Started: time.Now().UTC(), Ended: time.Now().UTC(), Deadline: receipt.Timeline.Deadline, Error: waitCtx.Err().Error(), Timeout: true, Trim: &s})
+					pruneTerminal()
 				}
 				t.Fatalf("%s: the removed snapshot did not reach %s: %+v", label, want, s)
 			}
@@ -635,12 +665,28 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	defer stopPrune()
 	receipt.Timeline.Deadline, _ = pruneCtx.Deadline()
 	receipt.Timeline.Verdict = "incomplete"
-	stopSampler := receipt.Timeline.sampleManagers(pruneCtx, 2*time.Second, time.Second, func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) })
+	manager := func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) }
+	pgid := fmt.Sprintf("%d.0", receipt.Pool)
+	pgDump := func(ctx context.Context) (cephmsgr.Result, error) { return readPrunePGMap(ctx, c) }
+	stopSampler := receipt.Timeline.sampleManagers(pruneCtx, 2*time.Second, time.Second, manager)
 	defer stopSampler()
-	if err := resume(pruneCtx); err != nil {
-		t.Fatal("resume the MGRs", err)
+	stopPGMaps := receipt.Timeline.samplePGMaps(pruneCtx, 5*time.Second, func(ctx context.Context) prunePGMapSample {
+		return pruneSamplePGMap(ctx, "prune", pgid, false, manager, pgDump)
+	})
+	defer stopPGMaps()
+	// The terminal sample has its own bound: the prune deadline may already
+	// have passed.
+	pruneTerminal = func() {
+		terminal, stop := context.WithTimeout(ctx, 15*time.Second)
+		defer stop()
+		receipt.Timeline.recordPGMap(pruneSamplePGMap(terminal, "terminal", pgid, true, manager, pgDump))
+	}
+	if err := start(pruneCtx); err != nil {
+		t.Fatal("start the MGRs", err)
 	}
 	pruned := wait(t, "pruned", []string{"purged", "unqueued"}, "pruned", 180*time.Second)
+	pruneTerminal()
+	stopPGMaps()
 	stopSampler()
 	receipt.Timeline.Verdict = "pruned"
 	epoch = uint32(max(int64(epoch), pruned.OSDMapEpoch, pruned.Epoch))
