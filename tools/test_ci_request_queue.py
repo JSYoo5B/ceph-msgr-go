@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import unittest
 
+import ci_command
 import workflow_lint
 from test_native_verdict import evaluate, job_condition, job_slice, truthy
 
@@ -111,6 +112,14 @@ class QueueTests(unittest.TestCase):
         self.assertIn('if ! test -s "$RUNNER_TEMP/notice.md"; then exit 0; fi', publish)
         self.assertIn('if test -n "$NUMBER"; then', publish)
         self.assertTrue(publish.rstrip().endswith("exit 1"))
+
+    def test_readme_documents_the_queue_contract(self):
+        readme = (ROOT / ".github/scenarios/README.md").read_text(encoding="utf-8")
+        section = " ".join(readme.split("### Request queue\n", 1)[1].split("\n## ", 1)[0].split())
+        for phrase in ("up to %d" % ci_command.QUEUE_PENDING_LIMIT, "queue: max", "first in, first out",
+                       "head when the comment is posted", "captured", "notice", "pull_request",
+                       "ci-command/run-<run>/attempt-<attempt>"):
+            self.assertIn(phrase, section)
 
 
 if __name__ == "__main__":
