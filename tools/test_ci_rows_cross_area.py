@@ -70,10 +70,15 @@ class CrossAreaRowsTest(ci_row_catalog.RowsTestCase):
     def test_soak_row_keeps_its_separate_opt_in_and_original_profiles(self):
         self.assert_forwarded("osd_soak", "CEPH_MSGR_TEST_OSD_SOAK", "")
         rows = [row for row in self.rows if row.get("osd_soak")]
-        self.assertEqual(rows, [{
-            "key": "aes256k", "service": "aes256k", "family": "4", "stress": "",
-            "osd": "1", "osd_store": "bluestore", "osd_replicas": "3", "osd_soak": "4m",
-        }])
+        common = {"key": "aes256k", "service": "aes256k", "family": "4", "stress": "",
+                  "osd": "1", "osd_store": "bluestore", "osd_replicas": "3"}
+        # The four-minute pair, and one 60-minute long row per workload
+        # (scenario_plan.py LONG_ROW_MINUTES).
+        self.assertEqual(sorted(rows, key=lambda row: (row["osd_soak"], row.get("test_run", ""))), [
+            dict(common, osd_soak="4m"),
+            dict(common, osd_soak="60m", test_run="^TestCephOSDSoakFailoverIntegration$"),
+            dict(common, osd_soak="60m", test_run="^TestCephOSDSoakIntegration$"),
+        ])
         self.assertTrue({"TestCephOSDSoakIntegration", "TestCephOSDSoakFailoverIntegration"} <= self.declared)
 
 

@@ -9,6 +9,25 @@ from unittest import mock
 import osd_soak_receipts as receipts
 
 
+def healthy_monitor(duration):
+    """A healthy monitor receipt: samples every interval through the
+    configured duration, each worker renewing both tickets."""
+    ticket = {"samples": 240, "empty_samples": 0, "expired_samples": 0, "renewals": 26, "regressions": 0, "min_margin_ns": 2_900_000_000,
+              "max_renewal_gap_ns": 9_100_000_000, "first_expiry_after_workload_start_ns": 11_000_000_000,
+              "last_expiry_after_workload_start_ns": duration + 5_000_000_000}
+    samples = []
+    for index in range(duration // receipts.SAMPLE_INTERVAL_NS + 1):
+        osds = [{"id": osd, "kb": 4 << 20, "kb_used": 100000 + 1000 * index + osd, "kb_used_data": 1000, "kb_used_omap": 10, "kb_used_meta": 90000,
+                 "kb_avail": (4 << 20) - 100000, "utilization": 2.5 + index / 10} for osd in range(3)]
+        samples.append({"after_workload_start_ns": index * receipts.SAMPLE_INTERVAL_NS, "osds": osds, "native_error": "",
+                        "host_disk_free_bytes": 40 << 30, "host_disk_total_bytes": 70 << 30, "host_memory_available_bytes": 10 << 30,
+                        "host_error": "", "goroutines": 40 + index, "heap_bytes": 8 << 20})
+    return {"sample_interval_ns": receipts.SAMPLE_INTERVAL_NS, "ticket_interval_ns": receipts.TICKET_INTERVAL_NS,
+            "osd_utilization_limit": receipts.OSD_UTILIZATION_LIMIT, "host_memory_floor_bytes": receipts.HOST_MEMORY_FLOOR,
+            "host_disk_floor_bytes": receipts.HOST_DISK_FLOOR, "samples": samples, "capacity_verdict": "", "problems": [],
+            "renewals": [{"worker": worker, "auth": dict(ticket), "osd": dict(ticket)} for worker in range(4)]}
+
+
 class SoakReceiptsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -25,6 +44,7 @@ class SoakReceiptsTests(unittest.TestCase):
             owned = ["owned-seed"] + [f"owned-{w}" for w in range(4)]
             self.put_stage(label, "setup", {"elapsed_ns": 1000, "owned_objects": owned})
             self.put_stage(label, "workload", {"configured_duration_ns": self.duration, "actual_workload_ns": self.duration + 1000, "after_workload_start_ns": self.duration + 2000, "test_elapsed_ns": self.duration + 5000, "status": "passed", "first_error": "", "unresolved_outcomes": [], "counters": {"appends": 1000, "reads": 100, "churns": 100, "unknowns": 10, "resubmissions": 10, "faults": 1, "xattrs": 100, "truncations": 10, "unsent": 0, "replacements": 10, "resent": 0}})
+            self.put_stage(label, "monitor", healthy_monitor(self.duration))
             self.put_stage(label, "cleanup", {"removed": True, "elapsed_ns": 1000, "objects": [{"object": name, "code": 0} for name in owned]})
             for worker in range(4):
                 data = bytes([worker, 255, 0])
@@ -72,8 +92,24 @@ class SoakReceiptsTests(unittest.TestCase):
 
     def test_unselected_workload_cannot_be_smuggled_into_receipts(self):
         self.change("osd-soak-v1-fixture-termination.json", lambda x: x.update(expected_tests=["steady"]))
+        # A steady-only fixture writes at most eleven entries, so the
+        # duration-derived bound refuses the failover receipts first.
+        with self.assertRaisesRegex(ValueError, "too many workload receipts"):
+            receipts.verify(self.root, self.sha, self.image, self.duration, ["steady"])
+        # One extra failover receipt within the bound is still not admitted.
+        for path in self.root.glob("osd-soak-v1-failover-*"):
+            if not path.name.endswith("-started.json"):
+                path.unlink()
         with self.assertRaisesRegex(ValueError, "unexpected or duplicate workload"):
             receipts.verify(self.root, self.sha, self.image, self.duration, ["steady"])
+
+    def test_bounds_follow_the_configured_duration(self):
+        self.assertEqual([receipts.max_faults(d * 1_000_000_000) for d in (30, 240, 3600)], [2, 9, 134])
+        self.assertEqual(receipts.receipt_limit(240_000_000_000, ["steady", "failover"]), 1 + 20 + 27)
+        self.assertEqual(receipts.receipt_limit(3_600_000_000_000, ["steady"]), 11)
+        self.change("osd-soak-v1-failover-workload.json", lambda x: x["counters"].update(faults=10))
+        with self.assertRaisesRegex(ValueError, "excessive fault cycles"):
+            self.verify()
 
     def test_missing_native_mtime_seconds(self):
         self.change("osd-soak-v1-steady-worker-0.json", lambda x: x["native"].pop("seconds"))

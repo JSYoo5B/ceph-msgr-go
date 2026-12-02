@@ -18,6 +18,7 @@ import native_evidence_soak as family
 import osd_soak_receipts as receipts
 import scenario_plan
 from test_native_evidence import recorded_gate
+from test_osd_soak_receipts import healthy_monitor
 
 DURATION = family.DURATION_NS
 TESTED = "a" * 40
@@ -107,22 +108,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
 
     @staticmethod
     def monitor(duration):
-        """A healthy monitor receipt: samples every interval through the
-        configured duration, each worker renewing both tickets."""
-        ticket = {"samples": 240, "empty_samples": 0, "expired_samples": 0, "renewals": 26, "regressions": 0, "min_margin_ns": 2_900_000_000,
-                  "max_renewal_gap_ns": 9_100_000_000, "first_expiry_after_workload_start_ns": 11_000_000_000,
-                  "last_expiry_after_workload_start_ns": duration + 5_000_000_000}
-        samples = []
-        for index in range(duration // receipts.SAMPLE_INTERVAL_NS + 1):
-            osds = [{"id": osd, "kb": 4 << 20, "kb_used": 100000 + 1000 * index + osd, "kb_used_data": 1000, "kb_used_omap": 10, "kb_used_meta": 90000,
-                     "kb_avail": (4 << 20) - 100000, "utilization": 2.5 + index / 10} for osd in range(3)]
-            samples.append({"after_workload_start_ns": index * receipts.SAMPLE_INTERVAL_NS, "osds": osds, "native_error": "",
-                            "host_disk_free_bytes": 40 << 30, "host_disk_total_bytes": 70 << 30, "host_memory_available_bytes": 10 << 30,
-                            "host_error": "", "goroutines": 40 + index, "heap_bytes": 8 << 20})
-        return {"sample_interval_ns": receipts.SAMPLE_INTERVAL_NS, "ticket_interval_ns": receipts.TICKET_INTERVAL_NS,
-                "osd_utilization_limit": receipts.OSD_UTILIZATION_LIMIT, "host_memory_floor_bytes": receipts.HOST_MEMORY_FLOOR,
-                "host_disk_floor_bytes": receipts.HOST_DISK_FLOOR, "samples": samples, "capacity_verdict": "", "problems": [],
-                "renewals": [{"worker": worker, "auth": dict(ticket), "osd": dict(ticket)} for worker in range(4)]}
+        return healthy_monitor(duration)
 
     def change(self, name, change):
         path = self.receipts / name
@@ -310,6 +296,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                        lambda x: x.update(sample_interval_ns=1),
                        lambda x: x.update(capacity_verdict="capacity: osd.1 utilization 71.0% reached the 70% limit"),
                        lambda x: x.update(problems=["worker 0 OSD ticket: renewals=0"]),
+                       lambda x: x.update(problems=None),
                        lambda x: x.update(samples=x["samples"][:1]),
                        lambda x: x["samples"].extend(x["samples"][-1:] * 3),
                        lambda x: x["samples"][4].update(after_workload_start_ns=1)):
