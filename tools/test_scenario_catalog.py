@@ -124,7 +124,7 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(document["fixed_jobs"], catalog.load()["fixed_jobs"])
         code, out, err = self.plan("plan", "--revision", revision, "--select", "osd.a")
         self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out)["include"], [{"key": "aes", "service": "aes", "family": "4",
+        self.assertEqual(scenario_plan.dispatched_jobs(json.loads(out)), [{"key": "aes", "service": "aes", "family": "4",
                                                        "test_run": "^TestCephXIntegration$", "scenario": "osd.a"}])
         code, out, _ = self.plan("list", "--revision", revision)
         self.assertEqual(out.split()[0], "osd.a")
@@ -148,7 +148,7 @@ class RevisionTests(unittest.TestCase):
             arguments = [word for selector in selectors for word in ("--select", selector)]
             code, out, err = self.plan("plan", "--revision", revision, *arguments)
             self.assertEqual(code, 0, err)
-            self.assertEqual(json.loads(out), {"include": [], "fixed": wanted})
+            self.assertEqual(json.loads(out), {"batches": [], "batch_ids": [], "fixed": wanted})
         for selectors in ([fixed[0], "osd.a"], [fixed[0], "group:osd"]):
             arguments = [word for selector in selectors for word in ("--select", selector)]
             code, _, err = self.plan("plan", "--revision", revision, *arguments)

@@ -149,6 +149,25 @@ gh workflow run ci-command.yml --ref main \
 
 `periodic.yml` runs every row and check suite on `main` every Sunday.
 
+GitHub generates at most 256 jobs from one matrix, so both controllers cut
+the planned native jobs, in order, into batches of at most 256
+(`scenario_plan.py plan` prints each job once, in its batch) and call
+`native-scenarios.yml` once per batch, one batch after another. A fixture
+sequence never spans two batches. Their conditions and the platform checks
+read only the small outputs of `scenario_plan.py outputs` (`native`,
+`has_checks`, `checks`); the plan itself stays in a file, one job output and
+one batch per workflow input, never in a step's environment, where Linux
+limits one string to 128 KiB.
+A job's artifacts are named by its batch and its index within the batch
+(`scenario-<run>-<attempt>-<batch>-<index>-<scenario>`, and likewise
+`ceph-diagnostics-` and `native-success-`), and only the first job of the
+first batch writes the scheduled run's shared image cache. A read-only
+verdict job then reads the plan the run dispatched (its `native-plan-<run>`
+artifact) and every `scenario-*` result, and `tools/native_verdict.py`
+requires exactly one accepted result on the requested commit for every
+planned job; a missing, failed, skipped or canceled job fails the request or
+the periodic run.
+
 ## Trust split
 
 The request controller runs trusted code from the default branch. It records

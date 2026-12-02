@@ -3,11 +3,16 @@ name: Native interoperability scenarios
 # Reusable by ci.yml (pull request, dispatch), ci-command.yml (a reviewer's
 # request for named scenarios on one pull-request commit) and periodic.yml.
 # Test code runs with read-only repository permissions and no persisted credential.
+# A controller calls it once per batch of its plan (scenario_plan.py batches),
+# because one matrix generates at most 256 jobs. strategy.job-index restarts at
+# 0 in every call, so a job's identity in the run is its batch and that index:
+# both are in every artifact name, and only batch 0's job 0 writes the shared
+# image cache.
 on:
   workflow_call:
     inputs:
       matrix:
-        description: Matrix JSON produced by tools/scenario_plan.py
+        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include"}
         required: true
         type: string
       ref:
@@ -35,7 +40,6 @@ defaults:
 
 jobs:
   ceph:
-    if: fromJSON(inputs.matrix).include[0] != null
     name: ${{ matrix.rgw_native == '1' && format('RGW-native-fixture {0} (Ceph 20.2.4 pinned image, {1}/{2}, secure, IPv{3}, container, fixed checkpoint cluster MON=1, MGR={4}, OSD=1 BlueStore, gateway=1)', matrix.scenario, matrix.key, matrix.service, matrix.family, matrix.managers || '1') || format('{0}{1}{2}Ceph {3} ({4}/{5}, {6}, IPv{7}, MGR={8}, {9}, expiry={10}, idle={11}, auth-epoch={12}, short-tickets={13}, mode-rejection={14}, mapped={15}, OSD={16}, profile={17}, store={18}, replicas={19}, native-mgr-preparation={20}, race={21}{22}){23}{24}', matrix.mon_ping == '1' && 'MON-ping ' || '', matrix.osd_cache_pools == '1' && 'OSD-cache-pools ' || '', matrix.mgr_service == '1' && 'MGR-service ' || '', matrix.release || '20.2.4', matrix.key, matrix.service, matrix.mode || 'secure', matrix.family, matrix.managers || '2', matrix.runtime || 'container', matrix.expiry || '0', matrix.idle || '0', matrix.auth_epoch || '0', matrix.short_tickets || '0', matrix.mode_rejection || 'none', matrix.mapped || '0', matrix.osd || '0', matrix.osd_profile || 'legacy-v6', matrix.osd_store || 'memstore', matrix.osd_replicas || '1', matrix.native_mgr_preparation || '0', matrix.race || '0', matrix.osd_soak && format(', soak={0}', matrix.osd_soak) || '', matrix.rbd == '1' && ' RBD-base' || (matrix.mds_cephfs_ranks_replay == '1' && ' MDS-cephfs-ranks-replay' || (matrix.mds_cephfs_ranks == '1' && ' MDS-cephfs-ranks' || (matrix.mds_cephfs_completion == '1' && ' MDS-cephfs-completion' || (matrix.mds_cephfs_data == '1' && ' MDS-cephfs-data' || (matrix.mds_cephfs == '1' && ' MDS-cephfs' || (matrix.mds_sessions == '1' && ' MDS-sessions' || (matrix.mds_commands == '1' && ' MDS-commands' || (matrix.mds_fresh == '1' && ' MDS-fresh' || '')))))))), matrix.test_sequence && format(' sequence of {0} rows', matrix.sequence_rows) || (matrix.suite_part && format(' suite part {0}', matrix.suite_part) || '')) }}
     runs-on: ubuntu-latest
     # A fixture sequence runs up to eight rows' tests on one fixture. The run
@@ -57,6 +61,16 @@ jobs:
       - name: Start the job budget clock
         id: job_clock
         run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Bind the job to its planned batch
+        env:
+          BATCH: ${{ fromJSON(inputs.matrix).batch }}
+        run: |
+          # Without its batch the job's artifact names could collide with
+          # another batch's job of the same index.
+          if ! [[ "$BATCH" =~ ^(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::the matrix is not one batch of a plan (batch '$BATCH')"
+            exit 1
+          fi
       # Keep verdict code from the calling workflow revision. A PR supplies
       # tests and catalog data, not the implementation of the result gate.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,9 +175,10 @@ jobs:
           exit 1
       - name: Prepare a bounded shared fixture image archive
         id: image_archive
-        # One writer per run, on the scheduled default branch only. Requested
-        # PR revisions consume the cache without creating branch copies.
-        if: github.event_name == 'schedule' && strategy.job-index == 0 && steps.image_cache.outputs.key != '' && steps.image_restore.outputs.cache-hit != 'true'
+        # One writer per run, on the scheduled default branch only: the first
+        # job of the first batch. Requested PR revisions consume the cache
+        # without creating branch copies.
+        if: github.event_name == 'schedule' && fromJSON(inputs.matrix).batch == 0 && strategy.job-index == 0 && steps.image_cache.outputs.key != '' && steps.image_restore.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -289,7 +304,7 @@ jobs:
         if: failure() && steps.ceph.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ceph-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
+          name: ceph-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/ceph-tests.log
             ${{ runner.temp }}/ceph-diagnostics/
@@ -318,7 +333,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: native-success-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}-${{ matrix.scenario }}
+          name: native-success-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}-${{ matrix.scenario }}
           path: ${{ runner.temp }}/success-evidence/
           if-no-files-found: error
           retention-days: 7
@@ -356,7 +371,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: scenario-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}-${{ matrix.scenario }}
+          name: scenario-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}-${{ matrix.scenario }}
           path: ${{ runner.temp }}/scenario-result/
           if-no-files-found: error
           retention-days: ${{ fromJSON(inputs.retention_days) }}

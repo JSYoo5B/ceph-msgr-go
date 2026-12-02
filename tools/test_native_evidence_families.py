@@ -30,7 +30,7 @@ def listed_expression(matrix):
 def planned_jobs():
     output = subprocess.run([sys.executable, str(scenario_plan.ROOT / "tools/scenario_plan.py"), "plan", "--select", "all"],
                             check=True, capture_output=True, text=True).stdout
-    return json.loads(output)["include"]
+    return scenario_plan.dispatched_jobs(json.loads(output))
 
 
 def family_step(matrix):

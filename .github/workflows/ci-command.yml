@@ -7,6 +7,9 @@ name: CI command
 # is only checked out inside native-scenarios.yml (read-only, no persisted
 # credential). The comment text is passed through environment variables and
 # parsed by tools/ci_command.py; it is never interpolated into a shell command.
+# The plan's native jobs run in batches of at most 256 (one matrix's limit),
+# one batch at a time, and a read-only verdict job requires one accepted result
+# on the requested commit for every planned job (tools/native_verdict.py).
 on:
   issue_comment:
     types: [created]
@@ -64,6 +67,9 @@ jobs:
       accepted: ${{ steps.verdict.outputs.accepted }}
       sha: ${{ steps.pull.outputs.sha }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      native: ${{ steps.plan.outputs.native }}
+      has_checks: ${{ steps.plan.outputs.has_checks }}
+      checks: ${{ steps.plan.outputs.checks }}
       selectors: ${{ steps.parse.outputs.selectors }}
       number: ${{ steps.parse.outputs.number }}
     steps:
@@ -130,8 +136,16 @@ jobs:
           git fetch --no-tags --depth=1 origin "$SHA"
           args=()
           for selector in $SELECTORS; do args+=(--select "$selector"); done
-          if matrix=$(python3 tools/scenario_plan.py plan --revision "$SHA" "${args[@]}" 2> "$RUNNER_TEMP/plan.txt"); then
-            echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          # The plan stays in a file and one job output; the decisions read
+          # only its small outputs (scenario_plan.py outputs), since one
+          # environment string is limited to 128 KiB on Linux.
+          if python3 tools/scenario_plan.py plan --revision "$SHA" "${args[@]}" \
+              > "$RUNNER_TEMP/native-plan.json" 2> "$RUNNER_TEMP/plan.txt" &&
+            python3 tools/scenario_plan.py outputs "$RUNNER_TEMP/native-plan.json" \
+              > "$RUNNER_TEMP/plan-outputs.txt" 2>> "$RUNNER_TEMP/plan.txt"; then
+            echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
+            cat "$RUNNER_TEMP/plan-outputs.txt" >> "$GITHUB_OUTPUT"
+            echo "planned=true" >> "$GITHUB_OUTPUT"
           else
             echo "reason=$(tr '\n' ' ' < "$RUNNER_TEMP/plan.txt")" >> "$GITHUB_OUTPUT"
           fi
@@ -142,7 +156,7 @@ jobs:
           REFUSAL: ${{ steps.parse.outputs.reason }}
           PULL: ${{ steps.pullcheck.outputs.pull }}
           PULL_REFUSAL: ${{ steps.pullcheck.outputs.reason }}
-          MATRIX: ${{ steps.plan.outputs.matrix }}
+          PLANNED: ${{ steps.plan.outputs.planned }}
           PLAN_REFUSAL: ${{ steps.plan.outputs.reason }}
           TARGET: ${{ steps.parse.outputs.target }}
         run: |
@@ -150,7 +164,7 @@ jobs:
           if test "$COMMAND" = refused; then reason=$REFUSAL
           elif test "$COMMAND" = accepted; then
             if test "$TARGET" = pull && test "$PULL" != accepted; then reason=$PULL_REFUSAL
-            elif test -z "$MATRIX"; then reason=${PLAN_REFUSAL:-the selectors could not be resolved}
+            elif test "$PLANNED" != true; then reason=${PLAN_REFUSAL:-the selectors could not be resolved}
             fi
           else
             echo "accepted=false" >> "$GITHUB_OUTPUT"
@@ -173,6 +187,16 @@ jobs:
           if test -n "$NUMBER" && test "$EXISTS" != false; then
             gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/reply.md"
           fi
+      # The verdict judges the results against the plan that was dispatched.
+      - name: Keep the dispatched plan
+        if: steps.verdict.outputs.accepted == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/native-plan.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Mark the requested commit pending
         if: steps.verdict.outputs.accepted == 'true'
         env:
@@ -186,28 +210,67 @@ jobs:
   run:
     name: Scenarios
     needs: request
-    if: needs.request.outputs.accepted == 'true' && fromJSON(needs.request.outputs.matrix).include[0] != null
+    if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:
       contents: read
+    # One call per batch; one batch at a time keeps the request within one
+    # batch's max-parallel of native jobs.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        batch: ${{ fromJSON(needs.request.outputs.matrix).batch_ids }}
     uses: ./.github/workflows/native-scenarios.yml
     with:
-      matrix: ${{ needs.request.outputs.matrix }}
+      matrix: ${{ toJSON(fromJSON(needs.request.outputs.matrix).batches[matrix.batch]) }}
       ref: ${{ needs.request.outputs.sha }}
+
+  verdict:
+    name: Native aggregate verdict
+    needs: [request, run]
+    if: always() && needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # Trusted verdict code; the results are data written by the native jobs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Download the dispatched plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/native-plan
+      - name: Download every scenario result of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scenario-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/native-results
+      - name: Require one accepted result per planned job on the requested commit
+        env:
+          SHA: ${{ needs.request.outputs.sha }}
+        run: |
+          python3 tools/native_verdict.py --plan "$RUNNER_TEMP/native-plan/native-plan.json" \
+            --results "$RUNNER_TEMP/native-results" --sha "$SHA" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   checks:
     name: Selected platform checks
     needs: request
-    if: needs.request.outputs.accepted == 'true' && fromJSON(needs.request.outputs.matrix).fixed[0] != null
+    if: needs.request.outputs.accepted == 'true' && needs.request.outputs.has_checks == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/platform-checks.yml
     with:
-      matrix: ${{ needs.request.outputs.matrix }}
+      matrix: ${{ needs.request.outputs.checks }}
       ref: ${{ needs.request.outputs.sha }}
 
   report:
     name: Report the result
-    needs: [request, run, checks]
+    needs: [request, run, verdict, checks]
     if: always() && needs.request.outputs.accepted == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -217,7 +280,8 @@ jobs:
       statuses: write
     steps:
       # Only conclusions of the scenario jobs matter here: failed, canceled and
-      # skipped are all reported as not passed; only success is a pass.
+      # skipped are all reported as not passed; only success is a pass. The
+      # native result passes only when every batch and the aggregate verdict do.
       - name: Publish the final status and a summary comment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -225,10 +289,10 @@ jobs:
           REQUEST_SOURCE: ${{ github.event_name }}
           SHA: ${{ needs.request.outputs.sha }}
           SELECTORS: ${{ needs.request.outputs.selectors }}
-          NATIVE: ${{ needs.run.result }}
+          NATIVE: ${{ needs.run.result == 'success' && needs.verdict.result || needs.run.result }}
           CHECKS: ${{ needs.checks.result }}
-          HAS_NATIVE: ${{ fromJSON(needs.request.outputs.matrix).include[0] != null }}
-          HAS_CHECKS: ${{ fromJSON(needs.request.outputs.matrix).fixed[0] != null }}
+          HAS_NATIVE: ${{ needs.request.outputs.native == 'true' }}
+          HAS_CHECKS: ${{ needs.request.outputs.has_checks == 'true' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           RESULT=success

@@ -513,6 +513,11 @@ def kept(path):
     return str(path)
 
 
+def dispatched(plan):
+    """Every job of a printed plan, in batch order (scenario_plan.py plan)."""
+    return [job for chunk in plan["batches"] for job in chunk["include"]]
+
+
 def nested_go(name, args, cwd, env, root):
     """Run one nested go test with -json -fullpath and return its -v text.
 
@@ -635,7 +640,7 @@ class MergeProofTest(unittest.TestCase):
         self.assertEqual(rows, self.base_rows + 2 * len(authors))
         for author in authors:
             plan = json.loads(repo.run(python, "tools/scenario_plan.py", "plan", "--select", author.id).stdout)
-            self.assertEqual(plan["include"], [dict(author.params, scenario=author.id)])
+            self.assertEqual(dispatched(plan), [dict(author.params, scenario=author.id)])
             # The row's own fixture input reaches the runner by rule.
             env = repo.run(python, "tools/scenario_plan.py", "env", author.id).stdout
             self.assertEqual("export %s=" % author.input_variable in env, author.sets_input, author.id)
@@ -699,11 +704,11 @@ class MergeProofTest(unittest.TestCase):
         routed = repo.run(python, "-c", "import rgw_native_gate as g; print(' '.join(g.TESTS))", cwd=repo.path / "tools").stdout.split()
         for author in authors:
             self.assertIn(author.checkpoint, routed, "the merged gate does not verify " + author.checkpoint)
-            job = json.loads(repo.run(python, "tools/scenario_plan.py", "plan", "--select", author.checkpoint_id).stdout)["include"]
+            job = dispatched(json.loads(repo.run(python, "tools/scenario_plan.py", "plan", "--select", author.checkpoint_id).stdout))
             self.assertEqual([entry.get("test_run") for entry in job], ["^%s$" % author.checkpoint])
             self.assertIn(author.check, checks)
             self.assertIn(author.family, families)
-            job = json.loads(repo.run(python, "tools/scenario_plan.py", "plan", "--select", author.id).stdout)["include"][0]
+            job = dispatched(json.loads(repo.run(python, "tools/scenario_plan.py", "plan", "--select", author.id).stdout))[0]
             step = subprocess.run([python, "tools/native_evidence.py", "family"], cwd=str(repo.path), capture_output=True,
                                   text=True, env=dict(repo.env, MATRIX_JSON=json.dumps(job)), timeout=TIMEOUT)
             self.assertEqual((step.returncode, step.stdout), (0, "family=%s\n" % author.family), step.stderr)
