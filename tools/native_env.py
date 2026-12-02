@@ -89,10 +89,11 @@ LEGACY_NAMES = {name: param for param, (name, _) in LEGACY.items()}
 
 # Matrix keys that describe the job, never a fixture input: the planner's own
 # (a fixed check's marker, the first row, the rows and the row count of a
-# fixture sequence, and a long row's job budget, scenario_plan.py
-# LONG_ROW_MINUTES) and the display release (the image selects the daemon).
-# A row may set release; it may not set a planner key.
-PLANNER_KEYS = frozenset({"check", "scenario", "scenarios", "sequence_rows", "job_minutes"})
+# fixture sequence, a long row's job budget, scenario_plan.py
+# LONG_ROW_MINUTES, and an architecture request's runner architecture,
+# scenario_plan.py ARCHITECTURES) and the display release (the image selects
+# the daemon). A row may set release; it may not set a planner key.
+PLANNER_KEYS = frozenset({"check", "scenario", "scenarios", "sequence_rows", "job_minutes", "arch"})
 UNFORWARDED = PLANNER_KEYS | {"release"}
 
 # The fixture inputs the workflow's run step sets itself. No row parameter
