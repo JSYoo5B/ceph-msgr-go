@@ -36,8 +36,10 @@ import (
 // MgrMap, the quorum, each MON's ServiceMap and sessions and the MON and MGR
 // logs around the stop (integration_service_map_state_test.go), and later
 // samples of a fresh MON session and of the MGR's received map
-// (integration_service_map_samples_test.go); it names no cause. A recovered
-// watch records the same observations.
+// (integration_service_map_samples_test.go), with each holder's process
+// state; it names no cause. A recovered watch records the same observations.
+// Each holder's lifetime cap must outlast the cell's 6-minute bound, so a
+// holder never ends a registration the cell still requires.
 //
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated cleanup kills live holders without proving their service map entries are gone; the service map is not checked
@@ -124,7 +126,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			t.Logf("holder cleanup state=%s killed=%t restored=%v", r.State, r.Killed, r.Restored != nil && *r.Restored)
 		})
 	}
-	startA, readyA := startServiceLifecycleHolder(t, ctx, control, tokenA)
+	startA, readyA := startServiceLifecycleHolder(t, ctx, control, tokenA, cell)
 	nativeA := waitServiceHolder(t, ctx, control, tokenA, "registered A", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyA) && r.Holder != nil && r.Holder.Alive
 	})
@@ -186,7 +188,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	if err != nil || !serviceHolderPresent(heldA, readyA) || heldA.Holder == nil || !heldA.Holder.Alive {
 		t.Fatal("A was not held across connected-MON recovery", err)
 	}
-	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB)
+	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB, cell)
 	nativeB := waitServiceHolder(t, ctx, control, tokenB, "post-recovery B", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyB) && r.Holder != nil && r.Holder.Alive
 	})
@@ -265,8 +267,16 @@ func serviceLifecycleToken(t *testing.T) string {
 	return fmt.Sprintf("%x", token)
 }
 
-func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, token string) (nativeServiceHolderReceipt, nativeServiceHolderReady) {
+// startServiceLifecycleHolder starts one holder of the cell. The holder ends
+// its registration by itself once its lifetime cap has passed, and its clock
+// starts after the start request (tools/service_map_holder_oracle.py), so it
+// stays registered until at least the request plus the cap. The cell judges
+// both registrations up to the end of ctx; a cap that could end first would
+// let the holder's own exit remove an entry the recovery predicate requires,
+// and no later map could then satisfy it.
+func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, token string, cell *serviceLifecycleCell) (nativeServiceHolderReceipt, nativeServiceHolderReady) {
 	t.Helper()
+	requested := time.Now()
 	r, err := observeNativeServiceHolder(ctx, control, token, "start")
 	if err != nil {
 		t.Fatal("start native holder", err)
@@ -275,7 +285,22 @@ func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, tok
 	if err != nil {
 		t.Fatal(err)
 	}
+	cell.holders = append(cell.holders, token)
+	if err := serviceLifecycleHolderOutlives(ctx, requested, ready); err != nil {
+		t.Fatal(err)
+	}
 	return r, ready
+}
+
+// serviceLifecycleHolderOutlives reports a holder whose lifetime cap, counted
+// from its start request, may end before ctx does.
+func serviceLifecycleHolderOutlives(ctx context.Context, requested time.Time, ready nativeServiceHolderReady) error {
+	deadline, ok := ctx.Deadline()
+	if expires := requested.Add(time.Duration(ready.LifetimeSeconds) * time.Second); !ok || !expires.After(deadline) {
+		return fmt.Errorf("holder lifetime cap of %d s from %s may end before the cell's bound %s", ready.LifetimeSeconds,
+			requested.UTC().Format(time.RFC3339Nano), deadline.UTC().Format(time.RFC3339Nano))
+	}
+	return nil
 }
 
 func serviceLifecyclePresent(m ServiceMap, r nativeServiceHolderReceipt, ready nativeServiceHolderReady) bool {

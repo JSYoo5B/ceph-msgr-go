@@ -48,6 +48,8 @@ type serviceLifecycleCell struct {
 	// since is the start of the native log window: the cell's start, then
 	// serviceLifecycleLogLead before the MON stop.
 	since time.Time
+	// holders are the tokens of the holders started so far, in order.
+	holders []string
 }
 
 // read is the cell's read of its own watch. A failed read is reported with
@@ -66,7 +68,41 @@ func (cell *serviceLifecycleCell) report(t *testing.T, label, token string, s se
 	t.Helper()
 	state := cell.goState()
 	native := cell.nativeState(t, label)
-	return fmt.Sprintf("%s; %s; %s", state, native, serviceLifecycleObserve(t, cell.control, token, s, 15*time.Second, accept))
+	return fmt.Sprintf("%s; %s; %s; %s", state, native, cell.holderStates(), serviceLifecycleObserve(t, cell.control, token, s, 15*time.Second, accept))
+}
+
+// holderStates observes every started holder: whether its process is alive
+// or why it exited, and whether the MGR's received map lists it.
+func (cell *serviceLifecycleCell) holderStates() string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	states := make([]string, len(cell.holders))
+	for i, token := range cell.holders {
+		r, err := observeNativeServiceHolder(ctx, cell.control, token, "observe")
+		states[i] = serviceLifecycleHolderState(fmt.Sprintf("holder %c", 'A'+i), r, err)
+	}
+	return strings.Join(states, ", ")
+}
+
+func serviceLifecycleHolderState(name string, r nativeServiceHolderReceipt, err error) string {
+	switch {
+	case err != nil:
+		return fmt.Sprintf("%s unread (%v)", name, err)
+	case r.Holder == nil:
+		return name + " without a process state"
+	}
+	process := "alive"
+	if !r.Holder.Alive {
+		process = "not alive"
+		if r.Holder.Exited != nil {
+			process = "exited (" + r.Holder.Exited.Reason + ")"
+		}
+	}
+	listed := "unread"
+	if r.View != nil && r.View.Epoch != nil {
+		listed = fmt.Sprintf("listed=%t at MGR epoch %d", r.View.Present, *r.View.Epoch)
+	}
+	return fmt.Sprintf("%s %s, %s", name, process, listed)
 }
 
 // serviceLifecycleGoState is the Go client's view of its watch.
@@ -277,5 +313,43 @@ func TestServiceLifecycleNativeReport(t *testing.T) {
 	state := serviceLifecycleGoState{At: time.Date(2026, 12, 2, 3, 16, 3, 0, time.UTC), Source: "mon.b", Observed: "mon.b", ClientMON: "mon.b", Ready: true, SlotHeld: true, GlobalID: 4410, MgrEpoch: 31, MgrActive: "x"}.String()
 	if want := "Go at 2026-12-02T03:16:03Z: watch registered on mon.b, last registered on mon.b, client MON mon.b admitted=true, slot held=true, terminal=<nil>, auth refusal=<nil>, global_id 4410, MgrMap e31 active \"x\""; state != want {
 		t.Errorf("Go state %q, want %q", state, want)
+	}
+}
+
+func TestServiceLifecycleHolderOutlivesTheCell(t *testing.T) {
+	requested := time.Date(2026, 12, 2, 3, 56, 33, 0, time.UTC)
+	ctx, cancel := context.WithDeadline(context.Background(), requested.Add(5*time.Minute))
+	defer cancel()
+	if err := serviceLifecycleHolderOutlives(ctx, requested, nativeServiceHolderReady{LifetimeSeconds: 420}); err != nil {
+		t.Fatal(err)
+	}
+	// The former 120 s cap ends inside a 6-minute cell: the holder's own
+	// exit could remove an entry the recovery predicate requires.
+	for _, lifetime := range []int{120, 300} {
+		if err := serviceLifecycleHolderOutlives(ctx, requested, nativeServiceHolderReady{LifetimeSeconds: lifetime}); err == nil {
+			t.Errorf("a %d s cap was admitted for a cell ending 300 s after the request", lifetime)
+		}
+	}
+	if err := serviceLifecycleHolderOutlives(context.Background(), requested, nativeServiceHolderReady{LifetimeSeconds: 420}); err == nil {
+		t.Error("a cell without a bound was admitted")
+	}
+}
+
+func TestServiceLifecycleHolderStateReport(t *testing.T) {
+	epoch := uint32(12)
+	for _, c := range []struct {
+		r    nativeServiceHolderReceipt
+		err  error
+		want string
+	}{
+		{nativeServiceHolderReceipt{Holder: &nativeServiceHolderProcess{Alive: true}, View: &nativeServiceHolderView{Epoch: &epoch, Present: true}}, nil, "holder A alive, listed=true at MGR epoch 12"},
+		{nativeServiceHolderReceipt{Holder: &nativeServiceHolderProcess{Exited: &nativeServiceHolderExit{Reason: "expired"}}, View: &nativeServiceHolderView{Epoch: &epoch}}, nil, "holder A exited (expired), listed=false at MGR epoch 12"},
+		{nativeServiceHolderReceipt{Holder: &nativeServiceHolderProcess{}}, nil, "holder A not alive, unread"},
+		{nativeServiceHolderReceipt{}, nil, "holder A without a process state"},
+		{nativeServiceHolderReceipt{}, context.DeadlineExceeded, "holder A unread (context deadline exceeded)"},
+	} {
+		if got := serviceLifecycleHolderState("holder A", c.r, c.err); got != c.want {
+			t.Errorf("%q, want %q", got, c.want)
+		}
 	}
 }
