@@ -144,7 +144,7 @@ class ChangePlanTests(unittest.TestCase):
             self.assertNotIn('docs_only',job_condition)
             self.assertIn('Documentation-only policy',section)
             self.assertIn("if: needs.changes.outputs.docs_only != 'true'",section)
-        for file in ('periodic.yml','ci-command.yml','native-scenarios.yml','platform-checks.yml'):
+        for file in ('periodic.yml','ci-command.yml','ci-command-request.yml','native-scenarios.yml','platform-checks.yml'):
             self.assertNotIn('docs_only',(root/file).read_text())
 
 

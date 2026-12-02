@@ -98,7 +98,7 @@ prints the planned jobs, in order, cut into consecutive batches of at most that
 many: {"batches": [{"batch": N, "include": [...]}], "batch_ids": [...],
 "fixed": [...]} (dispatch). Each job appears once, in its batch; a fixture
 sequence is one job and never spans two batches. The controllers
-(ci-command.yml, periodic.yml) call native-scenarios.yml once per batch, and a
+(ci-command-request.yml, periodic.yml) call native-scenarios.yml once per batch, and a
 job is identified in its run by its batch and its index within the batch.
 batch_problems checks a plan's batches, and plan refuses to print a plan that
 fails it or that exceeds PLAN_OUTPUT_LIMIT, the job output a controller keeps

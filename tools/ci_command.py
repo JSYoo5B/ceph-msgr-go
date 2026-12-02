@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Strict parser and authorization for the `/ci run` pull-request command.
 
-Run by .github/workflows/ci-command.yml from the default branch. Every input
-arrives through environment variables, never through shell interpolation of the
-comment. The tool decides only whether a request is acceptable and which
-selectors it names; resolving the names against the tested revision's catalog is
-tools/scenario_plan.py's job.
+Run by .github/workflows/ci-command.yml and ci-command-request.yml from the
+default branch. Every input arrives through environment variables, never
+through shell interpolation of the comment. The tool decides only whether a
+request is acceptable and which selectors it names; resolving the names
+against the tested revision's catalog is tools/scenario_plan.py's job.
 
 Grammar (one command per comment, on its own line):
 
@@ -20,6 +20,11 @@ with an explanation.
   ci_command.py parse    env COMMENT_BODY AUTHOR_ASSOCIATION IS_PULL_REQUEST
   ci_command.py request  comment or default-branch manual selection
   ci_command.py pull     env HEAD_REPO BASE_REPO HEAD_SHA PR_STATE
+  ci_command.py notice   env COMMAND SELECTORS REFUSAL REQUEST_SOURCE SERVE_RESULT RUN_URL
+
+`notice` prints the announcement for a request whose queued pipeline ended
+without publishing its own final status (nothing for a comment that is not
+a command), so a request canceled by the full request queue is never silent.
 """
 import os
 import re
@@ -27,6 +32,9 @@ import sys
 
 TRUSTED_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 MAX_SELECTORS = 20
+# GitHub's concurrency queue (queue: max): one running and at most this many
+# pending jobs per group; later arrivals are canceled.
+QUEUE_PENDING_LIMIT = 100
 SELECTOR = re.compile(r"^(all|group:[a-z0-9][a-z0-9-]*|[a-z0-9][a-z0-9._-]*)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 PR_NUMBER = re.compile(r"^[1-9][0-9]{0,9}$")
@@ -182,12 +190,42 @@ def run_pull(env):
     return 0
 
 
+def notice(command, selectors, refusal, source, serve_result, run_url):
+    """The announcement for a request that ended without its own result.
+
+    Empty when the comment is not a command, so ordinary comments that
+    mention /ci never get a reply.
+    """
+    result = serve_result or "unknown"
+    if command == "refused":
+        return ("The CI selection request (%s) was refused: %s.\n\n"
+                "Its queued request job concluded `%s` before it published this refusal. "
+                "No test code was executed.\n\nRun: %s\n" % (source, refusal, result, run_url))
+    if command != "accepted":
+        return ""
+    return ("The CI selection request `%s` (%s) ended without a result: its queued request job "
+            "concluded `%s` before it published a request-specific status.\n\n"
+            "Requests on one pull request share one queue: one request runs and at most %d are "
+            "pending. GitHub cancels a request that arrives while the queue is full, and canceling "
+            "the run also cancels a pending request. Nothing in this run is a result for this request, "
+            "and a pending `ci-command/run-*` status it may have left is not one; post the command "
+            "again to request it.\n\n"
+            "Run: %s\n" % (selectors, source, result, QUEUE_PENDING_LIMIT, run_url))
+
+
+def run_notice(env):
+    sys.stdout.write(notice(env.get("COMMAND", ""), env.get("SELECTORS", ""), env.get("REFUSAL", ""),
+                            env.get("REQUEST_SOURCE", ""), env.get("SERVE_RESULT", ""), env.get("RUN_URL", "")))
+    return 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 1 or argv[0] not in ("parse", "request", "pull"):
+    commands = {"parse": run_parse, "request": run_request, "pull": run_pull, "notice": run_notice}
+    if len(argv) != 1 or argv[0] not in commands:
         print(__doc__, file=sys.stderr)
         return 2
-    return {"parse": run_parse, "request": run_request, "pull": run_pull}[argv[0]](os.environ)
+    return commands[argv[0]](os.environ)
 
 
 if __name__ == "__main__":

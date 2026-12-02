@@ -1,3 +1,4 @@
+import io
 import os
 import tempfile
 import unittest
@@ -160,8 +161,10 @@ class OutputTests(unittest.TestCase):
 
     def test_manual_dispatch_preserves_the_trusted_workflow_boundary(self):
         from pathlib import Path
-        text = (Path(__file__).resolve().parents[1] / ".github/workflows/ci-command.yml").read_text(encoding="utf-8")
-        refusal = text.split("  refuse-branch:", 1)[1].split("  request:", 1)[0]
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        outer = (workflows / "ci-command.yml").read_text(encoding="utf-8")
+        text = (workflows / "ci-command-request.yml").read_text(encoding="utf-8")
+        refusal = outer.split("  refuse-branch:", 1)[1].split("  serve:", 1)[0]
         self.assertNotIn("actions/checkout", refusal)
         self.assertNotIn(": write", refusal)
         self.assertIn("github.ref != format('refs/heads/{0}'", refusal)
@@ -179,6 +182,46 @@ class OutputTests(unittest.TestCase):
     def test_usage_error(self):
         self.assertEqual(cmd.main([]), 2)
         self.assertEqual(cmd.main(["other"]), 2)
+
+
+class NoticeTests(unittest.TestCase):
+    URL = "https://example.invalid/runs/7/attempts/1"
+
+    def test_accepted_request_without_result_is_announced(self):
+        for result in ("cancelled", "failure", ""):
+            with self.subTest(result=result):
+                text = cmd.notice("accepted", "unit group:rbd", "", "issue_comment", result, self.URL)
+                self.assertIn("`unit group:rbd` (issue_comment) ended without a result", text)
+                self.assertIn("concluded `%s`" % (result or "unknown"), text)
+                self.assertIn("one request runs and at most %d are pending" % cmd.QUEUE_PENDING_LIMIT, text)
+                self.assertIn("arrives while the queue is full", text)
+                self.assertIn("post the command again", text)
+                self.assertTrue(text.endswith("Run: %s\n" % self.URL))
+
+    def test_refused_request_keeps_its_reason(self):
+        text = cmd.notice("refused", "", "only owners, members", "issue_comment", "cancelled", self.URL)
+        self.assertIn("was refused: only owners, members.", text)
+        self.assertIn("No test code was executed.", text)
+        self.assertNotIn("post the command again", text)
+
+    def test_non_commands_get_no_reply(self):
+        for command in ("none", "", "other"):
+            self.assertEqual(cmd.notice(command, "", "", "issue_comment", "cancelled", self.URL), "")
+
+    def test_capacity_matches_github_queue_max(self):
+        self.assertEqual(cmd.QUEUE_PENDING_LIMIT, 100)
+
+    def test_main_prints_the_notice(self):
+        env = {"COMMAND": "accepted", "SELECTORS": "unit", "REQUEST_SOURCE": "workflow_dispatch",
+               "SERVE_RESULT": "cancelled", "RUN_URL": self.URL}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(cmd.main(["notice"]), 0)
+        self.assertEqual(out.getvalue(), cmd.notice("accepted", "unit", "", "workflow_dispatch", "cancelled", self.URL))
+        with mock.patch.dict(os.environ, {"COMMAND": "none"}, clear=True), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(cmd.main(["notice"]), 0)
+        self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":

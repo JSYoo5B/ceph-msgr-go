@@ -172,6 +172,40 @@ requires exactly one accepted result on the requested commit for every
 planned job; a missing, failed, skipped or canceled job fails the request or
 the periodic run.
 
+### Request queue
+
+Requests on one pull request are served one at a time, through one
+concurrency group (`ci-command-<pull request>`; a manual selection with
+`pull_request` shares that pull request's group, one without it uses
+`ci-command-main`). The `serve` job of `ci-command.yml` holds the group with
+`queue: max` and `cancel-in-progress: false` for the whole request pipeline
+(`ci-command-request.yml`), so one request runs and up to 100 more are
+pending. Only comments that pass `serve`'s `/ci` filter (a body that starts
+with `/ci` or contains `/ci `) enter the group; other comments skip `serve`
+and take no place. A filtered comment that the parser then finds is no
+command (quoted or fenced, for example) still takes a place until its
+request job ends silently. Pending requests start first in, first out by the
+time they entered the group, which need not be the order of their comments.
+
+When the group already holds 100 pending requests, GitHub cancels the new
+arrival. The workflow run still exists: its `notice` job runs outside the
+group whenever `serve` ends canceled or failed without the request's own
+final status, and posts a notice on the pull request (and in the run
+summary) that names the selectors and the conclusion, says that nothing in
+that run is a result, and asks for the command to be posted again. A
+request canceled while pending, or stopped before its report, gets the same
+notice; a refused request whose refusal could not be posted gets its reason.
+A request is therefore accounted for by exactly one of: a refusal reply, the
+`ci-command/run-<run>/attempt-<attempt>` status and summary comment of its
+report, or the notice.
+
+The tested commit is the pull request head captured after the request is
+admitted, when its request job starts, not the head when the comment is
+posted. A push while a request is pending is therefore tested by that
+request; its summary comment and status name the commit it actually tested.
+`tools/workflow_lint.py` checks the queue mapping itself before actionlint,
+which (up to v1.7.12) does not know the `queue` key.
+
 ## Trust split
 
 The request controller runs trusted code from the default branch. It records

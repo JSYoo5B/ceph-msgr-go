@@ -238,7 +238,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_controllers_call_the_native_workflow_once_per_batch(self):
         for name, job, source in (("periodic.yml", "ceph", "needs.plan.outputs.matrix"),
-                                  ("ci-command.yml", "run", "needs.request.outputs.matrix")):
+                                  ("ci-command-request.yml", "run", "needs.request.outputs.matrix")):
             with self.subTest(name):
                 text = (WORKFLOWS / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count("uses: ./.github/workflows/native-scenarios.yml"), 1)
@@ -260,7 +260,7 @@ class WorkflowTests(unittest.TestCase):
         final = summary[summary.index("Require every batch and the platform checks to have passed"):]
         for line in ('test "$RESULT" = success', 'test "$CHECKS" = success', 'test "$VERDICT" = success'):
             self.assertIn(line, final)
-        command = (WORKFLOWS / "ci-command.yml").read_text(encoding="utf-8")
+        command = (WORKFLOWS / "ci-command-request.yml").read_text(encoding="utf-8")
         verdict = job_slice(command, "verdict")
         self.assertIn("needs: [request, run]", verdict)
         self.assertIn("always()", verdict)
@@ -451,7 +451,7 @@ class ExpressionTests(unittest.TestCase):
             self.assertFalse(evaluate(old, context), name)
 
     def test_request_conditions_follow_the_plan(self):
-        text = (WORKFLOWS / "ci-command.yml").read_text(encoding="utf-8")
+        text = (WORKFLOWS / "ci-command-request.yml").read_text(encoding="utf-8")
         for name, document in selections():
             with self.subTest(name):
                 native = bool(document["batches"])

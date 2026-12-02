@@ -59,7 +59,7 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("matrix:", ci, "automatic CI must not expand scenario/platform matrices")
         self.assertNotIn("integration/run.sh", ci, "native sessions require an explicit request")
         self.assertNotIn("native-scenarios.yml", ci)
-        for name in ("ci-command.yml", "periodic.yml"):
+        for name in ("ci-command-request.yml", "periodic.yml"):
             text = (root / name).read_text(encoding="utf-8")
             self.assertIn("native-scenarios.yml", text)
             self.assertIn("platform-checks.yml", text)

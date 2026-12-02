@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The aggregate verdict of every native job one controller run dispatched.
 
-The controllers (.github/workflows/ci-command.yml, periodic.yml) plan once
+The controllers (.github/workflows/ci-command-request.yml, periodic.yml) plan once
 (scenario_plan.py plan), keep that plan as the run's native-plan artifact and
 call native-scenarios.yml once per batch of it. Each native job records
 scenario-result/result.json (native_terminal.py) in its scenario-* artifact.
