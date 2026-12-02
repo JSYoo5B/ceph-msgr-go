@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,11 +14,13 @@ import (
 )
 
 // wrapperEnvironment runs the environment block of integration/windows-fixture.sh
-// (its pinned image, the loop that unsets inherited CEPH_MSGR_ variables and
-// its exports) under a parent environment polluted with fixture inputs of
-// other clusters, and returns the CEPH_MSGR_ variables the controller would
-// inherit, as "NAME=value" entries.
-func wrapperEnvironment(t *testing.T, script string) []string {
+// (its pinned image, then the lines between its "# >>> fixture environment"
+// and "# <<< fixture environment" markers: the loop that unsets inherited
+// CEPH_MSGR_ variables, the catalog row's exports and the row checks) for
+// one catalog row, under a parent environment polluted with fixture inputs
+// of other clusters. It returns the CEPH_MSGR_ variables the controller
+// would inherit, as sorted "NAME=value" entries, or the block's failure.
+func wrapperEnvironment(t *testing.T, script, row string) ([]string, error) {
 	t.Helper()
 	lines := strings.Split(strings.ReplaceAll(script, "\r\n", "\n"), "\n")
 	var block []string
@@ -26,17 +29,12 @@ func wrapperEnvironment(t *testing.T, script string) []string {
 			block = append(block, line)
 		}
 	}
-	start := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "for name in $(env ") })
-	end := -1
-	for i := start; start >= 0 && i < len(lines); i++ {
-		if strings.HasPrefix(lines[i], "export ") {
-			end = i
-		}
-	}
+	start := slices.Index(lines, "# >>> fixture environment")
+	end := slices.Index(lines, "# <<< fixture environment")
 	if len(block) != 1 || start < 0 || end < start {
-		t.Fatalf("windows-fixture.sh no longer has one image line and an unset loop followed by exports")
+		t.Fatalf("windows-fixture.sh no longer has one image line and one marked environment block")
 	}
-	block = append(block, lines[start:end+1]...)
+	block = append(block, lines[start+1:end]...)
 	block = append(block, "env")
 	shell, err := exec.LookPath("sh")
 	if err != nil {
@@ -45,12 +43,19 @@ func wrapperEnvironment(t *testing.T, script string) []string {
 		}
 		t.Fatal(err)
 	}
+	project, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command(shell, "-eu", "-c", strings.Join(block, "\n"))
-	cmd.Env = append(os.Environ(), "CEPH_MSGR_TEST_MODE_REJECTION=mgr", "CEPH_MSGR_TEST_CONNECTION_MODE=crc",
+	cmd.Env = append(os.Environ(), "project_root="+project, "row="+row,
+		"CEPH_MSGR_TEST_MODE_REJECTION=mgr", "CEPH_MSGR_TEST_CONNECTION_MODE=crc",
 		"CEPH_MSGR_TEST_UNREAD_BY_ANY_INPUT=1", "CEPH_MSGR_MONITORS=192.0.2.10:3300")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("the wrapper's environment block failed: %v", err)
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	var env []string
 	for _, line := range strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n") {
@@ -59,36 +64,97 @@ func wrapperEnvironment(t *testing.T, script string) []string {
 		}
 	}
 	slices.Sort(env)
-	return env
+	return env, nil
 }
 
-// The Windows wrapper hands its controller exactly the environment the real
-// fixture admission accepts: every CEPH_MSGR_TEST_ name it exports is a
-// fixture input, and nothing inherited survives.
+// pythonOutput runs one of the repository's Python tools from the project root.
+func pythonOutput(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("python3", args...)
+	cmd.Dir = filepath.Join("..", "..")
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("python3 %v: %v: %s", args, err, stderr.String())
+	}
+	return string(out)
+}
+
+// windowsRows are the catalog rows the Windows driver starts fixtures for.
+func windowsRows(t *testing.T) []string {
+	t.Helper()
+	rows := strings.Fields(pythonOutput(t, filepath.Join("tools", "windows_interop.py"), "rows"))
+	if len(rows) == 0 {
+		t.Fatal("tools/windows_interop.py declares no catalog row")
+	}
+	return rows
+}
+
+// The Windows wrapper hands its controller exactly the environment the
+// native workflow forwards for each catalog row the Windows driver runs
+// (tools/scenario_plan.py env), the real fixture admission accepts it, and
+// nothing inherited survives.
 func TestWindowsWrapperEnvironmentIsAdmittedByTheFixture(t *testing.T) {
 	script, err := os.ReadFile(filepath.Join("..", "windows-fixture.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := wrapperEnvironment(t, string(script))
-	p, err := loadEnvironmentProfile(env)
+	for _, row := range windowsRows(t) {
+		t.Run(row, func(t *testing.T) {
+			env, err := wrapperEnvironment(t, string(script), row)
+			if err != nil {
+				t.Fatalf("the wrapper refuses the row: %v", err)
+			}
+			var want []string
+			for _, line := range strings.Split(pythonOutput(t, filepath.Join("tools", "scenario_plan.py"), "env", row), "\n") {
+				if line == "" {
+					continue
+				}
+				name, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+				if !ok || !strings.HasPrefix(line, "export CEPH_MSGR_") {
+					t.Fatalf("scenario_plan.py env printed %q", line)
+				}
+				if value == "''" {
+					value = ""
+				}
+				want = append(want, name+"="+strings.Trim(value, "'"))
+			}
+			slices.Sort(want)
+			if !slices.Equal(env, want) {
+				t.Fatalf("the wrapper exports %v, want the row's forwarded environment %v", env, want)
+			}
+			p, err := loadEnvironmentProfile(env)
+			if err != nil {
+				t.Fatalf("the fixture refuses the Windows wrapper's environment: %v", err)
+			}
+			if p.runtime != "host" || p.ipFamily != "4" || p.modeRejection != "" ||
+				!strings.HasPrefix(p.image, "quay.io/ceph/ceph:v20.2.4@sha256:") {
+				t.Fatalf("the Windows wrapper's profile is %+v", p)
+			}
+		})
+	}
+}
+
+// The wrapper starts no fixture for a row the Windows relay cannot serve:
+// another runtime, IPv6, or no row at all.
+func TestWindowsWrapperRefusesRowsOutsideTheRelay(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "windows-fixture.sh"))
 	if err != nil {
-		t.Fatalf("the fixture refuses the Windows wrapper's environment: %v", err)
+		t.Fatal(err)
 	}
-	var names []string
-	for _, entry := range env {
-		name, _, _ := strings.Cut(entry, "=")
-		names = append(names, name)
-	}
-	want := []string{"CEPH_MSGR_TEST_CONNECTION_MODE", "CEPH_MSGR_TEST_IMAGE", "CEPH_MSGR_TEST_IP_FAMILY",
-		"CEPH_MSGR_TEST_KEY_TYPE", "CEPH_MSGR_TEST_MGR_COUNT", "CEPH_MSGR_TEST_RUNTIME", "CEPH_MSGR_TEST_SERVICE_CIPHER"}
-	if !slices.Equal(names, want) {
-		t.Fatalf("the wrapper exports %v, want %v", names, want)
-	}
-	if p.runtime != "host" || p.keyType != "aes256k" || p.serviceCipher != "aes256k" || p.ipFamily != "4" ||
-		p.mgrCount != "2" || p.connectionMode != "secure" || p.modeRejection != "" ||
-		!strings.HasPrefix(p.image, "quay.io/ceph/ceph:v20.2.4@sha256:") {
-		t.Fatalf("the Windows wrapper's profile is %+v", p)
+	for row, want := range map[string]string{
+		"osd.aes256k.ip4.osd-store-bluestore":      "does not use the host runtime",
+		"mon-mgr.aes256k.ip6.host.idle-1":          "is not IPv4",
+		"mon-mgr.aes256k.ip4.host.no-such-variant": "has no forwarded environment",
+	} {
+		t.Run(row, func(t *testing.T) {
+			env, err := wrapperEnvironment(t, string(script), row)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("the wrapper's block for %s = %v, %v; want a refusal %q", row, env, err, want)
+			}
+		})
 	}
 }
 

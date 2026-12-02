@@ -16,6 +16,8 @@ PROJECT = Path(__file__).resolve().parent.parent
 FIXTURE = PROJECT / "integration/windows-fixture.sh"
 SHELL = shutil.which("sh")
 VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
+# A catalog row the Windows driver runs (tools/windows_interop.py PROFILES).
+ROW = "osd.aes256k.ip4.host"
 
 # An independent provider implements the published marker contract. It never
 # starts Docker or Ceph; all state belongs to one test's temporary directory.
@@ -55,6 +57,15 @@ while time.monotonic() < deadline:
         (out / "diagnostics-count").write_text(str(count))
         (out / "provider.diagnostics").unlink()
         (out / "provider.diagnostics.done").touch()
+    if (out / "provider.finish").exists():
+        if mode == "finish-error":
+            # A failed finish step ends serve: its cause, its cleanup and
+            # provider.stopped, never provider.finished.
+            (out / "provider.error").write_text("mock finish failed\n")
+            (out / "provider.stopped").touch()
+            sys.exit(1)
+        (out / "provider.finish").unlink()
+        (out / "provider.finished").touch()
     if (out / "provider.stop").exists():
         if mode == "cleanup-error":
             # Cleanup failure has its own marker, independently of operation
@@ -114,9 +125,9 @@ esac
         return subprocess.run([SHELL, str(FIXTURE), action, str(self.out), str(self.diag)],
                               env=self.env, text=True, capture_output=True, timeout=10)
 
-    def launch(self):
+    def launch(self, row=ROW):
         log = (self.root / "provider.log").open("w", encoding="utf-8")
-        provider = subprocess.Popen([SHELL, str(FIXTURE), "start", str(self.out), str(self.diag)],
+        provider = subprocess.Popen([SHELL, str(FIXTURE), "start", str(self.out), str(self.diag), row],
                                     env=self.env, stdout=log, stderr=subprocess.STDOUT)
         self.providers.append((provider, log))
         return provider
@@ -158,10 +169,9 @@ esac
         captured = json.loads((self.out / "captured.json").read_text())
         self.assertEqual(captured["args"], ["serve", "-project", str(PROJECT), "-output", str(self.out),
                                             "-diagnostics", str(self.diag)])
-        self.assertEqual({key: value for key, value in captured["env"].items() if key != "CEPH_MSGR_TEST_IMAGE"}, {
-            "CEPH_MSGR_TEST_KEY_TYPE": "aes256k", "CEPH_MSGR_TEST_SERVICE_CIPHER": "aes256k",
-            "CEPH_MSGR_TEST_IP_FAMILY": "4", "CEPH_MSGR_TEST_MGR_COUNT": "2",
-            "CEPH_MSGR_TEST_CONNECTION_MODE": "secure", "CEPH_MSGR_TEST_RUNTIME": "host"})
+        # Exactly the row's forwarded environment; nothing inherited survives.
+        self.assertEqual(captured["env"], row_environment(ROW))
+        self.assertEqual(captured["env"]["CEPH_MSGR_TEST_OSD"], "1")
         self.assertIn("@sha256:", captured["env"]["CEPH_MSGR_TEST_IMAGE"])
         for count in (1, 2):
             diagnostics = self.action("diagnostics")
@@ -286,6 +296,62 @@ esac
         self.assertNotEqual(diagnostics.returncode, 0)
         self.assertIn("stopped before collecting diagnostics", diagnostics.stderr)
         self.assertFalse((self.out / "provider.diagnostics.done").exists())
+
+
+    def test_finish_waits_for_the_controller_to_finish(self):
+        provider = self.start_provider()
+        finished = self.action("finish")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertTrue((self.out / "provider.finished").exists())
+        self.assertFalse((self.out / "provider.finish").exists())
+        self.assertIsNone(provider.poll())
+        self.assertEqual(self.action("stop").returncode, 0)
+        self.assertEqual(provider.wait(timeout=5), 0)
+
+    def test_a_failed_finish_is_not_reported_as_finished(self):
+        self.env["MOCK_PROVIDER_MODE"] = "finish-error"
+        provider = self.start_provider()
+        finished = self.action("finish")
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertIn("before finishing", finished.stderr)
+        self.assertFalse((self.out / "provider.finished").exists())
+        self.assertEqual(provider.wait(timeout=5), 1)
+        # Its cleanup is still confirmed separately.
+        self.assertEqual(self.action("stop").returncode, 0)
+
+    def test_finish_needs_a_launched_controller(self):
+        finished = self.action("finish")
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertIn("was not launched", finished.stderr)
+
+    def test_a_row_outside_the_relay_starts_no_controller(self):
+        for row, reason in (("osd.aes256k.ip4.osd-store-bluestore", "does not use the host runtime"),
+                            ("mon-mgr.aes256k.ip6.host.idle-1", "is not IPv4"),
+                            ("no-such-row", "has no forwarded environment")):
+            with self.subTest(row=row):
+                provider = self.launch(row)
+                self.assertEqual(provider.wait(timeout=10), 2)
+                self.assertIn(reason, (self.root / "provider.log").read_text())
+                self.assertFalse((self.out / "provider.pid").exists())
+                self.assertFalse((self.root / "docker-calls").exists())
+
+    def test_start_requires_a_row(self):
+        started = subprocess.run([SHELL, str(FIXTURE), "start", str(self.out), str(self.diag)],
+                                 env=self.env, text=True, capture_output=True, timeout=10)
+        self.assertEqual(started.returncode, 2)
+        self.assertIn("usage:", started.stderr)
+        self.assertFalse((self.out / "provider.pid").exists())
+
+
+def row_environment(row):
+    """The row's environment as tools/scenario_plan.py env prints it."""
+    printed = subprocess.run([sys.executable, str(PROJECT / "tools/scenario_plan.py"), "env", row],
+                             check=True, text=True, capture_output=True, timeout=60).stdout
+    environment = {}
+    for line in printed.splitlines():
+        name, value = line.removeprefix("export ").split("=", 1)
+        environment[name] = shlex.split(value)[0] if value != "''" else ""
+    return environment
 
 
 if __name__ == "__main__":
