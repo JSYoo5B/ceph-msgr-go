@@ -22,6 +22,12 @@ ROOT = Path(__file__).resolve().parent.parent
 INVENTORY = Path(".github/scenarios/fuzz-targets.json")
 TEST = re.compile(r"Fuzz[A-Za-z0-9_]+\Z")
 PACKAGE = re.compile(r"[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\Z")
+# Fuzzing time of each target in CI, and the two bounds of one target: the Go
+# test binary's own -timeout and the process limit that also covers its build.
+# tools/test_platform_fuzz_budget.py budgets the platform fuzz job from these.
+CI_FUZZTIME = "20s"
+TARGET_GO_TIMEOUT = "90s"
+TARGET_PROCESS_TIMEOUT = 120
 
 
 def inventory(root):
@@ -86,10 +92,22 @@ def completed(text, name):
             and not any(e.get("Action") in ("fail", "skip") for e in events))
 
 
+def write_results(output, fuzztime, targets, rows, complete):
+    """results.json after every target: a run stopped from outside (a step or
+    job limit) leaves the targets it finished and "complete": false."""
+    report = {"version": 1, "fuzztime": fuzztime, "expected": len(targets),
+              "complete": complete, "results": rows}
+    partial = output / "results.json.partial"
+    partial.write_text(json.dumps(report, indent=2) + "\n")
+    os.replace(partial, output / "results.json")
+
+
 def run_targets(root, targets, output, fuzztime):
     output.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ, CGO_ENABLED="0", GOWORK="off")
     rows = []
+    complete = False
+    write_results(output, fuzztime, targets, rows, complete)
     try:
         for index, (package, name) in enumerate(targets):
             log = output / ("%02d-%s.jsonl" % (index, name))
@@ -98,8 +116,9 @@ def run_targets(root, targets, output, fuzztime):
                 try:
                     result = subprocess.run(["go", "test", "-mod=readonly", "-json", "./" + package,
                                              "-run", "^$", "-fuzz", "^" + name + "$", "-fuzztime=" + fuzztime,
-                                             "-parallel=2", "-timeout=90s"], cwd=root, env=env,
-                                            stdout=stream, stderr=subprocess.STDOUT, timeout=120)
+                                             "-parallel=2", "-timeout=" + TARGET_GO_TIMEOUT], cwd=root, env=env,
+                                            stdout=stream, stderr=subprocess.STDOUT,
+                                            timeout=TARGET_PROCESS_TIMEOUT)
                 except subprocess.TimeoutExpired:
                     outcome = "timeout"
                 else:
@@ -111,9 +130,10 @@ def run_targets(root, targets, output, fuzztime):
                         pass
             rows.append({"package": package, "test": name, "outcome": outcome, "log": log.name})
             print("%s/%s: %s" % (package, name, outcome), flush=True)
+            write_results(output, fuzztime, targets, rows, complete)
+        complete = True
     finally:
-        (output / "results.json").write_text(json.dumps({"version": 1, "fuzztime": fuzztime,
-                                                        "expected": len(targets), "results": rows}, indent=2) + "\n")
+        write_results(output, fuzztime, targets, rows, complete)
     return 0 if len(rows) == len(targets) and all(row["outcome"] == "passed" for row in rows) else 1
 
 
@@ -122,8 +142,8 @@ def main(argv=None):
     parser.add_argument("command", choices=("verify", "run"))
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--fuzztime", choices=("1s", "20s"), default="20s",
-                        help="1s is a smoke run; CI uses 20s per target")
+    parser.add_argument("--fuzztime", choices=("1s", CI_FUZZTIME), default=CI_FUZZTIME,
+                        help="1s is a smoke run; CI uses %s per target" % CI_FUZZTIME)
     args = parser.parse_args(argv)
     try:
         targets = verify(args.root)

@@ -99,7 +99,11 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 - Capabilities: `integration/fixture/capability.go`.
 - Fixed check suites: the jobs of `.github/workflows/platform-checks.yml`
   (`unit`, `fixture-tools`, `race`, `fuzz`, `windows-ceph`).
-- Fuzz targets: `fuzz-targets.json` (`tools/fuzz_targets.py`).
+- Fuzz targets: `fuzz-targets.json` (`tools/fuzz_targets.py`). The `fuzz`
+  job runs every registered target for 20 s, one after another;
+  `tools/test_platform_fuzz_budget.py` sizes its runner step bound by the
+  number of registered targets, so a registration past that bound raises
+  the step and job limits instead of shortening the fuzz time.
 
 ## Local commands
 
