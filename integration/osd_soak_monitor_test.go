@@ -290,7 +290,8 @@ func (m *soakMonitor) finish(ctx context.Context, duration time.Duration) []stri
 		m.sampler.Close()
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.problems = soakMonitorProblems(m.renewals, m.samples, duration)
+		// Never null in the receipt: the validator requires an empty list.
+		m.problems = append([]string{}, soakMonitorProblems(m.renewals, m.samples, duration)...)
 		renewals := make([]soakRenewal, 0, len(m.renewals))
 		for _, r := range m.renewals {
 			renewals = append(renewals, *r)
