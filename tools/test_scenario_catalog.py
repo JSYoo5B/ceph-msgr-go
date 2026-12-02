@@ -165,7 +165,7 @@ class RevisionTests(unittest.TestCase):
             self.assertIn(message, str(raised.exception))
 
     def test_ci_command_plans_the_revision_with_the_trusted_planner(self):
-        text = (catalog.ROOT / ".github/workflows/ci-command.yml").read_text(encoding="utf-8")
+        text = (catalog.ROOT / ".github/workflows/ci-command-request.yml").read_text(encoding="utf-8")
         step = text.split("- name: Resolve the selectors against the tested revision", 1)[1].split("- name:", 1)[0]
         self.assertIn('python3 tools/scenario_plan.py plan --revision "$SHA"', step)
         self.assertNotIn("git show", step)

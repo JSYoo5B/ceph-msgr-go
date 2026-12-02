@@ -160,8 +160,10 @@ class OutputTests(unittest.TestCase):
 
     def test_manual_dispatch_preserves_the_trusted_workflow_boundary(self):
         from pathlib import Path
-        text = (Path(__file__).resolve().parents[1] / ".github/workflows/ci-command.yml").read_text(encoding="utf-8")
-        refusal = text.split("  refuse-branch:", 1)[1].split("  request:", 1)[0]
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        outer = (workflows / "ci-command.yml").read_text(encoding="utf-8")
+        text = (workflows / "ci-command-request.yml").read_text(encoding="utf-8")
+        refusal = outer.split("  refuse-branch:", 1)[1].split("  serve:", 1)[0]
         self.assertNotIn("actions/checkout", refusal)
         self.assertNotIn(": write", refusal)
         self.assertIn("github.ref != format('refs/heads/{0}'", refusal)

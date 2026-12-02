@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Strict parser and authorization for the `/ci run` pull-request command.
 
-Run by .github/workflows/ci-command.yml from the default branch. Every input
-arrives through environment variables, never through shell interpolation of the
-comment. The tool decides only whether a request is acceptable and which
-selectors it names; resolving the names against the tested revision's catalog is
-tools/scenario_plan.py's job.
+Run by .github/workflows/ci-command.yml and ci-command-request.yml from the
+default branch. Every input arrives through environment variables, never
+through shell interpolation of the comment. The tool decides only whether a
+request is acceptable and which selectors it names; resolving the names
+against the tested revision's catalog is tools/scenario_plan.py's job.
 
 Grammar (one command per comment, on its own line):
 
