@@ -197,7 +197,7 @@ func monitorReclaimRefusals(ctx context.Context, monitors []monitorLogSource, na
 func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, name string, daemon testcontainers.Container, scanAlways bool) (managerRefusal, error) {
 	line, start, err := nativeManagerRejection(ctx, daemon)
 	if err != nil || line == "" && !scanAlways {
-		return managerRefusal{Line: line}, err
+		return managerRefusal{Line: line, Start: start}, err
 	}
 	started, _, err := cephLogEntryTime(start)
 	if err != nil {
@@ -215,9 +215,12 @@ func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, name string, 
 	if err != nil {
 		return managerRefusal{}, err
 	}
-	return managerRefusal{Line: line, Refused: refused}, nil
+	return managerRefusal{Line: line, Refused: refused, Start: start}, nil
 }
 
+// controlManagerAuthRequest answers "<id> <name> <paused GID> [expiry]" for
+// the native MGR preparation acceptance with one managerPauseObservation of
+// mgr.<name>; "expiry" also reads the owned MONs' managerBeaconExpiry.
 func (c *fixtureCluster) controlManagerAuthRequest(ctx context.Context, out string) error {
 	var fields []string
 	var err error
@@ -226,26 +229,51 @@ func (c *fixtureCluster) controlManagerAuthRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.nativeMgrPreparation != "1" {
+		if len(fields) != 3 && (len(fields) != 4 || fields[3] != "expiry") || c.profile.nativeMgrPreparation != "1" {
 			return errors.New("native MGR rejection observation is restricted to its opt-in acceptance fixture")
 		}
-		daemon, err := c.daemon(ctx, "mgr", fields[1])
+		paused, err := strconv.ParseUint(fields[2], 10, 64)
+		if err != nil || paused == 0 {
+			return errors.New("native MGR rejection observation needs the paused standby GID")
+		}
+		daemons, owned, err := c.ownedManagers(ctx)
 		if err != nil {
 			return err
 		}
-		status, err := observe(c.cluster).ManagerStatus(ctx)
+		daemon, names := daemons[fields[1]], make(map[string]bool)
+		for _, name := range owned {
+			names[name] = true
+		}
+		if daemon == nil {
+			return fmt.Errorf("native MGR rejection observation of unowned mgr.%s", fields[1])
+		}
+		observation := managerPauseObservation{Started: time.Now().UTC(), Daemon: "mgr." + fields[1], PausedGID: paused}
+		if len(fields) == 4 {
+			expiry, err := c.readManagerBeaconExpiry(ctx)
+			if err != nil {
+				return err
+			}
+			observation.BeaconExpiry = &expiry
+		}
+		// The refusal is read before the map (managerPauseObservation).
+		refusal, err := c.nativeManagerRefusal(ctx, fields[1], daemon, false)
 		if err != nil {
 			return err
 		}
-		rejection, _, err := nativeManagerRejection(ctx, daemon)
+		state, err := c.observeManagerMap(ctx)
 		if err != nil {
 			return err
 		}
-		present := status.ActiveName == fields[1]
-		for _, standby := range status.Standbys {
-			present = present || standby.Name == fields[1]
+		identities, err := managerPreparationIdentities(state, names)
+		if err != nil {
+			return err
 		}
-		data, err := json.Marshal(map[string]any{"daemon": "mgr." + fields[1], "missing": !present, "native_rejection": rejection, "status": status})
+		observation.Finished = time.Now().UTC()
+		observation.Epoch, observation.GID, observation.Missing = state.Epoch, identities[fields[1]], identities[fields[1]] == 0
+		observation.ProcessStart, observation.Rejection, observation.Refused = refusal.Start, refusal.Line, refusal.Refused
+		observation.State = classifyManagerPause(paused, observation.GID, refusal)
+		observation.ManagerStatus = state
+		data, err := json.Marshal(observation)
 		if err != nil {
 			return err
 		}
