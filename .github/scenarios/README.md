@@ -296,3 +296,55 @@ rows of a revision that declares them.
 Only a same-repository pull request that changes nothing but `README.md` or
 `THIRD_PARTY_NOTICES.md` may skip basic and quality work
 (`tools/ci_change_plan.py`); a skipped check is not success evidence.
+
+## Required pull request checks
+
+The `main` ruleset requires `Build, lint and unit tests` and `Fixture build
+and unit checks without a cluster` from GitHub Actions. GitHub evaluates an
+Actions check for a required status check only when its workflow run was
+started by `push`, `pull_request`, `pull_request_review`,
+`pull_request_target`, `deployment` or `deployment_status`; a
+`workflow_dispatch` run is not evaluated
+([troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
+In this repository `Basic CI` reaches a pull request head only through its
+`pull_request` trigger (its `push` trigger is limited to `main`), so those
+two checks come from the run that the pull request's own `opened`,
+`synchronize` or `reopened` activity starts. A manual dispatch of
+`Basic CI` on the head or on the test-merge commit runs the same jobs but
+cannot fill them, and the merge gate keeps reporting them as expected.
+
+The merge policy also needs `Quality tooling tests` and every
+`Vulnerabilities (...)` job of `Code quality` to succeed. Those are not
+ruleset contexts, and the policy does not restrict the event: a successful
+`Code quality` run dispatched on the exact head under review is valid
+evidence for them.
+
+When a head has no `pull_request` run of `Basic CI`
+(`gh api "repos/{owner}/{repo}/actions/runs?head_sha=<sha>"`), first rule
+out the reasons GitHub starts none while working normally
+([`pull_request` event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)):
+a merge conflict (`mergeable: false`, `mergeable_state: dirty`; resolve it
+instead of re-triggering), the trigger configuration of the pull request's
+workflows (activity `types`, `branches` and `paths` filters; none are set
+on the `pull_request` triggers of `ci.yml`, `code.yml` and
+`structural-collect.yml` today), a skip instruction such as `[skip ci]` in
+the head commit message, and a fork pull request whose workflows still need
+a maintainer's approval. A workflow GitHub cannot parse leaves a failed run,
+and a concurrency group or a job condition leaves a canceled or skipped one,
+so those show up in the list. Only with all of this ruled out is an
+undelivered event a candidate; compare the time with GitHub's status page.
+On 2026-12-02 one push and one newly opened same-repository pull request,
+both mergeable, without filters or skip instructions, started no workflow
+while a GitHub Actions and webhooks incident was open. That is a correlated
+observation; GitHub has not published its cause.
+
+To recover such a candidate, let GitHub report Actions processing as
+recovered first, then deliver the event once: push one empty commit
+(exercised on 2026-12-02: it started all three pull request workflows within
+seconds), or close and reopen the pull request, which keeps the reviewed
+head SHA (GitHub's default `reopened` activity type; not yet exercised
+here). An empty commit changes the head, so a review pinned to the old SHA
+has to be renewed for the new one. If that one attempt starts nothing,
+record the cause as unresolved and go back to the checks above instead of
+pushing again. Never create a status for a required context by hand or relax
+the ruleset to get a merge through.
