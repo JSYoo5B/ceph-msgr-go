@@ -3,6 +3,16 @@ name: Code quality
 on:
   pull_request:
   workflow_dispatch:
+  # Runs on the default branch write the Go caches every pull request reads
+  # (tools/go_cache.py); pull requests never save. A push runs when the key's
+  # inputs change, the weekly schedule refreshes toolchain patch releases.
+  push:
+    branches: [main]
+    paths:
+      - '**/go.mod'
+      - '**/go.sum'
+      - '.github/workflows/code.yml'
+      - 'tools/go_cache.py'
   schedule:
     - cron: '17 5 * * 1'
 
@@ -25,7 +35,8 @@ jobs:
 
   lint:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    # Default-branch runs (push, schedule) also write this job's Go caches.
+    if: ${{ !cancelled() }}
     name: Static analysis advisory (${{ matrix.module }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -42,9 +53,19 @@ jobs:
         if: needs.changes.outputs.docs_only != 'true'
         with:
           go-version: '1.27.x'
-          cache-dependency-path: |
-            go.sum
-            integration/fixture/go.sum
+          cache: false
+      - name: Locate the Go caches
+        id: go_cache
+        if: needs.changes.outputs.docs_only != 'true'
+        run: python3 tools/go_cache.py locate lint-${{ strategy.job-index }}
+      - name: Restore the Go caches
+        id: go_cache_restore
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
+          restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Collect static analysis diagnostics
         if: needs.changes.outputs.docs_only != 'true'
         id: lint
@@ -54,6 +75,12 @@ jobs:
           version: v2.15.0
           working-directory: ${{ matrix.module }}
           args: --timeout=10m --output.json.path=${{ runner.temp }}/lint.json
+      - name: Save the Go caches from the default branch
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
       - name: Record advisory outcome
         if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
         env:
@@ -76,7 +103,8 @@ jobs:
 
   tooling:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true' }}
+    # Default-branch runs (push, schedule) also write this job's Go caches.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Quality tooling tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -87,6 +115,17 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.25.x'
+          cache: false
+      - name: Locate the Go caches
+        id: go_cache
+        run: python3 tools/go_cache.py locate tooling
+      - name: Restore the Go caches
+        id: go_cache_restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
+          restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Install linter for analyzer regression controls
         uses: golangci/golangci-lint-action@v9
         with:
@@ -94,6 +133,12 @@ jobs:
           install-only: true
       - run: go -C tools/quality test -mod=readonly ./...
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Save the Go caches from the default branch
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
 
   vulnerabilities:
     needs: changes
@@ -130,6 +175,20 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: false
+      # One restore of the module and build caches both toolchains share,
+      # before the scanner install writes to them (tools/go_cache.py).
+      - name: Locate the Go caches
+        id: go_cache
+        if: needs.changes.outputs.docs_only != 'true'
+        run: python3 tools/go_cache.py locate vuln-${{ matrix.id }}
+      - name: Restore the Go caches
+        id: go_cache_restore
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
+          restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Install pinned scanner
         if: needs.changes.outputs.docs_only != 'true'
         run: GOBIN="$RUNNER_TEMP/quality-bin" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
@@ -138,9 +197,7 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
           check-latest: true
-          cache-dependency-path: |
-            go.sum
-            integration/fixture/go.sum
+          cache: false
       - name: Scan module and apply reachability policy
         if: needs.changes.outputs.docs_only != 'true'
         working-directory: ${{ matrix.module }}
@@ -157,6 +214,12 @@ jobs:
           python3 "$GITHUB_WORKSPACE/.github/scripts/check_vulns.py" "$RUNNER_TEMP/vulnerabilities.json" "${policy_args[@]}" 2>&1 | tee "$RUNNER_TEMP/vulnerabilities.txt" || result=$?
           cat "$RUNNER_TEMP/vulnerabilities.txt" >> "$GITHUB_STEP_SUMMARY"
           exit "$result"
+      - name: Save the Go caches from the default branch
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve scan evidence
         if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
