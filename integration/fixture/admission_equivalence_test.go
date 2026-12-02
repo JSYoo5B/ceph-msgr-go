@@ -685,7 +685,10 @@ func legacyModes(p profile, err error) admissionModes {
 	m.Probe = flags(legacyValidateIgnoreCacheProbeProfile(p, run) == nil)
 	m.Auth, m.Service = legacyFixtureTicketTTLs(p)
 	m.Cleanup = legacyCleanupBudget(p)
-	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" && run == legacyOSDSoakSelector {
+	// The one intended change since the migration: the soak devices apply to
+	// every admitted soak selection, a single workload as well as the pair
+	// (#305), where the legacy admission sized only the pair's selector.
+	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
 		m.BlockSize = 4 << 30
 	}
 	m.RBDReplicas = legacyRBDReplicas(run)
