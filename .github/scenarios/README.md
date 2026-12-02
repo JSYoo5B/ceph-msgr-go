@@ -296,3 +296,36 @@ rows of a revision that declares them.
 Only a same-repository pull request that changes nothing but `README.md` or
 `THIRD_PARTY_NOTICES.md` may skip basic and quality work
 (`tools/ci_change_plan.py`); a skipped check is not success evidence.
+
+## Required pull request checks
+
+The `main` ruleset requires `Build, lint and unit tests` and `Fixture build
+and unit checks without a cluster` from GitHub Actions, and merging also
+needs the `Quality tooling tests` and every `Vulnerabilities (...)` job of
+`Code quality`. They count only from the `Basic CI` and `Code quality` runs
+that the pull request's own `pull_request` event (`opened`, `synchronize` or
+`reopened`) starts for its head. A manual dispatch of the same workflows on
+the head or on the test-merge commit runs the same jobs and lists them among
+that commit's check runs, but GitHub leaves dispatched check suites out of
+the commit's status rollup, and the merge gate keeps reporting the required
+checks as expected. Such a run is evidence about the tree it ran, never a
+substitute for the pull request's own checks.
+
+A head with no run of event `pull_request` at all
+(`gh api "repos/{owner}/{repo}/actions/runs?head_sha=<sha>"`) did not get its
+event processed. An invalid workflow still leaves a failed run, and a
+concurrency group or a job condition leaves a canceled or skipped one, so an
+empty list points at event delivery rather than at the workflows; compare it
+with GitHub's status page. On 2026-12-02, during a GitHub Actions and
+webhooks incident, one push and one newly opened pull request started no
+workflow while the workflows and the ruleset were unchanged.
+
+To recover, let GitHub report Actions processing as recovered first, then
+deliver the event once: push one empty commit (exercised here: it started
+all three pull request workflows within seconds), or close and reopen the
+pull request, which keeps the reviewed head SHA (GitHub's default
+`reopened` activity type; not yet exercised here). An empty commit changes
+the head, so a review pinned to the old SHA has to be renewed for the new
+one. If that one attempt starts nothing, the outage is not over; do not push
+again. Never create a status for a required context by hand or relax the
+ruleset to get a merge through.
