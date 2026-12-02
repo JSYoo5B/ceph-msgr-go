@@ -113,6 +113,7 @@ func TestCephOSDErasureOptimizedK2M2CopyFromSnapshotSourceIntegration(t *testing
 
 func copyErasureSnapshotChange(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, facts erasureFacts, cell copyErasureSnapshotCell, receipt *copyChunkMutationReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("ecsnap-%d%s", cell.code, copyPinnedSuffix(cell.pinned)))
+	r.rejectedHistory = &receipt.RejectedHistory
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
 	facts.checkPlacement(t, r.srcRoute)
 	r.lowerCopyChunk(&receipt.ChunkRestore, nil)
@@ -314,6 +315,7 @@ func runCopyErasureToErasure(t *testing.T, pair erasureCopyPair, name string) {
 
 func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, srcFacts, dstFacts erasureFacts, limit int, cell copyErasureToErasureCell, receipt *copyChunkMutationReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("ec2ec-%d-%s%s", cell.code, cell.source, copyPinnedSuffix(cell.pinned)))
+	r.rejectedHistory = &receipt.RejectedHistory
 	dstFacts.checkPlacement(t, r.dstRoute)
 	r.chunkMax = limit
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID

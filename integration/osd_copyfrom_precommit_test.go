@@ -452,6 +452,7 @@ func TestCephOSDCopyFromPrecommitLossIntegration(t *testing.T) {
 
 func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, gate *copyStallGate, tc copyPrimaryChangeCase, receipt *copyPrecommitReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("precommit-%d", tc.code))
+	r.rejectedHistory = &receipt.RejectedHistory
 	primary := r.dstRoute.ID
 	stalled := &receipt.Stalled
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), primary

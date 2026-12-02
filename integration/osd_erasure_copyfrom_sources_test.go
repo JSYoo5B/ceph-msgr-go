@@ -114,6 +114,7 @@ func TestCephOSDErasureOptimizedK2M2CopyFromSourceChunksIntegration(t *testing.T
 
 func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, facts erasureFacts, cell copyErasureSourceCell, receipt *copyChunkMutationReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("ecsrc-%d-%t%s", cell.code, cell.changed, copyPinnedSuffix(cell.pinned)))
+	r.rejectedHistory = &receipt.RejectedHistory
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
 	facts.checkPlacement(t, r.srcRoute)
 	r.lowerCopyChunk(&receipt.ChunkRestore, nil)
@@ -336,6 +337,7 @@ func runCopyErasureChunkLoss(t *testing.T, width erasureWidth, name string) {
 
 func copyErasureChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, facts erasureFacts, limit int, cell copyChunkLossCell, receipt *copyErasureLossReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("ecloss-%d-%s", cell.code, cell.lost))
+	r.rejectedHistory = &receipt.RejectedHistory
 	facts.checkPlacement(t, r.dstRoute)
 	r.chunkMax = limit
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
@@ -772,6 +774,7 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 // and calls it once the frozen OSD is resumed.
 func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, facts erasureFacts, width erasureWidth, limit int, cell copyChunkLossCell, receipt *copyErasureLossReceipt, sourceK int, kind copyHeldCopy) *copyErasureHold {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("echeld-%d%s", cell.code, kind.suffix()))
+	r.rejectedHistory = &receipt.RejectedHistory
 	facts.checkPlacement(t, r.dstRoute)
 	r.chunkMax = limit
 	primary, frozen := r.heldCommitPlacement(facts, sourceK)
