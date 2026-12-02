@@ -21,9 +21,11 @@ import unittest
 
 import ci_command
 import native_env
+import native_evidence
 import native_terminal
 import native_verdict
 import scenario_plan as plan
+import test_native_evidence
 
 WORKFLOW = plan.ROOT / ".github" / "workflows" / "native-scenarios.yml"
 README = plan.ROOT / ".github" / "scenarios" / "README.md"
@@ -48,6 +50,16 @@ def step(text, name):
     start = text.index("      - name: %s\n" % name)
     end = text.find("\n      - ", start + 1)
     return text[start:] if end < 0 else text[start:end]
+
+
+def architecture_job(entry, architecture="arm64"):
+    """The job an architecture request plans for one row."""
+    return plan.on_architecture(plan.matrix([entry], None), architecture)["include"][0]
+
+
+def admitted_rows(scenarios, architecture="arm64"):
+    """Every row an architecture request may name."""
+    return [entry for entry in scenarios if not plan.architecture_problems(architecture, [entry["id"]], scenarios)]
 
 
 def run_plan(*selectors):
@@ -121,6 +133,8 @@ class ArchitectureSelectionTests(unittest.TestCase):
             ("arch:amd64", ARM64_ROWS[0]): "amd64 is the default and needs no selector",
             ("arch:arm64", "arch:amd64", ARM64_ROWS[0]): "one architecture",
             ("arch:arm64", "no-such-row"): "takes row identifiers only",
+            ("arch:arm64", "rgw.aes256k.ip4.container.t-rgwbackendfault"): "does not run routed RGW checkpoint",
+            ("arch:arm64", "mon-mgr.aes.ip4.release-20.2.3"): "runs rows on the pinned image only",
         }
         for selectors, reason in refused.items():
             with self.subTest(selectors=selectors):
@@ -128,6 +142,61 @@ class ArchitectureSelectionTests(unittest.TestCase):
                 self.assertEqual(status, 2, err)
                 self.assertIsNone(document)
                 self.assertIn(reason, err)
+
+    def test_every_admitted_row_records_all_architecture_observations(self):
+        # A routed RGW checkpoint writes no fixture manifest, a long row has
+        # its own budget, and another image may have no linux/arm64 entry:
+        # an arm64 job of any of them could never be accepted.
+        admitted = admitted_rows(self.scenarios)
+        self.assertTrue(set(ARM64_ROWS) <= {entry["id"] for entry in admitted})
+        for entry in self.scenarios:
+            params = entry["params"]
+            refused = (plan.routed(params) or plan.long_row_minutes(params)
+                       or params.get("image", native_env.IMAGE) != native_env.IMAGE)
+            with self.subTest(row=entry["id"]):
+                self.assertEqual(entry in admitted, not refused)
+
+    def test_every_consumer_of_an_admitted_job_accepts_its_planner_keys(self):
+        # The job's keys beyond the row's own are planner keys, which the
+        # fixture input forwarding leaves out; the evidence contract judges
+        # the job exactly as the same row's amd64 job and records the
+        # architecture.
+        request = {"execution_source": "github-actions", "tested_sha": "a" * 40, "controller_sha": "b" * 40,
+                   "run_id": 1, "attempt": 1}
+
+        def outcome(job):
+            try:
+                return native_evidence.context(dict(request, matrix=job))
+            except native_evidence.EvidenceError as error:
+                return str(error)
+
+        collected = []
+        for entry in admitted_rows(self.scenarios):
+            job = architecture_job(entry)
+            plain = dict(entry["params"], scenario=entry["id"])
+            with self.subTest(row=entry["id"]):
+                self.assertEqual(set(job) - set(entry["params"]), {"scenario", plan.ARCH})
+                self.assertLessEqual(set(job) - set(entry["params"]) - {"scenario"}, native_env.PLANNER_KEYS)
+                self.assertEqual(native_env.environment(job), native_env.environment(plain))
+                self.assertEqual(native_evidence.claimed_family(job), native_evidence.claimed_family(plain))
+                if not native_evidence.claimed_family(job):
+                    continue
+                expected = outcome(plain)
+                if isinstance(expected, str):
+                    self.assertEqual(outcome(job), expected)
+                    continue
+                ctx = outcome(job)
+                self.assertEqual(ctx, dict(expected, **{native_evidence.ARCHITECTURE_KEY: "arm64"}))
+                native_evidence.validate_context(ctx)
+                collected.append(entry["id"])
+        # Among them the capsend and shared-flock rows and the 4-minute soak
+        # row; the 60-minute soak rows are long rows and refused.
+        for sid in ("mds-cephfs-capsend.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscapsendrecovery",
+                    "mds-cephfs-sharedflock-recovery.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfssharedflockrecovery",
+                    "osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-4m"):
+            self.assertIn(sid, collected)
+        self.assertLessEqual({plan.JOB_MINUTES, plan.ARCH}, native_evidence.JOB_KEYS)
+        self.assertLessEqual(native_evidence.JOB_KEYS, native_env.PLANNER_KEYS)
 
     def test_a_row_cannot_choose_its_architecture(self):
         row = dict(self.scenarios[0], params=dict(self.scenarios[0]["params"], arch="arm64"))
@@ -276,6 +345,45 @@ class ArchitectureResultTests(unittest.TestCase):
                 problems, _ = native_verdict.verdict(document, records, sha, 7, 1)
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("job osd.a planned on arm64", problems[0])
+
+
+class ArchitectureEvidenceTests(unittest.TestCase):
+    """A claimed family's bundle on an architecture job records it and
+    requires the fixture's image to be it (native_evidence.py)."""
+
+    def setUp(self):
+        # The capsend bundle fixture of the evidence tests, used as is.
+        self.base = test_native_evidence.NativeEvidenceTests("test_successful_bundle_is_closed_hashed_and_exactly_attributed")
+        self.base.setUp()
+        self.addCleanup(self.base.doCleanups)
+        self.base.request["matrix"] = dict(self.base.request["matrix"], arch="arm64")
+
+    def observe(self, architecture):
+        self.base.raw["fixture-manifest.json"]["architecture"] = architecture
+        self.base.write(self.base.receipts / "fixture-manifest.json", self.base.raw["fixture-manifest.json"])
+
+    def test_an_arm64_bundle_records_and_requires_arm64(self):
+        self.observe("arm64")
+        manifest = self.base.collect()
+        self.assertEqual(manifest[native_evidence.ARCHITECTURE_KEY], "arm64")
+        self.assertEqual(manifest["observed"]["architecture"], "arm64")
+        expected = native_evidence.context(self.base.request)
+        self.assertEqual(native_evidence.verify(self.base.output, expected), manifest)
+        # The same bundle does not stand for a job without the architecture.
+        plain = dict(self.base.request, matrix={key: value for key, value in self.base.request["matrix"].items() if key != "arch"})
+        with self.assertRaises(native_evidence.EvidenceError):
+            native_evidence.verify(self.base.output, native_evidence.context(plain))
+
+    def test_an_arm64_job_whose_fixture_ran_amd64_has_no_bundle(self):
+        self.observe("amd64")
+        with self.assertRaisesRegex(native_evidence.EvidenceError, "architecture-mismatch"):
+            self.base.collect()
+        self.assertFalse(self.base.output.exists())
+
+    def test_a_malformed_architecture_is_refused(self):
+        self.base.request["matrix"]["arch"] = "ARM64"
+        with self.assertRaisesRegex(native_evidence.EvidenceError, "unsupported-architecture"):
+            native_evidence.context(self.base.request)
 
 
 if __name__ == "__main__":
