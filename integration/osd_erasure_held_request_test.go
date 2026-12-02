@@ -380,7 +380,9 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	if nearMiss.Inc == heldIncarnation {
 		nearMiss.Inc++
 	}
-	history := primaryPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss})
+	// The primary's return re-peers the PGs it holds, so the map may still
+	// advance; an epoch-only rejection is retained and captured again.
+	history := settledPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss}, nil)
 	requirePGHistoryOnRoute(t, history, back)
 	if got := history.Targets[0].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Object != hobjectHead(back) || got[0].Version != replayVersion(seedReply) {
 		t.Fatalf("the returned primary's log does not hold the seed write once at %s: %+v", replayVersion(seedReply), got)
@@ -416,7 +418,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 		final.Seconds != mutated || xattrInventory(final)[attr] != string(value) {
 		t.Fatal("native state after the resubmission differs", len(final.Data), final.Version, reply.UserVersion, final.Seconds)
 	}
-	after := primaryPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss})
+	after := settledPGHistory(t, r.ctx, 1, object, []pgHistoryTarget{seedKey, heldKey, nearMiss}, nil)
 	requirePGHistoryOnRoute(t, after, back)
 	if got := after.Targets[1].Locations; len(got) != 1 || got[0].Tier != "log" || got[0].Version != replayVersion(reply) || got[0].Object != hobjectHead(back) ||
 		len(after.Targets[0].Locations) != 1 || len(after.Targets[2].Locations) != 0 {

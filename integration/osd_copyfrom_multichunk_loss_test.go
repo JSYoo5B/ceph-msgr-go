@@ -383,6 +383,7 @@ type copyChunkLossReceipt struct {
 	TempAfter     []int32           `json:"no_temporary_after_recovery_on"`
 	ChunkRestore  bool              `json:"chunk_restored"`
 	ChunkReadback *copyChunkSetting `json:"chunk_restore_readback,omitempty"`
+	pgHistoryRecaptures
 }
 
 // For COPY_FROM and COPY_FROM2, an unversioned copy of a 64 KiB source onto
@@ -455,6 +456,7 @@ func TestCephOSDCopyFromMultiChunkPrimaryLossIntegration(t *testing.T) {
 
 func copyChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, cell copyChunkLossCell, receipt *copyChunkLossReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("chunk-%d-%s", cell.code, cell.lost))
+	r.rejectedHistory = &receipt.RejectedHistory
 	primary := r.dstRoute.ID
 	sourcePrimary, paused := r.separatePrimaries()
 	receipt.SourcePrimary, receipt.Primary, receipt.Paused = sourcePrimary, primary, paused

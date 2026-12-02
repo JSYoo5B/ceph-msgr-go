@@ -103,6 +103,7 @@ type copyChunkMutationReceipt struct {
 	FreshTID      uint64               `json:"fresh_read_tid"`
 	ChunkRestore  bool                 `json:"chunk_restored"`
 	ChunkReadback *copyChunkSetting    `json:"chunk_restore_readback,omitempty"`
+	pgHistoryRecaptures
 }
 
 // judgeChunkAnswer decides whether the answer to a held copy is the one its
@@ -400,6 +401,7 @@ func runCopyChunkOmapEdit(t *testing.T, pinned bool, name string) {
 
 func copyChunkOmapEdit(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, cell copyOmapEditCell, receipt *copyChunkMutationReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("omap-%d-%t%s", cell.code, cell.snapshot, copyPinnedSuffix(cell.pinned)))
+	r.rejectedHistory = &receipt.RejectedHistory
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
 	r.lowerCopyChunk(&receipt.ChunkRestore, &receipt.ChunkReadback)
 	seeded := r.seedDestination()
@@ -604,6 +606,7 @@ func cloneListed(listing snapCLIListing, snap uint64) bool {
 
 func copyChunkSourceRemoval(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, cell copyRemovalCell, receipt *copyChunkMutationReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("removal-%d-%s%s", cell.code, cell.removal, copyPinnedSuffix(cell.pinned)))
+	r.rejectedHistory = &receipt.RejectedHistory
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
 	r.lowerCopyChunk(&receipt.ChunkRestore, &receipt.ChunkReadback)
 	seeded := r.seedDestination()

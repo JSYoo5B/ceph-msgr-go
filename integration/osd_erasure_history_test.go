@@ -74,10 +74,31 @@ func (r pgHistoryTarget) String() string {
 
 // primaryPGHistory takes one bracketed primary snapshot for an object of the
 // owned pool in slot and requires it to be complete. It establishes presence
-// on that primary at that epoch only, never absence.
+// on that primary at that epoch only, never absence. An incomplete capture
+// is written to the test log in full before the test fails, so no later
+// oracle call can replace it.
 func primaryPGHistory(t *testing.T, ctx context.Context, slot int, object string, targets []pgHistoryTarget) pgHistorySnapshot {
 	t.Helper()
-	s := nativePool(t, ctx, "pghistory", map[string]any{"slot": slot, "object": object, "targets": targets}).History
+	s := readPGHistory(t, ctx, slot, object, targets)
+	if !s.Complete || len(s.Failures) != 0 {
+		logPGHistoryRejection(t, "rejected PG-history capture", newPGHistoryRejection(s, targets))
+		t.Fatalf("primary PG-history snapshot is incomplete: %q (code %d, %d bytes)", s.Failures, s.Code, s.Bytes)
+	}
+	return checkPGHistory(t, s, targets)
+}
+
+// readPGHistory runs the oracle's pghistory mode once and returns its
+// receipt unjudged.
+func readPGHistory(t *testing.T, ctx context.Context, slot int, object string, targets []pgHistoryTarget) pgHistorySnapshot {
+	t.Helper()
+	return nativePool(t, ctx, "pghistory", map[string]any{"slot": slot, "object": object, "targets": targets}).History
+}
+
+// checkPGHistory judges a complete snapshot: identical brackets attributed
+// to their primary, its scope, the raw reply against its receipt, and every
+// target counted in the raw reply independently of the oracle's parser.
+func checkPGHistory(t *testing.T, s pgHistorySnapshot, targets []pgHistoryTarget) pgHistorySnapshot {
+	t.Helper()
 	if !s.Complete || len(s.Failures) != 0 {
 		t.Fatalf("primary PG-history snapshot is incomplete: %q (code %d, %d bytes)", s.Failures, s.Code, s.Bytes)
 	}

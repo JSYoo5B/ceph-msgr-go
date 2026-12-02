@@ -101,6 +101,7 @@ type copyLossReceipt struct {
 		Replay      string `json:"replay_version"`
 	} `json:"resubmission"`
 	Final string `json:"native_final"`
+	pgHistoryRecaptures
 }
 
 // nativeDigest summarises one native observation for the receipt.
@@ -276,6 +277,7 @@ func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
 
 func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, cell copyLossCell, receipt *copyLossReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("loss-%d-%d", cell.code, cell.commits))
+	r.rejectedHistory = &receipt.RejectedHistory
 	primary := r.dstRoute.ID
 	if cell.commits == 0 && r.srcRoute.ID != primary {
 		// The paused replicas cannot serve the source read, so the source

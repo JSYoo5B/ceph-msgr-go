@@ -552,6 +552,7 @@ func (r *copyPrimaryChangeRun) writeOmapSource(data, header []byte, entries []ce
 
 func copyThreeChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, cell copyChunkLossCell, receipt *copyThreeChunkReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("three-%d-%s", cell.code, cell.lost))
+	r.rejectedHistory = &receipt.RejectedHistory
 	sourcePrimary, third := r.separatePrimaries()
 	receipt.SourcePrimary, receipt.Primary, receipt.Frozen, receipt.Third = sourcePrimary, r.dstRoute.ID, sourcePrimary, third
 	r.lowerCopyChunk(&receipt.ChunkRestore, &receipt.ChunkReadback)
@@ -645,6 +646,7 @@ type copySourceChangeReceipt struct {
 	FreshTID      uint64            `json:"fresh_read_tid"`
 	ChunkRestore  bool              `json:"chunk_restored"`
 	ChunkReadback *copyChunkSetting `json:"chunk_restore_readback,omitempty"`
+	pgHistoryRecaptures
 }
 
 // judgeSourceChange decides what the held copy's answer must be once the
@@ -736,6 +738,7 @@ func (r *copyPrimaryChangeRun) writeSourceHead(label string, seconds uint32, dat
 func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, cell copySourceChangeCell, receipt *copySourceChangeReceipt) {
 	label := fmt.Sprintf("change-%d-%t-%t", cell.code, cell.snapshot, cell.versioned)
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, label)
+	r.rejectedHistory = &receipt.RejectedHistory
 	sourcePrimary, _ := r.separatePrimaries()
 	receipt.SourcePrimary, receipt.Primary = sourcePrimary, r.dstRoute.ID
 	r.lowerCopyChunk(&receipt.ChunkRestore, &receipt.ChunkReadback)

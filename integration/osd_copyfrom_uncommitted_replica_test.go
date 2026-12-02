@@ -80,6 +80,7 @@ type copyUncommittedReceipt struct {
 	Receiver        copyReplicaTransaction `json:"receiver_transaction"`
 	TriggerReceiver copyReplicaTransaction `json:"trigger_receiver_transaction"`
 	ReceiverSHA     string                 `json:"receiver_snapshot_sha256"`
+	pgHistoryRecaptures
 }
 
 // A stock BlueStore commit stall is armed on the destination replica that
@@ -134,6 +135,7 @@ func TestCephOSDCopyFromUncommittedReplicaIntegration(t *testing.T) {
 
 func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, gate *copyStallGate, tc copyPrimaryChangeCase, receipt *copyUncommittedReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("uncommitted-%d", tc.code))
+	r.rejectedHistory = &receipt.RejectedHistory
 	receipt.SourcePrimary = r.separateSource()
 	receipt.Primary = r.dstRoute.ID
 	frozen, err := copyLossFrozen(r.dstRoute.Acting, r.dstRoute.ID, r.srcRoute.ID, 1)

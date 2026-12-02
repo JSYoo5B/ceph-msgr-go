@@ -298,6 +298,7 @@ func copyErasurePairLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 		snapshot = "-snap"
 	}
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("ecpairloss-%d-%s%s%s", cell.code, cell.lost, snapshot, copyPinnedSuffix(cell.pinned)))
+	r.rejectedHistory = &receipt.RejectedHistory
 	r.chunkMax = limit
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
 	if cell.lost == "source" {

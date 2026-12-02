@@ -220,6 +220,7 @@ func runCopyErasureChunks(t *testing.T, width erasureWidth, name string) {
 
 func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, recovery *copyPrimaryRecovery, facts erasureFacts, limit int, cell copyErasureCell, receipt *copyChunkMutationReceipt) {
 	r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, fmt.Sprintf("ec-%d-%s", cell.code, cell.source))
+	r.rejectedHistory = &receipt.RejectedHistory
 	facts.checkPlacement(t, r.dstRoute)
 	r.chunkMax = limit
 	receipt.SourcePrimary, receipt.Primary = r.separateSource(), r.dstRoute.ID
