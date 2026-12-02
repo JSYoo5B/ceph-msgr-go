@@ -806,6 +806,21 @@ func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
 			a.recordLocked(r)
 			return
 		}
+		if m.Op != cephmsgr.MDSCapOpImport && cephSeqAfter(m.IssueSeq, c.IssueSeq) {
+			// The MDS stamps a cap message with the sequence of the last
+			// reply that issued this cap (CInode::encode_inodestat
+			// set_last_issue). A later one names a reply that was not applied
+			// yet: the native client handles that reply first, on the same
+			// connection. Handled now, a revoke of caps the reply issued would
+			// look like no change and go unacknowledged, and the reply
+			// applied afterwards would restore them (add_update_cap with an
+			// older sequence): the MDS then waits for the acknowledgement
+			// with the lock transition unfinished (#273).
+			r.Note = fmt.Sprintf("deferred until the reply that issued seq %d is applied (tracked %d)", m.IssueSeq, c.IssueSeq)
+			a.pending = append(a.pending, e)
+			a.recordLocked(r)
+			return
+		}
 	}
 	if c == nil {
 		r.Note = "no cap for this inode; dropped as natively"
@@ -1312,16 +1327,22 @@ func (a *cephfsCapAgent) applyReply(name string, r cephmsgr.MDSReply) (cephmsgr.
 			}
 		}
 	}
+	a.applyPendingLocked()
+	return trace, listing, nil
+}
+
+// applyPendingLocked handles, in arrival order, each deferred push whose cap
+// and issuing reply are now applied, and keeps the others deferred.
+func (a *cephfsCapAgent) applyPendingLocked() {
 	pending := a.pending
 	a.pending = nil
 	for _, e := range pending {
-		if c := a.caps[e.Caps.Ino]; c != nil && c.CapID != 0 {
+		if c := a.caps[e.Caps.Ino]; c != nil && c.CapID != 0 && (e.Caps.Op == cephmsgr.MDSCapOpImport || !cephSeqAfter(e.Caps.IssueSeq, c.IssueSeq)) {
 			a.handleCapsLocked(e)
 		} else {
 			a.pending = append(a.pending, e)
 		}
 	}
-	return trace, listing, nil
 }
 
 // linkLocked records the first dentry naming an inode.

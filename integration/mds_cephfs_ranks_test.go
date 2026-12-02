@@ -319,6 +319,7 @@ type nativeMDSCephFSRanksReceipt struct {
 	InFlightOps     []nativeMDSCephFSHistoricOp          `json:"ops_in_flight"`
 	OpsDaemon       *nativeMDSCephFSRanksDaemon          `json:"ops_daemon"`
 	HistoryCoverage *nativeMDSCephFSRanksHistoryCoverage `json:"history_coverage"`
+	Inode           *nativeMDSCephFSRanksInode           `json:"inode"`
 	Complete        bool                                 `json:"complete"`
 	Error           string                               `json:"error"`
 	ElapsedMillis   int64                                `json:"elapsed_ms"`
@@ -481,6 +482,13 @@ func (x *mdsCephFSRanksControl) request(ctx context.Context, action string, args
 				return result, errors.New("native MDS CephFS ranks history coverage differs")
 			}
 		}
+	case "inode":
+		rank, _ := strconv.Atoi(args[0])
+		in := result.Inode
+		if in == nil || in.Rank != int32(rank) || !in.Daemon.same(x.topology.Ranks[rank]) || strconv.FormatUint(in.Ino, 10) != args[1] || in.Locks == nil ||
+			(in.ForwardAllToAuth != "true" && in.ForwardAllToAuth != "false") {
+			return result, errors.New("native MDS CephFS ranks inode receipt differs")
+		}
 	case "log-pause", "log-resume":
 		r, d := result.Runtime, x.topology.Ranks[0]
 		want := map[string]string{"log-pause": "applied", "log-resume": "restored"}[action]
@@ -599,9 +607,20 @@ type ranksStatusSample struct {
 // CHARMAP with two ranks: the stock client marks a Go-created directory
 // case-insensitive (NFKC) and creates a seed subdirectory in it, and the
 // directory is then pinned to rank 1, so its inode stays with rank 0 and
-// rank 1 holds the fragment. Rank 0 reports the charmap in a GETATTR
-// InodeStat. A default session's MKDIR in the directory, sent to rank 0, is
-// forwarded to rank 1, which refuses it with -EPERM. A second Go client with
+// rank 1 holds the fragment. Both daemons' `dump inode` prove that placement
+// and report mds_forward_all_requests_to_auth false. Rank 0 reports the
+// charmap in a GETATTR InodeStat and issues Fs; that reply is held. A default
+// session's MKDIR in the directory, sent to rank 0, is forwarded to rank 1
+// and resubmitted under the same TID; rank 1 wrlocks the directory's filelock
+// and refuses it with -EPERM. The wrlock makes rank 0 revoke the held reply's
+// Fs; the cap agent defers that revoke until the reply is applied and then
+// acknowledges it (#273: unacknowledged, it left the filelock in sync->mix and
+// a GETATTR on rank 1 waited without a reply). A GETATTR sent to rank 1 is
+// answered from its replica, without a forward, with the same charmap; the
+// same GETATTR with CEPH_STAT_RSTAT is forwarded to rank 0 and answered there
+// under the same TID; and the fwd directory, placed the same way without a
+// charmap, answers GETATTR on both ranks. Each of these requests is matched by
+// TID in the daemons' historic ops. A second Go client with
 // the CHARMAP opt-in opens a session on rank 1 only, which records its bit
 // 22, and creates a subdirectory there under the consumer's wire name with
 // the original as the alternate name; the subdirectory inherits the charmap.
@@ -1191,25 +1210,105 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if !placed.Placement.Converged {
 			t.Fatalf("subtree %s did not converge on rank 1: %+v", cp.Dir, placed.Views)
 		}
-		// Rank 0, which holds the directory inode, reports the charmap in its
-		// InodeStat. Rank 1 shows its own view through the refusal and the
-		// inherited charmap below.
-		first, _, trace, e := send(t, 0, "getattr charmap directory on rank 0", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmsgr.MDSFilePath{Ino: cmapIno}}, 0)
-		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != cmapIno {
-			t.Fatalf("getattr of the charmap directory on rank 0 differs: %+v", e)
+		// #273: inode authority, not the fragment, decides where a GETATTR
+		// without CEPH_STAT_RSTAT runs. Rank 0 is the inode's authority and
+		// rank 1 holds a replica of it (and the fragment's authority, proven
+		// by the placement above); neither daemon forwards every request to
+		// the authority.
+		prober := ranksReplicaProber{ctx: ctx, control: control, sessions: &sessions, agent: agent, epoch: func() uint32 { return epoch }, gid: gid,
+			observeAfter: 10 * time.Second, limit: 60 * time.Second}
+		var placedInode [2]*nativeMDSCephFSRanksInode
+		for _, rank := range []int32{0, 1} {
+			in, err := prober.inode(rank, cmapIno)
+			if err != nil {
+				t.Fatal("inode state of the charmap directory on rank", rank, err)
+			}
+			placedInode[rank] = in
 		}
-		if opt, err := trace.Target.DecodeOptionalMetadata(); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
+		facts["charmap_placed_inode"] = placedInode
+		if p0, p1 := placedInode[0], placedInode[1]; !p0.IsAuth || p0.Authority != [2]int32{0, -2} || p0.Replicas["1"] == 0 || p1.IsAuth || p1.Authority[0] != 0 ||
+			p0.ForwardAllToAuth != "false" || p1.ForwardAllToAuth != "false" {
+			t.Fatalf("charmap directory inode authority differs: rank 0 %+v rank 1 %+v", p0, p1)
+		}
+		var probes []*ranksReplicaProbe
+		defer func() { facts["charmap_probes"] = probes }()
+		// Positive control: rank 0 answers with the charmap in its InodeStat
+		// and issues Fs with its filelock in sync. The reply is held, as a
+		// consumer may handle it after later pushes of the session.
+		ctl := prober.start(t, "getattr charmap directory on rank 0", 0, topo.Ranks[0].GID, cmapIno, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr,
+			Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: cmapIno}})
+		ctl.Mask = cephStatAll
+		probes = append(probes, ctl)
+		prober.finish(t, ctl, nil)
+		if ctl.Outcome != "reply" || ctl.Result != 0 || ctl.historicOp(0) == nil || len(ctl.Historic[1]) != 0 {
+			t.Fatalf("getattr of the charmap directory on rank 0 differs: %+v", ctl)
+		}
+		held, err := ctl.reply.DecodeTrace()
+		if err != nil || held.Target == nil || held.Target.Ino != cmapIno || held.Target.Cap.Caps&cephCapFileShared == 0 {
+			t.Fatalf("rank 0 did not issue Fs on the charmap directory: %+v %v", held.Target, err)
+		}
+		if opt, err := held.Target.DecodeOptionalMetadata(); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
 			t.Fatalf("rank 0 charmap differs: %+v %v", opt, err)
 		}
 		// A default session's MKDIR sent to rank 0 is forwarded to rank 1,
-		// which holds the fragment and refuses it without bit 22.
-		first, _, _, refused := send(t, 0, "mkdir refused in the charmap directory", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: cmapIno, Path: "refused"}}, 1)
-		original := requests[len(requests)-2]
-		if original.Rank != 0 || original.ForwardedTo != 1 || refused.Rank != 1 || first.Result != -1 {
-			t.Fatalf("the default MKDIR was not forwarded to rank 1 and refused with -EPERM: %+v %+v", original, refused)
+		// which holds the fragment and refuses it without bit 22, after it
+		// wrlocked the directory's filelock: rank 0 moves that lock to mix
+		// and revokes the Fs of the held reply. The agent defers the revoke,
+		// which names a reply it has not applied, and acknowledges it once
+		// the reply is applied; before #273 it dropped the revoke, and the
+		// filelock stayed in sync->mix with every replica request waiting.
+		refused := prober.start(t, "mkdir refused in the charmap directory", 0, topo.Ranks[0].GID, cmapIno, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir,
+			Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: cmapIno, Path: "refused"}})
+		probes = append(probes, refused)
+		deferred := false
+		prober.finish(t, refused, func() {
+			deadline := time.Now().Add(30 * time.Second)
+			for !deferred && time.Now().Before(deadline) && ctx.Err() == nil {
+				if deferred = agent(0).deferredRevoke(cmapIno, held.Target.Cap.Seq); !deferred {
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
+			facts["charmap_revoke_deferred_before_reply"] = deferred
+			prober.apply(t, ctl)
+		})
+		if !refused.Forwarded || refused.ForwardedTo != 1 || !refused.MustResend || refused.ResubmittedTransaction != refused.Transaction || refused.Outcome != "forwarded-reply" ||
+			refused.Result != -1 || refused.historicOp(0) == nil || refused.historicOp(1) == nil {
+			t.Fatalf("the default MKDIR was not forwarded to rank 1 and refused with -EPERM: %+v", refused)
 		}
+		if !deferred {
+			t.Fatalf("rank 0 did not revoke the held reply's Fs while rank 1 wrlocked the filelock: %+v", agent(0).snapshot().Records)
+		}
+		if c, _ := agent(0).cap(cmapIno); c.Issued&cephCapFileShared != 0 || agent(0).snapshot().Pending != 0 {
+			t.Fatalf("the Fs revoke of the charmap directory was not acknowledged: %+v", c)
+		}
+		// The replica-targeted GETATTR: rank 1 answers from its replica, with
+		// the charmap the policy lock carried, without a forward.
+		replica, trace := prober.getattr(t, "getattr charmap directory on rank 1", 1, topo.Ranks[1].GID, cmapIno, cephStatAll)
+		probes = append(probes, replica)
+		if replica.Outcome != "reply" || replica.Result != 0 || trace.Target == nil || trace.Target.Ino != cmapIno || replica.historicOp(1) == nil || len(replica.Historic[0]) != 0 {
+			t.Fatalf("the replica-targeted GETATTR of the charmap directory differs: %+v", replica)
+		}
+		if opt, err := trace.Target.DecodeOptionalMetadata(); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
+			t.Fatalf("rank 1 charmap differs: %+v %v", opt, err)
+		}
+		// Routing control: CEPH_STAT_RSTAT needs the authority, so rank 1
+		// forwards and rank 0 answers the same TID.
+		rstat, _ := prober.getattr(t, "getattr rstat charmap directory on rank 1", 1, topo.Ranks[1].GID, cmapIno, cephStatAll|cephStatRStat)
+		probes = append(probes, rstat)
+		if rstat.Outcome != "forwarded-reply" || rstat.ForwardedTo != 0 || !rstat.MustResend || rstat.Result != 0 || rstat.TargetIno != cmapIno || rstat.historicOp(0) == nil ||
+			rstat.historicOp(1) == nil || !slices.Contains(rstat.historicOp(1).Events, "forwarding request to mds.0") {
+			t.Fatalf("the RSTAT GETATTR was not forwarded to the authority and answered there: %+v", rstat)
+		}
+		// Non-charmap control: fwd has the same placement (inode on rank 0,
+		// fragment pinned to rank 1) without a charmap.
+		for _, rank := range []int32{0, 1} {
+			plain, trace := prober.getattr(t, fmt.Sprintf("getattr %s directory on rank %d", plan.Forward, rank), rank, topo.Ranks[rank].GID, fwdIno, cephStatAll)
+			probes = append(probes, plain)
+			if plain.Outcome != "reply" || plain.Result != 0 || trace.Target == nil || trace.Target.Ino != fwdIno || plain.historicOp(rank) == nil {
+				t.Fatalf("GETATTR of the %s directory on rank %d differs: %+v", plan.Forward, rank, plain)
+			}
+		}
+		var first cephmsgr.MDSReply
 		// An opt-in client's session on rank 1 creates the entry there with
 		// the consumer's wire name and the original as the alternate name.
 		optClient := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {

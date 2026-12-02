@@ -48,7 +48,7 @@ const mdsCephFSRanksJSONLimit = 64 << 10
 
 // Native OpHistory retains the longest operations, not the newest ones
 // (common/TrackedOp.cc drops expired ops and, at capacity, the shortest one).
-// Reserve a bounded history for the replay acceptance before any client opens;
+// Reserve a bounded history on every owned daemon before any client opens;
 // a check proves capacity at observation time only. Cleanup restores each
 // setting by daemon name and GID and never applies it to a respawned process.
 const mdsCephFSRanksHistorySize = 256
@@ -866,7 +866,7 @@ func parseMDSCephFSRanksRequest(fields []string, token string, plan mdsCephFSRan
 		gid, err := strconv.ParseUint(arg, 10, 64)
 		return gid, err == nil && gid != 0 && strconv.FormatUint(gid, 10) == arg
 	}
-	extension := map[string]bool{"replay-enable": true, "log-pause": true, "log-resume": true, "ops": true, "ops-in-flight": true, "list": true}
+	extension := map[string]bool{"replay-enable": true, "log-pause": true, "log-resume": true, "list": true}
 	if extension[action.name] && !replay {
 		return 0, mdsCephFSRanksAction{}, errors.New("MDS CephFS ranks action belongs to the standby-replay extension")
 	}
@@ -913,6 +913,17 @@ func parseMDSCephFSRanksRequest(fields []string, token string, plan mdsCephFSRan
 			return 0, mdsCephFSRanksAction{}, errors.New("MDS CephFS ranks historic ops require one rank and one canonical GlobalID")
 		}
 		action.value, action.gid = args[0], gid
+	case "inode":
+		// One rank and one inode number; the fixture refuses an inode whose
+		// native path is outside the owned directory.
+		ok := false
+		if len(args) == 2 {
+			_, ok = canonicalGID(args[1])
+		}
+		if !ok || !slices.Contains(rankValues, args[0]) {
+			return 0, mdsCephFSRanksAction{}, errors.New("MDS CephFS ranks inode read requires one rank and one canonical inode number")
+		}
+		action.value, action.target = args[0], args[1]
 	case "flock-ex-nb":
 		// The one plan file of the held-lock takeover; the caller cannot
 		// choose another.
@@ -960,10 +971,11 @@ type mdsCephFSRanksResult struct {
 	Status          *mdsCephFSRanksStatus          `json:"status,omitempty"`
 	ReplayEnable    *mdsCephFSRanksReplayEnable    `json:"replay_enable,omitempty"`
 	Runtime         *mdsCephFSRanksRuntime         `json:"runtime,omitempty"`
-	HistoricOps     []mdsCephFSHistoricOp          `json:"historic_ops,omitempty"`
-	InFlightOps     []mdsCephFSHistoricOp          `json:"ops_in_flight,omitempty"`
+	HistoricOps     []mdsCephFSHistoricOp          `json:"historic_ops"`
+	InFlightOps     []mdsCephFSHistoricOp          `json:"ops_in_flight"`
 	OpsDaemon       *mdsCephFSRanksDaemon          `json:"ops_daemon,omitempty"`
 	HistoryCoverage *mdsCephFSRanksHistoryCoverage `json:"history_coverage,omitempty"`
+	Inode           *mdsCephFSRanksInode           `json:"inode,omitempty"`
 	Complete        bool                           `json:"complete"`
 	Error           string                         `json:"error,omitempty"`
 	ElapsedMillis   int64                          `json:"elapsed_ms"`
@@ -1121,20 +1133,19 @@ func (c *fixtureCluster) prepareMDSCephFSRanks(ctx context.Context, out string) 
 		}
 	}
 	x.baselineReady = true
-	if replay {
-		// Include the owned standby: its runtime config survives promotion.
-		for _, d := range append(slices.Clone(t.Daemons), t.Standbys...) {
-			if err := x.retainHistory(&d, func() (string, error) {
-				data, err := c.mdsCephFSRanksTell(ctx, &d, "config", "get", "mds_op_history_size", "--format", "json")
-				if err != nil {
-					return "", err
-				}
-				return parseMDSCephFSCompletionConfig(bytes.TrimSpace(data), "mds_op_history_size")
-			}, func(value string) (string, error) {
-				return c.mdsCephFSRanksSetRuntime(ctx, &d, "mds_op_history_size", value)
-			}, c.mdsCephFSRanksJournal); err != nil {
-				return err
+	// Include the owned standby: its runtime config survives promotion. The
+	// op-tracker reads (ops) need the reservation in both profiles.
+	for _, d := range append(slices.Clone(t.Daemons), t.Standbys...) {
+		if err := x.retainHistory(&d, func() (string, error) {
+			data, err := c.mdsCephFSRanksTell(ctx, &d, "config", "get", "mds_op_history_size", "--format", "json")
+			if err != nil {
+				return "", err
 			}
+			return parseMDSCephFSCompletionConfig(bytes.TrimSpace(data), "mds_op_history_size")
+		}, func(value string) (string, error) {
+			return c.mdsCephFSRanksSetRuntime(ctx, &d, "mds_op_history_size", value)
+		}, c.mdsCephFSRanksJournal); err != nil {
+			return err
 		}
 	}
 	x.goIntent = true
@@ -1370,6 +1381,8 @@ func (c *fixtureCluster) mdsCephFSRanksAct(ctx context.Context, id int64, action
 			result.HistoricOps = ops
 		}
 		return err
+	case "inode":
+		return c.mdsCephFSRanksInodeState(ctx, action, result)
 	case "replay-enable":
 		return c.mdsCephFSRanksReplayEnable(ctx, id, result)
 	case "log-pause", "log-resume":
@@ -1585,7 +1598,7 @@ func (c *fixtureCluster) mdsCephFSRanksReplayEnable(ctx context.Context, id int6
 // retainHistory selects a runtime setting once and journals intent before
 // setting it. Failures remain selected; cleanup restores the saved baseline.
 func (x *mdsCephFSRanksScope) retainHistory(d *mdsCephFSRanksDaemon, read func() (string, error), set func(string) (string, error), journal func() error) error {
-	if !x.replay || d == nil || !slices.ContainsFunc(append(slices.Clone(x.startup.Daemons), x.startup.Standbys...), func(owned mdsCephFSRanksDaemon) bool { return owned.GID == d.GID && owned.Name == d.Name }) {
+	if d == nil || !slices.ContainsFunc(append(slices.Clone(x.startup.Daemons), x.startup.Standbys...), func(owned mdsCephFSRanksDaemon) bool { return owned.GID == d.GID && owned.Name == d.Name }) {
 		return errors.New("MDS ranks history requires an owned replay daemon")
 	}
 	if slices.ContainsFunc(x.runtime, func(r *mdsCephFSRanksRuntime) bool { return r.Kind == "op-history" && r.GID == d.GID }) {

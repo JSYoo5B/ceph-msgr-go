@@ -50,13 +50,14 @@ func (h *cephfsLatchHarness) buffer(err error) {
 	}
 }
 
-// push delivers one GRANT or REVOKE with the given issued caps.
+// push delivers one GRANT or REVOKE with the given issued caps. Its issue_seq
+// names the tracked reply (sequence 1): only a reply moves it.
 func (h *cephfsLatchHarness) push(op, caps uint32) {
 	h.a.mu.Lock()
 	defer h.a.mu.Unlock()
 	h.seq++
 	h.a.handleLocked(cephmsgr.MDSSessionEvent{Arrival: uint64(h.seq), Received: time.Now(), Caps: &cephmsgr.MDSCaps{Op: op, Ino: cephfsLatchTestIno, CapID: 4,
-		Seq: h.seq, IssueSeq: h.seq, Caps: caps, Size: 200, MaxSize: 1 << 22}})
+		Seq: h.seq, IssueSeq: 1, Caps: caps, Size: 200, MaxSize: 1 << 22}})
 }
 
 func (h *cephfsLatchHarness) waitLatch() cephfsDirtyFile {
