@@ -28,9 +28,11 @@ import (
 // client's goroutines must return to their starting level.
 //
 // Each worker has its own client because OpenOSD shares one handle per OSD
-// within a client and Close ends it for every holder. Not verified: a long
-// soak under MON failure, PG splits, ticket renewal during the soak (the
-// default ticket lifetime exceeds the run), EC pools, and durations beyond the
+// within a client and Close ends it for every holder. The soak monitor
+// (osd_soak_monitor_test.go) follows every worker client's AUTH and OSD
+// ticket renewals, which the fixture's 12 s tickets make routine, and samples
+// native OSD usage and host headroom with a capacity verdict. Not verified:
+// a soak under MON failure, PG splits, EC pools, and durations beyond the
 // configured one.
 //
 //scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-4m key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 osd_soak=4m
@@ -83,6 +85,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			t.Fatal("native soak placement differs", routes[i])
 		}
 	}
+	monitor := newSoakMonitor(t, ctx, receipts, workers)
 	baseline := runtime.NumGoroutine()
 	var appends, reads, attrs, churns, unknowns, resubmissions, unsent, truncations atomic.Int64
 	receipts.counters = func() map[string]int64 {
@@ -96,6 +99,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 	receipts.beginWorkload(t)
 	work, stop := context.WithTimeout(ctx, duration)
 	defer stop()
+	monitor.begin(ctx, receipts.started, stop)
 	var wg sync.WaitGroup
 	defer func() {
 		stop()
@@ -130,6 +134,8 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 				return
 			}
 			defer c.Close()
+			monitor.attach(w, c)
+			defer monitor.release(w)
 			open := func() *cephmsgr.OSDConnection {
 				o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 				if err != nil {
@@ -305,6 +311,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			t.Fatalf("worker %d: native object differs: %d bytes vs %d expected, xattr %q vs %q", w, len(state.Data), len(r.data), got, r.attr)
 		}
 	}
+	receipts.requireMonitor(t)
 	if appends.Load() < 100 || reads.Load() < 10 || churns.Load() < 10 {
 		t.Fatalf("insufficient exercise: appends=%d reads=%d churns=%d", appends.Load(), reads.Load(), churns.Load())
 	}

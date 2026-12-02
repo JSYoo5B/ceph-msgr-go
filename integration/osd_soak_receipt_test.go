@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,6 +31,8 @@ type soakReceipts struct {
 	firstError       string
 	unresolved       map[string]cephmsgr.OSDSubmission
 	counters         func() map[string]int64
+	// monitor writes its receipt when the workload ends (soakMonitor).
+	monitor *soakMonitor
 }
 
 func writeSoakReceiptOnce(dir, name string, value any) error {
@@ -121,9 +124,28 @@ func (r *soakReceipts) failure(message string) {
 	}
 }
 
-func (r *soakReceipts) finishWorkload() {
+// finishWorkload ends the measured interval: it fixes the interval's length
+// and has the monitor write its receipt before any cleanup runs. It returns
+// the monitor's problems (soakMonitorProblems), the same on every call.
+func (r *soakReceipts) finishWorkload() []string {
 	if r.workloadNS == 0 && !r.started.IsZero() {
 		r.workloadNS = time.Since(r.started).Nanoseconds()
+	}
+	if r.monitor == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return r.monitor.finish(ctx, r.duration)
+}
+
+// requireMonitor fails the test with the monitor's problems on the success
+// path, after the final native observations are recorded.
+func (r *soakReceipts) requireMonitor(t *testing.T) {
+	t.Helper()
+	if problems := r.finishWorkload(); len(problems) != 0 {
+		r.failure("monitor: " + problems[0])
+		t.Fatal("soak monitor", problems)
 	}
 }
 

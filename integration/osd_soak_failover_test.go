@@ -60,7 +60,14 @@ func soakPlace(ctx context.Context, object string) (osdFixtureOracle, error) {
 // One OSD is down at a time. The pace keeps other workers' writes during one
 // resolution well inside the PG log's duplicate tracking; a resubmission later
 // than that could execute again (see TestCephOSDResubmitAfterTrimIntegration).
+// The soak monitor (osd_soak_monitor_test.go) follows every worker client's
+// ticket renewals and samples native OSD usage and host headroom.
 // Not verified: two OSDs down at once, PG splits and EC pools.
+//
+// Fault timing is fixed: a cycle starts 15 s after the previous one is clean,
+// keeps its victim down for 12 s, and the next cycle follows active+clean, so
+// cycle starts are at least 27 s apart (tools/osd_soak_receipts.py derives its
+// bounds from that).
 //
 //scenario:covers CLIENT to OSD
 //scenario:covers Daemon-to-daemon
@@ -108,6 +115,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 		t.Fatal("native soak objects differ", owned.Objects)
 	}
 	names := owned.Objects[1:]
+	monitor := newSoakMonitor(t, ctx, receipts, workers)
 	var appends, reads, unknowns, resubmissions, resent, replacements, attrs, truncations atomic.Int64
 	faults := 0
 	receipts.counters = func() map[string]int64 {
@@ -121,6 +129,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 	receipts.beginWorkload(t)
 	work, stop := context.WithTimeout(ctx, duration)
 	defer stop()
+	monitor.begin(ctx, receipts.started, stop)
 	var wg sync.WaitGroup
 	defer func() {
 		stop()
@@ -151,6 +160,8 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				return
 			}
 			defer c.Close()
+			monitor.attach(w, c)
+			defer monitor.release(w)
 			var route osdFixtureOracle
 			var o *cephmsgr.OSDConnection
 			defer func() {
@@ -348,6 +359,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			t.Fatalf("worker %d: native object differs: %d bytes vs %d expected, xattr %q vs %q", w, len(state.Data), len(r.data), got, r.attr)
 		}
 	}
+	receipts.requireMonitor(t)
 	if faults < 1 || appends.Load() < 100 || reads.Load() < 10 {
 		t.Fatalf("insufficient exercise: faults=%d appends=%d reads=%d", faults, appends.Load(), reads.Load())
 	}
