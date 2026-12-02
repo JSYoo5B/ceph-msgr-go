@@ -16,7 +16,30 @@ import (
 	"time"
 )
 
-var soakReceiptName = regexp.MustCompile(`^osd-soak-v1-(fixture-termination|(steady|failover)-(started|setup|workload|cleanup|recovery-clean|worker-[0-3]|fault-[0-9]{3}-(kill|restart|clean)))\.json$`)
+var soakReceiptName = regexp.MustCompile(`^osd-soak-v1-(fixture-termination|(steady|failover)-(started|setup|workload|monitor|cleanup|recovery-clean|worker-[0-3]|fault-[0-9]{3}-(kill|restart|clean)))\.json$`)
+
+// soakReceiptLimit bounds the receipt entries one fixture keeps. The
+// validator (tools/osd_soak_receipts.py) bounds each workload by its
+// configured duration: ten stage receipts and three per fault cycle, cycles
+// at least 27 s apart. The fault names stop at 999 cycles, about seven and a
+// half hours of failover; this ceiling holds that for both workloads.
+const soakReceiptLimit = 1 + 2*11 + 3*999
+
+// soakTestAllowance is the time one soak workload's test needs besides its
+// configured duration: native setup and placement, the failover's last fault
+// cycle and final active+clean wait (its context allows five minutes), the
+// four native observations and the 180-second owned-object cleanup.
+const soakTestAllowance = 10 * time.Minute
+
+// soakTestTimeout bounds the selected soak workloads, which run one after
+// another in one suite binary.
+func soakTestTimeout(p profile, workloads int) time.Duration {
+	duration, err := time.ParseDuration(p.osdSoak)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(workloads) * (duration + soakTestAllowance)
+}
 
 // A revision supplied for an archive is a controller assertion, not a native
 // observation. In Git checkouts it must equal the actual tested checkout.
@@ -46,7 +69,7 @@ func soakReceiptNames(out string) ([]string, error) {
 		if !strings.HasPrefix(entry.Name(), "osd-soak-v1-") {
 			continue
 		}
-		if !entry.Type().IsRegular() || !soakReceiptName.MatchString(entry.Name()) || len(names) >= 256 {
+		if !entry.Type().IsRegular() || !soakReceiptName.MatchString(entry.Name()) || len(names) >= soakReceiptLimit {
 			return nil, errors.New("invalid or excessive soak receipt entries")
 		}
 		names = append(names, entry.Name())

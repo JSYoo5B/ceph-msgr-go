@@ -282,19 +282,25 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 }
 
 // fixtureOSDBlockSize returns an explicit sparse-file capacity only for the
-// closed soak selection. Both four-minute workloads share the same devices:
-// bounded object bytes do not bound BlueStore/RocksDB metadata allocation.
-// With the producer's 1 GiB devices an OSD went full; a full OSD discards
-// write-ordered ops submitted before the full transition without a reply
-// (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), and the workers then
-// end unknown. Sparse files reserve no RAM or disk in advance. Zero leaves the producer's default untouched for every other profile.
+// closed soak selections: the four-minute pair and each 60-minute workload
+// (loadProfile refuses any other soak selection). The four-minute workloads
+// share the same devices: bounded object bytes do not bound BlueStore/RocksDB
+// metadata allocation. With the producer's 1 GiB devices an OSD went full; a
+// full OSD discards write-ordered ops submitted before the full transition
+// without a reply (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), and the
+// workers then end unknown. Sparse files reserve no RAM or disk in advance.
+// The soak monitor (integration/osd_soak_monitor_test.go) ends a workload
+// with a capacity verdict before an OSD reaches 70% of this size. Zero leaves
+// the producer's default untouched for every other profile.
 func fixtureOSDBlockSize(p profile) int64 {
-	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" &&
-		p.osdSoak != "" && p.runsDefault() {
-		return 4 << 30
+	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
+		return soakOSDBlockSize
 	}
 	return 0
 }
+
+// soakOSDBlockSize is the soak OSDs' sparse device size.
+const soakOSDBlockSize = 4 << 30
 
 func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, error) {
 	if err := ctx.Err(); err != nil {
