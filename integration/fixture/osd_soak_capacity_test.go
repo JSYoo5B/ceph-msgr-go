@@ -9,8 +9,8 @@ func TestOSDSoakCapacityOverrideIsClosedAndFinite(t *testing.T) {
 		want int64
 	}{
 		{"soak", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_SOAK": "4m"}, soakOSDBlockSize},
-		{"hour steady", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_SOAK": "60m", "CEPH_MSGR_TEST_RUN": "^TestCephOSDSoakIntegration$"}, soakOSDBlockSize},
-		{"hour failover", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_SOAK": "60m", "CEPH_MSGR_TEST_RUN": "^TestCephOSDSoakFailoverIntegration$"}, soakOSDBlockSize},
+		{"hour steady", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_SOAK": "60m", "CEPH_MSGR_TEST_RUN": "^TestCephOSDSoakIntegration$"}, soakLongOSDBlockSize},
+		{"hour failover", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3", "CEPH_MSGR_TEST_OSD_SOAK": "60m", "CEPH_MSGR_TEST_RUN": "^TestCephOSDSoakFailoverIntegration$"}, soakLongOSDBlockSize},
 		{"ordinary replicated", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_REPLICAS": "3"}, 0},
 		{"single BlueStore", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_STORE": "bluestore", "CEPH_MSGR_TEST_OSD_SOAK": "4m"}, 0},
 		{"MemStore", map[string]string{"CEPH_MSGR_TEST_OSD": "1", "CEPH_MSGR_TEST_OSD_SOAK": "4m"}, 0},

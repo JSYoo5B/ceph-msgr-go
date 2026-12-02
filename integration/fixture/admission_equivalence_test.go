@@ -689,7 +689,7 @@ func legacyModes(p profile, err error) admissionModes {
 	// every admitted soak selection, a single workload as well as the pair
 	// (#305), where the legacy admission sized only the pair's selector.
 	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
-		m.BlockSize = 4 << 30
+		m.BlockSize = fixtureOSDBlockSize(p)
 	}
 	m.RBDReplicas = legacyRBDReplicas(run)
 	m.Manifest = flags(run == legacyRbdJournalPrimaryChangeSelector, run == legacyRbdLockOwnerLossPendingSelector,

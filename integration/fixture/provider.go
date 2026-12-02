@@ -294,13 +294,23 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 // the producer's default untouched for every other profile.
 func fixtureOSDBlockSize(p profile) int64 {
 	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
+		if duration, err := time.ParseDuration(p.osdSoak); err == nil && duration > soakShortDevicesMax {
+			return soakLongOSDBlockSize
+		}
 		return soakOSDBlockSize
 	}
 	return 0
 }
 
-// soakOSDBlockSize is the soak OSDs' sparse device size.
-const soakOSDBlockSize = 4 << 30
+// The soak OSDs' sparse device sizes. BlueStore metadata (BlueFS/RocksDB)
+// grew by about 100 MiB a minute per OSD under the steady workload, while
+// object bytes stayed below 1 MiB (#305 capacity measurement): the 4 GiB
+// devices hold the four-minute pair, a longer workload gets 16 GiB.
+const (
+	soakOSDBlockSize     = 4 << 30
+	soakLongOSDBlockSize = 16 << 30
+	soakShortDevicesMax  = 10 * time.Minute
+)
 
 func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, error) {
 	if err := ctx.Err(); err != nil {
