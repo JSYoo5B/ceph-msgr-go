@@ -10,7 +10,10 @@ name: CI command
 # pull request uses the default branch's group) for the whole request
 # pipeline. One request runs and up to 100 more are pending in that group;
 # GitHub cancels an arrival while 100 are pending. Only comments that pass
-# serve's /ci filter enter the queue. Baseline checks use separate
+# serve's /ci filter enter the queue. A request whose serve job ends without
+# success and without its own final status (canceled by the full queue,
+# canceled before admission, or stopped before its report) is announced by
+# the notice job, which is outside the group. Baseline checks use separate
 # concurrency groups.
 on:
   issue_comment:
@@ -65,3 +68,49 @@ jobs:
       selectors: ${{ inputs.selectors || '' }}
       pull_request: ${{ inputs.pull_request || '' }}
 
+  notice:
+    name: Announce a request that ended without a result
+    needs: serve
+    # Not in the queue's group, so it runs even when the queue is full.
+    if: always() && needs.serve.result != 'skipped' && needs.serve.result != 'success' && needs.serve.outputs.reported != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Default branch only: trusted scripts; no PR code and no test runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Parse the command again
+        id: parse
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}
+          IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DISPATCH_PR: ${{ inputs.pull_request }}
+          DISPATCH_SELECTORS: ${{ inputs.selectors }}
+        run: python3 tools/ci_command.py request
+      - name: Publish the notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMAND: ${{ steps.parse.outputs.command }}
+          SELECTORS: ${{ steps.parse.outputs.selectors }}
+          REFUSAL: ${{ steps.parse.outputs.reason }}
+          NUMBER: ${{ steps.parse.outputs.number }}
+          REQUEST_SOURCE: ${{ github.event_name }}
+          SERVE_RESULT: ${{ needs.serve.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          python3 tools/ci_command.py notice > "$RUNNER_TEMP/notice.md"
+          if ! test -s "$RUNNER_TEMP/notice.md"; then exit 0; fi
+          cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY"
+          if test -n "$NUMBER"; then
+            gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/notice.md"
+          fi
+          # The request has no result; keep the run visibly failed.
+          exit 1
