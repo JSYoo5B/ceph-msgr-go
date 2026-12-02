@@ -15,9 +15,9 @@ in this order:
 - the upload of the fuzz results and target event logs, whatever happened.
 
 The job limit is the bound of the tools suite step plus the bound of the fuzz
-runner step plus a reserve for every other step (checkout, setup-go and its
-cache, the merge proof failure upload, the evidence upload and the post
-steps). Each part must exceed the longest duration observed for it by
+runner step plus a reserve for every other step (checkout, setup-go, the Go
+cache restore and the scheduled save, the merge proof failure upload, the
+evidence upload and the post steps). Each part must exceed the longest duration observed for it by
 HEADROOM; the fuzz runner's part grows with the number of registered targets.
 Before this check the job had one 20-minute limit for all of it, and the
 periodic run 46260501378 was cancelled at that limit just after its last

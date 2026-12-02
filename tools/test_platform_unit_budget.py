@@ -14,8 +14,11 @@ check `unit` for the periodic run and for `/ci run`. Each of its six rows
 
 The job limit is the bound of the tools suite step plus the bound of the
 product unit test step plus a reserve for every other step (checkout, both
-setup-go installs and their caches, the toolchain check, vet, the dependency
-policy, the failure upload and the post steps). Each part must exceed the
+setup-go installs, the one Go cache restore and the scheduled save, the
+toolchain check, vet, the dependency policy, the failure upload and the post
+steps). The observed reserve below was measured when each row ran two cached
+setup-go installs; tools/test_workflow_go_cache.py now requires one explicit
+restore instead. Each part must exceed the
 longest duration observed for it by HEADROOM. Before this check the job had
 one 15-minute limit for all of it, and macOS and Windows rows were cancelled
 at that limit after or during a passing tools suite.
@@ -101,9 +104,9 @@ def problems(text):
 
     # The phases, in order: (description, predicate on a step).
     phases = [
-        ("setup-go 1.27.x with the fixture module cache",
-         lambda s: "uses: actions/setup-go@" in s and re.search(r"go-version: '1\.27\.x'", s)
-         and "cache-dependency-path: integration/fixture/go.sum" in s),
+        # Its Go cache restore follows it (tools/test_workflow_go_cache.py).
+        ("setup-go 1.27.x for the tools suite",
+         lambda s: "uses: actions/setup-go@" in s and re.search(r"go-version: '1\.27\.x'", s)),
         ("the whole tools suite", lambda s: SUITE in s),
         ("setup-go of the matrix Go", lambda s: "uses: actions/setup-go@" in s and "go-version: ${{ matrix.go }}" in s),
         ("the matrix Go check", lambda s: "MATRIX_GO: ${{ matrix.go }}" in s),

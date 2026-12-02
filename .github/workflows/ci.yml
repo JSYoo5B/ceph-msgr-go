@@ -3,11 +3,24 @@ name: Basic CI
 on:
   pull_request:
   workflow_dispatch:
+  # Runs on the default branch write the Go caches every pull request reads
+  # (tools/go_cache.py); pull requests never save. A push runs when the key's
+  # inputs change, the schedule refreshes toolchain patch releases.
+  push:
+    branches: [main]
+    paths:
+      - '**/go.mod'
+      - '**/go.sum'
+      - '.github/workflows/ci.yml'
+      - 'tools/go_cache.py'
+  schedule:
+    - cron: '41 4 * * 1'
 
 permissions:
   contents: read
 
-# One automatic run per PR; a new commit cancels its previous checks.
+# One automatic run per PR (or per default-branch ref); a new commit cancels
+# its previous checks.
 concurrency:
   group: basic-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -44,7 +57,19 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
-          cache-dependency-path: integration/fixture/go.sum
+          cache: false
+      # One restore of the module and build caches both toolchains share,
+      # before any step runs Go (tools/go_cache.py).
+      - name: Locate the Go caches
+        id: go_cache
+        run: python3 tools/go_cache.py locate basic
+      - name: Restore the Go caches
+        id: go_cache_restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
+          restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Test Python tools and validate scenarios
         # The merge proof (tools/test_merge_proof.py) takes most of this
         # suite's time, so the fixture job runs it instead; it skips here.
@@ -56,6 +81,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.25.0'
+          cache: false
       - name: Check Go formatting
         run: |
           go version | grep -F ' go1.25.0 '
@@ -101,6 +127,12 @@ jobs:
         run: python3 tools/fuzz_targets.py verify
       - name: Validate workflow syntax
         run: python3 tools/workflow_lint.py
+      - name: Save the Go caches from the default branch
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve basic test evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -126,7 +158,19 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
-          cache-dependency-path: integration/fixture/go.sum
+          cache: false
+      # The fixture family: read by every Linux job that only needs the
+      # fixture module (native scenarios, RGW native, the periodic plan).
+      - name: Locate the Go caches
+        id: go_cache
+        run: python3 tools/go_cache.py locate fixture
+      - name: Restore the Go caches
+        id: go_cache_restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
+          restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Build and lint fixture tools
         run: |
           go -C integration/fixture build -mod=readonly ./...
@@ -152,6 +196,12 @@ jobs:
         run: |
           python3 -m unittest discover -s tools -p 'test_merge_proof.py' -v --durations 20 2>&1 | tee "$RUNNER_TEMP/merge-proof.log"
           test "$(tail -n 1 "$RUNNER_TEMP/merge-proof.log")" = OK
+      - name: Save the Go caches from the default branch
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve failed merge proof runs
         if: failure() && steps.merge_proof.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
