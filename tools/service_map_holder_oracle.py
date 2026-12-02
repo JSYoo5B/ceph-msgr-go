@@ -64,7 +64,12 @@ SHAPES = {"hold": (0, 0, 4), "hold-large": (4096, 360, 4), "hold-wide": (65537, 
 SERVICE = "ceph-msgr"
 PREFIX = "native-service-holder-"
 SCRIPT = "service_map_holder_oracle.py"
-LIFETIME = 120
+# A holder outlives the bound of every cell that judges its registration: the
+# ServiceMap lifecycle cell keeps holder A registered for up to its 6-minute
+# context and checks this cap against it
+# (cephmsgr/integration_service_map_lifecycle_test.go). Cleanup kills a live
+# holder, and container termination bounds a leaked one.
+LIFETIME = 420
 READY_WAIT = 40
 EXIT_WAIT = 30
 KILL_WAIT = 5

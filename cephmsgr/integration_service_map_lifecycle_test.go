@@ -32,8 +32,14 @@ import (
 // Before the watch's recovery is judged, a fresh MON session must read a map
 // holding the second registration too; if it does not, the cell fails
 // without judging the watch. Every failed read of the watch or of that
-// session is reported with later samples of a fresh MON session and of the
-// MGR's received map, and names no cause (integration_service_map_samples_test.go).
+// session is reported with the Go watch's state, native observations of the
+// MgrMap, the quorum, each MON's ServiceMap and sessions and the MON and MGR
+// logs around the stop (integration_service_map_state_test.go), and later
+// samples of a fresh MON session and of the MGR's received map
+// (integration_service_map_samples_test.go), with each holder's process
+// state; it names no cause. A recovered watch records the same observations.
+// Each holder's lifetime cap must outlast the cell's 6-minute bound, so a
+// holder never ends a registration the cell still requires.
 //
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated cleanup kills live holders without proving their service map entries are gone; the service map is not checked
@@ -101,6 +107,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 		t.Fatal(err)
 	}
 	defer watch.Close()
+	cell := &serviceLifecycleCell{client: c, watch: watch, control: control, since: time.Now()}
 
 	tokenA := serviceLifecycleToken(t)
 	tokenB := serviceLifecycleToken(t)
@@ -119,13 +126,12 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			t.Logf("holder cleanup state=%s killed=%t restored=%v", r.State, r.Killed, r.Restored != nil && *r.Restored)
 		})
 	}
-	startA, readyA := startServiceLifecycleHolder(t, ctx, control, tokenA)
+	startA, readyA := startServiceLifecycleHolder(t, ctx, control, tokenA, cell)
 	nativeA := waitServiceHolder(t, ctx, control, tokenA, "registered A", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyA) && r.Holder != nil && r.Holder.Alive
 	})
 	// One cursor follows the stream through every phase.
-	var cursor serviceLifecycleCursor
-	first := serviceLifecycleWatch(t, ctx, watch, &cursor, control, tokenA, func(m ServiceMap) bool {
+	first := cell.read(t, ctx, "failed-registration", tokenA, func(m ServiceMap) bool {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
 	c.mu.Lock()
@@ -160,6 +166,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 		}
 	}()
 	// Ownership precedes the request: an uncertain stop still needs restoration.
+	cell.since = time.Now().Add(-serviceLifecycleLogLead)
 	stopped = true
 	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", name); err != nil {
 		t.Fatal("stop watch's MON", err)
@@ -181,7 +188,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	if err != nil || !serviceHolderPresent(heldA, readyA) || heldA.Holder == nil || !heldA.Holder.Alive {
 		t.Fatal("A was not held across connected-MON recovery", err)
 	}
-	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB)
+	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB, cell)
 	nativeB := waitServiceHolder(t, ctx, control, tokenB, "post-recovery B", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyB) && r.Holder != nil && r.Holder.Alive
 	})
@@ -197,10 +204,12 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	// read it is reported with its samples; the watch is not judged and no
 	// cause is named.
 	if _, ok, err := serviceLifecycleMonMap(t, ctx, 120*time.Second, wantRecovered); err != nil || !ok {
-		samples := serviceLifecycleObserve(t, control, tokenB, serviceLifecycleSamples{Watch: cursor.last, Ended: time.Now()}, 15*time.Second, wantRecovered)
+		samples := cell.report(t, "failed-precondition", tokenB, serviceLifecycleSamples{Watch: cell.cursor.last, Ended: time.Now()}, wantRecovered)
 		t.Fatalf("precondition after the mon.%s stop: a fresh MON session did not read a map holding registered holder B within 120 s (%v); the Go watch is not judged; %s", name, err, samples)
 	}
-	recovered := serviceLifecycleWatch(t, ctx, watch, &cursor, control, tokenB, wantRecovered)
+	recovered := cell.read(t, ctx, "failed-recovery", tokenB, wantRecovered)
+	// The same observations after a recovery, for comparison with a failure.
+	t.Logf("after the watch recovered: %s; %s", cell.goState(), cell.nativeState(t, "recovered"))
 	if c.Snapshot().GlobalID != initial.GlobalID || c.Snapshot().FSID != initial.FSID {
 		t.Fatal("client identity changed across watch recovery")
 	}
@@ -229,7 +238,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			return time.Since(since) >= 2*time.Second
 		})
 	}
-	removed := serviceLifecycleWatch(t, absenceCtx, watch, &cursor, control, tokenB, func(m ServiceMap) bool {
+	removed := cell.read(t, absenceCtx, "failed-removal", tokenB, func(m ServiceMap) bool {
 		return serviceLifecycleAbsent(m, recovered.Epoch, startA.Daemon, startB.Daemon)
 	})
 	for _, token := range []string{tokenA, tokenB} {
@@ -258,8 +267,16 @@ func serviceLifecycleToken(t *testing.T) string {
 	return fmt.Sprintf("%x", token)
 }
 
-func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, token string) (nativeServiceHolderReceipt, nativeServiceHolderReady) {
+// startServiceLifecycleHolder starts one holder of the cell. The holder ends
+// its registration by itself once its lifetime cap has passed, and its clock
+// starts after the start request (tools/service_map_holder_oracle.py), so it
+// stays registered until at least the request plus the cap. The cell judges
+// both registrations up to the end of ctx; a cap that could end first would
+// let the holder's own exit remove an entry the recovery predicate requires,
+// and no later map could then satisfy it.
+func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, token string, cell *serviceLifecycleCell) (nativeServiceHolderReceipt, nativeServiceHolderReady) {
 	t.Helper()
+	requested := time.Now()
 	r, err := observeNativeServiceHolder(ctx, control, token, "start")
 	if err != nil {
 		t.Fatal("start native holder", err)
@@ -268,7 +285,22 @@ func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, tok
 	if err != nil {
 		t.Fatal(err)
 	}
+	cell.holders = append(cell.holders, token)
+	if err := serviceLifecycleHolderOutlives(ctx, requested, ready); err != nil {
+		t.Fatal(err)
+	}
 	return r, ready
+}
+
+// serviceLifecycleHolderOutlives reports a holder whose lifetime cap, counted
+// from its start request, may end before ctx does.
+func serviceLifecycleHolderOutlives(ctx context.Context, requested time.Time, ready nativeServiceHolderReady) error {
+	deadline, ok := ctx.Deadline()
+	if expires := requested.Add(time.Duration(ready.LifetimeSeconds) * time.Second); !ok || !expires.After(deadline) {
+		return fmt.Errorf("holder lifetime cap of %d s from %s may end before the cell's bound %s", ready.LifetimeSeconds,
+			requested.UTC().Format(time.RFC3339Nano), deadline.UTC().Format(time.RFC3339Nano))
+	}
+	return nil
 }
 
 func serviceLifecyclePresent(m ServiceMap, r nativeServiceHolderReceipt, ready nativeServiceHolderReady) bool {

@@ -154,17 +154,6 @@ func (c *serviceLifecycleCursor) read(next func() (ServiceMap, error), accept fu
 	}
 }
 
-// serviceLifecycleWatch is the lifecycle cell's read of its own watch. A
-// failed read is reported with the later samples of serviceLifecycleObserve.
-func serviceLifecycleWatch(t *testing.T, ctx context.Context, watch *ServiceMapStream, cursor *serviceLifecycleCursor, control, token string, accept func(ServiceMap) bool) ServiceMap {
-	t.Helper()
-	m, samples, err := cursor.read(func() (ServiceMap, error) { return watch.Next(ctx) }, accept)
-	if err != nil {
-		t.Fatalf("ServiceMap lifecycle watch: %v; %s", err, serviceLifecycleObserve(t, control, token, *samples, 15*time.Second, accept))
-	}
-	return m
-}
-
 func TestServiceLifecycleSamplesReport(t *testing.T) {
 	ended := time.Date(2026, 11, 26, 22, 16, 3, 0, time.UTC)
 	base := serviceLifecycleSamples{Watch: 7, Ended: ended, MON: 9, MONStart: ended.Add(time.Second), MONEnd: ended.Add(2 * time.Second), MGR: 9, MGRAt: ended.Add(3 * time.Second)}

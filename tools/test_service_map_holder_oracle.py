@@ -314,7 +314,7 @@ class Lifecycle(unittest.TestCase):
                 out = pathlib.Path(tmp)
                 native = FakeNative(out, [dump()])
                 native.ready_override = {"token": TOKEN, "pid": 900, "daemon": DAEMON, "service": "ceph-msgr", "gid": 1,
-                                         "registered": True, "lifetime_seconds": 120, key: value}
+                                         "registered": True, "lifetime_seconds": oracle.LIFETIME, key: value}
                 with self.assertRaises(ValueError):
                     oracle.collect(out, out, "1", TOKEN, "start", native)
         for gid in (0, -1, True, "7"):
