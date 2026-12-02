@@ -91,7 +91,19 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.x'
-          cache-dependency-path: integration/fixture/go.sum
+          cache: false
+      # Read-only: the fixture family is written by Basic CI's fixture job on
+      # the default branch (tools/go_cache.py); this job never saves.
+      - name: Locate the Go caches
+        id: go_cache
+        run: python3 tools/go_cache.py locate fixture
+      - name: Restore the Go caches
+        id: go_cache_restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.go_cache.outputs.path }}
+          key: ${{ steps.go_cache.outputs.key }}
+          restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Record the tested source and prove it equals the immutable archive
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
