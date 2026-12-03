@@ -625,6 +625,11 @@ func (p profile) cleanupBudget() time.Duration {
 		// the mirror, the destination cluster and the netem helper here.
 		return 3 * time.Minute
 	}
+	if p.admits(capCephFSMirror) {
+		// The same for the CephFS mirror checkpoint, which also removes its
+		// owned source filesystem with its pools.
+		return 4 * time.Minute
+	}
 	if p.mdsSessions == "1" || p.mdsCephFS == "1" || p.mdsCephFSData == "1" || p.rbdBase == "1" {
 		// The CephFS data cleanup reads the namespace back natively before
 		// removing two identities. The RBD cleanup removes its owned pool (with the temporary
