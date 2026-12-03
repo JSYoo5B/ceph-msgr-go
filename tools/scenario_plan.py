@@ -37,8 +37,8 @@ checkout, while running this trusted script; the fixture sharing declarations
 that group rows come from the same objects, and the fixed checks from this
 tree's workflow.
 
-A selector S is "all", "group:<group>" or a scenario identifier; several can be
-given. An unknown selector is an error, never an empty or conservative match.
+A selector S is "all", "group:<group>", a scenario identifier or one
+"arch:<architecture>" (below); several can be given. An unknown selector is an error, never an empty or conservative match.
 
 A row may declare the fixture capabilities its test needs in the parameter
 "capabilities": a comma-separated, sorted list of names that the fixture
@@ -115,6 +115,24 @@ identifier: `all` and `group:` leave it out and say so, so the periodic run and
 broad requests never start an hour-long job. No row can set job_minutes
 (native_env.PLANNER_KEYS), and a pull request cannot add a value: the table
 and the workflow are the default branch's.
+
+A request may choose the runner architecture of the rows it names with one
+`arch:<architecture>` selector; ARCHITECTURES, this trusted file, lists the
+architectures other than the default (amd64) with their runner label and job
+limit (today arm64 on ubuntu-24.04-arm, at most 3 jobs). An architecture
+request names row identifiers only: `all`, `group:`, check suites, long
+rows, routed RGW checkpoints (which write no fixture manifest) and rows on
+another image than the pinned one are refused with it, so a broad request
+and the periodic run never place a row on another architecture, and every
+planned job can record the architecture observations its result needs. Its
+rows are never grouped into a fixture sequence, so each runs one fixture in
+an ordinary 45-minute job, and every job carries the planner key arch,
+which native-scenarios.yml maps to the listed runner label
+(tools/test_scenario_plan_architectures.py) and the evidence collector
+records (native_evidence.py). Rows never declare an architecture: the same
+row runs on either runner. No row can set arch (native_env.PLANNER_KEYS),
+and a pull request cannot add an architecture: the table and the workflow
+are the default branch's.
 
 `outputs FILE` prints, for a printed plan, the small step outputs a
 controller decides with (native=true|false, has_checks=true|false and
@@ -197,6 +215,18 @@ SEQUENCE_PARAMS = ("test_sequence", "scenarios", "sequence_rows")
 LONG_ROW_MINUTES = {("osd_soak", "60m"): "90"}
 # The planner's job budget key, a native_env.PLANNER_KEYS member.
 JOB_MINUTES = "job_minutes"
+# Runner architectures other than the default amd64: {name: (runner label,
+# most jobs one request plans)}. A request chooses one with an arch:<name>
+# selector and names its rows by identifier (see the module docstring).
+# native-scenarios.yml maps the planner key ARCH to exactly these labels
+# (tools/test_scenario_plan_architectures.py), and an architecture job keeps
+# the ordinary 45-minute budget, so arm64 costs at most 3 x 45 = 135
+# job-minutes per request.
+ARCHITECTURES = {"arm64": ("ubuntu-24.04-arm", 3)}
+DEFAULT_ARCHITECTURE = "amd64"
+# The planner's architecture key, a native_env.PLANNER_KEYS member.
+ARCH = "arch"
+ARCH_SELECTOR = "arch:"
 # The most jobs GitHub generates from one matrix; native-scenarios.yml expands
 # one batch of the plan per call.
 MATRIX_JOB_LIMIT = 256
@@ -708,6 +738,55 @@ def select(scenarios, selectors):
     return [entry for entry in scenarios if entry["id"] in chosen], explanation
 
 
+def request_architecture(selectors):
+    """(architecture or None, the other selectors) of a request. At most one
+    arch: selector, naming a listed architecture."""
+    named = [selector[len(ARCH_SELECTOR):] for selector in selectors if selector.startswith(ARCH_SELECTOR)]
+    rest = [selector for selector in selectors if not selector.startswith(ARCH_SELECTOR)]
+    if not named:
+        return None, rest
+    if len(set(named)) > 1:
+        raise PlanError("a request runs on one architecture, not %s" % ", ".join(sorted(set(named))))
+    if named[0] not in ARCHITECTURES:
+        raise PlanError("unknown architecture %r (known: %s; %s is the default and needs no selector)" % (
+            named[0], ", ".join(sorted(ARCHITECTURES)), DEFAULT_ARCHITECTURE))
+    if not rest:
+        raise PlanError("arch:%s names no row" % named[0])
+    return named[0], rest
+
+
+def architecture_problems(architecture, selectors, scenarios):
+    """Why an architecture request cannot be planned. It names row
+    identifiers only and no more rows than its job limit, and every row is
+    one whose job records all the architecture observations the result
+    needs (native_terminal.py): no long row, no routed RGW checkpoint (its
+    backend writes no fixture manifest, so the fixture's image architecture
+    would stay unobserved) and no row on another image than the pinned
+    multi-platform index (native_env.IMAGE)."""
+    by_id = {entry["id"]: entry for entry in scenarios}
+    problems = []
+    for selector in selectors:
+        entry = by_id.get(selector)
+        if entry is None or "check" in entry["params"]:
+            problems.append("arch:%s takes row identifiers only, not %r" % (architecture, selector))
+        elif long_row_minutes(entry["params"]):
+            problems.append("arch:%s does not run long row %s" % (architecture, selector))
+        elif routed(entry["params"]):
+            problems.append("arch:%s does not run routed RGW checkpoint %s, which records no fixture image architecture"
+                            % (architecture, selector))
+        elif entry["params"].get("image", native_env.IMAGE) != native_env.IMAGE:
+            problems.append("arch:%s runs rows on the pinned image only, not %s" % (architecture, selector))
+    limit = ARCHITECTURES[architecture][1]
+    if len(set(selectors)) > limit:
+        problems.append("arch:%s plans at most %d jobs, not %d" % (architecture, limit, len(set(selectors))))
+    return problems
+
+
+def on_architecture(planned, architecture):
+    """The planned jobs of an architecture request, each carrying ARCH."""
+    return dict(planned, include=[dict(job, **{ARCH: architecture}) for job in planned["include"]])
+
+
 def job_parameters(job):
     """The matrix entry of one job: a row's parameters, or a fixture sequence.
     A long row's job also carries its budget (JOB_MINUTES)."""
@@ -908,21 +987,32 @@ def main(argv=None):
             for name, value in forwarded.items():
                 print("export %s=%s" % (name, shlex.quote(value)))
         elif args.command == "plan":
-            document = plan_document(args.revision, args.select)
+            architecture, selectors = request_architecture(args.select)
+            document = plan_document(args.revision, selectors)
             scenarios = document["scenarios"]
             # A request of check suites only reads no row (plan_document).
-            problems = ((validate_catalog(scenarios) if scenarios or not fixed_only(args.select, document["fixed_jobs"]) else [])
+            problems = ((validate_catalog(scenarios) if scenarios or not fixed_only(selectors, document["fixed_jobs"]) else [])
                         + fixed_job_problems(document, CHECKS_WORKFLOW.read_text(encoding="utf-8")))
             if problems:
                 raise PlanError("; ".join(problems))
             vocabulary = scenarios + fixed_entries(document)
-            entries, explanation = select(vocabulary, args.select)
+            if architecture:
+                problems = architecture_problems(architecture, selectors, vocabulary)
+                if problems:
+                    raise PlanError("; ".join(problems))
+            entries, explanation = select(vocabulary, selectors)
             for line in explanation:
                 print(line, file=sys.stderr)
             print("selected %d of %d scenarios/checks" % (len(entries), len(vocabulary)), file=sys.stderr)
-            # Sharing declarations are read only when a row is selected.
+            # Sharing declarations are read only when a row is selected; an
+            # architecture request groups nothing, one fixture per job.
             native = any("check" not in entry["params"] for entry in entries)
-            planned = matrix(entries, plan_sources(args.revision) if native else {})
+            if architecture:
+                planned = on_architecture(matrix(entries, None), architecture)
+                print("on %s (%s): %d jobs of at most %d" % (architecture, ARCHITECTURES[architecture][0],
+                      len(planned["include"]), ARCHITECTURES[architecture][1]), file=sys.stderr)
+            else:
+                planned = matrix(entries, plan_sources(args.revision) if native else {})
             sequences = [job for job in planned["include"] if "test_sequence" in job]
             for job in sequences:
                 print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)

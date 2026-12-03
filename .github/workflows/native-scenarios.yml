@@ -41,7 +41,11 @@ defaults:
 jobs:
   ceph:
     name: ${{ matrix.rgw_native == '1' && format('RGW-native-fixture {0} (Ceph 20.2.4 pinned image, {1}/{2}, secure, IPv{3}, container, fixed checkpoint cluster MON=1, MGR={4}, OSD=1 BlueStore, gateway=1)', matrix.scenario, matrix.key, matrix.service, matrix.family, matrix.managers || '1') || format('{0}{1}{2}Ceph {3} ({4}/{5}, {6}, IPv{7}, MGR={8}, {9}, expiry={10}, idle={11}, auth-epoch={12}, short-tickets={13}, mode-rejection={14}, mapped={15}, OSD={16}, profile={17}, store={18}, replicas={19}, native-mgr-preparation={20}, race={21}{22}){23}{24}', matrix.mon_ping == '1' && 'MON-ping ' || '', matrix.osd_cache_pools == '1' && 'OSD-cache-pools ' || '', matrix.mgr_service == '1' && 'MGR-service ' || '', matrix.release || '20.2.4', matrix.key, matrix.service, matrix.mode || 'secure', matrix.family, matrix.managers || '2', matrix.runtime || 'container', matrix.expiry || '0', matrix.idle || '0', matrix.auth_epoch || '0', matrix.short_tickets || '0', matrix.mode_rejection || 'none', matrix.mapped || '0', matrix.osd || '0', matrix.osd_profile || 'legacy-v6', matrix.osd_store || 'memstore', matrix.osd_replicas || '1', matrix.native_mgr_preparation || '0', matrix.race || '0', matrix.osd_soak && format(', soak={0}', matrix.osd_soak) || '', matrix.rbd == '1' && ' RBD-base' || (matrix.mds_cephfs_ranks_replay == '1' && ' MDS-cephfs-ranks-replay' || (matrix.mds_cephfs_ranks == '1' && ' MDS-cephfs-ranks' || (matrix.mds_cephfs_completion == '1' && ' MDS-cephfs-completion' || (matrix.mds_cephfs_data == '1' && ' MDS-cephfs-data' || (matrix.mds_cephfs == '1' && ' MDS-cephfs' || (matrix.mds_sessions == '1' && ' MDS-sessions' || (matrix.mds_commands == '1' && ' MDS-commands' || (matrix.mds_fresh == '1' && ' MDS-fresh' || '')))))))), matrix.test_sequence && format(' sequence of {0} rows', matrix.sequence_rows) || (matrix.suite_part && format(' suite part {0}', matrix.suite_part) || '')) }}
-    runs-on: ubuntu-latest
+    # An architecture request's jobs carry the planner's arch
+    # (scenario_plan.py ARCHITECTURES); only the labels listed here are
+    # honored, every other job keeps ubuntu-latest
+    # (tools/test_scenario_plan_architectures.py).
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     # A fixture sequence runs up to eight rows' tests on one fixture. A long
     # row's job carries the planner's job_minutes (scenario_plan.py
     # LONG_ROW_MINUTES); only the values listed here are honored. The run
@@ -178,14 +182,21 @@ jobs:
           # A missing or unusable cache must fall back to the registry.
           docker load --input "$RUNNER_TEMP/ceph-image-cache/image.tar" || true
       - name: Pre-pull the pinned Ceph fixture image
+        id: image_pull
         timeout-minutes: 5
         env:
           IMAGE: ${{ matrix.image || 'quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9' }}
         run: |
           # docker save/load can lose RepoDigests. Always pull the original
           # reference to restore its identity, reusing the cached local layers.
+          # The pinned reference is a multi-platform index; the architecture
+          # Docker pulled for this runner goes to the result
+          # (native_terminal.py), which compares it with the planned one.
           for attempt in 1 2 3; do
-            docker pull "$IMAGE" && exit 0
+            if docker pull "$IMAGE"; then
+              echo "architecture=$(docker image inspect --format '{{.Architecture}}' "$IMAGE" || true)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             sleep $((attempt * 10))
           done
           exit 1
@@ -381,6 +392,11 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
           IMAGE: ${{ matrix.image || 'quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9' }}
+          # The architecture the plan chose (scenario_plan.py ARCHITECTURES)
+          # and the one Docker pulled; the recorder reads the runner's own
+          # RUNNER_ARCH and the fixture's manifest beside them.
+          PLANNED_ARCH: ${{ matrix.arch || 'amd64' }}
+          PULLED_IMAGE_ARCH: ${{ steps.image_pull.outputs.architecture }}
         run: |
           python3 "$RUNNER_TEMP/native_terminal.py" --directory "$RUNNER_TEMP"
       - name: Preserve the scenario result

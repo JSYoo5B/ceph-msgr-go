@@ -29,9 +29,14 @@ signature.
 Every bundle has manifest.json (schema_version, the family's kind, the
 execution context: execution_source, tested and controller SHA, run ID and
 attempt, scenario, selector, normalized requested profile, configured image,
-observed runtime, and the size and SHA-256 of each payload file), tests.json
+for a job the planner placed on a runner architecture (its matrix key arch,
+scenario_plan.py ARCHITECTURES) that architecture, observed runtime, and the
+size and SHA-256 of each payload file), tests.json
 (see SCHEMA_VERSION) and runtime.json (inspected image ID and architecture, native daemon version,
-provider version, fixture-reported profile). Every field is required and
+provider version, fixture-reported profile). A bundle with an architecture
+requires the inspected image's to be it; a bundle without one (an ordinary
+amd64 job, or one recorded before architectures were planned) does not
+constrain it. Every field is required and
 unknown fields are refused. Collection requires the pinned SOURCE and IMAGE,
 and the provider release that the tested commit pins in
 integration/fixture/go.mod (`pin` reads it from the commit object before the
@@ -119,6 +124,14 @@ DEFAULTS = {
     "mds_cephfs_data": "0", "rbd": "0", "test_run": "",
 }
 CONTEXT_KEYS = {"execution_source", "tested_sha", "controller_sha", "run_id", "attempt", "scenario", "selector", "profile", "configured_image"}
+# The context key of a job the planner placed on a runner architecture,
+# present only then.
+ARCHITECTURE_KEY = "architecture"
+# Matrix keys that describe the job rather than the profile, set only by the
+# planner (native_env.PLANNER_KEYS): a long row's budget, which is not
+# recorded, and the runner architecture, recorded as ARCHITECTURE_KEY.
+JOB_KEYS = {"job_minutes", "arch"}
+ARCHITECTURE = re.compile(r"[a-z0-9]{1,16}")
 # Fresh-filesystem cleanup flags every MDS fixture family reports.
 FRESH_COMMON = ("attempted", "completed", "filesystem_removed", "pools_removed", "identity_removed")
 PRIVATE = re.compile(r"(?:[\\/]Users[\\/]|[\\/]home[\\/]|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:ssh|keyring)\b)", re.I)
@@ -402,10 +415,10 @@ def context(request):
     keys(request, {"execution_source", "tested_sha", "controller_sha", "run_id", "attempt", "matrix"})
     need(request["execution_source"] in {"github-actions", "linux-runner"}, "execution-source")
     matrix = request["matrix"]
-    # job_minutes is the planner's budget of a long row's job
-    # (scenario_plan.py LONG_ROW_MINUTES); it describes the job, not the
-    # profile, and is not recorded.
-    need(isinstance(matrix, dict) and set(matrix) <= set(DEFAULTS) | {"scenario", "image", "capabilities", "job_minutes"}, "unsupported-matrix-field")
+    # JOB_KEYS describe the job, not the profile: a long row's budget
+    # (scenario_plan.py LONG_ROW_MINUTES) is not recorded, and a runner
+    # architecture (scenario_plan.py ARCHITECTURES) is.
+    need(isinstance(matrix, dict) and set(matrix) <= set(DEFAULTS) | {"scenario", "image", "capabilities"} | JOB_KEYS, "unsupported-matrix-field")
     need(all(isinstance(value, str) for value in matrix.values()), "matrix-value")
     profile = dict(DEFAULTS, **{key: value for key, value in matrix.items() if key in DEFAULTS})
     family = profile_family(profile)
@@ -416,13 +429,24 @@ def context(request):
     value = {"execution_source": request["execution_source"], "tested_sha": sha(request["tested_sha"]), "controller_sha": sha(request["controller_sha"]),
              "run_id": integer(request["run_id"], 1), "attempt": integer(request["attempt"], 1),
              "scenario": matrix["scenario"], "selector": family.selector(profile), "profile": profile, "configured_image": image}
+    if "arch" in matrix:
+        need(ARCHITECTURE.fullmatch(matrix["arch"]) is not None, "unsupported-architecture")
+        value[ARCHITECTURE_KEY] = matrix["arch"]
     privacy(value)
     return value
 
 
+def context_keys(value):
+    """The context keys a recorded value carries: CONTEXT_KEYS, and
+    ARCHITECTURE_KEY when the job had an architecture."""
+    return CONTEXT_KEYS | ({ARCHITECTURE_KEY} if isinstance(value, dict) and ARCHITECTURE_KEY in value else set())
+
+
 def validate_context(value):
-    keys(value, CONTEXT_KEYS)
+    keys(value, context_keys(value))
     matrix = dict(value["profile"], scenario=value["scenario"], image=value["configured_image"])
+    if ARCHITECTURE_KEY in value:
+        matrix["arch"] = value[ARCHITECTURE_KEY]
     expected = context({key: value[key] for key in ("execution_source", "tested_sha", "controller_sha", "run_id", "attempt")} | {"matrix": matrix})
     need(value == expected, "context-mismatch")
 
@@ -465,6 +489,7 @@ def validate_runtime(value, ctx):
     need(isinstance(value["image_id"], str) and value["image_id"].startswith("sha256:"), "observed-image-id")
     digest(value["image_id"][7:])
     need(value["architecture"] in {"amd64", "arm64"}, "observed-architecture")
+    need(value["architecture"] == ctx.get(ARCHITECTURE_KEY, value["architecture"]), "architecture-mismatch")
     need(value["daemon_version"] == "ceph version 20.2.4 (%s) tentacle (stable)" % SOURCE, "observed-version")
     need(value["provider_version"] in RETAINED_PROVIDER_VERSIONS, "provider-mismatch")
     names = {"key", "service", "mode", "family", "runtime", "osd", "osd_profile", "osd_store", "osd_replicas"}
@@ -501,10 +526,10 @@ def verify(bundle, expected):
     files = family.FILES
     need({item.name for item in bundle.iterdir()} == files | {"manifest.json"}, "bundle-inventory")
     manifest = document(bundle / "manifest.json", FILE_LIMIT)
-    keys(manifest, CONTEXT_KEYS | {"schema_version", "kind", "files", "total_bytes", "observed"})
+    keys(manifest, context_keys(manifest) | {"schema_version", "kind", "files", "total_bytes", "observed"})
     need(type(manifest["schema_version"]) is int and manifest["schema_version"] in RETAINED_SCHEMA_VERSIONS
          and manifest["kind"] == family.KIND, "schema-version")
-    ctx = {key: manifest[key] for key in CONTEXT_KEYS}
+    ctx = {key: manifest[key] for key in context_keys(manifest)}
     validate_context(ctx)
     need(ctx == expected, "manifest-context-mismatch")
     need(isinstance(manifest["files"], list) and len(manifest["files"]) == len(files), "bundle-inventory")
