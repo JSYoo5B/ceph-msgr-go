@@ -169,8 +169,8 @@ func ignoreCacheNativeBytes(t *testing.T, encoded, hash string) []byte {
 // 127), not a ProtocolV2 session; nothing about server execution follows.
 //
 // This suite and the other request oracles built on its helpers (cache-op,
-// set-chunk, tier-op, sparse-read-compound, checksum-compound and
-// enforce-snap-context) are regenerated the same way: copy the driver
+// set-chunk, tier-op, sparse-read-compound, checksum-compound,
+// enforce-snap-context and inventory) are regenerated the same way: copy the driver
 // tools/osd_<suite>_native_encoder.py (suite name with underscores, such as
 // osd_cache_op_native_encoder.py), its .cc wrapper,
 // tools/mon_ping_native_encoder.{py,cc} and tools/osd_ignore_cache_native_encoder.py
