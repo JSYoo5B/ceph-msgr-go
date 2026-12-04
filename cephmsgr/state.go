@@ -23,10 +23,16 @@ type State struct {
 	MDSTicket     TicketState          // Zero unless EnableMDS obtained a service ticket.
 	OSDTicket     TicketState          // Zero unless EnableOSD obtained a service ticket.
 	AuthRejection *AuthenticationError // A copy of an explicit MON rejection.
-	// CephFSNonce is the client address nonce shared by every MDS and OSD
-	// connection of an EnableCephFS client (zero otherwise). An MDS eviction
-	// blocklists ip:0/nonce, which also fences those OSD connections.
-	CephFSNonce uint32
+	// AddressNonce is the client's address nonce: every OSD and MDS
+	// connection the client opens presents it, from Dial until Close, across
+	// OSD handle reopens and MDS Messenger resume. It is never zero for a
+	// dialed client and never sampled again. A blocklist entry for the
+	// client's exact address (ip:0/AddressNonce, as an MDS eviction or a
+	// librbd lock break from a lock record adds) therefore fences every OSD
+	// and MDS connection of the client, including later ones; only a new
+	// Client has another nonce. MON and MGR connections keep a nonce per
+	// connection; neither daemon fences clients by address.
+	AddressNonce uint32
 }
 
 // MonitorState describes the authenticated MonMap and the held MON session.
@@ -136,7 +142,7 @@ type TicketState struct {
 // of the client. Ready is false after Close or an explicit auth rejection.
 func (c *Client) Snapshot() State {
 	c.mu.Lock()
-	state := State{Closed: c.closed, GlobalID: c.auth.GlobalID, CephFSNonce: c.cephfsNonce}
+	state := State{Closed: c.closed, GlobalID: c.auth.GlobalID, AddressNonce: c.instance.Nonce()}
 	if c.fsid != [16]byte{} {
 		state.FSID = fmt.Sprintf("%x-%x-%x-%x-%x", c.fsid[:4], c.fsid[4:6], c.fsid[6:8], c.fsid[8:10], c.fsid[10:])
 	}

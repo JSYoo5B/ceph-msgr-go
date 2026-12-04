@@ -571,7 +571,7 @@ type heldFlockEvidence struct {
 	Directory, File string
 	Ino             uint64
 	GlobalID        uint64
-	CephFSNonce     uint32
+	AddressNonce    uint32
 	NativeAddress   string
 	// Locks are the granted locks in acquisition order, which is also their
 	// order in the reconnect blob and the order of the unlocks.

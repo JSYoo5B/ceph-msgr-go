@@ -285,7 +285,10 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 	if cfg.clientAddresses != nil {
 		cfg.clientAddresses(clientAddresses)
 	}
-	clientID, _ := clientIdent.U64(), clientIdent.U64()
+	clientID, globalSeq := clientIdent.U64(), clientIdent.U64()
+	if cfg.clientGlobalSeq != nil {
+		cfg.clientGlobalSeq(globalSeq)
+	}
 	supported, required := clientIdent.U64(), clientIdent.U64()
 	flags, cookie := clientIdent.U64(), clientIdent.U64()
 	if err := clientIdent.Done(); err != nil {

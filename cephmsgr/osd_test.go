@@ -19,12 +19,22 @@ type osdTestPeer struct {
 	requests chan msgr.MessageData
 	done     chan struct{}
 	seq      uint64
+	// nonce and globalSeq are the client's ClientIdent address nonce and
+	// global sequence, set before the first request is delivered.
+	nonce     uint32
+	globalSeq uint64
 }
 
 func (p *osdTestPeer) serve() {
 	defer close(p.done)
 	defer p.conn.Close()
-	r, w, err := mockAuthenticate(p.conn, peerConfig{role: 4})
+	r, w, err := mockAuthenticate(p.conn, peerConfig{role: 4,
+		clientAddresses: func(addresses []msgr.Address) {
+			if len(addresses) == 1 {
+				p.nonce = addresses[0].Nonce
+			}
+		},
+		clientGlobalSeq: func(globalSeq uint64) { p.globalSeq = globalSeq }})
 	if err != nil {
 		return
 	}
@@ -62,6 +72,12 @@ func (p *osdTestPeer) next(t *testing.T) msgr.MessageData {
 
 func (p *osdTestPeer) reply(t *testing.T, request msgr.MessageData) {
 	t.Helper()
+	p.replyCode(t, request, 0)
+}
+
+// replyCode answers request with the request-level result code.
+func (p *osdTestPeer) replyCode(t *testing.T, request msgr.MessageData, code int32) {
+	t.Helper()
 	// Synthetic reply for lifetime/correlation tests, not an interoperability
 	// oracle. Independent native object results are checked by integration tests.
 	e := wire.Encoder{}
@@ -71,7 +87,7 @@ func (p *osdTestPeer) reply(t *testing.T, request msgr.MessageData) {
 	e.U32(0)
 	e.U32(^uint32(0))
 	e.U64(4)
-	e.U32(0)
+	e.U32(uint32(code))
 	e.U64(0)
 	e.U32(0)
 	e.U32(5)

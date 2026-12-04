@@ -55,7 +55,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	journal := fmt.Sprintf("flushsnap snap %x client.%d", replaySnapshot, identity.GlobalID)
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.CephFSNonce), 10))
+		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10))
 		facts["old_caps_log"] = observed.CapLog
 		if len(observed.CapLog.find(handler)) != 0 && len(observed.CapLog.find(journal, fmt.Sprintf("on [inode 0x%x", ino))) != 0 {
 			break
@@ -72,7 +72,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	facts["journal_barrier"] = request("flush-journal")
 	deadline = time.Now().Add(15 * time.Second)
 	for {
-		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.CephFSNonce), 10))
+		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10))
 		facts["old_caps_log"] = observed.CapLog
 		if len(observed.CapLog.find("client blackhole", "client_caps(flushsnap_ack", fmt.Sprintf("ino 0x%x ", ino),
 			fmt.Sprintf("tid %d ", first.Transaction), fmt.Sprintf("follows %x ", first.Context.Sequence))) != 0 {
@@ -186,7 +186,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 		recorded.FSName != control.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
 		t.Fatal("recorded data target differs from adopted cap-snap incarnation", recorded, err)
 	}
-	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().CephFSNonce != identity.CephFSNonce {
+	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().AddressNonce != identity.AddressNonce {
 		t.Fatal("cap-snap reconnect repeated object I/O or changed client identity")
 	}
 	facts["new_observed"] = request("observe", strconv.FormatUint(identity.GlobalID, 10))
@@ -198,7 +198,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	facts["explicit_resubmitted_tids"] = []uint64{first.Transaction}
 	deadline = time.Now().Add(15 * time.Second)
 	for {
-		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.CephFSNonce), 10))
+		observed := request("cap-log", strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10))
 		facts["new_caps_log"] = observed.CapLog
 		if len(observed.CapLog.find(handler)) != 0 &&
 			len(observed.CapLog.find(fmt.Sprintf("handle_client_caps already flushed tid %d for client.%d", first.Transaction, identity.GlobalID))) != 0 {

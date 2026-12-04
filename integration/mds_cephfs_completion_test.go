@@ -655,7 +655,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		dials := newRecoveryDials(osd, endpoints...)
 		c := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, osd })
 		snap := c.Snapshot()
-		if snap.GlobalID == 0 || snap.CephFSNonce == 0 {
+		if snap.GlobalID == 0 || snap.AddressNonce == 0 {
 			t.Fatal("CephFS client lacks a GlobalID or shared nonce", role, snap)
 		}
 		control.goGIDs[snap.GlobalID] = true
@@ -678,7 +678,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		epoch = r.Map.Epoch
-		if !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(c.Snapshot().CephFSNonce), 10)) {
+		if !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(c.Snapshot().AddressNonce), 10)) {
 			t.Fatalf("native session address %s does not carry the shared nonce", n.Address)
 		}
 		return conn, s, a, n.Address
@@ -807,7 +807,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 
 	clientA, dialsA := client(t, "main", false, current.MDS.Endpoint)
-	gidA, nonceA := clientA.Snapshot().GlobalID, clientA.Snapshot().CephFSNonce
+	gidA, nonceA := clientA.Snapshot().GlobalID, clientA.Snapshot().AddressNonce
 	var connA *cephmsgr.MDSConnection
 	var sessionA *cephmsgr.MDSSession
 	var agentA *cephfsCapAgent
@@ -1287,7 +1287,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		leaf("reconnect_denied", func(t *testing.T) {
 			e := &denyEv
 			clientB, dialsB := client(t, "deny", false, control.mds.Endpoint)
-			gidB, nonceB := clientB.Snapshot().GlobalID, clientB.Snapshot().CephFSNonce
+			gidB, nonceB := clientB.Snapshot().GlobalID, clientB.Snapshot().AddressNonce
 			connB, sessionB, agentB, address := open(t, clientB, "deny")
 			e.SessionAddress = address
 			submit(t, sessionB, agentB, "lookup dir", lookup(1, plan.Directory), false)
@@ -1395,7 +1395,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			e.FencedIno, inos["fenced"] = st.Ino, st.Ino
 			e.Object = fmt.Sprintf("%x.%08x", st.Ino, 0)
 			clientC, dialsC := client(t, "window", true, control.mds.Endpoint)
-			gidC, nonceC := clientC.Snapshot().GlobalID, clientC.Snapshot().CephFSNonce
+			gidC, nonceC := clientC.Snapshot().GlobalID, clientC.Snapshot().AddressNonce
 			connC, sessionC, agentC, address := open(t, clientC, "window")
 			e.SessionAddress = address
 			submit(t, sessionC, agentC, "lookup dir", lookup(1, plan.Directory), false)
@@ -1495,7 +1495,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 
 	clientE, dialsE := client(t, "readonly", false, control.mds.Endpoint)
-	gidE, nonceE := clientE.Snapshot().GlobalID, clientE.Snapshot().CephFSNonce
+	gidE, nonceE := clientE.Snapshot().GlobalID, clientE.Snapshot().AddressNonce
 	var connE *cephmsgr.MDSConnection
 	var sessionE *cephmsgr.MDSSession
 	var agentE *cephfsCapAgent

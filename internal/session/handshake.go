@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -302,16 +303,61 @@ var ErrSessionReset = errors.New("ceph messenger: peer reset the stateful sessio
 // Handshake takes ownership of conn, closing it on failure. The context and
 // deadline govern only setup; a successful connection has its deadline cleared.
 func Handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
-	return handshake(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, 0)
+	return handshake(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, nil)
 }
 
-// HandshakeNonce is Handshake with a fixed client address nonce (nonzero).
-func HandshakeNonce(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, nonce uint32) (*Transport, error) {
-	if nonce == 0 {
-		conn.Close()
-		return nil, errors.New("ceph messenger: fixed client nonce must be nonzero")
+// Instance is one client Messenger instance's address identity: the nonzero
+// address nonce every transport identified through it presents in
+// ClientIdent, and the global sequence those identifications take. A native
+// client has one Messenger, with one random nonce for its lifetime
+// (src/msg/Messenger.cc create_client_messenger and get_random_nonce at the
+// pinned tag), and each new connection takes the next value of that
+// Messenger's global sequence (ProtocolV2::send_client_ident). A daemon that
+// registers lossy clients replaces an existing connection from the same
+// address only when the new ClientIdent's global sequence is not below the
+// existing one's; otherwise it drops the new connection as stale
+// (ProtocolV2::handle_existing_connection). The sequence here therefore
+// increases across every transport of the instance. An Instance is safe for
+// concurrent use; its nonce never changes.
+type Instance struct {
+	nonce     uint32
+	globalSeq atomic.Uint64
+}
+
+// NewInstance samples a random nonzero nonce and a random starting global
+// sequence with room to increase.
+func NewInstance() (*Instance, error) {
+	var random [12]byte
+	instance := &Instance{}
+	for instance.nonce == 0 {
+		if _, err := rand.Read(random[:]); err != nil {
+			return nil, err
+		}
+		instance.nonce = binary.LittleEndian.Uint32(random[:4])
 	}
-	return handshake(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, nonce)
+	instance.globalSeq.Store(binary.LittleEndian.Uint64(random[4:]) >> 2)
+	return instance, nil
+}
+
+// Nonce is the instance's address nonce; zero for a nil instance.
+func (i *Instance) Nonce() uint32 {
+	if i == nil {
+		return 0
+	}
+	return i.nonce
+}
+
+// nextGlobalSeq is the global sequence of the next fresh identification.
+func (i *Instance) nextGlobalSeq() uint64 { return i.globalSeq.Add(1) }
+
+// HandshakeInstance is Handshake identifying as instance: its nonce and its
+// next global sequence. instance must not be nil.
+func HandshakeInstance(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+	if instance == nil {
+		conn.Close()
+		return nil, errors.New("ceph messenger: client instance required")
+	}
+	return handshake(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, instance)
 }
 
 // HandshakeFreshMDS authenticates one fresh Messenger connection to an active
@@ -327,12 +373,15 @@ func HandshakeNonce(ctx context.Context, conn net.Conn, target msgr.Address, rol
 // ServerIdent proves the rank, not a daemon GID: the MDS service key is
 // shared, and no FSCID is asserted. Standby-replay identities, which use the
 // daemon GID (src/mds/MDSRank.cc), are outside this profile.
-func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
+//
+// A non-nil instance supplies the address nonce and global sequence; nil
+// samples a nonce for this transport alone.
+func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
 	if rank < 0 {
 		conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
-	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshMDSHandshake, nil, 0)
+	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshMDSHandshake, nil, instance)
 }
 
 // CephFSFeatures adds the Messenger features whose CephFS client encodings
@@ -347,12 +396,12 @@ const CephFSFeatures uint64 = Features | 1<<3 | 1<<7 | 1<<26 | 1<<27 | 1<<37 | 1
 // HandshakeFreshCephFS is HandshakeFreshMDS for a CephFS client profile. The
 // MDS must support every CephFSFeatures bit; a server lacking one is refused
 // before any CephFS message, instead of falling back to older encodings.
-func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, nonce uint32) (*Transport, error) {
+func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
 	if rank < 0 {
 		conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
-	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshCephFSHandshake, nil, nonce)
+	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshCephFSHandshake, nil, instance)
 }
 
 // HandshakeResumeCephFS authenticates a new connection to the same MDS and
@@ -369,7 +418,7 @@ func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target msgr.Addre
 		conn.Close()
 		return nil, errors.New("ceph messenger: incomplete stateful MDS resume state")
 	}
-	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshCephFSHandshake, &state, 0)
+	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshCephFSHandshake, &state, nil)
 }
 
 type handshakePolicy uint8
@@ -385,7 +434,7 @@ const (
 // the socket on failure and labels the failing stage. The phases below see only
 // an io.ReadWriter and return no transport: a Transport is constructed once,
 // here, after the final phase has succeeded and setup ownership has ended.
-func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, nonce uint32) (_ *Transport, err error) {
+func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance) (_ *Transport, err error) {
 	if target.Endpoint.IsValid() {
 		// Retain the target's wire family, including mapped IPv6. IPv6 scope
 		// is carried by ScopeID rather than a Go address zone.
@@ -437,7 +486,7 @@ func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uin
 	if resume != nil {
 		admitted, err = channel.resume(&stage, *resume)
 	} else {
-		admitted, err = channel.identify(&stage, target, role, expectedID, auth, policy, nonce)
+		admitted, err = channel.identify(&stage, target, role, expectedID, auth, policy, instance)
 	}
 	if err != nil {
 		return nil, err
@@ -735,7 +784,7 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 
 // identify performs fresh ClientIdent/ServerIdent identification with the
 // role-specific feature policy and session flags.
-func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, policy handshakePolicy, nonce uint32) (admission, error) {
+func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, policy handshakePolicy, instance *Instance) (admission, error) {
 	var random [8]byte
 	*stage = "session identification"
 	if _, err := rand.Read(random[:]); err != nil {
@@ -743,10 +792,12 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	}
 	myAddr := c.localAddr
 	myAddr.Type, myAddr.Nonce = 2, binary.LittleEndian.Uint32(random[:4])
-	if nonce != 0 {
-		// A caller-fixed client instance nonce (shared by a CephFS client's
-		// MDS and OSD connections so one blocklist entry fences both).
-		myAddr.Nonce = nonce
+	globalSeq := binary.LittleEndian.Uint64(random[:]) >> 1 // room to increase on resume
+	if instance != nil {
+		// The client instance's identity: every transport of the instance
+		// presents its one nonce, so one exact blocklist entry fences all of
+		// them, and a global sequence above each earlier transport's.
+		myAddr.Nonce, globalSeq = instance.nonce, instance.nextGlobalSeq()
 	}
 	if myAddr.Endpoint.IsValid() {
 		myAddr.Endpoint = netip.AddrPortFrom(myAddr.Endpoint.Addr(), 0)
@@ -755,7 +806,6 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	msgr.EncodeAddresses(&ident, []msgr.Address{myAddr})
 	target.Encode(&ident)
 	ident.U64(c.globalID)
-	globalSeq := binary.LittleEndian.Uint64(random[:]) >> 1 // room to increase on resume
 	ident.U64(globalSeq)
 	supportedFeatures, requiredFeatures := handshakeFeatures(role, auth)
 	flags, cookie := sessionFlagLossy, uint64(0)

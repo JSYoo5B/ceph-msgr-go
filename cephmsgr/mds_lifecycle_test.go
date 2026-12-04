@@ -88,7 +88,12 @@ func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 	}
 	nextTarget := target
 	nextTarget.FilesystemID = 8
-	if _, err := c.OpenMDS(ctx, nextTarget); !errors.Is(err, ErrMDSConnectionLimit) {
+	if _, err := c.OpenMDS(ctx, nextTarget); !errors.Is(err, ErrMDSAddressInUse) {
+		t.Fatal(err)
+	}
+	elsewhere := nextTarget
+	elsewhere.Address = "192.0.2.1:6806/17"
+	if _, err := c.OpenMDS(ctx, elsewhere); !errors.Is(err, ErrMDSConnectionLimit) {
 		t.Fatal(err)
 	}
 	first := mdsStartCommand(m, ctx)
@@ -401,7 +406,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if _, err := c.OpenMDS(ctx, MDSTarget{8, 0, target.Address}); !errors.Is(err, ErrMDSConnectionLimit) {
+			if _, err := c.OpenMDS(ctx, MDSTarget{8, 0, "192.0.2.1:6806/0"}); !errors.Is(err, ErrMDSConnectionLimit) {
 				t.Fatal("setup did not retain its slot", err)
 			}
 			waiter, stop := context.WithCancel(ctx)

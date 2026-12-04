@@ -19,7 +19,7 @@ func TestFreshMDSHandshakeNegativeRankClosesBeforeAuthentication(t *testing.T) {
 	defer peer.Close()
 	// A nil authenticator is safe here only because invalid rank admission
 	// must close before reading, writing or starting authentication.
-	tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, -1, nil, SecureMode, 4096, time.Second)
+	tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, -1, nil, SecureMode, 4096, time.Second, nil)
 	if tr != nil || err == nil || !strings.Contains(err.Error(), "nonnegative active rank") {
 		t.Fatal("negative rank was admitted", err)
 	}
@@ -34,7 +34,7 @@ func TestFreshMDSHandshakeCancellationBeforeBanner(t *testing.T) {
 	defer peer.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	tr, err := HandshakeFreshMDS(ctx, client, msgr.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second)
+	tr, err := HandshakeFreshMDS(ctx, client, msgr.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, nil)
 	if tr != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled setup returned a transport or lost its cause", err)
 	}
@@ -70,7 +70,7 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 				}
 				finished := make(chan error, 1)
 				go func() {
-					tr, err := HandshakeFreshMDS(ctx, client, msgr.Address{Type: 2}, 0, auth, mode, 4096, duration)
+					tr, err := HandshakeFreshMDS(ctx, client, msgr.Address{Type: 2}, 0, auth, mode, 4096, duration, nil)
 					if tr != nil {
 						tr.Conn.Close()
 						err = errors.New("unfinished identification returned a transport")
@@ -119,7 +119,7 @@ func TestFreshMDSHandshakeDoesNotReuseCookieAcrossAttempts(t *testing.T) {
 		cfg.clientIdent = func(_ msgr.Address, _, _, _, cookie uint64) error { seen <- cookie; return nil }
 		done := make(chan error, 1)
 		go func() { done <- freshMDSPeer(peer, fixture, CRCMode, cfg) }()
-		tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, CRCMode, 4096, time.Second)
+		tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, CRCMode, 4096, time.Second, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

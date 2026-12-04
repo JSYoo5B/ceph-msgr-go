@@ -338,7 +338,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial owned active MDS once", err)
 	}
-	mds, err := session.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, session.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second)
+	mds, err := session.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, session.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
 	if err != nil {
 		t.Fatal("authenticate fresh MDS Messenger connection", err)
 	}

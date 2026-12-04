@@ -126,7 +126,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, freshMDSPeerDefaults()) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -150,7 +150,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				conn := &closeRecordingConn{Conn: client}
-				tr, err := HandshakeFreshMDS(context.Background(), conn, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), conn, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				requireUnpublishedFailure(t, conn, tr, err, "signature", msgr.ErrAuthentication, "")
 				if err := <-done; err != nil {
 					t.Fatal("bad signature led to further client traffic", err)
