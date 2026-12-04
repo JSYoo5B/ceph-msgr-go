@@ -3,7 +3,10 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -14,17 +17,18 @@ import (
 // MonMap whose FSID differs from Options.ExpectedFSID.
 const fsidMismatch = "ceph: monitor FSID mismatch"
 
-// countFSIDMismatches counts the FSID refusals among err's joined and wrapped
-// causes and reports whether any cause is an explicit authentication
-// rejection or an unknown outcome, either of which would mean the refusal did
-// not come from MonMap admission.
-func countFSIDMismatches(err error) (mismatches int, other bool) {
+// countFSIDMismatches splits err's joined and wrapped leaf causes into FSID
+// refusals and every other cause. An authentication rejection, an unknown
+// outcome, a transport failure or a context error is another cause: none of
+// them shows that the seed reached MonMap admission.
+func countFSIDMismatches(err error) (mismatches, others int) {
 	var walk func(error)
 	walk = func(err error) {
 		var rejected *cephmsgr.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if errors.As(err, &rejected) || errors.As(err, &unknown) {
-			other = true
+			others++
+			return
 		}
 		switch cause := err.(type) {
 		case interface{ Unwrap() []error }:
@@ -36,23 +40,40 @@ func countFSIDMismatches(err error) (mismatches int, other bool) {
 		default:
 			if err != nil && err.Error() == fsidMismatch {
 				mismatches++
+			} else {
+				others++
 			}
 		}
 	}
 	walk(err)
-	return mismatches, other
+	return mismatches, others
+}
+
+// fsidRefusedByEverySeed reports whether err is exactly one FSID refusal per
+// seed with no other cause, so no seed was skipped, failed in transport or
+// was refused twice.
+func fsidRefusedByEverySeed(err error, seeds int) bool {
+	mismatches, others := countFSIDMismatches(err)
+	return seeds > 0 && mismatches == seeds && others == 0
 }
 
 func TestFSIDMismatchCounter(t *testing.T) {
-	mismatch := errors.New(fsidMismatch)
-	if n, other := countFSIDMismatches(errors.Join(mismatch, errors.New(fsidMismatch), context.DeadlineExceeded)); n != 2 || other {
-		t.Fatal("joined refusals", n, other)
+	refusal := func() error { return errors.New(fsidMismatch) }
+	if !fsidRefusedByEverySeed(errors.Join(refusal(), fmt.Errorf("seed 2: %w", refusal()), refusal()), 3) {
+		t.Fatal("one wrapped refusal per seed was not accepted")
 	}
-	if n, other := countFSIDMismatches(errors.Join(mismatch, &cephmsgr.AuthenticationError{Method: 2, Code: -13})); n != 1 || !other {
-		t.Fatal("authentication rejection beside a refusal", n, other)
-	}
-	if n, _ := countFSIDMismatches(errors.New("ceph: monitor FSID mismatch: extra")); n != 0 {
-		t.Fatal("a different message counted as the refusal")
+	for name, err := range map[string]error{
+		"one refusal and two transport failures": errors.Join(refusal(), io.EOF, syscall.ECONNREFUSED),
+		"a refusal beside a timeout":             errors.Join(refusal(), refusal(), context.DeadlineExceeded),
+		"a missing seed":                         errors.Join(refusal(), refusal()),
+		"a repeated refusal":                     errors.Join(refusal(), refusal(), refusal(), refusal()),
+		"an authentication rejection":            errors.Join(refusal(), refusal(), &cephmsgr.AuthenticationError{Method: 2, Code: -13}),
+		"a different message":                    errors.Join(refusal(), refusal(), errors.New(fsidMismatch+": extra")),
+		"no error":                               nil,
+	} {
+		if fsidRefusedByEverySeed(err, 3) {
+			t.Errorf("%s was accepted as three FSID refusals", name)
+		}
 	}
 }
 
@@ -97,9 +118,9 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 		c.Close()
 		t.Fatal("a MON of another cluster was admitted")
 	}
-	mismatches, other := countFSIDMismatches(err)
-	t.Logf("wrong FSID refused after %v: seeds=%d FSID refusals=%d", time.Since(started).Round(time.Millisecond), len(options.Monitors), mismatches)
-	if mismatches == 0 || other || ctx.Err() != nil {
+	mismatches, others := countFSIDMismatches(err)
+	t.Logf("wrong FSID refused after %v: seeds=%d FSID refusals=%d other causes=%d", time.Since(started).Round(time.Millisecond), len(options.Monitors), mismatches, others)
+	if !fsidRefusedByEverySeed(err, len(options.Monitors)) || ctx.Err() != nil {
 		t.Fatal("wrong FSID was not refused by MonMap admission", err)
 	}
 
