@@ -1,0 +1,115 @@
+package integration_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+)
+
+// fsidMismatch is the refusal Client.Dial reports for an authenticated
+// MonMap whose FSID differs from Options.ExpectedFSID.
+const fsidMismatch = "ceph: monitor FSID mismatch"
+
+// countFSIDMismatches counts the FSID refusals among err's joined and wrapped
+// causes and reports whether any cause is an explicit authentication
+// rejection or an unknown outcome, either of which would mean the refusal did
+// not come from MonMap admission.
+func countFSIDMismatches(err error) (mismatches int, other bool) {
+	var walk func(error)
+	walk = func(err error) {
+		var rejected *cephmsgr.AuthenticationError
+		var unknown *cephmsgr.OutcomeUnknownError
+		if errors.As(err, &rejected) || errors.As(err, &unknown) {
+			other = true
+		}
+		switch cause := err.(type) {
+		case interface{ Unwrap() []error }:
+			for _, child := range cause.Unwrap() {
+				walk(child)
+			}
+		case interface{ Unwrap() error }:
+			walk(cause.Unwrap())
+		default:
+			if err != nil && err.Error() == fsidMismatch {
+				mismatches++
+			}
+		}
+	}
+	walk(err)
+	return mismatches, other
+}
+
+func TestFSIDMismatchCounter(t *testing.T) {
+	mismatch := errors.New(fsidMismatch)
+	if n, other := countFSIDMismatches(errors.Join(mismatch, errors.New(fsidMismatch), context.DeadlineExceeded)); n != 2 || other {
+		t.Fatal("joined refusals", n, other)
+	}
+	if n, other := countFSIDMismatches(errors.Join(mismatch, &cephmsgr.AuthenticationError{Method: 2, Code: -13})); n != 1 || !other {
+		t.Fatal("authentication rejection beside a refusal", n, other)
+	}
+	if n, _ := countFSIDMismatches(errors.New("ceph: monitor FSID mismatch: extra")); n != 0 {
+		t.Fatal("a different message counted as the refusal")
+	}
+}
+
+// TestCephWrongFSIDIntegration checks authenticated FSID admission against
+// stock MONs. The fixture's own key authenticates normally, so every MON
+// completes CephX and sends its MonMap; Options.ExpectedFSID names a cluster
+// that differs from the fixture's in one hex digit. Dial must refuse each
+// seed with the FSID mismatch of MonMap admission (never an authentication
+// rejection or an unknown outcome), retry nothing, and return no client. The
+// same options with the fixture's FSID are then admitted with a Tentacle
+// minimum release, so the refusal is caused by the FSID alone.
+//
+// The other MonMap admission check, min_mon_release >= 20, has no native
+// negative here: a pinned v20.2.4 MON writes its own release into the first
+// MonMap unless the debug option mon_debug_no_initial_persistent_features is
+// set, and raises min_mon_release to the quorum's release whenever every
+// MonMap member is in quorum (MonmapMonitor::create_initial and
+// apply_mon_features, ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc). A
+// cluster of Tentacle MONs therefore serves 20 to clients; the refusal is
+// covered by TestMinimumReleaseAndPinnedFSID in cephmsgr.
+//
+//scenario:covers Messenger/CephX
+//fixture:shareable authenticates and is refused by MonMap admission; changes nothing
+func TestCephWrongFSIDIntegration(t *testing.T) {
+	options := integrationOptions(t)
+	fsid := os.Getenv("CEPH_MSGR_FSID")
+	if len(fsid) != 36 || options.ExpectedFSID != fsid {
+		t.Fatalf("the fixture exports no FSID: %q", fsid)
+	}
+	wrong := []byte(fsid)
+	if wrong[0] == '0' {
+		wrong[0] = '1'
+	} else {
+		wrong[0] = '0'
+	}
+	options.ExpectedFSID = string(wrong)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	started := time.Now()
+	c, err := cephmsgr.Dial(ctx, options)
+	if c != nil {
+		c.Close()
+		t.Fatal("a MON of another cluster was admitted")
+	}
+	mismatches, other := countFSIDMismatches(err)
+	t.Logf("wrong FSID refused after %v: seeds=%d FSID refusals=%d", time.Since(started).Round(time.Millisecond), len(options.Monitors), mismatches)
+	if mismatches == 0 || other || ctx.Err() != nil {
+		t.Fatal("wrong FSID was not refused by MonMap admission", err)
+	}
+
+	options.ExpectedFSID = fsid
+	c, err = cephmsgr.Dial(ctx, options)
+	if err != nil {
+		t.Fatal("the fixture FSID was refused", err)
+	}
+	defer c.Close()
+	if state := c.Snapshot(); state.FSID != fsid || state.GlobalID == 0 || !state.Monitor.Ready || state.Monitor.MinimumRelease < 20 || state.AuthRejection != nil {
+		t.Fatalf("fixture FSID admission: fsid=%s global_id=%d ready=%t min_mon_release=%d rejection=%v", state.FSID, state.GlobalID, state.Monitor.Ready, state.Monitor.MinimumRelease, state.AuthRejection)
+	}
+}
