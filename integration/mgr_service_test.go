@@ -69,6 +69,9 @@ func TestServiceWatchRequestMatchesNativeOracleInputs(t *testing.T) {
 // and drop the daemon after the acknowledged close. A separate native metadata
 // oracle reads MGR daemon-state replacement and key removal; the MON ServiceMap
 // retains its initial metadata. The Go stream is cross-checked with that map.
+// Subtests cover native comparison, recovery after an active-MGR change,
+// unconfirmed close, the open outcomes (a canceled open context after success
+// and an unknown open that the MGR applied) and an initially unavailable MGR.
 //
 // The test registers a daemon in the cluster's service map, so it runs only in
 // the opt-in CEPH_MSGR_TEST_MGR_SERVICE=1 profile.
@@ -84,7 +87,7 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("native observation requires the disposable fixture")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
 	defer cancel()
 	metadataOracle := prepareMgrServiceMetadata(t, ctx)
 	options := integrationOptions(t)
@@ -199,6 +202,9 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	})
 	t.Run("unconfirmed_close", func(t *testing.T) {
 		testMgrServiceUnconfirmedClose(t, ctx)
+	})
+	t.Run("open_outcomes", func(t *testing.T) {
+		testMgrServiceOpenOutcomes(t, ctx, c)
 	})
 	t.Run("initially_unavailable", func(t *testing.T) {
 		testMgrServiceInitiallyUnavailable(t, ctx, c)
