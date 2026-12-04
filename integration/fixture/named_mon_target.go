@@ -288,8 +288,14 @@ func namedMonPoll(ctx context.Context, what string, done func() (bool, error)) e
 
 // freezeNamedMonTarget freezes MON c, waits until the quorum is a and b,
 // and runs "mon rm c" and "mon add d <c's address>" once each. A failed
-// command is returned as it failed and never repeated; the freeze is then
-// thawed again. The caller holds namedMonTargetFreeze.
+// command is returned as it failed and never repeated. A failure before
+// "mon rm c" is sent thaws the freeze again. A later one leaves MON c frozen
+// until the cluster thaws it at Terminate: thawed while its address is in no
+// monmap, its election pings crash the other MONs at pinned v20.2.4
+// (Elector::handle_ping passes the rank -1 of an unknown address to
+// begin_peer_ping, whose MonMap::get_addrs asserts; Elector.cc in
+// ceph/ceph/blob/v20.2.4/src/mon/), which would hide the failure that
+// stopped the change. The caller holds namedMonTargetFreeze.
 func (c *fixtureCluster) freezeNamedMonTarget(ctx context.Context, process *ceph.MonitorContainer) (before, after json.RawMessage, err error) {
 	if namedMonTargetFreeze.lease != nil || namedMonTargetFreeze.renamed.Epoch != 0 {
 		return nil, nil, errors.New("the named MON target change runs once per fixture")
@@ -310,8 +316,9 @@ func (c *fixtureCluster) freezeNamedMonTarget(ctx context.Context, process *ceph
 	if lease == nil {
 		return nil, nil, fmt.Errorf("freeze MON c: %w", err)
 	}
+	removing := false
 	defer func() {
-		if err != nil {
+		if err != nil && !removing {
 			err = errors.Join(err, lease.Resume(context.WithoutCancel(ctx)))
 		}
 	}()
@@ -324,6 +331,7 @@ func (c *fixtureCluster) freezeNamedMonTarget(ctx context.Context, process *ceph
 	}); err != nil {
 		return nil, nil, err
 	}
+	removing = true
 	if _, err := c.cluster.Ceph(ctx, "mon", "rm", namedMonTargetFrom); err != nil {
 		return nil, nil, fmt.Errorf("native mon rm c: %w", err)
 	}
