@@ -51,7 +51,8 @@ class MDSRowsTest(ci_row_catalog.RowsTestCase):
         rows = [row for row in self.rows if row.get("mds_fresh") == "1"
                 and row.get("mds_commands", "0") == "0" and row.get("mds_sessions", "0") == "0"
                 and row.get("mds_cephfs", "0") == "0" and row.get("mds_cephfs_ranks", "0") == "0"
-                and row.get("mds_cephfs_completion", "0") == "0" and row.get("mds_cephfs_data", "0") == "0"]
+                and row.get("mds_cephfs_completion", "0") == "0" and row.get("mds_cephfs_data", "0") == "0"
+                and not row.get("capabilities")]
         self.assertEqual(len(rows), 2)
         expected = {"TestCephMDSFreshIntegration"}
         self.assertTrue(expected <= self.declared)
