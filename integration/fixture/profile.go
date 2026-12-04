@@ -374,7 +374,9 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	}
 	if p.mdsFresh == "1" {
 		selected = "^TestCephMDSFreshIntegration$"
-		admitted := false
+		// The session retry acceptance raises the owned MDS's debug_ms and
+		// is admitted only by its capability (mds_fresh_messenger_log.go).
+		admitted := p.admitsExclusive(fixtureMDSFresh)
 		if p.mdsCommands == "1" {
 			selected = "^TestCephMDSCommandsIntegration$"
 			// The applied-command outcome cell shares the owned command
