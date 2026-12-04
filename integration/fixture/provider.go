@@ -67,6 +67,9 @@ type fixtureCluster struct {
 	// cephFSMirror owns the CephFS mirror checkpoint's source filesystem,
 	// destination cluster, mirror daemon and directed source OSD fault.
 	cephFSMirror *cephFSMirrorScope
+	// mgrPeerMDS owns the filesystem and MDS of the MGR peer MDS control
+	// (mgr_peer_mds.go).
+	mgrPeerMDS *mgrPeerMDSScope
 	// mgrVIP owns the MGR VIP helpers and public_addr overrides (mgr_vip.go).
 	mgrVIP *mgrVIPScope
 	// osdHeartbeat owns the cluster-endpoint cut of the OSD heartbeat
@@ -184,6 +187,10 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 		// The same order: the mirror and destination go first, then the
 		// owned source filesystem, before the source cluster itself.
 		errs = append(errs, c.cephFSMirrorFinish(ctx, c.cephFSMirror), c.cephFSMirror.save())
+	}
+	if c.mgrPeerMDS != nil && !c.mgrPeerMDS.finished {
+		// The owned filesystem goes before the cluster that holds it.
+		errs = append(errs, c.mgrPeerMDSFinish(ctx, c.mgrPeerMDS), c.mgrPeerMDS.save())
 	}
 	if c.Container != nil {
 		errs = append(errs, c.Container.Terminate(ctx, opts...))
