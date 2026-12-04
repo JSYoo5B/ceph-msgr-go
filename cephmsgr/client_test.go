@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -732,16 +733,31 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	fsid := [16]byte{1}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if c, err := Dial(ctx, mockOptions(t, 19, fsid)); err == nil {
-		c.Close()
-		t.Fatal("Squid accepted")
+	// Each refusal must name its own admission check: a release refusal is
+	// maps.ErrRelease, a cluster refusal the FSID mismatch, neither an
+	// authentication rejection, and no client is returned.
+	var rejected *AuthenticationError
+	c, err := Dial(ctx, mockOptions(t, 19, fsid))
+	if c != nil || !errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatal("Squid accepted or refused for another reason", err)
 	}
 	options := mockOptions(t, 20, fsid)
 	options.ExpectedFSID = "02000000-0000-0000-0000-000000000000"
-	if c, err := Dial(ctx, options); err == nil {
-		c.Close()
-		t.Fatal("wrong cluster accepted")
+	c, err = Dial(ctx, options)
+	if c != nil || errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatal("wrong cluster accepted or refused for another reason", err)
 	}
+	options.ExpectedFSID = "01000000-0000-0000-0000-000000000000"
+	if c, err = Dial(ctx, options); err != nil {
+		t.Fatal("the expected cluster was refused", err)
+	}
+	c.Close()
 }
 func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
