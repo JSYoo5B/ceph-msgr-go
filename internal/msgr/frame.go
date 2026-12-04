@@ -99,7 +99,10 @@ const (
 	// unacknowledged messages above the peer's sequence are retransmitted.
 	SessionReconnectOK
 	// Wait (resume) is received and refused: no wait or replace policy is
-	// implemented.
+	// implemented. A pinned MDS, whose CLIENT policy is a server policy,
+	// never answers SESSION_RECONNECT with it, and answers CLIENT_IDENT with
+	// it only while it is replacing an existing connection of the same
+	// address, a timing race (TestCephMDSSessionRetryIntegration).
 	Wait
 	// Message (established) is sent and received. Sequence, ACK sequence and
 	// stateful gaps are validated, duplicates dropped and replies matched to

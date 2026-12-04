@@ -52,6 +52,7 @@ type fixtureCapability struct {
 type ownFixture string
 
 const (
+	fixtureMDSFresh            ownFixture = "MDS fresh"
 	fixtureMDSCommands         ownFixture = "MDS command"
 	fixtureMDSCephFS           ownFixture = "MDS CephFS metadata"
 	fixtureMDSCephFSCompletion ownFixture = "MDS CephFS completion"
