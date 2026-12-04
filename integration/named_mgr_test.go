@@ -66,6 +66,12 @@ func namedMgrNativeObserve(t *testing.T, ctx context.Context, control, phase str
 // concurrent ordinary command, current tell and named tell on one session;
 // ticket renewal with a stable GlobalID and binding; and, after one explicit
 // mgr fail, local refusal of the old name and success with the new one.
+// Across that failover a named Tell written to the failed manager and a
+// current-target MgrTell written to it both end with an unknown outcome
+// caused by the manager change (only the named one names a changed target),
+// an unsent named Tell is refused with the changed target, and the
+// current-target client's next MgrTell reaches the replacement without the
+// written command being sent again.
 // The race between a queued unstarted call and a binding change, and MON
 // admission loss, are covered by synthetic peers only.
 //
@@ -279,6 +285,28 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer sent.Close()
+		// current: MgrTell takes its target from the client's own MgrMap.
+		// Its padded command is written to the same manager and everything
+		// received on that connection afterwards is withheld. Its hold
+		// observes every manager connection, so a rewrite to the
+		// replacement would be counted.
+		currentHold := newCommandHold(4096, func(endpoint string) bool {
+			_, role, _ := testcluster.SplitPeer(endpoint)
+			return strings.HasPrefix(role, "mgr.")
+		})
+		currentOptions := integrationOptions(t)
+		currentOptions.DialContext = currentHold.dialer(currentOptions.DialContext)
+		current, err := cephmsgr.Dial(ctx, currentOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer current.Close()
+		if result, err := current.MgrTell(ctx, version); err != nil || result.Code != 0 || current.Snapshot().Manager.Name != name {
+			t.Fatal("control current Tell of the current client", result.Code, err, current.Snapshot().Manager.Name)
+		}
+		if dials, large, _ := currentHold.counts(); dials != 1 || large != 0 {
+			t.Fatal("a current-client write before the subject command reached the padded size", dials, large)
+		}
 		if result, err := sent.MgrTellTo(ctx, name, version); err != nil || result.Code != 0 {
 			t.Fatal("control named Tell of the sent client", result.Code, err)
 		}
@@ -289,12 +317,17 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			result cephmsgr.Result
 			err    error
 		}
-		unsentDone, sentDone := make(chan outcome, 1), make(chan outcome, 1)
+		unsentDone, sentDone, currentDone := make(chan outcome, 1), make(chan outcome, 1), make(chan outcome, 1)
 		go func() {
 			result, err := unsent.MgrTellTo(ctx, name, version)
 			unsentDone <- outcome{result, err}
 		}()
 		hold.armOnWrite()
+		currentHold.armOnWrite()
+		go func() {
+			result, err := current.MgrTell(ctx, cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 40<<10)...)})
+			currentDone <- outcome{result, err}
+		}()
 		go func() {
 			result, err := sent.MgrTellTo(ctx, name, cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 40<<10)...)})
 			sentDone <- outcome{result, err}
@@ -303,13 +336,17 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			name string
 			done <-chan struct{}
 		}{{"the unsent client's dial to the named manager", reached}, {"the sent client's padded write", hold.bound},
-			{"the return of that write", hold.wrote}, {"withheld received bytes after it", hold.received}} {
+			{"the return of that write", hold.wrote}, {"withheld received bytes after it", hold.received},
+			{"the current client's padded write", currentHold.bound}, {"the return of the current write", currentHold.wrote},
+			{"withheld received bytes after the current write", currentHold.received}} {
 			select {
 			case <-signal.done:
 			case got := <-unsentDone:
 				t.Fatal("the unsent named Tell ended before the failover", got.err)
 			case got := <-sentDone:
 				t.Fatal("the sent named Tell ended before the failover", got.err)
+			case got := <-currentDone:
+				t.Fatal("the sent current Tell ended before the failover", got.err)
 			case <-ctx.Done():
 				t.Fatal("never observed "+signal.name, ctx.Err())
 			}
@@ -329,6 +366,17 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			}
 		case <-ctx.Done():
 			t.Fatal("the failover did not end the sent named Tell", ctx.Err())
+		}
+		// current: the same unknown outcome caused by the manager change,
+		// without a changed-target cause, since no target was named.
+		select {
+		case got := <-currentDone:
+			record("current-sent-across-failover", name, got.result, got.err, current.Snapshot())
+			if !unknownOutcome(got.result, got.err) || !errors.Is(got.err, cephmsgr.ErrManagerChanged) || errors.Is(got.err, cephmsgr.ErrManagerTargetChanged) {
+				t.Fatal("a sent current Tell across the failover lost its unknown outcome or its manager-change cause", got.err)
+			}
+		case <-ctx.Done():
+			t.Fatal("the failover did not end the sent current Tell", ctx.Err())
 		}
 		// unsent: only after its own map changed does its dial fail. The
 		// call is then refused locally with the changed target; the dial
@@ -370,6 +418,23 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			t.Fatal("old named target substituted replacement", err)
 		}
 		check(t, after.After.Name, after.Version)
+		// The current client's next MgrTell is answered by the replacement,
+		// and the written command was not sent again to any manager.
+		waitClientState(t, current, ctx, func(s cephmsgr.State) bool {
+			return s.Manager.Available && s.Manager.Name == after.After.Name && s.Manager.GlobalID == after.After.GID
+		})
+		result, err := current.MgrTell(ctx, version)
+		record("current-after-failover", after.After.Name, result, err, current.Snapshot())
+		var replacement tellVersion
+		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &replacement) != nil || replacement != after.Version {
+			t.Fatal("the current Tell after the failover disagrees with the native replacement", result.Code, err, replacement)
+		}
+		if _, role, err := testcluster.SplitPeer(current.Snapshot().Manager.Endpoint); err != nil || role != "mgr."+after.After.Name {
+			t.Fatal("the current Tell after the failover did not run on the replacement", role, err)
+		}
+		if dials, large, _ := currentHold.counts(); dials != 2 || large != 1 || currentHold.completeWrites() != 1 {
+			t.Fatal("the sent current Tell was written again or not in full", dials, large, currentHold.completeWrites())
+		}
 		if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 			t.Fatal(err)
 		}
