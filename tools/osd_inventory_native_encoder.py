@@ -7,6 +7,14 @@ other retained native suite encodes: ISDIRTY, UNDIRTY, SET_REDIRECT,
 UNSET_MANIFEST, PGNLS_FILTER and SCRUBLS. It proves request bytes only, not
 dirty, manifest or scrub state, or server execution. Existing producers,
 drivers and proofs are unchanged.
+
+The archive audit covers this oracle's own source set (SOURCE_FILES): the
+shared IgnoreCache set plus every out-of-line definition the new helpers
+reach. is_dirty, undirty, set_redirect, unset_manifest and pg_nls (with
+add_pgls_filter) are inline in osdc/Objecter.h; ObjectOperation::scrub_ls is
+defined in osdc/Objecter.cc, scrub_ls_arg_t::encode in common/scrub_types.cc,
+the PGNLS cookie's hobject_t::encode in common/hobject.cc and the redirect
+target's object_locator_t::encode in osd/osd_types.cc.
 """
 import argparse
 import contextlib
@@ -17,15 +25,23 @@ import pathlib
 import platform
 import struct
 import sys
+import tarfile
 
 import mon_ping_native_encoder as sdk
 import osd_ignore_cache_native_encoder as helpers
-from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest, original_sources
+from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest
 
 TARGET = "osd_inventory_native_encoder"
 # Default implemented features without the OSD_CACHEPOOL capability (bit 35).
 FEATURES = {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
 HEADER = struct.Struct("<QQHHHIHQBHH")
+# Sources compared with the pinned archive before and after the build. The
+# IgnoreCache driver's own set is not changed; this oracle adds its own
+# out-of-line producers and the headers that declare them.
+SOURCE_FILES = helpers.SOURCE_FILES + (
+    "src/osdc/Objecter.cc", "src/common/scrub_types.h", "src/common/scrub_types.cc",
+    "src/common/hobject.h", "src/common/hobject.cc", "src/osd/osd_types.h",
+    "src/osd/osd_types.cc", "src/include/object.h", "src/include/rados/rados_types.hpp")
 SHAPES = ("isdirty", "undirty", "set-redirect", "unset-manifest",
           "pgnls-filter", "scrubls-objects", "scrubls-snapsets")
 ONDISK, WRITE, READ, PGOP, RETURNVEC = 0x4, 0x20, 0x10, 0x400, 0x4000000
@@ -109,6 +125,22 @@ def expected_identity(version, shape):
                 snap=NOSNAP, snap_seq=0, snaps=[], retry_attempt=0, mtime_seconds=mtime[0],
                 mtime_nanoseconds=mtime[1], otel_valid=False, finish_decode_performed=version >= 8,
                 second_finish_decode_needed=False, operations=expected_operations(shape))
+
+
+def original_sources(root, checkout):
+    """Hash every audited source after checking it equals the pinned archive."""
+    result = {}
+    with tarfile.open(root / "source.tar.gz", "r:gz") as archive:
+        for relative in SOURCE_FILES:
+            try:
+                archived = archive.extractfile("ceph-" + sdk.COMMIT + "/" + relative)
+            except KeyError:
+                archived = None
+            path = checkout / relative
+            if archived is None or not path.is_file() or archived.read() != path.read_bytes():
+                raise RuntimeError("native producer source differs from official archive: " + relative)
+            result[relative] = digest(path)
+    return result
 
 
 def exact(got, want):
@@ -233,7 +265,7 @@ def build(root, wrapper):
                   generated_config_sha256=digest(config), cmake_cache_sha256=digest(cache),
                   source_files_sha256=sources, loader_audit=loader, fixtures=collect(output),
                   sdk_tracing=dict(cmake_option="WITH_JAEGER=OFF", have_jaeger=False),
-                  producer_contract="21 fresh canonical MOSDOp requests: v6/v8/v9 x 7 closed single-operation shapes (isdirty, undirty, set-redirect, unset-manifest, pgnls-filter, scrubls-objects, scrubls-snapsets) built by the native ObjectOperation helpers, head replicated NO_SHARD, default features without OSD_CACHEPOOL, no constructed replies or server execution claim",
+                  producer_contract="21 fresh canonical MOSDOp requests: v6/v8/v9 x 7 closed single-operation shapes (isdirty, undirty, set-redirect, unset-manifest, pgnls-filter, scrubls-objects, scrubls-snapsets) built by the native ObjectOperation helpers, head replicated NO_SHARD, default features without OSD_CACHEPOOL, no constructed replies or server execution claim; source_files_sha256 binds the inline helpers' Objecter.h and the out-of-line producers in Objecter.cc (scrub_ls), scrub_types.cc, hobject.cc and osd_types.cc to the pinned archive",
                   status="native canonical encoder and separate fresh decoder verified; offline envelope projection, not live ProtocolV2 execution")
     result.pop("launcher_sha256", None)
     print(json.dumps(result), flush=True)

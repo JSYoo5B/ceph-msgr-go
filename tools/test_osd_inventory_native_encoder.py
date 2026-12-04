@@ -1,6 +1,11 @@
+import io
+import pathlib
 import struct
+import tarfile
+import tempfile
 import unittest
 
+import osd_ignore_cache_native_encoder as helpers
 import osd_inventory_native_encoder as encoder
 
 
@@ -49,6 +54,49 @@ class InventoryNativeEncoderTests(unittest.TestCase):
         snapsets = bytes.fromhex(encoder.expected_operations("scrubls-snapsets")[0]["indata_hex"])
         self.assertEqual((objects[10], snapsets[10]), (0, 1))
         self.assertEqual(objects[:2], b"\x01\x01")
+
+
+class InventorySourceAuditTests(unittest.TestCase):
+    """Cluster-free control of the archive audit on a synthetic cached checkout."""
+
+    def checkout(self, root):
+        prefix = "ceph-" + encoder.sdk.COMMIT
+        with tarfile.open(root / "source.tar.gz", "w:gz") as archive:
+            for relative in encoder.SOURCE_FILES:
+                content = ("pinned " + relative + "\n").encode()
+                info = tarfile.TarInfo(prefix + "/" + relative)
+                info.size = len(content)
+                archive.addfile(info, io.BytesIO(content))
+                path = root / prefix / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+        return root / prefix
+
+    def test_source_set_extends_the_shared_set_with_the_out_of_line_producers(self):
+        self.assertEqual(encoder.SOURCE_FILES[:len(helpers.SOURCE_FILES)], helpers.SOURCE_FILES)
+        for relative in ("src/osdc/Objecter.cc", "src/common/scrub_types.cc",
+                         "src/common/hobject.cc", "src/osd/osd_types.cc"):
+            self.assertIn(relative, encoder.SOURCE_FILES)
+        self.assertEqual(len(set(encoder.SOURCE_FILES)), len(encoder.SOURCE_FILES))
+
+    def test_unchanged_checkout_is_hashed(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            sources = encoder.original_sources(root, self.checkout(root))
+            self.assertEqual(set(sources), set(encoder.SOURCE_FILES))
+
+    def test_modified_or_missing_out_of_line_producer_is_refused(self):
+        for relative in ("src/osdc/Objecter.cc", "src/common/scrub_types.cc"):
+            for change in ("modify", "remove"):
+                with self.subTest(relative=relative, change=change), tempfile.TemporaryDirectory() as work:
+                    root = pathlib.Path(work)
+                    path = self.checkout(root) / relative
+                    if change == "modify":
+                        path.write_bytes(path.read_bytes() + b"// cached edit\n")
+                    else:
+                        path.unlink()
+                    with self.assertRaisesRegex(RuntimeError, "differs from official archive: " + relative):
+                        encoder.original_sources(root, root / ("ceph-" + encoder.sdk.COMMIT))
 
 
 if __name__ == "__main__":
