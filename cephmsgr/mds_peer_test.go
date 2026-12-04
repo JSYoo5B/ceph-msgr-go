@@ -264,16 +264,22 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 	if err != nil {
 		return nil, nil, err
 	}
-	if f.Tag == msgr.SessionReconnect && cfg.reconnect != nil {
+	for f.Tag == msgr.SessionReconnect && cfg.reconnect != nil {
 		tag, payload := cfg.reconnect(f)
 		if err := write(tag, payload); err != nil {
 			return nil, nil, err
 		}
-		if tag != msgr.SessionReconnectOK {
+		if tag == msgr.SessionReconnectOK {
+			conn.SetDeadline(time.Time{})
+			return r, w, nil
+		}
+		if tag != msgr.SessionRetry && tag != msgr.SessionRetryGlobal {
 			return nil, nil, errMockSessionNotResumed
 		}
-		conn.SetDeadline(time.Time{})
-		return r, w, nil
+		// A retry answer expects another SESSION_RECONNECT.
+		if f, err = r.Read(); err != nil {
+			return nil, nil, err
+		}
 	}
 	if f.Tag != msgr.ClientIdent || len(f.Segments) != 1 {
 		return nil, nil, fmt.Errorf("expected tag %d, got %d", msgr.ClientIdent, f.Tag)
@@ -367,6 +373,9 @@ type mdsTestPeer struct {
 	rank uint64
 	// reconnect answers SESSION_RECONNECT (see peerConfig.reconnect).
 	reconnect func(msgr.Frame) (msgr.Tag, []byte)
+	// clientAddresses and clientGlobalSeq observe a fresh ClientIdent.
+	clientAddresses func([]msgr.Address)
+	clientGlobalSeq func(uint64)
 }
 
 type mdsTestWritePause struct{ started, release chan struct{} }
@@ -423,7 +432,7 @@ func (p *mdsTestPeer) serve() {
 	defer close(p.done)
 	defer p.conn.Close()
 	p.conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := mdsMockAuthenticate(p.conn, peerConfig{role: 2, id: p.rank, cephfs: p.cephfs, serverFeatures: p.serverFeatures, reconnect: p.reconnect})
+	r, w, err := mdsMockAuthenticate(p.conn, peerConfig{role: 2, id: p.rank, cephfs: p.cephfs, serverFeatures: p.serverFeatures, reconnect: p.reconnect, clientAddresses: p.clientAddresses, clientGlobalSeq: p.clientGlobalSeq})
 	if err != nil {
 		p.errors <- err
 		return

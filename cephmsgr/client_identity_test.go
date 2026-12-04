@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
 // clientIdent is one OSD or MDS ClientIdent a synthetic peer observed.
@@ -218,5 +221,149 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	}
 	if dials.Load() != 2 {
 		t.Fatal("unexpected OSD dials", dials.Load())
+	}
+}
+
+// TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen checks that
+// Messenger resumes take their global sequence from the client's one
+// sequence, as fresh identifications do: a fresh MDS identification, two
+// SESSION_RECONNECT resumes and a fresh handle opened again at the same MDS
+// address present one nonce and strictly increasing global sequences. With
+// retry, the peer answers the second resume's first attempt with
+// SESSION_RETRY_GLOBAL; the client continues above the peer's value and so
+// does the reopened handle (pinned ProtocolV2::handle_session_retry_global
+// and AsyncMessenger::get_global_seq). A daemon that still holds the earlier
+// connection drops a new one with a lower global sequence as stale
+// (ProtocolV2::handle_existing_connection). Synthetic peers only.
+func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
+	for _, retryGlobal := range []bool{false, true} {
+		t.Run(map[bool]string{false: "resumes", true: "retry global"}[retryGlobal], func(t *testing.T) {
+			type presented struct {
+				dial      int
+				resume    bool
+				nonce     uint32
+				globalSeq uint64
+			}
+			var mu sync.Mutex
+			var seen []presented
+			var retryValue uint64
+			record := func(p presented) {
+				mu.Lock()
+				defer mu.Unlock()
+				seen = append(seen, p)
+			}
+			c, peers, ctx := cephfsTestClientWith(t, func(peer *mdsTestPeer, dial int) {
+				var nonce uint32
+				peer.clientAddresses = func(a []msgr.Address) {
+					if len(a) == 1 {
+						nonce = a[0].Nonce
+					}
+				}
+				peer.clientGlobalSeq = func(s uint64) { record(presented{dial: dial, nonce: nonce, globalSeq: s}) }
+				if dial != 2 && dial != 3 {
+					return
+				}
+				retried := false
+				peer.reconnect = func(f msgr.Frame) (msgr.Tag, []byte) {
+					d := wire.NewDecoder(f.Segments[0])
+					addresses := msgr.DecodeAddresses(d)
+					d.U64()
+					d.U64()
+					globalSeq := d.U64()
+					p := presented{dial: dial, resume: true, globalSeq: globalSeq}
+					if len(addresses) == 1 {
+						p.nonce = addresses[0].Nonce
+					}
+					record(p)
+					e := wire.Encoder{}
+					if retryGlobal && dial == 3 && !retried {
+						// The MDS holds a connection of this client with a
+						// higher global sequence.
+						retried = true
+						mu.Lock()
+						retryValue = globalSeq + 1000
+						e.U64(retryValue)
+						mu.Unlock()
+						return msgr.SessionRetryGlobal, e.Data
+					}
+					e.U64(0)
+					return msgr.SessionReconnectOK, e.Data
+				}
+			})
+			target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
+			m, err := c.OpenMDS(ctx, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := <-peers
+			pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+			first.next(t)
+			first.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+			opened := <-pending
+			if opened.err != nil {
+				t.Fatal(opened.err)
+			}
+			waitResumes := func(n uint64) {
+				t.Helper()
+				for m.Resumes() < n {
+					select {
+					case <-ctx.Done():
+						t.Fatal("MDS session did not resume", m.Resumes(), n)
+					case <-time.After(5 * time.Millisecond):
+					}
+				}
+			}
+			first.conn.Close()
+			second := <-peers
+			waitResumes(1)
+			second.conn.Close()
+			third := <-peers
+			waitResumes(2)
+			// Close the CephFS session on the resumed transport, so the
+			// address is free for a fresh handle. The resumed MDS continues
+			// its own message stream; retransmitted messages precede the
+			// close request.
+			third.seq = first.seq
+			closed := make(chan error, 1)
+			go func() { closed <- opened.session.Close(ctx) }()
+			for {
+				msg := third.next(t)
+				if msg.Type == mds.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == mds.SessionRequestClose {
+					break
+				}
+			}
+			third.send(t, mdsSessionReply(mds.SessionClose, 0))
+			if err := <-closed; err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.OpenMDS(ctx, target); err != nil {
+				t.Fatal("reopened MDS handle at the same address", err)
+			}
+			<-peers
+			mu.Lock()
+			defer mu.Unlock()
+			wantResumes := 2
+			if retryGlobal {
+				wantResumes = 3
+			}
+			if len(seen) != 2+wantResumes || seen[0].dial != 1 || seen[0].resume || seen[len(seen)-1].dial != 4 || seen[len(seen)-1].resume {
+				t.Fatalf("identifications presented: %+v", seen)
+			}
+			shared := c.Snapshot().AddressNonce
+			for i, got := range seen {
+				if got.nonce != shared {
+					t.Fatalf("attempt %d (dial %d) presented nonce %d, the client's is %d", i, got.dial, got.nonce, shared)
+				}
+				if i > 0 && got.globalSeq <= seen[i-1].globalSeq {
+					t.Fatalf("attempt %d (dial %d) took global sequence %d after %d: %+v", i, got.dial, got.globalSeq, seen[i-1].globalSeq, seen)
+				}
+			}
+			if retryGlobal && seen[len(seen)-2].globalSeq <= retryValue {
+				t.Fatalf("resume after RETRY_GLOBAL %d took global sequence %d", retryValue, seen[len(seen)-2].globalSeq)
+			}
+		})
 	}
 }
