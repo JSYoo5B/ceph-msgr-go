@@ -80,7 +80,7 @@ func rbdJournalForcedPendingSample() *rbdJournalLostAppendRecord {
 				{Client: "client.4321", Transaction: 14, InitiatedAt: "2023-11-14T22:13:29.000100+0000"}},
 			OpsAfter: []rbdLockOwnerLossOp{}},
 		DialsBefore: 1, DialsAfter: 2, NewEpoch: 52, ReopenedWatch: refused("reopened_watch_register", 15), ReopenedAppend: refused("journal_append_reopened", 16),
-		FreshGlobalID: 4400, FreshNonce: 12, NewWatchObject: r.Entry.ObjectName, NewWatchCookie: 91, NewAddress: "10.0.0.9:0/12",
+		FreshGlobalID: 4400, FreshNonce: 12, NewWatchObject: r.Entry.ObjectName, NewWatchCookie: r.WatchCookie, NewAddress: "10.0.0.9:0/12",
 		NewWatch: applied("new_watch_register", 1), NewUnwatch: applied("new_watch_unwatch", 3),
 		Probe: &rbdJournalLostAppendEntry{Tag: 2, EntryTID: 1, Object: 1, ObjectName: "journal_data.3.ab.1", Offset: 8269, Length: 4173, SHA256: hash("d"), ImageOffset: 100 << 10,
 			ImageLength: 4 << 10, Timestamp: cephmsgr.OSDTime{Seconds: 1700000010, Nanoseconds: 5000}},
@@ -257,7 +257,6 @@ func TestRBDJournalForcedPendingClaims(t *testing.T) {
 		"new watch refused": func(r *rbdJournalLostAppendRecord) {
 			fp(r).NewWatch.Class, fp(r).NewWatch.ErrorCode = "refused", rbdOSDBlocklisted
 		},
-		"new watch reuses the lock cookie": func(r *rbdJournalLostAppendRecord) { fp(r).NewWatchCookie = r.WatchCookie },
 		"new-connection append refused": func(r *rbdJournalLostAppendRecord) {
 			fp(r).ProbeOutcome.Class, fp(r).ProbeOutcome.Code, fp(r).ProbeOutcome.ErrorCode = "refused", rbdOSDBlocklisted, rbdOSDBlocklisted
 		},

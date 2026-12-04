@@ -428,10 +428,13 @@ func rbdJournalForcedPendingClaims(r *rbdJournalLostAppendRecord, stage string) 
 	refused("reopened_watch_register", fp.ReopenedWatch)
 	refused("journal_append_reopened", fp.ReopenedAppend)
 	// The new client: another client and another nonce at the same IP, not
-	// blocklisted, whose watch registration and append the OSD applied.
+	// blocklisted, whose watch registration and append the OSD applied. Watch
+	// cookies count per client, so its cookie may equal the subject's; the
+	// OSD tells the watches apart by client (the watcher list below is
+	// matched by global ID and cookie).
 	if fp.FreshGlobalID == 0 || fp.FreshGlobalID == r.SubjectGlobalID || fp.FreshGlobalID == r.ObserverGlobalID || fp.FreshNonce == 0 ||
 		fp.FreshNonce == r.SubjectAddressNonce || !ok1 || newEndpoint.Addr() != lockEndpoint.Addr() || newNonce != uint64(fp.FreshNonce) || fp.NewAddress == ol.LockerAddress ||
-		fp.NewWatchCookie == 0 || fp.NewWatchCookie == r.WatchCookie {
+		fp.NewWatchCookie == 0 {
 		fail("new client: not another client whose watch the OSD lists at the lock record's IP with the client's own nonce %d (lock %q, new %q, client %d)",
 			fp.FreshNonce, ol.LockerAddress, fp.NewAddress, fp.FreshGlobalID)
 	}
