@@ -210,9 +210,12 @@ A client has one address identity for its lifetime, as librados has one client
 Messenger: every OSD and MDS connection, including reconnects and reopened
 connections, presents the same address nonce, so an exact-address blocklist entry
 fences all of them. A fenced client is never revived by re-sampling the nonce;
-only a new client has a new address. Its refusals keep the raw result code, and
-a sent request without a reply keeps an unknown outcome. IP-wide and range
-entries are the cluster's policy, not client identity.
+only a new client has a new address. Every fresh identification and stateful
+resume attempt of the client takes the next value of one increasing global
+sequence, raised above a peer's retry-global value, so a daemon still holding an
+earlier connection never drops a later one as stale. A fenced client's refusals
+keep the raw result code, and a sent request without a reply keeps an unknown
+outcome. IP-wide and range entries are the cluster's policy, not client identity.
 
 Do not equate Messenger ACK with execution, or an operation reply with a stronger
 durability guarantee than the selected server flags. Sent failures preserve an

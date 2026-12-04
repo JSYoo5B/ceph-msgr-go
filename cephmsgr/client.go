@@ -40,7 +40,11 @@ import (
 // resume keep it, and it is never sampled again, so a client whose exact
 // address was blocklisted stays fenced on every OSD and MDS connection; only
 // a new Client has a new identity. An entry for the whole IP, or a source IP
-// that differs between connections, is outside what the nonce selects.
+// that differs between connections, is outside what the nonce selects. Every
+// fresh identification and every Messenger resume attempt of the Client takes
+// the next value of one global sequence, raised above a peer's
+// SESSION_RETRY_GLOBAL value, so a daemon that still holds an earlier
+// connection of the Client never drops a later one as stale.
 type Client struct {
 	options       Options
 	ctx           context.Context
@@ -93,8 +97,9 @@ type Client struct {
 	mdsUnresolved        map[msgr.Address]bool
 	mdsSessionGeneration uint64
 	// instance is the client's address identity: the one nonce, and the
-	// global sequence, of every OSD and MDS transport it opens. Immutable
-	// after Dial; see State.AddressNonce.
+	// one increasing global sequence, of every OSD and MDS transport it
+	// opens and every Messenger resume attempt. Immutable after Dial; see
+	// State.AddressNonce.
 	instance *session.Instance
 
 	fsMapWatch, mdsMapWatch             *monMDSMapWatch
