@@ -12,11 +12,12 @@ import (
 
 // Tag is a msgr2.1 frame tag, as numbered by src/msg/async/frames_v2.h at
 // Ceph v20.2.4 (commit 7f793731f1b39eb4f465e960113d2363c311b964); the
-// handshake follows ProtocolV2.cc at the same tag. This is the client side
-// only: no server-side tag handling exists, because the repository has no
-// listening Messenger. Each tag's comment states its phase, what the Go
-// client does with it and what it refuses. A tag received outside the phase
-// that expects it is a terminal ErrFrame, never ignored.
+// handshake follows ProtocolV2.cc at the same tag. Each tag's comment states
+// its phase, what the Go client does with it and what it refuses, and then
+// what the MGR acceptor (session.Accept), the only accepting side here, does
+// with it. A tag received outside the phase that expects it is terminal and
+// never ignored: an ErrFrame, except that any other tag where AUTH_SIGNATURE
+// is expected fails authentication (ErrAuthentication).
 type Tag uint8
 
 const (
@@ -56,7 +57,7 @@ const (
 	// AuthSignature (authentication) is sent and received in both modes: the
 	// client signs its received transcript and verifies the peer's signature
 	// over its sent transcript with the CephX session key before admission.
-	// A mismatch is an authentication failure.
+	// A mismatch, or another tag in its place, is an authentication failure.
 	// The MGR acceptor signs and verifies in the accepting direction.
 	AuthSignature
 	// ClientIdent (identification) is sent with the role's supported and

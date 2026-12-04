@@ -181,9 +181,11 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
   are withheld. CHARMAP is declared only with `EnableCephFSCharmap`, by which
   the caller states that it sends names into a charmap directory normalized
   and case-folded as the stock client does; the library transforms no name.
-- CRC connections negotiate snappy or zstd compression when the peer offers
-  it; live compressed frames are unverified, and secure-mode compression and
-  zlib are not implemented.
+- CRC connections offer snappy or zstd compression when the peer's banner
+  advertises compression, and use the method the peer selects; the pinned
+  daemons decline it toward clients, so live compressed frames are
+  unverified. Decompressed segments are bounded by the frame limit before
+  allocation. Secure-mode compression and zlib are not implemented.
 - Native verification covers selected profiles only; a result on one profile
   is not a claim about another. Completion criteria are in
   [SPEC.md](SPEC.md#verification-and-completion).
