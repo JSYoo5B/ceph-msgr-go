@@ -11,7 +11,9 @@ import (
 // rbdJournalForcedPendingSample is a consistent record of one pending
 // forced-break run with synthetic values: the forced-break sample's lock,
 // answered entry 0 (tag 2 in journal object 0) and break, two held appends
-// (entries 1 and 2 in journal objects 1 and 2), the new-connection entry 1
+// (entries 1 and 2 in journal objects 1 and 2), the subject's watch and new
+// entry 1 refused on its new connection (its address nonce 11 is the lock
+// record's), the new client client.4400 (nonce 12) appending that entry 1,
 // and the takeover's one entry of tag 3 in journal object 0.
 func rbdJournalForcedPendingSample() *rbdJournalLostAppendRecord {
 	hash := func(c string) string { return strings.Repeat(c, 64) }
@@ -50,8 +52,15 @@ func rbdJournalForcedPendingSample() *rbdJournalLostAppendRecord {
 		return cephmsgr.OSDSubmission{Transaction: tid, GlobalID: r.SubjectGlobalID, MapEpoch: epoch}
 	}
 	applied := func(label string, tid uint64) *rbdLockOwnerLossAttempt {
-		return &rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: submission(tid, 52), ReplyTransaction: tid, ReplyMapEpoch: 52}
+		a := &rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: submission(tid, 52), ReplyTransaction: tid, ReplyMapEpoch: 52}
+		a.Submission.GlobalID = 4400
+		return a
 	}
+	refused := func(label string, tid uint64) *rbdLockOwnerLossAttempt {
+		return &rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted, Error: "ceph: OSD result code -108",
+			Submission: submission(tid, 52), ReplyTransaction: tid, ReplyMapEpoch: 52}
+	}
+	r.SubjectAddressNonce = 11
 	pending := func(tid, object uint64, offset int, sum string, image uint64) rbdJournalLostAppendEntry {
 		return rbdJournalLostAppendEntry{Tag: 2, EntryTID: tid, Object: object, ObjectName: "journal_data.3.ab." + string(rune('0'+object)), Offset: offset, Length: 4173,
 			SHA256: hash(sum), ImageOffset: image, ImageLength: 4 << 10}
@@ -70,11 +79,12 @@ func rbdJournalForcedPendingSample() *rbdJournalLostAppendRecord {
 			OpsBefore: []rbdLockOwnerLossOp{{Client: "client.4321", Transaction: 13, InitiatedAt: "2023-11-14T22:13:29.000000+0000"},
 				{Client: "client.4321", Transaction: 14, InitiatedAt: "2023-11-14T22:13:29.000100+0000"}},
 			OpsAfter: []rbdLockOwnerLossOp{}},
-		DialsBefore: 1, DialsAfter: 2, NewEpoch: 52, NewWatchObject: r.Entry.ObjectName, NewWatchCookie: 91, NewAddress: "10.0.0.9:0/12",
+		DialsBefore: 1, DialsAfter: 2, NewEpoch: 52, ReopenedWatch: refused("reopened_watch_register", 15), ReopenedAppend: refused("journal_append_reopened", 16),
+		FreshGlobalID: 4400, FreshNonce: 12, NewWatchObject: r.Entry.ObjectName, NewWatchCookie: r.WatchCookie, NewAddress: "10.0.0.9:0/12",
 		NewWatch: applied("new_watch_register", 1), NewUnwatch: applied("new_watch_unwatch", 3),
 		Probe: &rbdJournalLostAppendEntry{Tag: 2, EntryTID: 1, Object: 1, ObjectName: "journal_data.3.ab.1", Offset: 8269, Length: 4173, SHA256: hash("d"), ImageOffset: 100 << 10,
 			ImageLength: 4 << 10, Timestamp: cephmsgr.OSDTime{Seconds: 1700000010, Nanoseconds: 5000}},
-		ProbeObjectSHA256: hash("7"), ProbeOutcome: applied("journal_append_new_connection", 2),
+		ProbeObjectSHA256: hash("7"), ProbeOutcome: applied("journal_append_new_client", 2),
 		TakeoverEvents:       []rbdJournalLostAppendEvent{{Type: "AioWrite", Offset: 40 << 10, Length: 2 << 10}},
 		ExpectedHeadTakeover: tk.ImageHeadSHA256, ExpectedCommitTakeover: slices.Clone(tk.ImageCommit), Takeover: takeover}
 	r.Gate.Connections = 2
@@ -101,6 +111,7 @@ func rbdJournalForcedPendingCut(r *rbdJournalLostAppendRecord, stage string) {
 	if at < 3 {
 		r.Gate.Connections = 1
 		fp.DialsBefore, fp.DialsAfter, fp.NewEpoch, fp.NewWatchCookie, fp.NewAddress, fp.NewWatch, fp.NewUnwatch, fp.Probe, fp.ProbeOutcome = 0, 0, 0, 0, "", nil, nil, nil, nil
+		fp.ReopenedWatch, fp.ReopenedAppend, fp.FreshGlobalID, fp.FreshNonce = nil, nil, 0, 0
 	}
 	if at < 2 {
 		ol.Break, fp.PendingAfterBreak, fp.CanceledUTC, fp.AnsweredUTC, fp.Advance = nil, false, "", "", nil
@@ -211,10 +222,31 @@ func TestRBDJournalForcedPendingClaims(t *testing.T) {
 			view(r, "observe-fenced").ObjectSHA256[2] = strings.Repeat("f", 64)
 		},
 		"fenced watch still listed": func(r *rbdJournalLostAppendRecord) { view(r, "observe-fenced").SubjectWatcher = true },
-		// The new connection.
-		"new connection with the lock record's nonce": func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = rbdJournalOwnerLossSampleAddress },
-		"new connection from another host":            func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = "10.0.0.8:0/12" },
-		"new address unparsed":                        func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = "" },
+		// The fenced owner's new connection. The first two are the behaviour
+		// of an owner whose connections had a nonce each.
+		"reopened watch applied": func(r *rbdJournalLostAppendRecord) {
+			a := fp(r).ReopenedWatch
+			a.Class, a.Code, a.ErrorCode, a.Error = "applied", 0, 0, ""
+		},
+		"reopened append applied": func(r *rbdJournalLostAppendRecord) {
+			a := fp(r).ReopenedAppend
+			a.Class, a.Code, a.ErrorCode, a.Error = "applied", 0, 0, ""
+		},
+		"reopened append unknown": func(r *rbdJournalLostAppendRecord) {
+			fp(r).ReopenedAppend.UnknownOutcome, fp(r).ReopenedAppend.Class = true, "uncertain"
+		},
+		"reopened append missing":         func(r *rbdJournalLostAppendRecord) { fp(r).ReopenedAppend = nil },
+		"reopened append by another":      func(r *rbdJournalLostAppendRecord) { fp(r).ReopenedAppend.Submission.GlobalID = 4400 },
+		"reopened append at an old epoch": func(r *rbdJournalLostAppendRecord) { fp(r).ReopenedAppend.Submission.MapEpoch = 50 },
+		"lock record of another nonce":    func(r *rbdJournalLostAppendRecord) { r.SubjectAddressNonce = 12 },
+		// The new client.
+		"new client with the lock record's nonce": func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = rbdJournalOwnerLossSampleAddress },
+		"new client is the subject":               func(r *rbdJournalLostAppendRecord) { fp(r).FreshGlobalID = r.SubjectGlobalID },
+		"new client with the subject's nonce":     func(r *rbdJournalLostAppendRecord) { fp(r).FreshNonce = r.SubjectAddressNonce },
+		"new client watch at another nonce":       func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = "10.0.0.9:0/13" },
+		"new client append sent as the subject":   func(r *rbdJournalLostAppendRecord) { fp(r).ProbeOutcome.Submission.GlobalID = r.SubjectGlobalID },
+		"new connection from another host":        func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = "10.0.0.8:0/12" },
+		"new address unparsed":                    func(r *rbdJournalLostAppendRecord) { fp(r).NewAddress = "" },
 		"new address blocklisted": func(r *rbdJournalLostAppendRecord) {
 			v := view(r, "observe-new-connection")
 			v.Blocklist = append(v.Blocklist, rbdLockOwnerLossBlock{"10.0.0.9:0/12", "2023-11-14T23:13:20Z"})
@@ -225,7 +257,6 @@ func TestRBDJournalForcedPendingClaims(t *testing.T) {
 		"new watch refused": func(r *rbdJournalLostAppendRecord) {
 			fp(r).NewWatch.Class, fp(r).NewWatch.ErrorCode = "refused", rbdOSDBlocklisted
 		},
-		"new watch reuses the lock cookie": func(r *rbdJournalLostAppendRecord) { fp(r).NewWatchCookie = r.WatchCookie },
 		"new-connection append refused": func(r *rbdJournalLostAppendRecord) {
 			fp(r).ProbeOutcome.Class, fp(r).ProbeOutcome.Code, fp(r).ProbeOutcome.ErrorCode = "refused", rbdOSDBlocklisted, rbdOSDBlocklisted
 		},

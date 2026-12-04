@@ -459,7 +459,7 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 		recorded.FSName != control.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
 		t.Fatal("recorded data target differs from adopted writeback incarnation", recorded, err)
 	}
-	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().CephFSNonce != identity.CephFSNonce {
+	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().AddressNonce != identity.AddressNonce {
 		t.Fatal("writeback reconnect repeated object I/O or changed client identity")
 	}
 	if tids := agent.dirtyFlushesSince(ino, reconnecting); len(tids) != 0 {

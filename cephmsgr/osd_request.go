@@ -511,6 +511,17 @@ var ErrUnsupportedOSDOperation = osd.ErrOperation
 
 type OSDError struct{ Code int32 }
 
+// OSDBlocklisted is EBLOCKLISTED (108, include/rados.h; ESHUTDOWN on Linux),
+// the pinned OSD's answer to a request whose source address the PG's OSDMap
+// blocklists (PrimaryLogPG::do_op checks it at admission). Such a reply is a
+// known refusal: Request returns it with an OSDError and the raw reply, and
+// the request was not executed. The client never changes its address nonce
+// (State.AddressNonce) to get around the fence; every later request of the
+// same client, on any OSD connection, is refused the same way while the
+// entry holds. A request sent before the fence that loses its connection
+// still ends with an OutcomeUnknownError.
+const OSDBlocklisted int32 = -108
+
 func (e *OSDError) Error() string { return fmt.Sprintf("ceph: OSD result code %d", e.Code) }
 
 // Request transmits one explicitly targeted ordered object vector. ctx

@@ -237,10 +237,12 @@ const (
 	// rbdJournalHoldFenced is no hold: the append is sent only after the
 	// fence, as its probe (the fenced-between cells).
 	rbdJournalHoldFenced = "fenced"
-	// rbdJournalHoldAdmitted is no hold either: the append is sent after the
-	// fence on a connection the fence does not cover (the fenced spread
-	// cell).
-	rbdJournalHoldAdmitted = "admitted"
+	// rbdJournalHoldRefused is no hold either: the append is sent after the
+	// fence on a connection other than the probe's (the fenced spread cell).
+	// Every connection of the subject presents its one address nonce, so
+	// the fence covers that connection too and the append is refused at
+	// once.
+	rbdJournalHoldRefused = "refused"
 	// rbdJournalHoldUnread is sent to a primary that is the paused member:
 	// it stays in that OSD's socket, read only once the OSD is resumed (the
 	// three-PG cells).
@@ -256,7 +258,7 @@ var rbdJournalHeldPendingHolds = map[string][]string{
 	rbdJournalVariantPrimaryRestart:           {rbdJournalHoldSubOps, rbdJournalHoldMap},
 	rbdJournalVariantPrimaryRestartBeforeDown: {rbdJournalHoldSubOps, rbdJournalHoldMap},
 	rbdJournalVariantRollback:                 {rbdJournalHoldSubOps, rbdJournalHoldMap},
-	rbdJournalVariantFencedSpread:             {rbdJournalHoldSubOps, rbdJournalHoldAdmitted},
+	rbdJournalVariantFencedSpread:             {rbdJournalHoldSubOps, rbdJournalHoldRefused},
 	rbdJournalVariantMultiPGHold:              {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
 	rbdJournalVariantMultiPGFenced:            {rbdJournalHoldSubOps, rbdJournalHoldSubOps},
 	rbdJournalVariantMultiPGThree:             {rbdJournalHoldSubOps, rbdJournalHoldSubOps, rbdJournalHoldUnread},
@@ -559,6 +561,12 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		// OSD completes no handshake.
 		h.Multi.Connections = append(h.Multi.Connections, s.dialOf(s.connect(t, s.route(t, p.Calls[2].Entry.ObjectName))))
 	}
+	var control *cephmsgr.Client
+	if spread || multiFenced {
+		// The fence's positive control is a new client, authenticated
+		// before the pause so that the lease is not spent on it.
+		control = rbdJournalFenceControlClient(t, s)
+	}
 	var pause *heldPause
 	if rollback {
 		// The shard is killed, not paused: no sub-write of the held append
@@ -650,7 +658,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		}()
 	}
 	for i := range p.Calls {
-		if hold := p.Calls[i].Hold; hold == rbdJournalHoldFenced || hold == rbdJournalHoldAdmitted {
+		if hold := p.Calls[i].Hold; hold == rbdJournalHoldFenced || hold == rbdJournalHoldRefused {
 			continue
 		}
 		submit(i)
@@ -747,9 +755,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		s.judge(t, "refusal_recorded")
 		if spread {
 			// The next append, once, on the connection to P after the
-			// fence; it is answered after the resume.
+			// fence: refused at once, with the member still paused.
 			submit(rbdJournalFencedSpreadEntry)
+			route := calls[rbdJournalFencedSpreadEntry].route
+			settle(t, rbdJournalFencedSpreadEntry, rbdJournalFencedStatWait)
+			calls[rbdJournalFencedSpreadEntry] = nil
 			s.done("append_after_fence")
+			// A new client is admitted on both OSDs.
+			rbdJournalFenceControlOf(t, s, control, headerRoute, route)
 		}
 		if multiFenced {
 			// A stat of an object of PG B on the connection to B's primary.
@@ -762,6 +775,8 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			second := rbdLockOwnerLossOutcome("stat_second", reply, err)
 			h.Multi.SecondProbe = &second
 			s.done("second_probe_recorded")
+			// A new client is admitted in both PGs.
+			rbdJournalFenceControlOf(t, s, control, probeRoute(h.Multi.ProbeA), route)
 		}
 		resume(t)
 		for i := range calls {
@@ -811,7 +826,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		expected := rbdJournalHeldPendingImage(s.plan, s.token)
 		var committed []rbdJournalEntry
 		for _, c := range p.Calls {
-			if c.Hold == rbdJournalHoldFenced {
+			if c.Outcome != nil && c.Outcome.Class == "refused" {
 				// Refused before it was executed: nothing of it exists.
 				continue
 			}

@@ -107,7 +107,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode C
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	transport, err := handshake(ctx, client, msgr.Address{Type: 2}, profile.role, 0,
-		auth, mode, 4096, time.Second, profile.policy, nil, 1)
+		auth, mode, 4096, time.Second, profile.policy, nil, nil)
 	if transport != nil {
 		transport.Conn.Close()
 	}

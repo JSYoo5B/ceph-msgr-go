@@ -479,6 +479,9 @@ type rbdJournalHeldSteps struct {
 	mode     string
 	dir      string
 	observer *cephmsgr.Client
+	// fresh dials a new Go client of the subject's identity, outside the
+	// gate: the positive control of a fence.
+	fresh    func() (*cephmsgr.Client, error)
 	dials    *atomic.Int32
 	dialOf   func(*cephmsgr.OSDConnection) int
 	closeAll func() error

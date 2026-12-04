@@ -59,7 +59,7 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
-					tr, err := HandshakeFreshMDS(ctx, client, msgr.Address{Type: 2}, rank, mixedFreshMDSAuth{auth}, mode, 4096, time.Second)
+					tr, err := HandshakeFreshMDS(ctx, client, msgr.Address{Type: 2}, rank, mixedFreshMDSAuth{auth}, mode, 4096, time.Second, nil)
 					if err != nil || tr == nil {
 						t.Fatal("fresh MDS handshake failed", err)
 					}
@@ -138,7 +138,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 				tc.edit(&cfg)
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, tc.rank, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, tc.rank, auth, mode, 4096, time.Second, nil)
 				if tr != nil || err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
 					t.Error("invalid admission returned a transport or wrong failure class", err)
 				}
@@ -167,7 +167,7 @@ func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
 				cfg.identTag, cfg.identPayload = tag, make([]byte, 8)
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				if tr != nil || !errors.Is(err, msgr.ErrFrame) {
 					t.Fatal("recovery control was accepted", err)
 				}
@@ -200,7 +200,7 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 					}
 					done := make(chan error, 1)
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-					tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+					tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 					if tr != nil {
 						tr.Conn.Close()
 					}
@@ -243,7 +243,7 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 				}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

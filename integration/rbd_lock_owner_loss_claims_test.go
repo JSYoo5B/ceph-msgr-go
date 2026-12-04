@@ -88,8 +88,8 @@ func rbdLockOwnerLossSample(stage string) *rbdLockOwnerLossRecord {
 		r.Fenced = append(r.Fenced, rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted, Error: "refused",
 			Submission: cephmsgr.OSDSubmission{Transaction: tid, GlobalID: z.GlobalID, MapEpoch: 26}, ReplyTransaction: tid, ReplyMapEpoch: 26})
 	}
-	r.NewConnection = &rbdLockOwnerLossAttempt{Label: "new_connection_lock_get_info", Invocations: 1, Class: "applied", Submission: cephmsgr.OSDSubmission{Transaction: 13, GlobalID: z.GlobalID}, ReplyTransaction: 13}
-	r.NewConnectionLockers = slices.Clone(r.Views["takeover"].HeaderLockers)
+	r.NewConnection = &rbdLockOwnerLossAttempt{Label: "new_connection_lock_get_info", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
+		Error: "ceph: OSD result code -108", Submission: cephmsgr.OSDSubmission{Transaction: 13, GlobalID: z.GlobalID}, ReplyTransaction: 13}
 	r.Fresh = &rbdLockOwnerLossFresh{HeaderLockHex: r.Views["takeover"].HeaderLockHex, MapRawHex: r.Views["takeover"].MapRawHex, Objects: slices.Clone(r.Views["takeover"].Objects)}
 	exit := -9
 	r.TakeoverExit = &exit
@@ -245,21 +245,26 @@ func TestRBDLockOwnerLossClaims(t *testing.T) {
 		"fenced outcome unknown": {"takeover", func(r *record) {
 			r.Fenced[0].Class, r.Fenced[0].UnknownOutcome, r.Fenced[0].Code, r.Fenced[0].ErrorCode, r.Fenced[0].ReplyTransaction = "uncertain", true, 0, 0, 0
 		}},
-		"fenced attempt repeated":           {"takeover", func(r *record) { r.Fenced[1].Invocations = 2 }},
-		"fenced attempt listed twice":       {"takeover", func(r *record) { r.Fenced = append(r.Fenced, r.Fenced[1]) }},
-		"fenced attempt missing":            {"takeover", func(r *record) { r.Fenced = r.Fenced[:2] }},
-		"fenced attempt never sent":         {"takeover", func(r *record) { r.Fenced[0].Submission.Transaction, r.Fenced[0].ReplyTransaction = 0, 0 }},
-		"fenced attempt of another client":  {"takeover", func(r *record) { r.Fenced[0].Submission.GlobalID = r.Observer.GlobalID }},
-		"new connection refused":            {"takeover", func(r *record) { r.NewConnection.Class, r.NewConnection.Code = "refused", rbdOSDBlocklisted }},
-		"new connection not recorded":       {"takeover", func(r *record) { r.NewConnection = nil }},
-		"new connection read another owner": {"takeover", func(r *record) { r.NewConnectionLockers = r.Views["go-owner"].HeaderLockers }},
-		"fresh client is an old client":     {"takeover", func(r *record) { r.Breaker.GlobalID = r.Zombie.GlobalID }},
-		"fresh client read another lock":    {"takeover", func(r *record) { r.Fresh.HeaderLockHex = r.Views["go-owner"].HeaderLockHex }},
-		"fresh client read another object":  {"takeover", func(r *record) { r.Fresh.Objects[1] = "" }},
-		"fresh read missing":                {"takeover", func(r *record) { r.Fresh = nil }},
-		"native owner exited by itself":     {"takeover", func(r *record) { *r.TakeoverExit = 0 }},
-		"native owner exit unknown":         {"takeover", func(r *record) { r.TakeoverExit = nil }},
-		"native owner is the zombie":        {"takeover", func(r *record) { r.NativeOwner.GlobalID = r.Zombie.GlobalID }},
+		"fenced attempt repeated":          {"takeover", func(r *record) { r.Fenced[1].Invocations = 2 }},
+		"fenced attempt listed twice":      {"takeover", func(r *record) { r.Fenced = append(r.Fenced, r.Fenced[1]) }},
+		"fenced attempt missing":           {"takeover", func(r *record) { r.Fenced = r.Fenced[:2] }},
+		"fenced attempt never sent":        {"takeover", func(r *record) { r.Fenced[0].Submission.Transaction, r.Fenced[0].ReplyTransaction = 0, 0 }},
+		"fenced attempt of another client": {"takeover", func(r *record) { r.Fenced[0].Submission.GlobalID = r.Observer.GlobalID }},
+		// The behaviour of a client whose connections had a nonce each.
+		"new connection served": {"takeover", func(r *record) {
+			r.NewConnection.Class, r.NewConnection.Code, r.NewConnection.ErrorCode, r.NewConnection.Error = "applied", 0, 0, ""
+			r.NewConnectionLockers = slices.Clone(r.Views["takeover"].HeaderLockers)
+		}},
+		"new connection not recorded":      {"takeover", func(r *record) { r.NewConnection = nil }},
+		"new connection refused otherwise": {"takeover", func(r *record) { r.NewConnection.Code, r.NewConnection.ErrorCode = -2, -2 }},
+		"new connection unknown":           {"takeover", func(r *record) { r.NewConnection.UnknownOutcome, r.NewConnection.ReplyTransaction = true, 0 }},
+		"fresh client is an old client":    {"takeover", func(r *record) { r.Breaker.GlobalID = r.Zombie.GlobalID }},
+		"fresh client read another lock":   {"takeover", func(r *record) { r.Fresh.HeaderLockHex = r.Views["go-owner"].HeaderLockHex }},
+		"fresh client read another object": {"takeover", func(r *record) { r.Fresh.Objects[1] = "" }},
+		"fresh read missing":               {"takeover", func(r *record) { r.Fresh = nil }},
+		"native owner exited by itself":    {"takeover", func(r *record) { *r.TakeoverExit = 0 }},
+		"native owner exit unknown":        {"takeover", func(r *record) { r.TakeoverExit = nil }},
+		"native owner is the zombie":       {"takeover", func(r *record) { r.NativeOwner.GlobalID = r.Zombie.GlobalID }},
 
 		// go-break: librbd's order on the Go side.
 		"lock taken at the first attempt":       {"go-break", func(r *record) { r.Break.FirstLockCode = 0 }},

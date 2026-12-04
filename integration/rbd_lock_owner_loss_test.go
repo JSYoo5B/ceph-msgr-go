@@ -58,12 +58,15 @@ import (
 // managed_lock/BreakRequest.cc (an owner is alive while a watcher has the
 // locker's address and handle; otherwise blocklist, then lock.break_lock), and
 // a blocklisted connection gets -EBLOCKLISTED (108) from PrimaryLogPG::do_op.
-// The fence covers one connection, not the Go client: without EnableCephFS
-// every OSD connection has its own address nonce, and a later connection of
-// the same client is still served. A consumer that needs librbd's fencing
-// must send an owner's writes on the connection that sent lock.lock. Not
-// covered: forced breaks, blocklist removal or expiry, lost break replies,
-// owners with journaling or snapshots, and multi-OSD acting sets.
+// The fence covers the Go client, every OSD connection of it: like librados,
+// whose objecter shares one messenger and so one address across its OSD
+// sessions (librados/RadosClient.cc connect, msg/Messenger.cc
+// create_client_messenger), each Go client presents one address nonce on all
+// its OSD connections (cephmsgr State.AddressNonce), so a later connection of
+// the zombie is refused too; only a new client, such as the breaker, is
+// served. Not covered: forced breaks, blocklist removal or expiry, lost break
+// replies, owners with journaling or snapshots, multi-OSD acting sets, and
+// IP-wide or range blocklist entries.
 
 const (
 	// rbdLockOwnerLossWatchTimeout is the header watch timeout of every Go
@@ -644,17 +647,19 @@ func rbdLockOwnerLossClaims(r *rbdLockOwnerLossRecord, stage string) []string {
 		}
 	}
 	// The blocklist entry names the address of the connection that took the
-	// lock. Another connection of the same client has another address.
-	newConnection := func(tid uint64, owner rbdLockOwnerLossParty) {
-		if a := r.NewConnection; a == nil || a.Invocations != 1 || a.Class != "applied" || a.Code != 0 || a.Submission.GlobalID != z.GlobalID || a.Submission.Transaction != tid ||
-			!slices.Equal(r.NewConnectionLockers, []rbdLockOwnerLossLocker{{entity(owner), owner.LockCookie, owner.Address}}) {
-			fail("new connection: the zombie client's read on a new connection (transaction %d) did not return the lock owner client.%d: %s %s", tid, owner.GlobalID, text(a), text(r.NewConnectionLockers))
+	// lock, which carries the client's one address nonce: a new connection
+	// of the same client presents it too and is refused.
+	newConnection := func(tid uint64) {
+		if a := r.NewConnection; a == nil || a.Invocations != 1 || a.Class != "refused" || a.Code != rbdOSDBlocklisted || a.ErrorCode != rbdOSDBlocklisted || a.UnknownOutcome ||
+			a.Submission.GlobalID != z.GlobalID || a.Submission.Transaction != tid || a.ReplyTransaction != tid || len(r.NewConnectionLockers) != 0 {
+			fail("new connection: the zombie client's read on a new connection (transaction %d) was not refused once with %d: %s %s", tid, rbdOSDBlocklisted, text(a),
+				text(r.NewConnectionLockers))
 		}
 	}
 	pendingTIDs := []uint64{last + 1, last + 2}
 	if pending == nil {
 		fenced(last + 1)
-		newConnection(last+1+uint64(len(rbdLockOwnerLossFenced)), r.NativeOwner)
+		newConnection(last + 1 + uint64(len(rbdLockOwnerLossFenced)))
 	} else {
 		// The wait for the first request was canceled only after the observer
 		// had read the zombie's blocklist entry; the caller learned nothing.
@@ -799,7 +804,7 @@ func rbdLockOwnerLossClaims(r *rbdLockOwnerLossRecord, stage string) []string {
 			fail("pending: the zombie's %s was not answered once with %d at the named epoch %d or later: %s", w.Label, rbdOSDBlocklisted, pending.NamedEpoch, text(w))
 		}
 		fenced(last + 3)
-		newConnection(last+3+uint64(len(rbdLockOwnerLossFenced)), b)
+		newConnection(last + 3 + uint64(len(rbdLockOwnerLossFenced)))
 		heldBy("observe-answered", b)
 		watchers("observe-answered", []rbdLockOwnerLossParty{o, b}, n, z)
 		states("observe-answered", 1, 1, 1, 0, 0)
@@ -1201,8 +1206,8 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 
-	// Three Go clients of the same identity. Each has its own GlobalID and,
-	// per OSD connection, its own address nonce.
+	// Three Go clients of the same identity. Each has its own GlobalID and
+	// its own address nonce, shared by all its OSD connections.
 	type party struct {
 		role   string
 		client *cephmsgr.Client
@@ -1930,9 +1935,10 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		record.ZombieEvents = append(record.ZombieEvents, e)
 	}
 	done("zombie_watch_end")
-	// The same client on a new OSD connection: a read only. A client has one
-	// connection per OSD, so the fenced one is closed first. The pending
-	// variant keeps it for the answers still to come and does this later.
+	// The same client on a new OSD connection: a read only, refused like the
+	// fenced connection's requests. A client has one connection per OSD, so
+	// the fenced one is closed first. The pending variant keeps it for the
+	// answers still to come and does this later.
 	newConnection := func(t *testing.T) {
 		t.Helper()
 		if err := zombie.conn.Close(); err != nil {

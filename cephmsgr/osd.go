@@ -49,6 +49,13 @@ func (o *OSDConnection) Compression() string {
 // Client.Close also ends the handle. A failed handle stays failed and is never
 // reconnected, and its requests are never replayed: Close it and call OpenOSD
 // again for a fresh connection.
+//
+// Every OSD connection of a client, including one opened again after Close,
+// identifies with the client's one address (State.AddressNonce), as all OSD
+// sessions of one librados client share its Messenger's address. A blocklist
+// entry for that exact address therefore refuses requests on every OSD
+// connection of the client (OSDBlocklisted), not only on the connection whose
+// address a lock record or watch listing showed.
 type OSDConnection struct {
 	client       *Client
 	target       OSDTarget

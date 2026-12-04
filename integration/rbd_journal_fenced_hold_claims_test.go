@@ -377,12 +377,17 @@ func rbdJournalFencedAlignClaims(r *rbdJournalLostAppendRecord, pl *nativeRBDJou
 // with the one command, P's PG pgid reaches a map with it after the held
 // read's epoch, P still lists every held operation of the subject unchanged
 // and no other, every caller is still pending, and P refuses the subject's
-// next request on the same connection once with -108.
+// next request on the same connection once with -108. The lock record's
+// address carries the subject's one address nonce, so the entry names every
+// OSD connection of the subject.
 func rbdJournalFencedFenceClaims(r *rbdJournalLostAppendRecord, pgid string, heldEpoch uint32, held []nativeRBDJournalHeldOp, probe string, fail func(string, ...any)) {
 	h, f, text := r.Held, r.Held.Fenced, rbdJournalHeldText
 	client := fmt.Sprintf("client.%d", r.SubjectGlobalID)
 	blocked := func(blocks []nativeRBDBlock, address string) bool {
 		return slices.ContainsFunc(blocks, func(b nativeRBDBlock) bool { return !b.Range && b.Address == address })
+	}
+	if r.SubjectAddressNonce == 0 || !strings.HasSuffix(f.LockerAddress, fmt.Sprintf("/%d", r.SubjectAddressNonce)) {
+		fail("fence: the lock record's address %s does not carry the subject's address nonce %d", f.LockerAddress, r.SubjectAddressNonce)
 	}
 	fc := f.Fence
 	if fc == nil {
@@ -422,5 +427,34 @@ func rbdJournalFencedFenceClaims(r *rbdJournalLostAppendRecord, pgid string, hel
 		slices.ContainsFunc(held, func(o nativeRBDJournalHeldOp) bool { return o.Transaction == x.Submission.Transaction }) ||
 		x.ReplyTransaction != x.Submission.Transaction || x.ReplyMapEpoch < fc.Epoch {
 		fail("fence: the subject's %s on the appends' connection was not refused once with %d at the fenced epoch %d or later: %s", probe, rbdOSDBlocklisted, fc.Epoch, text(x))
+	}
+}
+
+// rbdJournalFenceControlClaims checks a fence's positive control: a new
+// client, neither the subject nor the observer, with an address nonce other
+// than the subject's, whose one stat of each route the subject was refused
+// on is admitted at the fenced epoch or later with the result codes wants
+// lists, route by route (0 for an object that exists, -2 for one that does
+// not).
+func rbdJournalFenceControlClaims(r *rbdJournalLostAppendRecord, routes []rbdRoute, wants []int32, fail func(string, ...any)) {
+	f, text := r.Held.Fenced, rbdJournalHeldText
+	c := f.Control
+	if c == nil || c.GlobalID == 0 || c.GlobalID == r.SubjectGlobalID || c.GlobalID == r.ObserverGlobalID || c.AddressNonce == 0 || c.AddressNonce == r.SubjectAddressNonce {
+		fail("control: no new client with an address nonce of its own: %s (subject nonce %d)", text(c), r.SubjectAddressNonce)
+		return
+	}
+	if len(c.Routes) != len(routes) || len(c.Stats) != len(routes) || len(wants) != len(routes) {
+		fail("control: not one stat per refused route: %s", text(c))
+		return
+	}
+	for i, x := range c.Stats {
+		got, want := c.Routes[i], routes[i]
+		if want.Object == "" || got.Object != want.Object || got.PGID != want.PGID || got.Primary != want.Primary {
+			fail("control: stat %d is not of %s in PG %s at osd.%d: %s", i, want.Object, want.PGID, want.Primary, text(got))
+		}
+		if x.Label != "stat_control" || x.Invocations != 1 || x.Code != wants[i] || x.ErrorCode != wants[i] || x.UnknownOutcome || x.Canceled ||
+			x.Submission.GlobalID != c.GlobalID || x.Submission.Transaction == 0 || x.ReplyTransaction != x.Submission.Transaction || f.Fence == nil || x.ReplyMapEpoch < f.Fence.Epoch {
+			fail("control: the new client's stat of %s was not admitted with %d at the fenced epoch or later: %s", want.Object, wants[i], text(x))
+		}
 	}
 }

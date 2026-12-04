@@ -238,7 +238,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	var dirIno, cIno, linkIno, renameIno uint64
 	inodes := map[string]uint64{}
 	realms := map[uint64]cephmsgr.MDSSnapRealm{}
-	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.CephFSNonce, "declared_hex": hex.EncodeToString(client.MDSClientFeatures()), "wire_names": charmapWireNames}
+	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "declared_hex": hex.EncodeToString(client.MDSClientFeatures()), "wire_names": charmapWireNames}
 	var replies []charmapReply
 	caseTimes := map[string]int64{}
 	t.Cleanup(func() {
@@ -733,7 +733,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if err := checkNativeCephFSCharmapSession(native, identity, options.Metadata); err != nil {
 			t.Fatal("the new incarnation does not keep the CHARMAP declaration", err)
 		}
-		if !strings.HasSuffix(native.Address, ":0/"+strconv.FormatUint(uint64(snap.CephFSNonce), 10)) || native.Caps < int64(len(caps)) {
+		if !strings.HasSuffix(native.Address, ":0/"+strconv.FormatUint(uint64(snap.AddressNonce), 10)) || native.Caps < int64(len(caps)) {
 			t.Fatal("charmap reconnect changed native identity or lost held caps", native)
 		}
 		// The new incarnation read the requirement from its first MDSMap and
@@ -776,7 +776,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal("the subdirectory created after the restart did not inherit the charmap", opt)
 		}
 		facts["native_after_restart"] = checkNative(t, 7, nativeIno)
-		if dials.OSD.Load() != 0 || client.Snapshot().GlobalID != snap.GlobalID || client.Snapshot().CephFSNonce != snap.CephFSNonce {
+		if dials.OSD.Load() != 0 || client.Snapshot().GlobalID != snap.GlobalID || client.Snapshot().AddressNonce != snap.AddressNonce {
 			t.Fatal("charmap reconnect issued object I/O or changed client identity")
 		}
 	}) {
@@ -919,7 +919,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// The pinned handler logs the reason once without the client and once
 		// in the cluster log line that names it; the opt-in reconnect is the
 		// only other one in the window.
-		log := req(t, "mds-log", strconv.FormatUint(plainSnap.GlobalID, 10), strconv.FormatUint(uint64(plainSnap.CephFSNonce), 10)).Log
+		log := req(t, "mds-log", strconv.FormatUint(plainSnap.GlobalID, 10), strconv.FormatUint(uint64(plainSnap.AddressNonce), 10)).Log
 		facts["denial_log"] = log
 		if log == nil || len(log.find("missing required features '0x0000000000400000', ignoring reconnect, sending close")) != 1 ||
 			len(log.find(fmt.Sprintf("denied reconnect attempt from client.%d ", plainSnap.GlobalID), "(missing required features '0x0000000000400000')")) != 1 {

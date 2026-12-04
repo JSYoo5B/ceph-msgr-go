@@ -28,7 +28,7 @@ func rbdJournalFencedBetweenSample(erasure, override bool) *rbdJournalLostAppend
 	probe.Hold, probe.NamedEpoch = rbdJournalHoldFenced, 30
 	o := probe.Outcome
 	o.Class, o.Error, o.ReplyCode, o.ReplyTransaction, o.OperationCode, o.RecordedUTC = "refused", "ceph: OSD result code -108", rbdOSDBlocklisted, 13, nil, "2026-11-23T13:33:51Z"
-	o.Submission.Transaction, o.Submission.MapEpoch = 13, 30
+	o.Submission.Transaction, o.Submission.MapEpoch, o.ReplyMapEpoch = 13, 30, 31
 	f.Refusal.Label, f.Refusal.Submission = probe.Label, o.Submission
 	only := func(ops []nativeRBDJournalHeldOp) []nativeRBDJournalHeldOp {
 		return slices.DeleteFunc(slices.Clone(ops), func(op nativeRBDJournalHeldOp) bool { return op.Transaction != 10 })

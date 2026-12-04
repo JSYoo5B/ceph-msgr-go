@@ -1050,7 +1050,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	})
 	snapshot := client.Snapshot()
 	control.goGID = snapshot.GlobalID
-	gid, cephfsNonce := snapshot.GlobalID, snapshot.CephFSNonce
+	gid, cephfsNonce := snapshot.GlobalID, snapshot.AddressNonce
 	if gid == 0 || cephfsNonce == 0 {
 		t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
 	}

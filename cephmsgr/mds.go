@@ -18,9 +18,12 @@ var (
 	ErrMDSConnectionLimit = errors.New("ceph: MDS connection limit reached")
 	ErrMDSTargetChanged   = errors.New("ceph: MDS filesystem/rank already has a different connection target")
 	ErrMDSIdentityChanged = errors.New("ceph: MDS connection belongs to an earlier client identity")
-	// ErrMDSAddressInUse refuses a second CephFS-profile connection to one
-	// MDS address under another filesystem label.
-	ErrMDSAddressInUse = errors.New("ceph: CephFS profile allows one connection per MDS address")
+	// ErrMDSAddressInUse refuses a second connection to one MDS address
+	// under another filesystem label. Every MDS connection of a client
+	// presents the client's one address (State.AddressNonce), and the MDS
+	// registers stateful client connections by that address, so a second
+	// one would replace and reset the first.
+	ErrMDSAddressInUse = errors.New("ceph: one client connection per MDS address")
 )
 
 // MDSTarget is supplied by the caller's routing layer. FilesystemID is local
@@ -95,10 +98,10 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 			c.mu.Unlock()
 			return nil, ErrMDSSessionActive
 		}
-		// CephFS connections share one client address instance; the MDS
+		// Every MDS connection presents the client's one address; the MDS
 		// registers stateful connections by it, so a second one would
 		// replace (and reset) the first.
-		if other != key && held.address == address && c.options.EnableCephFS {
+		if other != key && held.address == address {
 			c.mu.Unlock()
 			return nil, ErrMDSAddressInUse
 		}

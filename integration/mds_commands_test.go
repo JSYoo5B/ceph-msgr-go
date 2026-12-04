@@ -405,8 +405,15 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		if _, e := full.OpenMDS(ctx, wrong); !errors.Is(e, cephmsgr.ErrMDSTargetChanged) {
 			t.Fatal("different target replaced cached handle", e)
 		}
-		limited := target
-		limited.Rank++
+		// Every MDS connection of a client presents its one address, so a
+		// second handle at the MDS address is refused before the handle limit.
+		shared := target
+		shared.Rank++
+		if _, e := full.OpenMDS(ctx, shared); !errors.Is(e, cephmsgr.ErrMDSAddressInUse) {
+			t.Fatal("second handle at one MDS address admitted", e)
+		}
+		limited := shared
+		limited.Address = fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce^2)
 		if _, e := full.OpenMDS(ctx, limited); !errors.Is(e, cephmsgr.ErrMDSConnectionLimit) {
 			t.Fatal("MDS handle limit not enforced", e)
 		}

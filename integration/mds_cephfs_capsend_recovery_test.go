@@ -89,7 +89,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		return len(io.log)
 	}
 	identity := client.Snapshot()
-	gid, nonce := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.CephFSNonce), 10)
+	gid, nonce := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10)
 	ino, follows := uncertain.Ino, uncertain.Caps.SnapFollows
 	snapshotFlush := func(f *cephfsHeadFlush) cephfsHeadFlush {
 		oldAgent.mu.Lock()
@@ -236,7 +236,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		recorded.FSName != control.fresh.FSName || recorded.Adopted != 1 || recorded.MDS.GID != next.GID || recorded.MDS.Nonce != next.Nonce || recorded.MDS.State != "up:active" {
 		t.Fatal("recorded data target differs from adopted cap-send incarnation", recorded, err)
 	}
-	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().CephFSNonce != identity.CephFSNonce {
+	if countIO() != beforeIO || client.Snapshot().GlobalID != identity.GlobalID || client.Snapshot().AddressNonce != identity.AddressNonce {
 		t.Fatal("cap-send reconnect repeated object I/O or changed client identity")
 	}
 	facts["new_observed"] = request("observe", gid)

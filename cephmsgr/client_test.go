@@ -207,6 +207,8 @@ type peerConfig struct {
 	reconnect func(msgr.Frame) (msgr.Tag, []byte)
 	// clientAddresses observes the ClientIdent address vector.
 	clientAddresses func([]msgr.Address)
+	// clientGlobalSeq observes the ClientIdent global sequence.
+	clientGlobalSeq func(uint64)
 	// service, when set, sees every message first; handled messages are not
 	// treated as commands. It is how a synthetic MGR answers service
 	// registration.
@@ -462,6 +464,10 @@ func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer
 	}
 	if cfg.clientAddresses != nil {
 		cfg.clientAddresses(clientAddresses)
+	}
+	if cfg.clientGlobalSeq != nil {
+		clientIdent.U64()
+		cfg.clientGlobalSeq(clientIdent.U64())
 	}
 	if cfg.ident != nil {
 		cfg.ident(target)

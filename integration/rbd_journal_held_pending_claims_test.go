@@ -180,8 +180,11 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	every := func(applied bool) []bool {
 		a := make([]bool, len(p.Calls))
 		for i := range a {
-			// An append sent after the fence is refused before it executes.
-			a[i] = applied && holds[i] != rbdJournalHoldFenced
+			// An append sent after the fence is refused before it executes;
+			// so is the three-PG fenced cell's entry 2 when C's PG had the
+			// fenced map by the time it read it.
+			o := p.Calls[i].Outcome
+			a[i] = applied && holds[i] != rbdJournalHoldFenced && holds[i] != rbdJournalHoldRefused && (o == nil || o.Class != "refused")
 		}
 		return a
 	}
@@ -380,7 +383,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 	// listed is the transaction the primary listed for each entry.
 	listed := make([]uint64, len(p.Calls))
 	for i, c := range p.Calls {
-		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldAdmitted || c.Hold == rbdJournalHoldUnread {
+		if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldRefused || c.Hold == rbdJournalHoldUnread {
 			// Not yet sent, the fence coming first, or sent to the paused
 			// member, which reads it only once resumed: PG A's primary lists
 			// nothing of it either.
@@ -476,6 +479,25 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		if reached < 2 {
 			return problems
 		}
+		switch {
+		case spread:
+			// A new client's stats of the image header at H and of entry
+			// 1's journal object at P, the two OSDs that refused the
+			// subject.
+			want := int32(-2)
+			if o := e.Object + rbdJournalFencedSpreadEntry; int(o) < len(locked.ObjectExists) && locked.ObjectExists[o] {
+				want = 0
+			}
+			routes := []rbdRoute{rbdJournalRequestRoute(r, probe), rbdJournalRequestRoute(r, p.Calls[rbdJournalFencedSpreadEntry].Label)}
+			if routes[0].Primary != h.HeaderPrimary || routes[1].Primary != h.Primary || routes[1].Object != p.Calls[rbdJournalFencedSpreadEntry].Entry.ObjectName {
+				fail("fence: the subject's refused requests are not one to the header's primary osd.%d and entry 1 to P osd.%d: %s", h.HeaderPrimary, h.Primary, text(routes))
+			}
+			rbdJournalFenceControlClaims(r, routes, []int32{0, want}, fail)
+		case multiFenced:
+			// The multi-PG claims judge it.
+		case f.Control != nil:
+			fail("control: a fence control outside the spread and multi-PG fenced cells: %s", text(f.Control))
+		}
 	}
 
 	// Outcome: one invocation per entry, submitted as the transaction the
@@ -486,7 +508,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			fail("outcome: entry %d has no outcome", i)
 			continue
 		}
-		if c.Hold == rbdJournalHoldAdmitted {
+		if c.Hold == rbdJournalHoldRefused {
 			// Sent once after the fence, a transaction after every one the
 			// primary listed and after the probe's.
 			if o.Label != c.Label || o.CallerInvocations != 1 || o.Submission.Transaction == 0 || o.Submission.GlobalID != r.SubjectGlobalID ||
@@ -555,13 +577,38 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 			if o == nil {
 				continue
 			}
-			if c.Hold == rbdJournalHoldFenced {
-				// Refused at once, with the member still paused.
-				if o.Class != "refused" || o.UnknownOutcome || o.Canceled || o.ReplyCode != rbdOSDBlocklisted || o.ReplyTransaction != o.Submission.Transaction {
-					fail("outcome: entry %d, sent after the fence, is not one known refusal %d: %s", i, rbdOSDBlocklisted, text(o))
+			if c.Hold == rbdJournalHoldFenced || c.Hold == rbdJournalHoldRefused {
+				// Refused at once, with the member still paused, at the
+				// fenced epoch or later: the fence names the subject's one
+				// address, whichever connection carries the append.
+				if o.Class != "refused" || o.UnknownOutcome || o.Canceled || o.ReplyCode != rbdOSDBlocklisted || o.ReplyTransaction != o.Submission.Transaction ||
+					f.Fence == nil || o.ReplyMapEpoch < f.Fence.Epoch {
+					fail("outcome: entry %d, sent after the fence, is not one known refusal %d at the fenced epoch or later: %s", i, rbdOSDBlocklisted, text(o))
 				}
 				recordedBefore(fmt.Sprintf("entry %d's refusal was recorded", i), o.RecordedUTC, lease())
 				continue
+			}
+			if c.Hold == rbdJournalHoldUnread && multiFenced {
+				// Sent before the fence, read by C's paused primary only
+				// after it: PrimaryLogPG::do_op checks the blocklist against
+				// the PG's map at that moment. Admitted, it executes before
+				// C's PG has the fenced map and is answered at an earlier
+				// epoch; refused, the OSD answers with its own map, at the
+				// fenced epoch or later (osd/OSD.cc OSDService::reply_op_error).
+				// Which one is not chosen here; each is judged as itself.
+				if fc := f.Fence; fc != nil && o.Class == "refused" {
+					if o.UnknownOutcome || o.Canceled || o.ReplyCode != rbdOSDBlocklisted || o.ReplyTransaction != o.Submission.Transaction || o.ReplyMapEpoch < fc.Epoch {
+						fail("outcome: entry %d, refused by C's primary, is not one known refusal %d at the fenced epoch or later: %s", i, rbdOSDBlocklisted, text(o))
+					}
+					if l := lease(); l != nil {
+						if at, err := time.Parse(time.RFC3339Nano, o.RecordedUTC); err != nil || l.EndedAt >= at.UnixNano() {
+							fail("replica_resumed: entry %d was answered before the member was resumed", i)
+						}
+					}
+					continue
+				} else if fc != nil && o.ReplyTransaction != 0 && o.ReplyMapEpoch >= fc.Epoch {
+					fail("outcome: entry %d was executed by C's primary at the fenced epoch %d or later: %s", i, fc.Epoch, text(o))
+				}
 			}
 			// The fenced cells cancel no wait: every append is answered.
 			canceled := !fenced && !multi && i == rbdJournalHeldPendingCanceled
@@ -849,4 +896,19 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		fail("replay: native tag differs (tag=%+v next=%d)", replay.LastTag, replay.NextTag)
 	}
 	return problems
+}
+
+// rbdJournalRequestRoute is the route of the one subject request of a label,
+// or the zero route when there is not exactly one.
+func rbdJournalRequestRoute(r *rbdJournalLostAppendRecord, label string) rbdRoute {
+	var found []rbdRoute
+	for _, q := range r.Requests {
+		if q.Label == label {
+			found = append(found, q.Route)
+		}
+	}
+	if len(found) != 1 {
+		return rbdRoute{}
+	}
+	return found[0]
 }

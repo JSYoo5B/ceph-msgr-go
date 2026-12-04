@@ -16,24 +16,26 @@ import "testing"
 // ceph/ceph/blob/v20.2.4/src/ gives the expected native behaviour:
 // OSDMap::is_blocklisted matches the exact address, then the IP with port
 // and nonce cleared, then ranges (osd/OSDMap.cc), and PrimaryLogPG::do_op
-// checks the request's source address. The Go client presents one address
-// nonce per OSD connection (cephmsgr/osd.go without EnableCephFS), so the
-// entry covers only H's connection: a request there is refused with -108,
-// while the connection to P keeps a different nonce, and P admits the
-// owner's append sent there after the fence. librbd's own client presents
-// one address on all its connections, so librbd's fence would cover both.
-// This is the evidence the open per-connection nonce decision needs; no
-// product behaviour changes here and no decision is made.
+// checks the request's source address. Like librados, which gives the
+// objecter one messenger and so one address for all its OSD sessions
+// (librados/RadosClient.cc connect, msg/Messenger.cc
+// create_client_messenger), the Go client presents one address nonce on
+// every OSD connection (cephmsgr State.AddressNonce). The entry of the lock
+// record's address therefore covers both connections: the stat on H's is
+// refused with -108, and so is the owner's append sent on P's after the
+// fence, at once and with the member still paused. A new Go client of the
+// same identity, authenticated before the pause and with a nonce of its own,
+// then stats the image header at H and entry 1's journal object at P, and
+// both OSDs admit it: the fence names the owner's address, not its entity.
 //
 // The subject never resends an append and does not release the lock after
 // the fence; native librbd's acquisition breaks the record of the owner whose
 // watch the fence dropped. Consumer choices kept explicit here: the primary
 // override that keeps P apart from H, which member is paused (the one that
-// is neither), the stat that probes the fence on H's connection, and the one
-// append sent after the fence on P's. Not covered: journal appends to
-// several PGs of the journal pool at once, which needs a journal pool of
-// more than one PG and held-request observations that follow two PGs, and an
-// owner whose OSD connections share one nonce.
+// is neither), the stat that probes the fence on H's connection, the one
+// append sent after the fence on P's, and the new client's two stats. Not
+// covered: journal appends to several PGs of the journal pool at once, which
+// the multi-PG cells cover, and IP-wide or range blocklist entries.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.
@@ -51,15 +53,19 @@ import "testing"
 // unchanged and its caller is still pending. On the connection to H the
 // subject sends one stat of the image header, which H refuses at once with
 // -108. On the connection to P it then sends entry 1, its one
-// `journal.append` to journal object 1, once. The subject resumes the shard
-// within the lease, and both callers receive one known answer 0 on disk:
-// entry 0 for the transaction P listed, entry 1 for a later one. A native
-// observation shows journal objects 0 and 1 each as its earlier bytes
-// followed by exactly its entry, the image and the image client's commit
-// position unchanged, the lock record still the subject's, its watch gone and
-// its address blocklisted. Native librbd then acquires the lock (breaking the
-// fenced owner's record) and replays both entries once each, in order:
-// the append of a fenced owner on its other connection reaches the image.
+// `journal.append` to journal object 1, once, and P refuses it at once with
+// -108 at the fenced epoch or later. The lock record's address carries the
+// subject's one address nonce. A new Go client, with a nonce of its own,
+// stats the image header at H and journal object 1 at P, each admitted and
+// answered 0 at the fenced epoch or later. The subject resumes the shard
+// within the lease, and entry 0's caller receives one known answer 0 for the
+// transaction P listed. A native observation shows journal object 0 as its
+// earlier bytes followed by exactly entry 0 and journal object 1 unchanged,
+// the image and the image client's commit position unchanged, the lock
+// record still the subject's, its watch gone and its address blocklisted.
+// Native librbd then acquires the lock (breaking the fenced owner's record)
+// and replays entry 0 alone: nothing the fenced owner sent after the fence
+// reaches the image, on any of its connections.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasurefencedspread key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-fenced-spread
 //scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalerasurefencedspread key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-erasure-fenced-spread
@@ -74,9 +80,10 @@ func TestCephRBDJournalErasureFencedSpreadIntegration(t *testing.T) {
 const rbdJournalVariantFencedSpread = "fenced-spread"
 
 // rbdJournalFencedSpreadOrder is the fenced spread cell's order; its stages
-// are the fenced pending holds'. append_after_fence is entry 1's submission.
+// are the fenced pending holds'. append_after_fence is entry 1's submission
+// and refusal, control_recorded the new client's stats.
 var rbdJournalFencedSpreadOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "observe-placed", "replica_paused",
-	"appends_submitted", "observe-held", "fence", "refusal_recorded", "append_after_fence", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-fenced", "replay"}
+	"appends_submitted", "observe-held", "fence", "refusal_recorded", "append_after_fence", "control_recorded", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-fenced", "replay"}
 
 // rbdJournalFencedSpreadEntry is the entry the fenced spread cell sends after
 // the fence.

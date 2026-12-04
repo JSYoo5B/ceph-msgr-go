@@ -190,9 +190,10 @@ type Options struct {
 	// MDS connections become lossless: a transport fault resumes the same
 	// Messenger session at the same address and retransmits unacknowledged
 	// frames; RESET, an identity change or an exhausted 30 s episode makes the
-	// session Lost. All MDS and OSD connections share one address nonce
-	// (State.CephFSNonce), so an MDS eviction blocklist also fences OSD I/O
-	// from that IP. Selecting a new MDS incarnation, request replay and cap
+	// session Lost. As for every client, all MDS and OSD connections share
+	// one address nonce (State.AddressNonce), so an MDS eviction blocklist
+	// also fences the client's OSD I/O. Selecting a new MDS incarnation,
+	// request replay and cap
 	// flush resubmission happen only through explicit calls. Path walking,
 	// inode/dentry/capability caches, lease expiry, snapshot realm trees,
 	// writeback ordering, file locks, delegated inode allocation, async

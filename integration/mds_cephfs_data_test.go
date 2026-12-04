@@ -1280,7 +1280,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Oracle       nativeMDSCephFSDataOracle          `json:"oracle"`
 			Target       cephmsgr.MDSTarget                 `json:"target"`
 			GlobalID     uint64                             `json:"global_id"`
-			CephFSNonce  uint32                             `json:"cephfs_nonce"`
+			AddressNonce uint32                             `json:"cephfs_nonce"`
 			Requests     []cephfsDataReply                  `json:"requests"`
 			Files        map[string]*cephfsDataFileEvidence `json:"files"`
 			Objects      []cephfsDataObjectIO               `json:"object_requests"`
@@ -1291,7 +1291,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, client.Snapshot().CephFSNonce, requests, files, objects, snapshot, facts, findings, control.receipts,
+		}{mdsFreshSource, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, control.receipts,
 			[2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")
@@ -1600,7 +1600,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if err := checkNativeCephFSSession(n, identity, metadata); err != nil {
 			t.Fatal(err)
 		}
-		nonce := client.Snapshot().CephFSNonce
+		nonce := client.Snapshot().AddressNonce
 		if nonce == 0 || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(nonce), 10)) || n.Caps != 0 {
 			t.Fatalf("native session %s does not carry the shared nonce %d or already holds caps", n.Address, nonce)
 		}
@@ -2493,7 +2493,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		ledger := &cephfsWritebackLedger{}
 		rw["ledger"], rw["context"], rw["extents"] = ledger, context, map[string]any{"a": extA[0], "b": extB[0]}
 		identity := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.CephFSNonce), 10)
+		gidArg, nonceArg := strconv.FormatUint(identity.GlobalID, 10), strconv.FormatUint(uint64(identity.AddressNonce), 10)
 		leafWrites := func() []cephfsDataObjectIO {
 			osdIO.mu.Lock()
 			defer osdIO.mu.Unlock()
@@ -2707,7 +2707,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		wb := map[string]any{"context": context, "sizes": sizes, "ledger": ledger}
 		facts["writeback_fence"] = wb
 		identityBefore := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.CephFSNonce), 10)
+		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
 		expectedA := cephfsObjectSizes(layout, [][2]uint64{{0, sizes[0]}})
 
 		// 1. Generation A: every object write completes (ONDISK) before its
@@ -2893,12 +2893,12 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		dials = newRecoveryDials(true, control.fresh.MDS.Endpoint)
 		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		replacement := client.Snapshot()
-		if replacement.GlobalID == identityBefore.GlobalID || replacement.CephFSNonce == 0 || replacement.CephFSNonce == identityBefore.CephFSNonce {
-			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.CephFSNonce)
+		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
+			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
 		}
 		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
-		wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.CephFSNonce}
-		wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.CephFSNonce}
+		wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.AddressNonce}
+		wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
 		connection, err = client.OpenMDS(ctx, target)
 		if err != nil {
 			t.Fatal("open the replacement client's MDS", err)
@@ -2909,7 +2909,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		_, n = observe(t)
-		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.CephFSNonce), 10)) {
+		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
 			t.Fatal("replacement native session differs", n, err)
 		}
 		checkObjects(t, f, expectedA)
@@ -2978,7 +2978,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			"extents": map[string]any{"a": layout.fileToExtents(m.A[0], m.A[1]), "b": layout.fileToExtents(m.B[0], m.B[1]), "c": layout.fileToExtents(m.C[0], m.C[1])}}
 		facts["mixed_writeback"] = mx
 		identityBefore := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.CephFSNonce), 10)
+		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
 		leafWrites := func() []cephfsDataObjectIO {
 			osdIO.mu.Lock()
 			defer osdIO.mu.Unlock()
@@ -3220,12 +3220,12 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			fault2.wrap(o)
 		})
 		identity2 := client2.Snapshot()
-		if identity2.GlobalID == identity1.GlobalID || identity2.CephFSNonce == 0 || identity2.CephFSNonce == identity1.CephFSNonce {
-			t.Fatal("writer 2 shares writer 1's client identity", identity2.GlobalID, identity2.CephFSNonce)
+		if identity2.GlobalID == identity1.GlobalID || identity2.AddressNonce == 0 || identity2.AddressNonce == identity1.AddressNonce {
+			t.Fatal("writer 2 shares writer 1's client identity", identity2.GlobalID, identity2.AddressNonce)
 		}
 		control.writers = map[uint64]bool{identity2.GlobalID: true}
-		ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.CephFSNonce},
-			"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.CephFSNonce}}
+		ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.AddressNonce},
+			"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.AddressNonce}}
 		connection2, err := client2.OpenMDS(ctx, target)
 		if err != nil {
 			t.Fatal("open writer 2's MDS", err)
@@ -3245,7 +3245,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}()
 		agent2 := startCephFSCapAgent(ctx, session2)
 		n2 := req(t, "observe", strconv.FormatUint(identity2.GlobalID, 10)).session(identity2.GlobalID)
-		if err := checkNativeCephFSSession(n2, identity, metadata); err != nil || !strings.HasSuffix(n2.Address, ":0/"+strconv.FormatUint(uint64(identity2.CephFSNonce), 10)) {
+		if err := checkNativeCephFSSession(n2, identity, metadata); err != nil || !strings.HasSuffix(n2.Address, ":0/"+strconv.FormatUint(uint64(identity2.AddressNonce), 10)) {
 			t.Fatal("writer 2's native session differs", n2, err)
 		}
 		ox["writer2_session_address"] = n2.Address
@@ -3497,7 +3497,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		identityBefore := client.Snapshot()
 		gidArg := strconv.FormatUint(identityBefore.GlobalID, 10)
 		_, n := observe(t)
-		if n == nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(identityBefore.CephFSNonce), 10)) {
+		if n == nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)) {
 			t.Fatal("native session address does not carry the shared nonce", n)
 		}
 		goAddress := n.Address
@@ -3565,11 +3565,11 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		dials = newRecoveryDials(true, control.fresh.MDS.Endpoint)
 		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		replacement := client.Snapshot()
-		if replacement.GlobalID == identityBefore.GlobalID || replacement.CephFSNonce == 0 || replacement.CephFSNonce == identityBefore.CephFSNonce {
-			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.CephFSNonce)
+		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
+			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
 		}
 		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
-		ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.CephFSNonce}
+		ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
 		connection, err = client.OpenMDS(ctx, target)
 		if err != nil {
 			t.Fatal("open the replacement client's MDS", err)
@@ -3580,7 +3580,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		_, n = observe(t)
-		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.CephFSNonce), 10)) {
+		if err := checkNativeCephFSSession(n, identity, metadata); err != nil || !strings.HasSuffix(n.Address, ":0/"+strconv.FormatUint(uint64(replacement.AddressNonce), 10)) {
 			t.Fatal("replacement native session differs", n, err)
 		}
 		content := req(t, "object-bytes", f.Name).Native
@@ -3648,7 +3648,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		px := map[string]any{"file": f, "plan": m, "context": snapContext, "ledger": ledger}
 		facts["uncertain_prefix"] = px
 		identityBefore := client.Snapshot()
-		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.CephFSNonce), 10)
+		gidArg, nonceArg := strconv.FormatUint(identityBefore.GlobalID, 10), strconv.FormatUint(uint64(identityBefore.AddressNonce), 10)
 		leafWrites := func() []cephfsDataObjectIO {
 			osdIO.mu.Lock()
 			defer osdIO.mu.Unlock()
@@ -3998,7 +3998,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
 		_, nativeSession := observe(t)
 		if err := checkNativeCephFSSession(nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
-			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().CephFSNonce), 10)) {
+			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().AddressNonce), 10)) {
 			t.Fatal("native session after cap-snap reconnect differs", nativeSession, err)
 		}
 		recoveryFacts["native_session_after"] = nativeSession

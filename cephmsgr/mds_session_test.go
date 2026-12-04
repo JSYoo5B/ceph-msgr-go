@@ -440,19 +440,23 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-peers
+	// Every MDS connection presents the client's one address, which the MDS
+	// registers stateful connections by: a second handle at the address
+	// would replace the first connection.
+	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: address}); !errors.Is(err, ErrMDSAddressInUse) {
+		t.Fatal("second connection at one MDS address", err)
+	}
+	if err := commandOnly.Close(); err != nil {
+		t.Fatal(err)
+	}
 	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	// A connection accepted before the session opened keeps its own closed
-	// MDS-side session object, so an existing handle does not block the open.
 	s := mdsOpenTestSession(t, ctx, m, peer, time.Hour)
 	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 8, Rank: 0, Address: address}); !errors.Is(err, ErrMDSSessionActive) {
 		t.Fatal("a new connection would take over the remote session", err)
-	}
-	if _, err := commandOnly.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrMDSSessionActive) {
-		t.Fatal("second session at one MDS address", err)
 	}
 	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 8, Rank: 0, Address: "v2:192.0.2.1:6805/0"}); err != nil {
 		t.Fatal("other MDS address blocked", err)
@@ -468,9 +472,6 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 	}
 	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: address}); !errors.Is(err, ErrMDSSessionActive) {
 		t.Fatal("unresolved address reopened", err)
-	}
-	if _, err := commandOnly.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrMDSSessionActive) {
-		t.Fatal("unresolved address reused for a session", err)
 	}
 	if dials.Load() != 3 {
 		t.Fatal("unexpected dials", dials.Load())

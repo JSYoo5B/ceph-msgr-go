@@ -97,6 +97,7 @@ func rbdJournalFencedPendingSample(erasure, override bool) *rbdJournalLostAppend
 		Refusal: &rbdLockOwnerLossAttempt{Label: "stat_fenced", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
 			Error: "ceph: OSD result code -108", ReplyTransaction: 13, ReplyMapEpoch: 31}}
 	h.Fenced.Refusal.Submission.Transaction, h.Fenced.Refusal.Submission.GlobalID, h.Fenced.Refusal.Submission.MapEpoch = 13, r.SubjectGlobalID, 30
+	r.SubjectAddressNonce = rbdJournalFencedSampleNonce
 	r.DialsTotal, r.Gate.Connections, h.AppendConnection = n(1), 1, 1
 	if erasure {
 		header := nativeRBDJournalPlacement{Epoch: 30, Pool: r.Pool, PoolID: r.PoolID, Object: "rbd_header.ab", RawPGID: "3.e3", PGID: "3.0", Up: []int32{0, 1, 2}, UpPrimary: 0,
@@ -155,6 +156,7 @@ func TestRBDJournalFencedPendingClaims(t *testing.T) {
 		"erasure shards moved":     {true, "observe-held", func(r *rec) { f(r).Align.After.Acting = []int32{0, 2, 1} }},
 		// The fence and its probe.
 		"fence of another address":     {false, "refusal_recorded", func(r *rec) { f(r).Fence.Address = "10.0.0.11:0/1" }},
+		"lock of another nonce":        {false, "refusal_recorded", func(r *rec) { r.SubjectAddressNonce = 1 }},
 		"not blocklisted after":        {false, "refusal_recorded", func(r *rec) { f(r).Fence.Blocklist = []nativeRBDBlock{} }},
 		"PG behind the fence":          {false, "refusal_recorded", func(r *rec) { f(r).Fence.PGEpoch = 30 }},
 		"an append gone at the fence":  {false, "refusal_recorded", func(r *rec) { f(r).Fence.Ops = f(r).Fence.Ops[1:] }},

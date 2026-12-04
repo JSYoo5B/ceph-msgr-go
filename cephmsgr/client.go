@@ -2,8 +2,6 @@ package cephmsgr
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -33,6 +31,20 @@ import (
 // never the client. Recovery never re-executes a command or request whose
 // transmission started; see OutcomeUnknownError. The client lives until
 // Close, which the caller must call to release its connections and workers.
+//
+// A Client is one address identity, as one librados client is one Messenger
+// (src/librados/RadosClient.cc connect, src/msg/Messenger.cc
+// create_client_messenger at the pinned tag): Dial samples one random nonzero
+// address nonce, State.AddressNonce, which every OSD and MDS connection
+// presents until Close. Reopened OSD handles, MDS reconnects and Messenger
+// resume keep it, and it is never sampled again, so a client whose exact
+// address was blocklisted stays fenced on every OSD and MDS connection; only
+// a new Client has a new identity. An entry for the whole IP, or a source IP
+// that differs between connections, is outside what the nonce selects. Every
+// fresh identification and every Messenger resume attempt of the Client takes
+// the next value of one global sequence, raised above a peer's
+// SESSION_RETRY_GLOBAL value, so a daemon that still holds an earlier
+// connection of the Client never drops a later one as stale.
 type Client struct {
 	options       Options
 	ctx           context.Context
@@ -84,9 +96,11 @@ type Client struct {
 	// without a confirmed CLOSE/REJECT; mdsSessionGeneration counts sessions.
 	mdsUnresolved        map[msgr.Address]bool
 	mdsSessionGeneration uint64
-	// cephfsNonce is the shared MDS/OSD address nonce of an EnableCephFS
-	// client; immutable after Dial.
-	cephfsNonce uint32
+	// instance is the client's address identity: the one nonce, and the
+	// one increasing global sequence, of every OSD and MDS transport it
+	// opens and every Messenger resume attempt. Immutable after Dial; see
+	// State.AddressNonce.
+	instance *session.Instance
 
 	fsMapWatch, mdsMapWatch             *monMDSMapWatch
 	mdsMapBindings                      map[*session.Session]mdsMapBinding
@@ -196,15 +210,9 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	base, cancel := context.WithCancel(context.Background())
 	c := &Client{options: options, ctx: base, cancel: cancel, changed: make(chan struct{}), auth: auth, sessions: make(map[*session.Session]struct{}), mgrGate: make(chan struct{}, 1), wake: make(chan struct{}, 1), calls: make(chan struct{}, options.MaxInFlight), osds: make(map[int32]*OSDConnection)}
-	if options.EnableCephFS {
-		var random [4]byte
-		for c.cephfsNonce == 0 {
-			if _, err := rand.Read(random[:]); err != nil {
-				cancel()
-				return nil, err
-			}
-			c.cephfsNonce = binary.LittleEndian.Uint32(random[:])
-		}
+	if c.instance, err = session.NewInstance(); err != nil {
+		cancel()
+		return nil, err
 	}
 	c.authTrace = authTraceFromContext(ctx)
 	if options.ExpectedFSID != "" {
@@ -337,20 +345,23 @@ func (c *Client) openHandshake(ctx context.Context, endpoint string, address msg
 			return nil, errors.New("ceph: dialer returned no peer IP address")
 		}
 	}
+	// Every OSD and MDS transport identifies as the client's one instance,
+	// so an exact blocklist entry for its address (a librbd lock break's
+	// entry from a lock record, or an MDS eviction's) fences all of them,
+	// including those opened later by this client.
 	if freshMDSRank != nil && c.options.EnableCephFS {
-		return session.HandshakeFreshCephFS(ctx, conn, address, *freshMDSRank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.cephfsNonce)
-	}
-	if role == 4 && c.options.EnableCephFS {
-		// OSD connections share the CephFS client's address instance so an
-		// MDS eviction blocklist entry also fences its data I/O.
-		return session.HandshakeNonce(ctx, conn, address, role, id, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.cephfsNonce)
+		return session.HandshakeFreshCephFS(ctx, conn, address, *freshMDSRank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.instance)
 	}
 	if freshMDSRank != nil {
-		return session.HandshakeFreshMDS(ctx, conn, address, *freshMDSRank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout)
+		return session.HandshakeFreshMDS(ctx, conn, address, *freshMDSRank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.instance)
 	}
-	// Any other connection gets its own address nonce, so a blocklist entry
-	// for one OSD connection's address (as a librbd lock break adds from a
-	// lock record) fences that connection only.
+	if role == 4 {
+		return session.HandshakeInstance(ctx, conn, address, role, id, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.instance)
+	}
+	// MON and MGR sessions keep a nonce per transport: neither daemon applies
+	// blocklist admission to clients, and both admit lossy clients without
+	// registering them (src/ceph_mon.cc, src/mgr/DaemonServer.cc
+	// stateless_server), so their source address fences nothing.
 	return session.Handshake(ctx, conn, address, role, id, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout)
 }
 

@@ -126,7 +126,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, freshMDSPeerDefaults()) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -150,7 +150,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				conn := &closeRecordingConn{Conn: client}
-				tr, err := HandshakeFreshMDS(context.Background(), conn, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second)
+				tr, err := HandshakeFreshMDS(context.Background(), conn, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				requireUnpublishedFailure(t, conn, tr, err, "signature", msgr.ErrAuthentication, "")
 				if err := <-done; err != nil {
 					t.Fatal("bad signature led to further client traffic", err)
@@ -180,7 +180,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					r.Read()
 					return nil
 				}
-				state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: Features, GlobalID: 42}
+				state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: Features, GlobalID: 42, instance: testInstance(77, 100)}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				tr, err := HandshakeResumeCephFS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, state)
@@ -229,7 +229,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 						}
 						return freshMDSNoTraffic(r)
 					}
-					state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, Features: Features, GlobalID: test.globalID}
+					state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, Features: Features, GlobalID: test.globalID, instance: testInstance(77, 100)}
 					done := make(chan error, 1)
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 					conn := &closeRecordingConn{Conn: client}

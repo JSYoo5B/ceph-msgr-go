@@ -73,12 +73,6 @@ func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOpti
 		c.mu.Unlock()
 		return nil, ErrMDSSessionActive
 	}
-	for _, other := range c.mdss {
-		if other != m && other.address == m.address && other.cephfs != nil {
-			c.mu.Unlock()
-			return nil, ErrMDSSessionActive
-		}
-	}
 	if c.mdsSessionGeneration == ^uint64(0) {
 		c.mu.Unlock()
 		return nil, errors.New("ceph: MDS session generations exhausted")

@@ -693,7 +693,7 @@ type recoveryStatusSample struct {
 
 type recoveryFencingEvidence struct {
 	ClientGlobalID, ReaderGlobalID uint64
-	CephFSNonce, ReaderNonce       uint32
+	AddressNonce, ReaderNonce      uint32
 	NativeSessionAddress           string
 	ClientIP                       string
 	FencedIno                      uint64
@@ -756,10 +756,10 @@ func recoveryOSDRead(ctx context.Context, o *cephmsgr.OSDConnection, request cep
 }
 
 // TestCephMDSCephFSRecoveryIntegration accepts journal flush, fencing through
-// the shared CephFS address nonce, and CephFS reconnect with request
+// the client's one shared address nonce, and CephFS reconnect with request
 // resubmission after a restart of the owned rank-0 MDS daemon, against live
 // Tentacle daemons with native oracles. An eviction must blocklist exactly
-// <ip>:0/<CephFSNonce> and fail the fenced client's OSD read with -108, while
+// <ip>:0/<AddressNonce> and fail the fenced client's OSD read with -108, while
 // a reader with another nonce on the same IP still reads. After the restart
 // the session ends Lost through RESET; ReconnectSession resubmits an
 // unsafe-replied call as REPLAY and an unsent one with retry 1, and sends one
@@ -1071,7 +1071,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		clientS, gidS = client, client.Snapshot().GlobalID
 		control.goGIDs[gidS] = true
 		cell.SecondGlobalID = gidS
-		if gidS == 0 || gidS == gidR || client.Snapshot().CephFSNonce == 0 || client.Snapshot().CephFSNonce == nonceR {
+		if gidS == 0 || gidS == gidR || client.Snapshot().AddressNonce == 0 || client.Snapshot().AddressNonce == nonceR {
 			t.Fatal("the second client lacks its own GlobalID or shared nonce", client.Snapshot())
 		}
 		if connS, err = clientS.OpenMDS(ctx, mdsTarget); err != nil {
@@ -1176,7 +1176,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 
 	if !leaf("open_recovery_session", func(t *testing.T) {
 		snapshot := clientR.Snapshot()
-		gidR, nonceR = snapshot.GlobalID, snapshot.CephFSNonce
+		gidR, nonceR = snapshot.GlobalID, snapshot.AddressNonce
 		control.goGIDs[gidR] = true
 		if gidR == 0 || nonceR == 0 {
 			t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
@@ -1296,9 +1296,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		dialsF := newRecoveryDials(true, current.MDS.Endpoint)
 		clientF := recoveryClient(t, ctx, identity, keyFile, dialsF, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		snapshot := clientF.Snapshot()
-		fencing.ClientGlobalID, fencing.CephFSNonce = snapshot.GlobalID, snapshot.CephFSNonce
+		fencing.ClientGlobalID, fencing.AddressNonce = snapshot.GlobalID, snapshot.AddressNonce
 		control.goGIDs[snapshot.GlobalID] = true
-		if snapshot.CephFSNonce == 0 || snapshot.CephFSNonce == nonceR || snapshot.OSDTicket.Expires.IsZero() {
+		if snapshot.AddressNonce == 0 || snapshot.AddressNonce == nonceR || snapshot.OSDTicket.Expires.IsZero() {
 			t.Fatal("fenced client lacks its own shared nonce or OSD ticket", snapshot)
 		}
 		connF, err := clientF.OpenMDS(ctx, mdsTarget)
@@ -1314,7 +1314,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if err := checkNativeCephFSSession(n, identity, metadata("fenced")); err != nil {
 			t.Fatal(err)
 		}
-		suffix := ":0/" + strconv.FormatUint(uint64(fencing.CephFSNonce), 10)
+		suffix := ":0/" + strconv.FormatUint(uint64(fencing.AddressNonce), 10)
 		fencing.NativeSessionAddress = n.Address
 		if !strings.HasSuffix(n.Address, suffix) {
 			t.Fatalf("fenced session address %s lacks the shared nonce", n.Address)
@@ -1386,7 +1386,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		dialsP := newRecoveryDials(true)
 		reader := recoveryClient(t, ctx, identity, keyFile, dialsP, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
-		fencing.ReaderGlobalID, fencing.ReaderNonce = reader.Snapshot().GlobalID, reader.Snapshot().CephFSNonce
+		fencing.ReaderGlobalID, fencing.ReaderNonce = reader.Snapshot().GlobalID, reader.Snapshot().AddressNonce
 		control.goGIDs[fencing.ReaderGlobalID] = true
 		readerOSD, err := reader.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
 		if err != nil {
@@ -1409,7 +1409,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	}
 
 	if !leaf("held_flock_acquired_before_restart", func(t *testing.T) {
-		hf.Directory, hf.File, hf.GlobalID, hf.CephFSNonce, hf.NativeAddress = oracle.Plan.Directory, oracle.Plan.GoFile, gidR, nonceR, addressR
+		hf.Directory, hf.File, hf.GlobalID, hf.AddressNonce, hf.NativeAddress = oracle.Plan.Directory, oracle.Plan.GoFile, gidR, nonceR, addressR
 		hf.MDSBefore = control.mds
 		call, first, trace, e := submitFirst(t, sessionR, agentR, "restart", "mkdir flock directory", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
 			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})

@@ -108,7 +108,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		// Level 15 adds the native per-capability reconnect lines.
 		results, debugOn, debugOff = held.Results, "debug-caps-on", "debug-caps-off"
 	}
-	facts := map[string]any{"reconnect_message_limit": frameLimit, "frame_limit": 1 << 20, "files": names, "global_id": snap.GlobalID, "shared_nonce": snap.CephFSNonce, "request_resubmissions": 0, "pending_cap_flushes": 0}
+	facts := map[string]any{"reconnect_message_limit": frameLimit, "frame_limit": 1 << 20, "files": names, "global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "request_resubmissions": 0, "pending_cap_flushes": 0}
 	var requests []completionReply
 	// submitted is the common ledger of every request Submit accepted.
 	var submitted []splitSubmission
@@ -388,7 +388,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
-		log := req(t, "reconnect-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.CephFSNonce), 10)).Log
+		log := req(t, "reconnect-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.AddressNonce), 10)).Log
 		if log == nil || log.Dropped != 0 {
 			t.Fatal("native split reconnect log missing or truncated", log)
 		}
@@ -410,7 +410,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if held != nil {
 			// Which fragment carried the locked inode's capability, from the
 			// replacement MDS's own per-capability lines.
-			capLog := req(t, "reconnect-cap-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.CephFSNonce), 10)).Log
+			capLog := req(t, "reconnect-cap-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.AddressNonce), 10)).Log
 			if capLog == nil || capLog.Dropped != 0 {
 				t.Fatal("native per-capability reconnect log missing or truncated", capLog)
 			}
@@ -448,7 +448,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if err := checkNativeCephFSSession(native, identity, metadata); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasSuffix(native.Address, ":0/"+strconv.FormatUint(uint64(snap.CephFSNonce), 10)) || native.Caps < int64(len(names)) {
+		if !strings.HasSuffix(native.Address, ":0/"+strconv.FormatUint(uint64(snap.AddressNonce), 10)) || native.Caps < int64(len(names)) {
 			t.Fatal("split reconnect changed native identity or lost held caps", native)
 		}
 	}) {
@@ -523,7 +523,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				t.Fatal("Go lookup changed native inode after split", name)
 			}
 		}
-		if dials.OSD.Load() != 0 || client.Snapshot().GlobalID != snap.GlobalID || client.Snapshot().CephFSNonce != snap.CephFSNonce {
+		if dials.OSD.Load() != 0 || client.Snapshot().GlobalID != snap.GlobalID || client.Snapshot().AddressNonce != snap.AddressNonce {
 			t.Fatal("split reconnect issued object I/O or changed client identity")
 		}
 	}) {
