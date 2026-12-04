@@ -124,6 +124,23 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 		proof.Execution.ContainerExists == nil || *proof.Execution.ContainerExists {
 		t.Fatal("requires exactly 3 versions x 7 inventory shapes from one successful, cleaned-up pinned amd64 build")
 	}
+	// The archive audit covers the shared IgnoreCache set and the out-of-line
+	// producers the new helpers reach (Objecter.cc scrub_ls, scrub_ls_arg_t,
+	// hobject_t and object_locator_t encoders) with their headers.
+	audited := []string{"src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h",
+		"src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc",
+		"src/msg/async/frames_v2.h", "src/common/tracer.h", "src/osdc/Objecter.cc",
+		"src/common/scrub_types.h", "src/common/scrub_types.cc", "src/common/hobject.h",
+		"src/common/hobject.cc", "src/osd/osd_types.h", "src/osd/osd_types.cc",
+		"src/include/object.h", "src/include/rados/rados_types.hpp"}
+	if len(proof.Sources) != len(audited) {
+		t.Fatal("native proof source inventory differs from the audited set", len(proof.Sources))
+	}
+	for _, name := range audited {
+		if len(proof.Sources[name]) != 64 {
+			t.Fatal("native proof lacks the archive hash of", name)
+		}
+	}
 	for name, want := range map[string]string{"osd_inventory_native_encoder.cc": proof.Wrapper, "osd_inventory_native_encoder.py": proof.Driver} {
 		source, err := os.ReadFile(filepath.Join("..", "..", "tools", name))
 		if err != nil {

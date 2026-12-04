@@ -1,21 +1,21 @@
 {
   "binary_sha256": "e950574853e999b704f547a9a2ca871b297ba8f2d690f7fe0db609412a41ddf5",
   "build_architecture": "x86_64",
-  "build_driver_sha256": "32d22eb27107a7798381fe94b3dd4aba312999da160c62f206afeb5995f0f85f",
-  "build_log_sha256": "d7f02f08963953a842a2042e4f0f732d9a09868c27130813fb4a080fcfe46f3e",
+  "build_driver_sha256": "82646071bd0040669446ec73270676c77a1f1acee5b2599b2d5f5b5d8131fd25",
+  "build_log_sha256": "42d6a8396eb9864b7b91627718f4ee886c2602d0b9f542273674021c3537e726",
   "canonical_message_encode_verified": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
-  "cmake_cache_sha256": "c1e60138efa04ec3e6b143b279beee1098e6b9a62acff6c836f1559dc78612b4",
+  "cmake_cache_sha256": "4e3486bb49e0b094382b278f58f49d023df9fd612d9e37fd798d3c9617c3b6db",
   "compiler_binary_sha256": "d08d231c5367dac18ef27d723f94a02c56c5bed9845348c7b54178ebe54ea0a8",
   "execution": {
     "attempts": 1,
     "container_exists_after_cleanup": false,
-    "end": "2026-12-04T21:16:36.742105+00:00",
+    "end": "2026-12-04T23:08:39.076224+00:00",
     "exit_code": 0,
-    "name": "ceph-msgr-inventory-encoder-amd64-202612042115-1",
+    "name": "ceph-msgr-inventory-encoder-amd64-202612042301-1",
     "profile": "linux-amd64-native-offline-pinned-20.2.4",
     "runner": "Linux amd64 host, Docker 29.9.1",
-    "start": "2026-12-04T21:15:37.981017+00:00"
+    "start": "2026-12-04T23:01:05.481188+00:00"
   },
   "fixtures": {
     "inventory-native-v6-isdirty": {
@@ -1031,7 +1031,7 @@
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "helper_build_driver_sha256": "4e3f3a47fc28317f16dc673822724160837aee63aeef33bbe4bcd1e99417866c",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
-  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffc4df47000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000743ae7400000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000743aea10e000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000743aea0d7000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000743ae6e37000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000743aea0a4000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000743aea08a000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000743aea080000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000743ae6c0e000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000743aea063000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000743ae6a04000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000743ae9f84000)\n\t/lib64/ld-linux-x86-64.so.2 (0x0000743aea1d1000)\n",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffda21f7000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000746780400000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007467830f2000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007467830bb000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x000074677fe37000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000746783088000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x000074678306e000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000746783064000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x000074677fc0e000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000746783047000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x000074677fa04000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000746782f68000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007467831b5000)\n",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
   "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
@@ -1085,7 +1085,7 @@
       "repository": "facebook/zstd"
     }
   },
-  "producer_contract": "21 fresh canonical MOSDOp requests: v6/v8/v9 x 7 closed single-operation shapes (isdirty, undirty, set-redirect, unset-manifest, pgnls-filter, scrubls-objects, scrubls-snapsets) built by the native ObjectOperation helpers, head replicated NO_SHARD, default features without OSD_CACHEPOOL, no constructed replies or server execution claim",
+  "producer_contract": "21 fresh canonical MOSDOp requests: v6/v8/v9 x 7 closed single-operation shapes (isdirty, undirty, set-redirect, unset-manifest, pgnls-filter, scrubls-objects, scrubls-snapsets) built by the native ObjectOperation helpers, head replicated NO_SHARD, default features without OSD_CACHEPOOL, no constructed replies or server execution claim; source_files_sha256 binds the inline helpers' Objecter.h and the out-of-line producers in Objecter.cc (scrub_ls), scrub_types.cc, hobject.cc and osd_types.cc to the pinned archive",
   "sdk_tracing": {
     "cmake_option": "WITH_JAEGER=OFF",
     "have_jaeger": false
@@ -1095,13 +1095,22 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "source_files_sha256": {
+    "src/common/hobject.cc": "81cfd1ba9cb893a981b1de42d9d97b58a98b4f2d7d334fd7aadfeb2615af6401",
+    "src/common/hobject.h": "0857e7462f3cc21bd8519b70a7a6ce9f0fedb8414b8a18adbd78f881bb900d18",
+    "src/common/scrub_types.cc": "7f794c3751108d4a81fd82f9f98aaa15c703a6b6b476c26b8b8a9431b347f944",
+    "src/common/scrub_types.h": "5388b3499e6a1795451dbacbfbe5cb16fd25bf1fa073cb0ae56a60a5deb439b4",
     "src/common/tracer.h": "190ad8c6973c67167a6a399c2f7bd026a54f4c732f94cccf64acbd62fa6b6ab6",
     "src/include/ceph_features.h": "c5a7c25ba0414b4c3b6eed012672b5cbda4972ea91056be048bfac64f349f93e",
+    "src/include/object.h": "b7d941528815c001e8340b63363c42ee817a93d85f619b3d722f064d806de07c",
     "src/include/rados.h": "abd9410e17a9b93ad5c666197164f0b7f86a07da361e0cbf40451f93958a01fb",
+    "src/include/rados/rados_types.hpp": "19eee43cdbc3d0ef5c6728090d595ff4fdbe4e5bbf781d0e5aacbe5cdf5cd950",
     "src/messages/MOSDOp.h": "68d6b0ed89f97761bb0fc575d3d5c17edd9003b8c0ac820d53728f945ac205f5",
     "src/msg/Message.cc": "9c778ea7185e1910fb6d97bbfdcfe446a52f4eac94ff9a89faf5a3cfcdf0f562",
     "src/msg/Message.h": "81f9b84fc9f6b2bdd93aad232a441eae268ac337a1c8a2075b927b7a954a629a",
     "src/msg/async/frames_v2.h": "67c10757b0692a45854333c55a6d67bd099e8937a7511d834401fb9f673dea94",
+    "src/osd/osd_types.cc": "614710847acaebd82e17787b91b38e07198eec58488cd9f6d7283499e0fa6d3b",
+    "src/osd/osd_types.h": "8baa31f93e0694b7986381265f6af2294b23ce7cf98f8caf5bfde66c9abb84d1",
+    "src/osdc/Objecter.cc": "ef60c3e95571be0dfb7ff83e7cbc6ae7d7f1119f4f2ee26443bfbd44475f057d",
     "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480"
   },
   "status": "native canonical encoder and separate fresh decoder verified; offline envelope projection, not live ProtocolV2 execution",
