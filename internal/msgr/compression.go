@@ -9,7 +9,9 @@
 // compressed separately, the preamble carries the compressed lengths and
 // FrameEarlyDataCompressed, and compression runs before CRC or encryption;
 // the reader decompresses after them and bounds the decompressed total by its
-// frame limit. Frames below the minimum stay uncompressed, so both kinds mix
+// frame limit. Each segment's declared original length (the snappy varint or
+// the zstd prefix) is checked against the frame limit still unused before any
+// output is allocated, and the codec cannot produce more than that length. Frames below the minimum stay uncompressed, so both kinds mix
 // on one connection. The on-wire payload is the codec plugin's output with no
 // added framing.
 //
@@ -120,8 +122,9 @@ func compressSegments(method CompressionAlgorithm, segs [][]byte) ([][]byte, err
 }
 
 // decompressFrame decompresses each segment in place when flags marks the frame
-// compressed. A compressed frame without a negotiated codec, or one whose
-// decompressed total exceeds the reader's limit, is a framing error.
+// compressed. A compressed frame without a negotiated codec is a framing error;
+// one whose declared or decompressed total exceeds the reader's limit fails
+// with wire.ErrLimit before the excess is allocated.
 func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 	if flags&FrameEarlyDataCompressed == 0 {
 		return nil
@@ -134,14 +137,14 @@ func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 		if len(f.Segments[i]) == 0 {
 			continue
 		}
-		d, err := decompressSegment(r.comp, f.Segments[i])
+		d, err := decompressSegment(r.comp, f.Segments[i], uint64(r.limit)-total)
+		if errors.Is(err, wire.ErrLimit) {
+			return err
+		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrFrame, err)
 		}
 		total += uint64(len(d))
-		if total > uint64(r.limit) {
-			return wire.ErrLimit
-		}
 		f.Segments[i] = d
 	}
 	return nil
@@ -150,7 +153,8 @@ func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 // One shared zstd encoder and decoder serve every connection. EncodeAll and
 // DecodeAll are safe for concurrent use and run on the calling goroutine, so no
 // streaming writer fans a frame across goroutines (msgr frames are small). The
-// decoder's window is bounded to cap per-frame memory.
+// decoder's window is bounded, and DecodeAll never decodes past the capacity of
+// the destination, which decompressSegment sizes from the checked prefix.
 var (
 	zstdEncoder = sync.OnceValue(func() *zstd.Encoder {
 		e, err := zstd.NewWriter(nil,
@@ -164,7 +168,8 @@ var (
 	zstdDecoder = sync.OnceValue(func() *zstd.Decoder {
 		d, err := zstd.NewReader(nil,
 			zstd.WithDecoderConcurrency(1),
-			zstd.WithDecoderMaxWindow(16<<20))
+			zstd.WithDecoderMaxWindow(16<<20),
+			zstd.WithDecodeAllCapLimit(true))
 		if err != nil {
 			panic(fmt.Sprintf("ceph messenger: zstd decoder: %v", err))
 		}
@@ -190,11 +195,20 @@ func compressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) {
 	}
 }
 
-// decompressSegment reverses compressSegment for one received segment.
-func decompressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) {
+// decompressSegment reverses compressSegment for one received segment. The
+// segment's declared original length must not exceed max, and is checked
+// before the output buffer is allocated; a larger declaration is wire.ErrLimit.
+func decompressSegment(method CompressionAlgorithm, src []byte, max uint64) ([]byte, error) {
 	switch method {
 	case CompAlgSnappy:
-		out, err := snappy.Decode(nil, src)
+		want, err := snappy.DecodedLen(src)
+		if err != nil {
+			return nil, fmt.Errorf("%w: snappy: %w", ErrCompression, err)
+		}
+		if uint64(want) > max {
+			return nil, wire.ErrLimit
+		}
+		out, err := snappy.Decode(make([]byte, want), src)
 		if err != nil {
 			return nil, fmt.Errorf("%w: snappy: %w", ErrCompression, err)
 		}
@@ -204,6 +218,9 @@ func decompressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) 
 			return nil, fmt.Errorf("%w: zstd segment shorter than its length prefix", ErrCompression)
 		}
 		want := binary.LittleEndian.Uint32(src)
+		if uint64(want) > max {
+			return nil, wire.ErrLimit
+		}
 		out, err := zstdDecoder().DecodeAll(src[4:], make([]byte, 0, want))
 		if err != nil {
 			return nil, fmt.Errorf("%w: zstd: %w", ErrCompression, err)
