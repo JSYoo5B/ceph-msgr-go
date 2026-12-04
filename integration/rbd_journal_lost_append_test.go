@@ -276,14 +276,17 @@ type rbdJournalLostAppendRecord struct {
 	GoIdentity       string
 	SubjectGlobalID  uint64
 	ObserverGlobalID uint64
-	ConnectionMode   string
-	Image, ImageID   string
-	JournalHeader    string
-	WatchCookie      uint64
-	LockCookie       string
-	Entry            rbdJournalLostAppendEntry
-	Requests         []rbdWriteRequestEvidence
-	Outcome          *rbdJournalLostAppendOutcome
+	// SubjectAddressNonce is the subject's one address nonce, presented on
+	// every OSD connection it opens (cephmsgr State.AddressNonce).
+	SubjectAddressNonce uint32
+	ConnectionMode      string
+	Image, ImageID      string
+	JournalHeader       string
+	WatchCookie         uint64
+	LockCookie          string
+	Entry               rbdJournalLostAppendEntry
+	Requests            []rbdWriteRequestEvidence
+	Outcome             *rbdJournalLostAppendOutcome
 	// Gate is the subject's OSD connections as the test-only gate saw them.
 	Gate *testcluster.OSDReplyGateState
 	// OSD connections the subject dialed until the silent one was closed, and
@@ -1001,7 +1004,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	}
 
 	record := rbdJournalLostAppendRecord{Token: token, Pool: oracle.Plan.Pool, PoolID: oracle.Pool.ID, GoIdentity: identity, SubjectGlobalID: gid, ObserverGlobalID: observer.Snapshot().GlobalID,
-		ConnectionMode: mode, Views: map[string]*rbdJournalLostAppendView{}, Timings: map[string]string{}}
+		SubjectAddressNonce: subject.Snapshot().AddressNonce, ConnectionMode: mode, Views: map[string]*rbdJournalLostAppendView{}, Timings: map[string]string{}}
 	if primaryChange {
 		record.PrimaryChange = &rbdJournalPrimaryChange{}
 	}
@@ -1455,7 +1458,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		steps := rbdJournalHeldSteps{rbdJournalForcedBreakSteps: rbdJournalForcedBreakSteps{ctx: ctx, record: &record, entry: entry, header: header, plan: plan,
 			token: token, gid: gid, w: w, conn: first, appendInput: append(rbdLE64(1<<order), rbdJournalBL(entryBytes)...), splay: uint64(splay), locked: lockedNative,
 			route: route, request: request, keep: keep, now: now, send: send, native: native, judge: judge, done: done, released: func() { unlocked = true }},
-			mode: variant, dir: dir, observer: observer, dials: &osdDials, dialOf: func(o *cephmsgr.OSDConnection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
+			mode: variant, dir: dir, observer: observer, fresh: func() (*cephmsgr.Client, error) { return cephmsgr.Dial(ctx, options) }, dials: &osdDials, dialOf: func(o *cephmsgr.OSDConnection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
 			outcome: writeOutcome, unlocked: func() { unlocked = true }, address: func(osd int32) string { return addresses[osd] },
 			readdress: func(t *testing.T) {
 				for osd, address := range osdDumpAddresses(t, ctx, observer) {
@@ -1485,7 +1488,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			return
 		}
 		runRBDJournalForcedBreakPending(t, rbdJournalForcedPendingSteps{rbdJournalForcedBreakSteps: steps, dir: dir, closeAll: closeAll, connect: connect,
-			dials: func() int { return int(osdDials.Load()) }, after: after, timings: record.Timings})
+			dials: func() int { return int(osdDials.Load()) }, after: after, timings: record.Timings, fresh: func() (*cephmsgr.Client, error) { return cephmsgr.Dial(ctx, options) }})
 		return
 	}
 	if inflight {

@@ -45,13 +45,15 @@ import (
 //     for the same paused member.
 //   - OSDMap::is_blocklisted matches the exact address first
 //     (osd/OSDMap.cc); librbd blocklists the lock record's address only.
-//     The Go client presents one address nonce per OSD connection, so the
-//     fence covers a request only on the connection that took the lock.
-//     The append travels there: on the replicated pool the header and the
-//     journal object share P, and on the erasure-coded pool the fixture
-//     first makes the journal PG's acting primary the header's with a
-//     primary override (`osd primary-temp`), which leaves every shard in
-//     its slot.
+//     The Go client presents one address nonce on every OSD connection, as
+//     librados does (cephmsgr State.AddressNonce), so the lock record's
+//     address names all of them; the claims check that it carries the
+//     subject's nonce. The append travels on the lock's connection: on the
+//     replicated pool the header and the journal object share P, and on the
+//     erasure-coded pool the fixture first makes the journal PG's acting
+//     primary the header's with a primary override (`osd primary-temp`),
+//     which leaves every shard in its slot. Requests on other connections
+//     are the fenced spread and multi-PG cells'.
 //
 // The subject never resends the append, never applies or commits its
 // entry, and does not release the lock after the fence. Consumer choices
@@ -60,7 +62,8 @@ import (
 // lock removal to native librbd. Not covered: a fence that reaches the
 // primary before the append (that is the forced-break pending cell of
 // rbd_journal_forced_break_pending_test.go), several held appends of the
-// fenced owner, and an owner whose OSD connections share one nonce.
+// fenced owner (the fenced pending cells), and IP-wide or range blocklist
+// entries.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.
@@ -199,6 +202,62 @@ type rbdJournalFenced struct {
 	// Refusal is what the subject was told about its one stat after the
 	// fence.
 	Refusal *rbdLockOwnerLossAttempt
+	// Control is the positive control of the cells whose subject was
+	// refused on more than one connection: a new client's stats of the
+	// objects the subject was refused on.
+	Control *rbdJournalFenceControl `json:",omitempty"`
+}
+
+// rbdJournalFenceControl is a new Go client of the subject's identity, with
+// no OSD connection before the fence, and what it was told about one stat on
+// each route the fenced subject was refused on. A new client is a new
+// messenger instance with an address nonce of its own (cephmsgr
+// State.AddressNonce), so the entry of the subject's exact address does not
+// name it (osd/OSDMap.cc is_blocklisted at ceph/ceph/blob/v20.2.4/src/).
+type rbdJournalFenceControl struct {
+	GlobalID     uint64
+	AddressNonce uint32
+	Routes       []rbdRoute
+	Stats        []rbdLockOwnerLossAttempt
+}
+
+// rbdJournalFenceControlClient dials the new client of a fence's control.
+// It opens no OSD connection until the fence is in place.
+func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *cephmsgr.Client {
+	t.Helper()
+	c, err := s.fresh()
+	if err != nil {
+		t.Fatal("authenticate the fence's control Go client", err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+// rbdJournalFenceControlOf sends, after the fence, one stat of each route
+// from the new client c on its own connection to the route's primary, each
+// bounded like the fence's probe. Its requests are not the subject's and
+// are not kept with them.
+func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *cephmsgr.Client, routes ...rbdRoute) *rbdJournalFenceControl {
+	t.Helper()
+	snapshot := c.Snapshot()
+	control := &rbdJournalFenceControl{GlobalID: snapshot.GlobalID, AddressNonce: snapshot.AddressNonce}
+	for _, route := range routes {
+		o, err := c.OpenOSD(s.ctx, cephmsgr.OSDTarget{ID: route.Primary, Address: route.Address})
+		if err != nil {
+			t.Fatalf("the control client's connection to osd.%d: %v", route.Primary, err)
+		}
+		ctx, cancel := context.WithTimeout(s.ctx, rbdJournalFencedStatWait)
+		reply, err := o.Request(ctx, s.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+		cancel()
+		control.Routes = append(control.Routes, route)
+		control.Stats = append(control.Stats, rbdLockOwnerLossOutcome("stat_control", reply, err))
+		if err := o.Close(); err != nil {
+			t.Fatal("close the control client's connection", err)
+		}
+	}
+	s.record.Held.Fenced.Control = control
+	s.done("control_recorded")
+	return control
 }
 
 // rbdJournalFencedReceipt runs one of the fixture's own fenced-hold actions

@@ -14,10 +14,11 @@ import (
 // osd.2 is paused. Entry 0 is transaction 10 at osd.0 on connection 1,
 // entry 1 transaction 11 at osd.1 on connection 2; both are answered 0
 // after the resume and native librbd replays both. Fenced, the stat of PG
-// A's probe object is refused as transaction 13 and the stat of PG B's is
-// admitted with -2 as transaction 14.
+// A's probe object is refused as transaction 13 and the stat of PG B's, on
+// B's connection, as transaction 14; a new client, client.4900 with its own
+// nonce, stats both probe objects, each answered -2.
 func rbdJournalMultiPGSample(erasure, fenced bool) *rbdJournalLostAppendRecord {
-	return rbdJournalMultiPGSampleOf(erasure, fenced, false)
+	return rbdJournalMultiPGSampleOf(erasure, fenced, false, false)
 }
 
 // rbdJournalMultiPGThreeSample is a consistent record of one three-PG run:
@@ -26,16 +27,25 @@ func rbdJournalMultiPGSample(erasure, fenced bool) *rbdJournalLostAppendRecord {
 // 3 dialled before the pause. Its transaction 12 is listed by no primary,
 // and it is answered 0 after the resume.
 func rbdJournalMultiPGThreeSample(erasure bool) *rbdJournalLostAppendRecord {
-	return rbdJournalMultiPGSampleOf(erasure, false, true)
+	return rbdJournalMultiPGSampleOf(erasure, false, true, false)
 }
 
 // rbdJournalMultiPGThreeFencedSample is a consistent record of one three-PG
-// fenced run: the three-PG sample fenced at epoch 31 while held, PG A's
-// stat refused as transaction 13 and PG B's admitted with -2 as transaction
-// 14; entry 2 is answered after the resume by PG C at epoch 31, and PG C
-// queries at epoch 31 once settled.
+// fenced run: the three-PG sample fenced at epoch 31 while held, the stats
+// of PG A and PG B refused as transactions 13 and 14 and the new client's
+// admitted; entry 2, read by C's primary only after the resume, is refused
+// with -108 at epoch 31, so journal object 2 is unchanged and native librbd
+// replays entries 0 and 1. PG C queries at epoch 31 once settled.
 func rbdJournalMultiPGThreeFencedSample() *rbdJournalLostAppendRecord {
-	return rbdJournalMultiPGSampleOf(false, true, true)
+	return rbdJournalMultiPGSampleOf(false, true, true, false)
+}
+
+// rbdJournalMultiPGThreeFencedAdmittedSample is the other consistent
+// three-PG fenced record: C's primary executed entry 2 before its PG had
+// the fenced map, answered 0 at epoch 30, and native librbd replays the
+// three entries.
+func rbdJournalMultiPGThreeFencedAdmittedSample() *rbdJournalLostAppendRecord {
+	return rbdJournalMultiPGSampleOf(false, true, true, true)
 }
 
 // rbdJournalMultiPGLockPausedSample is a consistent record of one
@@ -56,7 +66,7 @@ func rbdJournalMultiPGLockPausedSample() *rbdJournalLostAppendRecord {
 	return r
 }
 
-func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppendRecord {
+func rbdJournalMultiPGSampleOf(erasure, fenced, three, admitted bool) *rbdJournalLostAppendRecord {
 	n := func(v int) *int { return &v }
 	var r *rbdJournalLostAppendRecord
 	mode := rbdJournalVariantMultiPGHold
@@ -182,10 +192,13 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 		if !fenced {
 			return r
 		}
-		// Fenced: entry 2 answered by C's primary at the fenced epoch, and
-		// C's PG settled there.
-		p.Calls[2].Outcome.ReplyMapEpoch = 31
+		// Fenced: C's PG settled at the fenced epoch; entry 2 executed
+		// before C's PG had that map, or refused by the OSD at it.
 		h.Settled.Third.Query.Epoch, h.Settled.Third.Epoch = 31, 31
+		if !admitted {
+			o := p.Calls[2].Outcome
+			o.Class, o.Error, o.ReplyCode, o.ReplyMapEpoch, o.OperationCode = "refused", "ceph: OSD result code -108", rbdOSDBlocklisted, 31, nil
+		}
 	}
 	answered := "observe-answered"
 	if fenced {
@@ -198,8 +211,8 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 			State string `json:"state"`
 		}{"4.1", 31, "active+clean"})
 		m.ProbeA, m.ProbeB = "ceph-msgr-probe-a1a1a1a1-0", "ceph-msgr-probe-a1a1a1a1-3"
-		m.SecondProbe = &rbdLockOwnerLossAttempt{Label: "stat_second", Invocations: 1, Class: "refused", Code: -2, ErrorCode: -2, Error: "ceph: OSD result code -2",
-			ReplyTransaction: 14, ReplyMapEpoch: 31}
+		m.SecondProbe = &rbdLockOwnerLossAttempt{Label: "stat_second", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
+			Error: "ceph: OSD result code -108", ReplyTransaction: 14, ReplyMapEpoch: 31}
 		m.SecondProbe.Submission.Transaction, m.SecondProbe.Submission.GlobalID, m.SecondProbe.Submission.MapEpoch = 14, r.SubjectGlobalID, 30
 		// The two stats as the subject sent them: each to its own PG's
 		// primary.
@@ -211,8 +224,15 @@ func rbdJournalMultiPGSampleOf(erasure, fenced, three bool) *rbdJournalLostAppen
 			e := rbdWriteRequestEvidence{Label: q.label, Route: rbdRoute{Object: q.object, Pool: 4, PGID: q.pgid, Primary: q.primary, Epoch: 30}, Transaction: q.tid}
 			e.Submission.Transaction = q.tid
 			r.Requests = append(r.Requests, e)
+			x := rbdLockOwnerLossAttempt{Label: "stat_control", Invocations: 1, Class: "refused", Code: -2, ErrorCode: -2, Error: "ceph: OSD result code -2",
+				ReplyTransaction: q.tid - 12, ReplyMapEpoch: 31}
+			x.Submission.Transaction, x.Submission.GlobalID, x.Submission.MapEpoch = q.tid-12, 4900, 30
+			if f.Control == nil {
+				f.Control = &rbdJournalFenceControl{GlobalID: 4900, AddressNonce: 77}
+			}
+			f.Control.Routes, f.Control.Stats = append(f.Control.Routes, e.Route), append(f.Control.Stats, x)
 		}
-		if three {
+		if three && admitted {
 			return r
 		}
 	}
@@ -316,10 +336,31 @@ func TestRBDJournalMultiPGClaims(t *testing.T) {
 		}},
 		"PG B behind the fence": {true, "refusal_recorded", func(r *rec) { r.Held.Fenced.Fence.Also[0].Epoch = 30 }},
 		"PG B not fenced":       {true, "refusal_recorded", func(r *rec) { r.Held.Fenced.Fence.Also = nil }},
-		"PG B's stat refused": {true, "observe-fenced", func(r *rec) {
+		// The behaviour of an owner whose connections had a nonce each: PG
+		// B's stat admitted on B's connection.
+		"PG B's stat admitted": {true, "observe-fenced", func(r *rec) {
 			x := m(r).SecondProbe
+			x.Code, x.ErrorCode = -2, -2
+		}},
+		"PG B's stat refused before the fence": {true, "observe-fenced", func(r *rec) { m(r).SecondProbe.ReplyMapEpoch = 30 }},
+		"control missing":                      {true, "observe-fenced", func(r *rec) { r.Held.Fenced.Control = nil }},
+		"control with the subject's nonce":     {true, "observe-fenced", func(r *rec) { r.Held.Fenced.Control.AddressNonce = r.SubjectAddressNonce }},
+		"control refused in PG B": {true, "observe-fenced", func(r *rec) {
+			x := &r.Held.Fenced.Control.Stats[1]
 			x.Code, x.ErrorCode = rbdOSDBlocklisted, rbdOSDBlocklisted
 		}},
+		"control in PG A only": {true, "observe-fenced", func(r *rec) {
+			c := r.Held.Fenced.Control
+			c.Routes, c.Stats = c.Routes[:1], c.Stats[:1]
+		}},
+		"control by the observer": {true, "observe-fenced", func(r *rec) {
+			c := r.Held.Fenced.Control
+			c.GlobalID = r.ObserverGlobalID
+			for i := range c.Stats {
+				c.Stats[i].Submission.GlobalID = r.ObserverGlobalID
+			}
+		}},
+		"control's stat sent as the subject": {true, "observe-fenced", func(r *rec) { r.Held.Fenced.Control.Stats[0].Submission.GlobalID = r.SubjectGlobalID }},
 		"PG B's stat unknown": {true, "observe-fenced", func(r *rec) {
 			x := m(r).SecondProbe
 			x.Code, x.ErrorCode, x.UnknownOutcome, x.ReplyTransaction = 0, 0, true, 0
@@ -579,24 +620,39 @@ func TestRBDJournalMultiPGThreeFencedClaims(t *testing.T) {
 			x := r.Held.Fenced.Refusal
 			x.Class, x.Code, x.ErrorCode = "refused", -2, -2
 		}},
-		"PG B's stat refused": {"observe-fenced", func(r *rec) {
+		"PG B's stat admitted": {"observe-fenced", func(r *rec) {
 			x := m(r).SecondProbe
-			x.Code, x.ErrorCode = rbdOSDBlocklisted, rbdOSDBlocklisted
+			x.Code, x.ErrorCode = -2, -2
 		}},
+		"control missing":                  {"observe-fenced", func(r *rec) { r.Held.Fenced.Control = nil }},
 		"PG C settled before the fence":    {"observe-fenced", func(r *rec) { r.Held.Settled.Third.Query.Epoch = 30 }},
 		"PG C settled without its query":   {"observe-fenced", func(r *rec) { r.Held.Settled.Third.Query = nil }},
-		"entry 2 answered at an older map": {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 29 }},
-		"entry 2 refused by the fence": {"observe-fenced", func(r *rec) {
-			o := r.Held.Pending.Calls[2].Outcome
-			o.Class, o.ReplyCode = "refused", rbdOSDBlocklisted
-		}},
-		"entry 2 answered before the resume": {"observe-fenced", func(r *rec) {
+		"entry 2 refused before the fence": {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 30 }},
+		"entry 2 refused before the resume": {"observe-fenced", func(r *rec) {
 			r.Held.Pending.Calls[2].Outcome.RecordedUTC = "2026-11-23T13:33:50Z"
+		}},
+		"entry 2 refused but applied": {"observe-fenced", func(r *rec) {
+			v, c := r.Views["observe-fenced"], r.Held.Pending.Calls[2]
+			v.ObjectSizes[2], v.ObjectSHA256[2] = c.BeforeSize+uint64(c.Entry.Length), c.AppliedSHA256
 		}},
 		"entry 2 listed by PG A's primary": {"observe-held", func(r *rec) {
 			op := r.Held.Held.Ops[0]
 			op.Transaction, op.Description = 12, strings.Replace(op.Description, "journal_data.3.ab.0", "journal_data.3.ab.2", 1)
 			r.Held.Held.Ops = append(r.Held.Held.Ops, op)
+		}},
+		"replay with entry 2": {"replay", func(r *rec) {
+			v := r.Views["replay"]
+			v.InspectOwned = append(v.InspectOwned, rbdJournalEntryEvent(r.Held.Pending.Calls[2].Entry))
+			*v.InspectTotal++
+		}},
+	})
+	// Admitted by C's primary before its PG had the fenced map: applied,
+	// answered at an earlier epoch, and replayed.
+	rbdJournalMultiPGCases(t, rbdJournalMultiPGThreeFencedAdmittedSample, map[string]rbdJournalMultiPGCase{
+		"entry 2 executed at the fenced epoch": {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 31 }},
+		"entry 2 answered at an older map":     {"observe-fenced", func(r *rec) { r.Held.Pending.Calls[2].Outcome.ReplyMapEpoch = 29 }},
+		"entry 2 answered before the resume": {"observe-fenced", func(r *rec) {
+			r.Held.Pending.Calls[2].Outcome.RecordedUTC = "2026-11-23T13:33:50Z"
 		}},
 		"entry 2 absent after": {"observe-fenced", func(r *rec) {
 			v, locked := r.Views["observe-fenced"], r.Views["observe-locked"]

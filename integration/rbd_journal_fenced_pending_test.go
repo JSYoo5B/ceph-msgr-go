@@ -35,8 +35,8 @@ import "testing"
 // between appends is the fenced-between cells
 // (rbd_journal_fenced_between_test.go), and appends on a connection other
 // than the lock's the fenced spread cell (rbd_journal_fenced_spread_test.go).
-// Not covered: appends to several PGs of the journal pool at once, and an
-// owner whose OSD connections share one nonce.
+// Appends to several PGs of the journal pool at once are the multi-PG
+// cells' (rbd_journal_multi_pg_test.go).
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.

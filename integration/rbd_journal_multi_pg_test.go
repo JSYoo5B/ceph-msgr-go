@@ -48,16 +48,33 @@ import (
 // osd/PrimaryLogPG.cc do_op, eval_repop). The pause is bounded below
 // osd_heartbeat_grace, so no map marks the member down meanwhile.
 //
+// The fenced cells rely on the Go client's identity: like librados, whose
+// objecter shares one messenger and so one address across all its OSD
+// sessions (librados/RadosClient.cc connect, msg/Messenger.cc
+// create_client_messenger), the subject presents one address nonce on every
+// OSD connection (cephmsgr State.AddressNonce), and the lock record's
+// address carries it. The entry of that address covers every connection of
+// the subject: A's and B's primaries both refuse its stats with -108 once
+// their PGs have the fenced map. A new Go client of the same identity, with
+// a nonce of its own, stats the same two probe objects and both primaries
+// admit it (-2, no such object): the fence names the owner's address, not
+// its entity.
+//
 // The three-PG fenced cell fences the owner while all three appends are
 // pending. The blocklist check runs once per op, at admission, against the
 // request's source address and the PG's own map (osd/PrimaryLogPG.cc
 // do_op). Entries 0 and 1 were admitted before the fence; entry 2, sent
 // before it, reaches C's primary's do_op only after the resume, after the
 // MONs committed the entry: an admission decision taken after the fence
-// for an op issued before it. The lock record's address is the lock
-// connection's and entry 2 travels on C's connection with its own nonce, so
-// C admits it whichever map C's PG holds then; which one is not observable
-// and not claimed, and the reply's map epoch is recorded.
+// for an op issued before it. Entry 2 carries the fenced address too, so C's
+// primary admits it only while C's PG still holds a map from before the
+// fence: it then executes and answers at that earlier epoch (the reply
+// carries the PG's epoch, osd/PrimaryLogPG.cc execute_ctx). Once C's PG has
+// the fenced map it refuses entry 2 with -108, answered at the OSD's map
+// epoch, the fenced one or later (osd/OSD.cc OSDService::reply_op_error).
+// Which of the two happens depends on whether the resumed OSD consumes the
+// new map before it reads the request; it is not chosen, each outcome is
+// judged as itself, and the expected journal follows it.
 //
 // The lock-paused cell pauses H itself, PG A's primary and the image
 // header's, whose session from the subject carries the lock's watch and
@@ -71,12 +88,11 @@ import (
 // The subject never resends an append and never applies or commits an
 // entry. Consumer choices kept explicit here: the two- and four-PG pools,
 // the alignment of A with H and the split of B and C, the paused member,
-// the connection to it dialled before its pause, and the two stats that
-// probe the fence. Not covered: an owner whose OSD connections share one
-// nonce (the open nonce decision), erasure-coded forms of the three-PG
-// fence and of the lock-paused hold (the admission check and the messenger
-// read do not depend on the backend), and a fence while the lock's own
-// primary is paused.
+// the connection to it dialled before its pause, the two stats that probe
+// the fence and the new client's two stats. Not covered: erasure-coded forms
+// of the three-PG fence and of the lock-paused hold (the admission check and
+// the messenger read do not depend on the backend), a fence while the lock's
+// own primary is paused, and IP-wide or range blocklist entries.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.
@@ -132,10 +148,12 @@ func TestCephRBDJournalErasureMultiPGHoldIntegration(t *testing.T) {
 // op unchanged and both callers are pending. On the lock's connection the
 // subject then stats an object of PG A, which A's primary refuses at once
 // with -108; on its connection to B's primary it stats an object of PG B,
-// which B's primary admits and answers -2 (no such object): the entry made
-// from the lock record names the lock connection's address, and the
-// connection to B has its own nonce. After the resume each append gets one
-// known answer 0 for the transaction its primary listed. A native
+// which B's primary refuses at once with -108 too: both connections present
+// the subject's one address nonce, which the lock record's address carries.
+// A new Go client, authenticated before the pause, stats both objects and
+// each primary admits it with -2 (no such object) at the fenced epoch or
+// later. After the resume each append gets one known answer 0 for the
+// transaction its primary listed. A native
 // observation shows both entries once each, the lock record still the
 // subject's, its watch gone and its address blocklisted; native librbd then
 // breaks the record and replays the two entries once each, in order.
@@ -206,17 +224,19 @@ func TestCephRBDJournalErasureMultiPGThreeIntegration(t *testing.T) {
 // and records, for A and for B, the epoch of the PG's own map once it had
 // the fenced one; it cannot query C, whose primary is paused. A's and B's
 // primaries still list their op unchanged and every caller is pending. On
-// the lock's connection the subject stats an object of PG A, which A's
-// primary refuses at once with -108; on its connection to B's primary it
-// stats an object of PG B, admitted with -2. After the resume entries 0
-// and 1 each get one known answer 0 for the transaction their primary
-// listed, and entry 2, read and admitted by C's primary only after the
-// fence, one known answer 0 for a transaction no primary listed, recorded
-// after the resume with its reply's map epoch; C's PG then queries at the
-// fenced epoch or later. A native observation shows the three entries once
-// each, the lock record still the subject's, its watch gone and its address
-// blocklisted; native librbd then breaks the record and replays the three
-// entries once each, in order.
+// the lock's connection the subject stats an object of PG A and on its
+// connection to B's primary an object of PG B; each primary refuses its stat
+// at once with -108, and a new Go client's stats of both objects are
+// admitted with -2. After the resume entries 0 and 1 each get one known
+// answer 0 for the transaction their primary listed. Entry 2, read by C's
+// primary only after the fence, gets one known answer for a transaction no
+// primary listed, recorded after the resume: 0 at an epoch before the fence
+// when C's PG had not yet the fenced map, or -108 at the fenced epoch or
+// later when it had. C's PG then queries at the fenced epoch or later. A
+// native observation shows each executed entry once and nothing of a
+// refused one, the lock record still the subject's, its watch gone and its
+// address blocklisted; native librbd then breaks the record and replays the
+// executed entries once each, in order.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthreefenced key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
 //scenario:row rbd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-legacy-v6.t-rbdjournalmultipgthreefenced key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-multi-pg-three-fenced
@@ -287,12 +307,12 @@ var (
 		"appends_submitted", "observe-held", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-answered", "unlock", "unwatch", "replay"}
 	rbdJournalMultiPGHoldStages  = []string{"observe-held", "observe-answered", "replay"}
 	rbdJournalMultiPGFencedOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "observe-placed", "replica_paused",
-		"appends_submitted", "observe-held", "fence", "refusal_recorded", "second_probe_recorded", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-fenced",
+		"appends_submitted", "observe-held", "fence", "refusal_recorded", "second_probe_recorded", "control_recorded", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-fenced",
 		"replay"}
 	rbdJournalMultiPGThreeOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "third-primary", "observe-placed",
 		"replica_paused", "appends_submitted", "observe-held", "replica_resumed", "outcomes_recorded", "observe-settled", "observe-answered", "unlock", "unwatch", "replay"}
 	rbdJournalMultiPGThreeFencedOrder = []string{"setup", "lock", "tag_create", "observe-locked", "ping", "align-primary", "split-primary", "third-primary",
-		"observe-placed", "replica_paused", "appends_submitted", "observe-held", "fence", "refusal_recorded", "second_probe_recorded", "replica_resumed", "outcomes_recorded",
+		"observe-placed", "replica_paused", "appends_submitted", "observe-held", "fence", "refusal_recorded", "second_probe_recorded", "control_recorded", "replica_resumed", "outcomes_recorded",
 		"observe-settled", "observe-fenced", "replay"}
 )
 
@@ -334,7 +354,7 @@ type rbdJournalMultiPG struct {
 	SecondActing, ThirdActing   []int32
 	// Connections is each entry's connection, in dial order.
 	Connections []int
-	// The fenced mode only: the probe objects of PG A and PG B, and what
+	// The fenced modes only: the probe objects of PG A and PG B, and what
 	// the subject was told about the stat of B's on B's connection.
 	ProbeA, ProbeB string
 	SecondProbe    *rbdLockOwnerLossAttempt
@@ -425,9 +445,9 @@ func rbdJournalMultiPGMembers(osds []int32) []int32 {
 // reached stage: the native setup's split against the OSDMap's placement,
 // the alignments, PG B's reads with its primary's operation of entry 1, in
 // the three-PG modes PG C's reads, its primary the paused member listing
-// nothing, and in the fenced mode PG B's fenced map and the admitted stat
-// of PG B. PG A, every outcome and the journal are the pending-append
-// claims'.
+// nothing, and in the fenced modes PG B's fenced map, the refused stat of PG
+// B and the new client's admitted stats. PG A, every outcome and the journal
+// are the pending-append claims'.
 func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting []int32, pl *nativeRBDJournalHeldRead, listed []uint64, fail func(string, ...any)) {
 	h, e, m, text := r.Held, r.Entry, r.Held.Multi, rbdJournalHeldText
 	fenced, three := rbdJournalMultiPGFencedMode(h.Mode), rbdJournalMultiPGThreeMode(h.Mode)
@@ -625,13 +645,18 @@ func rbdJournalMultiPGClaims(r *rbdJournalLostAppendRecord, reached int, acting 
 			probe("stat_second", m.ProbeB, b.After.PGID, m.SecondPrimary, m.SecondProbe.Submission.Transaction)
 		}
 		if reached >= 2 {
-			// Sent after refusal_recorded is judged.
+			// Sent after refusal_recorded is judged: the connection to B's
+			// primary presents the subject's one address nonce too, so B's
+			// primary refuses it as A's refused the lock connection's.
 			x := m.SecondProbe
-			if m.ProbeA == "" || m.ProbeB == "" || m.ProbeA == m.ProbeB || x == nil || x.Label != "stat_second" || x.Invocations != 1 || x.Code != -2 || x.ErrorCode != -2 ||
-				x.UnknownOutcome || x.Canceled || f.Refusal == nil || x.Submission.Transaction <= f.Refusal.Submission.Transaction || x.ReplyTransaction != x.Submission.Transaction ||
-				f.Fence == nil || x.ReplyMapEpoch < f.Fence.Epoch {
-				fail("fence: the stat of PG B on its primary's connection was not admitted (-2) at the fenced epoch or later: %s", text(x))
+			if m.ProbeA == "" || m.ProbeB == "" || m.ProbeA == m.ProbeB || x == nil || x.Label != "stat_second" || x.Invocations != 1 || x.Class != "refused" ||
+				x.Code != rbdOSDBlocklisted || x.ErrorCode != rbdOSDBlocklisted || x.UnknownOutcome || x.Canceled || f.Refusal == nil ||
+				x.Submission.Transaction <= f.Refusal.Submission.Transaction || x.ReplyTransaction != x.Submission.Transaction || f.Fence == nil || x.ReplyMapEpoch < f.Fence.Epoch {
+				fail("fence: the stat of PG B on its primary's connection was not refused with %d at the fenced epoch or later: %s", rbdOSDBlocklisted, text(x))
 			}
+			// A new client's stats of both probe objects, which do not
+			// exist, are admitted in both PGs.
+			rbdJournalFenceControlClaims(r, []rbdRoute{rbdJournalRequestRoute(r, "stat_fenced"), rbdJournalRequestRoute(r, "stat_second")}, []int32{-2, -2}, fail)
 		}
 	} else if h.Fenced != nil || m.SecondProbe != nil || m.ProbeA != "" {
 		fail("record: the multi-PG hold carries a fence")

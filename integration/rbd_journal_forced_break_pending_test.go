@@ -21,7 +21,8 @@ import (
 
 // TestCephRBDJournalForcedBreakPendingIntegration breaks the lock of a live
 // Go owner of a journaling image while two of its journal appends are held
-// at the OSD, and then lets the fenced owner append on a new OSD connection.
+// at the OSD, then shows that the fenced owner is refused on a new OSD
+// connection too while a new Go client is admitted.
 // It runs the forced-break sequence of TestCephRBDJournalForcedBreakIntegration
 // up to the observation of the subject's one answered entry (tag t, entry
 // 0). The subject renews its watch and then sends, once each on the
@@ -45,30 +46,31 @@ import (
 // shows every journal object unchanged since entry 0, the lock free and the
 // subject's watch gone.
 //
-// The subject then closes that connection and dials a new one, which has
-// its own address nonce (the client has no EnableCephFS). On it the subject
-// registers a watch on journal object 0, and the OSD lists that watch at
-// the lock record's IP address with another nonce, an address the blocklist
-// does not hold. On the same connection the subject appends a new entry 1
-// of its tag (other bytes than the refused one, at the same offset of
-// journal object 1) and the OSD answers 0: OSDMap::is_blocklisted matches
-// the exact address, then the address with port and nonce cleared, then
-// the ranges (ceph/ceph/blob/v20.2.4/src/osd/OSDMap.cc), and librbd
-// blocklists only the exact address of the lock record
-// (librbd/managed_lock/BreakRequest.cc send_blocklist). A native
-// observation shows journal object 1 grown by exactly that entry. The
-// subject removes its new watch. Finally a native librbd write takes the
+// The subject then closes that connection and dials a new one. Like
+// librados, whose objecter shares one messenger and so one address across
+// its OSD sessions (librados/RadosClient.cc connect, msg/Messenger.cc
+// create_client_messenger at ceph/ceph/blob/v20.2.4/src/), the client
+// presents its one address nonce on the new connection too (cephmsgr
+// State.AddressNonce), and the lock record's address carries that nonce.
+// On the new connection the subject registers a watch on journal object 0
+// and then appends a new entry 1 of its tag (other bytes than the refused
+// one, at the same offset of journal object 1); the OSD refuses both at once
+// with -108: OSDMap::is_blocklisted matches the exact address first
+// (osd/OSDMap.cc), and librbd blocklists the exact address of the lock
+// record (librbd/managed_lock/BreakRequest.cc send_blocklist). The subject
+// never re-samples its nonce. A new Go client of the same identity, dialled
+// now, has a nonce of its own: the OSD lists its watch on journal object 0
+// at the lock record's IP address with that nonce, an address the blocklist
+// does not hold, and answers 0 to its append of the same new entry 1. A
+// native observation shows journal object 1 grown by exactly that entry.
+// The new client removes its watch. Finally a native librbd write takes the
 // free lock (its log shows the locker missing and the lock taken at once),
-// replays the subject's two entries of tag t, entry 0 and the
-// new-connection entry 1, and journals and applies its own write: the image
-// is the setup with both extents and then the takeover write, the image
-// client's commit position names the takeover's entry after both, and the
-// new tag's predecessor is the new-connection entry. So the blocklist
-// fences the fenced owner's connection, not the client: a journal append
-// sent on another connection is applied and the next lock owner replays
-// it. The test records this and changes no product behaviour (the address
-// nonce of OSD connections is the consumer's open choice, see
-// Options.EnableCephFS).
+// replays the two entries of tag t, entry 0 and the new client's entry 1,
+// and journals and applies its own write: the image is the setup with both
+// extents and then the takeover write, the image client's commit position
+// names the takeover's entry after both, and the new tag's predecessor is
+// the new client's entry. So the blocklist fences the owner's client, every
+// connection of it, and not its entity: only a new client gets through.
 //
 // Every observation also reads the journal header through `rbd journal
 // status`: the minimum and the active object set stay 0, the registered
@@ -78,8 +80,8 @@ import (
 // oracle client keeps the minimum set at 0, so journal trimming is not
 // exercised. Not covered: an append held for another reason than its map
 // epoch or executing at the OSD while the break happens, a held request on
-// another OSD or with a primary change, an EnableCephFS client (one shared
-// nonce), trimming, and a break by a client that is not librbd.
+// another OSD or with a primary change, trimming, IP-wide or range
+// blocklist entries, and a break by a client that is not librbd.
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.
@@ -99,7 +101,7 @@ const rbdJournalVariantForcedBreakPending = "forced-break-pending"
 // The pending variant's order and the stages at which it is judged.
 var (
 	rbdJournalForcedPendingOrder = []string{"setup", "lock", "tag_create", "observe-locked", "append", "observe-appended", "ping", "pending_submitted", "observe-pending",
-		"force-break", "pending_canceled", "advance-map", "pending_answered", "observe-fenced", "new_connection", "observe-new-connection", "takeover"}
+		"force-break", "pending_canceled", "advance-map", "pending_answered", "observe-fenced", "new_connection", "new_client", "observe-new-connection", "takeover"}
 	rbdJournalForcedPendingStages = []string{"observe-appended", "observe-pending", "observe-fenced", "observe-new-connection", "takeover"}
 )
 
@@ -136,18 +138,26 @@ type rbdJournalForcedPending struct {
 	PendingAfterObserve, PendingAfterBreak bool
 	CanceledUTC, AnsweredUTC               string
 	Advance                                *rbdLockOwnerLossAdvance
-	// The new connection: the subject's OSD dials before and after it, the
-	// epoch its requests name, its watch on journal object 0 and the
-	// address the OSD lists that watch at.
-	DialsBefore, DialsAfter int
-	NewEpoch                uint32
-	NewWatchObject          string
-	NewWatchCookie          uint64
-	NewAddress              string
-	NewWatch, NewUnwatch    *rbdLockOwnerLossAttempt
-	// Probe is the entry appended on the new connection, ProbeObjectSHA256
-	// journal object 1 as it must be after it: its bytes at observe-locked
-	// followed by the entry.
+	// The fenced owner's new connection: the subject's OSD dials before and
+	// after it, the epoch its requests name, and what the subject was told
+	// about its watch registration on journal object 0 and its append of
+	// the new entry 1 there.
+	DialsBefore, DialsAfter       int
+	NewEpoch                      uint32
+	ReopenedWatch, ReopenedAppend *rbdLockOwnerLossAttempt
+	// The new client: a Go client of the subject's identity dialled after
+	// the fence, its global ID and address nonce, its watch on journal
+	// object 0 and the address the OSD lists that watch at.
+	FreshGlobalID        uint64
+	FreshNonce           uint32
+	NewWatchObject       string
+	NewWatchCookie       uint64
+	NewAddress           string
+	NewWatch, NewUnwatch *rbdLockOwnerLossAttempt
+	// Probe is the new entry 1, refused on the subject's new connection and
+	// then appended by the new client; ProbeObjectSHA256 is journal object 1
+	// as it must be after it: its bytes at observe-locked followed by the
+	// entry, and ProbeOutcome the new client's answer.
 	Probe             *rbdJournalLostAppendEntry
 	ProbeObjectSHA256 string
 	ProbeOutcome      *rbdLockOwnerLossAttempt
@@ -399,14 +409,31 @@ func rbdJournalForcedPendingClaims(r *rbdJournalLostAppendRecord, stage string) 
 		return problems
 	}
 
-	// The new connection: another address, not blocklisted, whose watch
-	// registration and append the OSD applied.
+	// The fenced owner's new connection presents its one address nonce,
+	// the lock record's: the OSD refuses its watch registration and its
+	// append at once.
 	newEndpoint, newNonce, ok1 := rbdJournalAddressParts(fp.NewAddress)
 	lockEndpoint, lockNonce, ok2 := rbdJournalAddressParts(ol.LockerAddress)
-	if fp.DialsBefore != 1 || fp.DialsAfter != 2 || !ok1 || !ok2 || newEndpoint.Addr() != lockEndpoint.Addr() || newNonce == lockNonce || fp.NewAddress == ol.LockerAddress ||
-		fp.NewWatchCookie == 0 || fp.NewWatchCookie == r.WatchCookie || fp.NewEpoch < a.EpochAfter {
-		fail("new connection: not a second subject connection whose watch the OSD lists at the lock record's IP with another nonce (lock %q, new %q, dials %d then %d, epoch %d)",
-			ol.LockerAddress, fp.NewAddress, fp.DialsBefore, fp.DialsAfter, fp.NewEpoch)
+	if fp.DialsBefore != 1 || fp.DialsAfter != 2 || !ok2 || r.SubjectAddressNonce == 0 || lockNonce != uint64(r.SubjectAddressNonce) || fp.NewEpoch < a.EpochAfter {
+		fail("new connection: not a second subject connection after the fence, the lock record carrying the subject's address nonce %d (lock %q, dials %d then %d, epoch %d)",
+			r.SubjectAddressNonce, ol.LockerAddress, fp.DialsBefore, fp.DialsAfter, fp.NewEpoch)
+	}
+	refused := func(label string, a *rbdLockOwnerLossAttempt) {
+		if a == nil || a.Label != label || a.Invocations != 1 || a.Class != "refused" || a.Code != rbdOSDBlocklisted || a.ErrorCode != rbdOSDBlocklisted || a.UnknownOutcome ||
+			a.Canceled || a.Submission.Transaction == 0 || a.ReplyTransaction != a.Submission.Transaction || a.Submission.GlobalID != r.SubjectGlobalID ||
+			a.Submission.MapEpoch < fp.NewEpoch || a.ReplyMapEpoch < fp.NewEpoch {
+			fail("new connection: the subject's %s is not one known refusal %d at epoch %d or later: %s", label, rbdOSDBlocklisted, fp.NewEpoch, text(a))
+		}
+	}
+	refused("reopened_watch_register", fp.ReopenedWatch)
+	refused("journal_append_reopened", fp.ReopenedAppend)
+	// The new client: another client and another nonce at the same IP, not
+	// blocklisted, whose watch registration and append the OSD applied.
+	if fp.FreshGlobalID == 0 || fp.FreshGlobalID == r.SubjectGlobalID || fp.FreshGlobalID == r.ObserverGlobalID || fp.FreshNonce == 0 ||
+		fp.FreshNonce == r.SubjectAddressNonce || !ok1 || newEndpoint.Addr() != lockEndpoint.Addr() || newNonce != uint64(fp.FreshNonce) || fp.NewAddress == ol.LockerAddress ||
+		fp.NewWatchCookie == 0 || fp.NewWatchCookie == r.WatchCookie {
+		fail("new client: not another client whose watch the OSD lists at the lock record's IP with the client's own nonce %d (lock %q, new %q, client %d)",
+			fp.FreshNonce, ol.LockerAddress, fp.NewAddress, fp.FreshGlobalID)
 	}
 	for name, blocks := range map[string][]rbdLockOwnerLossBlock{"observe-fenced": fenced.Blocklist, "observe-new-connection": opened.Blocklist} {
 		if rbdJournalBlocked(blocks, fp.NewAddress) {
@@ -415,20 +442,20 @@ func rbdJournalForcedPendingClaims(r *rbdJournalLostAppendRecord, stage string) 
 	}
 	applied := func(label string, a *rbdLockOwnerLossAttempt) {
 		if a == nil || a.Label != label || a.Invocations != 1 || a.Class != "applied" || a.Code != 0 || a.UnknownOutcome || a.Canceled || a.Submission.Transaction == 0 ||
-			a.ReplyTransaction != a.Submission.Transaction || a.Submission.GlobalID != r.SubjectGlobalID || a.Submission.MapEpoch < fp.NewEpoch {
-			fail("new connection: %s is not one known answer 0 at epoch %d or later: %s", label, fp.NewEpoch, text(a))
+			a.ReplyTransaction != a.Submission.Transaction || a.Submission.GlobalID != fp.FreshGlobalID || a.Submission.MapEpoch < fp.NewEpoch {
+			fail("new client: %s is not one known answer 0 at epoch %d or later: %s", label, fp.NewEpoch, text(a))
 		}
 	}
 	applied("new_watch_register", fp.NewWatch)
-	applied("journal_append_new_connection", fp.ProbeOutcome)
+	applied("journal_append_new_client", fp.ProbeOutcome)
 	applied("new_watch_unwatch", fp.NewUnwatch)
 	pr := fp.Probe
 	if pr == nil || pr.Tag != e.Tag || pr.EntryTID != 1 || pr.Object != e.Object+1 || pr.Offset != fp.Entries[0].Offset || pr.Length <= 0 || len(pr.SHA256) != 64 ||
 		pr.SHA256 == fp.Entries[0].SHA256 || len(fp.ProbeObjectSHA256) != 64 {
-		return append(problems, fmt.Sprintf("new connection: the appended entry is not a new entry 1 of the subject's tag where the refused one would have been: %s", text(pr)))
+		return append(problems, fmt.Sprintf("new client: the appended entry is not a new entry 1 of the subject's tag where the refused one would have been: %s", text(pr)))
 	}
 	if opened.ObjectSizes[pr.Object] != uint64(pr.Offset+pr.Length) || opened.ObjectSHA256[pr.Object] != fp.ProbeObjectSHA256 {
-		fail("observe-new-connection: journal object %d is not its earlier bytes followed by exactly the new-connection entry (size %d)", pr.Object, opened.ObjectSizes[pr.Object])
+		fail("observe-new-connection: journal object %d is not its earlier bytes followed by exactly the new client's entry (size %d)", pr.Object, opened.ObjectSizes[pr.Object])
 	}
 	for i := range opened.ObjectSizes {
 		if uint64(i) != pr.Object && (opened.ObjectSHA256[i] != fenced.ObjectSHA256[i] || opened.ObjectSizes[i] != fenced.ObjectSizes[i]) {
@@ -510,6 +537,9 @@ type rbdJournalForcedPendingSteps struct {
 	dials    func() int
 	after    []byte
 	timings  map[string]string
+	// fresh dials a new Go client of the subject's identity, outside the
+	// gate.
+	fresh func() (*cephmsgr.Client, error)
 }
 
 // runRBDJournalForcedBreakPending is the pending variant after the
@@ -673,7 +703,9 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	s.judge(t, "observe-fenced")
 
 	// The fenced owner on a new connection. The client keeps one connection
-	// per OSD, so the lock-bearing one is closed first.
+	// per OSD, so the lock-bearing one is closed first. The new connection
+	// presents the client's one address nonce, the lock record's, so the OSD
+	// refuses what the subject sends on it.
 	fp.DialsBefore = s.dials()
 	if err := s.closeAll(); err != nil {
 		t.Fatal("close the lock-bearing connection", err)
@@ -684,21 +716,18 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	fp.NewWatchObject = e.ObjectName
 	newWatch := s.request(route0)
 	newWatch.Operations = nil
-	nw, reply, err := conn.WatchObject(ctx, newWatch, cephmsgr.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
-	s.keep("new_watch_register", route0, newWatch, reply, err)
-	registered := rbdLockOwnerLossOutcome("new_watch_register", reply, err)
-	fp.NewWatch = &registered
-	if err != nil {
-		t.Fatal("subject watch on the new connection", err)
+	bounded := func(f func(context.Context) (cephmsgr.OSDReply, error)) (cephmsgr.OSDReply, error) {
+		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		return f(callCtx)
 	}
-	fp.NewWatchCookie = nw.Cookie()
-	listed := s.send(t, conn, s.gid, "list_watchers_new_connection", e.ObjectName,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
-	for _, w := range listed.Operations[0].Watchers {
-		if uint64(w.NameNumber) == s.gid && w.Cookie == fp.NewWatchCookie {
-			fp.NewAddress = fmt.Sprintf("%s/%d", w.Address.Endpoint, w.Address.Nonce)
-		}
-	}
+	reply, err = bounded(func(ctx context.Context) (cephmsgr.OSDReply, error) {
+		_, reply, err := conn.WatchObject(ctx, newWatch, cephmsgr.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
+		return reply, err
+	})
+	s.keep("reopened_watch_register", route0, newWatch, reply, err)
+	reopenedWatch := rbdLockOwnerLossOutcome("reopened_watch_register", reply, err)
+	fp.ReopenedWatch = &reopenedWatch
 	// A new entry 1 of the subject's tag where the refused one would have
 	// been. It is not the refused entry sent again: other image bytes.
 	probe, probeBytes := entryAt(1, e.Object+1, "go-new-connection", s.plan.GoWrites[1])
@@ -709,15 +738,50 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	probeRoute := s.route(t, probe.ObjectName)
 	probeRequest := s.request(probeRoute, classOp("journal", "append", cephmsgr.OSDCallWrite, appendInput(probeBytes)))
 	probeRequest.ModificationTime = s.now()
-	reply, err = conn.Request(ctx, probeRequest)
-	s.keep("journal_append_new_connection", probeRoute, probeRequest, reply, err)
-	outcome := rbdLockOwnerLossOutcome("journal_append_new_connection", reply, err)
+	reply, err = bounded(func(ctx context.Context) (cephmsgr.OSDReply, error) { return conn.Request(ctx, probeRequest) })
+	s.keep("journal_append_reopened", probeRoute, probeRequest, reply, err)
+	reopenedAppend := rbdLockOwnerLossOutcome("journal_append_reopened", reply, err)
+	fp.ReopenedAppend = &reopenedAppend
+	s.done("new_connection")
+
+	// A new Go client of the same identity has an address nonce of its own,
+	// which the blocklist does not hold: the OSD applies its watch and the
+	// same new entry 1.
+	fresh, err := s.fresh()
+	if err != nil {
+		t.Fatal("authenticate the new Go client", err)
+	}
+	defer fresh.Close()
+	fp.FreshGlobalID, fp.FreshNonce = fresh.Snapshot().GlobalID, fresh.Snapshot().AddressNonce
+	freshConn, err := fresh.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route0.Primary, Address: route0.Address})
+	if err != nil {
+		t.Fatal("the new client's connection to osd", route0.Primary, err)
+	}
+	nw, reply, err := freshConn.WatchObject(ctx, newWatch, cephmsgr.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
+	registered := rbdLockOwnerLossOutcome("new_watch_register", reply, err)
+	fp.NewWatch = &registered
+	if err != nil {
+		t.Fatal("the new client's watch", err)
+	}
+	fp.NewWatchCookie = nw.Cookie()
+	listed := s.send(t, freshConn, fp.FreshGlobalID, "list_watchers_new_client", e.ObjectName,
+		cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
+	for _, w := range listed.Operations[0].Watchers {
+		if uint64(w.NameNumber) == fp.FreshGlobalID && w.Cookie == fp.NewWatchCookie {
+			fp.NewAddress = fmt.Sprintf("%s/%d", w.Address.Endpoint, w.Address.Nonce)
+		}
+	}
+	probeRequest.ModificationTime = s.now()
+	reply, err = freshConn.Request(ctx, probeRequest)
+	outcome := rbdLockOwnerLossOutcome("journal_append_new_client", reply, err)
 	fp.ProbeOutcome = &outcome
 	reply, err = nw.Unwatch(ctx, route0.Epoch)
-	s.keep("new_watch_unwatch", route0, newWatch, reply, err)
 	unwatched := rbdLockOwnerLossOutcome("new_watch_unwatch", reply, err)
 	fp.NewUnwatch = &unwatched
-	s.done("new_connection")
+	if err := freshConn.Close(); err != nil {
+		t.Fatal("close the new client's connection", err)
+	}
+	s.done("new_client")
 	s.native(t, "observe-new-connection")
 	s.judge(t, "observe-new-connection")
 

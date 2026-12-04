@@ -29,10 +29,10 @@ import "testing"
 // acquisition breaks the record of the owner whose watch the fence dropped.
 // Consumer choices kept explicit here: one held append and one sent after
 // the fence, which member is paused, the primary override of the
-// erasure-coded cell and leaving the lock removal to native librbd. Not
-// covered: an owner whose OSD connections share one nonce, and appends on
-// a connection other than the one that took the lock, which the fence does
-// not cover (rbd_journal_fenced_spread_test.go).
+// erasure-coded cell and leaving the lock removal to native librbd. Appends
+// on a connection other than the one that took the lock, which the fence
+// covers too since every connection presents the subject's one address
+// nonce, are the fenced spread cell's (rbd_journal_fenced_spread_test.go).
 //
 // Everything journal-specific is the test-only consumer code of
 // rbd_journal_test.go. The product is unchanged.

@@ -8,6 +8,10 @@ import (
 // rbdJournalFencedSampleAddress is the sample's lock record address.
 const rbdJournalFencedSampleAddress = "10.0.0.11:0/1690346225"
 
+// rbdJournalFencedSampleNonce is the subject's address nonce in that
+// address.
+const rbdJournalFencedSampleNonce = 1690346225
+
 // rbdJournalFencedSample is a consistent record of one fenced-hold run with
 // the synthetic values of rbdJournalHeldSample's replica hold (P is osd.0,
 // osd.2 the paused member). In the erasure mode the journal object is in
@@ -45,6 +49,7 @@ func rbdJournalFencedSample(erasure, override bool) *rbdJournalLostAppendRecord 
 		Refusal: &rbdLockOwnerLossAttempt{Label: "stat_fenced", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
 			Error: "ceph: OSD result code -108", ReplyTransaction: 11, ReplyMapEpoch: 31}}
 	h.Fenced.Refusal.Submission.Transaction, h.Fenced.Refusal.Submission.GlobalID, h.Fenced.Refusal.Submission.MapEpoch = 11, r.SubjectGlobalID, 30
+	r.SubjectAddressNonce = rbdJournalFencedSampleNonce
 	if erasure {
 		header := h.Placed.Objects[0]
 		header.Object, header.Pool, header.PoolID, header.PGID = "rbd_header.ab", r.Pool, 3, "3.0"
@@ -123,6 +128,7 @@ func TestRBDJournalFencedHoldClaims(t *testing.T) {
 		"erasure shards moved": {true, "observe-held", func(r *rbdJournalLostAppendRecord) { f(r).Align.After.Acting = []int32{0, 2, 1} }},
 		// The fence.
 		"fence of another address": {false, "refusal_recorded", func(r *rbdJournalLostAppendRecord) { f(r).Fence.Address = "10.0.0.11:0/1" }},
+		"lock of another nonce":    {false, "refusal_recorded", func(r *rbdJournalLostAppendRecord) { r.SubjectAddressNonce = 1 }},
 		"fence on another OSD":     {false, "refusal_recorded", func(r *rbdJournalLostAppendRecord) { f(r).Fence.OSD = 1 }},
 		"two fence commands": {false, "refusal_recorded", func(r *rbdJournalLostAppendRecord) {
 			f(r).Fence.Commands = append(f(r).Fence.Commands, f(r).Fence.Commands[0])
