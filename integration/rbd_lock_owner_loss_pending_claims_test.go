@@ -54,9 +54,10 @@ func rbdLockOwnerLossPendingSample(stage string) *rbdLockOwnerLossRecord {
 		r.Fenced = append(r.Fenced, rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted, Error: "refused",
 			Submission: cephmsgr.OSDSubmission{Transaction: tid, GlobalID: z.GlobalID, MapEpoch: 35}, ReplyTransaction: tid, ReplyMapEpoch: 35})
 	}
-	r.NewConnection = &rbdLockOwnerLossAttempt{Label: "new_connection_lock_get_info", Invocations: 1, Class: "applied", Submission: cephmsgr.OSDSubmission{Transaction: 15, GlobalID: z.GlobalID}, ReplyTransaction: 15}
+	r.NewConnection = &rbdLockOwnerLossAttempt{Label: "new_connection_lock_get_info", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
+		Error: "ceph: OSD result code -108", Submission: cephmsgr.OSDSubmission{Transaction: 15, GlobalID: z.GlobalID}, ReplyTransaction: 15}
 	broke := r.Views["observe-go-broke"]
-	r.NewConnectionLockers = slices.Clone(broke.HeaderLockers)
+	r.NewConnectionLockers = nil
 	answered := *broke
 	answered.Label, answered.Objects, answered.Watchers, answered.Blocklist = "observe-answered", slices.Clone(broke.Objects), slices.Clone(broke.Watchers), slices.Clone(broke.Blocklist)
 	answered.HeaderLockers, answered.MapLockers, answered.MapStates = slices.Clone(broke.HeaderLockers), slices.Clone(broke.MapLockers), slices.Clone(broke.MapStates)
@@ -218,8 +219,12 @@ func TestRBDLockOwnerLossPendingClaims(t *testing.T) {
 		"request between the attempts": {"answered", func(r *record) {
 			r.Fenced[2].Submission.Transaction, r.Fenced[2].ReplyTransaction, r.NewConnection.Submission.Transaction = 15, 15, 16
 		}},
-		"new connection not read":            {"answered", func(r *record) { r.NewConnection = nil }},
-		"new connection refused":             {"answered", func(r *record) { r.NewConnection.Class, r.NewConnection.Code = "refused", rbdOSDBlocklisted }},
+		"new connection not read": {"answered", func(r *record) { r.NewConnection = nil }},
+		// The behaviour of a client whose connections had a nonce each.
+		"new connection served": {"answered", func(r *record) {
+			r.NewConnection.Class, r.NewConnection.Code, r.NewConnection.ErrorCode, r.NewConnection.Error = "applied", 0, 0, ""
+			r.NewConnectionLockers = slices.Clone(r.Views["observe-go-broke"].HeaderLockers)
+		}},
 		"new connection read the dead owner": {"answered", func(r *record) { r.NewConnectionLockers = r.Views["takeover"].HeaderLockers }},
 		"new connection before the attempts": {"answered", func(r *record) { r.NewConnection.Submission.Transaction = 12 }},
 		"object map changed by the answers":  {"answered", func(r *record) { r.Views["observe-answered"].MapRawHex = "map [1 1 1 0 1]" }},
