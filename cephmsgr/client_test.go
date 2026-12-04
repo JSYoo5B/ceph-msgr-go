@@ -221,6 +221,9 @@ type peerConfig struct {
 	entity      uint32
 	name        string
 	helloEntity func(uint8)
+	// mode is the only connection mode the peer accepts and selects: 2
+	// (secure, the default when zero) or 1 (CRC, keeping CRC framing).
+	mode uint32
 }
 
 // The synthetic peer exercises actual CephX state transitions and client
@@ -228,6 +231,9 @@ type peerConfig struct {
 func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer, error) {
 	if cfg.clientID == 0 {
 		cfg.clientID = 42
+	}
+	if cfg.mode == 0 {
+		cfg.mode = 2
 	}
 	rx := &traceReader{Reader: conn, active: true}
 	tx := &traceWriter{Writer: conn, active: true}
@@ -270,7 +276,7 @@ func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer
 		return nil, nil, err
 	}
 	d := wire.NewDecoder(p)
-	if d.U32() != 2 || d.U32() != 1 || d.U32() != 2 {
+	if d.U32() != 2 || d.U32() != 1 || d.U32() != cfg.mode {
 		return nil, nil, errors.New("bad method/mode")
 	}
 	authPayload := d.Bytes()
@@ -423,7 +429,7 @@ func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer
 	}
 	done := wire.Encoder{}
 	done.U64(cfg.clientID)
-	done.U32(2)
+	done.U32(cfg.mode)
 	done.Bytes(final)
 	if err := write(msgr.AuthDone, done.Data); err != nil {
 		return nil, nil, err
@@ -431,8 +437,10 @@ func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer
 	sig := key.value.Signature(rx.data.Bytes())
 	expected := key.value.Signature(tx.data.Bytes())
 	rx.active, tx.active = false, false
-	r.EnableSecure(secret[:16], secret[28:40])
-	w.EnableSecure(secret[:16], secret[16:28])
+	if cfg.mode == 2 {
+		r.EnableSecure(secret[:16], secret[28:40])
+		w.EnableSecure(secret[:16], secret[16:28])
+	}
 	p, err = read(msgr.AuthSignature)
 	if err != nil {
 		return nil, nil, err
