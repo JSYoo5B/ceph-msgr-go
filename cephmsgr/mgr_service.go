@@ -112,8 +112,10 @@ type MgrService struct {
 // OpenMgrService registers a service daemon with the active MGR. It returns
 // once the MGR's configure push shows that the open was dispatched; it does not
 // observe ServiceMap, whose publication follows on the MGR's own schedule (use
-// a ServiceMap stream for visibility). ctx governs setup and that wait. After
-// the open is queued, cancellation or failure returns ErrMgrServiceOutcomeUnknown.
+// a ServiceMap stream for visibility). ctx governs setup and that wait only:
+// ending it after a handle is returned does not affect the handle. After the
+// open is queued, cancellation or failure returns ErrMgrServiceOutcomeUnknown,
+// and the MGR may have registered the daemon.
 func (c *Client) OpenMgrService(ctx context.Context, options MgrServiceOptions) (*MgrService, error) {
 	if !c.options.EnableMgrService {
 		return nil, ErrMgrServiceDisabled
