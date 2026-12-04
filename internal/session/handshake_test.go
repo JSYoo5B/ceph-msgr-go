@@ -67,7 +67,13 @@ type handshakePeerConfig struct {
 	// selectedCompression sends a complete enabled selection, after checking
 	// that the client did not offer it. Zero keeps the normal declined offer.
 	selectedCompression msgr.CompressionAlgorithm
-	afterIdent          func(net.Conn, *msgr.Reader, *msgr.Writer) error
+	// acceptedCompression selects this method only if the client offered it
+	// and then compresses the peer's own frames with it. Zero declines.
+	acceptedCompression msgr.CompressionAlgorithm
+	// bannerSupported replaces the peer banner's supported bits (default
+	// REVISION_1|COMPRESSION). Without COMPRESSION no negotiation is expected.
+	bannerSupported uint64
+	afterIdent      func(net.Conn, *msgr.Reader, *msgr.Writer) error
 }
 
 func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error {
@@ -76,6 +82,9 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
 	banner := msgr.Banner{Supported: 3, Required: 1}
+	if cfg.bannerSupported != 0 {
+		banner.Supported = cfg.bannerSupported
+	}
 	if _, err := msgr.ReadBanner(rx, banner); err != nil {
 		return err
 	}
@@ -195,9 +204,38 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	if cfg.badSignature || cfg.shortSignature {
 		return nil
 	}
+	if banner.Supported&msgr.Compression == 0 {
+		return handshakePeerIdent(conn, r, w, write, cfg)
+	}
 	f, err = r.Read()
 	if err != nil || f.Tag != msgr.CompressionRequest {
 		return errors.New("compression negotiation")
+	}
+	if cfg.acceptedCompression != msgr.CompAlgNone {
+		request := wire.NewDecoder(f.Segments[0])
+		enabled := request.Bool()
+		offered := false
+		for range request.Count(4, 16) {
+			if msgr.CompressionAlgorithm(request.U32()) == cfg.acceptedCompression {
+				offered = true
+			}
+		}
+		if err := request.Done(); err != nil || !enabled || !offered || len(f.Segments) != 1 {
+			return errors.New("client did not offer the accepted compression method")
+		}
+		selection := wire.Encoder{}
+		selection.U8(1)
+		selection.U32(uint32(cfg.acceptedCompression))
+		if err := write(msgr.CompressionDone, selection.Data); err != nil {
+			return err
+		}
+		if err := r.EnableCompression(cfg.acceptedCompression); err != nil {
+			return err
+		}
+		if err := w.EnableCompression(cfg.acceptedCompression, 0); err != nil {
+			return err
+		}
+		return handshakePeerIdent(conn, r, w, write, cfg)
 	}
 	if cfg.selectedCompression != msgr.CompAlgNone {
 		if len(f.Segments) != 1 {
@@ -228,7 +266,12 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	if cfg.malformedTag == msgr.CompressionDone {
 		return nil
 	}
-	f, err = r.Read()
+	return handshakePeerIdent(conn, r, w, write, cfg)
+}
+
+// handshakePeerIdent answers CLIENT_IDENT and runs afterIdent.
+func handshakePeerIdent(conn net.Conn, r *msgr.Reader, w *msgr.Writer, write func(msgr.Tag, []byte) error, cfg handshakePeerConfig) error {
+	f, err := r.Read()
 	if err != nil || f.Tag != msgr.ClientIdent {
 		return errors.New("client ident")
 	}

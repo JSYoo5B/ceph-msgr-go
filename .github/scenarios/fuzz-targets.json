@@ -43,6 +43,10 @@
     },
     {
       "package": "internal/msgr",
+      "test": "FuzzCompressedFrameReader"
+    },
+    {
+      "package": "internal/msgr",
       "test": "FuzzDecodeConfig"
     },
     {
@@ -68,6 +72,10 @@
     {
       "package": "internal/msgr",
       "test": "FuzzPingReply"
+    },
+    {
+      "package": "internal/msgr",
+      "test": "FuzzSecureFramePlaintext"
     },
     {
       "package": "internal/msgr",

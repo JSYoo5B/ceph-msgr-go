@@ -20,7 +20,7 @@ func TestCompressionRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatalf("method %d input %d compress: %v", method, i, err)
 			}
-			back, err := decompressSegment(method, out)
+			back, err := decompressSegment(method, out, uint64(len(in)))
 			if err != nil {
 				t.Fatalf("method %d input %d decompress: %v", method, i, err)
 			}
@@ -49,7 +49,7 @@ func TestCompressionZstdFormat(t *testing.T) {
 	if magic := binary.LittleEndian.Uint32(out[4:]); magic != 0xFD2FB528 {
 		t.Fatalf("zstd magic after the prefix is %#x", magic)
 	}
-	if _, err := decompressSegment(CompAlgZstd, out[:4]); err == nil {
+	if _, err := decompressSegment(CompAlgZstd, out[:4], uint64(len(src))); err == nil {
 		t.Fatal("a zstd segment with no frame after the prefix must fail")
 	}
 }
@@ -68,7 +68,7 @@ func TestCompressionSnappyBlock(t *testing.T) {
 	if len(out) == 0 || out[0] != byte(len(src)) {
 		t.Fatalf("snappy block does not lead with the uncompressed length: %x", out)
 	}
-	back, err := decompressSegment(CompAlgSnappy, out)
+	back, err := decompressSegment(CompAlgSnappy, out, uint64(len(src)))
 	if err != nil || !bytes.Equal(back, src) {
 		t.Fatalf("snappy round trip: %q %v", back, err)
 	}
