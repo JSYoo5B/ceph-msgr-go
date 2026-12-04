@@ -73,6 +73,8 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 		}, err: msgr.ErrFrame},
 	} {
 		t.Run(name, func(t *testing.T) {
+			state := state
+			state.instance = testInstance(77, 100)
 			auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, SecureMode)
 			if err != nil {
 				t.Fatal(err)
@@ -126,10 +128,22 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			if tr.PeerSequence != tc.peer || tr.Resume.ConnectSeq != 6 || tr.Resume.GlobalSeq != 501 || tr.GlobalID != 42 || tr.Features != Features {
 				t.Fatal("resumed transport", tr.PeerSequence, tr.Resume)
 			}
+			// The peer's RETRY_GLOBAL moved the client instance, not only
+			// this session: its next identification exceeds the peer's value.
+			if next, err := state.instance.nextGlobalSeq(0); err != nil || next != 502 {
+				t.Fatal("instance global sequence after RETRY_GLOBAL", next, err)
+			}
 		})
 	}
 	if _, err := HandshakeResumeCephFS(context.Background(), &net.TCPConn{}, msgr.Address{}, 0, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil {
 		t.Fatal("incomplete resume state accepted")
+	}
+	// A state without the identifying instance could not advance its
+	// sequence, so it is refused before any frame.
+	client, server := net.Pipe()
+	defer server.Close()
+	if _, err := HandshakeResumeCephFS(context.Background(), client, msgr.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, state); err == nil {
+		t.Fatal("resume state without a client instance accepted")
 	}
 }
 

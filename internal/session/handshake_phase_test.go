@@ -180,7 +180,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					r.Read()
 					return nil
 				}
-				state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: Features, GlobalID: 42}
+				state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: Features, GlobalID: 42, instance: testInstance(77, 100)}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				tr, err := HandshakeResumeCephFS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, state)
@@ -229,7 +229,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 						}
 						return freshMDSNoTraffic(r)
 					}
-					state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, Features: Features, GlobalID: test.globalID}
+					state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, Features: Features, GlobalID: test.globalID, instance: testInstance(77, 100)}
 					done := make(chan error, 1)
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 					conn := &closeRecordingConn{Conn: client}

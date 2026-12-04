@@ -294,6 +294,10 @@ type ResumeState struct {
 	// InSeq is the last message sequence this side received; Features and
 	// GlobalID are the original session's and cannot change on resume.
 	InSeq, Features, GlobalID uint64
+	// instance is the client instance that identified the session. Every
+	// resume attempt takes its global sequence from it, as fresh
+	// identifications of the same instance do.
+	instance *Instance
 }
 
 // ErrSessionReset reports a SESSION_RESET answer to SESSION_RECONNECT: the
@@ -312,13 +316,17 @@ func Handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uin
 // client has one Messenger, with one random nonce for its lifetime
 // (src/msg/Messenger.cc create_client_messenger and get_random_nonce at the
 // pinned tag), and each new connection takes the next value of that
-// Messenger's global sequence (ProtocolV2::send_client_ident). A daemon that
-// registers lossy clients replaces an existing connection from the same
-// address only when the new ClientIdent's global sequence is not below the
-// existing one's; otherwise it drops the new connection as stale
+// Messenger's global sequence (ProtocolV2::send_client_ident). A stateful
+// resume attempt takes the next value of the same sequence
+// (ProtocolV2::start_client_banner_exchange), and a SESSION_RETRY_GLOBAL
+// answer raises it above the peer's value
+// (ProtocolV2::handle_session_retry_global, AsyncMessenger::get_global_seq).
+// A daemon replaces an existing connection from the same address only when
+// the new connection's global sequence is not below the existing one's;
+// otherwise it drops the new connection as stale
 // (ProtocolV2::handle_existing_connection). The sequence here therefore
-// increases across every transport of the instance. An Instance is safe for
-// concurrent use; its nonce never changes.
+// increases across every fresh identification and resume attempt of the
+// instance. An Instance is safe for concurrent use; its nonce never changes.
 type Instance struct {
 	nonce     uint32
 	globalSeq atomic.Uint64
@@ -347,8 +355,24 @@ func (i *Instance) Nonce() uint32 {
 	return i.nonce
 }
 
-// nextGlobalSeq is the global sequence of the next fresh identification.
-func (i *Instance) nextGlobalSeq() uint64 { return i.globalSeq.Add(1) }
+// errGlobalSeqExhausted reports an instance global sequence at its maximum.
+var errGlobalSeqExhausted = errors.New("ceph messenger: client global sequence exhausted")
+
+// nextGlobalSeq takes the instance's next global sequence, above floor as
+// well: like the pinned AsyncMessenger::get_global_seq(old), it first raises
+// the sequence to floor when floor is greater, then increments it.
+func (i *Instance) nextGlobalSeq(floor uint64) (uint64, error) {
+	for {
+		current := i.globalSeq.Load()
+		base := max(current, floor)
+		if base == ^uint64(0) {
+			return 0, errGlobalSeqExhausted
+		}
+		if i.globalSeq.CompareAndSwap(current, base+1) {
+			return base + 1, nil
+		}
+	}
+}
 
 // HandshakeInstance is Handshake identifying as instance: its nonce and its
 // next global sequence. instance must not be nil.
@@ -410,11 +434,14 @@ func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target msgr.Addres
 // caller which retained outgoing messages the server already received. RETRY
 // and RETRY_GLOBAL are answered within a fixed bound; RESET returns
 // ErrSessionReset and WAIT is terminal. It never falls back to a fresh ident.
+// Every attempt, and every RETRY_GLOBAL answer, advances the global sequence
+// of the client instance that identified the session, so a later fresh
+// identification of that instance takes a higher one.
 // The frame is the pinned src/msg/async/frames_v2.h ReconnectFrame; the server
 // finds the existing connection by the address vector and nonce
 // (ProtocolV2::handle_reconnect).
 func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, state ResumeState) (*Transport, error) {
-	if rank < 0 || len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 {
+	if rank < 0 || len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 || state.instance == nil {
 		conn.Close()
 		return nil, errors.New("ceph messenger: incomplete stateful MDS resume state")
 	}
@@ -790,15 +817,22 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	if _, err := rand.Read(random[:]); err != nil {
 		return admission{}, err
 	}
-	myAddr := c.localAddr
-	myAddr.Type, myAddr.Nonce = 2, binary.LittleEndian.Uint32(random[:4])
-	globalSeq := binary.LittleEndian.Uint64(random[:]) >> 1 // room to increase on resume
-	if instance != nil {
-		// The client instance's identity: every transport of the instance
-		// presents its one nonce, so one exact blocklist entry fences all of
-		// them, and a global sequence above each earlier transport's.
-		myAddr.Nonce, globalSeq = instance.nonce, instance.nextGlobalSeq()
+	if instance == nil {
+		// A transport of its own: a nonce and a global sequence for this
+		// identification and the resumes of its session alone.
+		instance = &Instance{nonce: binary.LittleEndian.Uint32(random[:4])}
+		instance.globalSeq.Store(binary.LittleEndian.Uint64(random[:]) >> 1) // room to increase on resume
 	}
+	// The client instance's identity: every transport of the instance
+	// presents its one nonce, so one exact blocklist entry fences all of
+	// them, and a global sequence above each earlier identification's and
+	// resume attempt's.
+	globalSeq, err := instance.nextGlobalSeq(0)
+	if err != nil {
+		return admission{}, err
+	}
+	myAddr := c.localAddr
+	myAddr.Type, myAddr.Nonce = 2, instance.nonce
 	if myAddr.Endpoint.IsValid() {
 		myAddr.Endpoint = netip.AddrPortFrom(myAddr.Endpoint.Addr(), 0)
 	}
@@ -883,19 +917,30 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	}
 	admitted := admission{features: supported & supportedFeatures}
 	if policy != lossyHandshake {
-		admitted.resume = ResumeState{Addresses: []msgr.Address{myAddr}, ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID}
+		admitted.resume = ResumeState{Addresses: []msgr.Address{myAddr}, ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
 	}
 	return admitted, nil
 }
 
-// reconnect sends SESSION_RECONNECT with the next global and connect
-// sequences and follows bounded RETRY/RETRY_GLOBAL answers. It returns the
-// updated state and the peer's last received message sequence.
+// reconnect sends SESSION_RECONNECT with the instance's next global sequence
+// and the next connect sequence and follows bounded RETRY/RETRY_GLOBAL
+// answers. It returns the updated state and the peer's last received message
+// sequence. The global sequence is the instance's, not the session's: a
+// fresh identification after any resume attempt must still exceed it.
 func reconnect(r *msgr.Reader, write func(msgr.Tag, []byte) error, state ResumeState) (ResumeState, uint64, error) {
-	if state.GlobalSeq == ^uint64(0) || state.ConnectSeq == ^uint64(0) {
+	if state.instance == nil {
+		return state, 0, errors.New("ceph messenger: stateful resume has no client instance")
+	}
+	if state.ConnectSeq == ^uint64(0) {
 		return state, 0, errors.New("ceph messenger: stateful resume sequences exhausted")
 	}
-	state.GlobalSeq++
+	// The floor keeps the session's own sequence increasing; the state's
+	// sequence came from the instance, so it is already below the next one.
+	globalSeq, err := state.instance.nextGlobalSeq(state.GlobalSeq)
+	if err != nil {
+		return state, 0, err
+	}
+	state.GlobalSeq = globalSeq
 	state.ConnectSeq++
 	for range 8 {
 		e := wire.Encoder{}
@@ -935,7 +980,11 @@ func reconnect(r *msgr.Reader, write func(msgr.Tag, []byte) error, state ResumeS
 			if err := d.Done(); err != nil || seq == ^uint64(0) {
 				return state, 0, fmt.Errorf("%w: invalid global session retry", msgr.ErrFrame)
 			}
-			state.GlobalSeq = max(state.GlobalSeq, seq) + 1
+			// Pinned handle_session_retry_global: the instance's sequence
+			// moves above the peer's, for this and every later attempt.
+			if state.GlobalSeq, err = state.instance.nextGlobalSeq(seq); err != nil {
+				return state, 0, err
+			}
 		case msgr.SessionReset:
 			d.Bool()
 			if err := d.Done(); err != nil {
