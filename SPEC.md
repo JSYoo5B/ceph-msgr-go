@@ -206,6 +206,14 @@ Every pinned Tentacle opcode has its status, and each unsupported one its
 reason, in `tentacleOpcodes` in `internal/osd/`.
 Detailed supported subsets are the contracts in `internal/osd/`.
 
+A client has one address identity for its lifetime, as librados has one client
+Messenger: every OSD and MDS connection, including reconnects and reopened
+connections, presents the same address nonce, so an exact-address blocklist entry
+fences all of them. A fenced client is never revived by re-sampling the nonce;
+only a new client has a new address. Its refusals keep the raw result code, and
+a sent request without a reply keeps an unknown outcome. IP-wide and range
+entries are the cluster's policy, not client identity.
+
 Do not equate Messenger ACK with execution, or an operation reply with a stronger
 durability guarantee than the selected server flags. Sent failures preserve an
 unknown outcome. Caller-directed resubmission must preserve identity and expose
@@ -230,7 +238,8 @@ Messenger cookie/sequence resume and new-incarnation MClientReconnect are differ
 operations. Consumers explicitly supply outstanding requests, capabilities, realms
 and pending flushes. Preserve same-TID, retry, REPLAY, target-inode and uncertain
 outcome semantics. Do not repeat completed object writes to recover metadata.
-Shared-nonce eviction/blocklist fencing must remain visible to associated OSD I/O.
+Eviction/blocklist fencing of the client's one address must remain visible to its
+OSD I/O.
 
 Multi-rank forwarding and standby/standby-replay takeover require identity, epoch,
 request and native postcondition checks. A tested rank/profile does not prove
