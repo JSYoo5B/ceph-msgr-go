@@ -14,7 +14,7 @@ import (
 // compressedCRCFrame assembles a CRC-mode frame whose segments are already
 // onwire (compressed) bytes and whose preamble carries the compressed flag, as
 // a hostile peer could send them after CompressionDone.
-func compressedCRCFrame(t *testing.T, segs ...[]byte) []byte {
+func compressedCRCFrame(t testing.TB, segs ...[]byte) []byte {
 	t.Helper()
 	p, err := buildPreamble(Message, segs, nil, 1<<30, FrameEarlyDataCompressed)
 	if err != nil {
