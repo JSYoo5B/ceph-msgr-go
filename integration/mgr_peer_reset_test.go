@@ -372,8 +372,9 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // and the secure specimen, which must decrypt the session with the Go
 // daemon's rotating secrets, is cephmsgr's
 // TestCephMgrSecureResetSpecimenIntegration.
-// Not covered natively: MDS peers of a MGR (source prediction only; the
-// two-MGR fixture runs no MDS), and the stock MGR's own MON sessions.
+// MDS peers of a MGR are TestCephMgrMDSPeerResetIntegration's, on the same
+// fixture with an owned filesystem. Not covered natively: the stock MGR's
+// own MON sessions.
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
 // ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc (socket failure

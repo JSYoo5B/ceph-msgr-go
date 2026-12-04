@@ -630,6 +630,11 @@ func (p profile) cleanupBudget() time.Duration {
 		// owned source filesystem with its pools.
 		return 4 * time.Minute
 	}
+	if p.admits(capMgrPeerMDS) {
+		// A test that failed before its own finish still removes the owned
+		// filesystem, its pools and MDS here.
+		return 3 * time.Minute
+	}
 	if p.mdsSessions == "1" || p.mdsCephFS == "1" || p.mdsCephFSData == "1" || p.rbdBase == "1" {
 		// The CephFS data cleanup reads the namespace back natively before
 		// removing two identities. The RBD cleanup removes its owned pool (with the temporary

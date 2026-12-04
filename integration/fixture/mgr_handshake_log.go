@@ -486,13 +486,14 @@ func parseHandshakeEndpoint(s string) (string, error) {
 	return prefix + endpoint.String() + "/" + nonce, nil
 }
 
-// mgrHandshakeLog answers "<id> <label> <osd|mgr|mon> <daemon> <endpoint>...":
+// mgrHandshakeLog answers "<id> <label> <osd|mgr|mon|mds> <daemon> <endpoint>...":
 // it scans that daemon container's complete log for connections to the
 // given endpoints (one to eight) and replaces mgr-handshake-log.json
 // atomically. A MON's MGR sessions belong to its separate MGR client
-// messenger, whose lines carry that messenger's own address.
+// messenger, whose lines carry that messenger's own address. An MDS is one
+// of an owned filesystem (mgr_peer_mds.go); the fixture runs no other.
 func (c *fixtureCluster) mgrHandshakeLog(ctx context.Context, out string, fields []string) error {
-	if len(fields) < 5 || len(fields) > 12 || !slices.Contains([]string{"osd", "mgr", "mon"}, fields[2]) {
+	if len(fields) < 5 || len(fields) > 12 || !slices.Contains([]string{"osd", "mgr", "mon", "mds"}, fields[2]) {
 		return errors.New("invalid MGR handshake log request")
 	}
 	receipt := mgrHandshakeLogReceipt{Label: fields[1], Admitted: c.profile.admits(capMgrDaemonControl), Daemon: fields[2] + "." + fields[3], Processes: []mgrHandshakeProcess{}, Events: []mgrHandshakeEvent{}, Unattributed: []mgrHandshakeEvent{}}
