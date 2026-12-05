@@ -21,7 +21,11 @@
 // path and the function a fact comes from:
 //
 //   - https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_osd.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mon.cc
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mds.cc
+//   - https://github.com/ceph/ceph/blob/v20.2.4/src/osd/ECMsgTypes.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/osd_types.h,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/mon_types.h
 //   - https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Message.h,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
@@ -293,30 +297,80 @@
 //   - pg_notify_t.pg_features (pg_feature_vec_t): PeeringState ANDs a peer's
 //     value into the PG's acting PG features.
 //
-// Decision (messenger features). The OSD-role profiles advertise only bits
-// whose meaning the library implements for the envelopes it codes, as
-// AGENTS.md requires. Part 1 classifies, beside each Go declaration, every bit
-// a stock MON, MGR or OSD requires of the role (0, 9, 13 and 21); parts 2 to 5
-// classify every bit that selects an encoding they decode (2, 16, 24, 28, 50,
-// the version selectors below and the nested-structure bits). An encoding bit
-// is advertised only once the part that decodes its encoding implements it,
-// and a bit is classified with every marker bit of its incarnation. This
-// contract grants no admission-only exception; UID carries no field of its
-// own, so advertising it to OSD-role peers needs the same recorded reasoning
-// the MGR acceptor uses or the owner's policy decision. Until a bit is
-// classified, a stock refusal (IDENT_MISSING_FEATURES, an ignored boot) is a
+// Decision (messenger features), following the stock OSD's messenger policy
+// for each session type (SPEC.md "Reference and release admission"). The
+// repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
+// (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
+// (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61). Each
+// bit a stock peer requires of an OSD, and each bit that changes what a stock
+// peer sends or does on an OSD session, is classified below. Admission-only
+// means the bit changes no encoding or behaviour of a message this contract
+// assigns to the library on that session type; it is advertised on that
+// session type only, with the marker bits of its incarnation. Deferred means
+// it is advertised once the named part implements what the bit selects. Each
+// Go session requires of its peer what the stock OSD policy requires of that
+// peer type (first section).
+//
+//   - UID (0). Required by a stock OSD of a cluster peer (osd_required,
+//     ceph_osd.cc lines 593-596 and 609-610). No pinned code reads it outside
+//     messenger policies (the only other occurrence is a FeatureMap test
+//     instance, mon/mon_types.h line 124). Admission-only on cluster sessions.
+//   - PGID64 (9) and OSDENC (13). Required on cluster sessions by the same
+//     policy. They select MOSDMap's header (1/1 without PGID64 or PGPOOL3
+//     (11), 2/2 without OSDENC; messages/MOSDMap.h lines 106-115), which stock
+//     OSDs push to cluster peers (OSDService::maybe_share_map, osd/OSD.cc
+//     lines 5900 and 6124, and send_incremental_map), and nested pool
+//     encodings (osd/osd_types.cc line 3415). Deferred to part 2, which
+//     carries the cluster session and reuses the part-1 MOSDMap decoder of the
+//     head form; on the MON session the same three bits are deferred to part
+//     1, because the MON's MOSDMap encoder selects its header by them although
+//     the MON does not require them.
+//   - SERVER_LUMINOUS (21) and its aliases RESEND_ON_SPLIT, RADOS_BACKOFF,
+//     OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS (include/ceph_features.h lines
+//     114-118). Required by a stock MON (ceph_mon.cc lines 805-807) and MGR
+//     (mgr/DaemonServer.cc lines 178-180) of an OSD. No envelope of the MON or
+//     MGR session reads bit 21; it selects OSDMap encodings (osd/OSDMap.cc
+//     lines 589 and 3417), which are consumer bytes. Admission-only on the MON
+//     and MGR sessions. On client sessions the alias RESEND_ON_SPLIT selects
+//     MOSDOp's header (messages/MOSDOp.h line 343) and the stock OSD's mapping
+//     of a client operation (osd/OSD.cc lines 7618 and 7731), so there it is
+//     deferred to part 4.
+//   - OSDREPLYMUX (12). Required of an OSD by librados
+//     (lossy_client(OSDREPLYMUX), librados/RadosClient.cc line 256), by a
+//     stock OSD's ms_objecter (ceph_osd.cc line 623) and by a stock MDS
+//     (ceph_mds.cc lines 179-183). No pinned code reads it outside these
+//     policies. Admission-only on the client sessions of ms_public.
+//   - SERVER_OCTOPUS {16, 28, 57}, sharing bit 16 with OSD_REPOP_MLCOD. Not
+//     required at the handshake, but a stock OSD's MOSDRepOp encoder asserts
+//     it of the session (messages/MOSDRepOp.h line 151) and the
+//     pg_missing_item encoding selects by it (osd/osd_types.h line 4894).
+//     Deferred to part 2, whose MOSDRepOp decoder admits only version 3.
+//   - SERVER_TENTACLE {50, 57}. Not required at the handshake, but a stock OSD
+//     rewrites the shard of a fast-dispatch message from a connection without
+//     it (osd/OSD.cc lines 7624-7633 and 7714-7724), and ECSubWrite and
+//     ECSubRead select their nested versions by it (osd/ECMsgTypes.cc lines 36
+//     and 382). Deferred to part 2, which carries the erasure-coded
+//     sub-operations and their shard identity, and to part 4 for client
+//     operations.
+//   - Heartbeat sessions require nothing (lossy_client(0) and
+//     stateless_server(0), ceph_osd.cc lines 614-621).
+//
+// The other header-version selectors under "Admitted header versions" are
+// advertised by the part that decodes the selected form: part 1 for MOSDMap
+// and MMonSubscribe on the MON session and for MOSDForceRecovery, part 3 for
+// MBackfillReserve, part 4 for MOSDOp and MOSDOpReply. Until a bit is
+// advertised, a stock refusal (IDENT_MISSING_FEATURES, an ignored boot) is a
 // reported outcome, never interoperability.
 //
 // Decision (payload claims). MOSDBoot.osd_features and pg_notify_t.pg_features
-// are claims about the consumer's daemon, supplied by the consumer; the
-// library never defaults them to CEPH_FEATURES_ALL. The AGENTS.md rule applies
-// to them as well: a bit that selects an encoding the library codes may be
-// claimed only once that encoding is implemented, and the owner decides
-// whether a consumer may claim daemon behaviour bits (SERVER_REEF with its
-// markers, which the MON's boot gate requires; SERVER_OCTOPUS, which a stock
-// primary asserts). The library adds no boot claim check of its own: the MON's
-// gate is reported as an outcome (no OSDMap marks the OSD up, and the cluster
-// log names the reason).
+// are claims about the consumer's daemon, supplied by the consumer and never
+// defaulted, as a stock OSD supplies its own (OSD::_send_boot claims
+// CEPH_FEATURES_ALL, osd/OSD.cc lines 7082-7085). The library carries the
+// claim unchanged and adds no boot claim check of its own. What the claim
+// makes the MON and stock peers do (the boot gate, the up-features AND, the PG
+// feature checks above) follows from it as it does for a stock daemon's claim,
+// and the MON's gate is reported as an outcome (no OSDMap marks the OSD up,
+// and the cluster log names the reason).
 //
 // Decision (feature-dependent nested bytes). The library does not re-encode
 // bytes it does not decode. Nested state structures are consumer-supplied raw
@@ -678,10 +732,11 @@
 // SERVER_TENTACLE stated, and MOSDBackoff acknowledgements; explicit send or
 // reply primitives for MOSDOpReply, MOSDBackoff, MWatchNotify, MCommandReply
 // and MOSDMap, with every reply's content, result code, version and map
-// selection supplied by the consumer; each advertised bit, OSDREPLYMUX in
-// particular, classified beside its Go declaration following the MGR
-// acceptor's recorded reasoning. No automatic replies and no operation
-// execution in the library. Evidence: native encoder vectors in both
+// selection supplied by the consumer; each advertised bit classified beside
+// its Go declaration as the feature section records it (OSDREPLYMUX
+// admission-only; RESEND_ON_SPLIT, SERVER_TENTACLE and the MOSDOp and
+// MOSDOpReply selectors advertised by this part). No automatic replies and no
+// operation execution in the library. Evidence: native encoder vectors in both
 // directions per type, and stock librados and stock OSD objecter peers
 // reaching a Go OSD-role endpoint driven by a test-fixture consumer under
 // integration/fixture.
@@ -796,8 +851,10 @@
 //  4. MOSDPing send and receive on back and front sessions, with stamps,
 //     padding and delta_ub as received, and the hb connection identity (which
 //     peer, back or front, generation) beside every ping.
-//  5. Feature classification of bits 0, 9, 13 and 21 with their incarnation
-//     markers, per the feature section.
+//  5. The session masks of the feature section: SERVER_LUMINOUS admission-only
+//     on the MON and MGR sessions, PGID64, PGPOOL3 and OSDENC on the MON
+//     session with the MOSDMap decoder, and nothing beyond the base on
+//     heartbeat sessions.
 //
 // Public contract (Decision, modelled on the MGR role's MgrDaemon, MgrPeer and
 // MgrMonitorSession):
@@ -1021,9 +1078,11 @@
 // # Unverified
 //
 // Everything above is source-derived from the pinned files; no native run was
-// made. Not observed: the stock refusals for the unadvertised bits; whether
-// assert is active in the release image; the exact peering sequence for a fake
-// replica; the MON's handling of a Go boot with partial feature claims; the
-// partial-reset and peer-restart continuations on a stock cluster session; and
-// whether the current client API admits an osd.<id> entity.
+// made. Not observed: whether stock MONs, MGRs and OSDs admit a session that
+// advertises exactly the admission-only bits above, and their refusals of the
+// deferred bits; whether assert is active in the release image; the exact
+// peering sequence for a fake replica; the MON's handling of a Go boot with
+// partial feature claims; the partial-reset and peer-restart continuations on
+// a stock cluster session; and whether the current client API admits an
+// osd.<id> entity.
 package osdrole

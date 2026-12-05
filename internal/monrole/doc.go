@@ -36,7 +36,13 @@
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxServiceHandler.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxSessionHandler.cc
+//   - https://github.com/ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/mon_types.h,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/OSDMap.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/msg_types.h
 //   - https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h
 //   - https://github.com/ceph/ceph/tree/v20.2.4/src/messages (message
@@ -212,15 +218,78 @@
 //     message at features & con_features; MMonSync reply_to and the
 //     MTimeCheck2 maps are encoded with the session features.
 //
-// Decision (feature advertisement). The MON-role profile advertises only bits
-// whose meaning the library implements for the envelopes it codes, as
-// AGENTS.md requires. Each bit above that a stock peer requires (UID, OSDENC,
-// the quorum SERVER_* bits, CEPHX_V2, OSDMAP_ENC) is classified beside its Go
-// declaration as implemented or not advertised. This contract grants no
-// admission-only exception like the MON CRUSH bits; adding one needs the
-// owner's explicit policy change. Until then a stock peer's
-// OP_MISSING_FEATURES, NAK, ignored sync request or IDENT_MISSING_FEATURES is
-// a reported refusal outcome, never interoperability.
+// Decision (feature advertisement), following the stock MON's messenger policy
+// for each session type (SPEC.md "Reference and release admission"). The
+// repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
+// (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
+// (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
+// (TestFeatureMasksByRole in internal/session/feature_masks_test.go). Of
+// these, SERVER_NAUTILUS selects MForward's header (messages/MForward.h line
+// 73), is asserted by MMonJoin (messages/MMonJoin.h line 62) and selects the
+// entity_addr_t encoding (msg/msg_types.h line 487), and CEPHX_V2 selects the
+// message signature (auth/cephx/CephxSessionHandler.cc line 43); the
+// repository implements those forms. Each other bit a stock peer requires of a
+// MON is classified below. Admission-only means the bit changes no encoding or
+// behaviour of a message this contract assigns to the library on that session
+// type; it is advertised on that session type only, with the marker bits of
+// its incarnation, and the consumer encodes the nested bytes it supplies for
+// the negotiated features (next decision). Deferred means it is advertised
+// once the named part implements what the bit selects. Each Go session
+// requires of its peer what the stock MON policy requires of that peer type
+// (first section).
+//
+//   - UID (0). Required at the handshake by a stock OSD (osd_required,
+//     ceph_osd.cc lines 593-596 and 602-603), a stock MDS (ceph_mds.cc lines
+//     184-186) and a stock MGR's DaemonServer of the MON's mon-mgrc session
+//     (mgr/DaemonServer.cc lines 181-183). No pinned code reads it outside
+//     messenger policies (the only other occurrence is a FeatureMap test
+//     instance, mon/mon_types.h line 124). Admission-only on OSD, MDS and
+//     mon-mgrc sessions.
+//   - PGID64 (9). Required by the same three peers. It selects MOSDMap's
+//     header (messages/MOSDMap.h lines 106-115) and MMDSMap's nested map form
+//     (messages/MMDSMap.h lines 72-75), which the MON sends in part 3:
+//     deferred to part 3 on OSD and MDS sessions. On the mon-mgrc session no
+//     message reads it (MMgrOpen, MMgrReport, MMonMgrReport, MMgrConfigure,
+//     MMgrClose): admission-only there.
+//   - OSDENC (13). Required by a stock OSD. It selects MOSDMap's 2/2 header
+//     and nested pool encodings (osd/osd_types.cc line 3415): deferred to part
+//     3 on OSD sessions.
+//   - OSDREPLYMUX (12). Required by librados of every server it talks to
+//     (lossy_client(OSDREPLYMUX), librados/RadosClient.cc line 256). No pinned
+//     code reads it outside messenger policies: admission-only on CLIENT
+//     sessions.
+//   - SERVER_LUMINOUS (21) with its marker 57, and its aliases
+//     RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS
+//     (include/ceph_features.h lines 114-118). Bit 21 is required at the
+//     handshake by a stock MON of a MON peer
+//     (lossless_peer_reuse(SERVER_LUMINOUS), ceph_mon.cc lines 802-804) and
+//     the full mask by its quorum checks (below). No MON-to-MON message reads
+//     it; it selects OSDMap encodings (osd/OSDMap.cc lines 589 and 3417),
+//     which are consumer bytes here, and the aliases are read only by OSD and
+//     client code. Admission-only on MON-peer sessions.
+//   - The other quorum bits: OSDMAP_ENC (39), SERVER_KRAKEN (14),
+//     SERVER_OCTOPUS (16, shared with OSD_REPOP_MLCOD), SERVER_PACIFIC (20),
+//     SERVER_QUINCY (33), SERVER_REEF (31), SERVER_SQUID (49) and
+//     SERVER_TENTACLE (50), each with its markers 28 and 57.
+//     Monitor::calc_quorum_requirements derives them from the compat set and
+//     the MonMap (mon/Monitor.cc lines 2612-2672);
+//     Monitor::handle_sync_get_cookie (line 1672), Monitor::handle_probe_probe
+//     (line 1975), Elector::handle_propose (mon/Elector.cc lines 285-295) and
+//     Elector::handle_ack (lines 331-333) check them against a MON peer's
+//     connection. No MON-to-MON message header or decoded field reads them:
+//     their pinned uses are the MON's own compat-set and quorum logic
+//     (Monitor::apply_quorum_to_compatset_features line 2499,
+//     apply_monmap_to_compatset_features lines 2527-2590), OSDMap encodings,
+//     the legacy-command check of Monitor::handle_command (line 3602) and OSD
+//     and MDS service decisions on other session types. Admission-only on
+//     MON-peer sessions.
+//
+// Until a bit is advertised, a stock peer's OP_MISSING_FEATURES, NAK, ignored
+// sync request or IDENT_MISSING_FEATURES is a reported refusal outcome, never
+// interoperability. MMonElection's mon_features and mon_release and
+// MMonProbe's mon_release and required_features are payload claims about the
+// consumer's monitor, supplied by the consumer and never defaulted, as a stock
+// MON supplies its own.
 //
 // Decision (feature-dependent nested bytes). The library does not re-encode
 // bytes it does not decode. monmap_bl, Paxos values, the scoring and
@@ -470,10 +539,11 @@
 //     refused; a stock MON's reconnect after a forced transport break resumes
 //     or resets as native would; a native client pointed at a Go listener
 //     (with a test consumer's key state under integration/fixture) completes
-//     the CephX ticket exchange and delivers its first message. Stock OSD, MDS
-//     and MGR peers depend on the feature-advertisement decision and on the
-//     service-traffic part, and are recorded as refusals or deferred until
-//     then.
+//     the CephX ticket exchange and delivers its first message. A stock MGR
+//     accepts the mon-mgrc session with the admission-only bits of the
+//     feature-advertisement decision. Stock OSD and MDS peers require PGID64,
+//     and an OSD OSDENC, which part 3 advertises, so their sessions are part-3
+//     fixtures and are recorded as refusals until then.
 //
 // # Part 2: MON-to-MON quorum and store synchronization
 //
@@ -539,11 +609,11 @@
 //
 // Stock exchanges are grouped by what the stock MON checks of the sender, from
 // the pinned dispatch path (Monitor::_ms_dispatch, Monitor::dispatch_op and
-// the handlers named). Every group also depends on the feature-advertisement
-// decision: a MON-peer session needs SERVER_LUMINOUS at the handshake, and
-// some handlers gate on the quorum features. Until that decision, part 2
-// claims native-vector and refusal evidence where the gate refuses, not stock
-// interoperability.
+// the handlers named). Every group uses the MON-peer mask of the
+// feature-advertisement decision: SERVER_LUMINOUS at the handshake and the
+// quorum bits the handlers gate on, all admission-only on MON-peer sessions.
+// Where a stock MON still refuses a peer that advertises them, part 2 claims
+// native-vector and refusal evidence there, not stock interoperability.
 //
 // Exchanges with no sender-membership check (bootstrap and stateless paths).
 // The Go peer needs only an authenticated MON-peer session to the stock MON,
@@ -623,7 +693,8 @@
 // # Unverified
 //
 // Everything above is source-derived. No native observation was made for this
-// contract: neither the stock refusal for the missing quorum bits, nor any
-// feature mask a stock Tentacle quorum actually computes (it depends on its
-// compat set and MonMap), nor the partial-reset race on a MON-peer session.
+// contract: neither whether a stock quorum admits a MON peer that advertises
+// exactly the admission-only bits above, nor any feature mask a stock Tentacle
+// quorum actually computes (it depends on its compat set and MonMap), nor the
+// partial-reset race on a MON-peer session.
 package monrole

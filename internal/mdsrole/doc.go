@@ -233,21 +233,59 @@
 //     skips a standby whose compat cannot write the filesystem's compat, or
 //     whose promotion would change it on a filesystem that is not upgradeable.
 //
-// Decision (messenger features). The MDS-role profiles advertise only bits
-// whose meaning the library implements for the envelopes it codes, as
-// AGENTS.md requires. Part 1 classifies, beside each Go declaration, the bits
-// peers require of the role (UID, PGID64 at the MON session in reverse,
-// SERVER_LUMINOUS at the MGR, OSDREPLYMUX where the MDS requires it of OSDs
-// and MGRs) and the bits that select an encoding the role decodes. This
-// contract grants no admission-only exception; until a bit is classified, a
-// stock refusal is a reported outcome, never interoperability.
+// Decision (messenger features), following the stock MDS's messenger policy
+// for each session type (SPEC.md "Reference and release admission"). The
+// repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
+// (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
+// (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
+// (TestFeatureMasksByRole in internal/session/feature_masks_test.go). A bit a
+// stock peer requires of an MDS is classified below. Admission-only means the
+// bit changes no encoding or behaviour of a message this contract assigns to
+// the library on that session type; it is advertised on that session type
+// only, with the marker bits of its incarnation. Deferred means it is
+// advertised once the named part implements what the bit selects. Each Go
+// session requires of its peer what the stock MDS policy requires of that peer
+// type (first section).
+//
+//   - UID (0). Required by a stock MDS of an MDS peer (lossless_peer(UID),
+//     ceph_mds.cc lines 187-188). No pinned code reads it outside messenger
+//     policies (the only other occurrence is a FeatureMap test instance,
+//     mon/mon_types.h line 124), and MDS code reads no connection feature of
+//     an MDS peer. Admission-only on MDS-peer sessions.
+//   - SERVER_LUMINOUS (21) and its aliases RESEND_ON_SPLIT, RADOS_BACKOFF,
+//     OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS (include/ceph_features.h lines
+//     114-118). Required by a stock MGR of an MDS
+//     (stateless_server(SERVER_LUMINOUS), mgr/DaemonServer.cc lines 184-186).
+//     No message of the MGR session reads bit 21 (MMgrOpen, MMgrReport,
+//     MMgrConfigure and MMgrClose; the metric payloads are consumer bytes);
+//     the aliases are read only by OSD and client code (messages/MOSDOp.h line
+//     343, osd/OSD.cc lines 7618 and 7731, osd/PrimaryLogPG.cc lines 1871 and
+//     2029). Admission-only on the MGR session.
+//   - Nothing else is required at the handshake: a stock MON uses
+//     stateless_server(0) for MDS peers (ceph_mon.cc lines 810-811), a stock
+//     OSD its default stateless_registered_server(0) (ceph_osd.cc line 598)
+//     and ceph-fuse lossless_client(0) for MDS peers (ceph_fuse.cc lines
+//     274-276).
+//
+// Bits that select an encoding the role decodes are deferred to the part that
+// decodes it: PGID64 (9) and MDSENC (29) select the nested MDSMap form of
+// MMDSMap (messages/MMDSMap.h lines 72-75; part 1 on the MON session, part 2
+// between ranks); the bits of the reused internal/osd codecs are stated by
+// part 3; and on CLIENT sessions FLOCK (3) and EXPORT_PEER (37) select
+// MClientCaps' header and MDSENC the MClientReconnect fallback (below), while
+// stock MDS code chooses reply and capability encodings by the client
+// connection's DIRLAYOUTHASH, MDS_INLINE_DATA, MDS_QUOTA and FS_FILE_LAYOUT_V2
+// (mds/CInode.cc lines 4309-4325, mds/Capability.cc lines 167-171,
+// mds/Server.cc lines 1757-1768), all deferred to part 4. Until a bit is
+// advertised, a stock refusal is a reported outcome, never interoperability.
 //
 // Decision (payload claims). mds_features and the CompatSet are claims about
-// the consumer's daemon, supplied by the consumer; the library never defaults
-// them to a stock value. A bit that selects a nested encoding may be claimed
-// only once the part that codes that encoding implements it; whether a
-// consumer may claim daemon behaviour bits is the owner's decision, as for the
-// OSD role's boot claims.
+// the consumer's daemon, supplied by the consumer and never defaulted, as a
+// stock MDS supplies its own (Beacon::_send sends
+// CEPH_FEATURES_SUPPORTED_DEFAULT and the daemon's CompatSet). The library
+// carries the claim unchanged and adds no check of its own; what it makes the
+// MON and stock ranks do (the nested encodings above, standby selection)
+// follows from the claim as it does for a stock daemon's.
 //
 // Decision (nested bytes). The library does not re-encode bytes it does not
 // decode: MDSMap and FSMap bodies, inodes, dirfrags, dentries, locks,

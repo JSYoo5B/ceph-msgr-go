@@ -304,7 +304,15 @@ Never advertise unimplemented features or downgrade security. MON requires a nar
 set of CRUSH-generation bits even for command-only clients; those are admission
 exceptions, not CRUSH support. Do not apply the entire exception to OSD sessions.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
-admission-only exception for both roles. Reject other unsupported requirements.
+admission-only exception for both roles. Daemon-role sessions follow the stock
+daemon's messenger policy for the same session type. A bit a stock peer requires
+of the role that changes no encoding or behaviour inside the role's declared
+message scope is a narrow admission-only exception for that session type only;
+a bit that changes such an encoding or behaviour is advertised only once the part
+implementing it lands. Each role's contract records every such bit with its
+pinned source and outcome. Payload feature claims of a daemon role (boot, beacon
+and election features) are supplied by the consumer and never defaulted, as a
+stock daemon claims its own. Reject other unsupported requirements.
 Selected optimized EC profiles may require explicit primary-first shard numbering;
 MSR and unverified EC profiles do not follow from those results.
 
