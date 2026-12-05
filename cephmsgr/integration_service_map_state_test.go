@@ -65,25 +65,71 @@ func (cell *serviceLifecycleCell) read(t *testing.T, ctx context.Context, label,
 	return m
 }
 
-// report takes the Go state, then the native state, then the samples.
+// report takes the Go state, then the native state, then the holders' states,
+// then the samples, and returns them as the failure message's text.
 func (cell *serviceLifecycleCell) report(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(ServiceMap) bool) string {
 	t.Helper()
-	state := cell.goState()
-	native := cell.nativeState(t, label)
-	return fmt.Sprintf("%s; %s; %s; %s", state, native, cell.holderStates(), serviceLifecycleObserve(t, cell.control, token, s, 15*time.Second, accept))
+	return cell.collect(t, label, token, s, accept).String()
+}
+
+// serviceLifecycleReport is what a failed read of the cell reports. Native
+// is the fixture's receipt when NativeUnread is empty; NativeUnread is the
+// text that replaces it otherwise.
+type serviceLifecycleReport struct {
+	Go           serviceLifecycleGoState
+	Native       serviceLifecycleNative
+	NativeUnread string
+	Holders      []serviceLifecycleHolder
+	Samples      serviceLifecycleSamples
+}
+
+// serviceLifecycleHolder is one started holder's observation: its receipt,
+// or the error that left it unread.
+type serviceLifecycleHolder struct {
+	Name    string
+	Receipt nativeServiceHolderReceipt
+	Err     error
+}
+
+func (h serviceLifecycleHolder) String() string {
+	return serviceLifecycleHolderState(h.Name, h.Receipt, h.Err)
+}
+
+func (r serviceLifecycleReport) String() string {
+	native := r.NativeUnread
+	if native == "" {
+		native = r.Native.String()
+	}
+	holders := make([]string, len(r.Holders))
+	for i, h := range r.Holders {
+		holders[i] = h.String()
+	}
+	return fmt.Sprintf("%s; %s; %s; %s", r.Go, native, strings.Join(holders, ", "), r.Samples)
+}
+
+// collect takes the observations report formats, in the same order. The
+// failure-report control (integration_service_map_failure_report_test.go)
+// checks them on a live failing read.
+func (cell *serviceLifecycleCell) collect(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(ServiceMap) bool) serviceLifecycleReport {
+	t.Helper()
+	r := serviceLifecycleReport{Go: cell.goState()}
+	r.Native, r.NativeUnread = cell.nativeReceipt(t, label)
+	r.Holders = cell.holderStates()
+	r.Samples = serviceLifecycleObserve(t, cell.control, token, s, 15*time.Second, accept)
+	return r
 }
 
 // holderStates observes every started holder: whether its process is alive
 // or why it exited, and whether the MGR's received map lists it.
-func (cell *serviceLifecycleCell) holderStates() string {
+func (cell *serviceLifecycleCell) holderStates() []serviceLifecycleHolder {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	states := make([]string, len(cell.holders))
+	states := make([]serviceLifecycleHolder, len(cell.holders))
 	for i, token := range cell.holders {
 		r, err := observeNativeServiceHolder(ctx, cell.control, token, "observe")
-		states[i] = serviceLifecycleHolderState(fmt.Sprintf("holder %c", 'A'+i), r, err)
+		states[i] = serviceLifecycleHolder{Name: fmt.Sprintf("holder %c", 'A'+i), Receipt: r, Err: err}
 	}
-	return strings.Join(states, ", ")
+	return states
 }
 
 func serviceLifecycleHolderState(name string, r nativeServiceHolderReceipt, err error) string {
@@ -157,6 +203,7 @@ func (s serviceLifecycleGoState) String() string {
 // message names; the receipt also keeps the log windows.
 type serviceLifecycleNative struct {
 	Label      string    `json:"label"`
+	Since      time.Time `json:"since"`
 	Until      time.Time `json:"until"`
 	LogsUntil  time.Time `json:"logs_until"`
 	ObservedAt time.Time `json:"observed_at"`
@@ -289,16 +336,26 @@ func (n serviceLifecycleNative) String() string {
 // cell's context ended, and summarizes the receipt.
 func (cell *serviceLifecycleCell) nativeState(t *testing.T, label string) string {
 	t.Helper()
+	n, unread := cell.nativeReceipt(t, label)
+	if unread != "" {
+		return unread
+	}
+	return n.String()
+}
+
+// nativeReceipt requests and reads the receipt nativeState summarizes;
+// unread is the text that replaces the summary when it cannot be read.
+func (cell *serviceLifecycleCell) nativeReceipt(t *testing.T, label string) (n serviceLifecycleNative, unread string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	until := time.Now()
 	global := cell.client.Snapshot().GlobalID
 	if err := testcluster.RequestControl(ctx, cell.control, "service-map-lifecycle-state", "service-map-lifecycle-state-completed",
 		label, fmt.Sprint(cell.since.UnixMilli()), fmt.Sprint(until.UnixMilli()), fmt.Sprint(global)); err != nil {
-		return fmt.Sprintf("native state unread (%v)", err)
+		return n, fmt.Sprintf("native state unread (%v)", err)
 	}
 	data, err := os.ReadFile(filepath.Join(cell.control, "service-map-lifecycle-state.json"))
-	var n serviceLifecycleNative
 	if err == nil && len(data) > 32<<20 {
 		err = fmt.Errorf("receipt of %d bytes", len(data))
 	}
@@ -309,9 +366,9 @@ func (cell *serviceLifecycleCell) nativeState(t *testing.T, label string) string
 		err = fmt.Errorf("receipt label %q", n.Label)
 	}
 	if err != nil {
-		return fmt.Sprintf("native state receipt unread (%v)", err)
+		return serviceLifecycleNative{}, fmt.Sprintf("native state receipt unread (%v)", err)
 	}
-	return n.String()
+	return n, ""
 }
 
 // The receipt is the fixture's serviceMapLifecycleStateReceipt
