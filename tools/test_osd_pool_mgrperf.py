@@ -40,6 +40,8 @@ class MgrPerfWorkloadTests(unittest.TestCase):
                 self.assertEqual((result["global_id"], result["ops"], result["bytes"]), (4242, 6, 10758))
                 self.assertEqual(lib.rados_write_full.call_count, 3)
                 self.assertEqual(lib.rados_read.call_count, 3)
+        # The pinned binding bounds rados_connect only by client_mount_timeout.
+        rados.connect.assert_called_once_with(timeout=5, mount_timeout=5)
         lib.rados_ioctx_destroy.assert_called_once_with("io")
         lib.rados_shutdown.assert_called_once_with("handle")
         if write_error:

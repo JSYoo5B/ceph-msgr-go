@@ -24,7 +24,7 @@ def mode_mgrperf(rados, cluster, request, out):
     lib.rados_get_instance_id.argtypes, lib.rados_get_instance_id.restype = [C.c_void_p], C.c_uint64
     lib.rados_read.argtypes = [C.c_void_p, C.c_char_p, C.c_void_p, C.c_size_t, C.c_uint64]
     lib.rados_read.restype = C.c_int
-    native = rados.connect(timeout=5)
+    native = rados.connect(timeout=5, mount_timeout=5)
     io = None
     namespace = "mgr-perf-" + uuid.uuid4().hex
     rows = []
