@@ -48,6 +48,25 @@ stage-3 path is a test fixture, not product code. Stage-3 protocols are
 verified against stock daemons like every other path. #131 specifies the MGR
 endpoint as the first stage-3 work.
 
+#372 specifies the OSD role and is planned work; no OSD-role path is
+implemented. The library would own the OSD-role listeners and connectors for
+the public, cluster and heartbeat addresses with their session policies (a
+lossless OSD-to-OSD cluster session, lossy heartbeat sessions, and MON and
+MGR sessions as `osd.<id>`), CephX authorizers between OSDs, and the codecs and
+bounded delivery of the OSD's MON and MGR control messages, `MOSDPing`, and the
+peering, replication, recovery and backfill messages, with their identity
+fields decoded and nested PG state carried as raw bytes. The consumer owns
+heartbeat scheduling and failure decisions, the OSDMap and placement, PG state
+machines, logs and missing sets, persistence, replica decisions, reservations
+and recovery scheduling. #373 implements identity, MON/MGR control and
+heartbeat, #374 peering and replication, #375 recovery and backfill, #398
+client operation traffic at an accepting OSD, and #399 inter-OSD scrub. Stock
+MONs, MGRs and OSDs require Messenger feature bits of an OSD peer that the
+library does not advertise today, and a stock MON's boot gate reads feature
+claims in the boot message. No admission exception beyond the CRUSH bits in
+"Reference and release admission" is granted, so a stock refusal for a missing
+bit or claim is an outcome to report, not interoperability.
+
 ## Implementation priorities
 
 Security, data correctness, cancellation and shutdown regressions take priority
