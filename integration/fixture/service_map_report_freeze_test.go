@@ -65,6 +65,25 @@ func TestServiceMapFreezeChangeReadsBack(t *testing.T) {
 	}
 }
 
+func TestServiceMapFreezePendingNamesTheOwnedDaemons(t *testing.T) {
+	data := `{"ceph-msgr":{"holder-b":{"status_stamp":"0.000000","last_beacon":"0.000000","status":{}},"holder-a":{"status":{}}},"rgw":{"x":{}}}`
+	daemons, err := decodeServiceMapFreezePending([]byte(data), nil)
+	if err != nil || !slices.Equal(daemons, []string{"holder-a", "holder-b"}) {
+		t.Fatalf("daemons %q err %v", daemons, err)
+	}
+	if daemons, err := decodeServiceMapFreezePending([]byte(`{}`), nil); err != nil || daemons == nil || len(daemons) != 0 {
+		t.Fatalf("empty %q %v", daemons, err)
+	}
+	for _, c := range []struct {
+		data string
+		err  error
+	}{{`not json`, nil}, {`null`, nil}, {`{"ceph-msgr":[]}`, nil}, {``, errors.New("exit=1")}} {
+		if _, err := decodeServiceMapFreezePending([]byte(c.data), c.err); err == nil {
+			t.Errorf("%q %v accepted", c.data, c.err)
+		}
+	}
+}
+
 // The control's receipt is copied with the fixture's diagnostics.
 func TestSaveMetadataCopiesTheReportFreezeReceipt(t *testing.T) {
 	out, diagnostics := t.TempDir(), t.TempDir()
