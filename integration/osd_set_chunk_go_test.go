@@ -145,10 +145,10 @@ type setChunkGoRecord struct {
 // leaves both references and the poll expires; a deleted or emptied source
 // fails setChunkGoSourceKept.
 //
-// Not verified: other profiles, a live lost reply (the synthetic transport
-// test covers it), scoped identities, EC and tier source pools, snapshot
-// clones, overwrites of a chunked manifest, a source with several chunks or no
-// local bytes, and replay after a lost UNSET_MANIFEST reply.
+// A live withheld SET_CHUNK reply is TestCephManifestSetChunkLostReplyIntegration.
+// Not verified: other profiles, scoped identities, EC and tier source pools,
+// snapshot clones, overwrites of a chunked manifest, a source with several
+// chunks or no local bytes, and a lost UNSET_MANIFEST reply.
 //
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdsetchunkgo key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
 //scenario:covers CLIENT to OSD
