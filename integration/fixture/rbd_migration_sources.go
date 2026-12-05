@@ -360,8 +360,8 @@ def observe(key, parent_snap):
     return view
 
 cluster = rados.Rados(conffile='/tmp/ceph-msgr-test/ceph.conf', rados_id=identity[len('client.'):],
-                      conf={'key': NATIVE_KEY, 'rbd_cache': 'false', 'log_to_stderr': 'false', 'err_to_stderr': 'true', 'rbd_default_clone_format': '2'})
-cluster.connect(timeout=30)
+                      conf={'key': NATIVE_KEY, 'client_mount_timeout': '30', 'rbd_cache': 'false', 'log_to_stderr': 'false', 'err_to_stderr': 'true', 'rbd_default_clone_format': '2'})
+cluster.connect()
 out = {'action': action, 'token': token, 'request_id': int(request_id), 'pool': pool, 'native_global_id': cluster.get_instance_id()}
 ioctxs = {}
 try:

@@ -1202,7 +1202,7 @@ trim_lines, trim_matched = [], [0]
 LAGGY_LINE = re.compile(r'^\S+ +[0-9a-f]+ +(-?[0-9]+) JournalMetadata: 0x[0-9a-f]+ ((?:schedule_laggy_clients_disconnect|operator\(\)): \S+: (?:scheduling disconnect|flagging disconnected))$')
 LAGGY_LINES = 16
 laggy_lines, laggy_matched = [], [0]
-conf = {'key': NATIVE_KEY, 'rbd_cache': 'false', 'log_to_stderr': 'false', 'err_to_stderr': 'true'}
+conf = {'key': NATIVE_KEY, 'client_mount_timeout': '30', 'rbd_cache': 'false', 'log_to_stderr': 'false', 'err_to_stderr': 'true'}
 if JOURNAL_POOL:
     # librbd creates the journal's data objects in rbd_journal_pool
     # (librbd/image/CreateRequest.cc, librbd/journal/CreateRequest.cc).
@@ -1263,7 +1263,7 @@ def lock_log():
     return {'present': True, 'matched': matched, 'truncated': over_cap or matched > len(lines), 'over_cap': over_cap, 'lines': lines}
 
 cluster = rados.Rados(conffile=CONF, rados_id=identity[len('client.'):], conf=conf)
-cluster.connect(timeout=30)
+cluster.connect()
 out = {'action': action, 'token': token, 'request_id': int(request_id), 'pool': pool, 'image': name, 'native_global_id': cluster.get_instance_id(),
        'started_ns': time.time_ns()}
 try:
