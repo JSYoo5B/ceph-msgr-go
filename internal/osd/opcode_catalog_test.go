@@ -27,9 +27,15 @@ const (
 	// legacyFormat: a current server path for a pre-OMAP (tmap) or
 	// namespace-unaware format whose replacement is implemented.
 	legacyFormat
-	// cacheTierDependent: a librados primitive meaningful only with a
-	// configured hit set; it needs a native cache-tier fixture first (#8).
-	cacheTierDependent
+	// hitSetAgentData: a librados PG read of the hit sets that the tier
+	// agent records for its promotion and eviction decisions
+	// (PrimaryLogPG::do_pg_op, hit_set_setup). It returns data only when a
+	// pool sets hit_set_type, hit_set_period and hit_set_count; that cache
+	// algorithm configuration is optional, and no client I/O path, cache-tier
+	// operation or manifest operation needs it. The supported cache-tier
+	// subset, including the owned writeback tier without a hit set, does not
+	// depend on it.
+	hitSetAgentData
 )
 
 // tentacleOpcodes is the closed CEPH_OSD_OP_* enum of the pinned source,
@@ -120,8 +126,8 @@ var tentacleOpcodes = []struct {
 	{"CALL", 0x1401, implemented},
 	{"PGLS", 0x1501, legacyFormat}, // PGNLS is the namespace-aware form.
 	{"PGLS_FILTER", 0x1502, legacyFormat},
-	{"PG_HITSET_LS", 0x1503, cacheTierDependent},
-	{"PG_HITSET_GET", 0x1504, cacheTierDependent},
+	{"PG_HITSET_LS", 0x1503, hitSetAgentData},
+	{"PG_HITSET_GET", 0x1504, hitSetAgentData},
 	{"PGNLS", 0x1505, implemented},
 	{"PGNLS_FILTER", 0x1506, implemented},
 	{"SCRUBLS", 0x1507, implemented},
@@ -137,7 +143,7 @@ func TestOpcodeCatalogMatchesTheEncoder(t *testing.T) {
 		if names[op.name] || status[op.code] != 0 {
 			t.Fatalf("duplicate opcode %s %#x", op.name, op.code)
 		}
-		if op.status < implemented || op.status > cacheTierDependent {
+		if op.status < implemented || op.status > hitSetAgentData {
 			t.Fatalf("%s has no status", op.name)
 		}
 		names[op.name], status[op.code] = true, op.status
