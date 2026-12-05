@@ -71,6 +71,9 @@ type omapNativeInput struct {
 	Entries       []omapNativeEntry  `json:"entries,omitempty"`
 	Operations    []omapNativeAction `json:"operations,omitempty"`
 	InventoryKeys [][]byte           `json:"inventory_keys,omitempty"`
+	// InventoryPages bounds the oracle's own GETVALS2 inventory pages; zero
+	// keeps its one-page default, which refuses a truncated inventory.
+	InventoryPages int `json:"inventory_pages,omitempty"`
 }
 
 type omapNativeVector struct {
@@ -89,6 +92,9 @@ type omapNativeVector struct {
 type omapNativeSnapshot struct {
 	nativeXattrSnapshot
 	Omap *omapNativeVector `json:"omap"`
+	// Continuation holds the inventory pages after a server-capped first
+	// page (omapNativeInput.InventoryPages).
+	Continuation []omapNativeVector `json:"omap_continuation,omitempty"`
 }
 
 type omapNativeReceipt struct {
