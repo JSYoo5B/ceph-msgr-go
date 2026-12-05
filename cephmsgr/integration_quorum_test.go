@@ -22,6 +22,27 @@ func controlFixtureMonitors(ctx context.Context, control string, start bool) err
 	return testcluster.RequestControl(ctx, control, request, response)
 }
 
+// nativeQuorum asks the fixture's settled-election barrier for the quorum of
+// the named MONs over the client's last authenticated MON map (members and
+// epoch), and returns its receipt.
+func nativeQuorum(ctx context.Context, c *Client, control, label string, quorum []string) (testcluster.MonitorElectionReceipt, error) {
+	state := c.Snapshot()
+	expected := testcluster.MonitorElectionExpectation{FSID: state.FSID, Epoch: state.Monitor.MapEpoch, Quorum: quorum, Label: label}
+	for _, m := range state.Monitor.Members {
+		expected.Members = append(expected.Members, testcluster.MonitorElectionMember{Name: m.Name, Rank: m.Rank})
+	}
+	return testcluster.SettleMonitorElection(ctx, control, expected)
+}
+
+// monitorNames are the members of the client's last authenticated MON map.
+func monitorNames(c *Client) []string {
+	var names []string
+	for _, m := range c.Snapshot().Monitor.Members {
+		names = append(names, m.Name)
+	}
+	return names
+}
+
 func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 	call, prefix := c.MonCommand, "status"
 	if mgr {
@@ -55,6 +76,12 @@ func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 // waits for an admitted MON, and exact-name targets are resolved from maps
 // that need one, so the running manager is never reached.
 //
+// The stock MONs are observed natively in each cycle: the full quorum, its
+// leader and election epoch before the stop; while every MON is stopped, a
+// native quorum read through all of them that no MON answers; and after the
+// restart, the full quorum again in a later election at the same MON map
+// epoch.
+//
 //scenario:row mon-mgr.aes.ip4.crc.host.t-suite-afb7b2 key=aes service=aes mode=crc family=4 stress= runtime=host test_run=^TestCeph(CompleteMonitorOutage|NamedMonitorTell|NamedManagerTell)Integration$
 //scenario:row mon-mgr.aes256k.ip4.host.t-suite-afb7b2 key=aes256k service=aes256k family=4 stress= runtime=host test_run=^TestCeph(CompleteMonitorOutage|NamedMonitorTell|NamedManagerTell)Integration$
 //scenario:covers CLIENT to MON/MGR
@@ -62,7 +89,7 @@ func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 //fixture:shareable stops and starts all MONs 3 times; start waits for 3-MON quorum and an MGR read succeeds after each
 func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 	baseline := runtime.NumGoroutine()
-	c, ctx := fixtureClient(t, 2*time.Minute)
+	c, ctx := fixtureClient(t, 4*time.Minute)
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
 		t.Fatal(err)
@@ -74,6 +101,11 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 		if manager == "" {
 			t.Fatal("no active manager name before the outage")
 		}
+		names := monitorNames(c)
+		baseline, err := nativeQuorum(ctx, c, control, "baseline", names)
+		if err != nil {
+			t.Fatal("native quorum before the outage", err)
+		}
 		if err := controlFixtureMonitors(ctx, control, false); err != nil {
 			t.Fatal("stop all MONs", err)
 		}
@@ -81,6 +113,10 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 		case <-old.Done():
 		case <-ctx.Done():
 			t.Fatal("old MON session remained open", ctx.Err())
+		}
+		outage, err := testcluster.ObserveMonitorOutage(ctx, control, names)
+		if err != nil {
+			t.Fatal("native read during the complete MON outage", err)
 		}
 		// With no MON reachable, every command channel of the client waits
 		// for MON admission and ends with the caller's deadline: known not to
@@ -130,7 +166,12 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 				t.Fatal("restarted MONs did not release callers", ctx.Err())
 			}
 		}
-		t.Logf("complete MON outage/recovery cycle=%d passed", cycle+1)
+		restored, err := nativeQuorum(ctx, c, control, "restarted", names)
+		if err != nil || restored.First.ElectionEpoch <= baseline.Second.ElectionEpoch {
+			t.Fatal("native quorum after the complete MON outage", baseline.Second.ElectionEpoch, restored.First.ElectionEpoch, err)
+		}
+		t.Logf("complete MON outage/recovery cycle=%d passed; native: election %d leader %s, outage read exit=%d timed_out=%t, election %d leader %s, MON map %d",
+			cycle+1, baseline.Second.ElectionEpoch, baseline.Second.Leader, outage.ExitCode, outage.TimedOut, restored.Second.ElectionEpoch, restored.Second.Leader, restored.Second.MapEpoch)
 	}
 	c.Close()
 	if after := runtime.NumGoroutine(); after > baseline+4 {
