@@ -48,6 +48,23 @@ stage-3 path is a test fixture, not product code. Stage-3 protocols are
 verified against stock daemons like every other path. #131 specifies the MGR
 endpoint as the first stage-3 work.
 
+#369 specifies the MON role and is planned work; no MON-role path is
+implemented. The library would own the MON listener and its per-peer session
+policies (a lossless, reconnecting MON-to-MON session; stateless server
+sessions for OSD, MDS, MGR and clients), the CephX inputs a MON accepts (the
+shared `mon.` key with the all-ones secret ID for MON peers, and the server
+half of the CephX ticket exchange for every other peer), and the codecs and
+bounded delivery of the MON-to-MON and the client and daemon service messages.
+The consumer owns elections, Paxos and every consensus decision, KeyServer
+state (entity secrets, caps, rotating secrets and global ID allocation), map
+construction and every reply's content. #370 implements the sessions and
+authentication, #371 the MON-to-MON quorum and store-synchronization
+messages, and #395 the client and daemon service messages. Stock peers require
+Messenger and quorum feature bits that the library does not advertise today.
+No admission exception beyond the CRUSH bits in "Reference and release
+admission" is granted, so a stock peer's refusal for a missing bit is an
+outcome to report, not interoperability.
+
 ## Implementation priorities
 
 Security, data correctness, cancellation and shutdown regressions take priority
