@@ -42,8 +42,13 @@ Modes:
 Only ``status``, ``mon dump`` and ``mon getmap`` are sent, as client.test.
 Of a ``status`` reply only its ``monmap`` and ``servicemap`` sections are
 kept. The map file lives in a private temporary directory removed on exit.
-Run every mode under an external timeout; a MON command is also bounded by
-``rados_mon_op_timeout``.
+Run every mode under an external timeout. Every handle also bounds its
+connect with ``client_mount_timeout`` and each MON command with
+``rados_mon_op_timeout``. The pinned Python binding ignores the timeout
+argument of ``Rados.connect`` (src/pybind/rados/rados.pyx), and the pinned
+RadosClient::connect gives its bootstrap MonClient and then its own MonClient
+each ``client_mount_timeout`` (default 300 s) to authenticate, so without the
+option a handle bound to a stopped MON ran into the caller's external timeout.
 """
 
 import datetime
@@ -59,8 +64,9 @@ import threading
 MODES = ("query", "interrupt")
 MON_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 TOKEN = re.compile(r"[0-9a-f]{32}")
-# Seconds a bound command may wait (rados_mon_op_timeout) and a handle may
-# take to connect (client_mount_timeout).
+# Seconds a command may wait (rados_mon_op_timeout) and each of a handle's
+# two MonClient authentications may take while it connects
+# (client_mount_timeout).
 OP_TIMEOUT = 15
 CONNECT_TIMEOUT = 10
 STATUS_SECTIONS = ("monmap", "servicemap")
@@ -118,14 +124,19 @@ def bind(dump, name):
     return epoch, rank, "[" + ",".join(addresses) + "]"
 
 
-def bound_conf(root, monmap, rank):
-    return {"keyring": str(root / "keyring"), "monmap": str(monmap), "mon_client_target_rank": str(rank),
+def unbound_conf(root):
+    # Every handle's own bounds; ceph.conf names all MONs.
+    return {"keyring": str(root / "keyring"), "client_mount_timeout": str(CONNECT_TIMEOUT),
             "rados_mon_op_timeout": str(OP_TIMEOUT)}
+
+
+def bound_conf(root, monmap, rank):
+    return dict(unbound_conf(root), monmap=str(monmap), mon_client_target_rank=str(rank))
 
 
 def reference_conf(root, addresses):
     # The former per-MON read: `ceph -m <the MON's addresses> status`.
-    return {"keyring": str(root / "keyring"), "mon_host": addresses, "rados_mon_op_timeout": str(OP_TIMEOUT)}
+    return dict(unbound_conf(root), mon_host=addresses)
 
 
 def reduce_status(code, payload, status):
@@ -151,14 +162,11 @@ class Native:
 
         client = rados.Rados(name="client.test", conffile=str(self.root / "ceph.conf"), conf=conf)
         try:
-            client.connect(timeout=CONNECT_TIMEOUT)
+            client.connect()
         except BaseException:
             client.shutdown()
             raise
         return client
-
-    def unbound(self):
-        return {"keyring": str(self.root / "keyring"), "rados_mon_op_timeout": str(OP_TIMEOUT)}
 
     def command(self, client, command):
         return client.mon_command(json.dumps(command), b"")
@@ -172,7 +180,7 @@ def fetch_binding(native, mon, directory):
     the MON's addresses; the record carries an error instead when unbound."""
     record = {"started": stamp()}
     try:
-        client = native.open(native.unbound())
+        client = native.open(unbound_conf(native.root))
         try:
             code, payload, status = native.command(client, {"prefix": "mon dump", "format": "json"})
             if code != 0:
