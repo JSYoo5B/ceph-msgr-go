@@ -170,8 +170,8 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 		if err != nil || restored.First.ElectionEpoch <= baseline.Second.ElectionEpoch {
 			t.Fatal("native quorum after the complete MON outage", baseline.Second.ElectionEpoch, restored.First.ElectionEpoch, err)
 		}
-		t.Logf("complete MON outage/recovery cycle=%d passed; native: election %d leader %s, outage read exit=%d timed_out=%t, election %d leader %s, MON map %d",
-			cycle+1, baseline.Second.ElectionEpoch, baseline.Second.Leader, outage.ExitCode, outage.TimedOut, restored.Second.ElectionEpoch, restored.Second.Leader, restored.Second.MapEpoch)
+		t.Logf("complete MON outage/recovery cycle=%d passed; native: election %d leader %s, outage read %s (exit=%d, %q), election %d leader %s, MON map %d",
+			cycle+1, baseline.Second.ElectionEpoch, baseline.Second.Leader, outage.Outcome, outage.ExitCode, outage.Stderr, restored.Second.ElectionEpoch, restored.Second.Leader, restored.Second.MapEpoch)
 	}
 	c.Close()
 	if after := runtime.NumGoroutine(); after > baseline+4 {

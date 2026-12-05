@@ -104,9 +104,9 @@ type MonitorOutage struct {
 	RequestID     string    `json:"request_id"`
 	ObservedAt    time.Time `json:"observed_at"`
 	Monitors      []string  `json:"monitors"`
-	Answered      bool      `json:"answered"`
+	Outcome       string    `json:"outcome"`
 	ExitCode      int       `json:"exit_code"`
-	TimedOut      bool      `json:"timed_out"`
+	Stderr        string    `json:"stderr"`
 }
 
 // ObserveMonitorOutage asks the fixture for one native quorum read while the
@@ -125,7 +125,8 @@ func ObserveMonitorOutage(ctx context.Context, control string, monitors []string
 }
 
 // CheckMonitorOutage accepts an outage receipt only for request id, over
-// exactly the named MONs, when no MON answered the read.
+// exactly the named MONs, when the native CLI reported its own connect
+// timeout: no MON answered the read.
 func CheckMonitorOutage(data []byte, id string, monitors []string) (MonitorOutage, error) {
 	var receipt MonitorOutage
 	if len(data) > 16<<10 || json.Unmarshal(data, &receipt) != nil || receipt.SchemaVersion != 1 || receipt.RequestID != id || receipt.ObservedAt.IsZero() {
@@ -134,8 +135,11 @@ func CheckMonitorOutage(data []byte, id string, monitors []string) (MonitorOutag
 	if !slices.Equal(receipt.Monitors, slices.Sorted(slices.Values(monitors))) {
 		return MonitorOutage{}, fmt.Errorf("native MON outage read names MONs %v, not %v", receipt.Monitors, monitors)
 	}
-	if receipt.Answered || !receipt.TimedOut && receipt.ExitCode == 0 {
+	if receipt.Outcome == "answered" {
 		return MonitorOutage{}, errors.New("a MON answered the native quorum read during the complete outage")
+	}
+	if receipt.Outcome != "connect-timeout" || receipt.ExitCode != 1 || receipt.Stderr == "" {
+		return MonitorOutage{}, fmt.Errorf("native MON outage read outcome %q (exit %d, stderr %q) is not a connect timeout", receipt.Outcome, receipt.ExitCode, receipt.Stderr)
 	}
 	return receipt, nil
 }

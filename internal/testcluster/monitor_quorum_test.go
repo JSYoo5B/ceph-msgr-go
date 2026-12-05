@@ -53,13 +53,14 @@ func TestCheckMonitorElectionReceiptAcceptsOnlyItsOwnStableRequest(t *testing.T)
 }
 
 func TestCheckMonitorOutageRequiresNoAnswerFromTheNamedMonitors(t *testing.T) {
-	receipt := func(answered, timedOut bool, code int, monitors ...string) []byte {
-		data, err := json.Marshal(MonitorOutage{SchemaVersion: 1, RequestID: "9", ObservedAt: time.Unix(1700000000, 0), Monitors: monitors, Answered: answered, ExitCode: code, TimedOut: timedOut})
+	receipt := func(outcome string, code int, stderr string, monitors ...string) []byte {
+		data, err := json.Marshal(MonitorOutage{SchemaVersion: 1, RequestID: "9", ObservedAt: time.Unix(1700000000, 0), Monitors: monitors, Outcome: outcome, ExitCode: code, Stderr: stderr})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return data
 	}
+	const timeout = "timed out"
 	monitors := []string{"c", "a", "b"}
 	for _, c := range []struct {
 		name string
@@ -67,12 +68,13 @@ func TestCheckMonitorOutageRequiresNoAnswerFromTheNamedMonitors(t *testing.T) {
 		id   string
 		ok   bool
 	}{
-		{"connect failure", receipt(false, false, 1, "a", "b", "c"), "9", true},
-		{"supervisor timeout", receipt(false, true, 0, "a", "b", "c"), "9", true},
-		{"answered", receipt(true, false, 0, "a", "b", "c"), "9", false},
-		{"exit zero", receipt(false, false, 0, "a", "b", "c"), "9", false},
-		{"other request", receipt(false, false, 1, "a", "b", "c"), "8", false},
-		{"other MONs", receipt(false, false, 1, "a", "b"), "9", false},
+		{"connect timeout", receipt("connect-timeout", 1, timeout, "a", "b", "c"), "9", true},
+		{"answered", receipt("answered", 0, "", "a", "b", "c"), "9", false},
+		{"unclassified failure", receipt("", 1, "Error EACCES: access denied", "a", "b", "c"), "9", false},
+		{"connect timeout with another exit code", receipt("connect-timeout", 13, timeout, "a", "b", "c"), "9", false},
+		{"connect timeout without stderr", receipt("connect-timeout", 1, "", "a", "b", "c"), "9", false},
+		{"other request", receipt("connect-timeout", 1, timeout, "a", "b", "c"), "8", false},
+		{"other MONs", receipt("connect-timeout", 1, timeout, "a", "b"), "9", false},
 	} {
 		if _, err := CheckMonitorOutage(c.data, c.id, monitors); (err == nil) != c.ok {
 			t.Error("outage receipt", c.name, err)
