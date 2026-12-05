@@ -170,13 +170,6 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 			t.Fatal("preparation bypassed unavailable MON admission", err)
 		}
 	}
-	// The paused MON's peers detect its silence on their own: the two others
-	// form a later election without it while it stays paused.
-	remaining := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
-	degraded, err := nativeQuorum(ctx, c, control, "degraded", remaining)
-	if err != nil || degraded.First.ElectionEpoch <= baseline.Second.ElectionEpoch {
-		t.Fatal("native quorum while the MON is paused", baseline.Second.ElectionEpoch, degraded.First.ElectionEpoch, err)
-	}
 	blockReconnect.Store(false)
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("MON command after open socket silence", err)
@@ -198,6 +191,16 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 		if err := wait(ctx); err != nil {
 			t.Fatal("preparation after actual MON silence", err)
 		}
+	}
+	// The paused MON's peers detect its silence on their own: the two others
+	// form a later election without it while it stays paused. This is read
+	// after the client recovered, so the client is offline no longer than
+	// before: past the fixture's 12 s AUTH ticket its global_id reclaim proof
+	// would expire and the MONs refuse it with -13.
+	remaining := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
+	degraded, err := nativeQuorum(ctx, c, control, "degraded", remaining)
+	if err != nil || degraded.First.ElectionEpoch <= baseline.Second.ElectionEpoch {
+		t.Fatal("native quorum while the MON is paused", baseline.Second.ElectionEpoch, degraded.First.ElectionEpoch, err)
 	}
 	if _, err := lease.End(ctx, "resume"); err != nil {
 		t.Fatal("resume paused fixture MON", err)
