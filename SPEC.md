@@ -45,8 +45,11 @@ lifecycle. Aggregation (such as PGMap), placement, modules, elections, Paxos,
 key serving and orchestration belong above the library; a stock daemon remains
 the authority for what the library only carries. A fake daemon used to drive a
 stage-3 path is a test fixture, not product code. Stage-3 protocols are
-verified against stock daemons like every other path. #131 specifies the MGR
-endpoint as the first stage-3 work.
+verified against stock daemons like every other path. The MGR role's contract
+is in the doc comments of its code (`cephmsgr/mgr_daemon.go`,
+`cephmsgr/mgr_listener.go` and the MGR message codecs in `internal/msgr`). The
+MON, OSD and MDS roles are not implemented yet; their contracts are the package
+documentation of `internal/monrole`, `internal/osdrole` and `internal/mdsrole`.
 
 ## Implementation priorities
 
@@ -301,7 +304,15 @@ Never advertise unimplemented features or downgrade security. MON requires a nar
 set of CRUSH-generation bits even for command-only clients; those are admission
 exceptions, not CRUSH support. Do not apply the entire exception to OSD sessions.
 CRUSH_V2 (bit 36), required by MON and OSD when an EC rule exists, is a narrow
-admission-only exception for both roles. Reject other unsupported requirements.
+admission-only exception for both roles. Daemon-role sessions follow the stock
+daemon's messenger policy for the same session type. A bit a stock peer requires
+of the role that changes no encoding or behaviour inside the role's declared
+message scope is a narrow admission-only exception for that session type only;
+a bit that changes such an encoding or behaviour is advertised only once the part
+implementing it lands. Each role's contract records every such bit with its
+pinned source and outcome. Payload feature claims of a daemon role (boot, beacon
+and election features) are supplied by the consumer and never defaulted, as a
+stock daemon claims its own. Reject other unsupported requirements.
 Selected optimized EC profiles may require explicit primary-first shard numbering;
 MSR and unverified EC profiles do not follow from those results.
 
@@ -331,8 +342,11 @@ codec formats and their source are documented in `internal/msgr/compression.go`.
 Preserve feature negotiation, addresses, nonces, request/session identity,
 sequence/ACK, keepalive, reconnect/reset and loss semantics. Apply bounded parser
 and cryptographic tests, independent native vectors, fuzzing, race checks and
-actual authentication/renewal/failover tests. MON/MGR/OSD do not implement cookie
-resume here; the opt-in MDS resume contract is separate.
+actual authentication/renewal/failover tests. CLIENT sessions to MON, MGR and OSD
+are lossy and do not resume by cookie, as librados does not; the opt-in resume
+contract of the CLIENT session to an MDS is separate. Daemon-role sessions whose
+stock policy is lossless (MON peers, OSD cluster peers, MDS peers and an
+accepting MDS's client sessions) resume by cookie as the stock daemon does.
 
 ## Raw maps and subscriptions
 
