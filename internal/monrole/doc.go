@@ -448,9 +448,10 @@
 //     resumption", WAIT and the connection race of
 //     ProtocolV2::handle_existing_connection and reuse_connection. The current
 //     Accept implements only the stateless server and sends SESSION_RESET to
-//     every reconnect, and SPEC.md "Messenger and CephX" says MON/MGR/OSD do
-//     not implement cookie resume. So this is new capability, scoped to
-//     MON-peer sessions.
+//     every reconnect. A stock MON resumes MON-peer sessions by cookie under
+//     lossless_peer_reuse, so this part implements that resumption for
+//     MON-peer sessions; SPEC.md "Messenger and CephX" scopes the absence of
+//     cookie resume to CLIENT sessions, which stay stateless here.
 //  2. A MON-peer connector with the same lossless policy, presenting gid =
 //     rank and a nonzero client cookie, and handling both reset forms as
 //     native does.

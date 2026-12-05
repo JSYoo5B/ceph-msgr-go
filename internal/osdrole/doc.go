@@ -948,10 +948,11 @@
 // internal/session/handshake.go). Part 2 implements the OSD cluster policy
 // (not lossy, standby, no reset check, the connection race of
 // handle_existing_connection) with every continuation of "Cluster-session
-// reset, restart and resumption" on the shared session code. The MON role
-// plans the same mechanism for MON peers with a reset check (package
-// internal/monrole); whichever lands first owns the shared part and the other
-// reuses it.
+// reset, restart and resumption" on the shared session code, as the stock
+// OSD's lossless_peer policy does; SPEC.md "Messenger and CephX" scopes the
+// absence of cookie resume to CLIENT sessions. The MON role plans the same
+// mechanism for MON peers with a reset check (package internal/monrole);
+// whichever lands first owns the shared part and the other reuses it.
 //
 // Decision (generation). A new generation starts with every session
 // established by CLIENT_IDENT and SERVER_IDENT, including the establishment

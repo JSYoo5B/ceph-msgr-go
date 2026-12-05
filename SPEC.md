@@ -342,8 +342,11 @@ codec formats and their source are documented in `internal/msgr/compression.go`.
 Preserve feature negotiation, addresses, nonces, request/session identity,
 sequence/ACK, keepalive, reconnect/reset and loss semantics. Apply bounded parser
 and cryptographic tests, independent native vectors, fuzzing, race checks and
-actual authentication/renewal/failover tests. MON/MGR/OSD do not implement cookie
-resume here; the opt-in MDS resume contract is separate.
+actual authentication/renewal/failover tests. CLIENT sessions to MON, MGR and OSD
+are lossy and do not resume by cookie, as librados does not; the opt-in resume
+contract of the CLIENT session to an MDS is separate. Daemon-role sessions whose
+stock policy is lossless (MON peers, OSD cluster peers, MDS peers and an
+accepting MDS's client sessions) resume by cookie as the stock daemon does.
 
 ## Raw maps and subscriptions
 
