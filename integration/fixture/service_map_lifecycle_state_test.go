@@ -61,10 +61,9 @@ func TestServiceMapLifecycleDecodersKeepOnlyIdentities(t *testing.T) {
 		t.Fatalf("sessions %+v %v", got, err)
 	}
 	quorum := `{"election_epoch":14,"quorum_names":["b","c"],"quorum_leader_name":"b","monmap":{"mons":[{"name":"b","public_addrs":{"addrvec":[{"type":"v2","addr":"172.18.0.3:3300","nonce":0},{"type":"v1","addr":"172.18.0.3:6789","nonce":0}]}}]}}`
-	q, addresses, err := decodeServiceMapLifecycleQuorum([]byte(quorum), nil)
-	if err != nil || q.Leader != "b" || q.ElectionEpoch != 14 || !reflect.DeepEqual(q.Quorum, []string{"b", "c"}) ||
-		addresses["b"] != "[v2:172.18.0.3:3300/0,v1:172.18.0.3:6789/0]" {
-		t.Fatalf("quorum %+v %v %v", q, addresses, err)
+	q, err := decodeServiceMapLifecycleQuorum([]byte(quorum), nil)
+	if err != nil || q.Leader != "b" || q.ElectionEpoch != 14 || !reflect.DeepEqual(q.Quorum, []string{"b", "c"}) {
+		t.Fatalf("quorum %+v %v", q, err)
 	}
 	mgr := `{"epoch":31,"active_gid":4120,"active_name":"x","available":true,"standbys":[{"gid":4133,"name":"y","available_modules":[]}]}`
 	m, err := decodeServiceMapLifecycleMgrMap([]byte(mgr), nil)
@@ -73,5 +72,17 @@ func TestServiceMapLifecycleDecodersKeepOnlyIdentities(t *testing.T) {
 	}
 	if !serviceLifecycleLabel("failed-recovery") || serviceLifecycleLabel("bad label") || serviceLifecycleLabel("") {
 		t.Fatal("label admission")
+	}
+}
+
+// The log windows end at the later of the requested end and the last read,
+// so the observations they are compared with stay inside them.
+func TestServiceMapLifecycleLogsRunThroughTheObservations(t *testing.T) {
+	requested := time.Date(2026, 12, 2, 3, 16, 0, 0, time.UTC)
+	if got := serviceMapLifecycleLogsUntil(requested, requested.Add(40*time.Second)); !got.Equal(requested.Add(40 * time.Second)) {
+		t.Fatalf("logs until %s", got)
+	}
+	if got := serviceMapLifecycleLogsUntil(requested, requested.Add(-time.Second)); !got.Equal(requested) {
+		t.Fatalf("logs until %s", got)
 	}
 }
