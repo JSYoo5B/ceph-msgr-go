@@ -249,3 +249,49 @@ func TestSettledElectionQueryTimeoutCannotHideUnstoppedOrTruncatedFailure(t *tes
 		}
 	}
 }
+
+// A degraded phase is the majority of the owned MONs that remains while a
+// test holds the others stopped or paused; every other phase is the full
+// owned quorum. The leader is retained, and a leader change within one
+// election epoch restarts the stability window.
+func TestSettledElectionDegradedPhaseAndLeaderIdentity(t *testing.T) {
+	owned := []string{"a", "b", "c"}
+	for _, c := range []struct {
+		label  string
+		quorum []string
+		ok     bool
+	}{
+		{"baseline", []string{"c", "a", "b"}, true},
+		{"baseline", []string{"a", "b"}, false},
+		{"degraded", []string{"b", "c"}, true},
+		{"degraded", []string{"a", "b", "c"}, false},
+		{"degraded", []string{"a"}, false},
+		{"degraded", []string{"a", "spare"}, false},
+		{"resumed", []string{"a", "b", "c"}, true},
+	} {
+		err := electionOwnedQuorum(owned, electionExpectation{Quorum: c.quorum, Label: c.label})
+		if (err == nil) != c.ok {
+			t.Fatal("owned quorum admission", c, err)
+		}
+	}
+	if err := electionExpected(electionExpectation{FSID: "f", Epoch: 1, Members: []electionMember{{"a", 0}}, Quorum: []string{"a"}, Label: "stopped"}); err == nil {
+		t.Fatal("unknown phase label accepted")
+	}
+	expected := electionTestExpected()
+	expected.Members, expected.Epoch, expected.Quorum, expected.Label = expected.Members[:3], 3, []string{"b", "c"}, "degraded"
+	degraded := func(epoch uint64, leader string) []byte {
+		value := electionTestJSON(epoch)
+		value["quorum"], value["quorum_names"], value["quorum_leader_name"] = []uint32{1, 2}, []string{"b", "c"}, leader
+		value["monmap"].(map[string]any)["epoch"], value["monmap"].(map[string]any)["mons"] = uint32(3), expected.Members
+		return electionEncode(t, value)
+	}
+	f := fakeElection{t: t, frames: []electionFrame{
+		{data: degraded(13, "b")},
+		{data: degraded(13, "c"), at: time.Second},
+		{data: degraded(13, "c"), at: 3 * time.Second},
+	}}
+	receipt, err := waitSettledElection(context.Background(), expected, f.backend())
+	if err != nil || f.index != 2 || receipt.First.Leader != "c" || receipt.Second.Leader != "c" || !reflect.DeepEqual(receipt.Second.Quorum, []string{"b", "c"}) {
+		t.Fatal("degraded quorum, leader identity or leader-change window", receipt, f.index, err)
+	}
+}

@@ -35,6 +35,7 @@ type electionObservation struct {
 	ElectionEpoch uint64           `json:"election_epoch"`
 	Members       []electionMember `json:"members"`
 	Quorum        []string         `json:"quorum"`
+	Leader        string           `json:"leader"`
 }
 type electionSettled struct {
 	SchemaVersion int                 `json:"schema_version"`
@@ -69,8 +70,15 @@ func electionMembers(members []electionMember) (map[string]uint32, error) {
 	}
 	return names, nil
 }
+
+// electionLabels are the phases a test asks the barrier for. "baseline" is
+// the full owned quorum before a fault and "degraded" the majority of the
+// owned MONs that remains while the test holds the others stopped or paused;
+// the other labels are the full owned quorum after a change or a restore.
+var electionLabels = []string{"added", "baseline", "degraded", "removed", "restarted", "resumed"}
+
 func electionExpected(expected electionExpectation) error {
-	if expected.FSID == "" || len(expected.FSID) > 128 || expected.Epoch == 0 || !slices.Contains([]string{"added", "removed", "restarted"}, expected.Label) {
+	if expected.FSID == "" || len(expected.FSID) > 128 || expected.Epoch == 0 || !slices.Contains(electionLabels, expected.Label) {
 		return errors.New("invalid native election expectation")
 	}
 	names, err := electionMembers(expected.Members)
@@ -144,6 +152,7 @@ func decodeElection(data []byte, expected electionExpectation) (electionObservat
 	if len(seen) == 0 && *shape.Leader != "" || len(seen) != 0 && !seen[*shape.Leader] {
 		return got, false, errors.New("native election leader is outside quorum")
 	}
+	got.Leader = *shape.Leader
 	slices.Sort(got.Quorum)
 	wantQuorum := slices.Clone(expected.Quorum)
 	slices.Sort(wantQuorum)
@@ -154,8 +163,8 @@ func decodeElection(data []byte, expected electionExpectation) (electionObservat
 // waitSettledElection is the barrier after a MON membership change or restart:
 // two complete native quorum_status reads at least two seconds apart must
 // match the expected FSID, map epoch, members and quorum with one unchanged
-// election epoch. A changed election epoch, incomplete quorum or timed-out
-// read clears the window; schema or identity errors fail. It shows stability
+// election epoch and leader. A changed election epoch or leader, incomplete
+// quorum or timed-out read clears the window; schema or identity errors fail. It shows stability
 // between samples, not the absence of later elections, and never repeats a
 // MON mutation.
 func waitSettledElection(parent context.Context, expected electionExpectation, backend electionBackend) (electionSettled, error) {
@@ -215,7 +224,7 @@ func waitSettledElection(parent context.Context, expected electionExpectation, b
 		}
 		if err != nil || !ready {
 			first = nil
-		} else if first == nil || first.ElectionEpoch != got.ElectionEpoch {
+		} else if first == nil || first.ElectionEpoch != got.ElectionEpoch || first.Leader != got.Leader {
 			copy := got
 			first = &copy
 			firstAt = observedAt
@@ -265,6 +274,25 @@ func electionQueryResult(result ceph.NativeCommandResult, err error) ([]byte, er
 	return result.Stdout, nil
 }
 
+// electionOwnedQuorum admits the expected quorum against the fixture's owned
+// MON identities: all of them, or for "degraded" a strict majority subset
+// (the MONs outside it are the ones the test stopped or paused).
+func electionOwnedQuorum(owned []string, expected electionExpectation) error {
+	owned, quorum := slices.Clone(owned), slices.Clone(expected.Quorum)
+	slices.Sort(owned)
+	slices.Sort(quorum)
+	if expected.Label != "degraded" {
+		if !slices.Equal(owned, quorum) {
+			return errors.New("fixture election quorum differs from owned MON identities")
+		}
+		return nil
+	}
+	if len(quorum) >= len(owned) || len(quorum) <= len(owned)/2 || slices.ContainsFunc(quorum, func(name string) bool { return !slices.Contains(owned, name) }) {
+		return errors.New("degraded election quorum is not a strict majority of owned MON identities")
+	}
+	return nil
+}
+
 func (c *fixtureCluster) settleMonitorElection(ctx context.Context, out, id, input string) error {
 	var expected electionExpectation
 	if len(input) > 16<<10 || json.Unmarshal([]byte(input), &expected) != nil || expected.FSID != c.profile.fsid {
@@ -278,11 +306,8 @@ func (c *fixtureCluster) settleMonitorElection(ctx context.Context, out, id, inp
 	for _, daemon := range monitors {
 		owned = append(owned, daemon.DaemonName)
 	}
-	quorum := slices.Clone(expected.Quorum)
-	slices.Sort(owned)
-	slices.Sort(quorum)
-	if !slices.Equal(owned, quorum) {
-		return errors.New("fixture election quorum differs from owned MON identities")
+	if err := electionOwnedQuorum(owned, expected); err != nil {
+		return err
 	}
 	backend := electionBackend{
 		query: func(call context.Context) ([]byte, error) {
@@ -341,6 +366,10 @@ func (c *fixtureCluster) settleMonitorElection(ctx context.Context, out, id, inp
 var _ = collectDiagnosticFiles(
 	"monitor-election-history.jsonl",
 	"monitor-election-settled-added.json",
+	"monitor-election-settled-baseline.json",
+	"monitor-election-settled-degraded.json",
 	"monitor-election-settled-removed.json",
+	"monitor-election-settled-restarted.json",
+	"monitor-election-settled-resumed.json",
 	"monitor-election-settled.json",
 )
