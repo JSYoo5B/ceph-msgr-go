@@ -114,6 +114,9 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 }
 
 func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *testing.T) {
+	// The WAIT answer is the natively assembled frame: in CRC mode its native
+	// bytes are what the peer writes.
+	nativeWait := nativeWaitFrame(t)
 	for _, kind := range []uint16{cephx.AES, cephx.AES256K} {
 		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 			name := fmt.Sprintf("key%d/mode%d", kind, mode)
@@ -221,8 +224,11 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 						}
 						reconnected = true
 						payload := []byte(nil)
-						if test.answer == msgr.SessionReset {
+						switch test.answer {
+						case msgr.SessionReset:
 							payload = []byte{1}
+						case msgr.Wait:
+							payload = nativeWait.Segments[0]
 						}
 						if err := w.Write(msgr.Frame{Tag: test.answer, Segments: [][]byte{payload}}); err != nil {
 							return err

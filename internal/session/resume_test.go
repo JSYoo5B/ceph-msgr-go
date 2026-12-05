@@ -17,7 +17,8 @@ import (
 
 // Synthetic stateful-resume checks: frame fields follow pinned
 // msg/async/frames_v2.h ReconnectFrame and ProtocolV2 handle_reconnect. They
-// are not native interoperability evidence.
+// are not native interoperability evidence. The WAIT answer is the frame
+// native Ceph v20.2.4 assembles (nativeWaitFrame).
 
 type reconnectFields struct {
 	addresses                                []msgr.Address
@@ -35,6 +36,7 @@ func decodeReconnect(f msgr.Frame) (reconnectFields, error) {
 
 func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 	state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: Features, GlobalID: 42}
+	nativeWait := nativeWaitFrame(t)
 	for name, tc := range map[string]struct {
 		answers []func(reconnectFields) (msgr.Tag, []byte)
 		check   func(*testing.T, []reconnectFields)
@@ -69,7 +71,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			func(reconnectFields) (msgr.Tag, []byte) { return msgr.SessionReset, []byte{1} },
 		}, err: ErrSessionReset},
 		"wait": {answers: []func(reconnectFields) (msgr.Tag, []byte){
-			func(reconnectFields) (msgr.Tag, []byte) { return msgr.Wait, nil },
+			func(reconnectFields) (msgr.Tag, []byte) { return nativeWait.Tag, nativeWait.Segments[0] },
 		}, err: msgr.ErrFrame},
 	} {
 		t.Run(name, func(t *testing.T) {
