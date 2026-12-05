@@ -72,8 +72,12 @@ type OSDOmapAssertion struct {
 // zero for comparisons and mutations; it is not a remote byte limit. Page output is a native
 // set/map followed by a bool more byte; ByKeys output is only a native map;
 // header output is the raw header bytes. Operation Data and RawData preserve
-// those bytes. Callers interpret outputs and choose subsequent pages. There is
-// no automatic pagination or consistency guarantee across separate requests.
+// those bytes. Callers interpret outputs and choose subsequent pages. A page
+// can hold fewer than MaxEntries entries with more set: the OSD clamps the
+// count to osd_max_omap_entries_per_request and stops before the next entry
+// once the page holds osd_max_omap_bytes_per_request bytes, so one entry can
+// exceed that cap; GetOmapValuesByKeys is not capped. There is no automatic
+// pagination or consistency guarantee across separate requests.
 // An OMAP read or comparison after any OMAP mutation or Delete in the same
 // vector, including FAILOK, is rejected with ErrUnsupportedOSDOperation;
 // compare-before-write is supported. In a vector containing a
