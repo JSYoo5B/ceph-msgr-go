@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -274,7 +275,10 @@ func waitMDSSession(ctx context.Context, s *cephmsgr.MDSSession, limit time.Dura
 }
 
 // TestCephMDSSessionsIntegration accepts the CephFS session against a live
-// Tentacle MDS with native `session ls`: open, renewal, STALE and resume,
+// Tentacle MDS with native `session ls`. The explicit target is first selected
+// from a live MDSMap watch, whose populated rank 0 (GID, name, state,
+// incarnation, msgr2 address and nonce) and session timeouts must match the
+// native fs dump of the active daemon. Then: open, renewal, STALE and resume,
 // confirmed close, REJECT reasons, native and autoclose eviction observed as
 // Lost with the address guard, required-feature admission per profile
 // (including the CHARMAP opt-in), the REJECT of every profile for each bit
@@ -396,6 +400,64 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	parent := t
+	// The explicit target is selectable from a live MDSMap: a watch of the
+	// owned FSCID, on a separate client of the same identity, delivers the
+	// populated rank 0 of the active daemon that the native fs dump names,
+	// and its msgr2 address is exactly the target every session below uses.
+	if !leaf("mdsmap_selects_active_rank", func(t *testing.T) {
+		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *cephmsgr.Options) { o.EnableMDSMaps = true })
+		defer watcher.Close()
+		stream, err := watcher.WatchMDSMaps(ctx, fresh.FSCID, cephmsgr.MDSMapOptions{})
+		if err != nil {
+			t.Fatal("watch the owned filesystem's MDSMap", err)
+		}
+		defer stream.Close()
+		next, stop := context.WithTimeout(ctx, 30*time.Second)
+		defer stop()
+		u, err := stream.Next(next)
+		if err != nil {
+			t.Fatal("no live MDSMap delivered", err)
+		}
+		m := u.Map
+		// The MON's MMDSMap to a client leaves the wire map_fs_name empty
+		// (the native vectors carry ""); the filesystem name is the map's own.
+		if u.FSID != fresh.FSID || u.FilesystemID != fresh.FSCID || m.Name != fresh.FSName || m.Epoch != u.Epoch || u.Epoch < base.Map.Epoch ||
+			int64(m.SessionTimeout) != base.Map.Timeout || int64(m.SessionAutoclose) != base.Map.Autoclose || slices.ContainsFunc(m.RequiredClientFeatures, func(b byte) bool { return b != 0 }) {
+			t.Fatalf("live MDSMap identity or session metadata differs from the native filesystem: fsid=%s/%s fscid=%d/%d name=%q/%q wire-name=%q epoch=%d/%d baseline=%d timeout=%d/%d autoclose=%d/%d required=%x",
+				u.FSID, fresh.FSID, u.FilesystemID, fresh.FSCID, m.Name, fresh.FSName, u.MapFSName, u.Epoch, m.Epoch, base.Map.Epoch, m.SessionTimeout, base.Map.Timeout, m.SessionAutoclose, base.Map.Autoclose, m.RequiredClientFeatures)
+		}
+		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, cephmsgr.MDSMapRankGID{Rank: 0, GID: fresh.MDS.GID}) {
+			t.Fatal("live MDSMap does not map rank 0 to the native active GID", m.In, m.Up)
+		}
+		i := slices.IndexFunc(m.Daemons, func(d cephmsgr.MDSMapDaemon) bool { return d.GID == fresh.MDS.GID })
+		if i < 0 {
+			t.Fatal("live MDSMap lacks the native active daemon", fresh.MDS.GID)
+		}
+		d := m.Daemons[i]
+		if d.Name != fresh.MDS.Name || d.Rank != 0 || d.State != mds.StateActive || d.Incarnation != *incarnation.MDS.Incarnation {
+			t.Fatalf("live MDSMap daemon differs from the native active rank: %+v", d)
+		}
+		endpoint, err := netip.ParseAddrPort(fresh.MDS.Endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v2 []cephmsgr.MDSMapAddress
+		for _, a := range d.Addresses {
+			if a.Type == 2 {
+				v2 = append(v2, a)
+			}
+		}
+		if len(v2) != 1 || v2[0].Endpoint != endpoint || v2[0].Nonce != fresh.MDS.Nonce {
+			t.Fatalf("live MDSMap msgr2 address differs from the native daemon: %+v", d.Addresses)
+		}
+		selected := cephmsgr.MDSTarget{FilesystemID: u.FilesystemID, Rank: d.Rank, Address: fmt.Sprintf("v2:%s/%d", v2[0].Endpoint, v2[0].Nonce)}
+		if selected != target {
+			t.Fatalf("target selected from the live MDSMap differs: %+v, want %+v", selected, target)
+		}
+		t.Logf("live MDSMap epoch %d (wire name %q) selects FSCID %d rank 0: GID %d (%s), incarnation %d, %s", u.Epoch, u.MapFSName, u.FilesystemID, d.GID, d.Name, d.Incarnation, selected.Address)
+	}) {
+		return
+	}
 	clientA, connA, _ := newClient(t, "A", identity, freshKey)
 	clientB, connB, _ := newClient(t, "B", identity, freshKey)
 	gidA, gidB := clientA.Snapshot().GlobalID, clientB.Snapshot().GlobalID

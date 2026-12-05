@@ -40,11 +40,27 @@ type MDSTarget struct {
 
 type mdsTargetKey struct{ filesystemID, rank int32 }
 
-// MDSConnection owns one fresh, explicitly targeted Messenger connection.
-// It opens no CephFS session. A command may make the server mark this transport
-// disposable/lossy; immediate remote closure is not promised. A failed handle
-// stays terminal and is never reconnected. Close releases its cached slot and
-// waits for setup/transport cleanup. Client.Close also owns its lifetime.
+// MDSConnection owns one explicitly targeted Messenger session to one MDS
+// address, opened by a fresh identification. It opens no CephFS session. A
+// command may make the server mark this transport disposable/lossy; immediate
+// remote closure is not promised.
+//
+// Without EnableCephFS the session is lossy: it has exactly one transport and
+// any transport end fails the handle. With EnableCephFS it is a lossless
+// client, as native clients use for MDS: a transport fault that is not a
+// protocol, CRC, limit or authentication error replaces the transport at the
+// same address and resumes the Messenger session (SESSION_RECONNECT, counted
+// by Resumes) within a 30 s episode. A resume keeps the handle, its CephFS
+// session, message order and pending requests; it re-authenticates with the
+// current MDS ticket of the unchanged GlobalID and is not a CephFS reconnect.
+// A failed resume, a peer SESSION_RESET (as an MDS restart answers) or a
+// changed GlobalID fails the handle.
+//
+// A failed handle stays terminal and is never reconnected or replaced. A new
+// MDS incarnation is another address: it needs a new handle, and reattaching
+// a Lost CephFS session to it is the explicit ReconnectSession. Close releases
+// its cached slot and waits for setup/transport cleanup. Client.Close also
+// owns its lifetime.
 type MDSConnection struct {
 	client    *Client
 	target    MDSTarget
@@ -255,8 +271,10 @@ func (c *Client) nextMDSTransaction() (uint64, error) {
 	}
 }
 
-// Done closes when this handle's transport becomes terminal. A successful
-// OpenMDS publishes exactly one transport; there is no replacement or recovery.
+// Done closes when this handle's Messenger session becomes terminal. Without
+// EnableCephFS that is the end of its one transport. With EnableCephFS a
+// transport fault that resumes does not close it; only a failed resume or a
+// terminal fault does. Done never reopens.
 func (m *MDSConnection) Done() <-chan struct{} { return m.session.Done() }
 
 // Close ends this handle, fails its session with ErrClosed and waits for setup
