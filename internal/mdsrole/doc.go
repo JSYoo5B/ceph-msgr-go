@@ -23,7 +23,10 @@
 //
 //   - https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mds.cc,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_osd.cc
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_osd.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_fuse.cc
+//   - https://github.com/ceph/ceph/blob/v20.2.4/src/client/Client.cc,
+//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/cephfs_features.h
 //   - https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Message.h,
 //     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
@@ -246,13 +249,52 @@
 // # Admitted header versions
 //
 // Decision (versions), as for the OSD role: for each message and session the
-// library admits, and its encoders write, the header version a pinned Tentacle
-// encoder writes for the session's features; other versions inside the compat
-// range are refused with a dedicated cause and need no positive vector. No
-// message of this role's inventory selects its header version by feature
-// (MMDSMap selects only its nested map encoding), so every entry below states
-// one admitted version as "version/compat". Messages built on MMDSOp or
-// Message without explicit versions use the Message defaults 1/0.
+// library admits, and its encoders write, the header versions a pinned
+// Tentacle encoder writes for that session's negotiated features and for the
+// message's content; other versions inside the compat range are refused with a
+// dedicated cause and need no positive vector. Most entries below state one
+// version as "version/compat". The messages of this inventory whose version
+// depends on features or content are:
+//
+//   - MClientCaps (part 4), 12/1: MClientCaps::encode_payload writes 1 to a
+//     session without FLOCK (3), 2 to one without EXPORT_PEER (37) and 12
+//     otherwise (messages/MClientCaps.h lines 286-331). Part 4 negotiates both
+//     bits and admits 12; it admits 1 or 2 only once it implements those
+//     forms.
+//   - MClientSession (part 4), 7/1, selected by content: encode_payload writes
+//     1 whenever metadata and supported_features are both empty and 7
+//     otherwise (messages/MClientSession.h lines 96-111). Both are admitted in
+//     both directions. A stock client's session open carries metadata (7) and
+//     its other session ops carry neither (1); a stock MDS's open, reconnect
+//     and notify replies set supported_features (7; mds/Server.cc lines 661,
+//     956, 1113 and 1674), a reject carries an error_string in metadata (7) or
+//     nothing (1), and its renewcaps and flushmsg messages carry neither (1).
+//   - MClientReconnect (part 4), 5/4: a stock client sends 5 when the MDS
+//     session's CephFS features include MULTI_RECONNECT (12,
+//     mds/cephfs_features.h); otherwise it calls set_encoding_version(0)
+//     (client/Client.cc lines 3317 and 3378) and the encoder writes 3 to a
+//     session with MDSENC, 2 with FLOCK and 1 otherwise, each with compat 0
+//     (messages/MClientReconnect.h lines 68-72 and 100-107). The selector is
+//     the CephFS feature set the accepting MDS sends in MClientSession, so
+//     part 4 admits 5 when it advertises MULTI_RECONNECT and 3 when it does
+//     not.
+//   - MClientRequest (parts 4 and 5), header 6/1 always: the embedded
+//     ceph_mds_request_head is version 1 to an MDS whose CephFS features lack
+//     32BITS_RETRY_FWD (18), 2 to one lacking HAS_OWNER_UIDGID (20) and 3
+//     otherwise, and the legacy head is written to a session without FS_BTIME,
+//     which shares bit 59 with MSG_ADDR2 and is therefore always negotiated on
+//     msgr2 (messages/MClientRequest.h lines 300-323). The receiver decodes
+//     the head by its own version field.
+//   - MMonSubscribe (part 1), 3/1: 0 to a session without SUBSCRIBE2
+//     (messages/MMonSubscribe.h lines 80-81), which the base mask always
+//     negotiates.
+//   - MMDSMap (parts 1 and 2), header 2/1 always: the nested MDSMap is
+//     re-encoded for a session without PGID64, MDSENC, MSG_ADDR2 or the full
+//     SERVER_NAUTILUS mask (messages/MMDSMap.h lines 68-78).
+//
+// Every other conditional header version in the pinned message headers belongs
+// to a message outside this inventory. Messages built on MMDSOp or Message
+// without explicit versions use the Message defaults 1/0.
 //
 // # Part 1: MON/MGR control and rank identity
 //
