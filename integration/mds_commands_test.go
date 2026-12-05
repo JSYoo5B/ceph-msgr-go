@@ -219,7 +219,9 @@ type mdsCommandCase struct {
 // mds_command on the same daemon GID: raw output, status bytes and the signed
 // code must match. The command identity holds `mds allow *` because
 // MDSDaemon::handle_command requires MDSAuthCaps::allow_all; no filesystem
-// isolation is claimed, and ServerIdent proves the rank, not the daemon GID. A
+// isolation is claimed, and ServerIdent proves the rank, not the daemon GID:
+// another rank or address nonce at the active MDS endpoint is refused by the
+// handshake with the live daemon, before any command. A
 // command cancelled or closed after transmission reports OutcomeUnknownError
 // without redial or replay; output equality does not prove the input reached
 // the daemon.
@@ -430,6 +432,61 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			t.Fatal("disabled MDS admitted a network attempt", e)
 		}
 		disabled.Close()
+	}) {
+		return
+	}
+	if !t.Run("live_daemon_identity_refuses_another_rank_or_incarnation", func(t *testing.T) {
+		// The refusals above are the client's handle cache, before the
+		// network. These targets name the active MDS's endpoint with another
+		// identity on a client of their own, so only the handshake with the
+		// live daemon can refuse them: the client compares the daemon's
+		// SERVER_IDENT entity (mds.<rank>, pinned mds/MDSRank.cc set_myname)
+		// with the target rank, and the daemon refuses a CLIENT_IDENT whose
+		// target address (with nonce) is not its own (pinned
+		// msg/async/ProtocolV2.cc handle_client_ident). Neither yields a
+		// handle, so no command can be submitted.
+		probe, dials := mdsCommandClient(t, ctx, scope.Identity, os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE"), fresh.MDS.Endpoint, true)
+		probeID := probe.Snapshot().GlobalID
+		if probeID == 0 || probeID == fullID || probeID == readID {
+			t.Fatal("identity probe client did not authenticate as its own client")
+		}
+		otherRank := target
+		otherRank.Rank++
+		otherNonce := target
+		otherNonce.Address = otherIncarnation(t, target.Address)
+		for _, tc := range []struct {
+			name    string
+			target  cephmsgr.MDSTarget
+			refused func(error) bool
+		}{
+			{"another rank", otherRank, func(err error) bool { return strings.Contains(err.Error(), "unexpected daemon ID") }},
+			{"another incarnation", otherNonce, func(error) bool { return true }},
+		} {
+			handle, e := probe.OpenMDS(ctx, tc.target)
+			if e == nil {
+				handle.Close()
+				t.Fatalf("%s at the active MDS endpoint was admitted as %+v", tc.name, tc.target)
+			}
+			if !refusedBeforeSubmission(e) || !tc.refused(e) {
+				t.Fatalf("%s was not refused by the identity check before submission: %v", tc.name, e)
+			}
+			t.Logf("%s at the active MDS endpoint: refused during the handshake: %v", tc.name, e)
+		}
+		if dials.MDS.Load() != 2 || dials.OSD.Load() != 0 {
+			t.Fatal("each refused target was not dialed exactly once at its own endpoint", dials.MDS.Load(), dials.OSD.Load())
+		}
+		// The refusals reserved no slot of the one-handle limit: the exact
+		// target opens on the same client and matches the native reply.
+		handle, e := probe.OpenMDS(ctx, target)
+		if e != nil {
+			t.Fatal("the exact target did not open after the refusals", e)
+		}
+		defer handle.Close()
+		r, e := handle.Command(ctx, version)
+		check(t, "identity-probe-exact", r, e, version, natives["version"], probeID)
+		if dials.MDS.Load() != 3 {
+			t.Fatal("the exact target was not dialed once", dials.MDS.Load())
+		}
 	}) {
 		return
 	}
