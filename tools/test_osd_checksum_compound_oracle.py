@@ -120,4 +120,23 @@ class CompoundOracleTests(unittest.TestCase):
         self.assertEqual((native.lib.calls,native.lib.released),(1,1))
 
 
+    def test_handle_bounds_connect_by_client_mount_timeout(self):
+        # rados_connect is bounded only by client_mount_timeout; the handle
+        # states it. Stops at connect; these substitutes are not native evidence.
+        import pathlib, tempfile
+        from unittest.mock import Mock, patch
+        class Stop(Exception): pass
+        rados = Mock()
+        rados.connect.side_effect = Stop
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            (out / 'daemon-version').write_text('ceph version 20.2.4 (%s) tentacle' % oracle.xattr.SOURCE_COMMIT)
+            inputs = {oracle.NAME + '-input.json': {'case': 'mixed', 'object': 'main'}, 'osd-oracle.json': {}}
+            with patch.object(oracle.omap, 'read_json', side_effect=lambda path: inputs.get(path.name, {})), \
+                 patch.object(oracle.writes, 'check_ownership', return_value=[b'main', b'absent']), \
+                 patch.object(oracle, 'Native', Mock()), patch.object(oracle.pool, 'Rados', Mock(return_value=rados)):
+                with self.assertRaises(Stop): oracle.collect(out, out)
+        rados.connect.assert_called_once_with(timeout=30, mount_timeout=30)
+
+
 if __name__=='__main__':unittest.main()

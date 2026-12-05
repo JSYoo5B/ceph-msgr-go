@@ -1102,5 +1102,32 @@ class PoolOracleTest(unittest.TestCase):
         self.assertEqual(oracle.object_request({"object": "o", "namespace": "ns"}), (b"o", "ns"))
 
 
+
+class RadosConnectBoundTests(unittest.TestCase):
+    """rados_connect is bounded only by client_mount_timeout (Ceph v20.2.4
+    src/librados/RadosClient.cc); these substitutes are not native evidence."""
+
+    def connect(self, **kwargs):
+        calls = []
+        lib = Mock()
+        lib.rados_create2.return_value = 0
+        lib.rados_conf_read_file.return_value = 0
+        lib.rados_conf_set.side_effect = lambda cluster, key, value: calls.append((key, value)) or 0
+        lib.rados_connect.side_effect = lambda cluster: calls.append(("connect",)) or 0
+        native = Mock(lib=lib)
+        oracle.Rados(pathlib.Path("/fixture"), native).connect(**kwargs)
+        return calls
+
+    def test_stated_mount_timeout_is_set_before_connect(self):
+        calls = self.connect(timeout=5, mount_timeout=5)
+        self.assertEqual(calls[-2:], [(b"client_mount_timeout", b"5"), ("connect",)])
+        self.assertIn((b"rados_osd_op_timeout", b"5"), calls)
+
+    def test_mount_timeout_is_left_to_the_handle_default_when_unstated(self):
+        calls = self.connect()
+        self.assertNotIn(b"client_mount_timeout", [call[0] for call in calls])
+        self.assertEqual(calls[-1], ("connect",))
+
+
 if __name__ == "__main__":
     unittest.main()

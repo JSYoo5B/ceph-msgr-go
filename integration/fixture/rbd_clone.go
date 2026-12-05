@@ -211,7 +211,7 @@ NOSNAP = 0xfffffffffffffffe
 # cls_lock_get_info_op{name="rbd_lock"}: ENCODE_START(1, 1) and a string.
 LOCK_INFO = b'\x01\x01' + struct.pack('<II', 12, 8) + b'rbd_lock'
 TRACE_LIMIT, TRACE_WIDTH, COPYUP_LIMIT = 96, 600, 16
-BASE = {'key': NATIVE_KEY, 'rbd_cache': 'false', 'log_to_stderr': 'false', 'err_to_stderr': 'true'}
+BASE = {'key': NATIVE_KEY, 'client_mount_timeout': '30', 'rbd_cache': 'false', 'log_to_stderr': 'false', 'err_to_stderr': 'true'}
 pool, parent, clone = plan['pool'], plan['parent'], plan['clone']
 psnap, csnap = plan['parent_snapshot'], plan['clone_snapshot']
 PREFIX = 'rbd-clone-%s-' % action
@@ -398,7 +398,7 @@ def traced(label, run):
     phase('traced-client-create')
     traced_cluster = rados.Rados(conffile=CONF, rados_id=identity[len('client.'):], conf=dict(BASE, log_file=path, log_to_file='true', debug_ms='1', debug_rbd='20'))
     phase('traced-client-connect')
-    traced_cluster.connect(timeout=30)
+    traced_cluster.connect()
     try:
         phase('traced-ioctx-open')
         traced_ioctx = traced_cluster.open_ioctx(pool)
@@ -442,7 +442,7 @@ def traced(label, run):
 phase('client-create')
 cluster = rados.Rados(conffile=CONF, rados_id=identity[len('client.'):], conf=BASE)
 phase('client-connect')
-cluster.connect(timeout=30)
+cluster.connect()
 out = {'action': action, 'token': token, 'request_id': int(request_id), 'pool': pool, 'parent': parent, 'clone': clone, 'native_global_id': cluster.get_instance_id()}
 try:
     ioctx = cluster.open_ioctx(pool)

@@ -126,7 +126,13 @@ class Rados:
             function = getattr(self.lib, "rados_" + name)
             function.argtypes, function.restype = args, result
 
-    def connect(self, timeout=45):
+    def connect(self, timeout=45, mount_timeout=None):
+        """Connect a handle; timeout bounds each OSD op (rados_osd_op_timeout).
+
+        rados_connect itself is bounded only by client_mount_timeout (Ceph
+        v20.2.4 src/librados/RadosClient.cc connect authenticates with it,
+        default 300 s); mount_timeout sets it when the caller states one.
+        """
         cluster = C.c_void_p()
         self.native.check(self.lib.rados_create2(C.byref(cluster), b"ceph", b"client.test", 0))
         try:
@@ -134,6 +140,8 @@ class Rados:
             self.native.check(self.lib.rados_conf_set(cluster, b"keyring", os.fsencode(self.root / "keyring")))
             self.native.check(self.lib.rados_conf_set(cluster, b"rados_osd_op_timeout", str(timeout).encode()))
             self.native.check(self.lib.rados_conf_set(cluster, b"rados_mon_op_timeout", b"30"))
+            if mount_timeout is not None:
+                self.native.check(self.lib.rados_conf_set(cluster, b"client_mount_timeout", str(mount_timeout).encode()))
             self.native.check(self.lib.rados_connect(cluster))
         except BaseException:
             self.lib.rados_shutdown(cluster)

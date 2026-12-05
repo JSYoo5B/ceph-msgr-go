@@ -157,7 +157,7 @@ def collect(root, out):
         raise ValueError("compound oracle requires pinned Tentacle")
     native = Native()
     rados = pool.Rados(root, native)
-    cluster = rados.connect(timeout=30)
+    cluster = rados.connect(timeout=30, mount_timeout=30)
     try:
         dump = rados.dump(cluster)
         descriptor = pool.find_pool(dump, metadata["pool"])
