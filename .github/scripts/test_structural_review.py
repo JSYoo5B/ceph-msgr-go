@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -131,8 +132,33 @@ class EligibilityTests(unittest.TestCase):
         repository_only = review.TEST_ONLY_DIRS + review.TOOL_DIRS
         self.assertEqual({p for p in used if review.under(p, repository_only)}, set(),
                          "a library package imports a directory classified as repository-only")
-        self.assertEqual({p for p in internal - used if not review.under(p, repository_only)}, set(),
+        # A package of only a package clause and comments (a role contract that
+        # precedes its implementation) declares nothing a library package could
+        # import; it is library code, not repository-only.
+        unimported = {p for p in internal - used if not review.under(p, repository_only)}
+        self.assertEqual({p for p in unimported if not documentation_only(root / p)}, set(),
                          "an internal directory no library package imports is not classified")
+
+    def test_documentation_only_packages_hold_no_declarations(self):
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d)
+            (pkg / "doc.go").write_text("// Package x documents.\n//\n/* more */\npackage x\n")
+            (pkg / "doc_test.go").write_text("package x\n\nfunc f() {}\n")
+            self.assertTrue(documentation_only(pkg))
+            (pkg / "x.go").write_text("// Comment.\npackage x\n\nconst C = 1\n")
+            self.assertFalse(documentation_only(pkg))
+            (pkg / "x.go").write_text("package x\n\nimport _ \"fmt\"\n")
+            self.assertFalse(documentation_only(pkg))
+
+
+def documentation_only(directory):
+    """Whether every non-test Go file of a directory is comments and a package clause."""
+    files = [f for f in Path(directory).glob("*.go") if not f.name.endswith("_test.go")]
+    for f in files:
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", " ", f.read_text(), flags=re.S)
+        if not re.fullmatch(r"\s*package\s+\w+\s*", code):
+            return False
+    return bool(files)
 
 
 class RenderTests(unittest.TestCase):
