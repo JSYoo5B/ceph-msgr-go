@@ -283,6 +283,7 @@ var _ = collectDiagnosticFiles(
 	"mgr-service-config-native.json",
 	"mgr-service-configuration.json",
 	"mgr-service-metadata.json",
+	"mgr-service-open-outcome.json",
 	"mgr-service-recovery.json",
 	"mgr-service-unavailable.json",
 )
