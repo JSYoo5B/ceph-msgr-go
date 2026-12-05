@@ -38,6 +38,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
+	var o *cephmsgr.OSDConnection
 	var watch *cephmsgr.OSDWatch
 	var route osdFixtureOracle
 	var name string
@@ -67,6 +68,11 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 		if prepared && (watchMayExist || notifying) {
 			t.Error("owned watch object retained because remote UNWATCH or native notifier completion was not confirmed")
 		}
+		// The connection closes only after the UNWATCH attempt, so an
+		// assertion failure does not leave the cleanup a closed session.
+		if o != nil {
+			o.Close()
+		}
 	})
 	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("overflow")}})
 	prepared = true
@@ -75,11 +81,11 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	}
 	name = seeded.Objects[0]
 	route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	opened, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	o = opened
 	globalID := c.Snapshot().GlobalID
 
 	// A notification's retained size is its front and data plus a fixed
