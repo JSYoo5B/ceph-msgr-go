@@ -238,9 +238,10 @@ func decodeOmapRead(t testing.TB, code cephmsgr.OSDOpcode, data []byte) ([]omapN
 // error into EIO (ceph/ceph/blob/v20.2.4/src/osdc/Objecter.h), so -5 is not a
 // server result. Both observations are kept as observed.
 //
-// Not verified: NUL cursor and prefix inputs in a live comparison (the native
-// C oracle takes NUL-terminated strings), configured entry and byte caps, OMAP
-// permissions, and EC or snapshot reads.
+// Server entry and byte caps are TestCephOSDOmapServerCapsIntegration's. Not
+// verified: NUL cursor and prefix inputs in a live comparison (the native C
+// oracle takes NUL-terminated strings), OMAP permissions, and EC or snapshot
+// reads.
 //
 //scenario:covers CLIENT to OSD
 //fixture:shareable reads OMAP of its owned UUID object; checked osd-omap cleanup removes it
