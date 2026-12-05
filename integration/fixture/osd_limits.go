@@ -12,18 +12,30 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/override"
 )
 
-var xattrLimitNames = []string{"osd_max_attr_size", "osd_max_attr_name_len"}
+// osdLimit is one selected OSD-section option and the value a scope sets on
+// every owned OSD.
+type osdLimit struct{ Name, Value string }
 
-type xattrLimitRestorer interface{ Restore(context.Context) error }
-type xattrLimitsBackend struct {
+// xattrLimitSettings are the xattr server limits of TestCephOSDXattrServerLimits.
+var xattrLimitSettings = []osdLimit{{"osd_max_attr_size", "32"}, {"osd_max_attr_name_len", "32"}}
+
+// omapLimitSettings are the OMAP page caps of TestCephOSDOmapServerCaps: at most
+// three entries, and no further entry once a page holds 32 bytes
+// (src/osd/PrimaryLogPG.cc OMAPGETKEYS and OMAPGETVALS at v20.2.4). Both are
+// legacy options the OSD reads on every request.
+var omapLimitSettings = []osdLimit{{"osd_max_omap_entries_per_request", "3"}, {"osd_max_omap_bytes_per_request", "32"}}
+
+type osdLimitRestorer interface{ Restore(context.Context) error }
+type osdLimitsBackend struct {
+	limits        []osdLimit
 	ids           []int
 	owned         map[string]string
 	configuration func(context.Context) ([]ceph.ConfigEntry, error)
-	temporary     func(context.Context, ceph.ConfigSetting) (xattrLimitRestorer, error)
+	temporary     func(context.Context, ceph.ConfigSetting) (osdLimitRestorer, error)
 	get           func(context.Context, string, string) ([]byte, error)
 }
 
-type xattrLimitsReceipt struct {
+type osdLimitsReceipt struct {
 	Schema   int                          `json:"schema_version"`
 	Owned    map[string]string            `json:"owned_osds"`
 	Section  string                       `json:"section"`
@@ -35,15 +47,17 @@ type xattrLimitsReceipt struct {
 
 // Only selected non-secret keys are retained. Public override.SetConfig owns the
 // exact entry/absence restoration and refuses conflicting outside edits.
-type xattrLimitsScope struct {
-	backend  xattrLimitsBackend
-	handles  []xattrLimitRestorer
-	receipt  xattrLimitsReceipt
+type osdLimitsScope struct {
+	backend  osdLimitsBackend
+	handles  []osdLimitRestorer
+	receipt  osdLimitsReceipt
 	restored bool
 }
 
-func beginXattrLimits(ctx context.Context, cluster *ceph.Container) (*xattrLimitsScope, error) {
-	backend := xattrLimitsBackend{configuration: observe(cluster).Configuration, owned: make(map[string]string)}
+// beginOSDLimits sets limits on every owned OSD through the MON's central
+// configuration and returns once each daemon reports them effective.
+func beginOSDLimits(ctx context.Context, cluster *ceph.Container, limits []osdLimit) (*osdLimitsScope, error) {
+	backend := osdLimitsBackend{limits: limits, configuration: observe(cluster).Configuration, owned: make(map[string]string)}
 	osds, err := cluster.OSDs(ctx)
 	if err != nil {
 		return nil, err
@@ -52,7 +66,7 @@ func beginXattrLimits(ctx context.Context, cluster *ceph.Container) (*xattrLimit
 		backend.ids = append(backend.ids, osd.ID)
 		backend.owned["osd."+strconv.Itoa(osd.ID)] = osd.Container.GetContainerID()
 	}
-	backend.temporary = func(ctx context.Context, setting ceph.ConfigSetting) (xattrLimitRestorer, error) {
+	backend.temporary = func(ctx context.Context, setting ceph.ConfigSetting) (osdLimitRestorer, error) {
 		handle, err := override.SetConfig(ctx, cluster, setting)
 		if handle == nil {
 			return nil, err
@@ -62,35 +76,39 @@ func beginXattrLimits(ctx context.Context, cluster *ceph.Container) (*xattrLimit
 	backend.get = func(ctx context.Context, daemon, name string) ([]byte, error) {
 		return adminSocket(ctx, cluster, daemon, "config", "get", name)
 	}
-	return beginXattrLimitsWith(ctx, backend)
+	return beginOSDLimitsWith(ctx, backend)
 }
 
-func beginXattrLimitsWith(ctx context.Context, backend xattrLimitsBackend) (*xattrLimitsScope, error) {
-	s := &xattrLimitsScope{backend: backend, receipt: xattrLimitsReceipt{Schema: 1, Section: "osd", Owned: backend.owned, Prior: make(map[string]*ceph.ConfigEntry)}}
+func beginOSDLimitsWith(ctx context.Context, backend osdLimitsBackend) (*osdLimitsScope, error) {
+	s := &osdLimitsScope{backend: backend, receipt: osdLimitsReceipt{Schema: 1, Section: "osd", Owned: backend.owned, Prior: make(map[string]*ceph.ConfigEntry)}}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	seen := make(map[int]bool)
 	for _, id := range backend.ids {
 		if id < 0 || seen[id] || backend.owned["osd."+strconv.Itoa(id)] == "" {
-			return s, errors.New("invalid owned OSD identity for xattr gate")
+			return s, errors.New("invalid owned OSD identity for limit gate")
 		}
 		seen[id] = true
 	}
 	if len(seen) == 0 {
-		return s, errors.New("xattr limits require owned OSDs")
+		return s, errors.New("OSD limits require owned OSDs")
+	}
+	if len(backend.limits) == 0 {
+		return s, errors.New("OSD limit scope selects no option")
 	}
 	call, stop := context.WithTimeout(ctx, 5*time.Second)
 	entries, err := backend.configuration(call)
 	stop()
 	if err != nil {
-		return s, fmt.Errorf("read selected xattr central entries: %w", err)
+		return s, fmt.Errorf("read selected OSD limit central entries: %w", err)
 	}
-	for _, name := range xattrLimitNames {
+	for _, limit := range backend.limits {
+		name := limit.Name
 		s.receipt.Prior[name] = nil
 		for _, entry := range entries {
 			if entry.Section == "osd" && entry.Mask == "" && entry.Name == name {
 				if s.receipt.Prior[name] != nil {
-					return s, errors.New("duplicate selected xattr configuration entry")
+					return s, errors.New("duplicate selected OSD limit configuration entry")
 				}
 				copy := entry
 				s.receipt.Prior[name] = &copy
@@ -101,32 +119,36 @@ func beginXattrLimitsWith(ctx context.Context, backend xattrLimitsBackend) (*xat
 	if err != nil {
 		return s, err
 	}
-	for _, name := range xattrLimitNames {
+	for _, limit := range backend.limits {
+		name := limit.Name
 		call, stop := context.WithTimeout(ctx, 5*time.Second)
-		handle, applyErr := backend.temporary(call, ceph.ConfigSetting{Section: "osd", Name: name, Value: "32"})
+		handle, applyErr := backend.temporary(call, ceph.ConfigSetting{Section: "osd", Name: name, Value: limit.Value})
 		stop()
 		// A non-nil error does not establish that the mutation was absent.
 		if handle != nil {
 			s.handles = append(s.handles, handle)
 		}
 		if applyErr != nil {
-			return s, fmt.Errorf("apply selected xattr limit %s: %w", name, applyErr)
+			return s, fmt.Errorf("apply selected OSD limit %s: %w", name, applyErr)
 		}
 		if handle == nil {
-			return s, errors.New("xattr limit apply lacks restoration ownership")
+			return s, errors.New("OSD limit apply lacks restoration ownership")
 		}
 	}
 	target := make(map[string]map[string]string)
 	for daemon := range s.receipt.Before {
-		target[daemon] = map[string]string{xattrLimitNames[0]: "32", xattrLimitNames[1]: "32"}
+		target[daemon] = make(map[string]string)
+		for _, limit := range backend.limits {
+			target[daemon][limit.Name] = limit.Value
+		}
 	}
 	s.receipt.Applied, err = s.waitEffective(ctx, target)
 	return s, err
 }
 
-func (s *xattrLimitsScope) Receipt() xattrLimitsReceipt { return s.receipt }
+func (s *osdLimitsScope) Receipt() osdLimitsReceipt { return s.receipt }
 
-func (s *xattrLimitsScope) Restore(ctx context.Context) error {
+func (s *osdLimitsScope) Restore(ctx context.Context) error {
 	if s == nil || s.restored {
 		return nil
 	}
@@ -142,7 +164,7 @@ func (s *xattrLimitsScope) Restore(ctx context.Context) error {
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("restore owned xattr configuration: %w", err)
+		return fmt.Errorf("restore owned OSD limit configuration: %w", err)
 	}
 	if s.receipt.Before != nil {
 		var err error
@@ -155,21 +177,22 @@ func (s *xattrLimitsScope) Restore(ctx context.Context) error {
 	return nil
 }
 
-func (s *xattrLimitsScope) effective(ctx context.Context) (map[string]map[string]string, error) {
+func (s *osdLimitsScope) effective(ctx context.Context) (map[string]map[string]string, error) {
 	result := make(map[string]map[string]string)
 	for _, id := range s.backend.ids {
 		daemon := "osd." + strconv.Itoa(id)
 		result[daemon] = make(map[string]string)
-		for _, name := range xattrLimitNames {
+		for _, limit := range s.backend.limits {
+			name := limit.Name
 			call, stop := context.WithTimeout(ctx, 5*time.Second)
 			data, err := s.backend.get(call, daemon, name)
 			stop()
 			if err != nil {
-				return nil, fmt.Errorf("selected effective xattr gate %s %s: %w", daemon, name, err)
+				return nil, fmt.Errorf("selected effective OSD limit gate %s %s: %w", daemon, name, err)
 			}
-			value, err := decodeXattrLimit(data, name)
+			value, err := decodeOSDLimit(data, name)
 			if err != nil {
-				return nil, fmt.Errorf("selected effective xattr gate %s %s: %w", daemon, name, err)
+				return nil, fmt.Errorf("selected effective OSD limit gate %s %s: %w", daemon, name, err)
 			}
 			result[daemon][name] = value
 		}
@@ -177,7 +200,7 @@ func (s *xattrLimitsScope) effective(ctx context.Context) (map[string]map[string
 	return result, nil
 }
 
-func (s *xattrLimitsScope) waitEffective(ctx context.Context, target map[string]map[string]string) (map[string]map[string]string, error) {
+func (s *osdLimitsScope) waitEffective(ctx context.Context, target map[string]map[string]string) (map[string]map[string]string, error) {
 	for {
 		current, err := s.effective(ctx)
 		if err != nil {
@@ -198,13 +221,13 @@ func (s *xattrLimitsScope) waitEffective(ctx context.Context, target map[string]
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, fmt.Errorf("all-owned-OSD xattr effective gate: %w", ctx.Err())
+			return nil, fmt.Errorf("all-owned-OSD limit effective gate: %w", ctx.Err())
 		case <-timer.C:
 		}
 	}
 }
 
-func decodeXattrLimit(data []byte, name string) (string, error) {
+func decodeOSDLimit(data []byte, name string) (string, error) {
 	if len(data) > 4096 {
 		return "", errors.New("selected config get exceeds bound")
 	}

@@ -18,8 +18,12 @@ reads; --cleanup removes only that receipt's object. --compare creates and
 removes a separate native mirror around ONE read vector. --observe executes
 ONE read vector on a caller-explicit object without writes. Each records native
 bytes/stat2/version/xattrs and OMAP before/after. Snapshot enumeration starts
-after empty, so explicit BYKEYS2 covers empty keys separately; this is not an
-automatic pagination oracle. Header/CMP/writes are not read-vector support.
+after empty, so explicit BYKEYS2 covers empty keys separately. An input's
+inventory_pages (default 1) bounds that enumeration: a GETVALS2 page that a
+server cap truncates continues after its last key, a C-string cursor, so an
+inventory key with NUL cannot continue; a request without inventory_pages
+still refuses any truncated inventory. This is not a pagination claim about
+the product. Header/CMP/writes are not read-vector support.
 There is no native request retry. Unit adaptation tests are not daemon proof.
 """
 import argparse
@@ -39,6 +43,7 @@ MAX_BINARY = 128 << 10
 MAX_KEY = 4096
 MAX_ENTRIES = 128
 MAX_OPERATIONS = 64
+MAX_INVENTORY_PAGES = MAX_ENTRIES
 READ_CODES = {"keys": 0x1211, "vals": 0x1212, "bykeys": 0x1214}
 
 
@@ -60,7 +65,7 @@ def cursor(text):
 
 
 def validate_request(raw, mode):
-    if not isinstance(raw, dict) or set(raw) - {"object", "namespace", "baseline", "attributes", "entries", "operations", "inventory_keys"}:
+    if not isinstance(raw, dict) or set(raw) - {"object", "namespace", "baseline", "attributes", "entries", "operations", "inventory_keys", "inventory_pages"}:
         raise ValueError("unknown OMAP input fields")
     if mode not in ("prepare", "compare", "observe", "cleanup"):
         raise ValueError("invalid OMAP oracle mode")
@@ -94,6 +99,9 @@ def validate_request(raw, mode):
     keys = [binary(k, MAX_KEY) for k in keys]
     if len(set(keys)) != len(keys):
         raise ValueError("duplicate inventory key")
+    pages = integer(raw.get("inventory_pages", 1), MAX_INVENTORY_PAGES, "inventory_pages")
+    if pages < 1:
+        raise ValueError("invalid inventory_pages")
     if mode in ("observe", "cleanup") and (baseline or entries or attrs):
         raise ValueError("observation/cleanup cannot seed baseline state")
     actions = raw.get("operations", [])
@@ -134,7 +142,7 @@ def validate_request(raw, mode):
     total += sum(len(a.get("start_after", b"")) + len(a.get("prefix", b"")) + sum(map(len, a.get("keys", []))) for a in decoded)
     if total > MAX_BINARY:
         raise ValueError("aggregate oracle input exceeds 128 KiB")
-    return dict(raw, baseline=baseline, entries=entries, attributes=attrs,
+    return dict(raw, baseline=baseline, entries=entries, attributes=attrs, inventory_pages=pages,
                 inventory_keys=keys, operations=decoded, namespace=raw.get("namespace", ""))
 
 
@@ -265,7 +273,7 @@ class Native(xattr.Native):
         finally:
             self.lib.rados_release_write_op(operation)
 
-    def state(self, io, name, keys):
+    def state(self, io, name, keys, pages=1):
         result = self.snapshot(io, name, [])  # native bytes/stat2/xattrs, not OMAP
         if result["code"] < 0:
             result["omap"] = None
@@ -276,8 +284,21 @@ class Native(xattr.Native):
         self.check(result["omap"]["aggregate"])
         for op in result["omap"]["operations"]:
             self.check(op["prval"])
-        if result["omap"]["operations"][0]["more"]:
-            raise ValueError("native OMAP inventory exceeds one bounded page; no C binary-cursor pagination claimed")
+        page = result["omap"]["operations"][0]
+        continued = []
+        while page["more"]:
+            if len(continued) + 1 >= pages:
+                raise ValueError("native OMAP inventory exceeds %d bounded page(s); no C binary-cursor pagination claimed" % pages)
+            if not page["entries"]:
+                raise ValueError("truncated native OMAP inventory page has no key to continue after")
+            action = {"op": "vals", "flags": 0, "start_after": cursor(page["entries"][-1]["key"]), "prefix": b"", "max_return": MAX_ENTRIES}
+            vector = self.read_vector(io, name, [action])
+            self.check(vector["aggregate"])
+            self.check(vector["operations"][0]["prval"])
+            continued.append(vector)
+            page = vector["operations"][0]
+        if continued:
+            result["omap_continuation"] = continued
         length, mtime = C.c_uint64(), xattr.Timespec()
         self.check(self.lib.rados_stat2(io, name, C.byref(length), C.byref(mtime)))
         if (self.lib.rados_get_last_version(io) != result["version"] or length.value != len(binary(result["data"]))
@@ -343,7 +364,7 @@ def execute(native, io, metadata, request, mode, out):
             if seed_code == -17:
                 created = False
             native.check(seed_code)
-        result["before"] = native.state(io, name, keys)
+        result["before"] = native.state(io, name, keys, request["inventory_pages"])
         if owned:
             state = result["before"]
             expected = [{"key": xattr.encode(k), "value": xattr.encode(v)} for k, v in request["entries"]]
@@ -358,7 +379,7 @@ def execute(native, io, metadata, request, mode, out):
             result["cleanup"] = {"object_removed": False, "prepared_for_explicit_reads": True}
             return result
         result["vector"] = native.read_vector(io, name, request["operations"])
-        result["after"] = native.state(io, name, keys)
+        result["after"] = native.state(io, name, keys, request["inventory_pages"])
         if result["after"] != result["before"]:
             raise AssertionError("native read vector changed bytes/attrs/OMAP/version/mtime")
         return result

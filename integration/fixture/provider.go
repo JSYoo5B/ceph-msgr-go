@@ -40,7 +40,8 @@ type fixtureCluster struct {
 	// runOwnedPool runs one owned-pool oracle command; nil runs it in the
 	// cluster's control container (runOracleCommandWithTimeout).
 	runOwnedPool     func(ctx context.Context, out string, args []string, budget time.Duration) error
-	xattrLimits      *xattrLimitsScope
+	xattrLimits      *osdLimitsScope
+	omapLimits       *osdLimitsScope
 	copyFromError    *copyFromErrorScope
 	copyFromErrorOut string
 	mdsFresh         *mdsFreshScope
@@ -178,6 +179,9 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 	}
 	if c.xattrLimits != nil {
 		errs = append(errs, c.xattrLimits.Restore(ctx))
+	}
+	if c.omapLimits != nil {
+		errs = append(errs, c.omapLimits.Restore(ctx))
 	}
 	if c.rbdMirror != nil && !c.rbdMirror.finished {
 		// The mirror and destination go before the source cluster they read.

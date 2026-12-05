@@ -77,47 +77,54 @@ func (c *fixtureCluster) controlOSDMutationRequest(ctx context.Context, out stri
 var _ = defineControl("osd-mutation", frozenControlRank(27), (*fixtureCluster).controlOSDMutationRequest)
 
 func (c *fixtureCluster) controlOSDXattrLimitRequest(ctx context.Context, out string) error {
+	return c.controlOSDLimitRequest(ctx, out, "xattr", &c.xattrLimits, xattrLimitSettings)
+}
+
+// controlOSDLimitRequest serves "limit-osd-<family>" apply and restore
+// requests for one scope slot: it writes the scope's receipt to
+// osd-<family>-limits.json and acknowledges with osd-<family>-limit.<ID>.
+func (c *fixtureCluster) controlOSDLimitRequest(ctx context.Context, out, family string, slot **osdLimitsScope, limits []osdLimit) error {
 	var fields []string
 	var err error
-	fields, err = c.request(out, "limit-osd-xattr")
+	fields, err = c.request(out, "limit-osd-"+family)
 	if err != nil {
 		return err
 	}
 	if fields != nil {
 		if len(fields) != 2 || c.profile.osd != "1" {
-			return errors.New("invalid scoped xattr limit request")
+			return errors.New("invalid scoped " + family + " limit request")
 		}
-		var scope *xattrLimitsScope
+		var scope *osdLimitsScope
 		switch fields[1] {
 		case "apply":
-			if c.xattrLimits != nil {
-				return errors.New("xattr limit scope already owned")
+			if *slot != nil {
+				return errors.New(family + " limit scope already owned")
 			}
-			c.xattrLimits, err = beginXattrLimits(ctx, c.cluster)
-			scope = c.xattrLimits
+			*slot, err = beginOSDLimits(ctx, c.cluster, limits)
+			scope = *slot
 		case "restore":
-			if c.xattrLimits == nil {
-				return errors.New("xattr limit scope is not owned")
+			if *slot == nil {
+				return errors.New(family + " limit scope is not owned")
 			}
-			scope = c.xattrLimits
+			scope = *slot
 			err = scope.Restore(ctx)
 			if err == nil {
-				c.xattrLimits = nil
+				*slot = nil
 			}
 		default:
-			return errors.New("invalid xattr limit action")
+			return errors.New("invalid " + family + " limit action")
 		}
 		if scope != nil {
 			data, encodeErr := json.Marshal(scope.Receipt())
 			if encodeErr == nil {
-				encodeErr = os.WriteFile(filepath.Join(out, "osd-xattr-limits.json"), data, 0600)
+				encodeErr = os.WriteFile(filepath.Join(out, "osd-"+family+"-limits.json"), data, 0600)
 			}
 			err = errors.Join(err, encodeErr)
 		}
 		if err != nil {
-			return fmt.Errorf("scoped native xattr limits: %w", err)
+			return fmt.Errorf("scoped native %s limits: %w", family, err)
 		}
-		if err = publishAck(out, "osd-xattr-limit."+fields[0]); err != nil {
+		if err = publishAck(out, "osd-"+family+"-limit."+fields[0]); err != nil {
 			return err
 		}
 	}

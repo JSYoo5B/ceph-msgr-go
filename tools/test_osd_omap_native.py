@@ -194,7 +194,7 @@ class OmapNativeTests(unittest.TestCase):
         def remove(io, name):
             events.append(("remove", name))
             return cleanup
-        def state(io, name, keys):
+        def state(io, name, keys, pages=1):
             events.append(("state", name))
             return {"code": 0, "data": omap.xattr.encode(request["baseline"]), "version": 7,
                     "seconds": 1700000000, "nanos": 123456789,
@@ -257,6 +257,36 @@ class OmapNativeTests(unittest.TestCase):
         native.read_vector = lambda *args: {"aggregate": 0, "operations": [{"prval": 0, "more": True}, {"prval": 0}]}
         with self.assertRaisesRegex(ValueError, "inventory exceeds"):
             native.state(C.c_void_p(1), b"owned", [b"binary\0key"])
+
+    def test_capped_inventory_continues_after_the_last_key_within_its_page_bound(self):
+        native = omap.Native(Library())
+        native.snapshot = lambda *args: {"code": 0, "version": 0, "data": "", "seconds": 0, "nanos": 0}
+        native.lib.rados_stat2 = lambda *args: 0
+        native.lib.rados_get_last_version = lambda *args: 0
+        pages = [{"aggregate": 0, "operations": [{"prval": 0, "more": True, "entries": [{"key": omap.xattr.encode(b"a"), "value": ""}]}, {"prval": 0, "entries": []}]},
+                 {"aggregate": 0, "operations": [{"prval": 0, "more": True, "entries": [{"key": omap.xattr.encode(b"b"), "value": ""}]}]},
+                 {"aggregate": 0, "operations": [{"prval": 0, "more": False, "entries": [{"key": omap.xattr.encode(b"c"), "value": ""}]}]}]
+        calls = []
+        native.read_vector = lambda io, name, actions: calls.append(actions) or pages[len(calls) - 1]
+        with self.assertRaisesRegex(ValueError, "exceeds 2 bounded"):
+            native.state(C.c_void_p(1), b"owned", [], 2)
+        calls.clear()
+        result = native.state(C.c_void_p(1), b"owned", [], 3)
+        self.assertEqual(result["omap_continuation"], pages[1:])
+        self.assertEqual([a[0]["start_after"] for a in calls[1:]], [b"a", b"b"])
+        self.assertTrue(all(a[0]["op"] == "vals" and a[0]["prefix"] == b"" and a[0]["max_return"] == omap.MAX_ENTRIES for a in calls[1:]))
+        nul = [{"aggregate": 0, "operations": [{"prval": 0, "more": True, "entries": [{"key": omap.xattr.encode(b"n\0x"), "value": ""}]}, {"prval": 0, "entries": []}]}]
+        native.read_vector = lambda io, name, actions: nul[0]
+        with self.assertRaisesRegex(ValueError, "cannot contain NUL"):
+            native.state(C.c_void_p(1), b"owned", [], 3)
+        empty = [{"aggregate": 0, "operations": [{"prval": 0, "more": True, "entries": []}, {"prval": 0, "entries": []}]}]
+        native.read_vector = lambda io, name, actions: empty[0]
+        with self.assertRaisesRegex(ValueError, "no key to continue"):
+            native.state(C.c_void_p(1), b"owned", [], 3)
+        for value in (0, omap.MAX_INVENTORY_PAGES + 1, True, "2"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                omap.validate_request({"object": "o", "inventory_pages": value, "operations": [{"op": "bykeys", "keys": [""]}]}, "observe")
+        self.assertEqual(omap.validate_request(self.request(), "compare")["inventory_pages"], 1)
 
     def test_bounded_json_and_atomic_output_preserve_previous_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
