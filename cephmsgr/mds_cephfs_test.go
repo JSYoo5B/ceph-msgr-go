@@ -457,6 +457,12 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	if m.Resumes() != 1 || s.Status().State != MDSSessionOpen || m.session.Err() != nil {
 		t.Fatal("resume did not preserve the session", m.Resumes(), s.Status().State, m.session.Err())
 	}
+	// The replaced transport is not the end of the handle.
+	select {
+	case <-m.Done():
+		t.Fatal("Done closed across a resumed transport fault")
+	default:
+	}
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
 	mdsSessionNext(t, second, mds.SessionRequestClose)

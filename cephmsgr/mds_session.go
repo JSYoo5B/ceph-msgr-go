@@ -17,7 +17,9 @@ var (
 	// ErrMDSSessionActive refuses a second connection or session at an MDS
 	// address where this client's CephFS session is active or was never
 	// confirmed closed. The MDS binds sessions to the client GlobalID, so a new
-	// connection would take over the remote session; reconnect is unsupported.
+	// connection to that address would take over the remote session. A Lost
+	// session is reattached only by ReconnectSession on a new connection to
+	// a new incarnation (another address) of the same rank.
 	ErrMDSSessionActive   = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
 	ErrMDSSessionClosed   = errors.New("ceph: MDS closed the CephFS session")
 	ErrMDSSessionOverflow = errors.New("ceph: CephFS session event queue overflow")
@@ -47,7 +49,10 @@ const (
 	MDSSessionStale
 	MDSSessionClosing
 	// Terminal states. Closed and Rejected are confirmed by the MDS. Lost means
-	// the transport ended first; the remote session may remain open until the
+	// the connection's Messenger session ended first (see MDSConnection: a
+	// transport fault that resumes is not a loss). A native eviction, or the
+	// autoclose eviction of an expired session, ends the transport and so
+	// reports Lost, not Closed. The remote session may remain open until the
 	// MDS times it out (stale, then autoclose eviction, usually blocklisting).
 	MDSSessionClosed
 	MDSSessionRejected
