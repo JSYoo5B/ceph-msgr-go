@@ -172,7 +172,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 			}
 			got, more := decodeOmapRead(t, op.Code, result.Data)
 			if result.Result != expected.Result || !reflect.DeepEqual(got, expected.Entries) || !reflect.DeepEqual(more, expected.More) {
-				t.Fatalf("raw Go OMAP page differs from independent native page: op=%d result=%d/%d entries=%q/%q more=%v/%v", i, result.Result, expected.Result, got, expected.Entries, more, expected.More)
+				t.Fatalf("raw Go OMAP page differs from independent native page: op=%d result=%d/%d entries=%q/%q more=%s/%s", i, result.Result, expected.Result, got, expected.Entries, omapMoreText(more), omapMoreText(expected.More))
 			}
 			var p pageResult
 			for _, entry := range got {
@@ -206,7 +206,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	expect := func(t *testing.T, got pageResult, more bool, keys ...string) {
 		t.Helper()
 		if got.More == nil || *got.More != more || !reflect.DeepEqual(got.Keys, keys) {
-			t.Fatalf("page keys=%q more=%v, source-derived keys=%q more=%v", got.Keys, got.More, keys, more)
+			t.Fatalf("page keys=%q more=%s, source-derived keys=%q more=%v", got.Keys, omapMoreText(got.More), keys, more)
 		}
 	}
 	readReceipt := func() xattrLimitNativeReceipt {
@@ -309,4 +309,12 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	if _, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})); err != nil {
 		t.Fatal("connection after capped reads", err)
 	}
+}
+
+// omapMoreText prints a decoded more byte, which BYKEYS pages lack.
+func omapMoreText(more *bool) string {
+	if more == nil {
+		return "absent"
+	}
+	return strconv.FormatBool(*more)
 }
