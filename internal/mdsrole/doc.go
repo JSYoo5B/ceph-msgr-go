@@ -126,9 +126,19 @@
 //     is written to the new one. On a CLIENT session reset_session discards it
 //     first.
 //
-// Messages for a previous instance of an MDS peer can therefore reach its
-// successor, and the envelope carries no peer cookie or instance. Stock code
-// filters them above the messenger (MDSRank::is_stale_message, below).
+// Messages for a previous instance of an MDS peer can therefore reach a
+// successor that presents the same address vector, and the envelope carries no
+// peer cookie or instance. Stock code keeps this rare outside the messenger,
+// not by inspecting messages. Each stock MDS process takes a random nonce
+// (main in ceph_mds.cc, lines 171-173), so a restarted daemon presents a new
+// address vector and is reached on a new connection. When a rank's MDSMap
+// incarnation changes or the rank goes down, MDSRankDispatcher::handle_mds_map
+// marks the old address vector down while the receiving rank is at least in
+// resolve (mds/MDSRank.cc, lines 2336-2360), and MDSDaemon::handle_mds_map
+// marks down every peer GID removed from the map (mds/MDSDaemon.cc, lines
+// 849-855); marking down discards that connection's queues.
+// MDSRank::is_stale_message reads neither an epoch nor an incarnation (next
+// section and part 2).
 //
 // # Authentication and identity binding
 //
@@ -440,6 +450,27 @@
 // across a partial reset or a peer restart keep their send handles and stay
 // uncertain for the generation they were first written in.
 //
+// Decision (instances). As a stock MDS does, the MDS-role messenger takes a
+// fresh random nonce for every endpoint instance, so a restarted Go rank
+// presents a new address vector. The library offers a primitive that ends
+// every session to an address vector and discards its queues, which the
+// consumer calls on the MDSMap transitions where
+// MDSRankDispatcher::handle_mds_map and MDSDaemon::handle_mds_map mark an
+// address vector down (section "Session continuations"); the library does not
+// read the MDSMap to call it itself.
+//
+// Stale-source rule. The stock guard is MDSRank::is_stale_message
+// (mds/MDSRank.cc lines 1349-1386), applied to every message whose source is
+// an MDS. The source rank is the message source's number. A message is stale
+// when that rank is down in the receiver's current MDSMap, or when the
+// connection it arrived on is not the one messenger->connect_to returns for
+// that rank's current MDSMap address vector. A stale MMDSMap is still read,
+// and a stale MCacheExpire is read when its source address vector equals the
+// rank's current one; every other stale message is dropped. The rule reads no
+// MDSMap epoch and no incarnation. In the library this is consumer work: the
+// consumer compares the delivered source rank and session against the session
+// the library holds for that rank's current address vector.
+//
 // Finite fixtures: native vectors for every message above at its admitted
 // version; frame vectors for the MDS-peer continuations; and stock exchanges
 // on a disposable filesystem with max_mds 2 where the Go endpoint holds rank 1
@@ -448,9 +479,24 @@
 // observed through the stock rank's subtree map and a native client's metadata
 // operations on that directory; restarting the stock rank 0 drives resolve and
 // rejoin with the Go rank. Faults: a transport break during an export resumes
-// without duplicates; a Go rank restart (new client cookie) receives what the
-// stock rank carried, which the fixture consumer discards by MDSMap epoch and
-// incarnation as is_stale_message would.
+// without duplicates. Restart oracle: a Go rank restarted with a fresh nonce
+// is reached by the stock rank 0 on a new connection, and once rank 0
+// processes the MDSMap with the new incarnation it marks the old address
+// vector down; the fixture observes that nothing rank 0 wrote to the previous
+// instance is delivered to the new one, and its consumer applies the
+// stale-source rule above, dropping messages from a rank that is down and from
+// a session that is not the one for the rank's current address vector, with
+// the MMDSMap and MCacheExpire exceptions. Same-address restart: when a Go
+// rank restarts with the same nonce and address vector before rank 0 has
+// processed the new incarnation, rank 0's lossless session, which has no reset
+// check, reuses the connection and writes what it carried for the previous
+// instance. Rank 0 is up and the session is the one for its address vector, so
+// such a message passes the stale-source rule; the library reports only the
+// new generation and the changed client cookie. The fixture records this case
+// as an observed delivery, not a discard. Many cache and migrator envelopes
+// carry no destination incarnation, so any further rejection is
+// message-specific consumer validation (for example tid, attempt or epoch
+// fields of individual messages) outside this contract.
 //
 // # Part 3: role-authenticated journal and metadata object traffic
 //
@@ -573,6 +619,11 @@
 // Everything above is source-derived from the pinned files; no native run was
 // made. Not observed: a stock MON assigning a rank to a non-stock MDS daemon;
 // the exact message sequence of a stock export to or rejoin with a fake rank;
-// the stock reaction to partial mds_features claims; and the MDS-peer
-// partial-reset and restart continuations on a stock session.
+// the stock reaction to partial mds_features claims; the MDS-peer
+// partial-reset and restart continuations on a stock session; whether a stock
+// rank's handlers tolerate a message carried to a same-address restarted rank;
+// which header versions and feature requirements the Linux kernel client uses
+// (its source is not part of the pinned tree); and whether a stock MGR, MON or
+// MDS refuses an MDS-role session that advertises exactly the admission-only
+// bits above.
 package mdsrole
