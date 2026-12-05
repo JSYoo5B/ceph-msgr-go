@@ -479,17 +479,36 @@
 //
 // Required scope: every message of "MON-to-MON messages".
 //
-// Decision (versions). Each decoder admits the header version listed for its
-// message, which is the version a pinned Tentacle encoder writes to a Tentacle
-// peer; encoders write that version. An older version inside the compat range
-// is not admitted merely because the compat field allows it: no Tentacle
-// sender writes one, and some pinned decoders refuse part of that range
-// (MMonJoin asserts a version above 1). Such a header is refused with a
-// dedicated cause. MForward is admitted only at 4; a pinned encoder writes 3/3
-// only to a peer without SERVER_NAUTILUS, which a Tentacle quorum requires.
-// The MMonHealthChecks header is 1/0. Nested messages in MForward and MRoute
-// are bounded separately (header, old footer, each segment) and delivered as
-// raw envelopes. MMonPing padding is bounded by the session's message limit.
+// Decision (versions). For each message and session the library admits, and
+// its encoders write, the header version a pinned Tentacle encoder of that
+// message writes for the session's negotiated features; each entry states it
+// as "version/compat". An older version inside the compat range is not
+// admitted merely because the compat field allows it, and some pinned decoders
+// refuse part of that range (MMonJoin asserts a version above 1). Such a
+// header is refused with a dedicated cause. The messages of this role whose
+// header version depends on the session's features are:
+//
+//   - MForward (MON peers), 4/4: a pinned encoder writes 3/3 only to a peer
+//     without SERVER_NAUTILUS (messages/MForward.h lines 73-75), which a
+//     Tentacle quorum requires and the base mask negotiates, so only 4 is
+//     admitted.
+//   - MOSDMap (part 3, outbound): 4/3; 2/2 to a session without OSDENC; 1/1 to
+//     one without PGID64 or PGPOOL3 (messages/MOSDMap.h lines 106-115). Part 3
+//     writes 4/3 only, on sessions where it advertises those bits.
+//   - MMonSubscribe (part 3, inbound): 3/1; 0 to a session without SUBSCRIBE2
+//     (messages/MMonSubscribe.h lines 80-81), which the base mask always
+//     negotiates.
+//   - MMDSMap (part 3, outbound): header 2/1 always; the nested map form
+//     depends on PGID64, MDSENC, MSG_ADDR2 and SERVER_NAUTILUS
+//     (messages/MMDSMap.h lines 72-75) and is consumer bytes.
+//
+// No message of this role selects its header version by content: every
+// conditional header version in the pinned message headers tests session
+// features, except MClientSession and MClientReconnect, which are CephFS
+// messages outside this role (package internal/mdsrole). The MMonHealthChecks
+// header is 1/0. Nested messages in MForward and MRoute are bounded separately
+// (header, old footer, each segment) and delivered as raw envelopes. MMonPing
+// padding is bounded by the session's message limit.
 //
 // Decision (bounds). Every message and every nested segment is bounded by the
 // listener's message limit before allocation. That limit is a local refusal

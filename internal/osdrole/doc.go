@@ -348,6 +348,16 @@
 //     OBJECTLOCATOR (MOSDOp::encode_payload).
 //   - MOSDOpReply (part 4): 8/2; 6 to a session without
 //     NEW_OSDOPREPLY_ENCODING; 1 without PGID64.
+//   - MMonSubscribe (part 1): 3/1; 0 to a session without SUBSCRIBE2
+//     (messages/MMonSubscribe.h lines 80-81), which the base mask always
+//     negotiates.
+//
+// No message of this inventory selects its header version by content. Every
+// conditional header version in the pinned message headers tests the session's
+// features, except MClientSession and MClientReconnect, which are CephFS
+// messages outside this role (package internal/mdsrole). Message bodies may
+// still vary with content, for example MOSDOp's v6 request ID; that changes no
+// header version.
 //
 // A version that no pinned Tentacle encoder writes for the session, even
 // inside the compat range, is refused with a dedicated cause, and no positive
