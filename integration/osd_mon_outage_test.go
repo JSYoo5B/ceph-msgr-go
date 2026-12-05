@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,12 @@ import (
 // quorum re-elects, object writes on an open OSD connection keep completing;
 // the client's MON session recovers on its own, and native bytes match every
 // acknowledged write.
+//
+// The stock MONs' quorum is observed natively before the stop (full quorum,
+// the leader the test stops), while the writes continue with the leader
+// stopped (the two other MONs in a later election under another leader) and
+// after the restart (full quorum, later election again), at one MON map
+// epoch.
 //
 //scenario:covers Daemon-to-daemon
 //fixture:shareable stops and restarts the MON leader; waits for a settled election with the original quorum
@@ -98,6 +105,10 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	defer o.Close()
 	monState := admin.Snapshot().Monitor
 	before := c.Snapshot().Monitor.Endpoint
+	baseline, err := nativeMonitorElection(ctx, admin, control, "baseline", monState, monState.Members)
+	if err != nil || baseline.Second.Leader != status.Leader {
+		t.Fatal("native baseline quorum and the leader the test stops", status.Leader, baseline.Second.Leader, err)
+	}
 
 	var expected []byte
 	var writes atomic.Int64
@@ -153,13 +164,26 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("MON command after recovery", err)
 	}
+	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m cephmsgr.MonitorMember) bool { return m.Name == status.Leader })
+	degraded, err := nativeMonitorElection(ctx, admin, control, "degraded", monState, remaining)
+	if err != nil {
+		t.Fatal("native quorum while the leader is stopped", err)
+	}
 	time.Sleep(3 * time.Second)
 	duringOutage := writes.Load() - atStop
 	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", status.Leader); err != nil {
 		t.Fatal("restart leader", err)
 	}
 	stopped = false
-	waitNativeMonitorElection(t, ctx, admin, control, "restarted", monState, monState.Members)
+	restored, err := nativeMonitorElection(ctx, admin, control, "restarted", monState, monState.Members)
+	if err == nil {
+		err = monitorPhases(baseline, degraded, restored, status.Leader)
+	}
+	if err != nil {
+		t.Fatal("native quorum across the leader stop", err)
+	}
+	t.Logf("native quorum: baseline election %d leader %s; degraded election %d leader %s quorum %v; restarted election %d leader %s; MON map %d",
+		baseline.Second.ElectionEpoch, baseline.Second.Leader, degraded.Second.ElectionEpoch, degraded.Second.Leader, degraded.Second.Quorum, restored.Second.ElectionEpoch, restored.Second.Leader, monState.MapEpoch)
 	time.Sleep(time.Second)
 	close(stopWrites)
 	if err := <-writerDone; err != nil {
