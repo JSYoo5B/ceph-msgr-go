@@ -102,7 +102,9 @@ const (
 	// implemented. A pinned MDS, whose CLIENT policy is a server policy,
 	// never answers SESSION_RECONNECT with it, and answers CLIENT_IDENT with
 	// it only while it is replacing an existing connection of the same
-	// address, a timing race (TestCephMDSSessionRetryIntegration).
+	// address, a timing race (TestCephMDSSessionRetryIntegration). The fresh
+	// and resume refusals are checked against the WAIT frame native Ceph
+	// v20.2.4 assembles (internal/cephx/testdata/mgr-acceptor-native-provenance.json).
 	Wait
 	// Message (established) is sent and received. Sequence, ACK sequence and
 	// stateful gaps are validated, duplicates dropped and replies matched to

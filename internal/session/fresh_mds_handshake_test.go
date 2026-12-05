@@ -154,6 +154,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 }
 
 func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
+	nativeWait := nativeWaitFrame(t)
 	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 		for _, tag := range []msgr.Tag{msgr.SessionReconnect, msgr.SessionReset, msgr.SessionRetry, msgr.SessionRetryGlobal, msgr.SessionReconnectOK, msgr.Wait} {
 			t.Run(fmt.Sprintf("mode%d/tag%d", mode, tag), func(t *testing.T) {
@@ -165,6 +166,11 @@ func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				cfg := freshMDSPeerDefaults()
 				cfg.identTag, cfg.identPayload = tag, make([]byte, 8)
+				if tag == msgr.Wait {
+					// The natively assembled WAIT frame; in CRC mode its native
+					// bytes are what the peer writes.
+					cfg.identPayload = nativeWait.Segments[0]
+				}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)

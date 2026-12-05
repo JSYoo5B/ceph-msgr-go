@@ -7,7 +7,7 @@ matching native library. The wrapper runs the native service side of the
 CephX authorizer exchange (cephx_verify_authorizer) against a native
 authorizer, records native refusals, plaintext and aes encodings of the
 service-side structures, and assembles the acceptor's msgr2.1 control frames
-natively. Run it in an owned disposable container of the pinned image, with
+natively, plus the WAIT frame the client session refuses. Run it in an owned disposable container of the pinned image, with
 a writable tools mount (the bootstrap touches its wrapper):
 
     docker run --rm -v <cache>:/work -v <checkout>/tools:/tools <image> \\
@@ -34,7 +34,7 @@ REFUSALS = ("service_osd", "unknown_secret", "all_ones_secret", "global_id", "ti
 PLAINTEXTS = ("challenge_plain", "challenge_aes", "reply_v1_plain", "reply_v1_aes", "reply_v2_plain",
               "reply_v2_aes", "authorize_plain", "ticket_info_caps_plain", "ticket_info_allow_all_plain")
 FRAMES = ("hello", "auth_reply_more", "auth_done", "auth_bad_method", "ident_missing_features",
-          "server_ident", "session_reset", "compression_done")
+          "server_ident", "session_reset", "compression_done", "wait")
 
 
 def collect(output):

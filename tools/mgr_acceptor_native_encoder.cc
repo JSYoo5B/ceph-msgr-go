@@ -21,7 +21,10 @@
 //   caps), and their aes ciphertexts, which are deterministic.
 // - CRC-mode msgr2.1 frames, assembled natively: HELLO, AUTH_REPLY_MORE,
 //   AUTH_DONE, AUTH_BAD_METHOD, IDENT_MISSING_FEATURES, SERVER_IDENT,
-//   SESSION_RESET and COMPRESSION_DONE with the acceptor's values.
+//   SESSION_RESET and COMPRESSION_DONE with the acceptor's values, and the
+//   payload-free WAIT frame an accepting ProtocolV2 sends to a client
+//   (WaitFrame::Encode()); the Go acceptor never sends WAIT, the client
+//   session refuses it.
 // All keys are synthetic constants; none belongs to a cluster.
 #include "auth/Auth.h"
 #include "auth/Crypto.h"
@@ -275,6 +278,7 @@ void frames(const std::filesystem::path& root) {
                                                CEPH_MSG_CONNECT_LOSSY, 0).get_buffer(assembler));
   add("session_reset", ResetFrame::Encode(true).get_buffer(assembler));
   add("compression_done", CompressionDoneFrame::Encode(false, Compressor::COMP_ALG_NONE).get_buffer(assembler));
+  add("wait", WaitFrame::Encode().get_buffer(assembler));
   write(root / "frames.json", "{" + fields + "}\n");
 }
 }  // namespace
