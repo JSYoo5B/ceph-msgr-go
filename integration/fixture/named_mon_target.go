@@ -289,7 +289,8 @@ func namedMonPoll(ctx context.Context, what string, done func() (bool, error)) e
 // freezeNamedMonTarget freezes MON c, waits until the quorum is a and b,
 // and runs "mon rm c" and "mon add d <c's address>" once each. A failed
 // command is returned as it failed and never repeated. A failure before
-// "mon rm c" is sent thaws the freeze again. A later one leaves MON c frozen
+// "mon rm c" is sent thaws the freeze again, bounded by
+// daemonLeaseResumeBound (namedMonResumeAfterFailure). A later one leaves MON c frozen
 // until the cluster thaws it at Terminate: thawed while its address is in no
 // monmap, its election pings crash the other MONs at pinned v20.2.4
 // (Elector::handle_ping passes the rank -1 of an unknown address to
@@ -319,7 +320,7 @@ func (c *fixtureCluster) freezeNamedMonTarget(ctx context.Context, process *ceph
 	removing := false
 	defer func() {
 		if err != nil && !removing {
-			err = errors.Join(err, lease.Resume(context.WithoutCancel(ctx)))
+			err = errors.Join(err, namedMonResumeAfterFailure(ctx, daemonLeaseResumeBound, lease.Resume))
 		}
 	}()
 	if err != nil {
@@ -347,6 +348,20 @@ func (c *fixtureCluster) freezeNamedMonTarget(ctx context.Context, process *ceph
 	}
 	namedMonTargetFreeze.lease, namedMonTargetFreeze.renamed, namedMonTargetFreeze.raw = lease, renamed, after
 	return before, after, nil
+}
+
+// namedMonResumeAfterFailure thaws MON c after a freeze that failed before
+// "mon rm c". The call outlives the request's cancellation, so a canceled
+// request still thaws, but like a daemon-lease resume it is bounded by bound:
+// a resume that fails or outlives it returns its error, and the lease, still
+// held, stays registered with the cluster, which resumes it at Terminate.
+func namedMonResumeAfterFailure(ctx context.Context, bound time.Duration, resume func(context.Context) error) error {
+	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+	if err := resume(call); err != nil {
+		return fmt.Errorf("thaw MON c after the failed freeze: %w", err)
+	}
+	return nil
 }
 
 // thawNamedMonTarget thaws the frozen process and waits until the native

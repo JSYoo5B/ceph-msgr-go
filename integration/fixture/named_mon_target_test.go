@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func namedMonTestMap(t *testing.T, text string) namedMonMap {
@@ -95,5 +98,46 @@ func TestNamedMonProcessServesTheRestoredMapInQuorum(t *testing.T) {
 		if namedMonProcessServes(status, restored) {
 			t.Fatal("accepted", name)
 		}
+	}
+}
+
+// A resume after a failed freeze runs even when the request was canceled,
+// but under its own bound: a stalled resume returns its deadline error
+// instead of holding the control loop, and nothing else is done with the
+// lease, which the cluster still holds and resumes at Terminate.
+func TestNamedMonResumeAfterFailureIsBoundedAndKeepsItsError(t *testing.T) {
+	request, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls := 0
+	if err := namedMonResumeAfterFailure(request, time.Minute, func(ctx context.Context) error {
+		calls++
+		return ctx.Err()
+	}); err != nil || calls != 1 {
+		t.Fatal("canceled request did not resume", calls, err)
+	}
+	const bound = 50 * time.Millisecond
+	stalled := errors.New("resume never ended")
+	start := time.Now()
+	err := namedMonResumeAfterFailure(request, bound, func(ctx context.Context) error {
+		calls++
+		if deadline, ok := ctx.Deadline(); !ok || deadline.After(start.Add(bound+time.Second)) {
+			return errors.New("resume call has no bound of its own")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return stalled
+		}
+	})
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, stalled) || calls != 2 || time.Since(start) > 2*time.Second {
+		t.Fatal("stalled resume was not bounded or lost its error", calls, time.Since(start), err)
+	}
+	failed := errors.New("unpause refused")
+	if err := namedMonResumeAfterFailure(request, time.Minute, func(context.Context) error {
+		calls++
+		return failed
+	}); !errors.Is(err, failed) || calls != 3 {
+		t.Fatal("failed resume lost its error or was retried", calls, err)
 	}
 }
