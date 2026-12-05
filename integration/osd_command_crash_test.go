@@ -31,7 +31,9 @@ import (
 //     transaction, never with a result.
 //
 // Neither side invents a result, and the old handle never recovers by itself.
-// After the daemon restarts, a new connection to its new address answers.
+// After the daemon restarts, a new handle for the address of the killed
+// incarnation is refused before any command, and a new connection to its new
+// address answers.
 //
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts the primary OSD; recovery has no pg_temp proof and rewrites the fixture object
@@ -200,6 +202,35 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	fresh := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true}).Placement
 	if fresh.Address == base.Address {
 		t.Fatal("the restarted OSD kept its address nonce")
+	}
+	// A new handle for the target the caller observed before the kill names
+	// the killed incarnation. It is refused before any command, whether or
+	// not the restarted daemon listens on the same endpoint, and the client
+	// does not substitute the new address; a target with the new address
+	// opens on the same client.
+	stale := newCommandHold(4096, daemonEndpoint(base.Address))
+	options := integrationOptions(t)
+	options.EnableOSD = true
+	options.DialContext = stale.dialer(options.DialContext)
+	probe, err := cephmsgr.Dial(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if handle, err := probe.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); err == nil {
+		handle.Close()
+		t.Fatal("the target of the killed incarnation was admitted by the restarted OSD")
+	} else if !refusedBeforeSubmission(err) {
+		t.Fatal("the target of the killed incarnation was not refused before submission", err)
+	} else {
+		sameEndpoint := daemonEndpoint(base.Address)(strings.Split(strings.TrimPrefix(fresh.Address, "v2:"), "/")[0])
+		dials, _, _ := stale.counts()
+		t.Logf("the target of the killed incarnation %s (restarted at %s, same endpoint %v, connections %d): refused: %v", base.Address, fresh.Address, sameEndpoint, dials, err)
+	}
+	if handle, err := probe.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address}); err != nil {
+		t.Fatal("the restarted incarnation's target did not open after the stale refusal", err)
+	} else if result, err := handle.Command(ctx, version); err != nil || string(result.Data) != string(first.Data) {
+		t.Fatal("the restarted incarnation's target did not answer", err)
 	}
 	// The old handles stay failed after the restart.
 	for _, handle := range []*cephmsgr.OSDConnection{ended.handle, unaware["Command"].handle} {

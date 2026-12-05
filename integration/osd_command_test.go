@@ -119,7 +119,9 @@ func osdDumpAddresses(t *testing.T, ctx context.Context, c *cephmsgr.Client) map
 // and an absent pool -ENOENT without execution (OSD.cc:2789-2826, v20.2.4); Go
 // does not resend on EAGAIN, while native Objecter does (Objecter.cc:5058-5067)
 // so its call is bounded by rados_osd_op_timeout. A PG command naming another
-// primary is refused locally with ErrOSDCommandTarget. A command cancelled,
+// primary is refused locally with ErrOSDCommandTarget. A target naming the
+// primary's endpoint with another OSD ID or address nonce is refused by the
+// handshake with the live daemon, before any command. A command cancelled,
 // closed or timed out after sending, including on a paused primary, ends as an
 // unknown outcome with its submission; one on a closed handle is ErrClosed.
 // Not verified: counting server-side executions.
@@ -222,6 +224,59 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		exact(t, "readonly capability refusal", restricted, "readonly", primary, `{"prefix":"version"}`, nil)
 		if reply, err := restricted.Request(ctx, osdObjectRequest(base, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})); err != nil || reply.Code != 0 {
 			t.Fatal("readonly OSD session did not remain usable for object reads after the command refusal", err)
+		}
+	})
+	t.Run("live daemon identity refuses another OSD ID or incarnation before any command", func(t *testing.T) {
+		// The other wrong-target cases of this test are refused by the
+		// client's handle cache before the network. These targets name the
+		// primary's endpoint with another identity, so only the handshake
+		// with the live daemon can refuse them: the client compares the
+		// daemon's SERVER_IDENT entity with the target's OSD ID, and the
+		// daemon refuses a CLIENT_IDENT whose target address (with nonce) is
+		// not its own (pinned msg/async/ProtocolV2.cc handle_client_ident).
+		// Neither yields a handle, so no command can be submitted, and no
+		// other address is dialed.
+		hold := newCommandHold(4096, daemonEndpoint(base.Address))
+		options := integrationOptions(t)
+		options.EnableOSD = true
+		options.DialContext = hold.dialer(options.DialContext)
+		probe, err := cephmsgr.Dial(ctx, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer probe.Close()
+		for _, tc := range []struct {
+			name    string
+			target  cephmsgr.OSDTarget
+			refused func(error) bool
+		}{
+			{"another OSD ID", cephmsgr.OSDTarget{ID: primary + 1, Address: base.Address}, func(err error) bool {
+				return strings.Contains(err.Error(), "unexpected daemon ID")
+			}},
+			{"another incarnation", cephmsgr.OSDTarget{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
+		} {
+			connection, err := probe.OpenOSD(ctx, tc.target)
+			if err == nil {
+				connection.Close()
+				t.Fatalf("%s at the primary's endpoint was admitted as %+v", tc.name, tc.target)
+			}
+			if !refusedBeforeSubmission(err) || !tc.refused(err) {
+				t.Fatalf("%s was not refused by the identity check before submission: %v", tc.name, err)
+			}
+			t.Logf("%s at the primary's endpoint: refused during the handshake: %v", tc.name, err)
+		}
+		if dials, large, _ := hold.counts(); dials != 2 || large != 0 {
+			t.Fatal("each refused target was not dialed exactly once at its own endpoint, or a large write happened", dials, large)
+		}
+		// The refusals reserved no handle: the exact target opens on the
+		// same client and answers.
+		exact := mutationConnection(t, probe, ctx, base)
+		defer exact.Close()
+		if result, err := exact.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) || result.Submission.OSD != primary {
+			t.Fatal("the exact target did not answer after the refusals", err)
+		}
+		if dials, _, _ := hold.counts(); dials != 3 {
+			t.Fatal("the exact target was not dialed once", dials)
 		}
 	})
 	pgid := fmt.Sprintf("%d.%x", base.Pool, base.PG)

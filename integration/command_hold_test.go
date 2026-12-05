@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -266,6 +267,29 @@ func endedWithSessionCause(err error, transportLoss []error) bool {
 func knownUnsent(result cephmsgr.Result, err error) bool {
 	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*cephmsgr.CommandError)) &&
 		result.Code == 0 && result.Message == "" && len(result.Data) == 0
+}
+
+// otherIncarnation returns a "v2:<ip>:<port>/<nonce>" daemon address with
+// another nonce: the same endpoint, as a stale target names it after the
+// daemon there restarted.
+func otherIncarnation(t *testing.T, address string) string {
+	t.Helper()
+	i := strings.LastIndexByte(address, '/')
+	if i < 0 {
+		t.Fatal("daemon address lacks a nonce", address)
+	}
+	nonce, err := strconv.ParseUint(address[i+1:], 10, 32)
+	if err != nil {
+		t.Fatal("daemon address nonce", address, err)
+	}
+	return fmt.Sprintf("%s/%d", address[:i], uint32(nonce)^1)
+}
+
+// refusedBeforeSubmission reports an open or command failure that no daemon
+// answered and that carries no uncertainty: neither an unknown outcome, a
+// server reply nor the caller's own Close.
+func refusedBeforeSubmission(err error) bool {
+	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*cephmsgr.CommandError)) && !errors.Is(err, cephmsgr.ErrClosed)
 }
 
 // unknownOutcome reports an unknown outcome without any server result.

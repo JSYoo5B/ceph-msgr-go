@@ -219,7 +219,9 @@ type mdsCommandCase struct {
 // mds_command on the same daemon GID: raw output, status bytes and the signed
 // code must match. The command identity holds `mds allow *` because
 // MDSDaemon::handle_command requires MDSAuthCaps::allow_all; no filesystem
-// isolation is claimed, and ServerIdent proves the rank, not the daemon GID. A
+// isolation is claimed, and ServerIdent proves the rank, not the daemon GID:
+// another rank or address nonce at the active MDS endpoint is refused by the
+// handshake with the live daemon, before any command. A
 // command cancelled or closed after transmission reports OutcomeUnknownError
 // without redial or replay; output equality does not prove the input reached
 // the daemon.
@@ -430,6 +432,71 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			t.Fatal("disabled MDS admitted a network attempt", e)
 		}
 		disabled.Close()
+	}) {
+		return
+	}
+	if !t.Run("live_daemon_identity_refuses_another_rank_or_incarnation", func(t *testing.T) {
+		// The refusals above are the client's handle cache, before the
+		// network. These targets name the active MDS's endpoint with another
+		// identity on a client of their own, so only the handshake with the
+		// live daemon can refuse them: the client compares the daemon's
+		// SERVER_IDENT entity (mds.<rank>, pinned mds/MDSRank.cc set_myname)
+		// with the target rank, and the daemon refuses a CLIENT_IDENT whose
+		// target address (with nonce) is not its own (pinned
+		// msg/async/ProtocolV2.cc handle_client_ident). Neither yields a
+		// handle, so no command can be submitted.
+		//
+		// Each target has a client of its own. A refused rank completes
+		// the daemon's side of the handshake, so the MDS registers a
+		// stateful session for that client's address; the next connection
+		// of the same client is matched to that session (ProtocolV2.cc
+		// handle_existing_connection), and one opened right after the
+		// refusal was observed to be closed during identification, while
+		// one opened three seconds later was admitted.
+		// That client is therefore not reused; the incarnation client, whose
+		// refusal the daemon makes before any registration, is.
+		key := os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE")
+		otherRank := target
+		otherRank.Rank++
+		otherNonce := target
+		otherNonce.Address = otherIncarnation(t, target.Address)
+		probes := map[string]*cephmsgr.Client{}
+		for _, tc := range []struct {
+			name    string
+			target  cephmsgr.MDSTarget
+			refused func(error) bool
+		}{
+			{"another rank", otherRank, func(err error) bool { return strings.Contains(err.Error(), "unexpected daemon ID") }},
+			{"another incarnation", otherNonce, func(error) bool { return true }},
+		} {
+			probe, dials := mdsCommandClient(t, ctx, scope.Identity, key, fresh.MDS.Endpoint, true)
+			if id := probe.Snapshot().GlobalID; id == 0 || id == fullID || id == readID {
+				t.Fatal("identity probe client did not authenticate as its own client")
+			}
+			probes[tc.name] = probe
+			handle, e := probe.OpenMDS(ctx, tc.target)
+			if e == nil {
+				handle.Close()
+				t.Fatalf("%s at the active MDS endpoint was admitted as %+v", tc.name, tc.target)
+			}
+			if !refusedBeforeSubmission(e) || !tc.refused(e) {
+				t.Fatalf("%s was not refused by the identity check before submission: %v", tc.name, e)
+			}
+			if dials.MDS.Load() != 1 || dials.OSD.Load() != 0 {
+				t.Fatal(tc.name, "was not dialed exactly once at its own endpoint", dials.MDS.Load(), dials.OSD.Load())
+			}
+			t.Logf("%s at the active MDS endpoint: refused during the handshake: %v", tc.name, e)
+		}
+		// The refusal reserved no slot of the one-handle limit: the exact
+		// target opens on the same client and matches the native reply.
+		probe := probes["another incarnation"]
+		handle, e := probe.OpenMDS(ctx, target)
+		if e != nil {
+			t.Fatal("the exact target did not open after the incarnation refusal", e)
+		}
+		defer handle.Close()
+		r, e := handle.Command(ctx, version)
+		check(t, "identity-probe-exact", r, e, version, natives["version"], probe.Snapshot().GlobalID)
 	}) {
 		return
 	}
