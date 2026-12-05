@@ -419,9 +419,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("no live MDSMap delivered", err)
 		}
 		m := u.Map
-		if u.FSID != fresh.FSID || u.FilesystemID != fresh.FSCID || u.MapFSName != fresh.FSName || m.Name != fresh.FSName || m.Epoch != u.Epoch || u.Epoch < base.Map.Epoch ||
+		// The MON's MMDSMap to a client leaves the wire map_fs_name empty
+		// (the native vectors carry ""); the filesystem name is the map's own.
+		if u.FSID != fresh.FSID || u.FilesystemID != fresh.FSCID || m.Name != fresh.FSName || m.Epoch != u.Epoch || u.Epoch < base.Map.Epoch ||
 			int64(m.SessionTimeout) != base.Map.Timeout || int64(m.SessionAutoclose) != base.Map.Autoclose || slices.ContainsFunc(m.RequiredClientFeatures, func(b byte) bool { return b != 0 }) {
-			t.Fatalf("live MDSMap identity or session metadata differs from the native filesystem: epoch=%d timeout=%d autoclose=%d required=%x", u.Epoch, m.SessionTimeout, m.SessionAutoclose, m.RequiredClientFeatures)
+			t.Fatalf("live MDSMap identity or session metadata differs from the native filesystem: fsid=%s/%s fscid=%d/%d name=%q/%q wire-name=%q epoch=%d/%d baseline=%d timeout=%d/%d autoclose=%d/%d required=%x",
+				u.FSID, fresh.FSID, u.FilesystemID, fresh.FSCID, m.Name, fresh.FSName, u.MapFSName, u.Epoch, m.Epoch, base.Map.Epoch, m.SessionTimeout, base.Map.Timeout, m.SessionAutoclose, base.Map.Autoclose, m.RequiredClientFeatures)
 		}
 		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, cephmsgr.MDSMapRankGID{Rank: 0, GID: fresh.MDS.GID}) {
 			t.Fatal("live MDSMap does not map rank 0 to the native active GID", m.In, m.Up)
@@ -451,7 +454,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if selected != target {
 			t.Fatalf("target selected from the live MDSMap differs: %+v, want %+v", selected, target)
 		}
-		t.Logf("live MDSMap epoch %d selects FSCID %d rank 0: GID %d (%s), incarnation %d, %s", u.Epoch, u.FilesystemID, d.GID, d.Name, d.Incarnation, selected.Address)
+		t.Logf("live MDSMap epoch %d (wire name %q) selects FSCID %d rank 0: GID %d (%s), incarnation %d, %s", u.Epoch, u.MapFSName, u.FilesystemID, d.GID, d.Name, d.Incarnation, selected.Address)
 	}) {
 		return
 	}
