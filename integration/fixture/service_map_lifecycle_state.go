@@ -22,16 +22,23 @@ import (
 // that do not go through the Go client under test:
 //
 //   - the MgrMap and the quorum with its leader, read through any MON;
-//   - the ServiceMap each MON holds, read from that MON alone (`status`
-//     on a client whose only monitor address is that MON's; the pinned
-//     ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc handles `status` on a peon
-//     without forwarding it and dumps MgrStatMonitor's map), reduced to its
-//     epoch and the daemons of the ceph-msgr service;
+//   - the ServiceMap each MON holds, read from that MON alone: `status`
+//     over a handle bound to the MON's rank (service_map_mon_binding.go; the
+//     pinned ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc handles `status` on a
+//     peon without forwarding it and dumps MgrStatMonitor's map), reduced to
+//     its epoch and the daemons of the ceph-msgr service. A read is kept as
+//     that MON's only when it is attributed to it; an unattributed or
+//     unavailable read keeps its reason and no map;
 //   - each running MON's state and the MGR sessions and the Go client's
 //     session it holds (admin socket `mon_status` and `sessions`), by
 //     entity name, global ID and authentication state only;
-//   - the lines every MON and MGR container logged within the requested
-//     window, at the fixture's ordinary debug levels.
+//   - the lines every MON and MGR container logged from the requested start
+//     until after the last of these reads, at the fixture's ordinary debug
+//     levels.
+//
+// Each read records when it started and ended. They run one after another,
+// so the receipt is not one simultaneous snapshot: a ServiceMap epoch and a
+// later session list compare only through their intervals.
 //
 // The fixture sets no debug level for this, and debug_auth stays at its
 // default, which prints no key (auth_bundle.go). The window starts before
@@ -66,17 +73,19 @@ type serviceMapLifecycleSession struct {
 
 type serviceMapLifecycleMonitor struct {
 	Name string `json:"name"`
-	// ServiceMapEpoch and Holders are this MON's own ServiceMap.
-	ServiceMapEpoch uint32                      `json:"service_map_epoch"`
-	Holders         []serviceMapLifecycleHolder `json:"holders"`
-	StatusError     string                      `json:"status_error,omitempty"`
+	// ServiceMap is this MON's own ServiceMap, over the binding of
+	// ServiceMapBinding.
+	ServiceMapBinding serviceMapMonBinding `json:"service_map_binding"`
+	ServiceMap        serviceMapMonRead    `json:"service_map"`
 	// State and ElectionEpoch are the MON's admin socket mon_status.
-	State         string `json:"state,omitempty"`
-	ElectionEpoch uint64 `json:"election_epoch,omitempty"`
-	StateError    string `json:"state_error,omitempty"`
+	State         string             `json:"state,omitempty"`
+	ElectionEpoch uint64             `json:"election_epoch,omitempty"`
+	StateError    string             `json:"state_error,omitempty"`
+	StateInterval serviceMapInterval `json:"state_interval"`
 	// Sessions are the MGR sessions and the requested client's.
-	Sessions      []serviceMapLifecycleSession `json:"sessions"`
-	SessionsError string                       `json:"sessions_error,omitempty"`
+	Sessions         []serviceMapLifecycleSession `json:"sessions"`
+	SessionsError    string                       `json:"sessions_error,omitempty"`
+	SessionsInterval serviceMapInterval           `json:"sessions_interval"`
 }
 
 type serviceMapLifecycleStandby struct {
@@ -91,13 +100,15 @@ type serviceMapLifecycleMgrMap struct {
 	Available  bool                         `json:"available"`
 	Standbys   []serviceMapLifecycleStandby `json:"standbys"`
 	Error      string                       `json:"error,omitempty"`
+	Interval   serviceMapInterval           `json:"interval"`
 }
 
 type serviceMapLifecycleQuorum struct {
-	Leader        string   `json:"leader"`
-	Quorum        []string `json:"quorum"`
-	ElectionEpoch uint64   `json:"election_epoch"`
-	Error         string   `json:"error,omitempty"`
+	Leader        string             `json:"leader"`
+	Quorum        []string           `json:"quorum"`
+	ElectionEpoch uint64             `json:"election_epoch"`
+	Error         string             `json:"error,omitempty"`
+	Interval      serviceMapInterval `json:"interval"`
 }
 
 type serviceMapLifecycleLog struct {
@@ -108,10 +119,13 @@ type serviceMapLifecycleLog struct {
 }
 
 // serviceMapLifecycleStateReceipt is the public receipt of one request.
+// Until is the end the request asked for; LogsUntil, the end of the kept
+// log windows, is the later of Until and the end of the last read.
 type serviceMapLifecycleStateReceipt struct {
 	Label      string                       `json:"label"`
 	Since      time.Time                    `json:"since"`
 	Until      time.Time                    `json:"until"`
+	LogsUntil  time.Time                    `json:"logs_until"`
 	ObservedAt time.Time                    `json:"observed_at"`
 	Client     uint64                       `json:"client_global_id"`
 	MgrMap     serviceMapLifecycleMgrMap    `json:"mgr_map"`
@@ -135,9 +149,8 @@ func (c *fixtureCluster) serviceMapLifecycleState(ctx context.Context, out strin
 	}
 	r := serviceMapLifecycleStateReceipt{Label: fields[1], Since: time.UnixMilli(since).UTC(), Until: time.UnixMilli(until).UTC(), Client: client}
 	r.MgrMap = c.serviceMapLifecycleMgrMap(ctx)
-	var addresses map[string]string
-	r.Quorum, addresses = c.serviceMapLifecycleQuorum(ctx)
-	r.Monitors, r.Logs = c.serviceMapLifecycleMonitors(ctx, addresses, client, r.Since, r.Until)
+	r.Quorum = c.serviceMapLifecycleQuorum(ctx)
+	r.Monitors, r.Logs, r.LogsUntil = c.serviceMapLifecycleMonitors(ctx, client, r.Since, r.Until)
 	r.ObservedAt = time.Now().UTC()
 	data, err := json.Marshal(r)
 	if err != nil {
@@ -177,11 +190,13 @@ func (c *fixtureCluster) serviceMapLifecycleCommand(ctx context.Context, label s
 }
 
 func (c *fixtureCluster) serviceMapLifecycleMgrMap(ctx context.Context) serviceMapLifecycleMgrMap {
+	started := time.Now()
 	data, err := c.serviceMapLifecycleCommand(ctx, "lifecycle MgrMap read", "mgr", "dump", "--format", "json")
 	m, err := decodeServiceMapLifecycleMgrMap(data, err)
 	if err != nil {
 		m.Error = err.Error()
 	}
+	m.Interval = observeInterval(started)
 	return m
 }
 
@@ -206,102 +221,91 @@ func decodeServiceMapLifecycleMgrMap(data []byte, err error) (serviceMapLifecycl
 	return m, nil
 }
 
-// serviceMapLifecycleQuorum reads quorum_status through any MON. addresses
-// are the monmap's address vectors by MON name, for the per-MON reads.
-func (c *fixtureCluster) serviceMapLifecycleQuorum(ctx context.Context) (serviceMapLifecycleQuorum, map[string]string) {
+// serviceMapLifecycleQuorum reads quorum_status through any MON.
+func (c *fixtureCluster) serviceMapLifecycleQuorum(ctx context.Context) serviceMapLifecycleQuorum {
+	started := time.Now()
 	data, err := c.serviceMapLifecycleCommand(ctx, "lifecycle quorum read", "quorum_status", "--format", "json")
-	q, addresses, err := decodeServiceMapLifecycleQuorum(data, err)
+	q, err := decodeServiceMapLifecycleQuorum(data, err)
 	if err != nil {
 		q.Error = err.Error()
 	}
-	return q, addresses
+	q.Interval = observeInterval(started)
+	return q
 }
 
-func decodeServiceMapLifecycleQuorum(data []byte, err error) (serviceMapLifecycleQuorum, map[string]string, error) {
+func decodeServiceMapLifecycleQuorum(data []byte, err error) (serviceMapLifecycleQuorum, error) {
 	q := serviceMapLifecycleQuorum{Quorum: []string{}}
 	if err != nil {
-		return q, nil, err
+		return q, err
 	}
 	var native struct {
 		ElectionEpoch uint64   `json:"election_epoch"`
 		QuorumNames   []string `json:"quorum_names"`
 		Leader        string   `json:"quorum_leader_name"`
-		MonMap        struct {
-			Mons []struct {
-				Name        string `json:"name"`
-				PublicAddrs struct {
-					AddrVec []struct {
-						Type  string `json:"type"`
-						Addr  string `json:"addr"`
-						Nonce uint32 `json:"nonce"`
-					} `json:"addrvec"`
-				} `json:"public_addrs"`
-			} `json:"mons"`
-		} `json:"monmap"`
 	}
 	if err := json.Unmarshal(data, &native); err != nil {
-		return q, nil, fmt.Errorf("decode quorum_status: %w", err)
+		return q, fmt.Errorf("decode quorum_status: %w", err)
 	}
 	q.Leader, q.ElectionEpoch = native.Leader, native.ElectionEpoch
 	if native.QuorumNames != nil {
 		q.Quorum = native.QuorumNames
 	}
-	addresses := map[string]string{}
-	for _, mon := range native.MonMap.Mons {
-		var vector []string
-		for _, a := range mon.PublicAddrs.AddrVec {
-			vector = append(vector, fmt.Sprintf("%s:%s/%d", a.Type, a.Addr, a.Nonce))
-		}
-		if mon.Name != "" && len(vector) != 0 {
-			addresses[mon.Name] = "[" + strings.Join(vector, ",") + "]"
-		}
-	}
-	return q, addresses, nil
+	return q, nil
 }
 
-// serviceMapLifecycleMonitors observes every owned MON and collects the
-// window of every owned MON and MGR log.
-func (c *fixtureCluster) serviceMapLifecycleMonitors(ctx context.Context, addresses map[string]string, client uint64, since, until time.Time) ([]serviceMapLifecycleMonitor, []serviceMapLifecycleLog) {
+// serviceMapLifecycleMonitors observes every owned MON, then collects the
+// window of every owned MON and MGR log from since to the later of until and
+// the end of the last observation.
+func (c *fixtureCluster) serviceMapLifecycleMonitors(ctx context.Context, client uint64, since, until time.Time) ([]serviceMapLifecycleMonitor, []serviceMapLifecycleLog, time.Time) {
 	monitors := []serviceMapLifecycleMonitor{}
 	logs := []serviceMapLifecycleLog{}
 	mons, err := c.cluster.Monitors(ctx)
 	if err != nil {
-		return monitors, append(logs, serviceMapLifecycleLog{Daemon: "mon", Lines: []string{}, Error: err.Error()})
+		return monitors, append(logs, serviceMapLifecycleLog{Daemon: "mon", Lines: []string{}, Error: err.Error()}), until.UTC()
 	}
 	for _, mon := range mons {
-		m := serviceMapLifecycleMonitor{Name: mon.DaemonName, Holders: []serviceMapLifecycleHolder{}, Sessions: []serviceMapLifecycleSession{}}
-		if address, ok := addresses[mon.DaemonName]; !ok {
-			m.StatusError = "MON is not in the monmap read"
-		} else {
-			data, err := c.serviceMapLifecycleCommand(ctx, "lifecycle per-MON ServiceMap read", "-m", address, "status", "--format", "json")
-			m.ServiceMapEpoch, m.Holders, err = decodeServiceMapLifecycleStatus(data, err)
-			if err != nil {
-				m.StatusError = err.Error()
-			}
-		}
+		m := serviceMapLifecycleMonitor{Name: mon.DaemonName, Sessions: []serviceMapLifecycleSession{}}
+		m.ServiceMapBinding, m.ServiceMap = c.serviceMapMonBoundRead(ctx, mon.DaemonName)
 		call, cancel := context.WithTimeout(ctx, 15*time.Second)
+		started := time.Now()
 		data, err := mon.AdminSocket(call, "mon_status")
 		m.State, m.ElectionEpoch, err = decodeServiceMapLifecycleMonStatus(data, err)
 		if err != nil {
 			m.StateError = err.Error()
 		}
+		m.StateInterval = observeInterval(started)
+		started = time.Now()
 		data, err = mon.AdminSocket(call, "sessions")
 		m.Sessions, err = decodeServiceMapLifecycleSessions(data, err, client)
 		if err != nil {
 			m.SessionsError = err.Error()
 		}
+		m.SessionsInterval = observeInterval(started)
 		cancel()
 		monitors = append(monitors, m)
-		logs = append(logs, serviceMapLifecycleWindow(ctx, "mon."+mon.DaemonName, mon.Container.Logs, since, until))
+	}
+	// The windows run through the observations they are read with.
+	logsUntil := serviceMapLifecycleLogsUntil(until, time.Now())
+	for _, mon := range mons {
+		logs = append(logs, serviceMapLifecycleWindow(ctx, "mon."+mon.DaemonName, mon.Container.Logs, since, logsUntil))
 	}
 	managers, err := c.cluster.Managers(ctx)
 	if err != nil {
-		return monitors, append(logs, serviceMapLifecycleLog{Daemon: "mgr", Lines: []string{}, Error: err.Error()})
+		return monitors, append(logs, serviceMapLifecycleLog{Daemon: "mgr", Lines: []string{}, Error: err.Error()}), logsUntil
 	}
 	for _, mgr := range managers {
-		logs = append(logs, serviceMapLifecycleWindow(ctx, "mgr."+mgr.DaemonName, mgr.Container.Logs, since, until))
+		logs = append(logs, serviceMapLifecycleWindow(ctx, "mgr."+mgr.DaemonName, mgr.Container.Logs, since, logsUntil))
 	}
-	return monitors, logs
+	return monitors, logs, logsUntil
+}
+
+// serviceMapLifecycleLogsUntil is the end of the log windows: the requested
+// end, or the end of the last observation when that is later.
+func serviceMapLifecycleLogsUntil(requested, observed time.Time) time.Time {
+	if observed.After(requested) {
+		return observed.UTC()
+	}
+	return requested.UTC()
 }
 
 // decodeServiceMapLifecycleStatus reduces one MON's status to its

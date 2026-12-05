@@ -23,17 +23,19 @@ import (
 //     MgrMap the client last received;
 //   - the fixture's native observations at about the same time
 //     (integration/fixture/service_map_lifecycle_state.go): the MgrMap, the
-//     quorum and its leader, the ServiceMap each MON holds read from that MON
-//     alone, the MON each MGR session and the Go client's session is on, and
-//     the MON and MGR log lines from 30 s before the cell stopped a MON (or
-//     from the cell's start) to the request, kept in the public receipt
-//     service-map-lifecycle-state.json.
+//     quorum and its leader, the ServiceMap each MON holds read over a handle
+//     bound to that MON (an unattributed or unavailable read is reported as
+//     such, without a map), the MON each MGR session and the Go client's
+//     session is on, each with the interval it was read in, and the MON and
+//     MGR log lines from 30 s before the cell stopped a MON (or from the
+//     cell's start) through the last of those reads, kept in the public
+//     receipt service-map-lifecycle-state.json.
 //
 // The native observations do not go through the Go client. They are taken
-// after the failed read returned, so, like the samples, they say what each
-// source showed and when, and name no cause. The cell also records them once
-// its watch recovered, so that a passing run leaves the same window to
-// compare with.
+// after the failed read returned, one after another, so, like the samples,
+// they say what each source showed and when, and name no cause. The cell
+// also records them once its watch recovered, so that a passing run leaves
+// the same window to compare with.
 
 // serviceLifecycleLogLead is how long before the MON stop the log window
 // starts.
@@ -155,6 +157,8 @@ func (s serviceLifecycleGoState) String() string {
 // message names; the receipt also keeps the log windows.
 type serviceLifecycleNative struct {
 	Label      string    `json:"label"`
+	Until      time.Time `json:"until"`
+	LogsUntil  time.Time `json:"logs_until"`
 	ObservedAt time.Time `json:"observed_at"`
 	MgrMap     struct {
 		Epoch      uint32 `json:"epoch"`
@@ -164,29 +168,42 @@ type serviceLifecycleNative struct {
 		Standbys   []struct {
 			Name string `json:"name"`
 		} `json:"standbys"`
-		Error string `json:"error"`
+		Error    string                   `json:"error"`
+		Interval serviceLifecycleInterval `json:"interval"`
 	} `json:"mgr_map"`
 	Quorum struct {
-		Leader        string   `json:"leader"`
-		Quorum        []string `json:"quorum"`
-		ElectionEpoch uint64   `json:"election_epoch"`
-		Error         string   `json:"error"`
+		Leader        string                   `json:"leader"`
+		Quorum        []string                 `json:"quorum"`
+		ElectionEpoch uint64                   `json:"election_epoch"`
+		Error         string                   `json:"error"`
+		Interval      serviceLifecycleInterval `json:"interval"`
 	} `json:"quorum"`
 	Monitors []struct {
-		Name            string `json:"name"`
-		ServiceMapEpoch uint32 `json:"service_map_epoch"`
-		Holders         []struct {
-			Daemon string `json:"daemon"`
-		} `json:"holders"`
-		StatusError string `json:"status_error"`
-		State       string `json:"state"`
-		StateError  string `json:"state_error"`
-		Sessions    []struct {
+		Name    string `json:"name"`
+		Binding struct {
+			MonmapEpoch uint32 `json:"monmap_epoch"`
+			Rank        *int   `json:"rank"`
+			Error       string `json:"error"`
+		} `json:"service_map_binding"`
+		ServiceMap struct {
+			Source          string `json:"source"`
+			Reason          string `json:"reason"`
+			ServiceMapEpoch uint32 `json:"service_map_epoch"`
+			Holders         []struct {
+				Daemon string `json:"daemon"`
+			} `json:"holders"`
+			Interval *serviceLifecycleInterval `json:"interval"`
+		} `json:"service_map"`
+		State         string                   `json:"state"`
+		StateError    string                   `json:"state_error"`
+		StateInterval serviceLifecycleInterval `json:"state_interval"`
+		Sessions      []struct {
 			Name     string `json:"name"`
 			GlobalID uint64 `json:"global_id"`
 			Open     bool   `json:"open"`
 		} `json:"sessions"`
-		SessionsError string `json:"sessions_error"`
+		SessionsError    string                   `json:"sessions_error"`
+		SessionsInterval serviceLifecycleInterval `json:"sessions_interval"`
 	} `json:"monitors"`
 	Logs []struct {
 		Daemon    string   `json:"daemon"`
@@ -194,6 +211,16 @@ type serviceLifecycleNative struct {
 		Truncated bool     `json:"truncated"`
 		Error     string   `json:"error"`
 	} `json:"logs"`
+}
+
+// serviceLifecycleInterval is when one native read started and ended.
+type serviceLifecycleInterval struct {
+	Started time.Time `json:"started"`
+	Ended   time.Time `json:"ended"`
+}
+
+func (i serviceLifecycleInterval) String() string {
+	return i.Started.UTC().Format("15:04:05.000") + "-" + i.Ended.UTC().Format("15:04:05.000")
 }
 
 func (n serviceLifecycleNative) String() string {
@@ -204,6 +231,7 @@ func (n serviceLifecycleNative) String() string {
 	} else {
 		fmt.Fprintf(&b, "quorum %v leader %s election epoch %d", n.Quorum.Quorum, n.Quorum.Leader, n.Quorum.ElectionEpoch)
 	}
+	fmt.Fprintf(&b, " [%s]", n.Quorum.Interval)
 	if n.MgrMap.Error != "" {
 		fmt.Fprintf(&b, ", MgrMap unread (%s)", n.MgrMap.Error)
 	} else {
@@ -213,6 +241,7 @@ func (n serviceLifecycleNative) String() string {
 		}
 		fmt.Fprintf(&b, ", MgrMap e%d active %s (%d) available=%t standbys %v", n.MgrMap.Epoch, n.MgrMap.ActiveName, n.MgrMap.ActiveGID, n.MgrMap.Available, standbys)
 	}
+	fmt.Fprintf(&b, " [%s]", n.MgrMap.Interval)
 	for _, m := range n.Monitors {
 		fmt.Fprintf(&b, "; mon.%s", m.Name)
 		if m.StateError != "" {
@@ -220,10 +249,15 @@ func (n serviceLifecycleNative) String() string {
 		} else {
 			fmt.Fprintf(&b, " %s", m.State)
 		}
-		if m.StatusError != "" {
-			fmt.Fprintf(&b, ", ServiceMap unread (%s)", m.StatusError)
-		} else {
-			fmt.Fprintf(&b, ", ServiceMap e%d with %d ceph-msgr daemons", m.ServiceMapEpoch, len(m.Holders))
+		fmt.Fprintf(&b, " [%s]", m.StateInterval)
+		switch sm := m.ServiceMap; {
+		case sm.Source == "attributed" && m.Binding.Rank != nil:
+			fmt.Fprintf(&b, ", ServiceMap e%d with %d ceph-msgr daemons (rank %d of monmap e%d)", sm.ServiceMapEpoch, len(sm.Holders), *m.Binding.Rank, m.Binding.MonmapEpoch)
+		default:
+			fmt.Fprintf(&b, ", ServiceMap %s (%s)", sm.Source, sm.Reason)
+		}
+		if sm := m.ServiceMap; sm.Interval != nil {
+			fmt.Fprintf(&b, " [%s]", *sm.Interval)
 		}
 		if m.SessionsError != "" {
 			b.WriteString(", sessions unread")
@@ -234,8 +268,9 @@ func (n serviceLifecycleNative) String() string {
 			}
 			fmt.Fprintf(&b, ", sessions %v", sessions)
 		}
+		fmt.Fprintf(&b, " [%s]", m.SessionsInterval)
 	}
-	b.WriteString("; log lines kept")
+	fmt.Fprintf(&b, "; log lines through %s kept", n.LogsUntil.UTC().Format(time.RFC3339Nano))
 	for _, l := range n.Logs {
 		fmt.Fprintf(&b, " %s=%d", l.Daemon, len(l.Lines))
 		if l.Truncated {
@@ -284,10 +319,12 @@ func (cell *serviceLifecycleCell) nativeState(t *testing.T, label string) string
 // another name would be reported as zero.
 func TestServiceLifecycleNativeReport(t *testing.T) {
 	receipt := `{"label":"failed-recovery","since":"2026-12-02T03:09:30Z","until":"2026-12-02T03:16:00Z","observed_at":"2026-12-02T03:16:04Z","client_global_id":4410,
-"mgr_map":{"epoch":31,"active_name":"x","active_gid":4120,"available":true,"standbys":[{"name":"y","gid":4133}]},
-"quorum":{"leader":"b","quorum":["b","c"],"election_epoch":14},
-"monitors":[{"name":"a","service_map_epoch":0,"holders":[],"status_error":"exit=1 complete=true timed_out=false: timed out","state_error":"admin socket: stopped","sessions":[],"sessions_error":"admin socket: stopped"},
-{"name":"b","service_map_epoch":12,"holders":[{"daemon":"h-a","gid":4401,"start_epoch":9},{"daemon":"h-b","gid":4402,"start_epoch":11}],"state":"leader","election_epoch":14,"sessions":[{"name":"client.admin","global_id":4410,"open":true,"authenticated":true,"global_id_status":"reclaim_ok"}]}],
+"logs_until":"2026-12-02T03:16:11.300Z",
+"mgr_map":{"epoch":31,"active_name":"x","active_gid":4120,"available":true,"standbys":[{"name":"y","gid":4133}],"interval":{"started":"2026-12-02T03:16:00.050Z","ended":"2026-12-02T03:16:00.080Z"}},
+"quorum":{"leader":"b","quorum":["b","c"],"election_epoch":14,"interval":{"started":"2026-12-02T03:16:00.080Z","ended":"2026-12-02T03:16:00.100Z"}},
+"monitors":[{"name":"a","service_map_binding":{"monmap_epoch":1,"rank":0},"service_map":{"source":"unavailable","reason":"OSError: connect timed out","holders":[],"interval":{"started":"2026-12-02T03:16:00.100Z","ended":"2026-12-02T03:16:10.300Z"}},"state_error":"admin socket: stopped","state_interval":{"started":"2026-12-02T03:16:10.300Z","ended":"2026-12-02T03:16:10.400Z"},"sessions":[],"sessions_error":"admin socket: stopped","sessions_interval":{"started":"2026-12-02T03:16:10.400Z","ended":"2026-12-02T03:16:10.500Z"}},
+{"name":"b","service_map_binding":{"monmap_epoch":1,"rank":1},"service_map":{"source":"attributed","service_map_epoch":12,"holders":[{"daemon":"h-a","gid":4401,"start_epoch":9},{"daemon":"h-b","gid":4402,"start_epoch":11}],"reply_monmap_epoch":1,"interval":{"started":"2026-12-02T03:16:10.500Z","ended":"2026-12-02T03:16:11.000Z"}},"state":"leader","election_epoch":14,"state_interval":{"started":"2026-12-02T03:16:11Z","ended":"2026-12-02T03:16:11.100Z"},"sessions":[{"name":"client.admin","global_id":4410,"open":true,"authenticated":true,"global_id_status":"reclaim_ok"}],"sessions_interval":{"started":"2026-12-02T03:16:11.100Z","ended":"2026-12-02T03:16:11.200Z"}},
+{"name":"c","service_map_binding":{"monmap_epoch":1,"rank":2},"service_map":{"source":"unattributed","reason":"reply monmap e2 is not the binding's e1","holders":[],"reply_monmap_epoch":2},"state":"peon","state_interval":{},"sessions":[],"sessions_interval":{}}],
 "logs":[{"daemon":"mon.a","lines":["l1","l2"],"truncated":false},{"daemon":"mgr.x","lines":[],"truncated":true,"error":"container log exceeds its bound"}]}`
 	var n serviceLifecycleNative
 	if err := json.Unmarshal([]byte(receipt), &n); err != nil {
@@ -295,11 +332,12 @@ func TestServiceLifecycleNativeReport(t *testing.T) {
 	}
 	got := n.String()
 	for _, want := range []string{
-		"native at 2026-12-02T03:16:04Z: quorum [b c] leader b election epoch 14",
-		"MgrMap e31 active x (4120) available=true standbys [y]",
-		"mon.a state unread, ServiceMap unread (exit=1 complete=true timed_out=false: timed out), sessions unread",
-		"mon.b leader, ServiceMap e12 with 2 ceph-msgr daemons, sessions [client.admin/4410 open=true]",
-		"log lines kept mon.a=2 mgr.x=0(truncated)(container log exceeds its bound) in service-map-lifecycle-state.json",
+		"native at 2026-12-02T03:16:04Z: quorum [b c] leader b election epoch 14 [03:16:00.080-03:16:00.100]",
+		"MgrMap e31 active x (4120) available=true standbys [y] [03:16:00.050-03:16:00.080]",
+		"mon.a state unread [03:16:10.300-03:16:10.400], ServiceMap unavailable (OSError: connect timed out) [03:16:00.100-03:16:10.300], sessions unread [03:16:10.400-03:16:10.500]",
+		"mon.b leader [03:16:11.000-03:16:11.100], ServiceMap e12 with 2 ceph-msgr daemons (rank 1 of monmap e1) [03:16:10.500-03:16:11.000], sessions [client.admin/4410 open=true] [03:16:11.100-03:16:11.200]",
+		"mon.c peon [00:00:00.000-00:00:00.000], ServiceMap unattributed (reply monmap e2 is not the binding's e1), sessions []",
+		"log lines through 2026-12-02T03:16:11.3Z kept mon.a=2 mgr.x=0(truncated)(container log exceeds its bound) in service-map-lifecycle-state.json",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q lacks %q", got, want)
