@@ -33,9 +33,6 @@ class FakeNative:
         self.opened.append((kind, dict(conf)))
         return kind
 
-    def unbound(self):
-        return {"keyring": str(self.root / "keyring")}
-
     def command(self, client, command):
         self.commands.append((client, command))
         self.events.append(client + " " + command["prefix"])
@@ -54,6 +51,15 @@ class FakeNative:
 
 
 class MonBindingOracleTest(unittest.TestCase):
+    def assertConnectBounded(self, native):
+        # Rados.connect ignores its timeout argument: a handle whose MON is
+        # stopped is bounded only by client_mount_timeout (default 300 s).
+        self.assertTrue(native.opened)
+        for kind, conf in native.opened:
+            self.assertEqual(conf.get("client_mount_timeout"), str(oracle.CONNECT_TIMEOUT), kind)
+            self.assertEqual(conf.get("rados_mon_op_timeout"), str(oracle.OP_TIMEOUT), kind)
+            self.assertEqual(conf.get("keyring"), "/root/keyring", kind)
+
     def test_bind_names_the_rank_and_addresses_of_one_epoch(self):
         self.assertEqual(oracle.bind(DUMP, "a"), (3, 0, "[v2:192.0.2.1:3300/0,v1:192.0.2.1:6789/0]"))
         self.assertEqual(oracle.bind(DUMP, "b"), (3, 1, "[v2:192.0.2.2:3300/0]"))
@@ -80,6 +86,7 @@ class MonBindingOracleTest(unittest.TestCase):
         # Only the two sections the caller decodes are kept.
         self.assertEqual(result["query"]["status"], {"monmap": STATUS["monmap"], "servicemap": STATUS["servicemap"]})
         self.assertEqual(native.closed, ["unbound", "bound"])
+        self.assertConnectBounded(native)
         for record in (result["binding"], result["query"]):
             self.assertLessEqual(record["started"], record["ended"])
 
@@ -121,6 +128,7 @@ class MonBindingOracleTest(unittest.TestCase):
         self.assertEqual(result["after"]["reference"]["code"], 0)
         self.assertLessEqual(result["ready"], result["resumed"])
         self.assertEqual(sorted(native.closed), ["bound", "reference", "unbound"])
+        self.assertConnectBounded(native)
         status = [event for event in native.events if event.endswith("status")]
         self.assertEqual(len(status), 4)
 
