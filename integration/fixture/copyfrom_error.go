@@ -131,7 +131,7 @@ func (s *copyFromErrorScope) get(ctx context.Context, option string) (string, er
 		return "", err
 	}
 	if option != copyFromErrorOption {
-		return decodeXattrLimit(raw, option)
+		return decodeOSDLimit(raw, option)
 	}
 	if len(raw) > 4096 {
 		return "", errors.New("copy-error config get exceeds bound")
