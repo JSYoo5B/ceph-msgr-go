@@ -45,16 +45,21 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 //   - the Go watch registered on the MON it moved to, no terminal state, the
 //     client's global ID, and the cursor at the last epoch the watch
 //     delivered;
-//   - the MgrMap and the quorum without the stopped MON;
+//   - holders A and B each observed alive, A listed with its own GID and B
+//     absent in the MGR's received map (`service dump`), and that map
+//     sampled; B in the active MGR's pending map (`service status`) before
+//     the read and after the report;
+//   - an available MgrMap with an owned active MGR, and the quorum without
+//     the stopped MON;
 //   - each MON's ServiceMap read bound to that MON: the stopped MON's read
 //     unavailable or unattributed, each other MON's attributed, at the
 //     watch's cursor epoch, holding A and not B; the Go client's session on
 //     the MON its watch is registered on;
-//   - every MON and MGR log window, from before the stop through the failed
-//     read: the stopped MON's shutdown, an election, and the "pgmap v<N>"
-//     cluster-log entry the active MGR writes with each report, in its own
-//     window and as the running MONs logged it, up to the freeze and none
-//     after it;
+//   - every MON and MGR log window, read and not truncated, from before the
+//     stop through the failed read: the stopped MON's shutdown, an election,
+//     and the "pgmap v<N>" cluster-log entry the active MGR writes with each
+//     report, in its own window and as the running MONs logged it, up to
+//     the freeze and none after it;
 //   - no client key, key-like or hex-dumped material in the report or in the
 //     retained receipt.
 //
@@ -217,6 +222,13 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	}
 	frozenAt := time.Now()
 	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB, cell)
+	// B's registration itself, not only its start receipt: the active MGR
+	// holds B in its pending ServiceMap before the read begins.
+	pendingB, err := serviceFailureReportPending(ctx, t, control, startB.Daemon, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("B registered at the active MGR: %s", pendingB)
 	want := func(m ServiceMap) bool {
 		return m.Epoch > first.Epoch && serviceLifecyclePresent(m, heldA, readyA) && serviceLifecycleListed(m, startB.Service, startB.Daemon, readyB.GID)
 	}
@@ -234,13 +246,19 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	t.Logf("ServiceMap lifecycle watch: %v; %s", err, report)
 	summary, err := serviceFailureReportHeld(report, serviceFailureReportWant{
 		Stopped: name, Watch: strings.TrimPrefix(currentRole, "mon."), Members: initial.Monitor.Members, GlobalID: initial.GlobalID,
-		Cursor: samples.Watch, HolderA: nativeA.Daemon, HolderB: startB.Daemon, Managers: managers,
+		Cursor: samples.Watch, HolderA: nativeA.Daemon, HolderB: startB.Daemon, ReadyA: readyA, Managers: managers,
 		StopStarted: stopStarted, StopEnded: stopEnded, Frozen: frozenAt, Failed: samples.Ended,
 	})
 	t.Logf("failure report control: %s", summary)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// B was still registered at the active MGR when the report was taken:
+	// the read failed on an unpublished registration, not a lost one.
+	if pendingB, err = serviceFailureReportPending(ctx, t, control, startB.Daemon, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("B still registered at the active MGR after the report: %s", pendingB)
 	receipt, err := os.ReadFile(filepath.Join(control, "service-map-lifecycle-state.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +280,35 @@ type serviceMapReportFreeze struct {
 	Token   string                         `json:"token"`
 	Action  string                         `json:"action"`
 	Daemons []serviceMapReportFreezeDaemon `json:"daemons"`
+	Pending *serviceMapReportFreezePending `json:"pending"`
 	Error   string                         `json:"error"`
+}
+
+// serviceMapReportFreezePending is the fixture's serviceMapFreezePending.
+type serviceMapReportFreezePending struct {
+	Daemons  []string                 `json:"daemons"`
+	Error    string                   `json:"error"`
+	Interval serviceLifecycleInterval `json:"interval"`
+}
+
+func (p serviceMapReportFreezePending) String() string {
+	if p.Error != "" {
+		return fmt.Sprintf("pending ServiceMap unread (%s) [%s]", p.Error, p.Interval)
+	}
+	return fmt.Sprintf("pending ServiceMap ceph-msgr daemons %v [%s]", p.Daemons, p.Interval)
+}
+
+// pendingHolds requires a read pending ServiceMap that names daemon.
+func (r serviceMapReportFreeze) pendingHolds(daemon string) error {
+	switch {
+	case r.Action != "pending" || r.Pending == nil:
+		return fmt.Errorf("report freeze receipt is not a pending read: %s", r)
+	case r.Pending.Error != "" || r.Pending.Interval.Ended.Before(r.Pending.Interval.Started) || r.Pending.Interval.Started.IsZero():
+		return fmt.Errorf("the active MGR's %s", r.Pending)
+	case !slices.Contains(r.Pending.Daemons, daemon):
+		return fmt.Errorf("the active MGR's %s does not name %s", r.Pending, daemon)
+	}
+	return nil
 }
 
 // serviceMapReportFreezeDaemon is the fixture's serviceMapFreezeDaemon.
@@ -285,6 +331,9 @@ func (r serviceMapReportFreeze) String() string {
 		}
 	}
 	s := r.Action + ": " + strings.Join(parts, ", ")
+	if r.Pending != nil {
+		s += r.Pending.String()
+	}
 	if r.Error != "" {
 		s += "; error " + r.Error
 	}
@@ -361,6 +410,35 @@ func readServiceMapReportFreeze(control, token string) (serviceMapReportFreeze, 
 	return r, err
 }
 
+// serviceFailureReportPending reads the active MGR's pending ServiceMap
+// until it names daemon, for at most within; once when within is 0.
+func serviceFailureReportPending(ctx context.Context, t *testing.T, control, daemon string, within time.Duration) (serviceMapReportFreezePending, error) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for {
+		token := serviceLifecycleToken(t)
+		var p serviceMapReportFreezePending
+		err := testcluster.RequestControl(ctx, control, "service-map-report-freeze", "service-map-report-freeze-completed", token, "pending")
+		if err == nil {
+			var r serviceMapReportFreeze
+			if r, err = readServiceMapReportFreeze(control, token); err == nil {
+				err = r.pendingHolds(daemon)
+				if r.Pending != nil {
+					p = *r.Pending
+				}
+			}
+		}
+		if err == nil || !time.Now().Before(deadline) {
+			return p, err
+		}
+		select {
+		case <-ctx.Done():
+			return p, fmt.Errorf("%w (last pending read: %v)", ctx.Err(), err)
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // serviceFailureReportRestartManagers stops and starts every MGR, then
 // waits for a MgrMap with an available active MGR and all of them in it.
 func serviceFailureReportRestartManagers(ctx context.Context, c *Client, control string, managers []string) error {
@@ -416,7 +494,9 @@ type serviceFailureReportWant struct {
 	GlobalID         uint64
 	Cursor           uint32
 	HolderA, HolderB string
-	Managers         []string
+	// ReadyA is A's readiness report: the GID its listing must carry.
+	ReadyA   nativeServiceHolderReady
+	Managers []string
 	// StopStarted and StopEnded bound the MON stop request, Frozen is when
 	// no tick scheduled before the freeze can still be pending, Failed when
 	// the read ended.
@@ -470,7 +550,7 @@ func serviceFailureReportHeld(r serviceLifecycleReport, w serviceFailureReportWa
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
 	g := r.Go
-	if g.Source != "mon."+w.Watch || g.Observed != "mon."+w.Watch || g.ClientMON == "none" || !g.Ready || !g.SlotHeld || g.Terminal != nil ||
+	if g.Source != "mon."+w.Watch || g.Observed != "mon."+w.Watch || g.ClientMON == "none" || !g.Ready || !g.SlotHeld || g.Terminal != nil || g.AuthErr != nil ||
 		g.GlobalID != w.GlobalID || g.MgrEpoch == 0 {
 		problem("Go state is not the watch registered on mon.%s with global ID %d: %s", w.Watch, w.GlobalID, g)
 	}
@@ -481,8 +561,26 @@ func serviceFailureReportHeld(r serviceLifecycleReport, w serviceFailureReportWa
 	if s.MONErr != nil || s.MON == 0 || s.MONHolds {
 		problem("the later fresh MON session sample is not a read without the wanted state: %s", s)
 	}
-	if !strings.Contains(r.Holders, "holder A") || !strings.Contains(r.Holders, "holder B") {
-		problem("holder states lack a holder: %s", r.Holders)
+	if s.MGRErr != nil || s.MGR == 0 {
+		problem("the MGR's received ServiceMap was not sampled: %s", s)
+	}
+	// The MGR's received map is the one the MONs published: A listed with
+	// its own GID, B registered after the freeze and readably absent.
+	holders := []struct {
+		name, daemon, listed string
+		held                 func(nativeServiceHolderReceipt) bool
+	}{
+		{"holder A", w.HolderA, "listed with GID " + strconv.FormatUint(w.ReadyA.GID, 10), func(r nativeServiceHolderReceipt) bool { return serviceHolderPresent(r, w.ReadyA) }},
+		{"holder B", w.HolderB, "readably absent", serviceHolderAbsent},
+	}
+	if len(r.Holders) != len(holders) {
+		problem("the report holds %d holder observations, not A and B", len(r.Holders))
+	}
+	for i, h := range r.Holders[:min(len(r.Holders), len(holders))] {
+		want := holders[i]
+		if h.Name != want.name || h.Err != nil || h.Receipt.Daemon != want.daemon || h.Receipt.Holder == nil || !h.Receipt.Holder.Alive || !want.held(h.Receipt) {
+			problem("%s is not observed alive as %s and %s in the MGR's received map: %s", want.name, want.daemon, want.listed, h)
+		}
 	}
 	if r.NativeUnread != "" {
 		problem("native state: %s", r.NativeUnread)
@@ -492,8 +590,9 @@ func serviceFailureReportHeld(r serviceLifecycleReport, w serviceFailureReportWa
 	if n.Label != "failed-recovery" || n.Since.IsZero() || n.Since.After(w.StopStarted) {
 		problem("native receipt %q starts its window at %s, not before the stop at %s", n.Label, n.Since, w.StopStarted)
 	}
-	if n.MgrMap.Error != "" || n.MgrMap.Epoch == 0 {
-		problem("MgrMap unread: %q", n.MgrMap.Error)
+	if n.MgrMap.Error != "" || n.MgrMap.Epoch == 0 || !n.MgrMap.Available || n.MgrMap.ActiveGID == 0 || !slices.Contains(w.Managers, n.MgrMap.ActiveName) {
+		problem("MgrMap is not an available map with an owned active MGR: e%d active %q gid %d available=%t %q",
+			n.MgrMap.Epoch, n.MgrMap.ActiveName, n.MgrMap.ActiveGID, n.MgrMap.Available, n.MgrMap.Error)
 	}
 	if n.Quorum.Error != "" || len(n.Quorum.Quorum) != len(w.Members)-1 || slices.Contains(n.Quorum.Quorum, w.Stopped) || n.Quorum.Leader == w.Stopped || n.Quorum.Leader == "" {
 		problem("quorum is not the MONs without mon.%s: %v leader %q %q", w.Stopped, n.Quorum.Quorum, n.Quorum.Leader, n.Quorum.Error)
@@ -519,7 +618,7 @@ func serviceFailureReportHeld(r serviceLifecycleReport, w serviceFailureReportWa
 		for i, h := range sm.Holders {
 			holders[i] = h.Daemon
 		}
-		if sm.Source != "attributed" || m.Binding.Rank == nil || sm.ServiceMapEpoch != w.Cursor || !slices.Contains(holders, w.HolderA) || slices.Contains(holders, w.HolderB) {
+		if sm.Source != "attributed" || m.Binding.Rank == nil || m.Binding.Error != "" || sm.ServiceMapEpoch != w.Cursor || !slices.Contains(holders, w.HolderA) || slices.Contains(holders, w.HolderB) {
 			problem("mon.%s ServiceMap is %s (%s) e%d %v, not attributed at the cursor e%d with A and without B", m.Name, sm.Source, sm.Reason, sm.ServiceMapEpoch, holders, w.Cursor)
 		}
 		if m.StateError != "" || m.SessionsError != "" {
@@ -553,10 +652,15 @@ func serviceFailureReportHeld(r serviceLifecycleReport, w serviceFailureReportWa
 		problem("log windows end at %s, before the last read %s or the failure %s", n.LogsUntil, last, w.Failed)
 	}
 
+	// A truncated window stays in the receipt as a diagnostic but is not
+	// complete evidence: its omitted tail could hold a later report.
 	windows := map[string][]string{}
 	for _, l := range n.Logs {
 		if l.Error != "" {
 			problem("%s log window unread: %s", l.Daemon, l.Error)
+		}
+		if l.Truncated {
+			problem("%s log window truncated", l.Daemon)
 		}
 		windows[l.Daemon] = l.Lines
 	}
@@ -644,16 +748,31 @@ func TestServiceFailureReportVerdict(t *testing.T) {
 	}
 	w := serviceFailureReportWant{Stopped: "a", Watch: "b", Members: []MonitorMember{{Name: "a"}, {Name: "b"}, {Name: "c"}}, GlobalID: 4410,
 		Cursor: 7, HolderA: "holder-a", HolderB: "holder-b", Managers: []string{"x", "y"},
-		StopStarted: sec(30), StopEnded: sec(31), Frozen: sec(50), Failed: sec(100)}
+		StopStarted: sec(30), StopEnded: sec(31), Frozen: sec(50), Failed: sec(100),
+		ReadyA: nativeServiceHolderReady{PID: 101, GID: 4501, LifetimeSeconds: 900}}
+	holder := func(name, daemon string, gid uint64) serviceLifecycleHolder {
+		code, epoch, count, role := int32(0), uint32(7), 1, "holder"
+		h := serviceLifecycleHolder{Name: name, Receipt: nativeServiceHolderReceipt{
+			Phase: "observe", Daemon: daemon, Service: "ceph-msgr", State: "alive",
+			Holder: &nativeServiceHolderProcess{Started: true, Ready: true, Alive: true},
+			View:   &nativeServiceHolderView{Code: &code, Epoch: &epoch, ServiceDaemon: &count},
+		}}
+		if gid != 0 {
+			h.Receipt.GIDMatchesHolder, h.Receipt.View.Present = true, true
+			h.Receipt.View.Entry = &nativeServiceHolderEntry{GID: &gid, Role: &role, Daemon: &daemon}
+		}
+		return h
+	}
 	valid := func() serviceLifecycleReport {
 		r := serviceLifecycleReport{
 			Go:      serviceLifecycleGoState{Source: "mon.b", Observed: "mon.b", ClientMON: "mon.b", Ready: true, SlotHeld: true, GlobalID: 4410, MgrEpoch: 9},
-			Holders: "holder A alive, listed=true at MGR epoch 7, holder B alive, listed=false at MGR epoch 7",
-			Samples: serviceLifecycleSamples{Watch: 7, Ended: sec(100), MON: 7, MONStart: sec(101), MONEnd: sec(116), MGRErr: errors.New("timed out")},
+			Holders: []serviceLifecycleHolder{holder("holder A", "holder-a", 4501), holder("holder B", "holder-b", 0)},
+			Samples: serviceLifecycleSamples{Watch: 7, Ended: sec(100), MON: 7, MONStart: sec(101), MONEnd: sec(116), MGR: 7, MGRAt: sec(117)},
 		}
 		n := &r.Native
 		n.Label, n.Since, n.Until, n.LogsUntil = "failed-recovery", sec(0), sec(120), sec(130)
 		n.MgrMap.Epoch, n.MgrMap.Interval = 9, interval(120, 121)
+		n.MgrMap.ActiveName, n.MgrMap.ActiveGID, n.MgrMap.Available = "x", 4120, true
 		n.Quorum.Quorum, n.Quorum.Leader, n.Quorum.Interval = []string{"b", "c"}, "b", interval(121, 122)
 		rank := 1
 		for _, name := range []string{"a", "b", "c"} {
@@ -741,7 +860,7 @@ func TestServiceFailureReportVerdict(t *testing.T) {
 		"cursor":           {func(r *serviceLifecycleReport) { r.Samples.Watch = 6 }, "cursor at e7"},
 		"fresh session":    {func(r *serviceLifecycleReport) { r.Samples.MONErr = errors.New("dial") }, "fresh MON session"},
 		"native unread":    {func(r *serviceLifecycleReport) { r.NativeUnread = "native state unread (x)" }, "native state unread"},
-		"MgrMap":           {func(r *serviceLifecycleReport) { r.Native.MgrMap.Error = "exit=1" }, "MgrMap unread"},
+		"MgrMap":           {func(r *serviceLifecycleReport) { r.Native.MgrMap.Error = "exit=1" }, "MgrMap is not"},
 		"quorum":           {func(r *serviceLifecycleReport) { r.Native.Quorum.Quorum = []string{"a", "b"} }, "quorum"},
 		"stopped answered": {func(r *serviceLifecycleReport) { r.Native.Monitors[0].ServiceMap.Source = "attributed" }, "stopped mon.a"},
 		"unbound":          {func(r *serviceLifecycleReport) { r.Native.Monitors[1].ServiceMap.Source = "unattributed" }, "mon.b ServiceMap"},
@@ -761,7 +880,26 @@ func TestServiceFailureReportVerdict(t *testing.T) {
 		"report after": {func(r *serviceLifecycleReport) {
 			r.Native.Logs[4].Lines = []string{stamp(110) + " 7f00  0 log_channel(cluster) log [DBG] : pgmap v42: 0 pgs: ; 0 B data, 0 B used"}
 		}, "report sent after the freeze"},
-		"window error": {func(r *serviceLifecycleReport) { r.Native.Logs[4].Error = "container log exceeds its bound" }, "mgr.y log window unread"},
+		"window error":       {func(r *serviceLifecycleReport) { r.Native.Logs[4].Error = "container log exceeds its bound" }, "mgr.y log window unread"},
+		"window truncated":   {func(r *serviceLifecycleReport) { r.Native.Logs[3].Truncated = true }, "mgr.x log window truncated"},
+		"auth refusal":       {func(r *serviceLifecycleReport) { r.Go.AuthErr = errors.New("refused") }, "Go state"},
+		"MGR sample unread":  {func(r *serviceLifecycleReport) { r.Samples.MGRErr = errors.New("timed out") }, "MGR's received ServiceMap"},
+		"MgrMap unavailable": {func(r *serviceLifecycleReport) { r.Native.MgrMap.Available = false }, "MgrMap is not"},
+		"MgrMap foreign":     {func(r *serviceLifecycleReport) { r.Native.MgrMap.ActiveName = "z" }, "MgrMap is not"},
+		"binding error":      {func(r *serviceLifecycleReport) { r.Native.Monitors[2].Binding.Error = "monmap moved" }, "mon.c ServiceMap"},
+		"holder unread": {func(r *serviceLifecycleReport) {
+			r.Holders[0] = serviceLifecycleHolder{Name: "holder A", Err: errors.New("timed out")}
+		}, "holder A is not"},
+		"no process state": {func(r *serviceLifecycleReport) { r.Holders[1].Receipt.Holder = nil }, "holder B is not"},
+		"A exited":         {func(r *serviceLifecycleReport) { r.Holders[0].Receipt.Holder.Alive = false }, "holder A is not"},
+		"B exited":         {func(r *serviceLifecycleReport) { r.Holders[1].Receipt.Holder.Alive = false }, "holder B is not"},
+		"B published":      {func(r *serviceLifecycleReport) { r.Holders[1] = holder("holder B", "holder-b", 4502) }, "holder B is not"},
+		"B MGR unread":     {func(r *serviceLifecycleReport) { r.Holders[1].Receipt.View = &nativeServiceHolderView{} }, "holder B is not"},
+		"B other daemon":   {func(r *serviceLifecycleReport) { r.Holders[1].Receipt.Daemon = "holder-a" }, "holder B is not"},
+		"A unlisted":       {func(r *serviceLifecycleReport) { r.Holders[0] = holder("holder A", "holder-a", 0) }, "holder A is not"},
+		"A other GID":      {func(r *serviceLifecycleReport) { r.Holders[0].Receipt.GIDMatchesHolder = false }, "holder A is not"},
+		"no B":             {func(r *serviceLifecycleReport) { r.Holders = r.Holders[:1] }, "1 holder observations"},
+		"swapped":          {func(r *serviceLifecycleReport) { r.Holders[0], r.Holders[1] = r.Holders[1], r.Holders[0] }, "holder A is not"},
 	} {
 		r := valid()
 		c.edit(&r)
@@ -825,5 +963,25 @@ func TestServiceMapReportFreezeReceipt(t *testing.T) {
 	off.Daemons[2].Readback = "900"
 	if err := off.unset(on, "a"); err == nil {
 		t.Error("a MON still holding the freeze was accepted")
+	}
+	read := serviceLifecycleInterval{Started: time.Unix(10, 0), Ended: time.Unix(11, 0)}
+	pending := serviceMapReportFreeze{Action: "pending", Pending: &serviceMapReportFreezePending{Daemons: []string{"holder-a", "holder-b"}, Interval: read}}
+	if err := pending.pendingHolds("holder-b"); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*serviceMapReportFreeze){
+		"not named": func(r *serviceMapReportFreeze) { r.Pending.Daemons = []string{"holder-a"} },
+		"unread":    func(r *serviceMapReportFreeze) { r.Pending.Error = "exit=1" },
+		"no read":   func(r *serviceMapReportFreeze) { r.Pending.Interval = serviceLifecycleInterval{} },
+		"missing":   func(r *serviceMapReportFreeze) { r.Pending = nil },
+		"on":        func(r *serviceMapReportFreeze) { r.Action = "on" },
+	} {
+		r := pending
+		p := *pending.Pending
+		r.Pending = &p
+		edit(&r)
+		if err := r.pendingHolds("holder-b"); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

@@ -79,8 +79,20 @@ type serviceLifecycleReport struct {
 	Go           serviceLifecycleGoState
 	Native       serviceLifecycleNative
 	NativeUnread string
-	Holders      string
+	Holders      []serviceLifecycleHolder
 	Samples      serviceLifecycleSamples
+}
+
+// serviceLifecycleHolder is one started holder's observation: its receipt,
+// or the error that left it unread.
+type serviceLifecycleHolder struct {
+	Name    string
+	Receipt nativeServiceHolderReceipt
+	Err     error
+}
+
+func (h serviceLifecycleHolder) String() string {
+	return serviceLifecycleHolderState(h.Name, h.Receipt, h.Err)
 }
 
 func (r serviceLifecycleReport) String() string {
@@ -88,7 +100,11 @@ func (r serviceLifecycleReport) String() string {
 	if native == "" {
 		native = r.Native.String()
 	}
-	return fmt.Sprintf("%s; %s; %s; %s", r.Go, native, r.Holders, r.Samples)
+	holders := make([]string, len(r.Holders))
+	for i, h := range r.Holders {
+		holders[i] = h.String()
+	}
+	return fmt.Sprintf("%s; %s; %s; %s", r.Go, native, strings.Join(holders, ", "), r.Samples)
 }
 
 // collect takes the observations report formats, in the same order. The
@@ -105,15 +121,15 @@ func (cell *serviceLifecycleCell) collect(t *testing.T, label, token string, s s
 
 // holderStates observes every started holder: whether its process is alive
 // or why it exited, and whether the MGR's received map lists it.
-func (cell *serviceLifecycleCell) holderStates() string {
+func (cell *serviceLifecycleCell) holderStates() []serviceLifecycleHolder {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	states := make([]string, len(cell.holders))
+	states := make([]serviceLifecycleHolder, len(cell.holders))
 	for i, token := range cell.holders {
 		r, err := observeNativeServiceHolder(ctx, cell.control, token, "observe")
-		states[i] = serviceLifecycleHolderState(fmt.Sprintf("holder %c", 'A'+i), r, err)
+		states[i] = serviceLifecycleHolder{Name: fmt.Sprintf("holder %c", 'A'+i), Receipt: r, Err: err}
 	}
-	return strings.Join(states, ", ")
+	return states
 }
 
 func serviceLifecycleHolderState(name string, r nativeServiceHolderReceipt, err error) string {
