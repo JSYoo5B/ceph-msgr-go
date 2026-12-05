@@ -62,7 +62,11 @@ const (
 	// request carries the canonical empty OTEL envelope (version 1, compat 1,
 	// length 1, is_valid false), as a native build without Jaeger sends it;
 	// nonempty trace input, CRUSH, erasure coding, automatic routing and
-	// uncertain-request replay are not provided.
+	// uncertain-request replay are not provided. An erasure-coded placement
+	// is refused with ErrUnsupportedOSDOperation before the request takes the
+	// call slot, consults the MON session or is given a transaction ID: the
+	// v9 request codec sends only NO_SHARD, so an EC shard has no encoding
+	// here.
 	OSDProfileReplicatedPGRequestV9ReplyV8
 )
 
@@ -96,7 +100,8 @@ const (
 // away from. The
 // object-hash profile sends no shard and the OSD maps the raw hash to the
 // primary shard itself; it names no placement, so the client cannot refuse
-// either shape there.
+// either shape there. The request-v9 profile refuses every erasure-coded
+// placement with ErrUnsupportedOSDOperation before submission.
 type OSDPlacement struct {
 	PG      OSDPG
 	Primary int32
@@ -177,6 +182,9 @@ func (o *OSDConnection) validatePlacement(request OSDRequest) error {
 	p := request.Placement
 	if p != nil && !validShardPlacement(p.Erasure, p.Shard, p.PrimaryFirst) {
 		return fmt.Errorf("%w: a shard is meaningful only for erasure-coded placement", osd.ErrRequest)
+	}
+	if p != nil && p.Erasure && o.client.options.OSDProfile.requestV9() {
+		return fmt.Errorf("%w: the request-v9 profile has no erasure-coded placement", ErrUnsupportedOSDOperation)
 	}
 	if p != nil && p.Erasure && (request.BalanceReads || request.LocalizeReads) {
 		return fmt.Errorf("%w: BalanceReads and LocalizeReads are refused for an erasure-coded placement", ErrUnsupportedOSDOperation)
