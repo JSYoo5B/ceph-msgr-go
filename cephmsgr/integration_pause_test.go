@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,15 +86,22 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 	t.Logf("paused MGR=%s: open socket silence detected and standby command passed", name)
 }
 
+// One MON process is paused under a fixture lease while the client's MON
+// session is on it: the client sees open-socket silence as an uncertain
+// liveness result and recovers through another MON. The stock MONs are
+// observed natively before the pause (full quorum), while it lasts (the two
+// other MONs in a later election) and after the resume (full quorum in a
+// later election again), at the same MON map epoch.
+//
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
-//fixture:isolated stops one MON process; the deferred resume does not wait for that MON to rejoin quorum
+//fixture:isolated pauses one MON; a passing run resumes it and waits for the full native quorum, a failed run does not
 func TestCephPausedMonitorIntegration(t *testing.T) {
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if control == "" {
 		t.Skip("requires a disposable fixture")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
 	options.ConnectTimeout = time.Second
@@ -123,6 +131,11 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
 	if err != nil || name == "" {
 		t.Fatal("unexpected fixture MON endpoint", old.RemoteAddr())
+	}
+	names := monitorNames(c)
+	baseline, err := nativeQuorum(ctx, c, control, "baseline", names)
+	if err != nil {
+		t.Fatal("native quorum before the MON pause", err)
 	}
 	blockReconnect.Store(true)
 	// A fixture-owned lease that ends with the test's context; its end is
@@ -179,5 +192,23 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 			t.Fatal("preparation after actual MON silence", err)
 		}
 	}
-	t.Logf("paused MON=%s: silence detected, another quorum member served commands", name)
+	// The paused MON's peers detect its silence on their own: the two others
+	// form a later election without it while it stays paused. This is read
+	// after the client recovered, so the client is offline no longer than
+	// before: past the fixture's 12 s AUTH ticket its global_id reclaim proof
+	// would expire and the MONs refuse it with -13.
+	remaining := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
+	degraded, err := nativeQuorum(ctx, c, control, "degraded", remaining)
+	if err != nil || degraded.First.ElectionEpoch <= baseline.Second.ElectionEpoch {
+		t.Fatal("native quorum while the MON is paused", baseline.Second.ElectionEpoch, degraded.First.ElectionEpoch, err)
+	}
+	if _, err := lease.End(ctx, "resume"); err != nil {
+		t.Fatal("resume paused fixture MON", err)
+	}
+	resumed, err := nativeQuorum(ctx, c, control, "resumed", names)
+	if err != nil || resumed.First.ElectionEpoch <= degraded.Second.ElectionEpoch {
+		t.Fatal("native quorum after the MON resumed", degraded.Second.ElectionEpoch, resumed.First.ElectionEpoch, err)
+	}
+	t.Logf("paused MON=%s: silence detected, another quorum member served commands; native: election %d leader %s, paused election %d leader %s quorum %v, resumed election %d leader %s, MON map %d",
+		name, baseline.Second.ElectionEpoch, baseline.Second.Leader, degraded.Second.ElectionEpoch, degraded.Second.Leader, degraded.Second.Quorum, resumed.Second.ElectionEpoch, resumed.Second.Leader, resumed.Second.MapEpoch)
 }

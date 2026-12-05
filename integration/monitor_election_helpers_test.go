@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -28,58 +26,44 @@ func waitNativeMonitorElection(t *testing.T, ctx context.Context, c *cephmsgr.Cl
 }
 
 // settleNativeMonitorElection asks the fixture for its settled-election
-// barrier (the expected monmap and the same election epoch twice, at least
-// 2 s apart, before fresh clients; ceph-testcontainers-go v0.3.0 "Daemon
-// controls") and checks the receipt. It returns an error instead of failing
-// so that a cleanup can use it.
+// barrier (the expected monmap and the same election epoch and leader twice,
+// at least 2 s apart, before fresh clients; ceph-testcontainers-go v0.3.0
+// "Daemon controls") and checks the receipt. It returns an error instead of
+// failing so that a cleanup can use it.
 func settleNativeMonitorElection(ctx context.Context, c *cephmsgr.Client, control, label string, state cephmsgr.MonitorState, quorumMembers []cephmsgr.MonitorMember) (string, error) {
-	var quorum []string
-	for _, member := range quorumMembers {
-		quorum = append(quorum, member.Name)
-	}
-	slices.Sort(quorum)
-	type expectation struct {
-		FSID    string                   `json:"fsid"`
-		Epoch   uint32                   `json:"epoch"`
-		Members []cephmsgr.MonitorMember `json:"members"`
-		Quorum  []string                 `json:"quorum"`
-		Label   string                   `json:"label"`
-	}
-	expected := expectation{c.Snapshot().FSID, state.MapEpoch, state.Members, quorum, label}
-	input, err := json.Marshal(expected)
+	receipt, err := nativeMonitorElection(ctx, c, control, label, state, quorumMembers)
 	if err != nil {
-		return "", fmt.Errorf("encode native election expectation: %w", err)
+		return "", err
 	}
-	if err := testcluster.RequestControl(ctx, control, "wait-monitor-election", "monitor-election-settled", string(input)); err != nil {
-		return "", fmt.Errorf("native settled-election barrier: %w", err)
+	return fmt.Sprintf("%s: native election epoch %d leader %s stable over %s with MON map %d and owned quorum %v", label, receipt.Second.ElectionEpoch, receipt.Second.Leader, receipt.Second.ObservedAt.Sub(receipt.First.ObservedAt), state.MapEpoch, receipt.Expected.Quorum), nil
+}
+
+// nativeMonitorElection is settleNativeMonitorElection's receipt, for a
+// test that compares the election epoch and leader across phases.
+func nativeMonitorElection(ctx context.Context, c *cephmsgr.Client, control, label string, state cephmsgr.MonitorState, quorumMembers []cephmsgr.MonitorMember) (testcluster.MonitorElectionReceipt, error) {
+	expected := testcluster.MonitorElectionExpectation{FSID: c.Snapshot().FSID, Epoch: state.MapEpoch, Label: label}
+	for _, member := range state.Members {
+		expected.Members = append(expected.Members, testcluster.MonitorElectionMember{Name: member.Name, Rank: member.Rank})
 	}
-	data, err := os.ReadFile(filepath.Join(control, "monitor-election-settled.json"))
-	type observation struct {
-		ObservedAt    time.Time                `json:"observed_at"`
-		FSID          string                   `json:"fsid"`
-		MapEpoch      uint32                   `json:"map_epoch"`
-		ElectionEpoch uint64                   `json:"election_epoch"`
-		Members       []cephmsgr.MonitorMember `json:"members"`
-		Quorum        []string                 `json:"quorum"`
+	for _, member := range quorumMembers {
+		expected.Quorum = append(expected.Quorum, member.Name)
 	}
-	var receipt struct {
-		SchemaVersion int         `json:"schema_version"`
-		RequestID     string      `json:"request_id"`
-		Expected      expectation `json:"expected"`
-		First, Second observation
+	return testcluster.SettleMonitorElection(ctx, control, expected)
+}
+
+// monitorPhases checks the native elections of one MON fault: the degraded
+// quorum is a later election than the baseline, led by a MON other than the
+// one the test stopped or paused when that one led, and the restored quorum
+// is a later election again. The MON map epoch is the one each barrier
+// required.
+func monitorPhases(baseline, degraded, restored testcluster.MonitorElectionReceipt, faulted string) error {
+	if slices.Contains(degraded.Second.Quorum, faulted) || degraded.Second.Leader == faulted {
+		return fmt.Errorf("native degraded quorum %v led by %s still includes the faulted MON %s", degraded.Second.Quorum, degraded.Second.Leader, faulted)
 	}
-	if err != nil || len(data) > 16<<10 || json.Unmarshal(data, &receipt) != nil || receipt.SchemaVersion != 1 || receipt.RequestID == "" || !reflect.DeepEqual(receipt.Expected, expected) {
-		return "", fmt.Errorf("native election receipt identity differs: %v", err)
+	if !(baseline.Second.ElectionEpoch < degraded.First.ElectionEpoch && degraded.Second.ElectionEpoch < restored.First.ElectionEpoch) {
+		return fmt.Errorf("native election epochs did not advance across the fault: baseline %d, degraded %d, restored %d", baseline.Second.ElectionEpoch, degraded.Second.ElectionEpoch, restored.Second.ElectionEpoch)
 	}
-	for _, observed := range []observation{receipt.First, receipt.Second} {
-		if observed.FSID != expected.FSID || observed.MapEpoch != expected.Epoch || observed.ElectionEpoch == 0 || !reflect.DeepEqual(observed.Members, expected.Members) || !slices.Equal(observed.Quorum, quorum) || observed.ObservedAt.IsZero() {
-			return "", fmt.Errorf("native settled election metadata differs: %+v", observed)
-		}
-	}
-	if receipt.First.ElectionEpoch != receipt.Second.ElectionEpoch || receipt.Second.ObservedAt.Sub(receipt.First.ObservedAt) < 2*time.Second {
-		return "", fmt.Errorf("native election did not satisfy two separated stable observations: %+v %+v", receipt.First, receipt.Second)
-	}
-	return fmt.Sprintf("%s: native election epoch %d stable over %s with MON map %d and owned quorum %v", label, receipt.Second.ElectionEpoch, receipt.Second.ObservedAt.Sub(receipt.First.ObservedAt), state.MapEpoch, quorum), nil
+	return nil
 }
 
 // fixtureUnusableFile marks a disposable fixture that a cleanup could not

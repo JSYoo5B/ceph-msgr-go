@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,6 +81,13 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 // answered once the remaining monitors re-elect; the stopped leader is
 // restarted and the election settled on every path.
 //
+// The stock MONs' own quorum is observed natively in each phase: the full
+// quorum and its leader before the stop (the leader the Go client read), the
+// two remaining MONs in a later election under another leader while the
+// leader is stopped, and the full quorum in a later election again after the
+// restart, each with the same MON map epoch. Native OSD map epochs bracket
+// the versions the peon answered.
+//
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 //fixture:shareable stops the leader MON, restarts it and waits for a settled full quorum (cleanup does the same)
@@ -115,6 +123,11 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	t.Logf("leader-stop subject seed=%s endpoint=%s GID=%d setup/drain budget=%s; operation context remains 240s",
 		peon.Seed, subjectBefore.Monitor.Endpoint, subjectBefore.GlobalID, leaderStopMONDrainBudget)
 	monState := c.Snapshot().Monitor
+	baseline, err := nativeMonitorElection(ctx, c, control, "baseline", monState, monState.Members)
+	if err != nil || baseline.Second.Leader != status.Leader {
+		t.Fatal("native baseline quorum and the leader the Go client read", status.Leader, baseline.Second.Leader, err)
+	}
+	nativeBefore := nativePool(t, ctx, "versions", map[string]any{}).Epochs
 	stopped := true
 	defer func() {
 		if !stopped {
@@ -159,11 +172,28 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 		t.Fatal("statfs through a peon after its lease", err)
 	}
 	t.Logf("after the lease: answered in %s", time.Since(waited).Round(time.Millisecond))
+	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m cephmsgr.MonitorMember) bool { return m.Name == status.Leader })
+	degraded, err := nativeMonitorElection(ctx, c, control, "degraded", monState, remaining)
+	if err != nil {
+		t.Fatal("native quorum while the leader is stopped", err)
+	}
+	nativeDuring := nativePool(t, ctx, "versions", map[string]any{}).Epochs
+	if nativeDuring["monmap"] != nativeBefore["monmap"] || version.Newest < nativeBefore["osdmap"] || v.Newest < version.Newest || v.Newest > nativeDuring["osdmap"] {
+		t.Fatal("peon map versions outside the native epochs around them", nativeBefore, version.Newest, v.Newest, nativeDuring)
+	}
 	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", status.Leader); err != nil {
 		t.Fatal("restart leader", err)
 	}
 	stopped = false
-	waitNativeMonitorElection(t, ctx, c, control, "restarted", monState, monState.Members)
+	restored, err := nativeMonitorElection(ctx, c, control, "restarted", monState, monState.Members)
+	if err == nil {
+		err = monitorPhases(baseline, degraded, restored, status.Leader)
+	}
+	if err != nil {
+		t.Fatal("native quorum across the leader stop", err)
+	}
+	t.Logf("native quorum: baseline election %d leader %s; degraded election %d leader %s quorum %v; restarted election %d leader %s; MON map %d",
+		baseline.Second.ElectionEpoch, baseline.Second.Leader, degraded.Second.ElectionEpoch, degraded.Second.Leader, degraded.Second.Quorum, restored.Second.ElectionEpoch, restored.Second.Leader, monState.MapEpoch)
 	native := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
 	if again, err := peon.MapVersion(ctx, cephmsgr.OSDMapKind); err != nil || again.Newest < version.Newest || again.Newest != native {
 		t.Fatal("map version after the restart", again, native, err)
