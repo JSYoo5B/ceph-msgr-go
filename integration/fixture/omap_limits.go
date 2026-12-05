@@ -13,4 +13,4 @@ func (c *fixtureCluster) controlOSDOmapLimitRequest(ctx context.Context, out str
 
 var _ = defineControl("osd-omap-limit", controlAfterRanked, (*fixtureCluster).controlOSDOmapLimitRequest)
 
-var _ = collectDiagnosticFiles("osd-omap-limits.json")
+var _ = collectDiagnosticFiles("osd-omap-limits.json", "osd-omap-caps-results.json")
