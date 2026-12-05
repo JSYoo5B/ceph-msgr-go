@@ -276,3 +276,60 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 		t.Fatal("nonempty trace escaped installed v9 writer gate", err)
 	}
 }
+
+// An erasure-coded placement is not a request-v9 shape (the v9 codec sends
+// only NO_SHARD). The refusal is local and public: it happens before the call
+// slot, the MON and the transaction counter, while the reply-v8 profile admits
+// the same placements. Synthetic transport only; no native v9 EC request is
+// claimed.
+func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T) {
+	placements := map[string]func(*OSDPlacement){
+		"shard 0":          func(p *OSDPlacement) { p.Erasure, p.Shard = true, 0 },
+		"nonprimary shard": func(p *OSDPlacement) { p.Erasure, p.Shard = true, 2 },
+		"primary-first pg_temp": func(p *OSDPlacement) {
+			p.Erasure, p.Shard, p.PrimaryFirst = true, 2, &OSDPrimaryFirst{PoolSize: 4, NonprimaryShards: 1}
+		},
+	}
+	for name, edit := range placements {
+		t.Run(name, func(t *testing.T) {
+			o := backoffUnitConnection()
+			o.client.options.OSDProfile = OSDProfileReplicatedPGRequestV9ReplyV8
+			// A foreign owner holds the sole slot and the MON is unstarted, so
+			// a refusal that reached either would time out instead.
+			o.client.calls = make(chan struct{}, 1)
+			o.client.calls <- struct{}{}
+			r := backoffTransportRequest()
+			r.Placement.Primary = o.target.ID
+			edit(r.Placement)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			result, err := o.Request(ctx, r)
+			if !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
+				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdNext.Load(), len(o.client.calls))
+			}
+			o.client.options.OSDProfile = OSDProfileReplicatedPGReplyV8
+			if err := o.validatePlacement(r); err != nil {
+				t.Fatal("reply-v8 profile refused its erasure placement", err)
+			}
+		})
+	}
+
+	// On a live v9 session the refused request sends nothing, and the next
+	// replicated request is the first frame and takes the first TID.
+	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, OSDProfileReplicatedPGRequestV9ReplyV8)
+	r := backoffTransportRequest()
+	r.Placement.Primary = o.target.ID
+	r.Operations = []OSDOperation{{Code: OSDStat}}
+	erasure := r
+	erasure.Placement = &OSDPlacement{PG: r.Placement.PG, Primary: r.Placement.Primary, Erasure: true, Shard: 0}
+	if result, err := o.Request(ctx, erasure); !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 {
+		t.Fatal("live v9 session sent an erasure placement", err, result.Submission)
+	}
+	pending, stop := context.WithCancel(ctx)
+	defer stop()
+	go o.Request(pending, r)
+	m := peer.next(t)
+	if m.Type != 42 || m.Version != 9 || m.Transaction != 1 || int8(m.Front[23]) != -1 {
+		t.Fatal("first frame after the refusal is not the replicated v9 request", m.Type, m.Version, m.Transaction, m.Front[23])
+	}
+}
