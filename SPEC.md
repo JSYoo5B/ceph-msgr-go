@@ -45,8 +45,11 @@ lifecycle. Aggregation (such as PGMap), placement, modules, elections, Paxos,
 key serving and orchestration belong above the library; a stock daemon remains
 the authority for what the library only carries. A fake daemon used to drive a
 stage-3 path is a test fixture, not product code. Stage-3 protocols are
-verified against stock daemons like every other path. #131 specifies the MGR
-endpoint as the first stage-3 work.
+verified against stock daemons like every other path. The MGR role's contract
+is in the doc comments of its code (`cephmsgr/mgr_daemon.go`,
+`cephmsgr/mgr_listener.go` and the MGR message codecs in `internal/msgr`). The
+MON, OSD and MDS roles are not implemented yet; their contracts are the package
+documentation of `internal/monrole`, `internal/osdrole` and `internal/mdsrole`.
 
 ## Implementation priorities
 
