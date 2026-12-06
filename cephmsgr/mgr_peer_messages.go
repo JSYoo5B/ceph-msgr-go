@@ -242,7 +242,10 @@ func (c *MgrPeerClose) Acknowledge(ctx context.Context) error {
 // MCommandReply) with its TID: the signed result, the status string and
 // the bulk output as the data segment. The family and TID are the
 // received ones, captured by the handle; the Family and Transaction fields
-// are not read. Nothing is retried; see the outcomes above.
+// are not read. A reply whose whole message (the 41-byte message header
+// included) exceeds MaxFrameSize is refused with an error wrapping
+// ErrNotSent and ErrLimitExceeded before anything is sent, and the handle
+// stays usable. Nothing is retried; see the outcomes above.
 func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
 		return errors.New("ceph: no received MGR command to reply to")
@@ -250,7 +253,7 @@ func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string,
 	h := c.handle
 	m, err := msgr.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.listener.options.MaxFrameSize)
 	if err != nil {
-		return err
+		return notSent(err)
 	}
 	return c.handle.answer(ctx, m)
 }
