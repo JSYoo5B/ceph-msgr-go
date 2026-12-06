@@ -19,9 +19,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
-// OSD daemon role, part 1 of the contract in internal/osdrole: an OSD
-// identity's MON control channel, its MGR session (osd_manager.go) and its
-// heartbeat sessions (osd_heartbeat.go). The library is the protocol layer
+// OSD daemon role, part 1 (internal/osdrole states the source facts it rests
+// on; these doc comments are its contract): an OSD identity's MON control
+// channel, its MGR session (osd_manager.go) and its heartbeat sessions
+// (osd_heartbeat.go). The library is the protocol layer
 // only: it decides nothing about failure, placement or map application.
 //
 // Identity. An OSDDaemon authenticates osd.<id> to a MON with the native

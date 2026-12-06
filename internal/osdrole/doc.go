@@ -2,10 +2,11 @@
 // SPEC.md "Protocol stages"): the messengers, sessions, authentication and
 // messages an OSD endpoint uses with MONs, MGRs, other OSDs and clients, and
 // the boundary between this library and the consumer that implements an OSD
-// above it. No OSD-role path is implemented yet; the package holds only this
-// contract, which the implementation follows and which moves into the doc
-// comments of that code as it lands. The client-side OSD codecs are package
-// internal/osd.
+// above it. Part 1 is implemented in package cephmsgr, and its contract is
+// the doc comments of that code (see "Part 1" below). Parts 2 to 5 are not
+// implemented; for them the package holds the contract, which the
+// implementation follows and which moves into the doc comments of that code
+// as it lands. The client-side OSD codecs are package internal/osd.
 //
 // The contract has five implementation parts: identity, MON/MGR control and
 // heartbeat; peering and replication; recovery and backfill; client operation
@@ -425,10 +426,12 @@
 // Types from msg/Message.h and include/ceph_fs.h; versions and fields from the
 // message headers. PaxosServiceMessage prefixes version,
 // deprecated_session_mon and deprecated_session_mon_tid; its default header is
-// 1/0. Stock dispatch: OSDMonitor::preprocess_query and prepare_update; from
-// is get_orig_source().num() and the sender's addresses are
-// get_orig_source_addrs(). Each entry gives the stock MON guard, which is a
-// consumer-owned decision on the Go side.
+// 1/0, which Message::encode (msg/Message.cc) writes as 1/1 because it
+// replaces a zero compat version with the head version, so the entries below
+// give such messages as 1/1. Stock dispatch: OSDMonitor::preprocess_query
+// and prepare_update; from is get_orig_source().num() and the sender's
+// addresses are get_orig_source_addrs(). Each entry gives the stock MON
+// guard, which is a consumer-owned decision on the Go side.
 //
 // OSD to MON:
 //
@@ -443,7 +446,7 @@
 //     (new_up_client); the others come from the payload. No reply message: the
 //     result is a new OSDMap marking the OSD up (_booted, send_latest). The
 //     metadata map is what the MGR later fetches as osd metadata.
-//   - MOSDAlive, 73, 1/0 (Paxos): want (up_thru). Caps osd X; sender up with
+//   - MOSDAlive, 73, 1/1 (Paxos): want (up_thru). Caps osd X; sender up with
 //     matching addresses; when up_thru is already at least want the MON
 //     answers with maps (_reply_map), otherwise the new up_thru arrives in a
 //     later map.
@@ -462,7 +465,7 @@
 //     checking its source).
 //   - MOSDMarkMeDead, 123, 1/1 (Paxos): fsid, target_osd, epoch. check_source;
 //     sender exists and is down.
-//   - MOSDFull, 75, 1/0 (Paxos): map_epoch, state. Caps osd X; sender exists,
+//   - MOSDFull, 75, 1/1 (Paxos): map_epoch, state. Caps osd X; sender exists,
 //     is not a stale instance, and the requested full-state bits differ from
 //     the map's.
 //   - MOSDBeacon, 79, 3/1 (Paxos): pgs, min_last_epoch_clean,
@@ -471,22 +474,23 @@
 //   - MOSDPGTemp, 78, 2/1 (Paxos): map_epoch, pg_temp map, forced. Caps osd X;
 //     sender up with matching addresses; unless forced, each PG's acting
 //     primary must be the sender.
-//   - MOSDPGCreated, 116, 1/0 (Paxos): pgid. Caps osd X; ignored from a non-up
+//   - MOSDPGCreated, 116, 1/1 (Paxos): pgid. Caps osd X; ignored from a non-up
 //     sender.
-//   - MOSDPGReadyToMerge, 122, 1/0 (Paxos): pgid, source_version,
+//   - MOSDPGReadyToMerge, 122, 1/1 (Paxos): pgid, source_version,
 //     target_version, last_epoch_started, last_epoch_clean, ready. Caps osd X;
 //     pool and pg_num conditions.
-//   - MMonGetPurgedSnaps, 76, 1/0 (Paxos): start, last. Answered by
+//   - MMonGetPurgedSnaps, 76, 1/1 (Paxos): start, last. Answered by
 //     MMonGetPurgedSnapsReply.
-//   - MMonGetOSDMap, 6, 1/0 (Paxos): full and incremental ranges. Answered by
-//     MOSDMap; the repository already sends it.
+//   - MMonGetOSDMap, 6, 1/1 (Paxos): full and incremental ranges. Answered by
+//     MOSDMap; the repository's client already sends it, with the header
+//     1/0 (internal/msgr GetOSDMaps).
 //   - MMonSubscribe, 15, 3/1: keys osdmap, osd_pg_creates, mgrmap (OSD::init,
 //     OSD::osdmap_subscribe). Monitor::handle_subscribe in mon/Monitor.cc:
 //     osdmap needs caps osd R, osd_pg_creates caps osd W.
 //
 // MON to OSD: MOSDMap 41 (versions above), MOSDPGCreate2 120 (2/1: epoch, pgs
 // map, pg_extra map; OSD::handle_fast_pg_create requires a MON peer),
-// MMonGetPurgedSnapsReply 77 (1/0), the MOSDMarkMeDown echo, MMgrMap 0x704,
+// MMonGetPurgedSnapsReply 77 (1/1), the MOSDMarkMeDown echo, MMgrMap 0x704,
 // MConfig 62, MMonSubscribeAck 16 and MLogAck 53. OSD::handle_osd_map drops a
 // map whose fsid differs and a map from a session whose authenticated entity
 // is neither MON nor OSD.
@@ -711,7 +715,7 @@
 //     OSD::handle_command, which answers MCommandReply 98 with -EACCES unless
 //     the session caps are allow *.
 //   - Outbound to these peers: MOSDOpReply 43 (versions above), MOSDBackoff 61
-//     (1/1), MWatchNotify 44 (3/1, osd/Watch.cc), MCommandReply 98 (1/0) and
+//     (1/1), MWatchNotify 44 (3/1, osd/Watch.cc), MCommandReply 98 (1/1) and
 //     MOSDMap 41, which OSDService::maybe_share_map and
 //     OSDService::send_incremental_map push to a session whose operation
 //     carried an older epoch. OSDService::build_incremental_map_msg treats
@@ -830,111 +834,54 @@
 //
 // # Part 1: identity, MON/MGR control and heartbeat
 //
-// Required scope:
+// Part 1 is implemented in package cephmsgr: OSDDaemon (osd_daemon.go) for
+// the osd.<id> identity and the MON control channel, OSDManagerSession
+// (osd_manager.go) for the MGR session, and OSDHeartbeatSession and
+// OSDHeartbeatListener (osd_heartbeat.go) for the back and front heartbeat
+// channels. Their session masks are internal/session osd_role_features.go
+// and their codecs internal/msgr osd_control.go and osd_ping.go. The doc
+// comments of that code are the part's contract: identity binding, send
+// outcomes, inbound ordering and bounds, session ends and Close. The
+// sections above remain the source facts that contract rests on.
 //
-//  1. OSD-role identity and authentication: connectors presenting the OSD
-//     identity; acceptors for the public, cluster and hb messengers verifying
-//     OSD-service authorizers and publishing peers only after
-//     SERVER_IDENT/CLIENT_IDENT and the consumer's Authorize. The hb sessions
-//     are lossy and stateless.
-//  2. The MON session as osd.<id>: presenting the consumer's public address
-//     vector in CLIENT_IDENT (the MON records it as the OSD's public address
-//     and checks it on every later control message), the subscriptions above,
-//     and send primitives for every OSD-to-MON message; delivery of MOSDMap,
-//     MOSDPGCreate2, MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo,
-//     MOSDScrub2 and MOSDForceRecovery with the sender's peer type.
-//  3. The MGR session: MMgrOpen, MMgrReport and MPGStats with
-//     consumer-supplied content (MPGStats encoded from consumer-supplied raw
-//     osd_stat_t and pg_stat_t bytes or the existing typed form, whichever the
-//     implementation chooses; the MGR acceptor's decoder is not an independent
-//     oracle for it), and delivery of MMgrConfigure and MMgrClose.
-//  4. MOSDPing send and receive on back and front sessions, with stamps,
-//     padding and delta_ub as received, and the hb connection identity (which
-//     peer, back or front, generation) beside every ping.
-//  5. The session masks of the feature section: SERVER_LUMINOUS admission-only
-//     on the MON and MGR sessions, PGID64, PGPOOL3 and OSDENC on the MON
-//     session with the MOSDMap decoder, and nothing beyond the base on
-//     heartbeat sessions.
+// The public and cluster acceptors of the first section are not part of it.
+// A stock peer opens those sessions for client operations (part 4) and for
+// peering, replication, recovery and scrub (parts 2, 3 and 5), so they land
+// with those parts; until then a consumer that boots an OSD serves its
+// public and cluster addresses itself.
 //
-// Public contract (Decision, modelled on the MGR role's MgrDaemon, MgrPeer and
-// MgrMonitorSession):
+// Evidence and its limits are stated beside each test: native codec and
+// authorizer vectors in internal/msgr osd_role_native_test.go and
+// internal/cephx osd_service_native_test.go, and the stock-cluster run in
+// integration/osd_role_control_test.go. Part 1 still requires this native
+// evidence, which no test gives yet:
 //
-//   - Sends are bound to one session generation; a handle from an ended
-//     session is refused before anything is queued. Outcomes follow
-//     cephmsgr/mgr_peer_messages.go and mgr_report.go: nil means the frame was
-//     written to the socket, not that the peer processed it; an error wrapping
-//     ErrNotSent means it was never written; an OutcomeUnknownError means the
-//     write started and then failed. A MON or MGR session is lossy, so nothing
-//     is resent on a replacement session; the consumer decides what to send
-//     there (a stock OSD resends its full state on a new MON session,
-//     OSD::ms_handle_connect).
-//   - A MON accepts nothing on the wire for most messages: MOSDBoot,
-//     MOSDBeacon, MOSDFailure, MOSDPGCreated and MPGStats have no reply. Their
-//     effect is observed only in later maps or MGR state, so the library
-//     reports transport outcomes and never MON or MGR acceptance.
-//   - Inbound messages are delivered in arrival order per session with owned
-//     raw segments and decoded forms; undelivered bytes are bounded per
-//     session, and overflow ends that session with a dedicated cause, never by
-//     dropping messages silently. Refusals and failures before publication are
-//     kept as records without key or ticket material.
-//   - Close is idempotent and ends every handshake, session and callback in
-//     progress; cancelling a local wait never cancels a remote action.
-//
-// Finite fixtures:
-//
-//   - Native vectors (pinned native encoder, in the provenance format of
-//     internal/msgr/testdata/mgr-messages-native-provenance.json) in both
-//     directions for every OSD-to-MON, MON-to-OSD and MGR message the Go side
-//     sends or receives, at each version the versions decision admits
-//     (MOSDForceRecovery in both forms), and every MOSDPing op that stock code
-//     sends (PING, PING_REPLY, YOU_DIED) with and without padding and
-//     delta_ub. Malformed inputs: truncation, trailing bytes, compat above
-//     head, a version the session does not admit, padding over the message
-//     limit.
-//   - Native authorizer vectors: a native OSD-service authorizer built as
-//     MonClient::build_authorizer does, verified by Go against OSD rotating
-//     secrets, and a Go-built one verified by native cephx_verify_authorizer,
-//     each for aes and aes256k keys; refusals compared with native: wrong
-//     rotating secret, expired ticket, wrong service, empty and unparseable
-//     caps.
-//   - Stock heartbeat without OSDMap membership: a Go endpoint authenticated
-//     as an osd.<id> key with profile osd caps pings a stock OSD's hb back and
-//     front servers and receives PING_REPLY with its own ping_stamp and
-//     mono_ping_stamp echoed and the stock OSD's up epoch, and also YOU_DIED
-//     while that ID does not exist in the stock OSDMap (OSD::handle_osd_ping).
-//     A wrong fsid gets no answer (observed through the stock OSD's debug_osd
-//     20 log line, not through silence alone). A connection without an
-//     authorizer is refused.
-//   - Stock MON control (the ID created by ceph osd new with the consumer's
-//     UUID, crush weight 0 so that no PG maps to it): boot with the
-//     stock-required feature claims (subject to the payload-claims decision)
-//     brings the OSD up with the Go public, cluster and hb addresses in ceph
-//     osd dump read by the native CLI; then alive, beacon, full, mark-me-down
-//     with ack, and mark-me-dead. Refusals observed natively: wrong cluster
-//     fsid (ignored), a claim without the full SERVER_REEF mask (cluster log
-//     "disallowing boot", checked both for a claim missing bit 31 and for one
-//     with bit 31 but without bit 57), mismatched UUID, a key without profile
+//   - Heartbeat without OSDMap membership: YOU_DIED from a stock OSD to an
+//     ID that does not exist in its OSDMap, and refusal of a heartbeat
+//     connection without an authorizer. A wrong fsid's drop is observed
+//     through the order of replies, not through the stock OSD's debug_osd 20
+//     log line.
+//   - MON control: MOSDBeacon, MOSDFull and MOSDMarkMeDead against a stock
+//     MON, and its boot refusals in the cluster log: wrong cluster fsid
+//     (ignored), a claim without the full SERVER_REEF mask (missing bit 31,
+//     and bit 31 without bit 57), a mismatched UUID, a key without profile
 //     osd.
-//   - Stock heartbeat with membership: once up, stock OSDs select the Go OSD
-//     as a heartbeat peer and ping it; the Go consumer's replies appear in the
-//     stock OSD's dump_osd_network, and withholding them makes the stock OSD
-//     report failure, observed in the MON's failure record and the down epoch,
-//     with mon_osd_min_down_reporters set to 1 in the disposable fixture. A Go
-//     MOSDFailure about a stock OSD and its FLAG_ALIVE cancellation are
-//     observed the same way. Stock-to-stock heartbeat observations are the
-//     reference for stock behaviour, not evidence for the Go role.
-//   - Stock MGR: open, report and MPGStats after boot (the MGR needs the boot
-//     metadata, DaemonServer::handle_open), observed through the MGR's ceph
-//     osd perf and ceph pg dump osds output; an open before boot is closed by
-//     the MGR and recorded as such.
-//   - PG-dependent control messages (MOSDPGTemp without forced, MOSDPGCreated,
-//     MOSDPGReadyToMerge) need the Go OSD as a PG's acting primary and are
-//     exercised with the part-2 PG fixture; until then native vectors are
-//     their evidence.
-//   - Cleanup: the fixture removes the OSD ID, its key and the disposable
-//     cluster; nothing runs on a shared cluster, because a boot with partial
-//     feature claims changes the cluster's up-OSD features for every stock
-//     reader (feature section).
+//   - Heartbeat with membership: the Go replies in the stock OSD's
+//     dump_osd_network; withheld replies making the stock OSD report the Go
+//     OSD failed, seen in the MON's failure record and the down epoch, with
+//     mon_osd_min_down_reporters 1 in the disposable fixture; a Go
+//     MOSDFailure about a stock OSD and its FLAG_ALIVE cancellation.
+//   - MGR: MPGStats after boot, and the report and statistics observed
+//     through ceph osd perf and ceph pg dump osds.
+//   - A separate cluster network, IPv6, and service ticket expiry on a live
+//     heartbeat session.
+//
+// The PG-dependent control messages (MOSDPGTemp without forced,
+// MOSDPGCreated, MOSDPGReadyToMerge) need the Go OSD as a PG's acting
+// primary and are exercised with the part-2 PG fixture; until then native
+// vectors are their evidence. Nothing of this part runs on a shared cluster,
+// because a boot with partial feature claims changes the cluster's up-OSD
+// features for every stock reader (feature section).
 //
 // # Part 2: peering and replication
 //
@@ -1078,8 +1025,9 @@
 //
 // # Unverified
 //
-// Everything above is source-derived from the pinned files; no native run was
-// made. Not observed: whether stock MONs, MGRs and OSDs admit a session that
+// Everything above is source-derived from the pinned files. Native runs were
+// made only for part 1, and what they observed is stated beside its tests.
+// Not observed: whether stock MONs, MGRs and OSDs admit a session that
 // advertises exactly the admission-only bits above, and their refusals of the
 // deferred bits; whether assert is active in the release image; the exact
 // peering sequence for a fake replica; the MON's handling of a Go boot with
