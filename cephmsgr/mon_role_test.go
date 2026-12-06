@@ -93,16 +93,26 @@ type monRoleFixture struct {
 
 func newMonRoleFixture(t *testing.T, rank uint64, secret Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error) *monRoleFixture {
 	t.Helper()
+	return newMonRoleFixtureWith(t, rank, secret, keys, authorize, nil)
+}
+
+// newMonRoleFixtureWith lets adjust change the endpoint options.
+func newMonRoleFixtureWith(t *testing.T, rank uint64, secret Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error, adjust func(*MonEndpointOptions)) *monRoleFixture {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	addr := ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
-	e, err := NewMonEndpoint(MonEndpointOptions{
+	options := MonEndpointOptions{
 		Rank: rank, Addresses: []ManagerAddress{addr}, ConnectionMode: SecureMode,
 		MonSecret: func() (Key, bool) { return secret, true }, MonPeerCaps: MonPeerCaps{AllowAll: true},
 		KeyServer: keys, Authorize: authorize, HandshakeTimeout: 5 * time.Second,
-	})
+	}
+	if adjust != nil {
+		adjust(&options)
+	}
+	e, err := NewMonEndpoint(options)
 	if err != nil {
 		t.Fatal(err)
 	}
