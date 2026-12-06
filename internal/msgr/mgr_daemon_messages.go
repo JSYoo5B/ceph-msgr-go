@@ -575,7 +575,9 @@ func DecodeMgrCommandRequest(m MessageData, limit uint32) (c MgrCommandRequest, 
 // 1/1, carrying the request's TID (zero included: a native MgrClient's
 // CommandTable numbers its first command 0, ceph/ceph/blob/v20.2.4/src/common/CommandTable.h), the signed result (errorcode32_t: Linux
 // errno values on the wire), the status string and the bulk output as the
-// data segment.
+// data segment. The whole message (the 41-byte message header, the result,
+// the status and the output) must fit limit; a larger one is refused with
+// wire.ErrLimit before the front is built or the output copied.
 func CommandReplyFor(request uint16, transaction uint64, result int32, status string, output []byte, limit uint32) (MessageData, error) {
 	typ := MgrCommandReplyMessage
 	switch request {
@@ -585,7 +587,7 @@ func CommandReplyFor(request uint16, transaction uint64, result int32, status st
 	default:
 		return MessageData{}, fmt.Errorf("%w: type %d is not a command", ErrFrame, request)
 	}
-	if uint64(len(status))+uint64(len(output))+8 > uint64(limit) {
+	if 41+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
 		return MessageData{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}

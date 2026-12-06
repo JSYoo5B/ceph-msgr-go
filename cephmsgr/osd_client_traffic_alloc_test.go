@@ -69,9 +69,9 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	const limit = 4096
 	server.peer.limit = limit
 	status := "permission denied"
-	fits := limit - osdMessageHeaderSize - 8 - len(status)
+	fits := limit - 41 - 8 - len(status)
 	m, err := msgr.CommandReplyFor(msgr.TellCommandMessage, 0x55, -13, status, make([]byte, fits), 1<<20)
-	if err != nil || osdMessageHeaderSize+len(m.Front)+len(m.Middle)+len(m.Data) != limit {
+	if err != nil || m.FrameSize() != limit {
 		t.Fatal("counted size", len(m.Front), len(m.Data), err)
 	}
 	err = in.Command.Reply(bounded(t), -13, status, make([]byte, fits+1))
