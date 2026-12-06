@@ -1266,7 +1266,8 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 		}
 		switch {
 		case len(l.controls) > 0:
-			f = &l.controls[0]
+			c := l.controls[0]
+			f = &c
 			l.controls = l.controls[1:]
 		case l.ackDue:
 			l.ackDue = false
@@ -1301,7 +1302,7 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 				e := wire.Encoder{}
 				e.U32(uint32(now.Unix()))
 				e.U32(uint32(now.Nanosecond()))
-				l.controls = append(l.controls, msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{e.Data}})
+				l.controlLocked(msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{e.Data}})
 				l.mu.Unlock()
 			}
 			continue
@@ -1356,7 +1357,7 @@ func (l *Link) readLoop(t *Transport, attempt uint64) {
 				}
 				l.ackLocked(seq)
 			case msgr.Keepalive:
-				l.controls = append(l.controls, msgr.Frame{Tag: msgr.KeepaliveAck, Segments: [][]byte{slices.Clone(f.Segments[0])}})
+				l.controlLocked(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: [][]byte{slices.Clone(f.Segments[0])}})
 				l.poke()
 			}
 			l.mu.Unlock()
@@ -1483,6 +1484,20 @@ func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) 
 	}
 	l.poke()
 	return o, nil
+}
+
+// controlLocked queues a keepalive control frame (mu held). A frame of the
+// same tag still unwritten is replaced: only the latest timestamp matters,
+// so the controls a peer can make the link hold stay bounded (one of each
+// tag) while the writer is stalled.
+func (l *Link) controlLocked(f msgr.Frame) {
+	for i := range l.controls {
+		if l.controls[i].Tag == f.Tag {
+			l.controls[i] = f
+			return
+		}
+	}
+	l.controls = append(l.controls, f)
 }
 
 // admitSendLocked decides whether a Send of generation may be queued: the
