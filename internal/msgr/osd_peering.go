@@ -32,9 +32,11 @@ import (
 // bytes it did not decode. Nested encodings that a pinned encoder selects by
 // the session's features stay raw and are named on each type.
 //
-// Segments: every message is bounded as a whole (front, middle and data) by
-// the caller's limit before any field is allocated, and a larger message is
-// refused with wire.ErrLimit. MOSDRepOp carries the ObjectStore transaction
+// Segments: every message is bounded as a whole (the 41-byte message
+// header, front, middle and data) by the caller's limit. A decoder checks
+// the received message before any field is allocated; an encoder counts the
+// variable-length content before copying it and checks the built message
+// exactly. A larger message is refused with wire.ErrLimit. MOSDRepOp carries the ObjectStore transaction
 // in the middle and data segments, MOSDECSubOpWrite its transaction data and
 // MOSDECSubOpReadReply its read buffers in the data segment; those segments
 // are delivered unchanged and alias the received message. No pinned encoder
@@ -297,7 +299,7 @@ type osdPeerHeader struct {
 
 // osdPeerDecoder admits exactly one header version and compat, refuses a
 // middle or data segment the pinned encoder never writes, and bounds the
-// whole message by limit.
+// whole message (its segments and the 41-byte message header) by limit.
 func osdPeerDecoder(m MessageData, h osdPeerHeader, limit uint32) (*wire.Decoder, error) {
 	if m.Type != h.typ || (!h.middle && len(m.Middle) != 0) || (!h.data && len(m.Data) != 0) {
 		return nil, ErrFrame
@@ -305,18 +307,24 @@ func osdPeerDecoder(m MessageData, h osdPeerHeader, limit uint32) (*wire.Decoder
 	if m.Version != h.version || m.CompatVersion != h.compat {
 		return nil, fmt.Errorf("%w: %w: header %d/%d, admitted %d/%d", ErrOSDPeerVersion, wire.ErrVersion, m.Version, m.CompatVersion, h.version, h.compat)
 	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {
+	if osdPeerMessageHeader+uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {
 		return nil, wire.ErrLimit
 	}
 	return wire.NewDecoderLimit(m.Front, limit), nil
 }
 
+// osdPeerMessageHeader is the Messenger message header that the frame
+// limit counts with the segments, as the repository's other bounded codecs
+// do.
+const osdPeerMessageHeader = 41
+
 // osdPeerBound refuses consumer content whose variable parts (raw
-// structures, segments and strings) alone exceed limit, before anything is
-// copied; the fixed fields add a constant, and osdPeerMessage checks the
-// built message exactly.
+// structures, segments and strings) with the message header already exceed
+// limit, before anything is copied. It is a lower bound: the fixed fields
+// add at most a few hundred bytes, and osdPeerMessage checks the built
+// message exactly, so no message over limit is returned.
 func osdPeerBound(limit uint32, sizes ...int) error {
-	var total uint64
+	total := uint64(osdPeerMessageHeader)
 	for _, n := range sizes {
 		total += uint64(n)
 	}
@@ -326,6 +334,8 @@ func osdPeerBound(limit uint32, sizes ...int) error {
 	return nil
 }
 
+// osdPeerMessage refuses the built message unless its segments and the
+// message header fit limit exactly.
 func osdPeerMessage(h osdPeerHeader, priority uint16, tid uint64, e *wire.Encoder, middle, data []byte, limit uint32) (MessageData, error) {
 	if err := osdPeerBound(limit, len(e.Data), len(middle), len(data)); err != nil {
 		return MessageData{}, err
