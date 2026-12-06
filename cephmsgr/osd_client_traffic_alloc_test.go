@@ -59,24 +59,48 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 	}
 }
 
-// TestOSDCommandReplyCountsTheWholeMessage refuses an MCommandReply whose
-// message header, front and output exceed the frame limit by one byte, and
-// keeps the counted size equal to what the encoder writes.
+// TestOSDCommandReplyCountsTheWholeMessage sends an MCommand on a public
+// session and answers it with a reply one byte over the frame limit once
+// the message header is counted: it must be refused before anything is
+// written, leaving the handle open, and a reply at exactly the limit is
+// then the one the client receives.
 func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
-	status, output := "permission denied", make([]byte, 4096-osdMessageHeaderSize-8-17)
-	m, err := msgr.CommandReplyFor(tellCommandMessage, 1, -13, status, output, 1<<20)
-	if err != nil {
-		t.Fatal(err)
+	client, server := publicTrafficSession(t, allFeatures)
+	cmd := wire.Encoder{}
+	cmd.Raw(make([]byte, 16))
+	cmd.U32(1)
+	cmd.String(`{"prefix": "version"}`)
+	client.message(t, msgr.MessageData{Sequence: 1, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data})
+	in, err := server.Next(bounded(t))
+	if err != nil || in.Command == nil {
+		t.Fatal("command", in, err)
 	}
-	if total := osdMessageHeaderSize + len(m.Front) + len(m.Middle) + len(m.Data); total != 4096 {
-		t.Fatal("counted size", total)
+	// The command was decoded (the only read of limit on the receiving
+	// goroutine, ordered before Next returned it); a small frame limit
+	// makes the boundary cheap to reach.
+	const limit = 4096
+	server.peer.limit = limit
+	status := "permission denied"
+	fits := limit - osdMessageHeaderSize - 8 - len(status)
+	m, err := msgr.CommandReplyFor(msgr.TellCommandMessage, 0x55, -13, status, make([]byte, fits), 1<<20)
+	if err != nil || osdMessageHeaderSize+len(m.Front)+len(m.Middle)+len(m.Data) != limit {
+		t.Fatal("counted size", len(m.Front), len(m.Data), err)
 	}
-	s := smallPublicSession()
-	c := &OSDClientCommand{handle: &osdReply{peer: s.peer, family: tellCommandMessage}}
-	if err := c.Reply(context.Background(), -13, status, append(output, 0)); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrNotSent) {
-		t.Fatal("one byte over the frame limit", err)
+	err = in.Command.Reply(bounded(t), -13, status, make([]byte, fits+1))
+	if err == nil {
+		t.Fatalf("reply of %d bytes over limit %d was sent", limit+1, limit)
 	}
-	if c.handle.state != replyOpen {
-		t.Fatal("reply handle", c.handle.state)
+	if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrNotSent) {
+		t.Fatal("oversized reply", err)
+	}
+	if in.Command.handle.state != replyOpen {
+		t.Fatal("reply handle", in.Command.handle.state)
+	}
+	if err := in.Command.Reply(bounded(t), -13, status, make([]byte, fits)); err != nil {
+		t.Fatal("reply at the limit", err)
+	}
+	got := client.next(t)
+	if got.Type != msgr.TellCommandReplyMessage || got.Transaction != 0x55 || len(got.Data) != fits {
+		t.Fatalf("client received %d data bytes, want the %d-byte reply at the limit", len(got.Data), fits)
 	}
 }
