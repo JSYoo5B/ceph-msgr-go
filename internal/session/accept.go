@@ -58,7 +58,8 @@ import (
 // must be an admitted peer type, the authenticated ticket must name that
 // entity type, an OSD's ticket ID must be the decimal of its CLIENT_IDENT
 // numeric ID (unless the policy reports that binding instead) and a client's
-// CLIENT_IDENT numeric ID must be its ticket's global ID, and a CLIENT_IDENT requiring a feature this acceptor does not
+// or a MGR's CLIENT_IDENT numeric ID must be its ticket's global ID, and a
+// CLIENT_IDENT requiring a feature this acceptor does not
 // support is refused without a frame (native ignores the peer's required
 // mask). The caller's authorization runs last, before SERVER_IDENT; a denial
 // ends the handshake without a frame. No transport is published before
@@ -133,8 +134,8 @@ type AcceptedPeer struct {
 	ServerGlobalSeq uint64
 	Features        uint64
 	// IdentityBound reports that PeerID names the ticket's entity: an OSD's
-	// ID is its ticket's osd.<id>, a client's its ticket's global ID. It is
-	// false only for an OSD peer admitted under ReportOSDIdentity.
+	// ID is its ticket's osd.<id>, a client's or a MGR's its ticket's global
+	// ID. It is false only for an OSD peer admitted under ReportOSDIdentity.
 	IdentityBound bool
 }
 
@@ -621,8 +622,9 @@ func (a *acceptor) identify(refused *bool) error {
 
 // checkIdentity binds the HELLO entity type, the authenticated ticket and
 // the CLIENT_IDENT numeric name to one entity: an OSD's numeric name is its
-// ID (the ticket's osd.<id>), a client's its global ID (a native client
-// names itself client.<global ID> once authenticated). Under
+// ID (the ticket's osd.<id>), a client's or a MGR's its global ID (a native
+// client names itself client.<global ID> once authenticated, and a native
+// MGR's messenger MGR(<global ID>), MgrStandby::init). Under
 // ReportOSDIdentity an OSD's numeric name is reported, not bound.
 func (a *acceptor) checkIdentity() error {
 	p := &a.peer
@@ -639,7 +641,7 @@ func (a *acceptor) checkIdentity() error {
 			return fmt.Errorf("%w: ticket osd.%s, identification %d", ErrPeerIdentity, p.Ticket.EntityID, p.PeerID)
 		}
 		p.IdentityBound = id == p.PeerID
-	case entityClient:
+	case entityClient, uint8(cephx.ServiceMgr):
 		if p.PeerID != p.Ticket.GlobalID {
 			return fmt.Errorf("%w: ticket global ID %d, identification %d", ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
 		}

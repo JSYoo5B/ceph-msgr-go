@@ -74,6 +74,9 @@ type handshakePeerConfig struct {
 	// REVISION_1|COMPRESSION). Without COMPRESSION no negotiation is expected.
 	bannerSupported uint64
 	afterIdent      func(net.Conn, *msgr.Reader, *msgr.Writer) error
+	// clientHello and clientIdent see the client's HELLO and CLIENT_IDENT
+	// payloads before the peer answers them.
+	clientHello, clientIdent func([]byte) error
 }
 
 func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error {
@@ -101,8 +104,14 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		}
 		return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{payload}})
 	}
-	if f, err := r.Read(); err != nil || f.Tag != msgr.Hello {
+	f, err := r.Read()
+	if err != nil || f.Tag != msgr.Hello {
 		return errors.New("client hello")
+	}
+	if cfg.clientHello != nil {
+		if err := cfg.clientHello(f.Segments[0]); err != nil {
+			return err
+		}
 	}
 	hello := wire.Encoder{}
 	role := cfg.peerRole
@@ -117,7 +126,7 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	if cfg.malformedTag == msgr.Hello {
 		return nil
 	}
-	f, err := r.Read()
+	f, err = r.Read()
 	if err != nil || f.Tag != msgr.AuthRequest || len(f.Segments) != 1 {
 		return errors.New("auth request")
 	}
@@ -274,6 +283,11 @@ func handshakePeerIdent(conn net.Conn, r *msgr.Reader, w *msgr.Writer, write fun
 	f, err := r.Read()
 	if err != nil || f.Tag != msgr.ClientIdent {
 		return errors.New("client ident")
+	}
+	if cfg.clientIdent != nil {
+		if err := cfg.clientIdent(f.Segments[0]); err != nil {
+			return err
+		}
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	msgr.DecodeAddresses(d)

@@ -211,6 +211,35 @@ func TestRotatingRefreshFollowsTheNativeMiddleKeyRule(t *testing.T) {
 	}
 }
 
+func TestMDSDaemonIdentityNamesTheMDSEntity(t *testing.T) {
+	key := rfcKey(t)
+	// A native MDS refuses an empty name and one starting with a digit.
+	for _, name := range []string{"client.x", "mds.", "mds", "mds.0", "mds.9a", "mgr.x", "mds.a\nb"} {
+		if c, err := NewMDSDaemon(name, key); err == nil || c != nil {
+			t.Fatal("accepted MDS identity", name)
+		}
+	}
+	if _, err := NewMDSDaemon("mds.x", Key{}); !errors.Is(err, ErrKey) {
+		t.Fatal("accepted an empty key", err)
+	}
+	c, err := NewMDSDaemon("mds.go-a0", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EntityType() != 0x02 || c.ID() != "go-a0" || c.Services() != MDSDaemonServices || MDSDaemonServices != ServiceMon|ServiceOSD|ServiceMDS|ServiceMgr|ServiceAuth {
+		t.Fatal("daemon identity", c.EntityType(), c.ID(), c.Services())
+	}
+	d := wire.NewDecoder(c.Initial())
+	if d.U8() != 10 || d.U32() != 0x02 || d.String() != "go-a0" || d.U64() != 0 || d.Done() != nil {
+		t.Fatal("initial request does not name MDS go-a0")
+	}
+	assertServiceRequest(t, c, MDSDaemonServices)
+	// The CLIENT constructor still refuses the daemon mask.
+	if _, err := NewClient("client.x", key, MDSDaemonServices); err == nil {
+		t.Fatal("CLIENT accepted the MDS daemon mask")
+	}
+}
+
 func TestOSDDaemonIdentityNamesTheOSDEntity(t *testing.T) {
 	key := rfcKey(t)
 	for _, name := range []string{"osd.", "osd.01", "osd.-1", "osd.x", "osd.2147483648", "mgr.1", "client.1"} {

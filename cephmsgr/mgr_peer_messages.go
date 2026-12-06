@@ -131,6 +131,11 @@ const (
 func (p *MgrPeer) decode(m msgr.MessageData, in *MgrInboundMessage) (bool, error) {
 	limit := p.listener.options.MaxFrameSize
 	generation := p.identity.Generation
+	if p.listener.commandsOnly && m.Type != msgr.TellCommandMessage {
+		// The MDS role's acceptor decodes MCommand alone; a stock MDS
+		// dispatches nothing else from these peers in part 1.
+		return false, nil
+	}
 	var err error
 	switch m.Type {
 	case msgr.MgrOpenMessage:
@@ -257,8 +262,13 @@ func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string,
 // as absent to a peer without SERVER_PACIFIC, as native should_encode
 // decides; this acceptor never negotiates it. The outcomes are those of a
 // reply: nil once written to the socket, ErrNotSent, or an
-// OutcomeUnknownError.
+// OutcomeUnknownError. A peer of the MDS role's command acceptor
+// (MDSDaemon.Listen) is refused before anything is sent: a stock MDS sends
+// its command peers no MMgrConfigure.
 func (p *MgrPeer) Configure(ctx context.Context, c MgrConfigure) error {
+	if p.listener.commandsOnly {
+		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
+	}
 	m, err := msgr.EncodeMgrConfigure(c, p.identity.Features, p.listener.options.MaxFrameSize)
 	if err != nil {
 		return err

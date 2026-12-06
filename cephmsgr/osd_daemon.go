@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -103,8 +102,12 @@ type (
 	OSDPGCreateExtra       = msgr.PGCreateExtra
 	OSDScrub2              = msgr.OSDScrub2
 	OSDForceRecovery       = msgr.OSDForceRecovery
-	MonSubscribeItem       = msgr.SubscribeItem
 )
+
+// MonSubscribeItem is one MMonSubscribe entry of a daemon role's
+// Subscribe: the map name, the first epoch wanted (0: the latest) and the
+// flags (1: one time).
+type MonSubscribeItem = msgr.SubscribeItem
 
 // MOSDFailure flags.
 const (
@@ -191,6 +194,7 @@ const (
 // for concurrent use. Close releases its connection and worker.
 type OSDDaemon struct {
 	core *MgrDaemon
+	role *osdRole
 	id   int32
 	// generations counts the MGR and heartbeat sessions this daemon dialed.
 	generations atomic.Uint64
@@ -255,7 +259,7 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 	if err != nil {
 		return nil, err
 	}
-	return &OSDDaemon{core: d, id: id}, nil
+	return &OSDDaemon{core: d, role: role, id: id}, nil
 }
 
 func inboundLimit(configured int, frame uint32) (uint64, error) {
@@ -334,74 +338,6 @@ type OSDControlMessage struct {
 	MgrConfigure  *MgrServiceConfigure
 	MgrClose      bool
 	Ping          *OSDPing
-}
-
-// osdInbound is one session's queue of undelivered messages.
-type osdInbound struct {
-	mu      sync.Mutex
-	changed chan struct{}
-	queue   []OSDControlMessage
-	sizes   []uint64
-	bytes   uint64
-	max     uint64
-}
-
-func newOSDInbound(max uint64) *osdInbound {
-	return &osdInbound{changed: make(chan struct{}), max: max}
-}
-
-// messageCost bounds a queued message: its segments and a fixed overhead.
-func messageCost(m msgr.MessageData) uint64 {
-	return 256 + uint64(len(m.Front)) + uint64(len(m.Middle)) + uint64(len(m.Data))
-}
-
-func (q *osdInbound) push(m OSDControlMessage, size uint64) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if size > q.max-q.bytes {
-		return ErrOSDInboundOverflow
-	}
-	q.queue = append(q.queue, m)
-	q.sizes = append(q.sizes, size)
-	q.bytes += size
-	close(q.changed)
-	q.changed = make(chan struct{})
-	return nil
-}
-
-// next returns the oldest message, or once the queue is empty and the
-// session has ended, ended's cause. A canceled wait consumes nothing.
-func (q *osdInbound) next(ctx context.Context, s *session.Session, expire func(error) error) (OSDControlMessage, error) {
-	done := ctx.Done()
-	for {
-		q.mu.Lock()
-		if signaled(done) {
-			q.mu.Unlock()
-			return OSDControlMessage{}, ctx.Err()
-		}
-		if len(q.queue) > 0 {
-			m := q.queue[0]
-			q.bytes -= q.sizes[0]
-			q.queue[0] = OSDControlMessage{}
-			q.queue, q.sizes = q.queue[1:], q.sizes[1:]
-			q.mu.Unlock()
-			return m, nil
-		}
-		changed := q.changed
-		q.mu.Unlock()
-		select {
-		case <-changed:
-		case <-s.Done():
-			q.mu.Lock()
-			empty := len(q.queue) == 0
-			q.mu.Unlock()
-			if empty {
-				return OSDControlMessage{}, expire(s.Err())
-			}
-		case <-done:
-			return OSDControlMessage{}, ctx.Err()
-		}
-	}
 }
 
 // rawOSDControl is m as delivered without decoding: its header and owned
@@ -486,13 +422,26 @@ func decodeOSDControl(m msgr.MessageData, peer uint8, generation uint64, limit u
 	return out, nil
 }
 
-// deliverOSD queues one OSD-role MON session message.
-func (h *mgrDaemonSession) deliverOSD(m msgr.MessageData) error {
-	out, err := decodeOSDControl(m, entityMON, h.generation, h.daemon.options.MaxFrameSize)
-	if err != nil {
-		return err
+// monitorInbound queues the OSD role's MON session messages; overflow ends
+// the session with ErrOSDInboundOverflow.
+func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *session.Transport) (any, func(msgr.MessageData) error) {
+	queue := newInboundQueue[OSDControlMessage](r.maxInboundBytes)
+	return queue, func(m msgr.MessageData) error {
+		out, err := decodeOSDControl(m, entityMON, h.generation, h.daemon.options.MaxFrameSize)
+		if err != nil {
+			return err
+		}
+		return pushOSD(queue, out, m)
 	}
-	return h.inbound.push(out, messageCost(m))
+}
+
+// pushOSD queues out, the delivered form of m, refusing it with
+// ErrOSDInboundOverflow when the queue would exceed its bound.
+func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m msgr.MessageData) error {
+	if !queue.push(out, messageCost(m)) {
+		return ErrOSDInboundOverflow
+	}
+	return nil
 }
 
 // OSDMonitorSession is a handle bound to one admitted MON session of an
@@ -504,7 +453,7 @@ func (h *mgrDaemonSession) deliverOSD(m msgr.MessageData) error {
 type OSDMonitorSession struct {
 	daemon     *OSDDaemon
 	session    *session.Session
-	inbound    *osdInbound
+	inbound    *inboundQueue[OSDControlMessage]
 	generation uint64
 	endpoint   string
 	features   uint64
@@ -530,7 +479,7 @@ func (o *OSDDaemon) Monitor(ctx context.Context) (*OSDMonitorSession, error) {
 			return nil, ctx.Err()
 		}
 		if s := d.mon; s != nil && d.monReady && s.Err() == nil {
-			m := &OSDMonitorSession{daemon: o, session: s, inbound: d.monInbound, generation: d.monGeneration, features: d.monFeatures}
+			m := &OSDMonitorSession{daemon: o, session: s, inbound: d.monInbound.(*inboundQueue[OSDControlMessage]), generation: d.monGeneration, features: d.monFeatures}
 			if remote := s.RemoteAddr(); remote != nil {
 				m.endpoint = remote.String()
 			}
@@ -575,10 +524,21 @@ func (m *OSDMonitorSession) send(ctx context.Context, message msgr.MessageData, 
 
 // Subscribe sends MMonSubscribe for exactly items (a stock OSD subscribes
 // to osdmap from its next epoch, osd_pg_creates and mgrmap); the MON keeps
-// the session's other subscriptions.
+// the session's other subscriptions. Items the shared encoder refuses
+// (empty or repeated names, more than 64, a frame over MaxFrameSize) are
+// refused with ErrOSDControlContent before anything is sent.
 func (m *OSDMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
-	message, err := msgr.SubscribeItems(items, m.daemon.core.options.Hostname)
-	return m.send(ctx, message, err)
+	message, err := msgr.SubscribeItems(items, m.daemon.core.options.Hostname, m.limit())
+	return m.send(ctx, message, osdContent(err))
+}
+
+// osdContent marks a refusal of a daemon encoder the OSD role shares with
+// the MDS role (internal/msgr mgr_daemon_client.go) as ErrOSDControlContent.
+func osdContent(err error) error {
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrOSDControlContent, err)
+	}
+	return nil
 }
 
 // GetOSDMaps sends MMonGetOSDMap for inclusive full and incremental ranges.
