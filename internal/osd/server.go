@@ -271,6 +271,33 @@ func encodeVersion(e *wire.Encoder, v Version) {
 	e.U32(v.Epoch)
 }
 
+// Minimum encoded sizes of the repeated elements a server-side encoder
+// writes, so a caller can bound an element count by its frame limit before
+// it converts or copies the elements.
+const (
+	// ReplyOperationWireSize is one MOSDOpReply operation in the front: the
+	// ceph_osd_op and its output length, then its return value.
+	ReplyOperationWireSize = opWireSize + 4
+	// NotifyReplyWireSize is one NOTIFY_COMPLETE reply without its data:
+	// global ID, cookie and data length.
+	NotifyReplyWireSize = 20
+	// NotifyIdentityWireSize is one missed watcher: global ID and cookie.
+	NotifyIdentityWireSize = 16
+)
+
+// locatorWireSize is the encoded size of loc as encodeLocator writes it:
+// the structure header and length, pool, preferred OSD, key, namespace and
+// hash.
+func locatorWireSize(loc Locator) uint64 {
+	return 6 + 8 + 4 + 4 + uint64(len(loc.Key)) + 4 + uint64(len(loc.Namespace)) + 8
+}
+
+// redirectWireSize is the encoded size of r as encodeRedirect writes it,
+// computed without building it.
+func redirectWireSize(r Redirect) uint64 {
+	return 6 + locatorWireSize(r.Locator) + 4 + uint64(len(r.Object)) + 4 + uint64(len(r.LegacyInstructions))
+}
+
 func encodeRedirect(e *wire.Encoder, r Redirect) {
 	body := wire.Encoder{}
 	encodeLocator(&body, r.Locator)
@@ -292,19 +319,26 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (msgr.Me
 	if r.PG.Pool > math.MaxInt64 || len(r.Operations) > math.MaxUint16 || r.RetryAttempt < -1 {
 		return msgr.MessageData{}, ErrRequest
 	}
-	var redirect wire.Encoder
+	var redirectSize uint64
 	if r.Redirect != nil {
 		if r.Redirect.Empty() || r.Redirect.Locator.Hash < -1 || r.Redirect.Locator.Hash >= 0 && r.Redirect.Locator.Key != "" {
 			return msgr.MessageData{}, ErrRequest
 		}
-		encodeRedirect(&redirect, *r.Redirect)
+		redirectSize = redirectWireSize(*r.Redirect)
 	}
 	var output uint64
 	for _, op := range r.Operations {
 		output += uint64(len(op.Output))
 	}
-	if _, err := boundedBytes(limit, 120, uint64(len(r.Object)), uint64(len(r.Operations))*(opWireSize+4), uint64(len(redirect.Data)), output); err != nil {
+	// Every variable part, the redirect included, is counted before any
+	// buffer is built.
+	if _, err := boundedBytes(limit, 120, uint64(len(r.Object)), uint64(len(r.Operations))*ReplyOperationWireSize, redirectSize, output); err != nil {
 		return msgr.MessageData{}, err
+	}
+	var redirect wire.Encoder
+	if r.Redirect != nil {
+		redirect.Data = make([]byte, 0, redirectSize)
+		encodeRedirect(&redirect, *r.Redirect)
 	}
 	e := wire.Encoder{}
 	e.String(r.Object)
@@ -379,12 +413,15 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (msgr.MessageData, erro
 					return msgr.MessageData{}, ErrOperation
 				}
 			}
-			if _, err := boundedBytes(limit, uint64(len(data.Data)), 20, uint64(len(r.Data))); err != nil {
+			if _, err := boundedBytes(limit, uint64(len(data.Data)), NotifyReplyWireSize, uint64(len(r.Data))); err != nil {
 				return msgr.MessageData{}, err
 			}
 			data.U64(r.GlobalID)
 			data.U64(r.Cookie)
 			data.Bytes(r.Data)
+		}
+		if _, err := boundedBytes(limit, uint64(len(data.Data)), 4, NotifyIdentityWireSize*uint64(len(n.Missed))); err != nil {
+			return msgr.MessageData{}, err
 		}
 		data.U32(uint32(len(n.Missed)))
 		for _, m := range n.Missed {
