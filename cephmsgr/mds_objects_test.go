@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,7 @@ import (
 type fakeMDSOSD struct {
 	mu       sync.Mutex
 	idents   []fakeClientIdent
+	seqs     []uint64
 	hello    []uint8
 	requests chan msgr.MessageData
 	conns    chan *fakeMgrMonConn
@@ -36,6 +38,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	cfg := peerConfig{role: entityOSDPeer, clientID: 50, id: osdID, serverFeatures: session.MDSOSDFeatures,
 		helloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
 		clientAddresses: func(a []msgr.Address) { ident.addresses = a },
+		clientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
 		clientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
 	r, w, err := mockAuthenticate(conn, cfg)
 	if err != nil {
@@ -209,6 +212,14 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 	if dials.Load() != 2 {
 		t.Fatal("automatic reconnection", dials.Load())
+	}
+	// The daemon's OSD sessions present an increasing CLIENT_IDENT global
+	// sequence: a stock OSD drops a replacement below the existing one.
+	fake.mu.Lock()
+	seqs := slices.Clone(fake.seqs)
+	fake.mu.Unlock()
+	if len(seqs) != 2 || seqs[1] <= seqs[0] {
+		t.Fatal("OSD session global sequences", seqs)
 	}
 
 	// A negative OSD result is a known refusal with the reply.

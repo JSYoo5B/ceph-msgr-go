@@ -217,8 +217,10 @@ type MDSDaemon struct {
 	objectGenerations  atomic.Uint64
 	objectTransactions mdsObjectTransactions
 	// objectCalls holds one slot per outstanding object request
-	// (MaxInFlight).
-	objectCalls chan struct{}
+	// (MaxInFlight); objectInstance supplies its OSD sessions' increasing
+	// CLIENT_IDENT global sequence (mds_objects.go).
+	objectCalls    chan struct{}
+	objectInstance *session.Instance
 }
 
 func checkMDSAddresses(addresses []ManagerAddress) error {
@@ -268,13 +270,17 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err != nil {
 		return nil, err
 	}
+	instance, err := session.NewInstance()
+	if err != nil {
+		return nil, err
+	}
 	role := &mdsRole{addresses: wireAddresses(options.Addresses), maxInboundBytes: limit}
 	role.name.Store(MDSRankNone)
 	d, err := startDaemon(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
-	return &MDSDaemon{core: d, role: role, objectCalls: make(chan struct{}, options.MaxInFlight)}, nil
+	return &MDSDaemon{core: d, role: role, objectCalls: make(chan struct{}, options.MaxInFlight), objectInstance: instance}, nil
 }
 
 // Identity returns the admitted identity.

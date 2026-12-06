@@ -39,7 +39,11 @@ import (
 // the peer's address vector (its default stateless_registered_server
 // policy), so a second session of the daemon to the same OSD replaces the
 // first: the OSD closes the older connection, whose session then ends, as
-// a stock MDS's Objecter keeps one connection per OSD.
+// a stock MDS's Objecter keeps one connection per OSD. The OSD accepts the
+// replacement only when its CLIENT_IDENT global sequence is not below the
+// existing connection's, and otherwise drops the new connection as stale
+// (ProtocolV2::handle_existing_connection), so the daemon's OSD sessions
+// present one increasing global sequence, as a stock messenger does.
 //
 // Operations. Exactly the subset the pinned MDS issues on journal, table,
 // session, open-file, dirfrag and backtrace objects (mds/, osdc/Journaler.cc
@@ -149,6 +153,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 		return nil, err
 	}
 	self := m.role.identity(session.MDSOSDFeatures, session.MDSOSDRequiredFeatures)
+	self.Instance = m.objectInstance
 	transport, err := session.HandshakeDaemon(linked, conn, address, entityOSDPeer, uint64(target.ID), session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err

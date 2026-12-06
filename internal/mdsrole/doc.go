@@ -569,7 +569,9 @@
 // policy, and drops a session whose CLIENT_IDENT target address (with the
 // nonce) is not one of its own (ProtocolV2::handle_client_ident). It
 // registers the lossy session by the peer's address vector, so a second
-// session from the same vector replaces the first, which it closes.
+// session from the same vector replaces the first, which it closes, when
+// its CLIENT_IDENT global sequence is not below the first's; otherwise it
+// drops the new one as stale (ProtocolV2::handle_existing_connection).
 //
 // Decision. The subset also admits a class call (exec) with its raw input
 // and output, so that a consumer can use object classes on its own journal
