@@ -595,3 +595,66 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 		t.Fatalf("delivered twice: %+v", m.Message.Front)
 	}
 }
+
+// A SESSION_RECONNECT or RECONNECT_OK acknowledging a sequence this side
+// never wrote is refused before any session state changes.
+func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
+	self := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
+	peer := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
+	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []msgr.Address{self}, Supported: MonPeerFeatures,
+		Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	r.mu.Lock()
+	l := r.newLinkLocked([]msgr.Address{peer})
+	r.mu.Unlock()
+	// Written up to 3: 2 acknowledged, 3 requeued at the front of the queue.
+	requeued := &Outbound{link: l, done: make(chan struct{}), seq: 3, written: true}
+	l.mu.Lock()
+	l.state, l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = linkStandby, 1, 2, 1, 5
+	l.identity.Generation, l.established = 1, true
+	l.outSeq, l.queue = 2, []*Outbound{requeued}
+	l.mu.Unlock()
+	rc := reconnectRequest{addresses: []msgr.Address{peer}, clientCookie: 1, globalSeq: 6, connectSeq: 2, messageSeq: 4}
+	if claim, _, err := r.reconnect(rc); claim != nil || !errors.Is(err, msgr.ErrFrame) {
+		t.Fatalf("reconnect acknowledging 4: claim %v, %v", claim != nil, err)
+	}
+	l.mu.Lock()
+	unchanged := l.state == linkStandby && !l.replacing && l.connectSeq == 1 && l.outSeq == 2 && len(l.queue) == 1
+	l.mu.Unlock()
+	if !unchanged {
+		t.Fatal("a refused reconnect changed the session")
+	}
+	if signaledDone(requeued.done) {
+		t.Fatal("a refused reconnect finished a requeued send")
+	}
+
+	// The connector's RECONNECT_OK, for its attempt in progress.
+	l.mu.Lock()
+	l.state, l.attempt = linkConnecting, 7
+	l.mu.Unlock()
+	_, tr, err := l.answer(7, msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{u64Payload(4)}}, &authenticatedChannel{})
+	if tr != nil || !errors.Is(err, msgr.ErrFrame) {
+		t.Fatalf("RECONNECT_OK acknowledging 4: transport %v, %v", tr != nil, err)
+	}
+	l.mu.Lock()
+	pending := l.pending
+	l.mu.Unlock()
+	if pending.resume {
+		t.Fatal("a refused RECONNECT_OK recorded a resumption")
+	}
+	if _, tr, err := l.answer(7, msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{u64Payload(3)}}, &authenticatedChannel{}); tr == nil || err != nil {
+		t.Fatalf("RECONNECT_OK acknowledging 3: transport %v, %v", tr != nil, err)
+	}
+}
+
+func signaledDone(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}

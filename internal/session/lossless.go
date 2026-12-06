@@ -439,6 +439,20 @@ func (l *Link) requeueLocked() {
 	l.sent = nil
 }
 
+// sentUpToLocked is the highest sequence this session has written: the
+// requeued written messages lead the queue, numbered from outSeq on
+// (mu held). A peer acknowledging more claims messages never sent.
+func (l *Link) sentUpToLocked() uint64 {
+	top := l.outSeq
+	for _, o := range l.queue {
+		if o.seq == 0 {
+			break
+		}
+		top = max(top, o.seq)
+	}
+	return top
+}
+
 // discardRequeuedUpToLocked is native discard_requeued_up_to: requeued
 // messages the peer received are acknowledged, and without requeued
 // messages out_seq becomes seq.
@@ -961,6 +975,11 @@ func (l *Link) answer(attempt uint64, f msgr.Frame, channel *authenticatedChanne
 		if err := d.Done(); err != nil {
 			return msgr.Frame{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
 		}
+		if seq > l.sentUpToLocked() {
+			// Received more than was ever written: the attempt fails
+			// before any session state changes.
+			return msgr.Frame{}, nil, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", msgr.ErrFrame, seq)
+		}
 		l.pending = connectResult{resume: true, peerSeq: seq}
 		return msgr.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
 	case msgr.SessionRetry:
@@ -1110,6 +1129,10 @@ func (r *Lossless) reconnect(rc reconnectRequest) (*linkClaim, answerFrame, erro
 		return nil, answerFrame{msgr.SessionRetry, u64Payload(l.connectSeq)}, nil
 	case l.connectSeq == rc.connectSeq && addrLess(r.self, key):
 		return nil, answerFrame{msgr.Wait, nil}, nil
+	case rc.messageSeq > l.sentUpToLocked():
+		// The peer claims messages this side never wrote: close the
+		// connection and leave the session as it is.
+		return nil, answerFrame{}, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", msgr.ErrFrame, rc.messageSeq)
 	}
 	l.dropTransportLocked()
 	l.requeueLocked()
