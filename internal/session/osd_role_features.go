@@ -93,21 +93,47 @@ const OSDHeartbeatFeatures uint64 = Features
 // applies to the peer's supported mask, which the session identity reports.
 const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 | 1<<21 | 1<<49 | 1<<50 | 1<<56 | 1<<58
 
-// OSDClusterFeatures is what the OSD role's cluster acceptor advertises to
-// OSD peers: the base mask and UID (0), admission only (no pinned code
-// reads it outside messenger policies). PGID64 (9), OSDENC (13),
-// SERVER_OCTOPUS and SERVER_TENTACLE select the MOSDMap header, nested pool
-// encodings, MOSDRepOp and the erasure-coded sub-operations a stock peer
-// writes on this session, and are advertised with the peering and
-// replication messages that carry them. Until then a stock OSD, which
-// requires UID, PGID64 and OSDENC of a cluster peer (osd_required,
-// ceph_osd.cc), does not establish a session with this mask; that refusal
-// is an outcome, not interoperability.
-const OSDClusterFeatures uint64 = Features | 1<<0
+// OSDClusterFeatures is what the OSD role advertises on its lossless
+// cluster sessions with OSD peers, as connector and as acceptor. Beyond the
+// base mask each bit is classified against what a stock peer writes or
+// asserts on this session (internal/osdrole part 2):
+//
+//   - UID (0): admission only. A stock OSD requires it of a cluster peer
+//     (osd_required in ceph_osd.cc); no pinned code reads it outside
+//     messenger policies.
+//   - PGID64 (9), PGPOOL3 (11) and OSDENC (13): a stock OSD requires PGID64
+//     and OSDENC of a cluster peer (osd_required), and the three select the
+//     MOSDMap header (4/3; 2/2 without OSDENC, 1/1 without PGID64 or
+//     PGPOOL3, messages/MOSDMap.h) of a map share. The OSDMaps inside are
+//     consumer bytes, which the stock sender encodes for the session.
+//   - SERVER_OCTOPUS and OSD_REPOP_MLCOD (16 with 57): a stock primary
+//     takes the common features of its peers from their notifies' sessions
+//     (MOSDPGNotify2::get_event, PeeringState::apply_peer_features) and
+//     asserts both of them before it builds a MOSDRepOp
+//     (ReplicatedBackend::generate_subop, MOSDRepOp::encode_payload), and
+//     SERVER_OCTOPUS selects the pg_missing_item form inside MOSDPGLog. The
+//     role decodes MOSDRepOp 3 and carries pg_missing_t raw.
+//   - OSD_FADVISE_FLAGS (46): selects ECSubRead 3/2 inside MOSDECSubOpRead
+//     (osd/ECMsgTypes.cc); without it a stock primary writes 2/1, which no
+//     pinned decoder reads and the role refuses.
+//   - SERVER_TENTACLE (50 with 57): selects ECSubWrite 5/1 and
+//     ECSubReadReply 2/2, whose data travel in the data segment, and, in a
+//     stock primary's common peer features, the aligned transaction
+//     encoding of MOSDRepOp (middle and data segments). The role decodes
+//     both forms of each.
+//
+// SERVER_NAUTILUS (2 with 57), which MOSDPGLog::encode_payload asserts, is
+// in the base mask. RECOVERY_RESERVATION_2 (24), OSD_FIXED_COLLECTION_LIST
+// (22) and the other bits that select recovery, backfill and scrub
+// encodings are not advertised: those messages are parts 3 and 5. A stock
+// primary reads RECOVERY_RESERVATION_2 from the OSDMap features the
+// consumer's boot claims (PeeringState upacting_features), not from this
+// session.
+const OSDClusterFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<16 | 1<<46 | 1<<50
 
-// OSDClusterRequiredFeatures is what the OSD role's cluster acceptor
-// requires of OSD peers: MSG_ADDR2 and UID, the part of a stock OSD's
-// osd_required (UID, PGID64, OSDENC) that OSDClusterFeatures offers. A
-// SERVER_IDENT required mask lies within its supported mask, so PGID64 and
-// OSDENC are required once they are offered.
-const OSDClusterRequiredFeatures uint64 = RequiredFeatures | 1<<0
+// OSDClusterRequiredFeatures is what the OSD role requires of its cluster
+// peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,
+// OSDENC, ceph_osd.cc) plus MSG_ADDR2. Every Tentacle OSD has the other
+// bits above; a peer without one writes forms the decoders refuse, which
+// ends the session (ErrLinkMessageRefused), not the handshake.
+const OSDClusterRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<13
