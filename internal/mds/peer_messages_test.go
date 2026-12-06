@@ -545,3 +545,29 @@ func TestPeerDirFragsOrderAsFragT(t *testing.T) {
 		t.Fatal("raw dirfrag set in frag_t order refused", err)
 	}
 }
+
+// TestDecodedPeerFieldsDoNotShareCapacity appends to every byte field of a
+// decoded MMDSCacheRejoin and requires the other fields unchanged.
+func TestDecodedPeerFieldsDoNotShareCapacity(t *testing.T) {
+	m, err := EncodePeerMessage(samplePeerMessages()["cache-rejoin"], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := DecodePeerMessage(m, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sets := p.CacheRejoin.sets()
+	for i, s := range sets {
+		want := make([][]byte, len(sets))
+		for j, other := range sets {
+			want[j] = bytes.Clone(*other)
+		}
+		_ = append(*s, bytes.Repeat([]byte{0xee}, 64)...)
+		for j, other := range sets {
+			if j != i && !bytes.Equal(*other, want[j]) {
+				t.Fatalf("appending to set %d wrote set %d", i, j)
+			}
+		}
+	}
+}

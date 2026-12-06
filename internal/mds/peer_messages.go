@@ -54,6 +54,11 @@ import (
 // PGID64 (9), MDSENC (29), MSG_ADDR2 or SERVER_NAUTILUS; the MDS-peer session
 // negotiates all four, so the map is carried as the sender encoded it.
 //
+// Ownership. A decoder copies the front once before reading it; every
+// decoded byte field is a slice of that copy, capped at its own length, so
+// the result never aliases the caller's message and appending to one field
+// never writes another. Encoders copy every consumer slice into the front.
+//
 // Decoded and raw fields. Fields the contract decodes (dirfrags, ranks, inode
 // numbers, request IDs, paths, flags) are typed; the bodies it names raw
 // (bufferlists of inode, dirfrag, dentry, lock, capability, snap realm and
@@ -259,12 +264,14 @@ func contentError(format string, args ...any) error {
 }
 
 // orNil returns nil for an empty slice, so decoded empty bodies compare
-// equal to the zero value.
+// equal to the zero value, and otherwise b with its capacity cut to its
+// length: decoded fields share one copy of the front, and appending to one
+// must not overwrite the next.
 func orNil(b []byte) []byte {
 	if len(b) == 0 {
 		return nil
 	}
-	return b
+	return b[:len(b):len(b)]
 }
 
 func encodeDirFrag(e *wire.Encoder, f DirFrag) {
@@ -504,14 +511,16 @@ var (
 )
 
 // rawCollection reads one raw collection with walk and returns its bytes,
-// borrowed from src (the buffer d reads), or nil when it is empty.
+// a slice of src (the decoder's owned copy of the front) capped at its own
+// length, or nil when it is empty.
 func rawCollection(d *wire.Decoder, src []byte, walk valueReader) []byte {
 	start := len(src) - d.Remaining()
 	walk(d)
 	if d.Err() != nil {
 		return nil
 	}
-	raw := src[start : len(src)-d.Remaining()]
+	end := len(src) - d.Remaining()
+	raw := src[start:end:end]
 	if len(raw) == 4 && raw[0]|raw[1]|raw[2]|raw[3] == 0 {
 		return nil
 	}
