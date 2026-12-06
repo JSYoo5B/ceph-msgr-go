@@ -614,3 +614,165 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 		t.Fatal("generation 2 is current", err)
 	}
 }
+
+// awaitClusterState blocks under bounded(t) until c's state satisfies
+// cond.
+func awaitClusterState(t *testing.T, c *OSDCluster, cond func(OSDClusterState) bool) OSDClusterState {
+	t.Helper()
+	ctx := bounded(t)
+	for {
+		c.mu.Lock()
+		changed := c.changed
+		c.mu.Unlock()
+		if s := c.State(); cond(s) {
+			return s
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("cluster state %+v", c.State())
+		}
+	}
+}
+
+// listeningCluster starts osd.id with a cluster listener and options.
+func listeningCluster(t *testing.T, id string, nonce uint32, options OSDClusterOptions) (*OSDCluster, []OSDAddress) {
+	t.Helper()
+	d := dialTestOSDDaemon(t, newFakeOSDMon(t, id, id), id)
+	if _, err := d.WaitRotatingKeys(bounded(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := []OSDAddress{{Type: 2, Nonce: nonce, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+	options.Listener, options.Addresses = bound, addresses
+	if options.Authorize == nil {
+		options.Authorize = func(context.Context, OSDClusterIdentity) error { return nil }
+	}
+	c, err := d.Cluster(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c, addresses
+}
+
+// dialingCluster starts osd.id at addresses without a listener.
+func dialingCluster(t *testing.T, id string, addresses []OSDAddress, options OSDClusterOptions) *OSDCluster {
+	t.Helper()
+	d := dialTestOSDDaemon(t, newFakeOSDMon(t, id, id), id)
+	options.Addresses = addresses
+	if options.Authorize == nil {
+		options.Authorize = func(context.Context, OSDClusterIdentity) error { return nil }
+	}
+	c, err := d.Cluster(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+// An accepted CLIENT_IDENT of a peer that was live when Authorize ran
+// takes no reservation. If that peer's link ends and another peer takes
+// the freed slot before the handshake finishes, the new link is refused
+// instead of exceeding MaxPeers (or MaxPendingPeers).
+func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
+	for name, limits := range map[string]struct{ peers, pending int }{"peers": {1, 1}, "pending": {2, 1}} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			armed, entered, release := false, make(chan struct{}), make(chan struct{})
+			server, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{MaxPeers: limits.peers, MaxPendingPeers: limits.pending,
+				Authorize: func(_ context.Context, id OSDClusterIdentity) error {
+					mu.Lock()
+					pause := armed && id.Entity == "osd.7"
+					armed = armed && !pause
+					mu.Unlock()
+					if pause {
+						close(entered)
+						<-release
+					}
+					return nil
+				}})
+			addressA := []OSDAddress{unusedAddress(t, 77)}
+			a := dialingCluster(t, "7", addressA, OSDClusterOptions{})
+			if _, err := a.Dial(bounded(t), serverAddress); err != nil {
+				t.Fatal(err)
+			}
+			peerA, err := server.Accept(bounded(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A new instance of osd.7 at the same address identifies while
+			// osd.3 still holds the old instance's session (Live): its
+			// Authorize pauses.
+			a.Close()
+			mu.Lock()
+			armed = true
+			mu.Unlock()
+			restarted := dialingCluster(t, "7", addressA, OSDClusterOptions{})
+			dialed := make(chan error, 1)
+			go func() {
+				_, err := restarted.Dial(bounded(t), serverAddress)
+				dialed <- err
+			}()
+			select {
+			case <-entered:
+			case <-bounded(t).Done():
+				t.Fatal("the continuation did not reach Authorize")
+			}
+			// The old session ends and osd.9 takes the freed slot, pending.
+			peerA.Close()
+			awaitClusterState(t, server, func(s OSDClusterState) bool { return s.Peers == 0 })
+			b := dialingCluster(t, "9", []OSDAddress{unusedAddress(t, 99)}, OSDClusterOptions{})
+			if _, err := b.Dial(bounded(t), serverAddress); err != nil {
+				t.Fatal(err)
+			}
+			awaitClusterState(t, server, func(s OSDClusterState) bool { return s.Peers == 1 && s.Pending == 1 })
+			close(release)
+			s := awaitClusterState(t, server, func(s OSDClusterState) bool { return s.Handshakes == 0 })
+			if s.Peers > limits.peers || s.Pending > limits.pending || s.Accepted != 2 {
+				t.Fatalf("capacity exceeded %+v", s)
+			}
+			if n := len(s.Recent); n == 0 || !errors.Is(s.Recent[n-1].Err, ErrOSDClusterPeerLimit) || !s.Recent[n-1].Refused ||
+				s.Recent[n-1].Stage != "admission" || s.Recent[n-1].Entity != "osd.7" {
+				t.Fatalf("refusal %+v", s.Recent)
+			}
+			select {
+			case <-dialed:
+			case <-bounded(t).Done():
+				t.Fatal("the restarted instance's Dial did not return")
+			}
+		})
+	}
+}
+
+// Dial's Live check is a snapshot too: a link to the target that is live
+// in the session layer but not a peer (here established directly, as one
+// that appeared after the snapshot) is a new peer, refused when another
+// peer holds the only slot.
+func TestOSDClusterDialRechecksCapacity(t *testing.T) {
+	_, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{})
+	_, otherAddress := listeningCluster(t, "9", 99, OSDClusterOptions{})
+	c := dialingCluster(t, "7", []OSDAddress{unusedAddress(t, 77)}, OSDClusterOptions{MaxPeers: 1})
+	l, err := c.lossless.Dial(bounded(t), serverAddress, func(context.Context, session.LinkIdentity) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Dial(bounded(t), otherAddress); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Dial(bounded(t), serverAddress); !errors.Is(err, ErrOSDClusterPeerLimit) {
+		t.Fatal("a new peer beyond MaxPeers", err)
+	}
+	select {
+	case <-l.Done():
+	case <-bounded(t).Done():
+		t.Fatal("the refused link stayed open")
+	}
+	if s := c.State(); s.Peers != 1 {
+		t.Fatalf("cluster state %+v", s)
+	}
+}

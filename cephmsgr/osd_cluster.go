@@ -441,9 +441,9 @@ func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
 	return out
 }
 
-// reserveLocked takes a slot for a peer that may begin a new session (mu
-// held): pending for an accepted one.
-func (c *OSDCluster) reserveLocked(pending bool) error {
+// capacityLocked reports whether one more peer fits beside the open peers
+// and every outstanding reservation (mu held): pending for an accepted one.
+func (c *OSDCluster) capacityLocked(pending bool) error {
 	if c.closed {
 		return ErrClosed
 	}
@@ -452,6 +452,17 @@ func (c *OSDCluster) reserveLocked(pending bool) error {
 	}
 	if pending && len(c.pending)+c.reserved >= c.options.MaxPendingPeers {
 		return fmt.Errorf("%w: pending cluster peers", ErrOSDClusterPeerLimit)
+	}
+	return nil
+}
+
+// reserveLocked takes a slot for a peer that may begin a new session (mu
+// held). The Live check that skips it is only a snapshot: whoever
+// publishes a new link releases its own reservation and checks
+// capacityLocked again under the same hold of mu.
+func (c *OSDCluster) reserveLocked(pending bool) error {
+	if err := c.capacityLocked(pending); err != nil {
+		return err
 	}
 	c.reserved++
 	return nil
@@ -496,6 +507,15 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	if err == nil && peer.Published && (c.closed || c.peers[peer.Link] != nil) {
 		peer.Link.Close()
 		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
+	}
+	// A new link of a peer that was live when Authorize ran took no
+	// reservation, and a reserved one has just released its own: either
+	// way the slot is checked again before the link is published.
+	if err == nil && peer.Published {
+		if limit := c.capacityLocked(true); limit != nil {
+			peer.Link.Close()
+			err = &session.AcceptError{Stage: "admission", Refused: true, Err: limit}
+		}
 	}
 	if err != nil {
 		refusal := OSDClusterRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
@@ -544,9 +564,10 @@ func (c *OSDCluster) adoptLocked(l *session.Link) *OSDClusterPeer {
 // first when none exists: one connection attempt, whose failure is
 // returned and leaves no peer. A session this call establishes is admitted
 // by Authorize (Generation 0, Dialed set) before it is used; a refusal, or
-// no Authorize, closes it and is returned wrapping ErrOSDPeerDenied. An
-// existing peer, dialed or accepted, is returned as it is. ctx bounds only
-// this call.
+// no Authorize, closes it and is returned wrapping ErrOSDPeerDenied. A new
+// peer beyond MaxPeers is refused with ErrOSDClusterPeerLimit, closing a
+// session established meanwhile. An existing peer, dialed or accepted, is
+// returned as it is. ctx bounds only this call.
 func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClusterPeer, error) {
 	if err := checkOSDAddresses(addresses); err != nil {
 		return nil, err
@@ -562,14 +583,6 @@ func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClus
 		}
 		reserved = true
 	}
-	release := func() {
-		if reserved {
-			c.mu.Lock()
-			c.reserved--
-			c.mu.Unlock()
-			reserved = false
-		}
-	}
 	l, err := c.lossless.Dial(ctx, addresses, func(ctx context.Context, id session.LinkIdentity) error {
 		if c.options.Authorize == nil {
 			return ErrOSDPeerDenied
@@ -581,18 +594,28 @@ func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClus
 		}
 		return nil
 	})
-	release()
+	// The reservation is released under the same hold of mu that adopts
+	// the link, so no other new peer takes the slot in between.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if reserved {
+		c.reserved--
+	}
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
 		l.Close()
 		return nil, ErrClosed
 	}
 	if p := c.peers[l]; p != nil {
 		return p, nil
+	}
+	// A new link: the Live snapshot may have been stale (the peer's link
+	// ended and another peer took the slot meanwhile).
+	if limit := c.capacityLocked(false); limit != nil {
+		l.Close()
+		return nil, limit
 	}
 	return c.adoptLocked(l), nil
 }
