@@ -80,8 +80,6 @@ func osdPeerCases() map[string]osdPeerCase {
 	write4.Op.Version, write4.Data = 4, nil
 	writeReply := OSDECSubOpWriteReply{PG: SPGID{ec.PG, 0}, MapEpoch: 55, MinEpoch: 53, Op: ECSubWriteReply{From: PGShard{3, 2}, TID: 0x6611, LastComplete: EVersion{40, 55}, Committed: true, Applied: true}}
 	read := OSDECSubOpRead{PG: ec, MapEpoch: 56, MinEpoch: 53, Op: ECSubRead{Version: 3, From: PGShard{1, 0}, TID: 0x6622, Rest: []byte("extents")}, Trace: testTrace, Cost: 4096}
-	read2 := read
-	read2.Op.Version = 2
 	readReply := OSDECSubOpReadReply{PG: SPGID{ec.PG, 0}, MapEpoch: 56, MinEpoch: 53, Op: ECSubReadReply{Version: 2, From: PGShard{3, 2}, TID: 0x6622, Rest: []byte("lengths")}, Data: []byte("buffers")}
 	readReply1 := readReply
 	readReply1.Op.Version, readReply1.Data = 1, nil
@@ -133,10 +131,8 @@ func osdPeerCases() map[string]osdPeerCase {
 	}
 	add("ec-write-reply", writeReply, func() (MessageData, error) { return EncodeOSDECSubOpWriteReply(writeReply, 1<<20) },
 		func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpWriteReply(m, l) })
-	for name, v := range map[string]OSDECSubOpRead{"ec-read": read, "ec-read-v2": read2} {
-		add(name, v, func() (MessageData, error) { return EncodeOSDECSubOpRead(v, 1<<20) },
-			func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpRead(m, l) })
-	}
+	add("ec-read", read, func() (MessageData, error) { return EncodeOSDECSubOpRead(read, 1<<20) },
+		func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpRead(m, l) })
 	for name, v := range map[string]OSDECSubOpReadReply{"ec-read-reply": readReply, "ec-read-reply-v1": readReply1} {
 		add(name, v, func() (MessageData, error) { return EncodeOSDECSubOpReadReply(v, 1<<20) },
 			func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpReadReply(m, l) })
@@ -320,6 +316,17 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 				t.Errorf("%s nested %d/%d admitted", name, header[0], header[1])
 			}
 		}
+	}
+	// ECSubRead 2/1: written without OSD_FADVISE_FLAGS, but its pair extents
+	// are not readable by the pinned decoder and no Tentacle peer writes it.
+	read, _ := cases["ec-read"].encode()
+	bad = bytes.Clone(read.Front)
+	bad[24+4], bad[24+5] = 2, 1
+	if _, err := DecodeOSDECSubOpRead(withFront(read, bad), 1<<20); !errors.Is(err, ErrFrame) || !errors.Is(err, wire.ErrVersion) {
+		t.Fatal("nested ECSubRead 2/1 admitted", err)
+	}
+	if _, err := EncodeOSDECSubOpRead(OSDECSubOpRead{Op: ECSubRead{Version: 2}}, 1<<20); !errors.Is(err, ErrOSDPeerContent) {
+		t.Fatal("ECSubRead 2/1 encoded", err)
 	}
 	// A log entry count larger than the remaining bytes.
 	ulm, _ := cases["update-log-missing"].encode()

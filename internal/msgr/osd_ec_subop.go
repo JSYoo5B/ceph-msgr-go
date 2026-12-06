@@ -11,18 +11,24 @@ import (
 // nested ECSubWrite, ECSubWriteReply, ECSubRead and ECSubReadReply are
 // ceph/ceph/blob/v20.2.4/src/osd/ECMsgTypes.cc.
 //
-// Three nested structures select their version by the session's features,
+// Two nested structures select their version by the session's features,
 // and the library carries each in the form it was written, with the version
 // as a field and the bytes after the decoded identity raw:
 //
 //   - ECSubWrite: 5/1 with SERVER_TENTACLE, whose ObjectStore transaction
 //     puts its write data in the message's data segment; 4/1 without it, the
 //     whole transaction inside the structure.
-//   - ECSubRead: 3/2 with OSD_FADVISE_FLAGS (bit 46); 2/1 without it, with
-//     the extents in their older form. SERVER_TENTACLE does not select it.
 //   - ECSubReadReply: 2/2 with SERVER_TENTACLE, whose read buffers are in the
 //     message's data segment; 1/1 without it, the buffers inside the
 //     structure.
+//
+// ECSubRead is admitted only as 3/2. Its encoder writes 3/2 with
+// OSD_FADVISE_FLAGS (bit 46) and 2/1 without it, with the extents as
+// pair<u64,u64>; SERVER_TENTACLE does not select it. The pinned
+// ECSubRead::decode converts pairs only for struct_v 1 and reads struct_v 2
+// extents as tuple<u64,u64,u32>, so no pinned decoder reads the 2/1 form,
+// and every Tentacle OSD has OSD_FADVISE_FLAGS, so no Tentacle peer writes
+// it. The decoder refuses 2/1 like any other unwritten form.
 //
 // A stock OSD also rewrites the shard of an EC sub-operation from a
 // connection without SERVER_TENTACLE (OSD::ms_fast_dispatch); the decoders
@@ -49,7 +55,7 @@ type ECSubWriteReply struct {
 	Committed, Applied bool
 }
 
-// ECSubRead is the identity of an ECSubRead: its structure version (3 or 2,
+// ECSubRead is the identity of an ECSubRead: its structure version (3,
 // above), the sending shard and the TID the reply returns. Rest is the
 // remainder as written: extents to read, attributes to read and subchunks.
 type ECSubRead struct {
@@ -131,7 +137,7 @@ func ecCompat(versions map[uint8]uint8, version uint8) (uint8, error) {
 
 var (
 	ecSubWriteVersions     = map[uint8]uint8{5: 1, 4: 1}
-	ecSubReadVersions      = map[uint8]uint8{3: 2, 2: 1}
+	ecSubReadVersions      = map[uint8]uint8{3: 2}
 	ecSubReadReplyVersions = map[uint8]uint8{2: 2, 1: 1}
 )
 
@@ -266,7 +272,7 @@ func EncodeOSDECSubOpRead(r OSDECSubOpRead, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDECSubOpRead reads MOSDECSubOpRead 4/1 and refuses versions 1 to
-// 3.
+// 3, and a nested ECSubRead other than 3/2 (above).
 func DecodeOSDECSubOpRead(m MessageData, limit uint32) (r OSDECSubOpRead, err error) {
 	defer wrapDecode("EC sub-read", &err)
 	d, err := osdPeerDecoder(m, ecReadHeader, limit)
