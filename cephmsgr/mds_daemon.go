@@ -77,8 +77,8 @@ import (
 // mds_manager.go.
 
 // ErrMDSInboundOverflow ends an MDS daemon whose MON session's undelivered
-// messages exceeded MaxInboundBytes, or ends an MDS-role MGR session whose
-// own queue did.
+// messages exceeded MaxInboundBytes, or ends an MDS-role MGR or OSD session
+// whose own queue did.
 var ErrMDSInboundOverflow = errors.New("ceph: MDS role inbound queue exceeded its bound")
 
 // ErrMDSMonitorExpired refuses a send through an MDSMonitorSession whose MON
@@ -143,7 +143,12 @@ type MDSDaemonOptions struct {
 	// MaxInboundBytes bounds each session's undelivered inbound messages
 	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB); see
 	// ErrMDSInboundOverflow.
-	MaxInboundBytes   int
+	MaxInboundBytes int
+	// MaxInFlight bounds the object requests outstanding at once across
+	// all of the daemon's OSD sessions (OpenOSD), as Options.MaxInFlight
+	// does for a Client: default 64, at least 1, at most 1024. A request
+	// beyond it waits for a slot before anything is encoded or sent.
+	MaxInFlight       int
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
@@ -205,8 +210,17 @@ func (r *mdsRole) monitorIdentity() session.DaemonIdentity {
 type MDSDaemon struct {
 	core *MgrDaemon
 	role *mdsRole
-	// generations counts the MGR sessions this daemon dialed.
-	generations atomic.Uint64
+	// generations counts the MGR sessions this daemon dialed,
+	// objectGenerations its OSD sessions; objectTransactions is the TID
+	// counter of its object requests (mds_objects.go).
+	generations        atomic.Uint64
+	objectGenerations  atomic.Uint64
+	objectTransactions mdsObjectTransactions
+	// objectCalls holds one slot per outstanding object request
+	// (MaxInFlight); objectInstance supplies its OSD sessions' increasing
+	// CLIENT_IDENT global sequence (mds_objects.go).
+	objectCalls    chan struct{}
+	objectInstance *session.Instance
 }
 
 func checkMDSAddresses(addresses []ManagerAddress) error {
@@ -246,7 +260,17 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err != nil {
 		return nil, err
 	}
+	if options.MaxInFlight == 0 {
+		options.MaxInFlight = 64
+	}
+	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
+		return nil, errors.New("ceph: MaxInFlight must be between 1 and 1024")
+	}
 	auth, err := cephx.NewMDSDaemon(options.Identity, options.Key.value)
+	if err != nil {
+		return nil, err
+	}
+	instance, err := session.NewInstance()
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +280,7 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err != nil {
 		return nil, err
 	}
-	return &MDSDaemon{core: d, role: role}, nil
+	return &MDSDaemon{core: d, role: role, objectCalls: make(chan struct{}, options.MaxInFlight), objectInstance: instance}, nil
 }
 
 // Identity returns the admitted identity.
@@ -340,9 +364,10 @@ type MDSMonCommandReply struct {
 	Status string
 }
 
-// MDSControlMessage is one inbound message of an MDS-role MON or MGR
+// MDSControlMessage is one inbound message of an MDS-role MON, MGR or OSD
 // session, in arrival order. Peer is the sender's entity type (1 MON, 0x10
-// MGR); Transaction is the header TID; Front, Middle and Data are owned
+// MGR, 4 OSD: an OSD session delivers only messages that answer no pending
+// request, such as an OSDMap, and all of them raw); Transaction is the header TID; Front, Middle and Data are owned
 // copies of the raw segments. At most one decoded field is set, by Type;
 // none for a type delivered raw.
 type MDSControlMessage struct {

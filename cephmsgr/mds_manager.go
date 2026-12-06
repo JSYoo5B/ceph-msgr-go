@@ -45,9 +45,9 @@ import (
 // stateful CLIENT session of a filesystem client is part 4 of the role and
 // is not accepted here.
 
-// ErrMDSPeerExpired refuses a send through an MDS-role MGR session that has
-// ended. It wraps ErrNotSent and the session's cause.
-var ErrMDSPeerExpired = errors.New("ceph: MDS role MGR session ended")
+// ErrMDSPeerExpired refuses a send through an MDS-role MGR or OSD session
+// that has ended. It wraps ErrNotSent and the session's cause.
+var ErrMDSPeerExpired = errors.New("ceph: MDS role peer session ended")
 
 // mdsPeer is one MGR session the daemon opened.
 type mdsPeer struct {
