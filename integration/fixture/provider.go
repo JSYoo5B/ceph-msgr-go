@@ -71,6 +71,8 @@ type fixtureCluster struct {
 	// mgrPeerMDS owns the filesystem and MDS of the MGR peer MDS control
 	// (mgr_peer_mds.go).
 	mgrPeerMDS *mgrPeerMDSScope
+	// mdsRoleFailed are the GIDs the MDS role control failed (mds_role.go).
+	mdsRoleFailed map[string]bool
 	// mgrVIP owns the MGR VIP helpers and public_addr overrides (mgr_vip.go).
 	mgrVIP *mgrVIPScope
 	// osdHeartbeat owns the cluster-endpoint cut of the OSD heartbeat

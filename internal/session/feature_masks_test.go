@@ -68,6 +68,15 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// of every server (admission only), and requires MSG_ADDR2 alone,
 		// as native stateless_server(0) does.
 		{"MGR acceptor to client", [2]uint64{MgrClientPeerFeatures, MgrClientPeerRequiredFeatures}, [2]uint64{0x2a00040010a0b237, 0x0800000000000000}},
+		// The MDS role's MON session: the MON mask plus UID (0), SERVER_OCTOPUS
+		// (16, for the MRemoveSnaps answer), MDSENC (29) and OSDHASHPSPOOL (30);
+		// it requires UID, PGID64, MDSENC and MSG_ADDR2.
+		{"MDS role to MON", [2]uint64{MDSMonFeatures, MDSMonRequiredFeatures}, [2]uint64{0x2e01061072858237, 0x0800000020000201}},
+		// Its MGR session adds OSDREPLYMUX (12, also required) and
+		// SERVER_LUMINOUS (21), both admission only.
+		{"MDS role to MGR", [2]uint64{MDSMgrFeatures, MDSMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
+		{"MDS command acceptor to client", [2]uint64{MDSCommandClientFeatures, MDSCommandClientRequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
+		{"MDS command acceptor to MGR", [2]uint64{MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
 	} {
 		if row.got != row.want {
 			t.Errorf("%s: supported/required %#016x/%#016x, want %#016x/%#016x", row.profile, row.got[0], row.got[1], row.want[0], row.want[1])

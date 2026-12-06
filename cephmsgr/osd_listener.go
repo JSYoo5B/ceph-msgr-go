@@ -258,8 +258,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		a.mu.Unlock()
 		return
 	}
-	d := a.daemon.core
-	p := &osdPeer{daemon: a.daemon, inbound: newOSDInbound(d.osd.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, raw: a.raw, public: a.public, peerID: peer.PeerID}
+	p := &osdPeer{daemon: a.daemon, inbound: newInboundQueue[OSDControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, raw: a.raw, public: a.public, peerID: peer.PeerID}
 	config := session.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout, Inbound: true}
 	p.session = session.New(transport, config, p.receive, func(error) {})
 	s := a.publish(p, a.identify(peer, local, remote))

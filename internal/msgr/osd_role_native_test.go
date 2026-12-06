@@ -157,7 +157,7 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 			return EncodeMonGetPurgedSnaps(MonGetPurgedSnaps{Start: 10, Last: 20}, 1<<20)
 		},
 		"subscribe": func() (MessageData, error) {
-			return SubscribeItems([]SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd")
+			return SubscribeItems([]SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
 		},
 	}
 	for name, encode := range cases {

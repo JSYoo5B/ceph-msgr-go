@@ -2,18 +2,21 @@
 // SPEC.md "Protocol stages"): the sessions, authentication and messages a
 // metadata server uses with MONs, MGRs, other MDS ranks, OSDs and clients, and
 // the boundary between this library and the consumer that implements a
-// metadata server above it. No MDS-role path is implemented yet; the package
-// holds only this contract, which the implementation follows and which moves
-// into the doc comments of that code as it lands. The CLIENT side of CephFS is
-// package internal/mds and cephmsgr/mds_session.go; a CLIENT session, its
-// requests and its capabilities do not establish any part of this role.
+// metadata server above it. The package holds only this contract, which the
+// implementation follows and which moves into the doc comments of that code as
+// it lands: part 1 is implemented by cephmsgr/mds_daemon.go and
+// cephmsgr/mds_manager.go, whose doc comments are its contract; parts 2 to 5
+// are not implemented. The CLIENT side of CephFS is package internal/mds and
+// cephmsgr/mds_session.go; a CLIENT session, its requests and its capabilities
+// do not establish any part of this role.
 //
 // The contract has five implementation parts: MON/MGR control and rank
 // identity; inter-rank migration and recovery; role-authenticated journal and
 // metadata object traffic; client traffic at an accepting MDS; and inter-rank
 // coordination and rank services. Statements that are choices rather than
 // source facts are marked Decision. Every other statement is derived from the
-// pinned sources below; no native run was made for it (see "Unverified").
+// pinned sources below; except where part 1 says otherwise, no native run was
+// made for it (see "Unverified").
 //
 // # Sources
 //
@@ -377,48 +380,41 @@
 // MMonSubscribeAck as for a client. A MSG_MON_COMMAND from a MON is dropped
 // with a cluster-log warning (MDSDaemon::handle_core_message).
 //
-// MDS and MGR: MMgrOpen 0x700 (3/1, daemon name, not a service daemon),
-// MMgrReport 0x702 (9/1, with the MDS metric report payload) and MMgrClose
-// 0x708 (1/1) from the MDS's MgrClient; MMgrConfigure 0x701 (4/1, with the MDS
-// metric query payload) and MMgrClose from the MGR. A client or MGR MCommand
-// 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/0) with -EACCES
-// unless the session caps are allow * (MDSDaemon::handle_command).
+// MDS and MGR: MMgrOpen 0x700 (3/1, daemon name, not a service daemon) and
+// MMgrReport 0x702 (9/1, with the MDS metric report payload) from the MDS's
+// MgrClient, which sends MMgrClose 0x708 only for a service daemon
+// (MgrClient::shutdown), so an MDS sends none; MMgrConfigure 0x701 (4/1, with
+// the MDS metric query payload) and MMgrClose from the MGR. A client or MGR
+// MCommand 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/0) with
+// -EACCES unless the session caps are allow * (MDSDaemon::handle_command).
 //
 // Existing low-level codecs that part 1 reuses: the MMDSMap decoder
 // (internal/msgr/mds_map.go), the MON session and subscription machinery, the
-// raw MON command path, and the MGR open, report and close encoders and
-// MMgrConfigure decoder (internal/msgr/mgr_service.go). They carry no CLIENT
-// identity in their payloads; what part 1 changes is the identity around them:
-// an mds.<name> CephX principal (internal/cephx admits only client.* and the
-// MGR daemon identity today, NewMgrDaemon being the pattern), HELLO type MDS,
+// raw MON command path, the MGR close encoder and MMgrConfigure decoder
+// (internal/msgr/mgr_service.go), and the daemon MGR open and report and
+// MMonSubscribe encoders the OSD role shares (internal/msgr
+// mgr_daemon_client.go). They carry no CLIENT identity in their payloads;
+// what part 1 changes is the identity around them: an mds.<name> CephX
+// principal (internal/cephx NewMDSDaemon, after NewMgrDaemon), HELLO type MDS,
 // and the rank or MDS_RANK_NONE as CLIENT_IDENT gid instead of the global ID a
 // CLIENT presents.
 //
-// Required scope: the role-authenticated MON session with beacons carrying
-// consumer-supplied state, seq, health, compat and claims; delivery of MDSMap
-// events with this daemon's GID, rank, state and incarnation as decoded, and
-// of beacon replies with their seq; the MGR session; the load-target and
-// remove-snaps messages; command replies. Public contract (Decision, modelled
-// on MgrDaemon): the MON-assigned global ID is kept for the daemon's lifetime
-// and a change ends it (ErrMgrDaemonIdentityChanged is the pattern);
-// undelivered MDSMap events are bounded and overflow ends the daemon rather
-// than dropping a transition; the library surfaces active and standby
-// transitions without deciding them, and sends nothing on its own behalf (no
-// automatic beacon schedule).
-//
-// Finite fixtures: native vectors for every message above at its admitted
-// version in both directions (MMDSBeacon with and without sys_info, a null
-// MDSMap); stock MON observation on a disposable filesystem: a boot beacon
-// makes the Go daemon a standby in ceph fs dump read by the native CLI, its
-// beacon replies carry its seq, and after ceph mds fail of the stock active
-// the MON assigns the Go GID a rank, observed as an MDSMap delivered with that
-// rank and state; negative cases: a key without mds caps (beacon ignored), a
-// wrong fsid, a non-boot beacon from an unknown GID (null map), ticket renewal
-// and MON connection loss. The fixture uses a daemon name no stock MDS has,
-// because a boot under an existing name fails that daemon
-// (mds_enforce_unique_name). The stock MDS observations of the existing
-// multi-rank and standby-replay fixture rows (mds-cephfs-ranks-replay) are the
-// reference for stock behaviour, not evidence for the Go role.
+// Implementation: cephmsgr/mds_daemon.go (the MON control channel, beacons,
+// load targets, remove-snaps, commands and inbound delivery) and
+// cephmsgr/mds_manager.go (the MGR session and the command acceptor); their
+// doc comments state the public contract. Native evidence: the vectors of
+// tools/mds_role_native_encoder.cc (MMDSBeacon at boot and as a standby, the
+// MON's beacon reply, MMDSLoadTargets, MRemoveSnaps in both directions, the
+// null MDSMap and one carrying only the daemon's standby entry), checked by
+// internal/mds/daemon_control_native_test.go; the MGR messages and MCommand
+// reuse encoders already checked against the native MGR vectors (internal/msgr
+// testdata), and MMonSubscribe and MMonCommand the client's; and the stock
+// MON, MGR and libcephfs observation of integration/mds_role_control_test.go
+// on a disposable filesystem, with a daemon name no stock MDS has, because a
+// boot under an existing name fails that daemon (mds_enforce_unique_name). The
+// stock MDS observations of the existing multi-rank and standby-replay fixture
+// rows (mds-cephfs-ranks-replay) are the reference for stock behaviour, not
+// evidence for the Go role.
 //
 // # Part 2: inter-rank migration and recovery
 //
@@ -654,14 +650,13 @@
 //
 // # Unverified
 //
-// Everything above is source-derived from the pinned files; no native run was
-// made. Not observed: a stock MON assigning a rank to a non-stock MDS daemon;
-// the exact message sequence of a stock export to or rejoin with a fake rank;
-// the stock reaction to partial mds_features claims; the MDS-peer
-// partial-reset and restart continuations on a stock session; whether a stock
-// rank's handlers tolerate a message carried to a same-address restarted rank;
-// which header versions and feature requirements the Linux kernel client uses
-// (its source is not part of the pinned tree); and whether a stock MGR, MON or
-// MDS refuses an MDS-role session that advertises exactly the admission-only
-// bits above.
+// Everything above but part 1 is source-derived from the pinned files; no
+// native run was made for it. Not observed: the exact message sequence of a
+// stock export to or rejoin with a fake rank; the stock reaction to partial
+// mds_features claims; the MDS-peer partial-reset and restart continuations on
+// a stock session; whether a stock rank's handlers tolerate a message carried
+// to a same-address restarted rank; which header versions and feature
+// requirements the Linux kernel client uses (its source is not part of the
+// pinned tree); and whether a stock MGR, MON or MDS refuses an MDS-role
+// session that advertises exactly the admission-only bits above.
 package mdsrole

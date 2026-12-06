@@ -178,7 +178,7 @@ type featureBit struct {
 // operation results are separate evidence; the checks below cannot prove an
 // obligation's statement correct.
 var tentacleFeatureBits = [64]featureBit{
-	0:  {"UID", 1, "MGR acceptor only, to OSD peers: the stock OSD requires it of its MGR; it carries no field of its own"},
+	0:  {"UID", 1, "MGR acceptor to OSD peers and MDS role to its MON: admission only, required as the stock OSD and MDS require it; it carries no field of its own"},
 	1:  {"NOSRCADDR", 1, "base header2 has no legacy source-entity field; the authenticated connection identifies the peer"},
 	2:  {"SERVER_NAUTILUS", 3, "base current-encoding marker with 28+57; no support for older families or daemon roles"},
 	3:  {"FLOCK", 1, "CephFS flock and reconnect wire fields; the consumer owns lock state, waits and interrupts"},
@@ -190,16 +190,16 @@ var tentacleFeatureBits = [64]featureBit{
 	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded"},
 	10: {"INCSUBOSDMAP", 1, ""},
 	11: {"PGPOOL3", 1, ""},
-	12: {"OSDREPLYMUX", 1, "MGR acceptor only, to client peers: librados requires it of every server; it only shapes MOSDOpReply data, which a MGR never sends"},
+	12: {"OSDREPLYMUX", 1, "MGR acceptor to client peers and MDS role to MGR peers: admission only, required as librados and the stock MDS default policy require it; it only shapes MOSDOpReply data, which neither session carries"},
 	13: {"OSDENC", 1, "MGR acceptor only, to OSD and client peers: current OSD type encodings, the only form of osd_stat_t, pg_stat_t and pg_t in MPGStats the acceptor decodes"},
 	14: {"SERVER_KRAKEN", 2, ""},
 	15: {"MONENC", 1, "base current MON map and address forms; envelope parsing does not prove older-release support"},
-	16: {"SERVER_OCTOPUS, OSD_REPOP_MLCOD", 3, ""},
+	16: {"SERVER_OCTOPUS, OSD_REPOP_MLCOD", 3, "MDS role MON session only: the MON answers MRemoveSnaps only with this mask; OSDMap content it selects is delivered raw; no OSD repop behaviour"},
 	17: {"OS_PERF_STAT_NS", 3, ""},
 	18: {"CRUSH_TUNABLES", 1, "MON-only admission; never placement capability on another role"},
 	19: {"OSD_PGLOG_HARDLIMIT", 2, ""},
 	20: {"SERVER_PACIFIC", 3, ""},
-	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; upmap changes and broader CRUSH semantics are unverified; the MGR acceptor requires it of OSD peers as native DaemonServer does, claiming nothing about its aliases"},
+	21: {"SERVER_LUMINOUS, RESEND_ON_SPLIT, RADOS_BACKOFF, OSDMAP_PG_UPMAP, CRUSH_CHOOSE_ARGS", 2, "modern OSD profiles with actual-PG framing and bounded backoff; upmap changes and broader CRUSH semantics are unverified; the MGR acceptor requires it of OSD peers as native DaemonServer does, claiming nothing about its aliases; the MDS role advertises it to its MGR for admission only"},
 	22: {"OSD_FIXED_COLLECTION_LIST", 2, ""},
 	23: {"MSG_AUTH", 1, "base msgr2 transcript verification and CRC/secure framing; no msgr1 transport or per-message signature"},
 	24: {"RECOVERY_RESERVATION_2", 2, ""},
@@ -207,8 +207,8 @@ var tentacleFeatureBits = [64]featureBit{
 	26: {"CREATEPOOLID", 1, "CephFS current create/reply layout with the inode layout pool; not pool management"},
 	27: {"REPLY_CREATE_INODE", 1, "CephFS keeps the create reply's inode identity; the consumer keeps inode state"},
 	28: {"SERVER_MIMIC", 2, "base, with its bit-57 marker; supplies the incarnation-3 marker of bit 2, not a release claim"},
-	29: {"MDSENC", 1, "EnableMDSMaps adds and requires it on MON only, for current MDS maps; fresh MDS transport does not inherit it"},
-	30: {"OSDHASHPSPOOL", 1, "modern OSD profile on MON and OSD; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
+	29: {"MDSENC", 1, "EnableMDSMaps and the MDS role add and require it on MON only, for current MDS maps; fresh MDS transport does not inherit it"},
+	30: {"OSDHASHPSPOOL", 1, "modern OSD profile on MON and OSD, and MDS role MON admission; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
 	31: {"SERVER_REEF", 3, ""},
 	32: {"STRETCH_MODE", 3, ""},
 	33: {"SERVER_QUINCY", 3, ""},
@@ -273,7 +273,14 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	// so only its supported mask is held to the marker rule.
 	acceptor := featureAdmissionProfile{name: "mgr-acceptor-osd-peer", supported: MgrOSDPeerFeatures}
 	clients := featureAdmissionProfile{name: "mgr-acceptor-client-peer", supported: MgrClientPeerFeatures}
-	for _, profile := range append(featureAdmissionProfiles(), acceptor, clients) {
+	// The MDS role's MON and MGR sessions and its command acceptor.
+	mds := []featureAdmissionProfile{
+		{name: "mds-role-mon", supported: MDSMonFeatures, required: MDSMonRequiredFeatures},
+		{name: "mds-role-mgr", supported: MDSMgrFeatures, required: MDSMgrRequiredFeatures},
+		{name: "mds-command-client", supported: MDSCommandClientFeatures, required: MDSCommandClientRequiredFeatures},
+		{name: "mds-command-mgr", supported: MDSCommandMgrFeatures, required: MDSCommandMgrRequiredFeatures},
+	}
+	for _, profile := range append(append(featureAdmissionProfiles(), acceptor, clients), mds...) {
 		advertised |= profile.supported
 		for _, mask := range []uint64{profile.supported, profile.required} {
 			for bit, feature := range tentacleFeatureBits {

@@ -363,14 +363,16 @@ type MgrDaemon struct {
 	// this lock when its session's end is recorded.
 	sends map[*mgrMonitorSend]struct{}
 
-	// osd selects the OSD daemon role (osd_daemon.go): the same MON control
-	// channel presenting an OSD messenger identity, with every message other
-	// than MonMap and MAuth replies delivered through the session's inbound
-	// queue. Nil for a MGR daemon.
-	osd *osdRole
+	// daemonRole selects a daemon role sharing this MON control channel
+	// (the OSD role, osd_daemon.go, or the MDS role, mds_daemon.go): the
+	// channel presents the role's messenger identity, and every message
+	// other than MonMap and MAuth replies goes to the role's delivery for
+	// the session. Nil for a MGR daemon.
+	daemonRole daemonRole
 	// monInbound and monFeatures belong to the current MON session (d.mon)
-	// of the OSD role: its inbound queue and negotiated features.
-	monInbound  *osdInbound
+	// of a daemon role: the queue its delivery fills (the role's
+	// *inboundQueue) and the negotiated features.
+	monInbound  any
 	monFeatures uint64
 }
 
@@ -465,11 +467,11 @@ func checkDaemonOptions(options *MgrDaemonOptions) error {
 }
 
 // startDaemon admits the first MON session of a daemon identity and starts
-// its worker; osd selects the OSD role (nil: MGR).
-func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Client, osd *osdRole) (*MgrDaemon, error) {
+// its worker; role selects a daemon role (nil: MGR).
+func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Client, role daemonRole) (*MgrDaemon, error) {
 	var err error
 	base, cancel := context.WithCancel(context.Background())
-	d := &MgrDaemon{options: options, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*session.Session]struct{}), sends: make(map[*mgrMonitorSend]struct{}), osd: osd}
+	d := &MgrDaemon{options: options, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*session.Session]struct{}), sends: make(map[*mgrMonitorSend]struct{}), daemonRole: role}
 	d.hooks, _ = ctx.Value(mgrDaemonHooksKey{}).(*mgrDaemonHooks)
 	d.identity = MgrDaemonIdentity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
@@ -565,19 +567,35 @@ func (d *MgrDaemon) publishListener(l daemonListener) bool {
 }
 
 // daemonListener is an acceptor whose authorizers a daemon's rotating
-// secrets verify: the MGR role's MgrListener and the OSD role's heartbeat
-// listener. start launches its accept worker under daemon.mu; shutdown ends
-// it without blocking; Close also joins its workers and unregisters it.
+// secrets verify: the MGR role's MgrListener (also the MDS role's command
+// acceptor) and the OSD role's heartbeat listener. start launches its accept
+// worker under daemon.mu; shutdown ends it without blocking; Close also
+// joins its workers and unregisters it.
 type daemonListener interface {
 	start()
 	shutdown(error)
 	Close() error
 }
 
+// daemonRole is a daemon role on the MON control channel of a MgrDaemon:
+// the OSD role (osdRole) or the MDS role (mdsRole).
+type daemonRole interface {
+	// monitorIdentity is the messenger identity the role presents on its
+	// MON sessions.
+	monitorIdentity() session.DaemonIdentity
+	// monitorInbound creates the delivery of one MON session the transport
+	// admitted, for h: queue is what the session's handles read, deliver
+	// takes every message other than MonMap and MAuth replies in arrival
+	// order. deliver runs on the session's reader; an error ends the
+	// session, a *mgrDaemonTerminal the daemon.
+	monitorInbound(h *mgrDaemonSession, transport *session.Transport) (queue any, deliver func(msgr.MessageData) error)
+}
+
 // adopt registers s, a session a daemon role opened besides its MON session
-// (the OSD role's MGR and heartbeat sessions), and starts it, so that the
-// daemon's Close and failure end it and Close joins its workers. A daemon
-// already closed or failed refuses s; the caller then fails it.
+// (the OSD role's MGR and heartbeat sessions, the MDS role's MGR sessions),
+// and starts it, so that the daemon's Close and failure end it and Close
+// joins its workers. A daemon already closed or failed refuses s; the
+// caller then fails it.
 func (d *MgrDaemon) adopt(s *session.Session) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -683,8 +701,8 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 		}
 	}
 	var transport *session.Transport
-	if d.osd != nil {
-		transport, err = session.HandshakeDaemon(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.osd.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	if d.daemonRole != nil {
+		transport, err = session.HandshakeDaemon(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	} else {
 		transport, err = session.Handshake(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	}
@@ -699,10 +717,14 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	var s *session.Session
 	var generation uint64
 	handler := &mgrDaemonSession{daemon: d, admitted: admitted}
-	if d.osd != nil {
-		handler.inbound = newOSDInbound(d.osd.maxInboundBytes)
+	var queue any
+	if d.daemonRole != nil {
+		queue, handler.deliver = d.daemonRole.monitorInbound(handler, transport)
 	}
-	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
+	// A daemon role's consumer correlates its MON replies itself (the MDS
+	// role's MDSMonitorSession.SendCommand); the daemon issues no requests,
+	// so every message, MON command replies included, reaches handle.
+	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: d.daemonRole != nil}
 	s = session.New(transport, config, func(m msgr.MessageData) error { return handler.handle(m) }, func(err error) {
 		if d.hooks != nil && d.hooks.beforeSessionClosed != nil {
 			d.hooks.beforeSessionClosed(handler.generation)
@@ -720,7 +742,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	handler.session, handler.generation = s, generation
 	old := d.mon
 	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.endpoint, nil
-	d.monInbound, d.monFeatures = handler.inbound, transport.Features
+	d.monInbound, d.monFeatures = queue, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: MGR daemon MON session replaced"))
 	d.sessions[s] = struct{}{}
 	s.Start()
@@ -742,10 +764,11 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	if d.options.SubscribeDigest {
 		subscribe = msgr.DigestSubscribe(d.options.Hostname)
 	}
-	if d.osd != nil {
-		// The OSD role's daemon holds only the MonMap; the consumer
-		// subscribes to everything else (OSDMonitorSession.Subscribe).
-		if subscribe, err = msgr.SubscribeItems([]msgr.SubscribeItem{{What: "monmap"}}, d.options.Hostname); err != nil {
+	if d.daemonRole != nil {
+		// A daemon role's daemon holds only the MonMap; the consumer
+		// subscribes to everything else (OSDMonitorSession.Subscribe,
+		// MDSMonitorSession.Subscribe).
+		if subscribe, err = msgr.SubscribeItems([]msgr.SubscribeItem{{What: "monmap"}}, d.options.Hostname, d.options.MaxFrameSize); err != nil {
 			s.Fail(err)
 			return err
 		}
@@ -955,7 +978,8 @@ type mgrDaemonSession struct {
 	ready      bool // A MonMap arrived; guarded by daemon.mu.
 	released   bool // The session was published; guarded by daemon.mu.
 	buffered   *maps.Mgr
-	inbound    *osdInbound // The OSD role's undelivered messages.
+	// deliver takes a daemon role's messages (daemonRole.monitorInbound).
+	deliver func(msgr.MessageData) error
 }
 
 // release delivers a MgrMap that arrived before admission. daemon.mu held.
@@ -970,8 +994,8 @@ func (h *mgrDaemonSession) release() {
 
 func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 	d := h.daemon
-	if h.inbound != nil && m.Type != msgr.MonMapMessage && m.Type != msgr.AuthReplyMessage {
-		return h.deliverOSD(m)
+	if h.deliver != nil && m.Type != msgr.MonMapMessage && m.Type != msgr.AuthReplyMessage {
+		return h.deliver(m)
 	}
 	switch m.Type {
 	case msgr.MonMapMessage:
