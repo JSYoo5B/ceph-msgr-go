@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
 // Client operation traffic at the OSD role's public acceptor
@@ -276,6 +277,15 @@ func (h *osdReply) answer(ctx context.Context, m msgr.MessageData) error {
 
 func (p *osdPeer) hasFeatures(mask uint64) bool { return p.features&mask == mask }
 
+// boundedElements refuses n repeated elements of at least each encoded
+// bytes that cannot fit in limit, before they are converted or copied.
+func boundedElements(limit uint32, n int, each uint64) error {
+	if uint64(n) > uint64(limit)/each {
+		return notSent(fmt.Errorf("%w: %d elements exceed the frame limit", wire.ErrLimit, n))
+	}
+	return nil
+}
+
 // encodeError marks a local encoding refusal as never sent.
 func encodeError(err error) error {
 	if err == nil || errors.Is(err, ErrNotSent) {
@@ -294,6 +304,9 @@ func (op *OSDClientOp) Reply(ctx context.Context, r OSDClientOpReply) error {
 	h := op.handle
 	if !h.peer.hasFeatures(osdOpReplyFeatures) {
 		return ErrOSDPeerFeature
+	}
+	if err := boundedElements(h.peer.limit, len(r.Operations), osd.ReplyOperationWireSize); err != nil {
+		return err
 	}
 	reply := osd.ServerReply{
 		Object: r.Object, PG: osd.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Flags: r.Flags, Result: r.Result,
@@ -373,6 +386,10 @@ func (s *OSDPeerSession) SendWatchNotify(ctx context.Context, n OSDWatchNotifyMe
 	if err := publicSession(s); err != nil {
 		return err
 	}
+	if err := errors.Join(boundedElements(s.peer.limit, len(n.Replies), osd.NotifyReplyWireSize),
+		boundedElements(s.peer.limit, len(n.Missed), osd.NotifyIdentityWireSize)); err != nil {
+		return notSent(err)
+	}
 	event := osd.WatchNotifyEvent{Opcode: n.Opcode, Cookie: n.Cookie, Version: n.Version, NotifyID: n.NotifyID, Payload: n.Payload,
 		ReturnCode: n.ReturnCode, NotifierGlobalID: n.NotifierGlobalID}
 	for _, r := range n.Replies {
@@ -397,6 +414,9 @@ func (s *OSDPeerSession) SendOSDMap(ctx context.Context, share OSDMapShare) erro
 	}
 	if !s.peer.hasFeatures(osdMapEnvelopeFeatures) {
 		return ErrOSDPeerFeature
+	}
+	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
+		return notSent(fmt.Errorf("%w: more than %d maps", msgr.ErrFrame, maps.MaxOSDMapBlobs))
 	}
 	message := maps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap}
 	for _, b := range share.IncrementalMaps {
