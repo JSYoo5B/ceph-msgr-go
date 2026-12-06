@@ -241,7 +241,7 @@ type MonEndpointOptions struct {
 	MaxPendingPeers     int           // 16
 	MaxBufferedMessages int           // 64
 	MaxBufferedBytes    int           // MaxFrameSize
-	MaxQueuedMessages   int           // 1024, per MON peer
+	MaxQueuedMessages   int           // 1024, per MON peer; also the sends in progress per client or MGR session
 	MaxFrameSize        uint32        // 16 MiB
 	KeepaliveInterval   time.Duration // 15 s
 	KeepaliveTimeout    time.Duration // 45 s
@@ -530,6 +530,7 @@ type MonPeer struct {
 	identity MonPeerIdentity
 	auth     *cephx.MonAuthServer
 	authMu   sync.Mutex
+	sends    chan struct{} // admitStatelessSend slots
 	mu       sync.Mutex
 	changed  chan struct{}
 	queue    []MonInboundMessage
@@ -623,8 +624,13 @@ func (p *MonPeer) Send(ctx context.Context, generation uint64, m MonOutboundMess
 	if err := monFrameFits(data, p.endpoint.options.MaxFrameSize); err != nil {
 		return nil, err
 	}
+	release, err := admitStatelessSend(ctx, p.sends, p.session)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	data.Front, data.Middle, data.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
-	err := p.session.Deliver(ctx, data)
+	err = p.session.Deliver(ctx, data)
 	switch {
 	case err == nil:
 		return &MonSend{state: MonSendUncertain, err: &OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
@@ -699,11 +705,6 @@ func (p *MonPeer) Close() error {
 }
 
 func (p *MonPeer) enqueue(m msgr.MessageData) error {
-	in := MonInboundMessage{
-		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
-		Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
-	}
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -714,7 +715,11 @@ func (p *MonPeer) enqueue(m msgr.MessageData) error {
 	if len(p.queue) >= options.MaxBufferedMessages || p.bytes+size > options.MaxBufferedBytes {
 		return fmt.Errorf("%w: %w", ErrMonPeerOverflow, wire.ErrLimit)
 	}
-	p.queue = append(p.queue, in)
+	p.queue = append(p.queue, MonInboundMessage{
+		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
+		Version: m.Version, CompatVersion: m.CompatVersion,
+		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+	})
 	p.sizes = append(p.sizes, size)
 	p.bytes += size
 	close(p.changed)
@@ -996,7 +1001,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 		return
 	}
 	if published == nil {
-		p := &MonPeer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: peer.MonAuth, changed: make(chan struct{})}
+		p := &MonPeer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: peer.MonAuth, sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
 		o := l.endpoint.options
 		config := session.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, Inbound: true}
 		p.session = session.New(transport, config, p.enqueue, p.closed)
@@ -1143,6 +1148,7 @@ type MonMgrSession struct {
 	session  *session.Session
 	features uint64
 	maxFrame uint32
+	sends    chan struct{} // admitStatelessSend slots
 	mu       sync.Mutex
 	changed  chan struct{}
 	queue    []MonInboundMessage
@@ -1193,7 +1199,7 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	if err != nil {
 		return nil, err
 	}
-	s := &MonMgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, changed: make(chan struct{})}
+	s := &MonMgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), changed: make(chan struct{})}
 	s.session = session.New(t, session.Config{WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout, Inbound: true}, s.enqueue, s.closed)
 	e.mu.Lock()
 	closed := e.closed
@@ -1287,8 +1293,35 @@ func (s *MonMgrSession) Send(ctx context.Context, m MonOutboundMessage) error {
 	if err := monFrameFits(data, s.maxFrame); err != nil {
 		return err
 	}
+	release, err := admitStatelessSend(ctx, s.sends, s.session)
+	if err != nil {
+		return err
+	}
+	defer release()
 	data.Front, data.Middle, data.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	return s.session.Deliver(ctx, data)
+}
+
+// admitStatelessSend takes one of a stateless session's send slots
+// (MaxQueuedMessages) before the message is copied, so a refused Send
+// copies nothing and the copies held by Sends in progress stay bounded.
+// Taking a slot ends with ctx or the session; release returns it once
+// Deliver has returned.
+func admitStatelessSend(ctx context.Context, slots chan struct{}, s *session.Session) (release func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, notSent(err)
+	}
+	if err := s.Err(); err != nil {
+		return nil, notSent(err)
+	}
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, notSent(ctx.Err())
+	case <-s.Done():
+		return nil, notSent(s.Err())
+	}
 }
 
 // monFrameFits refuses, before a stateless session would start the write

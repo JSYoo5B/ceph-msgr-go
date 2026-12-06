@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -684,4 +685,65 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 			t.Fatalf("keepalive interval %v timeout %v accepted", k.interval, k.timeout)
 		}
 	}
+}
+
+// allocatedBytes reports the bytes the process allocated while f ran.
+func allocatedBytes(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// A mon-mgrc Send copies its message only once admitted: one refused
+// because every send slot is taken (MaxQueuedMessages) or because the
+// session ended copies nothing, and a slot is free again after its Send.
+func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
+	mgrSecret := monTestKey(t, cephx.AES256K, 0x56)
+	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) { o.MaxQueuedMessages = 1 })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := mgrTransport(t, mgrAccepted)
+	big := MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	const refused = 8
+	refuse := func(stage string, send func() error) {
+		t.Helper()
+		allocated := allocatedBytes(func() {
+			for range refused {
+				if err := send(); !errors.Is(err, ErrNotSent) {
+					t.Errorf("%s: %v", stage, err)
+				}
+			}
+		})
+		if allocated >= uint64(len(big.Front)) {
+			t.Fatalf("%s: %d refused sends allocated %d bytes; a %d-byte message was copied", stage, refused, allocated, len(big.Front))
+		}
+	}
+	// The one slot is held as by a Send in progress.
+	mgr.sends <- struct{}{}
+	refuse("all send slots taken", func() error {
+		short, stop := context.WithTimeout(ctx, 5*time.Millisecond)
+		defer stop()
+		return mgr.Send(short, big)
+	})
+	<-mgr.sends
+	big.Front[0] = 3
+	if err := mgr.Send(ctx, big); err != nil {
+		t.Fatalf("send with a free slot: %v", err)
+	}
+	if m := nextTransportMessage(t, tr); m.Front[0] != 3 {
+		t.Fatalf("delivered %d", m.Front[0])
+	}
+	if n := len(mgr.sends); n != 0 {
+		t.Fatalf("%d send slots still held", n)
+	}
+	mgr.Close()
+	refuse("ended session", func() error { return mgr.Send(ctx, big) })
 }
