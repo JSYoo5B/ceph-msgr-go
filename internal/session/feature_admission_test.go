@@ -190,7 +190,7 @@ var tentacleFeatureBits = [64]featureBit{
 	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MON-role MON-peer and mon-mgrc admission only (no MON-role message reads it)"},
 	10: {"INCSUBOSDMAP", 1, ""},
 	11: {"PGPOOL3", 1, ""},
-	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and MDS role to MGR peers: admission only, required as librados and the stock MDS default policy require it; it only shapes MOSDOpReply data, which none of these sessions carries"},
+	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and MDS role to MGR peers: admission only, required as librados and the stock MDS default policy require it; no pinned encoder or decoder reads it outside messenger policies"},
 	13: {"OSDENC", 1, "MGR acceptor only, to OSD and client peers: current OSD type encodings, the only form of osd_stat_t, pg_stat_t and pg_t in MPGStats the acceptor decodes"},
 	14: {"SERVER_KRAKEN", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
 	15: {"MONENC", 1, "base current MON map and address forms; envelope parsing does not prove older-release support"},

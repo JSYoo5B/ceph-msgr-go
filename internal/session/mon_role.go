@@ -53,7 +53,8 @@ import (
 //     which are consumer bytes on this session type.
 //   - Clients: OSDREPLYMUX (12), which librados requires of every server
 //     (ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc
-//     lossy_client(OSDREPLYMUX)); it selects only how an OSD replies.
+//     lossy_client(OSDREPLYMUX)); no pinned encoder or decoder reads it
+//     outside messenger policies, so it is admission only.
 //   - mon-mgrc: UID (0) and PGID64 (9), which DaemonServer requires of a
 //     MON; no MGR session message reads them.
 //
