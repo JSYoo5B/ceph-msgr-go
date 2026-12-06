@@ -19,7 +19,11 @@ import (
 // any other with wire.ErrVersion, even inside the compat range. Nested state
 // structures the library does not interpret travel as complete raw
 // structures (version, compat, u32 length and payload) whose header is
-// checked; their content is the consumer's.
+// checked; their content is the consumer's. A message class that leaves its
+// compat version at 0 goes out with compat equal to its version, because
+// Message::encode replaces a zero compat (ceph/ceph/blob/v20.2.4/src/msg/Message.cc),
+// so MOSDAlive, MOSDFull, MOSDPGCreated, MOSDPGReadyToMerge and both purged
+// snaps messages are 1/1 on the wire.
 const (
 	OSDPingMessage                uint16 = 70
 	OSDBootMessage                uint16 = 71
@@ -83,7 +87,7 @@ type OSDBoot struct {
 	OSDFeatures                             uint64
 }
 
-// OSDAlive is MOSDAlive 1/0: the up_thru wanted.
+// OSDAlive is MOSDAlive 1/1: the up_thru wanted.
 type OSDAlive struct {
 	PaxosVersion uint64
 	Want         uint32
@@ -126,7 +130,7 @@ type OSDMarkMeDead struct {
 	Epoch        uint32
 }
 
-// OSDFull is MOSDFull 1/0: the map epoch and the requested CEPH_OSD_FULL,
+// OSDFull is MOSDFull 1/1: the map epoch and the requested CEPH_OSD_FULL,
 // BACKFILLFULL and NEARFULL state bits.
 type OSDFull struct {
 	PaxosVersion uint64
@@ -151,13 +155,13 @@ type OSDPGTemp struct {
 	Forced       bool
 }
 
-// OSDPGCreated is MOSDPGCreated 1/0.
+// OSDPGCreated is MOSDPGCreated 1/1.
 type OSDPGCreated struct {
 	PaxosVersion uint64
 	PG           PGID
 }
 
-// OSDPGReadyToMerge is MOSDPGReadyToMerge 1/0.
+// OSDPGReadyToMerge is MOSDPGReadyToMerge 1/1.
 type OSDPGReadyToMerge struct {
 	PaxosVersion                     uint64
 	PG                               PGID
@@ -166,7 +170,7 @@ type OSDPGReadyToMerge struct {
 	Ready                            bool
 }
 
-// MonGetPurgedSnaps is MMonGetPurgedSnaps 1/0: an inclusive epoch range.
+// MonGetPurgedSnaps is MMonGetPurgedSnaps 1/1: an inclusive epoch range.
 type MonGetPurgedSnaps struct {
 	PaxosVersion uint64
 	Start, Last  uint32
@@ -184,7 +188,7 @@ type PurgedSnapsEpoch struct {
 	Pools []PurgedSnapsPool
 }
 
-// MonGetPurgedSnapsReply is a received MMonGetPurgedSnapsReply 1/0.
+// MonGetPurgedSnapsReply is a received MMonGetPurgedSnapsReply 1/1.
 type MonGetPurgedSnapsReply struct {
 	PaxosVersion uint64
 	Start, Last  uint32
@@ -342,12 +346,12 @@ func EncodeOSDBoot(b OSDBoot, limit uint32) (MessageData, error) {
 	return osdControl(OSDBootMessage, 7, 7, &e, limit)
 }
 
-// EncodeOSDAlive builds MOSDAlive 1/0.
+// EncodeOSDAlive builds MOSDAlive 1/1.
 func EncodeOSDAlive(a OSDAlive, limit uint32) (MessageData, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, a.PaxosVersion)
 	e.U32(a.Want)
-	return osdControl(OSDAliveMessage, 1, 0, &e, limit)
+	return osdControl(OSDAliveMessage, 1, 1, &e, limit)
 }
 
 // EncodeOSDFailure builds MOSDFailure 4/4.
@@ -392,13 +396,13 @@ func EncodeOSDMarkMeDead(m OSDMarkMeDead, limit uint32) (MessageData, error) {
 	return osdControl(OSDMarkMeDeadMessage, 1, 1, &e, limit)
 }
 
-// EncodeOSDFull builds MOSDFull 1/0.
+// EncodeOSDFull builds MOSDFull 1/1.
 func EncodeOSDFull(f OSDFull, limit uint32) (MessageData, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, f.PaxosVersion)
 	e.U32(f.MapEpoch)
 	e.U32(f.State)
-	return osdControl(OSDFullMessage, 1, 0, &e, limit)
+	return osdControl(OSDFullMessage, 1, 1, &e, limit)
 }
 
 // EncodeOSDBeacon builds MOSDBeacon 3/1. PGs is a vector: order and
@@ -439,15 +443,15 @@ func EncodeOSDPGTemp(t OSDPGTemp, limit uint32) (MessageData, error) {
 	return osdControl(OSDPGTempMessage, 2, 1, &e, limit)
 }
 
-// EncodeOSDPGCreated builds MOSDPGCreated 1/0.
+// EncodeOSDPGCreated builds MOSDPGCreated 1/1.
 func EncodeOSDPGCreated(c OSDPGCreated, limit uint32) (MessageData, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, c.PaxosVersion)
 	encodePGID(&e, c.PG)
-	return osdControl(OSDPGCreatedMessage, 1, 0, &e, limit)
+	return osdControl(OSDPGCreatedMessage, 1, 1, &e, limit)
 }
 
-// EncodeOSDPGReadyToMerge builds MOSDPGReadyToMerge 1/0.
+// EncodeOSDPGReadyToMerge builds MOSDPGReadyToMerge 1/1.
 func EncodeOSDPGReadyToMerge(r OSDPGReadyToMerge, limit uint32) (MessageData, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, r.PaxosVersion)
@@ -457,16 +461,16 @@ func EncodeOSDPGReadyToMerge(r OSDPGReadyToMerge, limit uint32) (MessageData, er
 	e.U32(r.LastEpochStarted)
 	e.U32(r.LastEpochClean)
 	encodeBool(&e, r.Ready)
-	return osdControl(OSDPGReadyToMergeMessage, 1, 0, &e, limit)
+	return osdControl(OSDPGReadyToMergeMessage, 1, 1, &e, limit)
 }
 
-// EncodeMonGetPurgedSnaps builds MMonGetPurgedSnaps 1/0.
+// EncodeMonGetPurgedSnaps builds MMonGetPurgedSnaps 1/1.
 func EncodeMonGetPurgedSnaps(g MonGetPurgedSnaps, limit uint32) (MessageData, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, g.PaxosVersion)
 	e.U32(g.Start)
 	e.U32(g.Last)
-	return osdControl(MonGetPurgedSnapsMessage, 1, 0, &e, limit)
+	return osdControl(MonGetPurgedSnapsMessage, 1, 1, &e, limit)
 }
 
 // EncodePGStatsRaw builds MPGStats 2/1 (messages/MPGStats.h) with the
@@ -548,11 +552,11 @@ func DecodeOSDMarkMeDown(m MessageData, limit uint32) (r OSDMarkMeDown, err erro
 	return r, nil
 }
 
-// DecodeMonGetPurgedSnapsReply reads MMonGetPurgedSnapsReply 1/0. Epochs,
+// DecodeMonGetPurgedSnapsReply reads MMonGetPurgedSnapsReply 1/1. Epochs,
 // pools and intervals are in their encoded (ascending key) order.
 func DecodeMonGetPurgedSnapsReply(m MessageData, limit uint32) (r MonGetPurgedSnapsReply, err error) {
 	defer wrapDecode("purged snapshots reply", &err)
-	d, err := exactDecoder(m, MonGetPurgedSnapsReplyMessage, 1, 0, limit)
+	d, err := exactDecoder(m, MonGetPurgedSnapsReplyMessage, 1, 1, limit)
 	if err != nil {
 		return r, err
 	}
