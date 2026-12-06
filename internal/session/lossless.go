@@ -19,10 +19,13 @@ import (
 )
 
 // Lossless msgr2.1 sessions between peers that may both connect (protocol
-// stage 3: MON to MON). Native policy: lossless_peer_reuse in
-// ceph/ceph/blob/v20.2.4/src/msg/Policy.h (not lossy, not server, standby,
-// resetcheck), given by ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON
-// peers. Translated from ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
+// stage 3: MON to MON and OSD to OSD). Native policies, from
+// ceph/ceph/blob/v20.2.4/src/msg/Policy.h: lossless_peer_reuse (not lossy,
+// not server, standby, resetcheck), given by
+// ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers, and lossless_peer
+// (the same without resetcheck, LosslessConfig.NoResetCheck), given by
+// ceph/ceph/blob/v20.2.4/src/ceph_osd.cc to OSD peers on the cluster
+// messenger. Translated from ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
 // _fault, requeue_sent, discard_requeued_up_to, reset_session,
 // send_client_ident, send_reconnect, handle_session_reset,
 // handle_session_retry, handle_session_retry_global, handle_wait,
@@ -60,15 +63,21 @@ import (
 //     and resumes; SERVER_IDENT establishes a session (flags 0 and a nonzero
 //     server cookie are required: a lossy answer is refused).
 //   - The accepting side decides SESSION_RECONNECT: full reset without a
-//     live session or when the client cookie differs (resetcheck), partial
-//     reset when its own server cookie is zero, RETRY_GLOBAL while replacing
+//     live session, a reset when the client cookie differs (full with
+//     resetcheck, partial without), partial reset when its own server
+//     cookie is zero, RETRY_GLOBAL while replacing
 //     or for a stale global sequence, RETRY for a stale connect sequence,
 //     WAIT on an equal connect sequence when the peer's msgr2 address is
 //     greater than this endpoint's, and otherwise RECONNECT_OK with in_seq,
 //     dropping the requeued messages up to the peer's in_seq. It decides
 //     CLIENT_IDENT: WAIT while replacing, a stale global sequence closed
-//     without a frame, a restarted peer (a different client cookie) resets
-//     the session (resetcheck), and a connection race while this side is
+//     without a frame (unless the peer clearly restarted: a different
+//     client cookie while the session is neither ready nor in standby,
+//     which resets the session under either policy), a restarted peer (a
+//     different client cookie) resets the session with resetcheck and
+//     otherwise keeps its queued and written messages, which are written
+//     to the new peer instance (native reuse_connection and requeue_sent),
+//     and a connection race while this side is
 //     itself connecting is won by the side whose msgr2 address is smaller
 //     (WAIT to the loser). An admitted CLIENT_IDENT is answered by
 //     SERVER_IDENT with a new server cookie and in_seq zero; out_seq becomes
@@ -85,22 +94,36 @@ import (
 // when it first identifies or receives a SESSION_RESET. A resumption keeps
 // it, and repeating an interrupted establishment does not begin another
 // session. A Send names the generation it is for and is refused before any
-// write when that is not the current one.
+// write when that is not the current one. The accepting side also records,
+// in LinkIdentity.PeerRestarted, that the CLIENT_IDENT which began the
+// current generation carried a client cookie different from the one of the
+// session it replaced: a restarted peer instance. The message envelope
+// carries no cookie, so nothing attributes a message to a peer instance.
 //
 // Send outcomes: a message is queued, then written (from the moment its
 // write starts, which is conservative: a frame whose write failed before
 // any byte is still written), then acknowledged when an ACK or a message's
-// ack sequence covers it. A resumption or partial reset carries queued and
-// written messages under their handles; a session reset or Close finishes
-// never-written messages as not sent (ErrNotSent) and written ones as
-// uncertain (*OutcomeUnknownError): the peer may have received them.
+// ack sequence covers it. A resumption or partial reset, and without
+// resetcheck a peer restart, carries queued and written messages under
+// their handles into the session that follows; the generations a message
+// was written in are recorded (Outbound.WrittenIn), and an acknowledgement
+// names the generation whose peer instance gave it
+// (Outbound.AcknowledgedIn): a write in an earlier generation stays
+// uncertain, because a previous peer instance may have received it. A
+// session reset or Close finishes never-written messages as not sent
+// (ErrNotSent) and written ones as uncertain (*OutcomeUnknownError): the
+// peer may have received them.
 //
 // Inbound messages are kept in order, bounded in count and bytes; a
 // sequence at or below in_seq (one written again after a resumption) is
 // acknowledged and not delivered twice. Overflow closes the link with
-// ErrLinkOverflow after the messages already accepted. Messages received
-// before a reset stay deliverable with their generation (native discards
-// its dispatch queue on reset_session; here they were already handed over).
+// ErrLinkOverflow after the messages already accepted. A message that
+// LosslessConfig.Decode refuses is neither acknowledged nor delivered and
+// closes the link with ErrLinkMessageRefused (native faults the
+// connection instead, and its peer would write the same message again).
+// Messages received before a reset stay deliverable with their generation
+// (native discards its dispatch queue on reset_session; here they were
+// already handed over).
 //
 // Stricter than native: an authentication refusal (AUTH_BAD_METHOD), an
 // IDENT_MISSING_FEATURES answer, a lossy SERVER_IDENT or a feature mismatch
@@ -140,6 +163,16 @@ type LosslessConfig struct {
 	// MaxQueued bounds a link's queued and unacknowledged messages;
 	// MaxInboundMessages and MaxInboundBytes its undelivered inbound ones.
 	MaxQueued, MaxInboundMessages, MaxInboundBytes int
+	// NoResetCheck selects native lossless_peer instead of
+	// lossless_peer_reuse: a reconnect with a different client cookie is
+	// answered with a partial SESSION_RESET, and a peer restart keeps the
+	// session's queued and written messages.
+	NoResetCheck bool
+	// Decode, when set, decodes each new inbound message (owned segments)
+	// before it is acknowledged; its value is LinkMessage.Decoded and an
+	// error closes the link with ErrLinkMessageRefused. It runs on the
+	// link's reader with the link locked and must not call the link.
+	Decode func(msgr.MessageData) (any, error)
 }
 
 var (
@@ -154,6 +187,9 @@ var (
 	ErrLosslessRace = errors.New("ceph messenger: connection lost a race to an existing session")
 	// ErrPeerReset is the cause of messages discarded by a session reset.
 	ErrPeerReset = errors.New("ceph messenger: lossless session reset")
+	// ErrLinkMessageRefused ends a link whose peer sent a message that
+	// LosslessConfig.Decode refused.
+	ErrLinkMessageRefused = errors.New("ceph messenger: lossless peer message refused")
 
 	errSuperseded = errors.New("ceph messenger: connection attempt superseded")
 	errLinkWait   = errors.New("ceph messenger: peer answered WAIT")
@@ -322,13 +358,19 @@ type LinkIdentity struct {
 	Addresses     []msgr.Address
 	PeerGlobalSeq uint64
 	Features      uint64
+	// PeerRestarted reports, on the accepting side, that the CLIENT_IDENT
+	// beginning this generation carried a client cookie different from the
+	// session it replaced (a restarted peer instance).
+	PeerRestarted bool
 }
 
 // LinkMessage is one inbound message with owned segments and the
-// generation of the session it arrived in.
+// generation of the session it arrived in. Decoded is
+// LosslessConfig.Decode's value, nil without it.
 type LinkMessage struct {
 	Generation uint64
 	Message    msgr.MessageData
+	Decoded    any
 }
 
 // LinkState is a local view of a link without I/O.
@@ -463,7 +505,7 @@ func (l *Link) discardRequeuedUpToLocked(seq uint64) {
 	}
 	count := l.outSeq
 	for len(l.queue) > 0 && l.queue[0].seq != 0 && l.queue[0].seq <= seq {
-		l.queue[0].finish(SendAcknowledged, nil)
+		l.queue[0].acknowledgedLocked(l.identity.Generation)
 		l.queue = l.queue[1:]
 		count++
 	}
@@ -472,7 +514,7 @@ func (l *Link) discardRequeuedUpToLocked(seq uint64) {
 
 func (l *Link) ackLocked(seq uint64) {
 	for len(l.sent) > 0 && l.sent[0].seq <= seq {
-		l.sent[0].finish(SendAcknowledged, nil)
+		l.sent[0].acknowledgedLocked(l.identity.Generation)
 		l.sent = l.sent[1:]
 	}
 }
@@ -1042,7 +1084,10 @@ type linkClaim struct {
 	// admits: the link's first session was still being set up when this
 	// connection claimed it (it created the link, or took over a Dial's
 	// attempt); its outcome ends that admission.
-	admits       bool
+	admits bool
+	// restarted: the CLIENT_IDENT carried a client cookie different from
+	// the session it replaces (LinkIdentity.PeerRestarted).
+	restarted    bool
 	serverCookie uint64
 	globalSeq    uint64
 	inSeq        uint64
@@ -1120,7 +1165,12 @@ func (r *Lossless) reconnect(rc reconnectRequest) (*linkClaim, answerFrame, erro
 	case l.replacing:
 		return nil, answerFrame{msgr.SessionRetryGlobal, u64Payload(l.peerGlobalSeq)}, nil
 	case l.clientCookie != rc.clientCookie:
-		return nil, answerFrame{msgr.SessionReset, []byte{1}}, nil
+		// Native ResetFrame::Encode(policy.resetcheck).
+		full := byte(1)
+		if r.config.NoResetCheck {
+			full = 0
+		}
+		return nil, answerFrame{msgr.SessionReset, []byte{full}}, nil
 	case l.serverCookie == 0:
 		return nil, answerFrame{msgr.SessionReset, []byte{0}}, nil
 	case l.peerGlobalSeq > rc.globalSeq:
@@ -1173,18 +1223,22 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	}
 	r.mu.Unlock()
 	defer l.mu.Unlock()
+	restarted := false
 	if !fresh {
 		live := l.state == linkReady || l.state == linkStandby
-		restarted := l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
+		restarted = l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
 		switch {
 		case l.replacing:
 			return nil, answerFrame{msgr.Wait, nil}, nil
 		case l.peerGlobalSeq > peer.PeerGlobalSeq && restarted && !live:
+			// Native stops the existing connection under either policy.
 			l.resetSessionLocked(ErrPeerReset)
 		case l.peerGlobalSeq > peer.PeerGlobalSeq:
 			return nil, answerFrame{}, fmt.Errorf("%w: stale global sequence %d", ErrLosslessRace, peer.PeerGlobalSeq)
 		case l.serverCookie != 0 && restarted:
-			l.resetSessionLocked(ErrPeerReset)
+			if !r.config.NoResetCheck {
+				l.resetSessionLocked(ErrPeerReset)
+			}
 		case l.clientCookie == peer.PeerCookie, live:
 		case !addrLess(key, r.self):
 			return nil, answerFrame{msgr.Wait, nil}, nil
@@ -1204,7 +1258,7 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	l.inSeq = 0
 	l.serverCookie = cookie
 	l.signal()
-	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
+	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
 }
 
 // complete hands t to the claimed link after SERVER_IDENT or RECONNECT_OK
@@ -1237,6 +1291,7 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 		l.identity = LinkIdentity{
 			Generation: l.identity.Generation, Ticket: peer.Ticket, PeerID: peer.PeerID,
 			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
+			PeerRestarted: c.restarted,
 		}
 		l.established = true
 	}
@@ -1300,6 +1355,7 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 			l.queue = l.queue[1:]
 			l.outSeq++
 			o.seq, o.written = l.outSeq, true
+			o.noteWrittenLocked(l.identity.Generation)
 			if o.state == SendQueued {
 				o.state = SendWritten
 			}
@@ -1418,14 +1474,23 @@ func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
 	if m.Sequence <= l.inSeq {
 		return true // written again after a resumption
 	}
-	l.inSeq = m.Sequence
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	if len(l.inbound) >= cfg.MaxInboundMessages || l.inboundTotal+size > cfg.MaxInboundBytes {
 		l.closeLocked(fmt.Errorf("%w: %w", ErrLinkOverflow, wire.ErrLimit))
 		return true
 	}
 	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
-	l.inbound = append(l.inbound, LinkMessage{Generation: l.identity.Generation, Message: m})
+	var decoded any
+	if cfg.Decode != nil {
+		var err error
+		if decoded, err = cfg.Decode(m); err != nil {
+			// Neither acknowledged nor delivered.
+			l.closeLocked(fmt.Errorf("%w: type %#x version %d: %w", ErrLinkMessageRefused, m.Type, m.Version, err))
+			return true
+		}
+	}
+	l.inSeq = m.Sequence
+	l.inbound = append(l.inbound, LinkMessage{Generation: l.identity.Generation, Message: m, Decoded: decoded})
 	l.inboundBytes = append(l.inboundBytes, size)
 	l.inboundTotal += size
 	l.signal()
@@ -1622,6 +1687,10 @@ const (
 	SendUncertain
 )
 
+// maxWrittenGenerations bounds Outbound.WrittenIn: one entry per session a
+// carried message was written in.
+const maxWrittenGenerations = 32
+
 // Outbound is one queued message's send handle.
 type Outbound struct {
 	link       *Link
@@ -1632,6 +1701,12 @@ type Outbound struct {
 	state      SendState
 	cause      error
 	done       chan struct{}
+	// writtenIn lists the generations the message was written in, in
+	// order; writtenMore counts later ones beyond the bound. ackedIn is the
+	// generation of the acknowledgement.
+	writtenIn   []uint64
+	writtenMore uint64
+	ackedIn     uint64
 }
 
 func (o *Outbound) finish(state SendState, cause error) { // link mu held
@@ -1642,8 +1717,44 @@ func (o *Outbound) finish(state SendState, cause error) { // link mu held
 	close(o.done)
 }
 
+func (o *Outbound) acknowledgedLocked(generation uint64) {
+	if o.state < SendAcknowledged {
+		o.ackedIn = generation
+	}
+	o.finish(SendAcknowledged, nil)
+}
+
+func (o *Outbound) noteWrittenLocked(generation uint64) {
+	switch n := len(o.writtenIn); {
+	case n > 0 && o.writtenIn[n-1] == generation:
+	case n < maxWrittenGenerations:
+		o.writtenIn = append(o.writtenIn, generation)
+	default:
+		o.writtenMore++
+	}
+}
+
 // Generation is the session generation the message was sent for.
 func (o *Outbound) Generation() uint64 { return o.generation }
+
+// WrittenIn returns the generations the message was written in, in order
+// (the first one is Generation unless it was carried before its first
+// write), at most 32 of them; more counts the later ones not listed. A
+// write in a generation other than AcknowledgedIn stays uncertain: that
+// session's peer instance may have received the message.
+func (o *Outbound) WrittenIn() (generations []uint64, more uint64) {
+	o.link.mu.Lock()
+	defer o.link.mu.Unlock()
+	return slices.Clone(o.writtenIn), o.writtenMore
+}
+
+// AcknowledgedIn is the generation whose peer acknowledged the message,
+// zero unless the outcome is SendAcknowledged.
+func (o *Outbound) AcknowledgedIn() uint64 {
+	o.link.mu.Lock()
+	defer o.link.mu.Unlock()
+	return o.ackedIn
+}
 
 // Done is closed once the outcome is final.
 func (o *Outbound) Done() <-chan struct{} { return o.done }
