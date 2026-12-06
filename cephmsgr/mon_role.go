@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -771,24 +772,26 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 // serve yet.
 var errMonPartThree = errors.New("ceph: OSD, MDS and MGR sessions at a MON are not served yet")
 
-// monCheckIdentity binds the HELLO type to the ticket: a MON peer's ticket
-// is mon. with global ID 0, any other peer's names its HELLO type. The
-// presented numeric name is reported, not bound.
+// monCheckIdentity binds a MON peer's ticket to its HELLO type: mon. with
+// global ID 0. Like the stock MON (Monitor::ms_handle_fast_authentication),
+// it does not bind any other HELLO type to the ticket's entity: a daemon's
+// startup MonClient (MonClient::get_monmap_and_config) connects through a
+// CLIENT messenger with its own osd., mds. or mgr. ticket, and the session
+// is a client session under that name. OSD, MDS and MGR HELLO types are
+// refused after authentication (part 3). The presented numeric name is
+// reported, not bound.
 func monCheckIdentity(p session.AcceptedPeer) error {
 	t := p.Ticket
-	if p.PeerType == uint8(cephx.ServiceMon) {
+	switch p.PeerType {
+	case uint8(cephx.ServiceMon):
 		if t.EntityType != cephx.ServiceMon || t.EntityID != "" || t.GlobalID != 0 {
 			return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", session.ErrPeerIdentity)
 		}
 		return nil
+	case entityTypeClient:
+		return nil
 	}
-	if t.EntityType != uint32(p.PeerType) {
-		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", session.ErrPeerIdentity, t.EntityType, p.PeerType)
-	}
-	if p.PeerType != entityTypeClient {
-		return fmt.Errorf("%w: %s", errMonPartThree, entityName(t.EntityType, t.EntityID))
-	}
-	return nil
+	return fmt.Errorf("%w: %s through a %s messenger", errMonPartThree, entityName(t.EntityType, t.EntityID), strings.TrimSuffix(entityName(uint32(p.PeerType), ""), "."))
 }
 
 func (l *MonListener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
