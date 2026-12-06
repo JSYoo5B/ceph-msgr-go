@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -580,7 +581,10 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	log.until(t, time.Minute, "an OSDMap and a MgrMap", func() bool { return log.newest >= before.Epoch && log.mgr != nil && log.mgr.Available })
-	t.Logf("MON session generation %d features %#x; OSDMap epoch %d; message types %v", monitor.Generation(), monitor.Features(), log.epoch(), log.types)
+	log.mu.Lock()
+	types := maps.Clone(log.types)
+	log.mu.Unlock()
+	t.Logf("MON session generation %d features %#x; OSDMap epoch %d; message types %v", monitor.Generation(), monitor.Features(), log.epoch(), types)
 
 	// Heartbeat listeners.
 	start := time.Now()
