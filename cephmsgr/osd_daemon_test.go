@@ -284,6 +284,21 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 			t.Fatal(name, err)
 		}
 	}
+	// A report the encoder refuses, or one never written, leaves the
+	// declarations as they were: the value of a path the MGR never saw
+	// declared is still refused, and the corrected report declares it.
+	badMetric := MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &msgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	if err := s.SendReport(bounded(t), badMetric); !errors.Is(err, ErrMgrReportContent) {
+		t.Fatal("encoder refusal", err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, ErrNotSent) {
+		t.Fatal("canceled send", err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("an unsent declaration was kept", err)
+	}
 	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}

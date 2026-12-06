@@ -221,8 +221,11 @@ func (m *OSDManagerSession) SendOpen(ctx context.Context, config, configDefaults
 // the values of the resulting paths in ascending order. A stock MGR decodes
 // that buffer in its dispatcher without catching a decode error, so a
 // report that fails there, an empty Packed included, aborts the MGR; such a
-// report is refused here with ErrOSDControlContent and nothing is sent. The
-// declarations of a report count as sent unless the send returns ErrNotSent.
+// report is refused here with ErrOSDControlContent and nothing is sent.
+// The session's declarations advance only when the report's frame was
+// written (nil) or its write started and failed (an OutcomeUnknownError,
+// after which the MGR may hold them); on every other error, an encoding
+// refusal included, nothing reached the MGR and they stay as they were.
 // A stock MGR keeps the first type declared for a path by any daemon; a
 // consumer that declares a known path with another type is not detected.
 func (m *OSDManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) error {
@@ -233,8 +236,12 @@ func (m *OSDManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 		return fmt.Errorf("%w: %w", ErrOSDControlContent, err)
 	}
 	message, err := msgr.EncodeMgrDaemonReport(r, m.peer.limit)
-	err = m.peer.send(ctx, message, err)
-	if err == nil || !errors.Is(err, ErrNotSent) {
+	if err != nil {
+		return err
+	}
+	err = m.peer.send(ctx, message, nil)
+	var unknown *OutcomeUnknownError
+	if err == nil || errors.As(err, &unknown) {
 		m.counters = next
 	}
 	return err
