@@ -134,6 +134,21 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed()}); err != nil {
 		t.Fatal("empty schema report", err)
 	}
+	// A report the encoder refuses, or one never written, leaves the
+	// declarations as they were: a value for a path the MGR never saw
+	// declared is still refused.
+	badMetric := MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7), MetricReport: &msgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	if err := s.SendReport(ctx, badMetric); !errors.Is(err, msgr.ErrDaemonClientContent) {
+		t.Fatal("encoder refusal", err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, ErrNotSent) {
+		t.Fatal("canceled send", err)
+	}
+	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, msgr.ErrDaemonClientContent) {
+		t.Fatal("an unsent declaration was kept", err)
+	}
 	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}

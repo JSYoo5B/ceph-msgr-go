@@ -225,8 +225,12 @@ func (s *MDSManagerSession) SendOpen(ctx context.Context, config, configDefaults
 // that buffer in its dispatcher without catching a decode error, so a
 // report that fails there, an empty Packed included, aborts the MGR; such a
 // report is refused here with an error wrapping msgr.ErrDaemonClientContent
-// and nothing is sent. The declarations of a report count as sent unless
-// the send returns ErrNotSent.
+// and nothing is sent. A report the encoder refuses (a frame over the
+// limit, an invalid metric payload) is refused the same way. The session's
+// declarations advance only when the report's frame was written (nil) or
+// its write started and failed (an OutcomeUnknownError, after which the
+// MGR may hold them); on every other error nothing reached the MGR and
+// they stay as they were.
 func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) error {
 	s.reports.Lock()
 	defer s.reports.Unlock()
@@ -235,8 +239,12 @@ func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 		return fmt.Errorf("%w: %w", msgr.ErrDaemonClientContent, err)
 	}
 	message, err := msgr.EncodeMgrDaemonReport(r, s.peer.limit)
-	err = s.peer.send(ctx, message, err)
-	if err == nil || !errors.Is(err, ErrNotSent) {
+	if err != nil {
+		return err
+	}
+	err = s.peer.send(ctx, message, nil)
+	var unknown *OutcomeUnknownError
+	if err == nil || errors.As(err, &unknown) {
 		s.counters = next
 	}
 	return err
