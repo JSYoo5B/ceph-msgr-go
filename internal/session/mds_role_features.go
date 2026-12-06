@@ -48,7 +48,10 @@ const MDSMonRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<29
 //     (MMgrOpen, MMgrReport, MMgrConfigure, MMgrClose) reads it, and the
 //     aliases sharing the bit are read only by OSD and client code.
 //   - OSDREPLYMUX (12): admission only. The stock MDS's default policy
-//     requires it of MGR and OSD peers; it shapes only MOSDOpReply.
+//     requires it of MGR and OSD peers. At the pinned release the bit is
+//     only a required peer feature in messenger policies (librados,
+//     neorados, a stock OSD's ms_objecter and the stock MDS default policy)
+//     and a member of CEPH_FEATURES_ALL; no encoder or decoder reads it.
 const MDSMgrFeatures uint64 = Features | 1<<12 | 1<<21
 
 // MDSMgrRequiredFeatures is what the MDS role requires of its MGR, as the
