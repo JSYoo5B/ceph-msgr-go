@@ -76,9 +76,17 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// SERVER_TENTACLE (50); required is native
 		// lossless_peer_reuse(SERVER_LUMINOUS) (bit 21 alone) and MSG_ADDR2.
 		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e07069292b5c036, 0x0800000000200000}},
-		// A MON acceptor to a client adds OSDREPLYMUX (12) and requires
-		// MSG_ADDR2 alone (stateless_server(0)).
-		{"MON acceptor to client", [2]uint64{MonClientPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a00040010809036, 0x0800000000000000}},
+		// A MON acceptor to a client adds OSDREPLYMUX (12), the MOSDMap 4/3
+		// bits PGID64 (9), PGPOOL3 (11) and OSDENC (13), and MDSENC (29) for
+		// the current MMDSMap form, and requires MSG_ADDR2 alone
+		// (stateless_server(0)).
+		{"MON acceptor to client", [2]uint64{MonClientPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a0004003080ba36, 0x0800000000000000}},
+		// To an OSD: UID (0, admission only) and the MOSDMap 4/3 bits.
+		{"MON acceptor to OSD", [2]uint64{MonOSDPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2e0106101284aa37, 0x0800000000000000}},
+		// To an MDS: UID, the MOSDMap 4/3 bits and MDSENC.
+		{"MON acceptor to MDS", [2]uint64{MonMDSPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a0004003080aa37, 0x0800000000000000}},
+		// To a MGR: the MOSDMap 4/3 bits.
+		{"MON acceptor to MGR", [2]uint64{MonMgrPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a0004001080aa36, 0x0800000000000000}},
 		// mon-mgrc adds UID (0) and PGID64 (9), which DaemonServer requires
 		// of a MON.
 		{"mon-mgrc", [2]uint64{MonMgrcFeatures, RequiredFeatures}, [2]uint64{0x2a00040010808237, 0x0800000000000000}},

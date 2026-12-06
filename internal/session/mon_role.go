@@ -57,13 +57,30 @@ import (
 //     outside messenger policies, so it is admission only.
 //   - mon-mgrc: UID (0) and PGID64 (9), which DaemonServer requires of a
 //     MON; no MGR session message reads them.
-//
-// OSD and MDS peers require PGID64, and an OSD OSDENC, of a MON
-// (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc osd_required,
-// ceph/ceph/blob/v20.2.4/src/ceph_mds.cc); those bits select MOSDMap and
-// MMDSMap encodings the MON role does not send yet, so a MON acceptor does
-// not advertise them and those peers are refused (IDENT_MISSING_FEATURES on
-// their side).
+//   - Service sessions (clients, OSDs, MDSs and MGRs at an accepting MON):
+//     the bits that select the current form of the maps the MON pushes to
+//     them, so the library writes each push at the version a pinned MON
+//     writes and never needs the pinned re-encoding for an older peer.
+//     PGID64 (9), PGPOOL3 (11) and OSDENC (13) select MOSDMap 4/3
+//     (ceph/ceph/blob/v20.2.4/src/messages/MOSDMap.h, encode_payload), on
+//     every service session, since clients, OSDs, MDSs and MGRs all
+//     subscribe to the OSDMap. MDSENC (29) with PGID64 selects the current
+//     MMDSMap form (ceph/ceph/blob/v20.2.4/src/messages/MMDSMap.h), on
+//     client and MDS sessions, the peers that subscribe to an MDSMap. UID
+//     (0) is admission-only on OSD and MDS sessions, which require it
+//     (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc osd_required,
+//     ceph/ceph/blob/v20.2.4/src/ceph_mds.cc); no pinned code reads it
+//     outside messenger policies. The map bytes inside a push are the
+//     consumer's, encoded for the session's negotiated features. OSD
+//     sessions also carry the CRUSH-generation bits of
+//     monAdmissionFeatures: once a stock OSD holds an OSDMap,
+//     OSD::check_osdmap_features
+//     (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc) raises its requirement of
+//     MONs to what that map's CRUSH map needs (OSDMap::get_features for
+//     TYPE_MON), so a stock OSD drops a MON without them, observed as bits
+//     18, 25, 41 and 58 on a stock Tentacle fixture
+//     (TestCephMonRoleIntegration). They are admission-only there, as on
+//     MON-peer sessions: no message of an OSD session reads them.
 
 const (
 	// MonPeerFeatures is what a MON-role endpoint advertises to a MON peer.
@@ -71,9 +88,15 @@ const (
 	// MonPeerRequiredFeatures is SERVER_LUMINOUS (21) and MSG_ADDR2.
 	MonPeerRequiredFeatures uint64 = 1<<21 | RequiredFeatures
 	// MonClientPeerFeatures is what a MON acceptor advertises to a client.
-	MonClientPeerFeatures uint64 = Features | 1<<12
+	MonClientPeerFeatures uint64 = Features | 1<<9 | 1<<11 | 1<<12 | 1<<13 | 1<<29
 	// MonClientPeerRequiredFeatures is the stateless_server(0) mask.
 	MonClientPeerRequiredFeatures uint64 = RequiredFeatures
+	// MonOSDPeerFeatures is what a MON acceptor advertises to an OSD.
+	MonOSDPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<<11 | 1<<13
+	// MonMDSPeerFeatures is what a MON acceptor advertises to an MDS.
+	MonMDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<29
+	// MonMgrPeerFeatures is what a MON acceptor advertises to a MGR.
+	MonMgrPeerFeatures uint64 = Features | 1<<9 | 1<<11 | 1<<13
 	// MonMgrcFeatures is what the mon-mgrc messenger advertises to a MGR.
 	MonMgrcFeatures uint64 = Features | 1<<0 | 1<<9
 )
