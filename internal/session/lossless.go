@@ -356,8 +356,11 @@ type Link struct {
 	attempt     uint64
 	replacing   bool
 	established bool
-	// admitting is set while the Dial that created the link has not yet
-	// returned it (its admission may still refuse the session).
+	// admitting is set while the first session of the link is still being
+	// set up, by the Dial that created it (whose admission may still refuse
+	// it) or by the accepted connection that created it. It is cleared in
+	// the same critical section that installs that session or closes the
+	// link, so a Dial waiting on it sees an admitted link or a closed one.
 	admitting bool
 	err       error
 	identity  LinkIdentity
@@ -508,6 +511,11 @@ func (l *Link) installLocked(t *Transport) {
 func (l *Link) fault(attempt uint64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.faultLocked(attempt)
+}
+
+// faultLocked is fault with mu held.
+func (l *Link) faultLocked(attempt uint64) {
 	if l.attempt != attempt || l.state == linkClosed {
 		return
 	}
@@ -649,23 +657,21 @@ func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(c
 	defer cancel()
 	defer context.AfterFunc(r.ctx, cancel)()
 	err := l.connect(ctx, 1, admit)
+	if err != nil && !errors.Is(err, errSuperseded) && r.ctx.Err() != nil && !errors.Is(err, ErrClosed) {
+		err = fmt.Errorf("%w: %w", ErrClosed, err)
+	}
+	// Ending admission and closing a failed link are one transition: a
+	// waiter never sees a link that is neither admitted nor closed.
 	l.mu.Lock()
 	l.admitting = false
-	l.signal()
 	if err == nil || errors.Is(err, errSuperseded) {
-		closed := l.state == linkClosed
-		l.mu.Unlock()
-		if !closed {
+		if l.state != linkClosed {
+			l.signal()
+			l.mu.Unlock()
 			return l, nil
 		}
 		err = ErrClosed
-	} else {
-		l.mu.Unlock()
 	}
-	if r.ctx.Err() != nil && !errors.Is(err, ErrClosed) {
-		err = fmt.Errorf("%w: %w", ErrClosed, err)
-	}
-	l.mu.Lock()
 	l.closeLocked(err)
 	l.mu.Unlock()
 	r.remove(l)
@@ -1075,6 +1081,9 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 		l = r.newLinkLocked(peer.Addresses)
 		fresh = true
 		l.mu.Lock()
+		// The accepted connection was admitted (Authorize ran before
+		// CLIENT_IDENT was answered); the session is not set up yet.
+		l.admitting = true
 	}
 	r.mu.Unlock()
 	defer l.mu.Unlock()
@@ -1117,10 +1126,24 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 	l := c.link
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	if c.fresh {
+		l.admitting = false
+	}
 	if l.attempt != c.attempt || l.state == linkClosed {
+		closed := c.fresh && l.state != linkClosed
+		if closed {
+			// A link this connection created is not left half set up.
+			l.closeLocked(ErrLosslessRace)
+		} else if c.fresh {
+			l.signal()
+		}
+		l.mu.Unlock()
+		if closed {
+			l.reg.remove(l)
+		}
 		return false
 	}
+	defer l.mu.Unlock()
 	if c.resume {
 		l.resumes++
 	} else {
@@ -1140,20 +1163,28 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 func (c *linkClaim) abort(error) {
 	l := c.link
 	l.mu.Lock()
-	if l.attempt != c.attempt || l.state == linkClosed {
-		l.mu.Unlock()
-		return
-	}
-	l.replacing = false
-	if c.fresh {
+	if c.fresh && l.state != linkClosed {
+		// Not admitted for use: close it in the same section.
+		l.admitting = false
+		l.replacing = false
 		l.closeLocked(ErrLosslessRace)
 		l.mu.Unlock()
 		l.reg.remove(l)
 		return
 	}
-	l.state = linkReady // as a faulted session
+	if c.fresh {
+		l.admitting = false
+	}
+	if l.attempt != c.attempt || l.state == linkClosed {
+		l.mu.Unlock()
+		return
+	}
+	// Continue as a faulted session in the same critical section, so the
+	// link is never observed as ready without a transport.
+	l.replacing = false
+	l.state = linkReady
+	l.faultLocked(c.attempt)
 	l.mu.Unlock()
-	l.fault(c.attempt)
 }
 
 func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
