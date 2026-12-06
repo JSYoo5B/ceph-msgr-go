@@ -31,18 +31,24 @@ const osdRoleAdmissionFile = "osd-role-admission.json"
 // osdRoleAdmission answers "<id> <label>": whether this run admits
 // capOSDRoleControl. It reads nothing from the cluster.
 func (c *fixtureCluster) osdRoleAdmission(_ context.Context, out string, fields []string) error {
+	return c.writeOSDRoleAdmission(out, fields, capOSDRoleControl, osdRoleAdmissionFile)
+}
+
+// writeOSDRoleAdmission answers "<id> <label>" with whether this run admits
+// capability in file.
+func (c *fixtureCluster) writeOSDRoleAdmission(out string, fields []string, capability *fixtureCapability, file string) error {
 	if len(fields) != 2 {
 		return errors.New("invalid OSD role admission request")
 	}
-	data, err := json.Marshal(map[string]any{"label": fields[1], "admitted": c.profile.admits(capOSDRoleControl)})
+	data, err := json.Marshal(map[string]any{"label": fields[1], "admitted": c.profile.admits(capability)})
 	if err != nil {
 		return err
 	}
-	temporary := filepath.Join(out, "osd-role-admission.tmp")
+	temporary := filepath.Join(out, file+".tmp")
 	if err := os.WriteFile(temporary, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(temporary, filepath.Join(out, osdRoleAdmissionFile))
+	return os.Rename(temporary, filepath.Join(out, file))
 }
 
 var _ = defineRequestControl("osd-role-admission", controlAfterRanked, (*fixtureCluster).osdRoleAdmission)
