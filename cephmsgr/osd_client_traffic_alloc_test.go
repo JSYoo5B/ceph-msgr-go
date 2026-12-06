@@ -3,23 +3,11 @@ package cephmsgr
 import (
 	"context"
 	"errors"
-	"runtime"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
-
-// allocatedBytes reports what f allocates on the heap; the inputs are built
-// before it is called.
-func allocatedBytes(f func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f()
-	runtime.ReadMemStats(&after)
-	return after.TotalAlloc - before.TotalAlloc
-}
 
 // A public session whose frame limit is small; nothing is written, so it
 // needs no transport.
