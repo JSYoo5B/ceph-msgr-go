@@ -77,6 +77,10 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"MDS role to MGR", [2]uint64{MDSMgrFeatures, MDSMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
 		{"MDS command acceptor to client", [2]uint64{MDSCommandClientFeatures, MDSCommandClientRequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
 		{"MDS command acceptor to MGR", [2]uint64{MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
+		// Its OSD session adds OBJECTLOCATOR (8) and PGID64 (9) for the v6
+		// codecs and OSDREPLYMUX (12, admission only), all required; no
+		// CRUSH bit, not even the CLIENT OSD session's CRUSH_V2 admission.
+		{"MDS role to OSD", [2]uint64{MDSOSDFeatures, MDSOSDRequiredFeatures}, [2]uint64{0x2a00040010809336, 0x0800000000001300}},
 	} {
 		if row.got != row.want {
 			t.Errorf("%s: supported/required %#016x/%#016x, want %#016x/%#016x", row.profile, row.got[0], row.got[1], row.want[0], row.want[1])

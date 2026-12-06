@@ -72,3 +72,29 @@ const (
 	MDSCommandMgrFeatures         uint64 = MDSMgrFeatures
 	MDSCommandMgrRequiredFeatures uint64 = MDSMgrRequiredFeatures
 )
+
+// MDSOSDFeatures is what the MDS role advertises on an OSD session (part 3 of
+// the internal/mdsrole contract), the session of the stock MDS's Objecter.
+// Beyond the base Features:
+//
+//   - OBJECTLOCATOR (8) and PGID64 (9): they select the MOSDOp v6 and
+//     MOSDOpReply 6/2 forms of package internal/osd, the only forms this
+//     session encodes and decodes (osd.EncodeRequest, osd.DecodeReply).
+//     NEW_OSDOP_ENCODING (56) and NEW_OSDOPREPLY_ENCODING (58) are not
+//     advertised, so the OSD never selects another form.
+//   - OSDREPLYMUX (12): admission only. The stock MDS's default policy
+//     lossy_client(OSDREPLYMUX) requires it of OSD peers (main in
+//     ceph_mds.cc); no encoding of MOSDOp or MOSDOpReply reads it.
+//
+// A stock OSD admits an MDS under its public messenger's default policy,
+// stateless_registered_server, whose required mask OSD::check_osdmap_features
+// raises to what OSDMap::get_features(CEPH_ENTITY_TYPE_CLIENT) returns for the
+// current map. No CRUSH bit is advertised here, not even the CRUSH_V2
+// admission bit the CLIENT OSD session carries: an OSD whose map requires one
+// answers IDENT_MISSING_FEATURES, a reported outcome.
+const MDSOSDFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<12
+
+// MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
+// MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,
+// and MSG_ADDR2.
+const MDSOSDRequiredFeatures uint64 = RequiredFeatures | 1<<8 | 1<<9 | 1<<12

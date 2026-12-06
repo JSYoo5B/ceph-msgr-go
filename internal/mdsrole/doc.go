@@ -5,8 +5,8 @@
 // metadata server above it. The package holds only this contract, which the
 // implementation follows and which moves into the doc comments of that code as
 // it lands: part 1 is implemented by cephmsgr/mds_daemon.go and
-// cephmsgr/mds_manager.go, whose doc comments are its contract; parts 2 to 5
-// are not implemented. The CLIENT side of CephFS is package internal/mds and
+// cephmsgr/mds_manager.go and part 3 by cephmsgr/mds_objects.go, whose doc
+// comments are their contract; parts 2, 4 and 5 are not implemented. The CLIENT side of CephFS is package internal/mds and
 // cephmsgr/mds_session.go; a CLIENT session, its requests and its capabilities
 // do not establish any part of this role.
 //
@@ -15,8 +15,8 @@
 // metadata object traffic; client traffic at an accepting MDS; and inter-rank
 // coordination and rank services. Statements that are choices rather than
 // source facts are marked Decision. Every other statement is derived from the
-// pinned sources below; except where part 1 says otherwise, no native run was
-// made for it (see "Unverified").
+// pinned sources below; except where parts 1 and 3 say otherwise, no native
+// run was made for it (see "Unverified").
 //
 // # Sources
 //
@@ -560,8 +560,20 @@
 // ClientInc is a caller field. They are reused unchanged with the incarnation
 // as ClientInc; the MDS identity comes from the part-1 principal and the
 // CLIENT_IDENT gid, never from a client.* key. The OSD feature profiles of
-// cephmsgr are CLIENT connector rows; part 3 states, beside its own row, which
-// bits an MDS-role OSD session advertises.
+// cephmsgr are CLIENT connector rows; an MDS-role OSD session advertises and
+// requires its own mask (internal/session MDSOSDFeatures): the base,
+// OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
+// codecs, and OSDREPLYMUX (12), admission only; no CRUSH bit, not even the
+// CLIENT OSD session's CRUSH_V2 admission bit, and no bit selecting a later
+// MOSDOp encoding. The OSD's public messenger admits it under its default
+// policy, and drops a session whose CLIENT_IDENT target address (with the
+// nonce) is not one of its own (ProtocolV2::handle_client_ident). It
+// registers the lossy session by the peer's address vector, so a second
+// session from the same vector replaces the first, which it closes.
+//
+// Decision. The subset also admits a class call (exec) with its raw input
+// and output, so that a consumer can use object classes on its own journal
+// or metadata objects; the pinned MDS issues none.
 //
 // Required scope: the MDS-principal OSD authentication and session path; the
 // bounded operation subset above, carrying caller-supplied object, locator,
@@ -574,6 +586,23 @@
 // refusals: a key without osd caps on the pool, a blocklisted address
 // (-EBLOCKLISTED after ceph osd blocklist add), connection loss with an
 // uncertain mutation.
+//
+// Implementation: cephmsgr/mds_objects.go (MDSDaemon.OpenOSD and
+// MDSObjectSession); its doc comments state the public contract. Native
+// evidence: the vectors of tools/mds_role_osd_native_encoder.cc (MOSDOp for a
+// journal append, a dirfrag commit, a backtrace store and a dirfrag fetch at
+// the MDS role's OSD mask, each decoded natively with source mds.1 into the
+// request identity mds.1.<incarnation>:<TID>), checked against the requests
+// the session writes by cephmsgr/mds_objects_native_test.go; the reply
+// decoders' existing native vectors (internal/osd testdata); and the stock
+// OSD and librados observation of integration/mds_role_objects_test.go on a
+// disposable filesystem: the operation subset written and read back through
+// the python rados binding in a scratch namespace of the metadata pool, the
+// OSD's own record of the request identity (dump_historic_ops), a class
+// call, -EPERM for a key without osd write caps, -EBLOCKLISTED while the
+// daemon's address is blocklisted, the OSD closing a daemon's earlier
+// session when the daemon opens another to it, and an unknown outcome when
+// the connection breaks after a mutation was written.
 //
 // # Part 4: client traffic at an accepting MDS
 //
@@ -650,8 +679,11 @@
 //
 // # Unverified
 //
-// Everything above but part 1 is source-derived from the pinned files; no
-// native run was made for it. Not observed: the exact message sequence of a
+// Everything above but parts 1 and 3 is source-derived from the pinned
+// files; no native run was made for it. Part 3 is not observed against a
+// stock MDS's own object traffic (the reference is the pinned source), on
+// data pools, on an erasure-coded pool, or with a map change during a
+// request. Not observed: the exact message sequence of a
 // stock export to or rejoin with a fake rank; the stock reaction to partial
 // mds_features claims; the MDS-peer partial-reset and restart continuations on
 // a stock session; whether a stock rank's handlers tolerate a message carried
