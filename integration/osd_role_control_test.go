@@ -768,10 +768,13 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // dropped the first for its FSID (fixture control osd-role-osd-log).
 //
 // MGR. Before boot an MMgrOpen on a MGR session to the active MGR of the
-// subscribed MgrMap is answered with MMgrConfigure and the session is then
-// ended by the MGR, which has no metadata for the OSD
-// (DaemonServer::handle_open). After boot an open is answered the same way
-// and the session stays up while an MMgrReport without counters is sent.
+// subscribed MgrMap makes the MGR, which has no metadata for the OSD, end
+// the session (DaemonServer::handle_open). It queues MMgrConfigure first but
+// marks the connection down right after, which discards unwritten output, so
+// a configure before the end is accepted, not required. After boot the
+// session the MGR keeps must deliver MMgrConfigure and stay up while an
+// MMgrReport without counters is sent; an attempt the MGR still ends is
+// retried.
 // MPGStats with an osd_stat_t of known statfs, hb_peers, up_from, seq and
 // commit and apply latencies must then appear in the MGR's `pg dump osds`
 // and `osd perf` (ClusterState::ingest_pgstats keeps the stat of an OSD
@@ -1141,7 +1144,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		}()
 	}
 
-	// The MGR before boot: configure, then the MGR ends the session.
+	// The MGR before boot ends the session. DaemonServer::handle_open queues
+	// MMgrConfigure and then marks the connection down, which discards what
+	// it has not written yet, so a configure may or may not precede the end.
 	log.mu.Lock()
 	mgrMap := *log.mgr
 	log.mu.Unlock()
@@ -1153,17 +1158,24 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
-	first, err := early.Next(bounded)
-	if err != nil || first.MgrConfigure == nil {
-		stop()
-		t.Fatal("MGR answer to an open before boot", first, err)
-	}
-	if _, err := early.Next(bounded); !errors.Is(err, cephmsgr.ErrOSDPeerExpired) {
-		stop()
-		t.Fatal("MGR kept an OSD session without metadata", err)
+	var earlyConfigure *cephmsgr.MgrServiceConfigure
+	for {
+		m, err := early.Next(bounded)
+		if errors.Is(err, cephmsgr.ErrOSDPeerExpired) {
+			break
+		}
+		if err != nil || m.MgrConfigure == nil || earlyConfigure != nil {
+			stop()
+			t.Fatal("MGR kept an OSD session without metadata, or sent more than a configure", m, err)
+		}
+		earlyConfigure = m.MgrConfigure
 	}
 	stop()
-	t.Logf("MGR %d before boot: MMgrConfigure (stats period %v), then the session ended", mgrMap.ActiveGlobalID, first.MgrConfigure.StatsPeriod)
+	if earlyConfigure != nil {
+		t.Logf("MGR %d before boot: MMgrConfigure (stats period %v), then the session ended (%v)", mgrMap.ActiveGlobalID, earlyConfigure.StatsPeriod, early.Err())
+	} else {
+		t.Logf("MGR %d before boot: the session ended before any configure was written (%v)", mgrMap.ActiveGlobalID, early.Err())
+	}
 
 	// Boot.
 	held = log.epoch()
@@ -1357,9 +1369,17 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		if err := s.SendOpen(ctx, nil, nil); err != nil {
 			t.Fatal(err)
 		}
+		// An attempt the MGR ends before it has the boot metadata may lose
+		// its configure as before boot; the session the MGR keeps must have
+		// delivered one.
 		bounded, stop := context.WithTimeout(ctx, 30*time.Second)
 		answer, err := s.Next(bounded)
 		stop()
+		if errors.Is(err, cephmsgr.ErrOSDPeerExpired) && attempt < 10 {
+			t.Logf("MGR session attempt %d ended before a configure: %v", attempt, err)
+			time.Sleep(2 * time.Second)
+			continue
+		}
 		if err != nil || answer.MgrConfigure == nil {
 			t.Fatal("MGR answer after boot", answer, err)
 		}
