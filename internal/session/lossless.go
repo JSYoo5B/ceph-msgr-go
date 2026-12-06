@@ -375,6 +375,9 @@ type Link struct {
 	resumes, resets            uint64
 
 	queue, sent []*Outbound
+	// reserved counts Sends admitted against MaxQueued that are still
+	// copying their message outside mu.
+	reserved    int
 	transport   *Transport
 	stop        chan struct{}
 	wake        chan struct{}
@@ -1387,12 +1390,12 @@ func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
 		return true // written again after a resumption
 	}
 	l.inSeq = m.Sequence
-	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	if len(l.inbound) >= cfg.MaxInboundMessages || l.inboundTotal+size > cfg.MaxInboundBytes {
 		l.closeLocked(fmt.Errorf("%w: %w", ErrLinkOverflow, wire.ErrLimit))
 		return true
 	}
+	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	l.inbound = append(l.inbound, LinkMessage{Generation: l.identity.Generation, Message: m})
 	l.inboundBytes = append(l.inboundBytes, size)
 	l.inboundTotal += size
@@ -1451,6 +1454,15 @@ func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) 
 	if m.FrameSize() > uint64(l.reg.config.MessageLimit) {
 		return nil, notSent(fmt.Errorf("%w: message frame larger than the frame limit", wire.ErrLimit))
 	}
+	// Admit before copying: a refused Send copies nothing. The slot stays
+	// reserved while the message is copied outside the lock.
+	l.mu.Lock()
+	if err := l.admitSendLocked(generation); err != nil {
+		l.mu.Unlock()
+		return nil, err
+	}
+	l.reserved++
+	l.mu.Unlock()
 	o := &Outbound{link: l, generation: generation, done: make(chan struct{})}
 	o.message = msgr.MessageData{
 		Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion,
@@ -1458,13 +1470,9 @@ func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) 
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	switch {
-	case l.state == linkClosed:
-		return nil, notSent(l.err)
-	case generation != l.identity.Generation:
-		return nil, notSent(ErrStaleGeneration)
-	case len(l.queue)+len(l.sent) >= l.reg.config.MaxQueued:
-		return nil, notSent(fmt.Errorf("%w: lossless send queue bound", wire.ErrLimit))
+	l.reserved--
+	if err := l.admitSendLocked(generation); err != nil {
+		return nil, err
 	}
 	l.queue = append(l.queue, o)
 	if l.state == linkStandby {
@@ -1475,6 +1483,21 @@ func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) 
 	}
 	l.poke()
 	return o, nil
+}
+
+// admitSendLocked decides whether a Send of generation may be queued: the
+// link is open, generation is current and the queued, unacknowledged and
+// reserved messages leave room under MaxQueued (mu held).
+func (l *Link) admitSendLocked(generation uint64) error {
+	switch {
+	case l.state == linkClosed:
+		return notSent(l.err)
+	case generation != l.identity.Generation:
+		return notSent(ErrStaleGeneration)
+	case len(l.queue)+len(l.sent)+l.reserved >= l.reg.config.MaxQueued:
+		return notSent(fmt.Errorf("%w: lossless send queue bound", wire.ErrLimit))
+	}
+	return nil
 }
 
 // Identity returns the current session's identity; its slices are copies.

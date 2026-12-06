@@ -5,12 +5,15 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
 // Synthetic checks of lossless.go between two Go MON-role endpoints over
@@ -450,5 +453,75 @@ func TestLosslessDecisions(t *testing.T) {
 		if claim != nil && (claim.fresh || claim.serverCookie == 0 || l.clientCookie != c.cookie || l.inSeq != 0) {
 			t.Errorf("%s: claim %+v", c.name, claim)
 		}
+	}
+}
+
+// allocatedBytes reports the bytes the process allocated while f ran.
+func allocatedBytes(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// A Send refused by the queue bound copies nothing (SPEC: bulk inputs are
+// copied only after admission), and the slot it was refused for is free
+// again once the queue drains.
+func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
+	key := acceptTestKey(cephx.AES, 0x46)
+	var unreachable atomic.Bool
+	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) {
+		c.MaxQueued = 1
+		dial := c.Dial
+		c.Dial = func(ctx context.Context, addr msgr.Address) (net.Conn, error) {
+			if unreachable.Load() {
+				return nil, errors.New("synthetic unreachable peer")
+			}
+			return dial(ctx, addr)
+		}
+	})
+	b := newMonEndpoint(t, 1, key, nil)
+	la := a.dial(t, b)
+	lb := b.published(t)
+	unreachable.Store(true)
+	la.Break()
+	big := msgr.MessageData{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big.Front[0] = 1
+	generation := la.Identity().Generation
+	queued, err := la.Send(context.Background(), generation, big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const refused = 16
+	allocated := allocatedBytes(func() {
+		for range refused {
+			if _, err := la.Send(context.Background(), generation, big); !errors.Is(err, ErrNotSent) || !errors.Is(err, wire.ErrLimit) {
+				t.Errorf("send over the queue bound: %v", err)
+			}
+		}
+	})
+	if allocated >= uint64(len(big.Front)) {
+		t.Fatalf("%d refused sends allocated %d bytes; a %d-byte message was copied", refused, allocated, len(big.Front))
+	}
+	unreachable.Store(false)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := queued.Result(ctx); err != nil {
+		t.Fatalf("queued send: %v", err)
+	}
+	if m := next(t, lb); m.Message.Front[0] != 1 {
+		t.Fatalf("delivered %+v", m.Message.Type)
+	}
+	sendAcked(t, la, ping(2))
+	if m := next(t, lb); m.Message.Front[0] != 2 {
+		t.Fatalf("delivered %+v", m.Message.Type)
+	}
+	la.mu.Lock()
+	reserved := la.reserved
+	la.mu.Unlock()
+	if reserved != 0 {
+		t.Fatalf("%d send reservations left", reserved)
 	}
 }
