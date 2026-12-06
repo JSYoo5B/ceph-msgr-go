@@ -1,11 +1,10 @@
 // Package monrole is the contract for the MON daemon role (protocol stage 3,
 // SPEC.md "Protocol stages"): the sessions, authentication and messages a MON
 // endpoint uses with other daemons and clients, and the boundary between this
-// library and the consumer that implements a monitor above it. Part 1
-// (sessions and authentication) is implemented, and its contract now lives in
-// the doc comments of that code (listed under "Part 1"). This package keeps the
-// shared source facts and the contract of parts 2 and 3, which moves into the
-// doc comments of their code as it lands.
+// library and the consumer that implements a monitor above it. All three parts
+// are implemented, and the contract of each item now lives in the doc comments
+// of its code (listed under each part). This package keeps the shared source
+// facts and the scope each part satisfies.
 //
 // The contract has three implementation parts: sessions and authentication,
 // MON-to-MON quorum and store synchronization, and client and daemon service
@@ -250,12 +249,14 @@
 //   - PGID64 (9). Required by the same three peers. It selects MOSDMap's
 //     header (messages/MOSDMap.h lines 106-115) and MMDSMap's nested map form
 //     (messages/MMDSMap.h lines 72-75), which the MON sends in part 3:
-//     deferred to part 3 on OSD and MDS sessions. On the mon-mgrc session no
+//     advertised to clients, OSDs and MDSs for those encoders, and to a MGR
+//     peer for MOSDMap (session.MonClientPeerFeatures and the OSD, MDS and
+//     MGR masks beside it). On the mon-mgrc session no
 //     message reads it (MMgrOpen, MMgrReport, MMonMgrReport, MMgrConfigure,
 //     MMgrClose): admission-only there.
 //   - OSDENC (13). Required by a stock OSD. It selects MOSDMap's 2/2 header
-//     and nested pool encodings (osd/osd_types.cc line 3415): deferred to part
-//     3 on OSD sessions.
+//     and nested pool encodings (osd/osd_types.cc line 3415): advertised with
+//     PGID64 and PGPOOL3 (11) wherever part 3 sends MOSDMap.
 //   - OSDREPLYMUX (12). Required by librados of every server it talks to
 //     (lossy_client(OSDREPLYMUX), librados/RadosClient.cc line 256). No pinned
 //     code reads it outside messenger policies: admission-only on CLIENT
@@ -570,10 +571,20 @@
 //     the CephX ticket exchange and delivers its first message. A stock MGR
 //     accepts the mon-mgrc session with the admission-only bits of the
 //     feature-advertisement decision. Stock OSD and MDS peers require PGID64,
-//     and an OSD OSDENC, which part 3 advertises, so their sessions are part-3
-//     fixtures and are recorded as refusals until then.
+//     and an OSD OSDENC, which part 3 advertises; their sessions are part-3
+//     fixtures.
 //
 // # Part 2: MON-to-MON quorum and store synchronization
+//
+// Implemented. The contract of each message is in the doc comments of its
+// code: the codecs in internal/msgr (mon_role_codec.go and mon_quorum.go), the
+// public types, decoding of MonInboundMessage and MonPeer.SendMessage in
+// cephmsgr (mon_messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
+// and TestMonNestedMessageBounds (internal/msgr), TestMonMessagesDecodeNative
+// and TestMonMessagesRefuseNative (cephmsgr, native vectors of
+// internal/msgr/testdata/mon-service-native-provenance.json) and
+// TestCephMonRoleIntegration (integration). The scope below is the
+// requirement those satisfy.
 //
 // Required scope: every message of "MON-to-MON messages".
 //
@@ -703,6 +714,18 @@
 // abort a stock peon and the fixture never sends one from a non-member).
 //
 // # Part 3: client and daemon service traffic
+//
+// Implemented. The contract of each message is in the doc comments of its
+// code: the codecs in internal/msgr (mon_service.go, mon_service_osd.go,
+// mon_service_mgr.go), internal/maps (mgr_beacon_decode.go) and internal/mds,
+// the client, OSD, MDS and MGR session masks in internal/session
+// (mon_role.go), and the public types and MonPeer.SendMessage in cephmsgr
+// (mon_messages.go). The evidence is TestMonMessagesDecodeNative,
+// TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (cephmsgr),
+// TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
+// (internal/msgr, over the existing OSD-role and MPing native vectors) and
+// TestCephMonRoleIntegration (integration). The scope below is the
+// requirement those satisfy.
 //
 // Required scope: every type of "Client and daemon service messages at an
 // accepting MON", over the part-1 listener. For every inbound type a bounded
