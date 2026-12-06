@@ -3,12 +3,10 @@ package cephmsgr
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -88,10 +86,6 @@ const (
 // osd_heartbeat_min_size.
 func OSDHeartbeatPadding(minMessageSize uint32) uint32 { return msgr.OSDPingPadding(minMessageSize) }
 
-// ErrOSDHeartbeatDenied is the cause recorded for a peer the Authorize hook
-// refused, or every peer when no hook is set.
-var ErrOSDHeartbeatDenied = errors.New("ceph: OSD heartbeat peer not authorized")
-
 // OSDHeartbeatIdentity is what one heartbeat session established.
 type OSDHeartbeatIdentity struct {
 	Channel OSDHeartbeatChannel
@@ -139,6 +133,8 @@ type OSDHeartbeatSession struct {
 	peer     *osdPeer
 	identity OSDHeartbeatIdentity
 }
+
+func (h *OSDHeartbeatSession) osdPeerOf() *osdPeer { return h.peer }
 
 // Identity returns the session's identity; its slices are copies.
 func (h *OSDHeartbeatSession) Identity() OSDHeartbeatIdentity { return h.identity.clone() }
@@ -234,18 +230,6 @@ type OSDHeartbeatListenerOptions struct {
 	MaxFrameSize      uint32
 }
 
-// OSDHeartbeatRefusal records one connection that was not published.
-type OSDHeartbeatRefusal struct {
-	Sequence uint64
-	Time     time.Time
-	Remote   netip.AddrPort
-	Stage    string
-	Refused  bool
-	Reason   string
-	Entity   string
-	Err      error
-}
-
 // OSDHeartbeatListenerState is a local snapshot.
 type OSDHeartbeatListenerState struct {
 	Closed     bool
@@ -259,33 +243,15 @@ type OSDHeartbeatListenerState struct {
 	Accepted   uint64
 	Refused    uint64
 	Failed     uint64
-	Recent     []OSDHeartbeatRefusal
+	Recent     []OSDListenerRefusal
 }
 
 // OSDHeartbeatListener accepts heartbeat sessions from OSD peers on one
 // channel. Its methods are safe for concurrent use; the daemon's Close or
 // failure closes it.
 type OSDHeartbeatListener struct {
-	daemon   *OSDDaemon
-	options  OSDHeartbeatListenerOptions
-	listener net.Listener
-	policy   session.AcceptPolicy
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-
-	mu         sync.Mutex
-	changed    chan struct{}
-	closed     bool
-	failure    error
-	handshakes int
-	reserved   int
-	peers      map[*OSDHeartbeatSession]struct{}
-	pending    []*OSDHeartbeatSession
-	accepted   uint64
-	refused    uint64
-	failed     uint64
-	recent     []OSDHeartbeatRefusal
+	*osdAcceptor[*OSDHeartbeatSession, OSDHeartbeatIdentity]
+	options OSDHeartbeatListenerOptions
 }
 
 // ListenHeartbeat starts accepting heartbeat sessions as this OSD on
@@ -313,65 +279,52 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 		return fail(err)
 	}
 	options.Addresses = slices.Clone(options.Addresses)
+	limits := osdListenerLimits{MaxHandshakes: options.MaxHandshakes, MaxPeers: options.MaxPeers, MaxPendingPeers: options.MaxPendingPeers,
+		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
 	d := o.core
-	for _, field := range []struct {
-		value      *int
-		def, limit int
-		name       string
-	}{{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"}, {&options.MaxPeers, 256, 65536, "MaxPeers"}} {
-		if *field.value == 0 {
-			*field.value = field.def
+	if err := limits.resolve(d, "heartbeat"); err != nil {
+		return fail(err)
+	}
+	l := &OSDHeartbeatListener{options: options}
+	a := &osdAcceptor[*OSDHeartbeatSession, OSDHeartbeatIdentity]{
+		daemon: o, limits: limits, listener: options.Listener, what: "heartbeat",
+		policy: session.AcceptPolicy{
+			Self: entityOSD, ServerID: uint64(o.id), Addresses: options.Addresses,
+			Peers:   map[uint8]session.AcceptPeerFeatures{entityOSD: {Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}},
+			Mode:    mode,
+			Service: cephx.ServiceOSD, Keys: o.rotatingKey,
+			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
+			GlobalSeq: d.nextGlobalSeq, ReportOSDIdentity: true,
+		},
+		identify: l.identity,
+		admit:    checkOSDPeerID,
+		publish: func(p *osdPeer, id OSDHeartbeatIdentity) *OSDHeartbeatSession {
+			return &OSDHeartbeatSession{peer: p, identity: id}
+		},
+	}
+	if options.Authorize != nil {
+		// The hook sees no Generation: none is allocated before admission.
+		a.authorize = func(ctx context.Context, id OSDHeartbeatIdentity) error {
+			id.Generation = 0
+			return options.Authorize(ctx, id)
 		}
-		if *field.value < 1 || *field.value > field.limit {
-			return fail(fmt.Errorf("ceph: %s must be between 1 and %d", field.name, field.limit))
-		}
 	}
-	if options.MaxPendingPeers == 0 {
-		options.MaxPendingPeers = min(16, options.MaxPeers)
-	}
-	if options.MaxPendingPeers < 1 || options.MaxPendingPeers > options.MaxPeers {
-		return fail(errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers"))
-	}
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
-	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.options.KeepaliveInterval
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.options.KeepaliveTimeout
-	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.options.MaxFrameSize
-	}
-	if options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return fail(errors.New("ceph: invalid heartbeat listener timeouts"))
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	l := &OSDHeartbeatListener{daemon: o, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*OSDHeartbeatSession]struct{})}
-	l.policy = session.AcceptPolicy{
-		Self: entityOSD, ServerID: uint64(o.id), Addresses: options.Addresses,
-		Peers:   map[uint8]session.AcceptPeerFeatures{entityOSD: {Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}},
-		Mode:    mode,
-		Service: cephx.ServiceOSD, Keys: o.rotatingKey,
-		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: d.nextGlobalSeq, ReportOSDIdentity: true,
-	}
+	a.init()
+	l.osdAcceptor = a
 	if !d.publishListener(l) {
-		cancel()
+		a.cancel()
 		return fail(ErrClosed)
 	}
 	return l, nil
 }
 
-func (l *OSDHeartbeatListener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
-
-func (l *OSDHeartbeatListener) start() {
-	l.wg.Add(1)
-	go l.serve()
+// checkOSDPeerID refuses an OSD peer whose presented numeric name is not
+// an OSD ID (int32, osd/osd_types.h).
+func checkOSDPeerID(peer session.AcceptedPeer) error {
+	if peer.PeerType == entityOSD && peer.PeerID > 1<<31-1 {
+		return errors.New("ceph: OSD peer ID is not an OSD ID")
+	}
+	return nil
 }
 
 func (l *OSDHeartbeatListener) identity(peer session.AcceptedPeer, local, remote netip.AddrPort) OSDHeartbeatIdentity {
@@ -387,239 +340,29 @@ func (l *OSDHeartbeatListener) identity(peer session.AcceptedPeer, local, remote
 	}
 }
 
-func (l *OSDHeartbeatListener) authorize(ctx context.Context, peer session.AcceptedPeer, local, remote netip.AddrPort, reserved *bool) error {
-	l.mu.Lock()
-	if l.closed {
-		l.mu.Unlock()
-		return ErrClosed
-	}
-	if len(l.peers)+l.reserved >= l.options.MaxPeers || len(l.pending)+l.reserved >= l.options.MaxPendingPeers {
-		l.mu.Unlock()
-		return errors.New("ceph: heartbeat peer or pending-session limit reached")
-	}
-	l.reserved++
-	*reserved = true
-	l.mu.Unlock()
-	if peer.PeerID > 1<<31-1 {
-		return errors.New("ceph: heartbeat peer ID is not an OSD ID")
-	}
-	if l.options.Authorize == nil {
-		return ErrOSDHeartbeatDenied
-	}
-	identity := l.identity(peer, local, remote)
-	identity.Generation = 0
-	if err := l.options.Authorize(ctx, identity); err != nil {
-		return fmt.Errorf("%w: %w", ErrOSDHeartbeatDenied, err)
-	}
-	return nil
-}
-
-func (l *OSDHeartbeatListener) record(r OSDHeartbeatRefusal) { // mu held
-	if r.Refused {
-		l.refused++
-	} else {
-		l.failed++
-	}
-	r.Sequence = l.refused + l.failed
-	l.recent = append(l.recent, r)
-	if len(l.recent) > maxRecentRefusals {
-		l.recent = slices.Delete(l.recent, 0, len(l.recent)-maxRecentRefusals)
-	}
-	l.signal()
-}
-
-func (l *OSDHeartbeatListener) serve() {
-	defer l.wg.Done()
-	for {
-		conn, err := l.listener.Accept()
-		if err != nil {
-			l.mu.Lock()
-			if !l.closed && l.failure == nil {
-				l.failure = err
-			}
-			l.signal()
-			l.mu.Unlock()
-			l.cancel()
-			return
-		}
-		l.mu.Lock()
-		if l.closed {
-			l.mu.Unlock()
-			conn.Close()
-			return
-		}
-		if l.handshakes >= l.options.MaxHandshakes {
-			l.record(OSDHeartbeatRefusal{Time: time.Now(), Remote: remoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			l.mu.Unlock()
-			conn.Close()
-			continue
-		}
-		l.handshakes++
-		l.wg.Add(1)
-		l.mu.Unlock()
-		go l.handshake(conn)
-	}
-}
-
-func (l *OSDHeartbeatListener) handshake(conn net.Conn) {
-	defer l.wg.Done()
-	remote, local := remoteOf(conn), endpointOf(conn.LocalAddr())
-	policy := l.policy
-	reserved := false
-	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
-		return l.authorize(ctx, peer, local, remote, &reserved)
-	}
-	transport, peer, err := session.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
-	l.mu.Lock()
-	l.handshakes--
-	if reserved {
-		l.reserved--
-	}
-	if err == nil && l.closed {
-		transport.Conn.Close()
-		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
-	}
-	if err != nil {
-		refusal := OSDHeartbeatRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *session.AcceptError
-		if errors.As(err, &accept) {
-			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
-		}
-		if peer.Ticket.EntityID != "" {
-			refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
-		}
-		l.record(refusal)
-		l.mu.Unlock()
-		return
-	}
-	d := l.daemon.core
-	p := &osdPeer{daemon: l.daemon, inbound: newOSDInbound(d.osd.maxInboundBytes), peer: entityOSD, generation: peer.ServerGlobalSeq, features: peer.Features, limit: l.options.MaxFrameSize}
-	config := session.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout, Inbound: true}
-	p.session = session.New(transport, config, p.receive, func(error) {})
-	h := &OSDHeartbeatSession{peer: p, identity: l.identity(peer, local, remote)}
-	l.peers[h] = struct{}{}
-	l.pending = append(l.pending, h)
-	l.accepted++
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		<-p.session.Done()
-		p.session.Wait()
-		l.mu.Lock()
-		delete(l.peers, h)
-		l.signal()
-		l.mu.Unlock()
-	}()
-	p.session.Start()
-	l.signal()
-	l.mu.Unlock()
-}
-
 // Accept returns the next published session in publication order, with
 // MgrListener.Accept's cancellation and terminal semantics.
 func (l *OSDHeartbeatListener) Accept(ctx context.Context) (*OSDHeartbeatSession, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		done := ctx.Done()
-		l.mu.Lock()
-		if signaled(done) {
-			l.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if len(l.pending) > 0 {
-			h := l.pending[0]
-			l.pending = l.pending[1:]
-			l.signal()
-			l.mu.Unlock()
-			return h, nil
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-}
-
-func (l *OSDHeartbeatListener) terminalLocked() error {
-	if l.failure != nil {
-		return l.failure
-	}
-	if l.closed {
-		return ErrClosed
-	}
-	return nil
+	return l.accept(ctx)
 }
 
 // NextRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (l *OSDHeartbeatListener) NextRefusal(ctx context.Context, after uint64) (OSDHeartbeatRefusal, error) {
-	for {
-		l.mu.Lock()
-		for _, r := range l.recent {
-			if r.Sequence > after {
-				l.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return OSDHeartbeatRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return OSDHeartbeatRefusal{}, ctx.Err()
-		}
-	}
+func (l *OSDHeartbeatListener) NextRefusal(ctx context.Context, after uint64) (OSDListenerRefusal, error) {
+	return l.nextRefusal(ctx, after)
 }
 
 // State returns a local snapshot.
 func (l *OSDHeartbeatListener) State() OSDHeartbeatListenerState {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	c := l.counts()
 	return OSDHeartbeatListenerState{
-		Closed: l.closed, Err: l.failure, Channel: l.options.Channel, Bound: l.listener.Addr(),
-		Advertised: slices.Clone(l.options.Addresses), Handshakes: l.handshakes, Peers: len(l.peers),
-		Pending: len(l.pending), Accepted: l.accepted, Refused: l.refused, Failed: l.failed, Recent: slices.Clone(l.recent),
-	}
-}
-
-func (l *OSDHeartbeatListener) shutdown(cause error) {
-	l.mu.Lock()
-	if !l.closed {
-		l.closed = true
-		if l.failure == nil && cause != nil && !errors.Is(cause, ErrClosed) {
-			l.failure = cause
-		}
-	}
-	peers := make([]*OSDHeartbeatSession, 0, len(l.peers))
-	for h := range l.peers {
-		peers = append(peers, h)
-	}
-	l.signal()
-	l.mu.Unlock()
-	l.cancel()
-	l.listener.Close()
-	for _, h := range peers {
-		h.peer.session.Fail(ErrClosed)
+		Closed: c.Closed, Err: c.Err, Channel: l.options.Channel, Bound: c.Bound,
+		Advertised: slices.Clone(l.options.Addresses), Handshakes: c.Handshakes, Peers: c.Peers,
+		Pending: c.Pending, Accepted: c.Accepted, Refused: c.Refused, Failed: c.Failed, Recent: c.Recent,
 	}
 }
 
 // Close is idempotent: it closes the listener, every handshake and every
 // published session, accepted or not, and joins their workers.
-func (l *OSDHeartbeatListener) Close() error {
-	l.shutdown(ErrClosed)
-	l.wg.Wait()
-	l.daemon.core.removeListener(l)
-	return nil
-}
+func (l *OSDHeartbeatListener) Close() error { return l.close(l) }

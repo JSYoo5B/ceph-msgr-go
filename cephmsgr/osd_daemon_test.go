@@ -448,7 +448,7 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
 	refusal, err := denied.listener.NextRefusal(bounded(t), 0)
-	if err != nil || !refusal.Refused || refusal.Entity != "osd.7" || !errors.Is(refusal.Err, ErrOSDHeartbeatDenied) {
+	if err != nil || !refusal.Refused || refusal.Entity != "osd.7" || !errors.Is(refusal.Err, ErrOSDPeerDenied) {
 		t.Fatal("refusal", refusal, err)
 	}
 	if s := denied.listener.State(); s.Accepted != 0 || s.Refused != 1 {

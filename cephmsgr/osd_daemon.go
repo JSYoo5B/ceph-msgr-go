@@ -404,11 +404,17 @@ func (q *osdInbound) next(ctx context.Context, s *session.Session, expire func(e
 	}
 }
 
+// rawOSDControl is m as delivered without decoding: its header and owned
+// copies of all three segments.
+func rawOSDControl(m msgr.MessageData, peer uint8, generation uint64) OSDControlMessage {
+	return OSDControlMessage{Peer: peer, Generation: generation, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
+		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
+}
+
 // decodeOSDControl builds the delivered form of m from peer. limit is the
 // session's frame limit.
 func decodeOSDControl(m msgr.MessageData, peer uint8, generation uint64, limit uint32) (OSDControlMessage, error) {
-	out := OSDControlMessage{Peer: peer, Generation: generation, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
+	out := rawOSDControl(m, peer, generation)
 	var err error
 	switch m.Type {
 	case msgr.OSDMapMessage:

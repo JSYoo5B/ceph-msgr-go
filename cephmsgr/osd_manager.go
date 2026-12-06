@@ -49,9 +49,15 @@ type osdPeer struct {
 	generation uint64
 	features   uint64
 	limit      uint32
+	// raw delivers every inbound message with its segments only, decoding
+	// none: the public and cluster sessions carry traffic of later parts.
+	raw bool
 }
 
 func (p *osdPeer) receive(m msgr.MessageData) error {
+	if p.raw {
+		return p.inbound.push(rawOSDControl(m, p.peer, p.generation), messageCost(m))
+	}
 	out, err := decodeOSDControl(m, p.peer, p.generation, p.limit)
 	if err != nil {
 		return err
