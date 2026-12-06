@@ -102,6 +102,62 @@ class NativeResultTests(unittest.TestCase):
         self.assertTrue(results.verify(request, complete.replace(announced.splitlines()[0] + "\n", "")
                                        .replace("Ceph test suite client selects 0 top-level tests\n", ""))["passed"])
 
+    def test_an_announced_test_of_a_staged_client_needs_a_pass(self):
+        request = {"selector": "", "expected": [], "native_clients": True}
+        writesame, sparse = "TestCephOSDWriteSameIntegration", "TestCephOSDSnapshotSparseReadIntegration"
+        log = ("Ceph test suite api selects 3 top-level tests: TestCephOSDIntegration %s %s\n"
+               "Ceph test suite client selects 0 top-level tests\n"
+               "Running Ceph test suite: api\n--- PASS: TestCephOSDIntegration (1.00s)\n"
+               "--- %s: %s (0.00s)\n--- %s: %s (0.00s)\n")
+        staged = results.verify(request, log % (writesame, sparse, "PASS", writesame, "PASS", sparse))
+        self.assertTrue(staged["passed"], staged["problems"])
+        # Without its client the test skips: that is a failure, named with
+        # the fixture input that stages the client.
+        missing = results.verify(request, log % (writesame, sparse, "PASS", writesame, "SKIP", sparse))
+        self.assertFalse(missing["passed"])
+        self.assertEqual(missing["problems"], ["api/%s: SKIP, but it is selected and needs the native client staged "
+                                               "through CEPH_MSGR_TEST_SPARSE_READ_ORACLE" % sparse])
+        # Another announced test may still skip; one this job does not
+        # select needs nothing.
+        other = log.replace("TestCephOSDIntegration (1.00s)", "TestCephOSDIntegration (1.00s)\n--- SKIP: TestOptional (0.00s)")
+        other = other.replace("selects 3 top-level tests: TestCephOSDIntegration",
+                              "selects 4 top-level tests: TestCephOSDIntegration TestOptional")
+        self.assertTrue(results.verify(request, other % (writesame, sparse, "PASS", writesame, "PASS", sparse))["passed"])
+        # A job that stages no client keeps the broad rule: an OSD-less
+        # fixture skips every OSD test.
+        broad = {"selector": "", "expected": []}
+        self.assertTrue(results.verify(broad, log % (writesame, sparse, "PASS", writesame, "SKIP", sparse))["passed"])
+        alone = ("Ceph test suite api selects 1 top-level tests: TestCephOSDIntegration\n"
+                 "Running Ceph test suite: api\n--- PASS: TestCephOSDIntegration (1.00s)\n")
+        self.assertTrue(results.verify(request, alone)["passed"])
+        # An explicit selector already requires the pass, once.
+        explicit = {"selector": "^%s$" % writesame, "expected": [["api", writesame]]}
+        skipped = results.verify(explicit, "Running Ceph test suite: api\n--- SKIP: %s (0.00s)\n" % writesame)
+        self.assertIn("api/%s: SKIP" % writesame, skipped["problems"])
+        self.assertEqual(sum(writesame in problem for problem in skipped["problems"]), 1)
+
+    def test_the_snapshot_records_staged_clients(self):
+        self.assertEqual(results.snapshot(".", "", native_clients=True),
+                         {"selector": "", "expected": [], "native_clients": True})
+        self.assertNotIn("native_clients", results.snapshot(".", ""))
+        with self.assertRaisesRegex(ValueError, "native OSD clients"):
+            results.snapshot(".", "^%s$" % CHECKPOINT, backend=results.RGW_BACKEND, native_clients=True)
+
+    def test_the_workflow_passes_a_row_s_staged_clients_to_the_snapshot(self):
+        text = plan.NATIVE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('if test "$NATIVE_CLIENTS" = 1; then sequence+=(--native-clients); fi', text)
+        self.assertIn("NATIVE_CLIENTS: ${{ matrix.osd_native_clients || '' }}", text)
+
+    def test_the_staged_client_tests_are_listed_and_staged_by_the_client_builder(self):
+        import osd_native_clients
+        listing = plan.suite_tests()
+        for test, variable in results.STAGED_CLIENT_TESTS.items():
+            with self.subTest(test=test):
+                self.assertEqual(listing["integration"].get(test), 1)
+                self.assertIn(variable, [client[2] for client in osd_native_clients.CLIENTS])
+        self.assertEqual({client[2] for client in osd_native_clients.CLIENTS},
+                         set(results.STAGED_CLIENT_TESTS.values()))
+
     def test_snapshot_uses_tested_source_and_rejects_missing_or_subtest_selector(self):
         root = module(self, {"new_test.go": tests_file("func TestNew(t *testing.T) {}")})
         client = root / "cephmsgr"

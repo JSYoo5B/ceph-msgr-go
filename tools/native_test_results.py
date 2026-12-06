@@ -25,6 +25,16 @@ from the tested revision, so it can only add requirements: a revision that
 announces nothing (one from before announcements) is judged as before, and
 it never relaxes the snapshot's own expected tests.
 
+The tests of STAGED_CLIENT_TESTS compare the Go client with an independent
+native client that the job stages (tools/osd_native_clients.py) and skip
+without it. A row with osd_native_clients=1 asks the workflow to stage the
+clients, and its snapshot is taken with --native-clients. Then every one of
+those tests the fixture announces as selected needs a PASS, as an explicit
+selector requires: a job whose client is missing fails instead of passing on
+the skip. Other rows keep the broad rule (an OSD-less fixture skips every OSD
+test); tools/scenario_checks/osd_native_clients.py requires the parameter on
+every OSD row that selects one of them.
+
 A fixture sequence (several rows' tests on one fixture, run one test at a
 time) reports the start-state check after each test on a line
 "Fixture start state after <suite>/<Test>: FAILED: ..." when it fails; that
@@ -73,6 +83,17 @@ RGW_SUITE = ("fixture", "integration/fixture")
 REVISION = re.compile(r"[0-9a-f]{40}")
 # The fixture's announcement of the tests one suite run selects.
 SELECTION = re.compile(r"Ceph test suite (api|client) selects (0|[1-9][0-9]*) top-level tests(?:: (Test\w*(?: Test\w*)*))?")
+# The tests that run only with a staged native client: {test: the fixture
+# input that stages its client}. native-scenarios.yml stages all of them for
+# a row that sets osd_native_clients=1 (tools/osd_native_clients.py) and
+# takes that row's snapshot with --native-clients.
+STAGED_CLIENT_TESTS = {
+    "TestCephOSDWriteSameIntegration": "CEPH_MSGR_TEST_WRITESAME_ORACLE",
+    "TestCephOSDU64XattrIntegration": "CEPH_MSGR_TEST_U64_XATTR_ORACLE",
+    "TestCephOSDSparseReadIntegration": "CEPH_MSGR_TEST_SPARSE_READ_ORACLE",
+    "TestCephOSDSnapshotSparseReadIntegration": "CEPH_MSGR_TEST_SPARSE_READ_ORACLE",
+    "TestCephOSDSnapshotMapExtIntegration": "CEPH_MSGR_TEST_MAPEXT_ORACLE",
+}
 
 
 def _git(root, *arguments):
@@ -112,10 +133,10 @@ def rgw_snapshot(root, selector, revision, stream):
             "revision": revision, "stream": stream}
 
 
-def snapshot(root, selector, sequence=False, backend="", revision=None, stream=None):
+def snapshot(root, selector, sequence=False, backend="", revision=None, stream=None, native_clients=False):
     if backend == RGW_BACKEND:
-        if sequence:
-            raise ValueError("an RGW checkpoint runs alone, never in a fixture sequence")
+        if sequence or native_clients:
+            raise ValueError("an RGW checkpoint runs alone, never in a fixture sequence or with native OSD clients")
         return rgw_snapshot(root, selector, revision, stream)
     if backend:
         raise ValueError("unsupported backend %r" % backend)
@@ -138,6 +159,8 @@ def snapshot(root, selector, sequence=False, backend="", revision=None, stream=N
     request = {"selector": selector, "expected": expected}
     if sequence:
         request["sequence"] = True
+    if native_clients:
+        request["native_clients"] = True
     return request
 
 
@@ -182,10 +205,16 @@ def verify(request, text, stream=None, head=None):
         for key in map(tuple, request["expected"]):
             if observed.get(key) == "PASS" and key not in passed_checks:
                 problems.append("%s/%s: no passed fixture start-state check after it" % key)
+    expected_keys = set(map(tuple, request["expected"]))
     for name, names in selected.items():
         for test in names:
-            if observed.get((name, test)) not in ("PASS", "SKIP", "FAIL"):
+            state = observed.get((name, test))
+            if state not in ("PASS", "SKIP", "FAIL"):
                 problems.append("%s/%s: MISSING (announced as selected)" % (name, test))
+            elif (state == "SKIP" and request.get("native_clients") and test in STAGED_CLIENT_TESTS
+                  and (name, test) not in expected_keys):
+                problems.append("%s/%s: SKIP, but it is selected and needs the native client staged through %s"
+                                % (name, test, STAGED_CLIENT_TESTS[test]))
     for key in sorted(observed):
         if key[0] in selected and key[1] not in selected[key[0]]:
             problems.append("%s/%s: a result of a test its suite did not announce" % key)
@@ -240,6 +269,8 @@ def main(argv=None):
     capture.add_argument("--root", default=".")
     capture.add_argument("--sequence", action="store_true",
                          help="the job is a fixture sequence: require a passed start-state check after every test")
+    capture.add_argument("--native-clients", action="store_true",
+                         help="the job stages the native OSD clients: every selected test of STAGED_CLIENT_TESTS must pass")
     capture.add_argument("--backend", choices=(RGW_BACKEND,),
                          help="the row runs one RGW checkpoint of the fixture module (rgw_native=1)")
     capture.add_argument("--revision", help="the tested revision (%s backend)" % RGW_BACKEND)
@@ -253,7 +284,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "snapshot":
-            result = snapshot(args.root, args.selector, args.sequence, args.backend or "", args.revision, args.stream)
+            result = snapshot(args.root, args.selector, args.sequence, args.backend or "", args.revision, args.stream,
+                              args.native_clients)
         else:
             request = json.loads(Path(args.expected).read_text(encoding="utf-8"))
             head = _git(args.root, "rev-parse", "HEAD").strip() if request.get("backend") else None
