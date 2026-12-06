@@ -42,7 +42,15 @@ import (
 //     SERVER_TENTACLE (50); their markers 28 and 57 and SERVER_NAUTILUS and
 //     CEPHX_V2 are in the base Features. No MON-to-MON message header or
 //     field the library decodes reads them. SERVER_LUMINOUS is required of
-//     the peer, as the stock policy requires it.
+//     the peer, as the stock policy requires it. And the CRUSH-generation
+//     bits of monAdmissionFeatures: OSDMonitor::update_msgr_features
+//     (ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc) raises a stock MON's
+//     requirement of MON peers to the features its OSDMap's CRUSH map
+//     needs, observed as CRUSH_TUNABLES (18), CRUSH_TUNABLES2 (25),
+//     CRUSH_TUNABLES3 (41), CRUSH_V4 (48) and CRUSH_TUNABLES5 (58) on a
+//     stock Tentacle fixture (TestCephMonRoleIntegration), CRUSH_V2 (36)
+//     once a rule needs it. They select CRUSH map encodings inside OSDMap,
+//     which are consumer bytes on this session type.
 //   - Clients: OSDREPLYMUX (12), which librados requires of every server
 //     (ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc
 //     lossy_client(OSDREPLYMUX)); it selects only how an OSD replies.
@@ -58,7 +66,7 @@ import (
 
 const (
 	// MonPeerFeatures is what a MON-role endpoint advertises to a MON peer.
-	MonPeerFeatures uint64 = Features | 1<<14 | 1<<16 | 1<<20 | 1<<21 | 1<<31 | 1<<33 | 1<<39 | 1<<49 | 1<<50
+	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<14 | 1<<16 | 1<<20 | 1<<21 | 1<<31 | 1<<33 | 1<<39 | 1<<49 | 1<<50
 	// MonPeerRequiredFeatures is SERVER_LUMINOUS (21) and MSG_ADDR2.
 	MonPeerRequiredFeatures uint64 = 1<<21 | RequiredFeatures
 	// MonClientPeerFeatures is what a MON acceptor advertises to a client.
