@@ -114,12 +114,13 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	// identify builds the identity of an identified peer; admit checks it
 	// before the consumer's hook; authorize is that hook; publish wraps
 	// the started peer session; raw delivers every inbound message
-	// undecoded.
+	// undecoded; public decodes client operation traffic.
 	identify  func(peer session.AcceptedPeer, local, remote netip.AddrPort) I
 	admit     func(session.AcceptedPeer) error
 	authorize func(context.Context, I) error
 	publish   func(*osdPeer, I) S
 	raw       bool
+	public    bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -258,7 +259,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		return
 	}
 	d := a.daemon.core
-	p := &osdPeer{daemon: a.daemon, inbound: newOSDInbound(d.osd.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, raw: a.raw}
+	p := &osdPeer{daemon: a.daemon, inbound: newOSDInbound(d.osd.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, raw: a.raw, public: a.public, peerID: peer.PeerID}
 	config := session.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout, Inbound: true}
 	p.session = session.New(transport, config, p.receive, func(error) {})
 	s := a.publish(p, a.identify(peer, local, remote))

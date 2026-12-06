@@ -49,12 +49,13 @@ import (
 // (session)") assigns the lossless session, its resumption and the
 // connection race to part 2, which carries peering and replication.
 //
-// Messages. Part 1 defines no traffic on these sessions: client operations
-// are part 4 and peering, replication, recovery and scrub parts 2, 3 and 5.
-// Every inbound message is therefore delivered raw (header and owned
-// copies of its segments, nothing decoded), in order, bounded by
-// MaxInboundBytes as on the MON session, and the library sends nothing on
-// its own: no reply, no map share, no ack.
+// Messages. Every inbound message is delivered in order with its header
+// and owned copies of its segments, bounded by MaxInboundBytes as on the
+// MON session, and the library sends nothing on its own: no reply, no map
+// share, no ack. On the public session part 4 also decodes the client
+// operation traffic (osd_client_traffic.go). Peering, replication,
+// recovery and scrub are parts 2, 3 and 5, so the cluster session delivers
+// every message raw.
 
 // OSDMessenger names the public or cluster messenger of an OSD.
 type OSDMessenger uint8
@@ -230,7 +231,8 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	}
 	l := &OSDPeerListener{options: options}
 	a := &osdAcceptor[*OSDPeerSession, OSDPeerIdentity]{
-		daemon: o, limits: limits, listener: options.Listener, what: options.Messenger.String(), raw: true,
+		daemon: o, limits: limits, listener: options.Listener, what: options.Messenger.String(),
+		raw: options.Messenger == OSDMessengerCluster, public: options.Messenger == OSDMessengerPublic,
 		policy: session.AcceptPolicy{
 			Self: entityOSD, ServerID: uint64(o.id), Addresses: options.Addresses,
 			Peers: peers, Mode: mode,
