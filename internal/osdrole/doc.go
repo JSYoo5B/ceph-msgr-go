@@ -853,28 +853,18 @@
 // Evidence and its limits are stated beside each test: native codec and
 // authorizer vectors in internal/msgr osd_role_native_test.go and
 // internal/cephx osd_service_native_test.go, and the stock-cluster run in
-// integration/osd_role_control_test.go. Part 1 still requires this native
-// evidence, which no test gives yet:
-//
-//   - Heartbeat without OSDMap membership: YOU_DIED from a stock OSD to an
-//     ID that does not exist in its OSDMap, and refusal of a heartbeat
-//     connection without an authorizer. A wrong fsid's drop is observed
-//     through the order of replies, not through the stock OSD's debug_osd 20
-//     log line.
-//   - MON control: MOSDBeacon, MOSDFull and MOSDMarkMeDead against a stock
-//     MON, and its boot refusals in the cluster log: wrong cluster fsid
-//     (ignored), a claim without the full SERVER_REEF mask (missing bit 31,
-//     and bit 31 without bit 57), a mismatched UUID, a key without profile
-//     osd.
-//   - Heartbeat with membership: the Go replies in the stock OSD's
-//     dump_osd_network; withheld replies making the stock OSD report the Go
-//     OSD failed, seen in the MON's failure record and the down epoch, with
-//     mon_osd_min_down_reporters 1 in the disposable fixture; a Go
-//     MOSDFailure about a stock OSD and its FLAG_ALIVE cancellation.
-//   - MGR: MPGStats after boot, and the report and statistics observed
-//     through ceph osd perf and ceph pg dump osds.
-//   - A separate cluster network, IPv6, and service ticket expiry on a live
-//     heartbeat session.
+// integration/osd_role_control_test.go. That run covers the MON control
+// messages that need no PG (boot and its refusals, alive, beacon, full,
+// failure and its cancellation, mark-me-down, mark-me-dead), the MGR
+// session with MPGStats, heartbeat in both directions with a stock OSD
+// (its dump_osd_network, its failure report from withheld replies,
+// YOU_DIED to a down OSD and to an ID outside the OSDMap, refusal of a
+// connection without an authorizer), and service ticket expiry and
+// reconnection on live heartbeat sessions. It runs on one IPv4 network, so
+// a separate cluster network and IPv6 remain unverified; back and front are
+// told apart by endpoint, not network. A wrong fsid's drop is observed
+// through the order of replies, not through the stock OSD's debug_osd 20
+// log line.
 //
 // The PG-dependent control messages (MOSDPGTemp without forced,
 // MOSDPGCreated, MOSDPGReadyToMerge) need the Go OSD as a PG's acting
