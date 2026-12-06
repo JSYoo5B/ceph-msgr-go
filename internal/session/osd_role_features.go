@@ -106,6 +106,19 @@ const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 
 //     MOSDMap header (4/3; 2/2 without OSDENC, 1/1 without PGID64 or
 //     PGPOOL3, messages/MOSDMap.h) of a map share. The OSDMaps inside are
 //     consumer bytes, which the stock sender encodes for the session.
+//   - SERVER_KRAKEN (14 with 57) and OSDMAP_PG_UPMAP (21 with 57):
+//     admission only. A stock OSD adds to its cluster policy for OSD peers
+//     what OSDMap::get_features (osd/OSDMap.cc) computes for TYPE_OSD
+//     (OSD::check_osdmap_features): SERVER_JEWEL, the SERVER_KRAKEN mask
+//     and MSG_ADDR2 once require_osd_release reaches kraken, as every
+//     Tentacle cluster's does, and OSDMAP_PG_UPMAP once the map holds a
+//     pg_upmap or pg_upmap_items entry; it refuses a peer without them.
+//     They select only the OSDMap encodings inside a map share
+//     (messages/MOSDMap.h), which are consumer bytes; bit 21's other names
+//     select MOSDOp (RESEND_ON_SPLIT), MOSDBackoff to clients
+//     (RADOS_BACKOFF) and CRUSH encodings (CRUSH_CHOOSE_ARGS), none of which
+//     a stock OSD writes on this session, and no pinned encoder of these
+//     messages reads SERVER_LUMINOUS.
 //   - SERVER_OCTOPUS and OSD_REPOP_MLCOD (16 with 57): a stock primary
 //     takes the common features of its peers from their notifies' sessions
 //     (MOSDPGNotify2::get_event, PeeringState::apply_peer_features) and
@@ -128,8 +141,12 @@ const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 
 // encodings are not advertised: those messages are parts 3 and 5. A stock
 // primary reads RECOVERY_RESERVATION_2 from the OSDMap features the
 // consumer's boot claims (PeeringState upacting_features), not from this
-// session.
-const OSDClusterFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<16 | 1<<46 | 1<<50
+// session. The CRUSH bits and OSDHASHPSPOOL, which OSDMap::get_features
+// also adds when the map's rules or pools have them, OSD_CACHEPOOL,
+// OSD_PRIMARY_AFFINITY, SERVER_REEF and STRETCH_MODE are not advertised: a
+// stock OSD of such a cluster refuses the session at identification, which
+// OSDCluster reports as a refusal.
+const OSDClusterFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<14 | 1<<16 | 1<<21 | 1<<46 | 1<<50
 
 // OSDClusterRequiredFeatures is what the OSD role requires of its cluster
 // peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,
