@@ -71,7 +71,7 @@ const (
 	cephfsErrNoEnt  = -2
 	cephfsErrInval  = -22
 	cephfsErrStale  = -116
-	cephLeaseValid  = 1
+	cephLeaseValid  = 1 | 2 // CEPH_LEASE_VALID: the old and new bit values
 	cephMDSDirIno0  = 0x100 // MDS_INO_MDSDIR(0), a private inode
 	cephReaddirEnd  = 1     // CEPH_READDIR_FRAG_END
 	cephReaddirDone = 1 << 8
@@ -205,7 +205,8 @@ type inodeReply struct {
 // agree on the name, id, metadata and btime. RENAMESNAP keeps the id and
 // metadata under the new name (the old name is then -ENOENT) and RMSNAP
 // leaves an empty listing for both. Snapshot replies are decoded directly,
-// never applied to the test's capability agent, which keys head inodes.
+// never applied to the test's capability agent, which keys head inodes;
+// LSSNAP's head trace is, since it can issue the directory's cap anew.
 // The session record is unchanged afterwards.
 //
 // Not exercised: LOOKUPINO of a snapped or uncached inode (open_ino),
@@ -350,7 +351,10 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		return first, trace
 	}
 	// snapped decodes a reply whose target is a snapshot inode without
-	// applying it to the agent.
+	// applying it to the agent. Its reply cap is no grant: the pinned MDS
+	// sets only caps and seq 0 for a snapped inode
+	// (CInode::encode_inodestat), and the native client folds it into the
+	// snapshot inode's snap_caps instead of add_update_cap.
 	snapped := func(t *testing.T, name string, r cephmsgr.MDSRequest) (cephmsgr.MDSReply, cephmsgr.MDSTrace) {
 		t.Helper()
 		first := send(t, name, r)
@@ -367,13 +371,16 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 	lssnap := func(t *testing.T) cephmsgr.MDSReaddir {
 		t.Helper()
-		first := send(t, "lssnap", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLssnap, Args: cephfsReaddirArgs(0, 0, 0, 0, 0), Path: cephmsgr.MDSFilePath{Ino: subIno}})
+		// The trace target is the live directory, whose cap the reply may
+		// issue anew, so it goes to the agent like any head reply (a later
+		// revoke names its issue sequence); the listed snapshot inodes do
+		// not.
+		first, trace := head(t, "lssnap", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLssnap, Args: cephfsReaddirArgs(0, 0, 0, 0, 0), Path: cephmsgr.MDSFilePath{Ino: subIno}})
 		if first.Result != 0 || !first.Safe || !first.IsTarget || first.IsDentry {
 			t.Fatal("LSSNAP reply differs", first.Result, first.Safe, first.IsTarget, first.IsDentry)
 		}
-		trace, err := first.DecodeTrace()
-		if err != nil || trace.Target == nil || trace.Target.Ino != subIno || trace.Target.SnapID != cephfsNoSnap {
-			t.Fatal("LSSNAP trace does not name the live directory", err)
+		if trace.Target == nil || trace.Target.Ino != subIno || trace.Target.SnapID != cephfsNoSnap {
+			t.Fatal("LSSNAP trace does not name the live directory")
 		}
 		listing, err := first.DecodeReaddir()
 		if err != nil || listing.Flags != cephReaddirEnd|cephReaddirDone {
