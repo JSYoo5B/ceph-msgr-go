@@ -103,6 +103,28 @@ func osdRoleMONLogUntil(t *testing.T, ctx context.Context, control string, id in
 	}
 }
 
+// osdRoleOSDLogCounts is the fixture's osd-role-osd-log receipt.
+type osdRoleOSDLogCounts struct {
+	Label    string `json:"label"`
+	Admitted bool   `json:"admitted"`
+	BadFSID  int    `json:"bad_fsid"`
+}
+
+// osdRoleOSDLog asks the fixture how often the stock osd.0 logged dropping a
+// ping from osd.<id> that carried sentFSID.
+func osdRoleOSDLog(t *testing.T, ctx context.Context, control string, id int, sentFSID string) osdRoleOSDLogCounts {
+	t.Helper()
+	if err := testcluster.RequestControl(ctx, control, "osd-role-osd-log", "osd-role-osd-log-completed", "osd-role", "0", strconv.Itoa(id), sentFSID); err != nil {
+		t.Fatal("OSD role OSD log:", err)
+	}
+	data, err := os.ReadFile(filepath.Join(control, "osd-role-osd-log.json"))
+	var counts osdRoleOSDLogCounts
+	if err != nil || json.Unmarshal(data, &counts) != nil || counts.Label != "osd-role" || !counts.Admitted {
+		t.Fatal("OSD role OSD log receipt:", err, string(data))
+	}
+	return counts
+}
+
 // osdRoleConfigEntry is one entry of `config dump --format json`.
 type osdRoleConfigEntry struct {
 	Section string `json:"section"`
@@ -741,7 +763,8 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 // authorizer, which osd.0's native verifier admits; a PING on each is
 // answered by PING_REPLY that echoes its stamps. On the back session a PING
 // with another FSID followed by a good one yields the reply to the good one
-// first, so osd.0 dropped the first (handle_osd_ping's FSID check).
+// first, and osd.0, with an owned debug_osd 20, logs that handle_osd_ping
+// dropped the first for its FSID (fixture control osd-role-osd-log).
 //
 // MGR. Before boot an MMgrOpen on a MGR session to the active MGR of the
 // subscribed MgrMap is answered with MMgrConfigure and the session is then
@@ -1245,15 +1268,44 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		}
 		dialed[channel] = s
 		ping := newPing(log.epoch(), uint32(channel))
+		var dropped func()
 		if channel == cephmsgr.OSDHeartbeatBack {
+			// A ping with another cluster's FSID gets no answer: osd.0
+			// answers the ping after it, and its debug_osd 20 line says
+			// it dropped this one. osd.0 applies the debug level
+			// asynchronously, so the wrong ping is sent again until the
+			// line appears; none of them is ever answered.
+			was := osdRoleOSDLog(t, ctx, control, id, wrongFSID).BadFSID
+			quiet := owned("osd.0", "debug_osd", "20")
 			bad := ping
-			bad.FSID[0] ^= 0xff
+			bad.FSID = parseUUID(t, wrongFSID)
 			bad.PingStamp.Nanoseconds = 99
 			if err := s.SendPing(ctx, bad); err != nil {
 				t.Fatal(err)
 			}
+			dropped = func() {
+				defer quiet()
+				deadline := time.Now().Add(time.Minute)
+				for {
+					got := osdRoleOSDLog(t, ctx, control, id, wrongFSID).BadFSID
+					if got > was {
+						t.Logf("osd.0 logged dropping the ping with FSID %s from %s (%d -> %d)", wrongFSID, entity, was, got)
+						return
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("osd.0 never logged dropping the ping with FSID %s from %s", wrongFSID, entity)
+					}
+					sleepUntil(t, ctx, time.Now().Add(3*time.Second))
+					if err := s.SendPing(ctx, bad); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 		}
 		reply := answered(channel.String(), s, ping)
+		if dropped != nil {
+			dropped()
+		}
 		if reply.UpFrom != stockNow.UpFrom {
 			t.Fatalf("%s reply from osd.0 up_from %d, native %d", channel, reply.UpFrom, stockNow.UpFrom)
 		}
