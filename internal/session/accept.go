@@ -57,8 +57,8 @@ import (
 // Stricter than native, for identity binding: the peer's HELLO entity type
 // must be an admitted peer type, the authenticated ticket must name that
 // entity type, an OSD's ticket ID must be the decimal of its CLIENT_IDENT
-// numeric ID and a client's CLIENT_IDENT numeric ID must be its ticket's
-// global ID, and a CLIENT_IDENT requiring a feature this acceptor does not
+// numeric ID and a client's or a MGR's CLIENT_IDENT numeric ID must be its
+// ticket's global ID, and a CLIENT_IDENT requiring a feature this acceptor does not
 // support is refused without a frame (native ignores the peer's required
 // mask). The caller's authorization runs last, before SERVER_IDENT; a denial
 // ends the handshake without a frame. No transport is published before
@@ -609,8 +609,9 @@ func (a *acceptor) identify(refused *bool) error {
 
 // checkIdentity binds the HELLO entity type, the authenticated ticket and
 // the CLIENT_IDENT numeric name to one entity: an OSD's numeric name is its
-// ID (the ticket's osd.<id>), a client's its global ID (a native client
-// names itself client.<global ID> once authenticated).
+// ID (the ticket's osd.<id>), a client's or a MGR's its global ID (a native
+// client names itself client.<global ID> once authenticated, and a native
+// MGR's messenger MGR(<global ID>), MgrStandby::init).
 func (a *acceptor) checkIdentity() error {
 	p := &a.peer
 	if p.Ticket.EntityType != uint32(p.PeerType) {
@@ -622,7 +623,7 @@ func (a *acceptor) checkIdentity() error {
 		if err != nil || strconv.FormatUint(id, 10) != p.Ticket.EntityID || id != p.PeerID {
 			return fmt.Errorf("%w: ticket osd.%s, identification %d", ErrPeerIdentity, p.Ticket.EntityID, p.PeerID)
 		}
-	case entityClient:
+	case entityClient, uint8(cephx.ServiceMgr):
 		if p.PeerID != p.Ticket.GlobalID {
 			return fmt.Errorf("%w: ticket global ID %d, identification %d", ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
 		}

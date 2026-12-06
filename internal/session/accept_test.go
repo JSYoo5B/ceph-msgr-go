@@ -84,6 +84,8 @@ type acceptFixture struct {
 	policy   AcceptPolicy
 	osdID    string
 	globalID uint64
+	// peerType is the HELLO and ticket entity type of osdPeer (zero: OSD).
+	peerType uint8
 	seq      uint64
 	mu       sync.Mutex
 }
@@ -113,7 +115,7 @@ func (f *acceptFixture) authorizer() *cephx.Authorizer {
 		f.t.Fatal(err)
 	}
 	c.GlobalID = f.globalID
-	c.Tickets[cephx.ServiceMgr] = cephx.Ticket{Key: f.session, SecretID: f.secretID, Blob: osdTicketBlob(f.t, f.service, f.kind, 0x52, 4, f.osdID, f.globalID), Expires: time.Now().Add(time.Hour)}
+	c.Tickets[cephx.ServiceMgr] = cephx.Ticket{Key: f.session, SecretID: f.secretID, Blob: osdTicketBlob(f.t, f.service, f.kind, 0x52, uint32(f.entity()), f.osdID, f.globalID), Expires: time.Now().Add(time.Hour)}
 	a, err := c.Authorizer(cephx.ServiceMgr)
 	if err != nil {
 		f.t.Fatal(err)
@@ -121,10 +123,21 @@ func (f *acceptFixture) authorizer() *cephx.Authorizer {
 	return a
 }
 
-// osdPeerAuth presents an OSD entity type in HELLO.
-type osdPeerAuth struct{ ServiceAuth }
+func (f *acceptFixture) entity() uint8 {
+	if f.peerType == 0 {
+		return 4
+	}
+	return f.peerType
+}
 
-func (osdPeerAuth) entityType() uint8 { return 4 }
+// osdPeerAuth presents the fixture's peer entity type (an OSD unless set)
+// in HELLO.
+type osdPeerAuth struct {
+	ServiceAuth
+	peerType uint8
+}
+
+func (a osdPeerAuth) entityType() uint8 { return a.peerType }
 
 type osdIdent struct {
 	addresses             []msgr.Address
@@ -139,7 +152,7 @@ type osdIdent struct {
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, msgr.Frame, error) {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
-	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.authorizer()}}, mode, 1<<20)
+	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.authorizer()}, f.entity()}, mode, 1<<20)
 	if err != nil {
 		return nil, msgr.Frame{}, err
 	}
@@ -512,6 +525,40 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 		}
 		if _, err := server.Write([]byte{0}); err == nil {
 			t.Fatal(name, "left the connection open")
+		}
+		client.Close()
+	}
+}
+
+// TestAcceptBindsAMgrPeerToItsTicketGlobalID checks that a MGR peer (a
+// stock MGR's tell connection to a daemon) is admitted only when its
+// CLIENT_IDENT numeric name is its ticket's global ID, as for a client.
+func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		id   uint64
+		ok   bool
+	}{{"ticket global ID", 4242, true}, {"other ID", 4243, false}} {
+		f := newAcceptFixture(t, cephx.AES, CRCMode)
+		f.peerType, f.osdID = uint8(cephx.ServiceMgr), "x"
+		f.policy.Peers = map[uint8]AcceptPeerFeatures{uint8(cephx.ServiceMgr): {MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}}
+		client, server := tcpPair(t)
+		done := f.accept(server)
+		_, reply, err := f.osdPeer(client, CRCMode, osdIdent{id: c.id, required: RequiredFeatures})
+		if c.ok {
+			if err != nil || reply.Tag != msgr.ServerIdent {
+				t.Fatalf("%s: reply %v %v", c.name, reply.Tag, err)
+			}
+			result := <-done
+			if result.err != nil || result.peer.PeerType != uint8(cephx.ServiceMgr) || result.peer.PeerID != 4242 {
+				t.Fatalf("%s: %+v %v", c.name, result.peer, result.err)
+			}
+			result.transport.Conn.Close()
+		} else {
+			if err == nil {
+				t.Fatalf("%s: got frame %d instead of a close", c.name, reply.Tag)
+			}
+			acceptRefusal(t, <-done, AcceptIdentification, true, ErrPeerIdentity)
 		}
 		client.Close()
 	}
