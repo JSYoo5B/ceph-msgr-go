@@ -55,14 +55,43 @@ const OSDMgrFeatures uint64 = MgrOSDPeerFeatures
 const OSDHeartbeatFeatures uint64 = Features
 
 // OSDPublicFeatures is what the OSD role's public acceptor advertises to
-// clients and OSD objecter peers: the base mask and OSDREPLYMUX (12),
-// admission only. librados (lossy_client(OSDREPLYMUX),
-// librados/RadosClient.cc), a stock OSD's ms_objecter (ceph_osd.cc) and a
-// stock MDS require it of an OSD; no pinned code reads it outside those
-// policies. RESEND_ON_SPLIT (21), SERVER_TENTACLE and the MOSDOp and
-// MOSDOpReply selectors change what such a peer sends and are advertised
-// with the client operations they select.
-const OSDPublicFeatures uint64 = Features | 1<<12
+// clients and OSD objecter peers (internal/osdrole, "Client operation
+// traffic at an accepting OSD"). Beyond the base mask each bit is
+// classified against what the stock peer sends or does on this session:
+//
+//   - OSDREPLYMUX (12): admission only. librados (lossy_client(OSDREPLYMUX),
+//     librados/RadosClient.cc), a stock OSD's ms_objecter (ceph_osd.cc) and
+//     a stock MDS require it of an OSD; no pinned code reads it outside
+//     those policies.
+//   - OBJECTLOCATOR (8), NEW_OSDOP_ENCODING (56), RESEND_ON_SPLIT (21 with
+//     57) and SERVER_SQUID (49 with 57): they select MOSDOp's header
+//     (messages/MOSDOp.h encode_payload: 1 without OBJECTLOCATOR, 6 without
+//     NEW_OSDOP_ENCODING, 7 without RESEND_ON_SPLIT, 8 without SERVER_SQUID,
+//     otherwise 9). With all of them a Tentacle peer writes 9/3, which the
+//     role decodes; a session without SERVER_SQUID is admitted 8/3. Bit 21
+//     also names RADOS_BACKOFF, which a stock OSD needs of a peer before
+//     it sends MOSDBackoff (PrimaryLogPG::do_request) and the role needs
+//     before SendBackoff; and OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS, which
+//     select OSDMap encodings, consumer bytes in MOSDMap.
+//   - PGID64 (9), PGPOOL3 (11) and OSDENC (13): MOSDOpReply 1 is written
+//     without PGID64, MOSDMap 1/1 without PGID64 or PGPOOL3 and 2/2 without
+//     OSDENC (messages/MOSDOpReply.h, MOSDMap.h). The role writes the
+//     current forms only.
+//   - NEW_OSDOPREPLY_ENCODING (58): MOSDOpReply 8 instead of 6. Its aliases
+//     CRUSH_TUNABLES5 (a CRUSH encoding inside OSDMaps, consumer bytes) and
+//     FS_FILE_LAYOUT_V2 (MDS messages, never on this session) change
+//     nothing else here.
+//   - SERVER_TENTACLE (50 with 57): no encoding of this session depends on
+//     it. A stock OSD rewrites an erasure-coded shard other than 0 of an
+//     MOSDOp from a peer without it (osd/OSD.cc ms_fast_dispatch); with it
+//     the shard a Tentacle peer writes is current, and the role delivers
+//     the shard as written either way.
+//
+// OSD_CACHEPOOL (35) is not advertised: a stock OSD answers -EOPNOTSUPP to
+// an operation on a tiered pool from a peer without it
+// (PrimaryLogPG::do_request), a rule about the peer that the consumer
+// applies to the peer's supported mask, which the session identity reports.
+const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 | 1<<21 | 1<<49 | 1<<50 | 1<<56 | 1<<58
 
 // OSDClusterFeatures is what the OSD role's cluster acceptor advertises to
 // OSD peers: the base mask and UID (0), admission only (no pinned code

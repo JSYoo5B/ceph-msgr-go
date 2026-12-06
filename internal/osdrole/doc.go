@@ -349,10 +349,10 @@
 //   - SERVER_TENTACLE {50, 57}. Not required at the handshake, but a stock OSD
 //     rewrites the shard of a fast-dispatch message from a connection without
 //     it (osd/OSD.cc lines 7624-7633 and 7714-7724), and ECSubWrite and
-//     ECSubRead select their nested versions by it (osd/ECMsgTypes.cc lines 36
-//     and 382). Deferred to part 2, which carries the erasure-coded
-//     sub-operations and their shard identity, and to part 4 for client
-//     operations.
+//     ECSubReadReply select their nested versions by it (osd/ECMsgTypes.cc
+//     lines 36 and 382; ECSubRead selects by OSD_FADVISE_FLAGS, line 200).
+//     Deferred to part 2, which carries the erasure-coded sub-operations and
+//     their shard identity, and to part 4 for client operations.
 //   - Heartbeat sessions require nothing (lossy_client(0) and
 //     stateless_server(0), ceph_osd.cc lines 614-621).
 //
@@ -608,9 +608,14 @@
 //   - MOSDRepOp, 112, 3/1 (only 3 admitted): map_epoch, min_epoch, trace,
 //     osd_reqid_t, spg_t, hobject_t, acks_wanted, version, pg_trim_to, from
 //     shard, pg_committed_to. Raw: log entries, pg_stat_t, temp object names,
-//     hit-set history; the ObjectStore::Transaction in the middle segment.
-//     ReplicatedBackend; PrimaryLogPG::do_request after
-//     PG::can_discard_replica_op, then ReplicatedBackend::_handle_message.
+//     hit-set history; the ObjectStore::Transaction, whose encoding is in the
+//     middle segment with its aligned data in the data segment, or in the
+//     data segment only when the encoding yields no separate data buffer
+//     (ReplicatedBackend::generate_subop). The header TID (the replication
+//     TID), the osd_reqid_t and the from shard are separate correlation
+//     fields, and MOSDRepOpReply copies all three. ReplicatedBackend;
+//     PrimaryLogPG::do_request after PG::can_discard_replica_op, then
+//     ReplicatedBackend::_handle_message.
 //   - MOSDRepOpReply, 113, 2/1: map_epoch, min_epoch, trace, reqid, spg_t,
 //     ack_type, result, last_complete_ondisk, from shard. ReplicatedBackend;
 //     same.
@@ -729,7 +734,8 @@
 //     MOSDBackoff decoders, watch and notify). The accepting OSD needs the
 //     opposite direction of each.
 //
-// Required scope: an OSD-role public listener path that admits clients and OSD
+// Part 4 implements this family ("Part 4" below). Required scope: an
+// OSD-role public listener path that admits clients and OSD
 // objecter peers under that policy, with the session's authenticated identity,
 // caps and negotiated features delivered beside every message; bounded MOSDOp
 // decoders for the admitted versions, with the shard semantics of
@@ -853,8 +859,10 @@
 // negotiated features beside the session. They carry no traffic of their
 // own: client operations (part 4) and peering, replication, recovery and
 // scrub (parts 2, 3 and 5) add the messages, and part 2 adds the lossless
-// cluster policy ("Decision (session)"). Until then every acceptor runs the
-// repository's stateless server policy and delivers inbound messages raw.
+// cluster policy ("Decision (session)"). Every acceptor runs the
+// repository's stateless server policy; part 4 decodes the client traffic
+// of the public acceptor, and the cluster acceptor delivers inbound
+// messages raw until part 2.
 //
 // Evidence and its limits are stated beside each test: native codec and
 // authorizer vectors in internal/msgr osd_role_native_test.go and
@@ -884,10 +892,49 @@
 // because a boot with partial feature claims changes the cluster's up-OSD
 // features for every stock reader (feature section).
 //
+// # Part 4: client operation traffic
+//
+// Part 4 is implemented in package cephmsgr: the public session of
+// OSDPeerListener carries it (osd_client_traffic.go), with the public mask
+// in internal/session osd_role_features.go and the accepting-side codecs in
+// internal/osd server.go and internal/maps osd_message_encode.go. The doc
+// comments of that code are the part's contract: which messages are
+// decoded and delivered, the explicit reply and send calls, the admitted
+// MOSDOp versions per session, the shard delivered as sent, the
+// classification of every advertised bit (OSDREPLYMUX admission-only;
+// RESEND_ON_SPLIT, RADOS_BACKOFF, SERVER_SQUID, SERVER_TENTACLE and the
+// MOSDOp, MOSDOpReply and MOSDMap selectors advertised here; OSD_CACHEPOOL
+// not advertised) and the send outcomes. The section "Client operation
+// traffic at an accepting OSD" remains the source facts it rests on.
+//
+// Evidence and its limits are stated beside each test: native vectors in
+// both directions in internal/osd server_native_test.go (MOSDOp 9, 8 and
+// a shard decoded, 7 and 6 refused; MOSDOpReply, MOSDBackoff, MWatchNotify,
+// MCommandReply and MOSDMap encoded byte for byte; the client's ACK_BLOCK
+// and MCommand decoded), and the stock-cluster run in
+// integration/osd_role_client_traffic_test.go, where stock librados and
+// the stock osd.0's Objecter (COPY_GET of a copy-from) reach a Go OSD that
+// is the only OSD of a pool, driven by the test's consumer. The consumer
+// lives beside the test, as the part-1 daemon does, not in the fixture
+// module, which does not import the library. Not observed there: an
+// erasure-coded shard from a peer without SERVER_TENTACLE, tiered pools and
+// MOSDOp 8 from a live peer.
+//
 // # Part 2: peering and replication
 //
 // Required scope: every peering and replication message on a lossless OSD
 // cluster session.
+//
+// Status. The codecs of every message below are implemented in package
+// internal/msgr (osd_peering.go, osd_replication.go, osd_ec_subop.go; their
+// doc comments state the admitted versions, the decoded identity and the
+// raw remainder), with native vectors in both directions and refusal
+// vectors in osd_peering_native_test.go. The nested ECSubRead is admitted
+// only as 3/2, because no pinned decoder reads the 2/1 form its encoder
+// writes without OSD_FADVISE_FLAGS (osd_ec_subop.go). Not implemented yet:
+// the lossless session (Decision (session)), the session-bound events,
+// replies and send outcomes, the frame vectors and the stock exchanges; the
+// cluster acceptor delivers inbound messages raw until then.
 //
 // Decision (session). The lossless session is new acceptor and connector
 // capability: the repository's Accept implements only the stateless server and
@@ -1027,7 +1074,9 @@
 // # Unverified
 //
 // Everything above is source-derived from the pinned files. Native runs were
-// made only for part 1, and what they observed is stated beside its tests.
+// made for parts 1 and 4, and for the part-2 codecs, and what they observed
+// is stated beside their tests; no stock peer exchanged part-2 messages
+// with the Go OSD.
 // Not observed: whether stock MONs, MGRs and OSDs admit a session that
 // advertises exactly the admission-only bits above, and their refusals of the
 // deferred bits; whether assert is active in the release image; the exact
