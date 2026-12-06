@@ -136,7 +136,12 @@ type MonKeyServer interface {
 	StartSession(entity MonEntity, globalID uint64) (uint64, error)
 	// Entity returns the entity's secrets; false for an unknown entity.
 	Entity(entity MonEntity) (MonEntitySecrets, bool)
-	// UsedPendingKey reports that entity proved its pending secret.
+	// UsedPendingKey reports that the server fell back to entity's pending
+	// secret because the current one did not match (native
+	// note_used_pending_key in CephxServiceHandler::handle_request). It is
+	// called before the proof made with the pending secret is compared, so
+	// the attempt may still be refused: it is not verified proof, and not a
+	// completed rotation.
 	UsedPendingKey(entity MonEntity)
 	// ServiceSecret is the current secret of a service (entity type).
 	ServiceSecret(service uint32) (MonServiceSecret, bool)

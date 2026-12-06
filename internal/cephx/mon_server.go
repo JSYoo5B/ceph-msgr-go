@@ -45,7 +45,8 @@ import (
 //     2 the other_keys mask; versions below 3 may omit the old ticket). The
 //     proof must equal cephx_calc_client_server_challenge of the entity's
 //     secret, or else of its pending secret (the consumer is told through
-//     UsedPendingKey); otherwise -EACCES, as is an unknown entity. The old
+//     UsedPendingKey when the pending secret is tried, before that
+//     comparison); otherwise -EACCES, as is an unknown entity. The old
 //     ticket then decides the global-ID status: a new ID requires no ticket
 //     (-EINVAL for a superfluous one) and becomes NEW_OK, or NEW_NOT_EXPOSED
 //     for a request that may omit it; a reclaimed ID requires a ticket sealed
@@ -155,7 +156,12 @@ type MonKeyServer interface {
 	StartSession(entity EntityName, globalID uint64) (uint64, error)
 	// Entity returns the entity's secrets, or false for an unknown entity.
 	Entity(entity EntityName) (MonEntitySecrets, bool)
-	// UsedPendingKey reports that entity proved its pending secret.
+	// UsedPendingKey reports that the server fell back to entity's pending
+	// secret because the current one did not match (native
+	// note_used_pending_key in CephxServiceHandler::handle_request). It is
+	// called before the proof made with the pending secret is compared, so
+	// the attempt may still be refused: it is not verified proof, and not a
+	// completed rotation.
 	UsedPendingKey(entity EntityName)
 	// ServiceSecret is the current secret of service (CEPH_ENTITY_TYPE).
 	ServiceSecret(service uint32) (MonServiceSecret, bool)
