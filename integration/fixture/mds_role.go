@@ -75,17 +75,21 @@ type mdsRoleReceiptData struct {
 }
 
 // mdsRoleTellPython asks one MDS a `session ls` through Client::mds_command
-// on an initialized, unmounted libcephfs client.
+// on an initialized, unmounted libcephfs client. The pinned binding
+// (src/pybind/cephfs/cephfs.pyx, LibCephFS.mds_command) takes the command
+// as one JSON string and returns (status, output, status string), whatever
+// its docstring says.
 const mdsRoleTellPython = `import cephfs, json, sys
 fs = cephfs.LibCephFS(conffile='/etc/ceph/ceph.conf', auth_id='admin')
 fs.conf_set('client_mount_timeout', '30')
 fs.conf_set('rados_mon_op_timeout', '30')
 fs.init()
 try:
-    ret, outb, outs = fs.mds_command(sys.argv[1], [json.dumps({'prefix': 'session ls'})], b'')
+    ret, outb, outs = fs.mds_command(sys.argv[1], json.dumps({'prefix': 'session ls'}), b'')
 finally:
     fs.shutdown()
-print(json.dumps({'ret': ret, 'outs': outs, 'outb': outb.decode('utf-8', 'replace')}))
+text = lambda v: v.decode('utf-8', 'replace') if isinstance(v, bytes) else str(v)
+print(json.dumps({'ret': ret, 'outs': text(outs), 'outb': text(outb)}))
 `
 
 func (c *fixtureCluster) mdsRoleSave(out string, r mdsRoleReceiptData) error {

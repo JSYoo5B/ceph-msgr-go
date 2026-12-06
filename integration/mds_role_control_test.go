@@ -30,7 +30,7 @@ import (
 const (
 	mdsStateBoot    = -4
 	mdsStateStandby = -5
-	mdsStateReplay  = -8
+	mdsStateReplay  = 8
 )
 
 // mdsRoleReceipt is the public receipt of the fixture control mds-role
@@ -609,15 +609,12 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		self, null := consumer.lastSelf()
 		return self != nil && !null && self.GID == gid && self.State == mdsStateStandby && self.Rank == -1
 	})
-	var standbySeq uint64
-	consumer.until(t, ctx, "a beacon reply in the standby state", func() bool {
-		for seq := range consumer.replies {
-			if consumer.state == mdsStateStandby && seq > standbySeq {
-				standbySeq = seq
-			}
-		}
-		return standbySeq != 0
-	})
+	// The consumer now beacons in the standby state the MON published.
+	standbySeq := consumer.beat(ctx, nil)
+	if standbySeq == 0 {
+		t.Fatal("standby beacon not sent")
+	}
+	consumer.until(t, ctx, "the reply to a standby beacon", func() bool { _, ok := consumer.replies[standbySeq]; return ok })
 	t.Logf("standby beacon seq %d answered with the same seq", standbySeq)
 
 	// A beacon with another FSID is ignored.
@@ -706,7 +703,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	received := slices.Clone(tells)
 	tellsMu.Unlock()
 	if tell.Error != "" || tell.Tell == nil || tell.Tell.Return != 0 || tell.Tell.Output != "[]" || len(received) != 1 || !strings.Contains(received[0], "session ls") || !strings.HasPrefix(received[0], "client.admin ") {
-		t.Fatalf("tell through libcephfs: %+v, acceptor received %v", tell, received)
+		t.Fatalf("tell through libcephfs: %+v %+v, acceptor received %v", tell, tell.Tell, received)
 	}
 	t.Logf("libcephfs mds_command reached the acceptor: %s", received[0])
 
@@ -784,10 +781,10 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 		return false
 	})
-	if ranked.Self.State != mdsStateReplay || ranked.Update.MapFSName != started.Filesystem || ranked.NullEpoch {
-		t.Fatalf("rank assignment %+v in %q epoch %d", *ranked.Self, ranked.Update.MapFSName, ranked.Update.Epoch)
+	if ranked.Self.State != mdsStateReplay || ranked.Update.Map.Name != started.Filesystem || ranked.NullEpoch {
+		t.Fatalf("rank assignment %+v in %q epoch %d", *ranked.Self, ranked.Update.Map.Name, ranked.Update.Epoch)
 	}
-	t.Logf("MDSMap %s epoch %d: GID %d rank %d state %d incarnation %d", ranked.Update.MapFSName, ranked.Update.Epoch, gid, ranked.Self.Rank, ranked.Self.State, ranked.Self.Incarnation)
+	t.Logf("MDSMap %s epoch %d: GID %d rank %d state %d incarnation %d", ranked.Update.Map.Name, ranked.Update.Epoch, gid, ranked.Self.Rank, ranked.Self.State, ranked.Self.Incarnation)
 	if err := daemon.SetMessengerName(0); err != nil {
 		t.Fatal(err)
 	}
