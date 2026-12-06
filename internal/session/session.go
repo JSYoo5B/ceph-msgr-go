@@ -197,6 +197,11 @@ func (s *Session) RemoteAddr() net.Addr {
 	defer s.mu.Unlock()
 	return s.transport.Conn.RemoteAddr()
 }
+func (s *Session) LocalAddr() net.Addr {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.transport.Conn.LocalAddr()
+}
 func (s *Session) Err() error { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
 func (s *Session) Wait() {
 	// Fail closes admission under mu before done, so Start cannot add workers

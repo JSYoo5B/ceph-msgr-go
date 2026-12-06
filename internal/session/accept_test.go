@@ -139,7 +139,7 @@ type osdIdent struct {
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, msgr.Frame, error) {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
-	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.authorizer()}}, mode, 1<<20)
+	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.authorizer()}}, mode, 1<<20, 0)
 	if err != nil {
 		return nil, msgr.Frame{}, err
 	}

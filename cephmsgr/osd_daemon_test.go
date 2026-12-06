@@ -1,0 +1,494 @@
+package cephmsgr
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+)
+
+// The OSD role against Go peers: a synthetic MON (fakeMgrMon), the MGR
+// role's MgrListener as the MGR and another OSDDaemon as the heartbeat
+// peer. They share the Go codecs and CephX implementation, so these tests
+// check identity, routing, lifetime and cleanup, not wire compatibility;
+// the native vectors in internal/msgr and the native integration tests
+// cover that.
+
+const fakeMonEndpoint = "192.0.2.1:3300"
+
+// osdServiceTickets issues the extra tickets of an OSD daemon: MGR and OSD
+// service tickets whose blobs are real ticket info for osd.<entity>, sealed
+// with the fake MON's rotating secret 5, and an opaque MON ticket.
+func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
+	return func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
+		if ttl == 0 {
+			ttl = time.Hour
+		}
+		out := wire.Encoder{}
+		out.U8(1)
+		out.U32(3)
+		for _, service := range []uint32{cephx.ServiceMgr, cephx.ServiceOSD, cephx.ServiceMon} {
+			e := wire.Encoder{}
+			e.U8(1)
+			e.Raw(encoded)
+			e.U32(uint32(ttl / time.Second))
+			e.U32(uint32(ttl % time.Second))
+			encrypted, err := key.Seal(4, e.Data)
+			if err != nil {
+				return nil, err
+			}
+			blob := wire.Encoder{}
+			blob.U8(1)
+			blob.U64(5)
+			blob.Bytes(peerTicketInfo(t, key, encoded, cephx.ServiceOSD, entity, 4242))
+			out.U32(service)
+			out.U8(1)
+			out.Bytes(encrypted)
+			out.U8(0)
+			out.Bytes(blob.Data)
+		}
+		return out.Data, nil
+	}
+}
+
+func newFakeOSDMon(t *testing.T, id, ticketEntity string) *fakeMgrMon {
+	f := newFakeMgrMon(t)
+	f.entity, f.name, f.services = cephx.ServiceOSD, id, cephx.OSDDaemonServices
+	f.extraTickets = osdServiceTickets(t, ticketEntity)
+	f.serverFeatures = session.OSDMonFeatures
+	return f
+}
+
+var testOSDPublic = []OSDAddress{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}, {Type: 1, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6801")}}
+
+func dialTestOSDDaemon(t *testing.T, f *fakeMgrMon, id string) *OSDDaemon {
+	t.Helper()
+	key, _ := mockCredential()
+	options := OSDDaemonOptions{Monitors: []string{fakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
+		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
+		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			if endpoint == fakeMonEndpoint {
+				client, peer := net.Pipe()
+				go f.serve(peer)
+				return client, nil
+			}
+			var d net.Dialer
+			return d.DialContext(ctx, network, endpoint)
+		}}
+	o, err := DialOSDDaemon(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { o.Close() })
+	return o
+}
+
+func bounded(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func TestDialOSDDaemonRefusesInvalidIdentities(t *testing.T) {
+	key, _ := mockCredential()
+	for name, options := range map[string]OSDDaemonOptions{
+		"not an OSD":       {Identity: "mgr.x", PublicAddresses: testOSDPublic},
+		"leading zero":     {Identity: "osd.07", PublicAddresses: testOSDPublic},
+		"negative":         {Identity: "osd.-1", PublicAddresses: testOSDPublic},
+		"no address":       {Identity: "osd.1"},
+		"blank address":    {Identity: "osd.1", PublicAddresses: []OSDAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}},
+		"bad address type": {Identity: "osd.1", PublicAddresses: []OSDAddress{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}},
+	} {
+		options.Monitors, options.Key = []string{fakeMonEndpoint}, key
+		options.DialContext = func(context.Context, string, string) (net.Conn, error) {
+			t.Fatal(name, "dialed")
+			return nil, nil
+		}
+		if _, err := DialOSDDaemon(context.Background(), options); err == nil {
+			t.Fatal(name, "accepted")
+		}
+	}
+}
+
+func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	o := dialTestOSDDaemon(t, f, "3")
+	if id := o.Identity(); id.Entity != "osd.3" || id.ID != 3 || id.GlobalID != 4242 {
+		t.Fatal("identity", id)
+	}
+	m, err := o.Monitor(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := f.next(t)
+	f.mu.Lock()
+	hello, idents := append([]uint8(nil), f.hello...), append([][]msgr.Address(nil), f.idents...)
+	f.mu.Unlock()
+	if len(hello) == 0 || hello[0] != entityOSD || len(idents) == 0 || !reflect.DeepEqual(idents[0], testOSDPublic) {
+		t.Fatal("presented identity", hello, idents)
+	}
+	if o.State().Monitor.Features == 0 || m.Features() == 0 {
+		t.Fatal("no negotiated features")
+	}
+	down := OSDMarkMeDown{PaxosVersion: 41, FSID: f.fsid, TargetOSD: 3, TargetAddrs: testOSDPublic, Epoch: 41, RequestAck: true}
+	if err := m.SendMarkMeDown(bounded(t), down); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SendFull(bounded(t), OSDFull{PaxosVersion: 41, MapEpoch: 41, State: 2}); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := msgr.EncodeOSDMarkMeDown(down, 1<<20)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		f.mu.Lock()
+		got := append([]msgr.MessageData(nil), f.other...)
+		f.mu.Unlock()
+		var types []uint16
+		for _, m := range got {
+			if m.Type != msgr.SubscribeMessage {
+				types = append(types, m.Type)
+			}
+		}
+		if len(types) == 2 {
+			if types[0] != msgr.OSDMarkMeDownMessage || types[1] != msgr.OSDFullMessage {
+				t.Fatal("sent types", types)
+			}
+			for _, m := range got {
+				if m.Type == msgr.OSDMarkMeDownMessage && (string(m.Front) != string(want.Front) || m.Version != 4 || m.CompatVersion != 3) {
+					t.Fatal("MOSDMarkMeDown differs from the encoder")
+				}
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("MON received", types)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The MON's echo is decoded; an unknown type is delivered raw, in order.
+	if err := conn.push(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.push(msgr.MessageData{Type: 999, Version: 3, CompatVersion: 1, Front: []byte{7}}); err != nil {
+		t.Fatal(err)
+	}
+	echo, err := m.Next(bounded(t))
+	if err != nil || echo.Peer != entityMON || echo.MarkMeDown == nil || !reflect.DeepEqual(*echo.MarkMeDown, down) {
+		t.Fatal("echo", echo, err)
+	}
+	raw, err := m.Next(bounded(t))
+	if err != nil || raw.Type != 999 || string(raw.Front) != "\x07" || raw.MarkMeDown != nil {
+		t.Fatal("raw", raw, err)
+	}
+	// A malformed message of a decoded type ends the session; the handle
+	// then reports the end and refuses sends without writing.
+	if err := conn.push(msgr.MessageData{Type: msgr.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Next(bounded(t)); !errors.Is(err, ErrOSDMonitorExpired) {
+		t.Fatal("after malformed MOSDScrub2", err)
+	}
+	if err := m.SendFull(bounded(t), OSDFull{}); !errors.Is(err, ErrOSDMonitorExpired) || !errors.Is(err, ErrNotSent) {
+		t.Fatal("send through an ended session", err)
+	}
+	// The daemon reconnects with the same identity and sends nothing on
+	// the consumer's behalf.
+	next, err := o.Monitor(bounded(t))
+	if err != nil || next.Generation() <= m.Generation() {
+		t.Fatal("replacement session", err)
+	}
+}
+
+func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	o := dialTestOSDDaemon(t, f, "3")
+	m, err := o.Monitor(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SendBoot(bounded(t), OSDBoot{Superblock: []byte{11, 5, 9, 0, 0, 0}}); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("truncated superblock", err)
+	}
+	pg := PGID{Pool: 1, Seed: 2}
+	if err := m.SendPGTemp(bounded(t), OSDPGTemp{PGTemp: []OSDPGTempEntry{{PG: pg}, {PG: pg}}}); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("duplicate pg_temp key", err)
+	}
+}
+
+func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
+	fixture := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newFakeOSDMon(t, "3", "3")
+	o := dialTestOSDDaemon(t, f, "3")
+	addresses := fixture.listener.State().Advertised
+	// The MGR publishes its side before the OSD checks SERVER_IDENT; the
+	// OSD then drops the connection.
+	if _, err := o.DialManager(bounded(t), 4243, addresses); err == nil {
+		t.Fatal("a MGR naming another global ID was admitted")
+	}
+	stale, err := fixture.listener.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-stale.Done()
+	s, err := o.DialManager(bounded(t), fixture.daemon.Identity().GlobalID, addresses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := fixture.listener.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(wireAddresses(id.Addresses), testOSDPublic) {
+		t.Fatal("MGR saw", id)
+	}
+	if err := s.SendOpen(bounded(t), []byte("config"), nil); err != nil {
+		t.Fatal(err)
+	}
+	in, err := peer.Next(bounded(t))
+	if err != nil || in.Open == nil || in.Open.DaemonName != "3" || in.Open.ServiceDaemon || string(in.Open.Config) != "config" {
+		t.Fatal("open", in, err)
+	}
+	if err := peer.Configure(bounded(t), MgrConfigure{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Next(bounded(t))
+	if err != nil || c.Peer != entityMGR || c.MgrConfigure == nil || c.MgrConfigure.StatsPeriod != 5*time.Second {
+		t.Fatal("configure", c, err)
+	}
+	// Reports are checked against the session's declarations before they
+	// are sent: a stock MGR aborts on packed counters it cannot read.
+	packed := func(values ...uint64) []byte {
+		e := wire.Encoder{}
+		for _, v := range values {
+			e.U64(v)
+		}
+		out := wire.Encoder{}
+		out.Struct(1, 1, e.Data)
+		return out.Data
+	}
+	declare := []MgrPerfCounterType{{Version: 3, Path: "osd.op", Type: 2, Priority: 5}}
+	for name, r := range map[string]MgrDaemonReport{
+		"empty packed":         {DaemonName: "3"},
+		"missing value":        {DaemonName: "3", Declare: declare, Packed: packed()},
+		"value without a path": {DaemonName: "3", Packed: packed(1)},
+	} {
+		if err := s.SendReport(bounded(t), r); !errors.Is(err, ErrOSDControlContent) {
+			t.Fatal(name, err)
+		}
+	}
+	// A report the encoder refuses, or one never written, leaves the
+	// declarations as they were: the value of a path the MGR never saw
+	// declared is still refused, and the corrected report declares it.
+	badMetric := MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &msgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	if err := s.SendReport(bounded(t), badMetric); !errors.Is(err, ErrMgrReportContent) {
+		t.Fatal("encoder refusal", err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, ErrNotSent) {
+		t.Fatal("canceled send", err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("an unsent declaration was kept", err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("a declared path without its value", err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []uint64{7, 8} {
+		in, err := peer.Next(bounded(t))
+		if err != nil || in.Report == nil || len(in.Report.Counters) != 1 || in.Report.Counters[0].Path != "osd.op" || in.Report.Counters[0].Value != want {
+			t.Fatal("report", in, err)
+		}
+	}
+	// Closing the daemon ends the MGR session and joins it.
+	o.Close()
+	select {
+	case <-s.Done():
+	default:
+		t.Fatal("MGR session outlived the daemon's Close")
+	}
+	if _, err := s.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
+		t.Fatal("after Close", err)
+	}
+	if err := s.SendOpen(bounded(t), nil, nil); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, ErrNotSent) {
+		t.Fatal("send after Close", err)
+	}
+}
+
+type heartbeatPair struct {
+	server, client *OSDDaemon
+	listener       *OSDHeartbeatListener
+	address        OSDAddress
+}
+
+func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.Context, OSDHeartbeatIdentity) error) *heartbeatPair {
+	t.Helper()
+	p := &heartbeatPair{server: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3"), client: dialTestOSDDaemon(t, newFakeOSDMon(t, "7", clientTicket), "7")}
+	if _, err := p.server.WaitRotatingKeys(bounded(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.address = OSDAddress{Type: 2, Nonce: 99, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
+	p.listener, err = p.server.ListenHeartbeat(OSDHeartbeatListenerOptions{Listener: bound, Channel: OSDHeartbeatBack, Addresses: []OSDAddress{p.address}, Authorize: authorize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.listener.Close() })
+	return p
+}
+
+var testHeartbeatSelf = []OSDAddress{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("127.0.0.1:0")}}
+
+func allowHeartbeat(context.Context, OSDHeartbeatIdentity) error { return nil }
+
+func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
+	p := newHeartbeatPair(t, "7", allowHeartbeat)
+	// The listener publishes its side before the dialer checks
+	// SERVER_IDENT; the dialer then drops the connection.
+	if _, err := p.client.DialHeartbeat(bounded(t), OSDHeartbeatBack, 4, p.address, testHeartbeatSelf); err == nil {
+		t.Fatal("a peer naming another OSD ID was admitted")
+	}
+	stale, err := p.listener.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stale.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
+		t.Fatal("dropped session", err)
+	}
+	client, err := p.client.DialHeartbeat(bounded(t), OSDHeartbeatBack, 3, p.address, testHeartbeatSelf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := p.listener.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, cid := server.Identity(), client.Identity()
+	if !sid.Accepted || sid.Channel != OSDHeartbeatBack || sid.PeerID != 7 || !sid.IdentityBound || sid.Entity != "osd.7" ||
+		sid.Caps.Text != "allow profile osd" || !reflect.DeepEqual(sid.Addresses, testHeartbeatSelf) || sid.Target != p.address ||
+		sid.Local != p.address.Endpoint || sid.Remote != cid.Local {
+		t.Fatal("accepted identity", sid)
+	}
+	if cid.Accepted || cid.PeerID != 3 || cid.IdentityBound || cid.Remote != p.address.Endpoint || cid.Features != sid.Features {
+		t.Fatal("dialed identity", cid)
+	}
+	delta := msgr.SpanOf(-2500 * time.Microsecond)
+	ping := OSDPing{FSID: [16]byte{1}, MapEpoch: 9, Op: OSDPingOpPing, PingStamp: UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
+		MonoPingStamp: msgr.SpanOf(time.Second), MonoSendStamp: msgr.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: OSDHeartbeatPadding(2000)}
+	if err := client.SendPing(bounded(t), ping); err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.Next(bounded(t))
+	if err != nil || in.Peer != entityOSD || in.Ping == nil || !reflect.DeepEqual(*in.Ping, ping) || len(in.Front) != 2000+4+4+16+9 {
+		t.Fatal("received ping", in.Ping, len(in.Front), err)
+	}
+	reply := ping
+	reply.Op, reply.DeltaUB = OSDPingOpReply, nil
+	if err := server.SendPing(bounded(t), reply); err != nil {
+		t.Fatal(err)
+	}
+	if in, err := client.Next(bounded(t)); err != nil || in.Ping == nil || in.Ping.Op != OSDPingOpReply {
+		t.Fatal("received reply", in, err)
+	}
+	// The dialer's end is observed, never judged: the accepted session
+	// reports its end and refuses sends without writing.
+	client.Close()
+	if _, err := server.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
+		t.Fatal("after the peer closed", err)
+	}
+	if err := server.SendPing(bounded(t), reply); !errors.Is(err, ErrOSDPeerExpired) {
+		t.Fatal("send after the peer closed", err)
+	}
+	// The server daemon's Close ends its listener.
+	p.server.Close()
+	if _, err := p.listener.Accept(bounded(t)); !errors.Is(err, ErrClosed) {
+		t.Fatal("accept after the daemon's Close", err)
+	}
+	if !p.listener.State().Closed {
+		t.Fatal("listener outlived the daemon")
+	}
+}
+
+func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testing.T) {
+	// A ticket for osd.8 presenting numeric name 7 is admitted with the
+	// disagreement reported, as a stock OSD admits it.
+	p := newHeartbeatPair(t, "8", allowHeartbeat)
+	client, err := p.client.DialHeartbeat(bounded(t), OSDHeartbeatBack, 3, p.address, testHeartbeatSelf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	server, err := p.listener.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := server.Identity(); id.PeerID != 7 || id.IdentityBound || id.Entity != "osd.8" {
+		t.Fatal("unbound identity", id)
+	}
+
+	denied := newHeartbeatPair(t, "7", nil)
+	if _, err := denied.client.DialHeartbeat(bounded(t), OSDHeartbeatBack, 3, denied.address, testHeartbeatSelf); err == nil {
+		t.Fatal("a listener without Authorize admitted a peer")
+	}
+	refusal, err := denied.listener.NextRefusal(bounded(t), 0)
+	if err != nil || !refusal.Refused || refusal.Entity != "osd.7" || !errors.Is(refusal.Err, ErrOSDPeerDenied) {
+		t.Fatal("refusal", refusal, err)
+	}
+	if s := denied.listener.State(); s.Accepted != 0 || s.Refused != 1 {
+		t.Fatal("state", s)
+	}
+}
+
+func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
+	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
+	address := []OSDAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6802")}}
+	for name, options := range map[string]OSDHeartbeatListenerOptions{
+		"no channel":   {Addresses: address},
+		"no addresses": {Channel: OSDHeartbeatFront},
+		"timeouts":     {Channel: OSDHeartbeatFront, Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second},
+		"pending":      {Channel: OSDHeartbeatFront, Addresses: address, MaxPeers: 1, MaxPendingPeers: 2},
+	} {
+		bound, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		options.Listener = bound
+		if _, err := o.ListenHeartbeat(options); err == nil {
+			t.Fatal(name, "accepted")
+		}
+		if _, err := bound.Accept(); err == nil {
+			t.Fatal(name, "left the listener open")
+		}
+	}
+}
+
+// TestOSDControlKeepsEveryRawSegment delivers a message of a type the
+// library does not decode with all three segments, as owned copies.
+func TestOSDControlKeepsEveryRawSegment(t *testing.T) {
+	m := msgr.MessageData{Type: 0x7fff, Version: 2, CompatVersion: 1, Front: []byte("front"), Middle: []byte("middle"), Data: []byte("data")}
+	out, err := decodeOSDControl(m, entityMON, 1, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Front[0], m.Middle[0], m.Data[0] = 'x', 'x', 'x'
+	if string(out.Front) != "front" || string(out.Middle) != "middle" || string(out.Data) != "data" || out.Version != 2 || out.CompatVersion != 1 {
+		t.Fatalf("delivered %+v", out)
+	}
+}

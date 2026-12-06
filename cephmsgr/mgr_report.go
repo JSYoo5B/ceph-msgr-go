@@ -181,30 +181,37 @@ func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport)
 	if err != nil {
 		return err
 	}
+	return d.monitorSend(ctx, m.session, message, expired)
+}
+
+// monitorSend writes one message on MON session s with the admission and
+// outcome rules of SendReport; expire wraps the cause of a session that has
+// ended. It serves every daemon role's MON session handles.
+func (d *MgrDaemon) monitorSend(ctx context.Context, s *session.Session, message msgr.MessageData, expire func(error) error) error {
 	done := ctx.Done()
 	send, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	entry := &mgrMonitorSend{session: m.session, cancel: cancel}
+	entry := &mgrMonitorSend{session: s, cancel: cancel}
 	d.mu.Lock()
 	switch {
 	case d.terminalLocked() != nil:
 		cause := d.terminalLocked()
 		d.mu.Unlock()
-		return expired(cause)
-	case !d.ownsLocked(m.session) || !d.monReady:
-		cause := m.session.Err()
+		return expire(cause)
+	case !d.ownsLocked(s) || !d.monReady:
+		cause := s.Err()
 		d.mu.Unlock()
 		if cause == nil {
-			cause = errors.New("ceph: MGR daemon MON session replaced")
+			cause = errors.New("ceph: daemon MON session replaced")
 		}
-		return expired(cause)
+		return expire(cause)
 	case signaled(done):
 		d.mu.Unlock()
 		return notSent(ctx.Err())
 	}
 	d.sends[entry] = struct{}{}
 	d.mu.Unlock()
-	err = m.session.Deliver(send, message)
+	err := s.Deliver(send, message)
 	d.mu.Lock()
 	delete(d.sends, entry)
 	d.mu.Unlock()
@@ -225,9 +232,9 @@ func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport)
 		}
 		return err
 	case errors.Is(err, ErrNotSent) && withdrawn != nil:
-		return expired(withdrawn)
-	case errors.Is(err, ErrNotSent) && ctx.Err() == nil && m.session.Err() != nil:
-		return expired(m.session.Err())
+		return expire(withdrawn)
+	case errors.Is(err, ErrNotSent) && ctx.Err() == nil && s.Err() != nil:
+		return expire(s.Err())
 	}
 	return err
 }
