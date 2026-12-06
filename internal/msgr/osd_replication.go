@@ -151,8 +151,8 @@ var (
 
 // EncodeOSDRepOp builds MOSDRepOp 3/1 with the header TID op.TID.
 func EncodeOSDRepOp(op OSDRepOp, limit uint32) (MessageData, error) {
-	if err := osdPeerBound(limit, len(op.LogEntries), len(op.PGStats), len(op.NewTempObject), len(op.DiscardTempObject),
-		len(op.HitSetHistory), len(op.Middle), len(op.Data)); err != nil {
+	if err := osdPeerBound(limit, hobjectWireSize(op.Object), len(op.LogEntries), len(op.PGStats), len(op.NewTempObject),
+		len(op.DiscardTempObject), len(op.HitSetHistory), len(op.Middle), len(op.Data)); err != nil {
 		return MessageData{}, err
 	}
 	if err := errors.Join(osdPeerRaw("pg_stats", op.PGStats, pgStatVersion), osdPeerRaw("new_temp_oid", op.NewTempObject, hobjectVersion),

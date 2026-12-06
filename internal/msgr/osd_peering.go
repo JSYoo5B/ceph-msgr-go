@@ -311,8 +311,10 @@ func osdPeerDecoder(m MessageData, h osdPeerHeader, limit uint32) (*wire.Decoder
 	return wire.NewDecoderLimit(m.Front, limit), nil
 }
 
-// osdPeerBound refuses consumer content whose raw parts alone exceed limit,
-// before anything is copied.
+// osdPeerBound refuses consumer content whose variable parts (raw
+// structures, segments and strings) alone exceed limit, before anything is
+// copied; the fixed fields add a constant, and osdPeerMessage checks the
+// built message exactly.
 func osdPeerBound(limit uint32, sizes ...int) error {
 	var total uint64
 	for _, n := range sizes {
@@ -394,6 +396,13 @@ func decodeOSDReqID(d *wire.Decoder) OSDReqID {
 	r := OSDReqID{NameType: p.U8(), NameNum: int64(p.U64()), TID: p.U64(), Inc: int32(p.U32())}
 	exactEnd(d, p)
 	return r
+}
+
+// hobjectWireSize is the encoded size of o as encodeHObject writes it,
+// computed without building it: the structure header and length, key,
+// name, snap, hash, max, namespace and pool.
+func hobjectWireSize(o HObject) int {
+	return 6 + 4 + len(o.Key) + 4 + len(o.Name) + 8 + 4 + 1 + 4 + len(o.Namespace) + 8
 }
 
 func encodeHObject(e *wire.Encoder, o HObject) {
