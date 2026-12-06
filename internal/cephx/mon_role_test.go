@@ -416,3 +416,23 @@ func TestMonAuthServerRefusals(t *testing.T) {
 		t.Fatal("rotating request before authentication")
 	}
 }
+
+func TestKeyringValueRoundTrips(t *testing.T) {
+	for _, kind := range []uint16{AES, AES256K} {
+		k, err := GenerateKey(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := k.KeyringValue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := ParseKey(v)
+		if err != nil || back.kind != k.kind || !bytes.Equal(back.secret, k.secret) {
+			t.Fatalf("type %d: %v", kind, err)
+		}
+	}
+	if _, err := (Key{}).KeyringValue(); !errors.Is(err, ErrKey) {
+		t.Fatal(err)
+	}
+}

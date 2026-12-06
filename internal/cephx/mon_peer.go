@@ -86,7 +86,7 @@ func newSelfAuthorizer(random io.Reader, now time.Time, service uint32, secret K
 		return nil, err
 	}
 	issued := issuedTicket{Name: MonName, Created: now, Expires: now.Add(ticket.TTL), AllowAll: ticket.AllowAll, Caps: ticket.Caps}
-	blob, err := sealTicketBlob(secret, secretID, issued, sessionKey)
+	blob, err := sealTicketBlob(random, secret, secretID, issued, sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func newSelfAuthorizer(random io.Reader, now time.Time, service uint32, secret K
 	e.U64(0)
 	e.U32(service)
 	t.encode(&e)
-	return &Authorizer{ticket: t, base: e.Data, nonce: nonce}, nil
+	return &Authorizer{ticket: t, base: e.Data, nonce: nonce, random: random}, nil
 }
 
 // MonSecretLookup returns the consumer's current mon. secret, or false.

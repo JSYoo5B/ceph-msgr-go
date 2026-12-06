@@ -223,7 +223,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 		e := wire.Encoder{}
 		e.U8(1)
 		e.U64(v.challenge)
-		challenge, err := sessionKey.Seal(usageAuthorizeChallenge, e.Data)
+		challenge, err := sessionKey.sealFrom(v.random, usageAuthorizeChallenge, e.Data)
 		if err != nil {
 			return nil, false, err
 		}
@@ -249,7 +249,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 		e.Bytes(secret)
 		v.secret = secret
 	}
-	sealed, err := sessionKey.Seal(usageAuthorizeReply, e.Data)
+	sealed, err := sessionKey.sealFrom(v.random, usageAuthorizeReply, e.Data)
 	if err != nil {
 		return nil, false, err
 	}

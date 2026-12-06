@@ -173,7 +173,7 @@ func (t issuedTicket) encode(e *wire.Encoder) error {
 
 // sealTicketBlob builds the encoded CephXTicketBlob of t and sessionKey
 // sealed with serviceSecret under secretID.
-func sealTicketBlob(serviceSecret Key, secretID uint64, t issuedTicket, sessionKey Key) ([]byte, error) {
+func sealTicketBlob(random io.Reader, serviceSecret Key, secretID uint64, t issuedTicket, sessionKey Key) ([]byte, error) {
 	info := wire.Encoder{}
 	info.U8(ticketInfoVersion)
 	if err := t.encode(&info); err != nil {
@@ -182,7 +182,7 @@ func sealTicketBlob(serviceSecret Key, secretID uint64, t issuedTicket, sessionK
 	if err := encodeKey(&info, sessionKey, t.Created); err != nil {
 		return nil, err
 	}
-	sealed, err := serviceSecret.Seal(usageTicketInfo, info.Data)
+	sealed, err := serviceSecret.sealFrom(random, usageTicketInfo, info.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ type issuedServiceTicket struct {
 
 // encodeServiceTicketReply appends a service ticket reply sealed for
 // principal; a non-zero blobKey seals every ticket blob with it.
-func encodeServiceTicketReply(e *wire.Encoder, principal Key, tickets []issuedServiceTicket, blobKey *Key) error {
+func encodeServiceTicketReply(random io.Reader, e *wire.Encoder, principal Key, tickets []issuedServiceTicket, blobKey *Key) error {
 	e.U8(serviceTicketReplyV1)
 	e.U32(uint32(len(tickets)))
 	for _, t := range tickets {
@@ -219,7 +219,7 @@ func encodeServiceTicketReply(e *wire.Encoder, principal Key, tickets []issuedSe
 		if err := encodeDuration(&msg, t.Validity); err != nil {
 			return err
 		}
-		sealed, err := principal.Seal(usageTicketSessionKey, msg.Data)
+		sealed, err := principal.sealFrom(random, usageTicketSessionKey, msg.Data)
 		if err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func encodeServiceTicketReply(e *wire.Encoder, principal Key, tickets []issuedSe
 		e.U8(1)
 		wrapped := wire.Encoder{}
 		wrapped.Bytes(t.Blob)
-		sealedBlob, err := blobKey.Seal(usageTicketBlob, wrapped.Data)
+		sealedBlob, err := blobKey.sealFrom(random, usageTicketBlob, wrapped.Data)
 		if err != nil {
 			return err
 		}

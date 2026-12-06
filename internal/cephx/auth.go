@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -411,6 +412,8 @@ type Authorizer struct {
 	ticket Ticket
 	base   []byte
 	nonce  uint64
+	// random supplies aes256k confounders; nil is crypto/rand.
+	random io.Reader
 }
 
 // Authorizer builds a service authorizer (CephXAuthorize v2 with nonce and
@@ -465,7 +468,11 @@ func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 		e.U8(1)
 		e.U64(nonce + 1)
 	}
-	p, err := a.ticket.Key.Seal(0x10, e.Data)
+	random := a.random
+	if random == nil {
+		random = rand.Reader
+	}
+	p, err := a.ticket.Key.sealFrom(random, 0x10, e.Data)
 	if err != nil {
 		return nil, err
 	}

@@ -373,14 +373,14 @@ func (s *MonAuthServer) authSessionKey(d *wire.Decoder, secretLength int, handsh
 		return s.fail(CodeEIO, "session key")
 	}
 	parent := issuedTicket{Name: s.entity, GlobalID: s.globalID, Created: now, Expires: now.Add(auth.TTL)}
-	blob, err := sealTicketBlob(auth.Secret, auth.ID, parent, sessionKey)
+	blob, err := sealTicketBlob(s.random, auth.Secret, auth.ID, parent, sessionKey)
 	if err != nil {
 		return s.fail(CodeEIO, "AUTH ticket")
 	}
 	e := wire.Encoder{}
 	responseHeader(&e, requestAuthSessionKey, 0)
 	entry := issuedServiceTicket{Service: ServiceAuth, SessionKey: sessionKey, Validity: auth.TTL, Created: now, Blob: blob}
-	if err := encodeServiceTicketReply(&e, used, []issuedServiceTicket{entry}, reclaimKey); err != nil {
+	if err := encodeServiceTicketReply(s.random, &e, used, []issuedServiceTicket{entry}, reclaimKey); err != nil {
 		return s.fail(CodeEIO, "AUTH ticket reply")
 	}
 	allowAll, caps, ok := s.keys.Caps(s.entity, ServiceMon)
@@ -402,7 +402,7 @@ func (s *MonAuthServer) authSessionKey(d *wire.Decoder, secretLength int, handsh
 			}
 			inner := wire.Encoder{}
 			inner.Bytes(secret)
-			sealed, err := sessionKey.Seal(usageConnectionSecret, inner.Data)
+			sealed, err := sessionKey.sealFrom(s.random, usageConnectionSecret, inner.Data)
 			if err != nil {
 				return s.fail(CodeEACCES, "connection secret")
 			}
@@ -433,7 +433,7 @@ func (s *MonAuthServer) serviceTickets(mask uint32, parent issuedTicket, keyType
 		return nil, err
 	}
 	e := wire.Encoder{}
-	if err := encodeServiceTicketReply(&e, sessionKey, tickets, nil); err != nil {
+	if err := encodeServiceTicketReply(s.random, &e, sessionKey, tickets, nil); err != nil {
 		return nil, err
 	}
 	return e.Data, nil
@@ -462,7 +462,7 @@ func (s *MonAuthServer) issue(mask uint32, parent issuedTicket, keyType uint16, 
 		ticket := parent
 		ticket.Created, ticket.Expires = now, now.Add(secret.TTL)
 		ticket.AllowAll, ticket.Caps, _ = s.keys.Caps(parent.Name, service)
-		blob, err := sealTicketBlob(secret.Secret, secret.ID, ticket, sessionKey)
+		blob, err := sealTicketBlob(s.random, secret.Secret, secret.ID, ticket, sessionKey)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -537,7 +537,7 @@ func (s *MonAuthServer) principalSessionKey(d *wire.Decoder) ([]byte, int32) {
 	}
 	e := wire.Encoder{}
 	responseHeader(&e, requestPrincipalKey, status)
-	if err := encodeServiceTicketReply(&e, sessionKey, tickets, nil); err != nil {
+	if err := encodeServiceTicketReply(s.random, &e, sessionKey, tickets, nil); err != nil {
 		return s.fail(CodeEIO, "service ticket reply")
 	}
 	return e.Data, status
@@ -571,7 +571,7 @@ func (s *MonAuthServer) rotatingKey(d *wire.Decoder) ([]byte, int32) {
 		}
 	}
 	r.U64(set.MaxVersion)
-	sealed, err := secrets.Secret.Seal(usageRotatingSecret, r.Data)
+	sealed, err := secrets.Secret.sealFrom(s.random, usageRotatingSecret, r.Data)
 	if err != nil {
 		s.lastReason = "rotating secret"
 		return e.Data, CodeEACCES
