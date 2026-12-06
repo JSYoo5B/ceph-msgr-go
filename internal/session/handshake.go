@@ -484,6 +484,7 @@ const (
 	lossyHandshake handshakePolicy = iota
 	freshMDSHandshake
 	freshCephFSHandshake
+	monMgrcHandshake
 )
 
 // handshake is the single owner of conn during setup. It alone installs and
@@ -885,6 +886,11 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	ident := wire.Encoder{}
 	msgr.EncodeAddresses(&ident, presented)
 	target.Encode(&ident)
+	if named, ok := auth.(interface{ clientIdentName() (uint64, bool) }); ok && self == nil {
+		if n, ok := named.clientIdentName(); ok {
+			name = n
+		}
+	}
 	ident.U64(name)
 	ident.U64(globalSeq)
 	supportedFeatures, requiredFeatures := handshakeFeatures(role, auth)
@@ -892,6 +898,14 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 		supportedFeatures, requiredFeatures = self.Supported, self.Required
 	}
 	flags, cookie := sessionFlagLossy, uint64(0)
+	if policy == monMgrcHandshake {
+		// Native default Policy(): not lossy, so flags 0 and a cookie.
+		supportedFeatures, requiredFeatures = MonMgrcFeatures, RequiredFeatures
+		if cookie, err = newCookie(); err != nil {
+			return admission{}, err
+		}
+		flags = 0
+	}
 	if policy == freshMDSHandshake || policy == freshCephFSHandshake {
 		// Pinned ProtocolV2.cc:1963-1980: a fresh stateful connection has a
 		// nonzero client cookie and no LOSSY flag. Never offer MON/OSD policy
@@ -948,7 +962,7 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	if !slices.Contains(serverAddresses, target) {
 		return admission{}, fmt.Errorf("%w: server identification does not include target address", msgr.ErrAuthentication)
 	}
-	if (role == 4 || policy != lossyHandshake || expectedID != 0) && serverID != expectedID {
+	if (role == 4 || policy == freshMDSHandshake || policy == freshCephFSHandshake || expectedID != 0) && serverID != expectedID {
 		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
 	}
 	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
@@ -957,7 +971,13 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	// SERVER_IDENT is authoritative. The ordinary policy remains lossy.
 	// Fresh MDS admits a single stateful transport, without retaining cookies
 	// for recovery. Any loss is terminal; it cannot become a resumed session.
-	if policy != lossyHandshake {
+	if policy == monMgrcHandshake {
+		// A MGR's DaemonServer answers a MON lossy_client: the session is
+		// lossy from here, as native handle_server_ident makes it.
+		if serverFlags != sessionFlagLossy {
+			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", msgr.ErrFeatures, serverFlags)
+		}
+	} else if policy != lossyHandshake {
 		if serverFlags != 0 || serverCookie == 0 {
 			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", msgr.ErrFeatures)
 		}
@@ -965,7 +985,7 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 		return admission{}, fmt.Errorf("%w: unsupported session flags %#x", msgr.ErrFeatures, serverFlags)
 	}
 	admitted := admission{features: supported & supportedFeatures}
-	if policy != lossyHandshake {
+	if policy == freshMDSHandshake || policy == freshCephFSHandshake {
 		admitted.resume = ResumeState{Addresses: []msgr.Address{myAddr}, ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
 	}
 	return admitted, nil

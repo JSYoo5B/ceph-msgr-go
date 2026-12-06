@@ -49,9 +49,10 @@ import (
 //
 // Only the presented secret ID is looked up, through the caller's exact-ID
 // lookup. The all-ones secret ID, which native code resolves through the
-// service's own keyring entry instead of the rotating set, is a separate
-// profile without evidence here and is refused; an unknown ID never selects
-// another available key.
+// service's own keyring entry instead of the rotating set, is refused,
+// except by a MON-peer verifier (NewMonPeerVerifier, mon_peer.go), which
+// resolves it through the consumer's mon. secret and nothing else; an
+// unknown ID never selects another available key.
 
 // AuthorizerRefusal names why an incoming service authorizer was refused.
 // It describes the failed check without key, ticket or proof material.
@@ -120,6 +121,9 @@ type ServiceVerifier struct {
 	lookup       ServiceKeyLookup
 	secretLength int
 	random       io.Reader
+	// general resolves the all-ones secret ID; only NewMonPeerVerifier
+	// sets it, for service MON.
+	general MonSecretLookup
 
 	rounds     int
 	prefix     []byte
@@ -170,10 +174,16 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 	if service != v.service {
 		return nil, false, refuse(RefusedService)
 	}
-	if secretID == ^uint64(0) {
-		return nil, false, refuse(RefusedGeneralSecret)
+	var serviceKey Key
+	var ok bool
+	if secretID == allOnesSecretID {
+		if v.general == nil || v.service != ServiceMon {
+			return nil, false, refuse(RefusedGeneralSecret)
+		}
+		serviceKey, ok = v.general()
+	} else {
+		serviceKey, ok = v.lookup(secretID)
 	}
-	serviceKey, ok := v.lookup(secretID)
 	if !ok {
 		return nil, false, refuse(RefusedUnknownSecret)
 	}
@@ -213,7 +223,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 		e := wire.Encoder{}
 		e.U8(1)
 		e.U64(v.challenge)
-		challenge, err := sessionKey.Seal(usageAuthorizeChallenge, e.Data)
+		challenge, err := sessionKey.sealFrom(v.random, usageAuthorizeChallenge, e.Data)
 		if err != nil {
 			return nil, false, err
 		}
@@ -239,7 +249,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 		e.Bytes(secret)
 		v.secret = secret
 	}
-	sealed, err := sessionKey.Seal(usageAuthorizeReply, e.Data)
+	sealed, err := sessionKey.sealFrom(v.random, usageAuthorizeReply, e.Data)
 	if err != nil {
 		return nil, false, err
 	}

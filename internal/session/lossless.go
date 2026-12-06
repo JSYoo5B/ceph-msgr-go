@@ -1,0 +1,1610 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+)
+
+// Lossless msgr2.1 sessions between peers that may both connect (protocol
+// stage 3: MON to MON). Native policy: lossless_peer_reuse in
+// ceph/ceph/blob/v20.2.4/src/msg/Policy.h (not lossy, not server, standby,
+// resetcheck), given by ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON
+// peers. Translated from ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
+// _fault, requeue_sent, discard_requeued_up_to, reset_session,
+// send_client_ident, send_reconnect, handle_session_reset,
+// handle_session_retry, handle_session_retry_global, handle_wait,
+// handle_reconnect_ok, handle_server_ident, handle_reconnect,
+// handle_existing_connection, reuse_connection, send_server_ident and
+// send_reconnect_ok.
+//
+// A Link is the session with one peer, found by the peer's msgr2 address
+// (Decision: native looks connections up by the whole address vector; a
+// MON's vector is fixed by its MonMap entry and its msgr2 entry names it).
+// It outlives its transports. Session state, as native keeps it per
+// connection: the client cookie (the connecting side's), the server cookie
+// (the accepting side's, zero until SERVER_IDENT), the connect sequence, the
+// peer's global sequence, the last received message sequence (in_seq) and
+// the last sequence written (out_seq), the out queue and the written but
+// unacknowledged messages (sent).
+//
+// Continuations, as native:
+//
+//   - A transport fault requeues the written, unacknowledged messages in
+//     front of the queue with out_seq lowered by their count, so they are
+//     written again with their sequences. With nothing queued the link goes
+//     to standby and dials only when a message is queued; otherwise it dials
+//     at once (connect_seq incremented from READY, or from a failed attempt
+//     only when a server cookie exists), backing off from 0.2 s to 15 s
+//     (ms_initial_backoff, ms_max_backoff), WAIT jumping to the maximum.
+//   - The connecting side sends SESSION_RECONNECT when it holds a server
+//     cookie and CLIENT_IDENT (generating a client cookie when it has none)
+//     otherwise. It answers RETRY with connect_seq = peer's + 1,
+//     RETRY_GLOBAL with a global sequence above the peer's, a full
+//     SESSION_RESET by resetting the session (below) and a partial one by
+//     clearing only the server cookie, connect_seq and in_seq, each with a
+//     new frame on the same connection; WAIT and a failure back off and
+//     dial again. RECONNECT_OK drops the requeued messages it acknowledges
+//     and resumes; SERVER_IDENT establishes a session (flags 0 and a nonzero
+//     server cookie are required: a lossy answer is refused).
+//   - The accepting side decides SESSION_RECONNECT: full reset without a
+//     live session or when the client cookie differs (resetcheck), partial
+//     reset when its own server cookie is zero, RETRY_GLOBAL while replacing
+//     or for a stale global sequence, RETRY for a stale connect sequence,
+//     WAIT on an equal connect sequence when the peer's msgr2 address is
+//     greater than this endpoint's, and otherwise RECONNECT_OK with in_seq,
+//     dropping the requeued messages up to the peer's in_seq. It decides
+//     CLIENT_IDENT: WAIT while replacing, a stale global sequence closed
+//     without a frame, a restarted peer (a different client cookie) resets
+//     the session (resetcheck), and a connection race while this side is
+//     itself connecting is won by the side whose msgr2 address is smaller
+//     (WAIT to the loser). An admitted CLIENT_IDENT is answered by
+//     SERVER_IDENT with a new server cookie and in_seq zero; out_seq becomes
+//     zero unless requeued messages remain, which keep their sequences.
+//   - Resetting a session (full reset received, or a restarted peer)
+//     discards every queued and written message and zeroes both cookies,
+//     connect_seq, the peer global sequence, in_seq and out_seq.
+//
+// Native compares msgr2 addresses with memcmp of entity_addr_t; addrLess
+// does the same for its Linux little-endian layout.
+//
+// Generations: a link's generation increases when it begins a new session:
+// on a CLIENT_IDENT the accepting side admits, and on the connecting side
+// when it first identifies or receives a SESSION_RESET. A resumption keeps
+// it, and repeating an interrupted establishment does not begin another
+// session. A Send names the generation it is for and is refused before any
+// write when that is not the current one.
+//
+// Send outcomes: a message is queued, then written (from the moment its
+// write starts, which is conservative: a frame whose write failed before
+// any byte is still written), then acknowledged when an ACK or a message's
+// ack sequence covers it. A resumption or partial reset carries queued and
+// written messages under their handles; a session reset or Close finishes
+// never-written messages as not sent (ErrNotSent) and written ones as
+// uncertain (*OutcomeUnknownError): the peer may have received them.
+//
+// Inbound messages are kept in order, bounded in count and bytes; a
+// sequence at or below in_seq (one written again after a resumption) is
+// acknowledged and not delivered twice. Overflow closes the link with
+// ErrLinkOverflow after the messages already accepted. Messages received
+// before a reset stay deliverable with their generation (native discards
+// its dispatch queue on reset_session; here they were already handed over).
+//
+// Stricter than native: an authentication refusal (AUTH_BAD_METHOD), an
+// IDENT_MISSING_FEATURES answer, a lossy SERVER_IDENT or a feature mismatch
+// closes the link instead of retrying forever.
+
+// LosslessConfig configures the lossless sessions of one endpoint.
+type LosslessConfig struct {
+	// Self is this endpoint's entity type and PeerType its peers'.
+	Self, PeerType uint8
+	// Name is this endpoint's numeric name, sent as the CLIENT_IDENT and
+	// SERVER_IDENT gid (a MON's rank).
+	Name uint64
+	// Addresses is this endpoint's address vector, sent in CLIENT_IDENT and
+	// SESSION_RECONNECT; its msgr2 entry decides connection races.
+	Addresses []msgr.Address
+	// Supported and Required are the feature masks sent to a peer; Required
+	// includes MSG_ADDR2 and lies within Supported.
+	Supported, Required uint64
+	Mode                ConnectionMode
+	// HandshakeLimit bounds frames before a session is established,
+	// MessageLimit after.
+	HandshakeLimit, MessageLimit uint32
+	// Authenticator returns the authenticator of one outgoing connection.
+	Authenticator func() (Authenticator, error)
+	// Dial opens a connection to a peer's msgr2 address.
+	Dial func(ctx context.Context, address msgr.Address) (net.Conn, error)
+	// HandshakeTimeout bounds one outgoing connection attempt; WriteTimeout
+	// one frame write.
+	HandshakeTimeout, WriteTimeout time.Duration
+	// KeepaliveInterval and KeepaliveTimeout: KEEPALIVE2 is sent every
+	// interval, and a transport that received nothing for the timeout
+	// faults.
+	KeepaliveInterval, KeepaliveTimeout time.Duration
+	// InitialBackoff and MaxBackoff pace reconnection (defaults 0.2 s and
+	// 15 s, native ms_initial_backoff and ms_max_backoff).
+	InitialBackoff, MaxBackoff time.Duration
+	// MaxQueued bounds a link's queued and unacknowledged messages;
+	// MaxInboundMessages and MaxInboundBytes its undelivered inbound ones.
+	MaxQueued, MaxInboundMessages, MaxInboundBytes int
+}
+
+var (
+	// ErrLinkOverflow ends a link whose undelivered inbound messages
+	// exceeded their bounds.
+	ErrLinkOverflow = errors.New("ceph messenger: lossless peer inbound buffer exceeded")
+	// ErrStaleGeneration refuses a send for a session generation that is
+	// no longer current.
+	ErrStaleGeneration = errors.New("ceph messenger: send for a previous session generation")
+	// ErrLosslessRace is the cause of an accepted connection that lost a
+	// connection race (answered with WAIT) or was stale.
+	ErrLosslessRace = errors.New("ceph messenger: connection lost a race to an existing session")
+	// ErrPeerReset is the cause of messages discarded by a session reset.
+	ErrPeerReset = errors.New("ceph messenger: lossless session reset")
+
+	errSuperseded = errors.New("ceph messenger: connection attempt superseded")
+	errLinkWait   = errors.New("ceph messenger: peer answered WAIT")
+)
+
+// Lossless holds the lossless sessions of one endpoint. It is safe for
+// concurrent use.
+type Lossless struct {
+	config    LosslessConfig
+	self      msgr.Address
+	globalSeq atomic.Uint64
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+
+	mu     sync.Mutex
+	links  map[msgr.Address]*Link
+	closed bool
+}
+
+// NewLossless validates config and applies its defaults.
+func NewLossless(config LosslessConfig) (*Lossless, error) {
+	if config.Mode != SecureMode && config.Mode != CRCMode {
+		return nil, errors.New("ceph messenger: invalid connection mode")
+	}
+	if len(config.Addresses) == 0 || config.Required&RequiredFeatures != RequiredFeatures || config.Required&^config.Supported != 0 {
+		return nil, errors.New("ceph messenger: invalid lossless session policy")
+	}
+	defaults := []struct {
+		value *time.Duration
+		def   time.Duration
+	}{
+		{&config.HandshakeTimeout, 10 * time.Second}, {&config.WriteTimeout, 10 * time.Second},
+		{&config.KeepaliveInterval, 15 * time.Second}, {&config.KeepaliveTimeout, 45 * time.Second},
+		{&config.InitialBackoff, 200 * time.Millisecond}, {&config.MaxBackoff, 15 * time.Second},
+	}
+	for _, d := range defaults {
+		if *d.value == 0 {
+			*d.value = d.def
+		}
+		if *d.value < 0 {
+			return nil, errors.New("ceph messenger: negative lossless session duration")
+		}
+	}
+	if config.MaxQueued == 0 {
+		config.MaxQueued = 1024
+	}
+	if config.MaxInboundMessages == 0 {
+		config.MaxInboundMessages = 64
+	}
+	if config.MaxInboundBytes == 0 {
+		config.MaxInboundBytes = int(config.MessageLimit)
+	}
+	if config.HandshakeLimit == 0 || config.MessageLimit == 0 || config.MaxInboundBytes <= 0 || config.KeepaliveTimeout <= config.KeepaliveInterval {
+		return nil, errors.New("ceph messenger: invalid lossless session bounds")
+	}
+	config.Addresses = slices.Clone(config.Addresses)
+	r := &Lossless{config: config, self: msgr2Of(config.Addresses), links: make(map[msgr.Address]*Link)}
+	var seed [8]byte
+	if _, err := rand.Read(seed[:]); err != nil {
+		return nil, err
+	}
+	r.globalSeq.Store(binary.LittleEndian.Uint64(seed[:]) >> 2)
+	r.ctx, r.cancel = context.WithCancel(context.Background())
+	return r, nil
+}
+
+// NextGlobalSeq takes the endpoint's next global sequence, as native
+// AsyncMessenger::get_global_seq does for every identification.
+func (r *Lossless) NextGlobalSeq() uint64 { return r.nextGlobalSeq(0) }
+
+func (r *Lossless) nextGlobalSeq(floor uint64) uint64 {
+	for {
+		current := r.globalSeq.Load()
+		next := max(current, floor) + 1
+		if r.globalSeq.CompareAndSwap(current, next) {
+			return next
+		}
+	}
+}
+
+// msgr2Of is the msgr2 entry of a vector, or its first entry.
+func msgr2Of(addresses []msgr.Address) msgr.Address {
+	for _, a := range addresses {
+		if a.Type == 2 {
+			return a
+		}
+	}
+	if len(addresses) == 0 {
+		return msgr.Address{}
+	}
+	return addresses[0]
+}
+
+// addrLess is native operator< on entity_addr_t: memcmp of its Linux
+// little-endian layout (u32 type, u32 nonce, then sockaddr_in or
+// sockaddr_in6 with a host-order family and network-order port).
+func addrLess(a, b msgr.Address) bool { return bytes.Compare(addrBytes(a), addrBytes(b)) < 0 }
+
+func addrBytes(a msgr.Address) []byte {
+	b := make([]byte, 8, 36)
+	binary.LittleEndian.PutUint32(b, a.Type)
+	binary.LittleEndian.PutUint32(b[4:], a.Nonce)
+	ip := a.Endpoint.Addr()
+	switch {
+	case !a.Endpoint.IsValid():
+		b = append(b, make([]byte, 28)...)
+	case ip.Is4():
+		b = binary.LittleEndian.AppendUint16(b, 2)
+		b = binary.BigEndian.AppendUint16(b, a.Endpoint.Port())
+		v4 := ip.As4()
+		b = append(b, v4[:]...)
+		b = append(b, make([]byte, 20)...)
+	default:
+		b = binary.LittleEndian.AppendUint16(b, 10)
+		b = binary.BigEndian.AppendUint16(b, a.Endpoint.Port())
+		b = binary.BigEndian.AppendUint32(b, a.FlowInfo)
+		v6 := ip.As16()
+		b = append(b, v6[:]...)
+		b = binary.LittleEndian.AppendUint32(b, a.ScopeID)
+	}
+	return b
+}
+
+// Close ends every link and dial and returns once their workers have.
+func (r *Lossless) Close() {
+	r.mu.Lock()
+	r.closed = true
+	links := make([]*Link, 0, len(r.links))
+	for _, l := range r.links {
+		links = append(links, l)
+	}
+	clear(r.links)
+	r.mu.Unlock()
+	r.cancel()
+	for _, l := range links {
+		l.mu.Lock()
+		l.closeLocked(ErrClosed)
+		l.mu.Unlock()
+	}
+	r.wg.Wait()
+}
+
+type linkState uint8
+
+const (
+	linkStandby linkState = iota
+	linkConnecting
+	linkReady
+	linkClosed
+)
+
+// LinkIdentity is what the current session of a link established.
+type LinkIdentity struct {
+	// Generation numbers the link's sessions from 1.
+	Generation uint64
+	// Dialed reports that this side identified the session (CLIENT_IDENT);
+	// Ticket is then empty (the peer proved the service secret by its
+	// authorizer reply). Otherwise Ticket is the peer's verified ticket.
+	Dialed bool
+	Ticket cephx.PeerTicket
+	// PeerID is the peer's presented numeric name (CLIENT_IDENT or
+	// SERVER_IDENT gid), not covered by authentication; Addresses its
+	// presented address vector.
+	PeerID        uint64
+	Addresses     []msgr.Address
+	PeerGlobalSeq uint64
+	Features      uint64
+}
+
+// LinkMessage is one inbound message with owned segments and the
+// generation of the session it arrived in.
+type LinkMessage struct {
+	Generation uint64
+	Message    msgr.MessageData
+}
+
+// LinkState is a local view of a link without I/O.
+type LinkState struct {
+	Closed, Ready bool
+	Err           error
+	Identity      LinkIdentity
+	// Resumes counts RECONNECT_OK resumptions, Resets session resets.
+	Resumes, Resets uint64
+	Queued, Unacked int
+	ClientCookie    uint64
+	ServerCookie    uint64
+	ConnectSeq      uint64
+	InSeq, OutSeq   uint64
+}
+
+// Link is the lossless session with one peer. Its methods are safe for
+// concurrent use.
+type Link struct {
+	reg    *Lossless
+	key    msgr.Address
+	target msgr.Address
+	done   chan struct{}
+
+	mu          sync.Mutex
+	changed     chan struct{}
+	state       linkState
+	attempt     uint64
+	replacing   bool
+	established bool
+	// admitting is set while the first session of the link is still being
+	// set up, by the Dial that created it (whose admission may still refuse
+	// it) or by the accepted connection that created it. It is cleared in
+	// the same critical section that installs that session or closes the
+	// link, so a Dial waiting on it sees an admitted link or a closed one.
+	admitting bool
+	err       error
+	identity  LinkIdentity
+
+	clientCookie, serverCookie uint64
+	connectSeq, peerGlobalSeq  uint64
+	globalSeq                  uint64
+	inSeq, outSeq              uint64
+	resumes, resets            uint64
+
+	queue, sent []*Outbound
+	transport   *Transport
+	stop        chan struct{}
+	wake        chan struct{}
+	ackDue      bool
+	controls    []msgr.Frame
+	lastReceive time.Time
+
+	pending connectResult
+
+	inbound      []LinkMessage
+	inboundBytes []int
+	inboundTotal int
+}
+
+func (r *Lossless) newLinkLocked(addresses []msgr.Address) *Link {
+	key := msgr2Of(addresses)
+	l := &Link{reg: r, key: key, target: key, done: make(chan struct{}), changed: make(chan struct{}), wake: make(chan struct{}, 1), state: linkConnecting}
+	l.identity.Addresses = slices.Clone(addresses)
+	r.links[key] = l
+	return l
+}
+
+func (l *Link) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
+
+func (l *Link) poke() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
+// beginSessionLocked starts a new session generation unless one is still
+// being established.
+func (l *Link) beginSessionLocked() {
+	if l.established || l.identity.Generation == 0 {
+		l.identity.Generation++
+		l.established = false
+	}
+}
+
+// dropTransportLocked ends the current transport or dial.
+func (l *Link) dropTransportLocked() {
+	l.attempt++
+	if l.transport != nil {
+		l.transport.Conn.Close()
+		close(l.stop)
+		l.transport, l.stop = nil, nil
+	}
+	l.controls, l.ackDue = nil, false
+}
+
+// requeueLocked is native requeue_sent.
+func (l *Link) requeueLocked() {
+	if len(l.sent) == 0 {
+		return
+	}
+	l.outSeq -= uint64(len(l.sent))
+	l.queue = append(slices.Clone(l.sent), l.queue...)
+	l.sent = nil
+}
+
+// discardRequeuedUpToLocked is native discard_requeued_up_to: requeued
+// messages the peer received are acknowledged, and without requeued
+// messages out_seq becomes seq.
+func (l *Link) discardRequeuedUpToLocked(seq uint64) {
+	if len(l.queue) == 0 || l.queue[0].seq == 0 {
+		l.outSeq = seq
+		return
+	}
+	count := l.outSeq
+	for len(l.queue) > 0 && l.queue[0].seq != 0 && l.queue[0].seq <= seq {
+		l.queue[0].finish(SendAcknowledged, nil)
+		l.queue = l.queue[1:]
+		count++
+	}
+	l.outSeq = count
+}
+
+func (l *Link) ackLocked(seq uint64) {
+	for len(l.sent) > 0 && l.sent[0].seq <= seq {
+		l.sent[0].finish(SendAcknowledged, nil)
+		l.sent = l.sent[1:]
+	}
+}
+
+// discardLocked finishes every queued and written message: never written
+// ones as not sent, written ones as uncertain.
+func (l *Link) discardLocked(cause error) {
+	for _, o := range l.sent {
+		o.finish(SendUncertain, cause)
+	}
+	for _, o := range l.queue {
+		if o.written {
+			o.finish(SendUncertain, cause)
+		} else {
+			o.finish(SendNotSent, cause)
+		}
+	}
+	l.sent, l.queue = nil, nil
+}
+
+// resetSessionLocked is native reset_session.
+func (l *Link) resetSessionLocked(cause error) {
+	l.discardLocked(cause)
+	l.outSeq, l.inSeq = 0, 0
+	l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = 0, 0, 0, 0
+	l.resets++
+}
+
+func (l *Link) closeLocked(cause error) {
+	if l.state == linkClosed {
+		return
+	}
+	l.dropTransportLocked()
+	l.state, l.err, l.replacing = linkClosed, cause, false
+	l.discardLocked(cause)
+	close(l.done)
+	l.signal()
+}
+
+// installLocked publishes t as the link's transport.
+func (l *Link) installLocked(t *Transport) {
+	l.attempt++
+	l.transport, l.stop = t, make(chan struct{})
+	l.state, l.replacing = linkReady, false
+	l.lastReceive = time.Now()
+	l.ackDue = l.inSeq > 0
+	attempt, stop := l.attempt, l.stop
+	l.reg.wg.Add(2)
+	go l.readLoop(t, attempt)
+	go l.writeLoop(t, attempt, stop)
+	l.poke()
+	l.signal()
+}
+
+// fault ends the transport of attempt and continues as native _fault does.
+func (l *Link) fault(attempt uint64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.faultLocked(attempt)
+}
+
+// faultLocked is fault with mu held.
+func (l *Link) faultLocked(attempt uint64) {
+	if l.attempt != attempt || l.state == linkClosed {
+		return
+	}
+	fromReady := l.state == linkReady
+	l.dropTransportLocked()
+	l.requeueLocked()
+	if len(l.queue) == 0 {
+		l.state = linkStandby
+		l.signal()
+		return
+	}
+	if fromReady || l.serverCookie != 0 {
+		l.connectSeq++
+	}
+	l.startDialLocked(false)
+}
+
+// startDialLocked dials the peer in the background.
+func (l *Link) startDialLocked(afterWait bool) {
+	l.state = linkConnecting
+	l.attempt++
+	attempt := l.attempt
+	l.reg.wg.Add(1)
+	go l.redial(attempt, afterWait)
+	l.signal()
+}
+
+func (l *Link) redial(attempt uint64, afterWait bool) {
+	defer l.reg.wg.Done()
+	cfg := l.reg.config
+	delay := time.Duration(0)
+	backoff := cfg.InitialBackoff
+	if afterWait {
+		delay = cfg.MaxBackoff
+	}
+	for {
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-timer.C:
+			case <-l.reg.ctx.Done():
+				timer.Stop()
+				return
+			}
+		}
+		err := l.connect(l.reg.ctx, attempt, nil)
+		if err == nil || errors.Is(err, errSuperseded) {
+			return
+		}
+		if owned, closed := l.attemptFailed(attempt, err, false); !owned || closed {
+			return
+		}
+		if errors.Is(err, errLinkWait) {
+			delay = cfg.MaxBackoff
+		} else {
+			delay = backoff
+			backoff = min(2*backoff, cfg.MaxBackoff)
+		}
+	}
+}
+
+// ownsLocked reports that attempt is still the link's connection attempt
+// in progress (mu held). Only that attempt may install a session, fail the
+// link or close it; any other attempt or claim superseded it.
+func (l *Link) ownsLocked(attempt uint64) bool {
+	return l.attempt == attempt && l.state == linkConnecting
+}
+
+// attemptFailed ends the failed connection attempt of attempt when it
+// still owns the link: a terminal error, or any error when final (Dial's
+// single attempt), closes and removes the link in the same section that
+// ends its admission; otherwise the attempt may retry. owned is false when
+// the attempt was superseded, and nothing is changed then.
+func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, closed bool) {
+	l.mu.Lock()
+	if !l.ownsLocked(attempt) {
+		l.mu.Unlock()
+		return false, false
+	}
+	if final || terminalLinkError(err) {
+		l.admitting = false
+		l.closeLocked(err)
+		l.mu.Unlock()
+		l.reg.remove(l)
+		return true, true
+	}
+	if l.serverCookie != 0 {
+		l.connectSeq++
+	}
+	l.mu.Unlock()
+	return true, false
+}
+
+// terminalLinkError reports a failure that retrying cannot change.
+func terminalLinkError(err error) bool {
+	var refusal *cephx.AuthenticationError
+	return errors.As(err, &refusal) || errors.Is(err, msgr.ErrFeatures) || errors.Is(err, ErrClosed)
+}
+
+func newCookie() (uint64, error) {
+	var p [8]byte
+	for {
+		if _, err := rand.Read(p[:]); err != nil {
+			return 0, err
+		}
+		if c := binary.LittleEndian.Uint64(p[:]); c != 0 {
+			return c, nil
+		}
+	}
+}
+
+// Dial returns the link to the peer whose address vector is target,
+// establishing it first when none exists: one connection attempt, whose
+// failure is returned and leaves no link. When that attempt identifies a
+// new session, admit (if not nil) decides it, without locks, before it is
+// installed; a non-nil error refuses it the same way. An existing link is
+// returned as it is, established or not, once its first session is no
+// longer being set up (admitting). If an accepted connection from the peer
+// takes the link over while the attempt is in progress, the attempt no
+// longer owns it: its failure ends nothing, and the link is then treated
+// as one that already existed (the acceptor admitted the peer). A link
+// that closes before it was admitted is replaced as if none existed. ctx
+// and Close both end the attempt and admit's context, and Close returns
+// only after the attempt has.
+func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
+	if len(target) == 0 || !msgr2Of(target).Endpoint.IsValid() {
+		return nil, errors.New("ceph messenger: lossless peer needs an address with an endpoint")
+	}
+	for {
+		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return nil, ErrClosed
+		}
+		l := r.links[msgr2Of(target)]
+		if l == nil {
+			l = r.newLinkLocked(target)
+			l.attempt = 1
+			l.admitting = true
+			r.wg.Add(1)
+			r.mu.Unlock()
+			if owned, err := r.firstAttempt(ctx, l, admit); owned {
+				if err != nil {
+					return nil, err
+				}
+				return l, nil
+			}
+			// Taken over by an accepted connection: its outcome decides,
+			// as for a link that already existed.
+		} else {
+			r.mu.Unlock()
+		}
+		if out, err := r.await(ctx, l); out != nil || !errors.Is(err, errLinkGone) {
+			return out, err
+		}
+	}
+}
+
+// errLinkGone tells Dial that a link it found closed before it was
+// admitted, so a new one may be established.
+var errLinkGone = errors.New("ceph messenger: link closed before admission")
+
+// await returns l once its first session is no longer being set up, or
+// an error once it closed (errLinkGone wrapping its cause).
+func (r *Lossless) await(ctx context.Context, l *Link) (*Link, error) {
+	for {
+		l.mu.Lock()
+		closed, admitting, changed, cause := l.state == linkClosed, l.admitting, l.changed, l.err
+		l.mu.Unlock()
+		switch {
+		case closed:
+			r.remove(l)
+			return nil, fmt.Errorf("%w: %w", errLinkGone, cause)
+		case !admitting:
+			return l, nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-r.ctx.Done():
+			return nil, ErrClosed
+		}
+	}
+}
+
+// firstAttempt runs the first connection attempt of a link Dial created
+// (r.wg counted for it). owned is false when another connection took the
+// link over; the attempt then ended nothing.
+func (r *Lossless) firstAttempt(ctx context.Context, l *Link, admit func(context.Context, LinkIdentity) error) (owned bool, err error) {
+	defer r.wg.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(r.ctx, cancel)()
+	err = l.connect(ctx, 1, admit)
+	if err == nil {
+		// Installed by this attempt; admission ends with it.
+		l.mu.Lock()
+		l.admitting = false
+		closed, cause := l.state == linkClosed, l.err
+		l.signal()
+		l.mu.Unlock()
+		if closed {
+			r.remove(l)
+			return true, cause
+		}
+		return true, nil
+	}
+	if r.ctx.Err() != nil && !errors.Is(err, ErrClosed) && !errors.Is(err, errSuperseded) {
+		err = fmt.Errorf("%w: %w", ErrClosed, err)
+	}
+	owned, _ = l.attemptFailed(1, err, true)
+	return owned, err
+}
+
+// Live reports that a link to the peer whose address vector is addresses
+// exists and is not closed: a CLIENT_IDENT from it continues that link.
+func (r *Lossless) Live(addresses []msgr.Address) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.links[msgr2Of(addresses)]
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.state != linkClosed
+}
+
+func (r *Lossless) remove(l *Link) {
+	r.mu.Lock()
+	if r.links[l.key] == l {
+		delete(r.links, l.key)
+	}
+	r.mu.Unlock()
+}
+
+// connect runs one outgoing connection attempt of attempt; admit, when not
+// nil, decides a newly identified session before it is installed.
+func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.Context, LinkIdentity) error) (err error) {
+	cfg := l.reg.config
+	ctx, cancel := context.WithTimeout(ctx, cfg.HandshakeTimeout)
+	defer cancel()
+	conn, err := cfg.Dial(ctx, l.target)
+	if err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	published := false
+	defer func() {
+		stop()
+		if !published {
+			conn.Close()
+		}
+		if err != nil && ctx.Err() != nil && !errors.Is(err, errSuperseded) && !terminalLinkError(err) {
+			err = ctx.Err()
+		}
+	}()
+	if d, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(d); err != nil {
+			return err
+		}
+	}
+	auth, err := cfg.Authenticator()
+	if err != nil {
+		return err
+	}
+	stage := "banner"
+	channel, err := authenticateChannel(conn, &stage, l.target, cfg.PeerType, auth, cfg.Mode, cfg.HandshakeLimit, 0)
+	if err != nil {
+		return err
+	}
+	first, err := l.firstFrame(attempt)
+	if err != nil {
+		return err
+	}
+	if err := channel.write(first.Tag, first.Segments[0]); err != nil {
+		return err
+	}
+	for range maxAcceptFrames {
+		f, err := channel.r.Read()
+		if err != nil {
+			return err
+		}
+		if len(f.Segments) != 1 {
+			return msgr.ErrFrame
+		}
+		next, t, err := l.answer(attempt, f, channel)
+		if err != nil {
+			return err
+		}
+		if t != nil {
+			if admit != nil {
+				l.mu.Lock()
+				fresh, id := !l.pending.resume, l.pending.identity
+				l.mu.Unlock()
+				if fresh {
+					id.Addresses = slices.Clone(id.Addresses)
+					if err := admit(ctx, id); err != nil {
+						return err
+					}
+				}
+			}
+			if !stop() {
+				return ctx.Err()
+			}
+			if err := conn.SetDeadline(time.Time{}); err != nil {
+				return err
+			}
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if !l.ownsLocked(attempt) {
+				return errSuperseded
+			}
+			channel.r.SetLimit(cfg.MessageLimit)
+			channel.w.SetLimit(cfg.MessageLimit)
+			t.Conn, t.Reader, t.Writer = conn, channel.r, channel.w
+			l.commitLocked()
+			l.installLocked(t)
+			published = true
+			return nil
+		}
+		if err := channel.write(next.Tag, next.Segments[0]); err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("%w: session establishment did not complete", msgr.ErrFrame)
+}
+
+// connectResult carries what an establishing answer decided, applied by
+// commitLocked once the transport is published.
+type connectResult struct {
+	resume       bool
+	serverCookie uint64
+	peerSeq      uint64
+	identity     LinkIdentity
+}
+
+// commitLocked applies the establishing answer with the transport (mu
+// held).
+func (l *Link) commitLocked() {
+	c := l.pending
+	l.pending = connectResult{}
+	if c.resume {
+		l.discardRequeuedUpToLocked(c.peerSeq)
+		l.resumes++
+		return
+	}
+	l.serverCookie = c.serverCookie
+	l.peerGlobalSeq = c.identity.PeerGlobalSeq
+	c.identity.Generation = l.identity.Generation
+	l.identity = c.identity
+	l.established = true
+}
+
+// firstFrame is CLIENT_IDENT or SESSION_RECONNECT for attempt.
+func (l *Link) firstFrame(attempt uint64) (msgr.Frame, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.ownsLocked(attempt) {
+		return msgr.Frame{}, errSuperseded
+	}
+	l.globalSeq = l.reg.nextGlobalSeq(0)
+	if l.serverCookie != 0 {
+		return l.reconnectFrameLocked(), nil
+	}
+	return l.clientIdentLocked()
+}
+
+func (l *Link) reconnectFrameLocked() msgr.Frame {
+	e := wire.Encoder{}
+	msgr.EncodeAddresses(&e, l.reg.config.Addresses)
+	e.U64(l.clientCookie)
+	e.U64(l.serverCookie)
+	e.U64(l.globalSeq)
+	e.U64(l.connectSeq)
+	e.U64(l.inSeq)
+	return msgr.Frame{Tag: msgr.SessionReconnect, Segments: [][]byte{e.Data}}
+}
+
+func (l *Link) clientIdentLocked() (msgr.Frame, error) {
+	if l.clientCookie == 0 {
+		c, err := newCookie()
+		if err != nil {
+			return msgr.Frame{}, err
+		}
+		l.clientCookie = c
+	}
+	l.beginSessionLocked()
+	cfg := l.reg.config
+	e := wire.Encoder{}
+	msgr.EncodeAddresses(&e, cfg.Addresses)
+	l.target.Encode(&e)
+	e.U64(cfg.Name)
+	e.U64(l.globalSeq)
+	e.U64(cfg.Supported)
+	e.U64(cfg.Required)
+	e.U64(0)
+	e.U64(l.clientCookie)
+	return msgr.Frame{Tag: msgr.ClientIdent, Segments: [][]byte{e.Data}}, nil
+}
+
+// answer handles one frame answering CLIENT_IDENT or SESSION_RECONNECT:
+// the next frame to send, or the transport fields of an established
+// session (whose state commitLocked applies).
+func (l *Link) answer(attempt uint64, f msgr.Frame, channel *authenticatedChannel) (msgr.Frame, *Transport, error) {
+	cfg := l.reg.config
+	d := wire.NewDecoder(f.Segments[0])
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.ownsLocked(attempt) {
+		return msgr.Frame{}, nil, errSuperseded
+	}
+	switch f.Tag {
+	case msgr.ServerIdent:
+		addresses := msgr.DecodeAddresses(d)
+		gid, globalSeq := d.U64(), d.U64()
+		supported, required := d.U64(), d.U64()
+		flags, cookie := d.U64(), d.U64()
+		if err := d.Done(); err != nil {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		}
+		if !slices.Contains(addresses, l.target) {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: server identification does not include the target", msgr.ErrAuthentication)
+		}
+		if flags != 0 || cookie == 0 {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", msgr.ErrFeatures, flags)
+		}
+		if cfg.Required&^supported != 0 || required&^cfg.Supported != 0 {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", msgr.ErrFeatures, supported, required)
+		}
+		features := supported & cfg.Supported
+		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features}}
+		return msgr.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
+	case msgr.SessionReconnectOK:
+		seq := d.U64()
+		if err := d.Done(); err != nil {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		}
+		l.pending = connectResult{resume: true, peerSeq: seq}
+		return msgr.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
+	case msgr.SessionRetry:
+		seq := d.U64()
+		if err := d.Done(); err != nil || seq == ^uint64(0) {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: invalid session retry", msgr.ErrFrame)
+		}
+		l.connectSeq = seq + 1
+		return l.reconnectFrameLocked(), nil, nil
+	case msgr.SessionRetryGlobal:
+		seq := d.U64()
+		if err := d.Done(); err != nil || seq == ^uint64(0) {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: invalid global session retry", msgr.ErrFrame)
+		}
+		l.globalSeq = l.reg.nextGlobalSeq(seq)
+		return l.reconnectFrameLocked(), nil, nil
+	case msgr.SessionReset:
+		full := d.Bool()
+		if err := d.Done(); err != nil {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		}
+		if full {
+			l.resetSessionLocked(ErrPeerReset)
+		} else {
+			l.serverCookie, l.connectSeq, l.inSeq = 0, 0, 0
+		}
+		// The session the following CLIENT_IDENT establishes is a new one.
+		l.established = true
+		f, err := l.clientIdentLocked()
+		return f, nil, err
+	case msgr.Wait:
+		if err := d.Done(); err != nil {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		}
+		return msgr.Frame{}, nil, errLinkWait
+	case msgr.IdentMissingFeatures:
+		missing := d.U64()
+		if err := d.Done(); err != nil {
+			return msgr.Frame{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		}
+		return msgr.Frame{}, nil, fmt.Errorf("%w: peer requires 0x%016x", msgr.ErrFeatures, missing)
+	}
+	return msgr.Frame{}, nil, fmt.Errorf("%w: tag %d during session establishment", msgr.ErrFrame, f.Tag)
+}
+
+// answerFrame is a frame an accepting connection sends instead of
+// admitting the peer.
+type answerFrame struct {
+	tag     msgr.Tag
+	payload []byte
+}
+
+// linkClaim is an accepted connection's hold on a link between its
+// decision and SERVER_IDENT or RECONNECT_OK having been written.
+type linkClaim struct {
+	link    *Link
+	attempt uint64
+	fresh   bool
+	resume  bool
+	// admits: the link's first session was still being set up when this
+	// connection claimed it (it created the link, or took over a Dial's
+	// attempt); its outcome ends that admission.
+	admits       bool
+	serverCookie uint64
+	globalSeq    uint64
+	inSeq        uint64
+}
+
+// reconnectRequest is a decoded SESSION_RECONNECT.
+type reconnectRequest struct {
+	addresses                  []msgr.Address
+	clientCookie, serverCookie uint64
+	globalSeq, connectSeq      uint64
+	messageSeq                 uint64
+}
+
+// reconnectLossless decides a SESSION_RECONNECT on an accepted connection:
+// resumed reports a claimed session (RECONNECT_OK follows).
+func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, error) {
+	var rc reconnectRequest
+	rc.addresses = msgr.DecodeAddresses(d)
+	rc.clientCookie, rc.serverCookie = d.U64(), d.U64()
+	rc.globalSeq, rc.connectSeq, rc.messageSeq = d.U64(), d.U64(), d.U64()
+	if err := d.Done(); err != nil {
+		return false, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+	}
+	if len(rc.addresses) == 0 || rc.addresses[0] == (msgr.Address{}) {
+		return false, fmt.Errorf("%w: session reconnect has no address", msgr.ErrFrame)
+	}
+	a.peer.Addresses = rc.addresses
+	a.peer.PeerGlobalSeq, a.peer.PeerCookie = rc.globalSeq, rc.clientCookie
+	if a.policy.CheckIdentity != nil {
+		if err := a.policy.CheckIdentity(a.peer); err != nil {
+			*refused = true
+			return false, err
+		}
+	}
+	claim, answer, err := a.policy.Lossless.reconnect(rc)
+	if err != nil {
+		return false, err
+	}
+	if claim != nil {
+		a.claim = claim
+		claim.link.mu.Lock()
+		a.peer.Features = claim.link.identity.Features
+		claim.link.mu.Unlock()
+		return true, nil
+	}
+	if err := a.write(answer.tag, answer.payload); err != nil {
+		return false, err
+	}
+	if answer.tag == msgr.Wait {
+		*refused = true
+		return false, a.awaitClose(ErrLosslessRace)
+	}
+	return false, nil
+}
+
+// reconnect is native handle_reconnect.
+func (r *Lossless) reconnect(rc reconnectRequest) (*linkClaim, answerFrame, error) {
+	key := msgr2Of(rc.addresses)
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil, answerFrame{}, ErrClosed
+	}
+	l := r.links[key]
+	if l == nil {
+		r.mu.Unlock()
+		return nil, answerFrame{msgr.SessionReset, []byte{1}}, nil
+	}
+	l.mu.Lock()
+	r.mu.Unlock()
+	defer l.mu.Unlock()
+	switch {
+	case l.state == linkClosed:
+		return nil, answerFrame{msgr.SessionReset, []byte{1}}, nil
+	case l.replacing:
+		return nil, answerFrame{msgr.SessionRetryGlobal, u64Payload(l.peerGlobalSeq)}, nil
+	case l.clientCookie != rc.clientCookie:
+		return nil, answerFrame{msgr.SessionReset, []byte{1}}, nil
+	case l.serverCookie == 0:
+		return nil, answerFrame{msgr.SessionReset, []byte{0}}, nil
+	case l.peerGlobalSeq > rc.globalSeq:
+		return nil, answerFrame{msgr.SessionRetryGlobal, u64Payload(l.peerGlobalSeq)}, nil
+	case l.connectSeq > rc.connectSeq:
+		return nil, answerFrame{msgr.SessionRetry, u64Payload(l.connectSeq)}, nil
+	case l.connectSeq == rc.connectSeq && addrLess(r.self, key):
+		return nil, answerFrame{msgr.Wait, nil}, nil
+	}
+	l.dropTransportLocked()
+	l.requeueLocked()
+	l.replacing = true
+	l.state = linkConnecting
+	l.connectSeq, l.peerGlobalSeq = rc.connectSeq, rc.globalSeq
+	l.discardRequeuedUpToLocked(rc.messageSeq)
+	l.signal()
+	return &linkClaim{link: l, attempt: l.attempt, resume: true, inSeq: l.inSeq}, answerFrame{}, nil
+}
+
+// clientIdent is native handle_existing_connection for an admitted
+// CLIENT_IDENT. A nil claim with a nil error is answered by the frame; a
+// nil claim with an error closes the connection without one.
+func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, error) {
+	key := msgr2Of(peer.Addresses)
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil, answerFrame{}, ErrClosed
+	}
+	l := r.links[key]
+	fresh := false
+	if l != nil {
+		l.mu.Lock()
+		if l.state == linkClosed {
+			l.mu.Unlock()
+			l = nil
+		}
+	}
+	if l == nil {
+		l = r.newLinkLocked(peer.Addresses)
+		fresh = true
+		l.mu.Lock()
+		// The accepted connection was admitted (Authorize ran before
+		// CLIENT_IDENT was answered); the session is not set up yet.
+		l.admitting = true
+	}
+	r.mu.Unlock()
+	defer l.mu.Unlock()
+	if !fresh {
+		live := l.state == linkReady || l.state == linkStandby
+		restarted := l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
+		switch {
+		case l.replacing:
+			return nil, answerFrame{msgr.Wait, nil}, nil
+		case l.peerGlobalSeq > peer.PeerGlobalSeq && restarted && !live:
+			l.resetSessionLocked(ErrPeerReset)
+		case l.peerGlobalSeq > peer.PeerGlobalSeq:
+			return nil, answerFrame{}, fmt.Errorf("%w: stale global sequence %d", ErrLosslessRace, peer.PeerGlobalSeq)
+		case l.serverCookie != 0 && restarted:
+			l.resetSessionLocked(ErrPeerReset)
+		case l.clientCookie == peer.PeerCookie, live:
+		case !addrLess(key, r.self):
+			return nil, answerFrame{msgr.Wait, nil}, nil
+		}
+	}
+	cookie, err := newCookie()
+	if err != nil {
+		return nil, answerFrame{}, err
+	}
+	l.dropTransportLocked()
+	l.requeueLocked()
+	l.replacing = true
+	l.state = linkConnecting
+	l.clientCookie, l.peerGlobalSeq = peer.PeerCookie, peer.PeerGlobalSeq
+	l.beginSessionLocked()
+	l.discardRequeuedUpToLocked(0)
+	l.inSeq = 0
+	l.serverCookie = cookie
+	l.signal()
+	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
+}
+
+// complete hands t to the claimed link after SERVER_IDENT or RECONNECT_OK
+// was written; false when the link moved on or closed meanwhile.
+func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
+	l := c.link
+	l.mu.Lock()
+	if c.admits {
+		l.admitting = false
+	}
+	if l.attempt != c.attempt || l.state == linkClosed {
+		closed := c.admits && l.state != linkClosed
+		if closed {
+			// A link whose first session this connection was setting up
+			// is not left half set up.
+			l.closeLocked(ErrLosslessRace)
+		} else if c.admits {
+			l.signal()
+		}
+		l.mu.Unlock()
+		if closed {
+			l.reg.remove(l)
+		}
+		return false
+	}
+	defer l.mu.Unlock()
+	if c.resume {
+		l.resumes++
+	} else {
+		l.identity = LinkIdentity{
+			Generation: l.identity.Generation, Ticket: peer.Ticket, PeerID: peer.PeerID,
+			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
+		}
+		l.established = true
+	}
+	l.installLocked(t)
+	return true
+}
+
+// abort releases a claim whose connection failed before completing it: a
+// link whose first session the connection was setting up (one it created,
+// or one whose Dial attempt it took over) is closed and removed, and an
+// established one continues as after a fault.
+func (c *linkClaim) abort(error) {
+	l := c.link
+	l.mu.Lock()
+	if c.admits && l.state != linkClosed {
+		// Not admitted for use: close it in the same section.
+		l.admitting = false
+		l.replacing = false
+		l.closeLocked(ErrLosslessRace)
+		l.mu.Unlock()
+		l.reg.remove(l)
+		return
+	}
+	if c.admits {
+		l.admitting = false
+	}
+	if l.attempt != c.attempt || l.state == linkClosed {
+		l.mu.Unlock()
+		return
+	}
+	// Continue as a faulted session in the same critical section, so the
+	// link is never observed as ready without a transport.
+	l.replacing = false
+	l.state = linkReady
+	l.faultLocked(c.attempt)
+	l.mu.Unlock()
+}
+
+func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
+	defer l.reg.wg.Done()
+	cfg := l.reg.config
+	ticker := time.NewTicker(cfg.KeepaliveInterval)
+	defer ticker.Stop()
+	for {
+		var f *msgr.Frame
+		l.mu.Lock()
+		if l.attempt != attempt {
+			l.mu.Unlock()
+			return
+		}
+		switch {
+		case len(l.controls) > 0:
+			f = &l.controls[0]
+			l.controls = l.controls[1:]
+		case l.ackDue:
+			l.ackDue = false
+			f = &msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{u64Payload(l.inSeq)}}
+		case len(l.queue) > 0:
+			o := l.queue[0]
+			l.queue = l.queue[1:]
+			l.outSeq++
+			o.seq, o.written = l.outSeq, true
+			if o.state == SendQueued {
+				o.state = SendWritten
+			}
+			m := o.message
+			m.Sequence, m.AckSequence = o.seq, l.inSeq
+			l.sent = append(l.sent, o)
+			frame := m.Frame()
+			f = &frame
+		}
+		l.mu.Unlock()
+		if f == nil {
+			select {
+			case <-l.wake:
+			case <-stop:
+				return
+			case now := <-ticker.C:
+				l.mu.Lock()
+				if l.attempt == attempt && now.Sub(l.lastReceive) >= cfg.KeepaliveTimeout {
+					l.mu.Unlock()
+					l.fault(attempt)
+					return
+				}
+				e := wire.Encoder{}
+				e.U32(uint32(now.Unix()))
+				e.U32(uint32(now.Nanosecond()))
+				l.controls = append(l.controls, msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{e.Data}})
+				l.mu.Unlock()
+			}
+			continue
+		}
+		if err := t.Conn.SetWriteDeadline(time.Now().Add(cfg.WriteTimeout)); err != nil {
+			l.fault(attempt)
+			return
+		}
+		if err := t.Writer.Write(*f); err != nil {
+			l.fault(attempt)
+			return
+		}
+	}
+}
+
+func (l *Link) readLoop(t *Transport, attempt uint64) {
+	defer l.reg.wg.Done()
+	for {
+		f, err := t.Reader.Read()
+		if errors.Is(err, msgr.ErrAborted) {
+			continue
+		}
+		if err != nil {
+			l.fault(attempt)
+			return
+		}
+		ok := true
+		switch f.Tag {
+		case msgr.Message:
+			m, err := msgr.DecodeMessage(f)
+			if err != nil {
+				ok = false
+				break
+			}
+			ok = l.received(attempt, m)
+		case msgr.Ack, msgr.Keepalive, msgr.KeepaliveAck:
+			if len(f.Segments) != 1 || len(f.Segments[0]) != 8 {
+				ok = false
+				break
+			}
+			l.mu.Lock()
+			if l.attempt != attempt {
+				l.mu.Unlock()
+				return
+			}
+			l.lastReceive = time.Now()
+			switch f.Tag {
+			case msgr.Ack:
+				seq := binary.LittleEndian.Uint64(f.Segments[0])
+				if seq > l.outSeq {
+					ok = false
+				}
+				l.ackLocked(seq)
+			case msgr.Keepalive:
+				l.controls = append(l.controls, msgr.Frame{Tag: msgr.KeepaliveAck, Segments: [][]byte{slices.Clone(f.Segments[0])}})
+				l.poke()
+			}
+			l.mu.Unlock()
+		default:
+			ok = false
+		}
+		if !ok {
+			// A malformed frame ends the transport, as native _fault does.
+			l.fault(attempt)
+			return
+		}
+	}
+}
+
+// received applies one inbound message; false faults the transport.
+func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
+	cfg := l.reg.config
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.attempt != attempt {
+		return true
+	}
+	l.lastReceive = time.Now()
+	if m.Sequence == 0 || m.AckSequence > l.outSeq {
+		return false
+	}
+	l.ackLocked(m.AckSequence)
+	l.ackDue = true
+	l.poke()
+	if m.Sequence <= l.inSeq {
+		return true // written again after a resumption
+	}
+	l.inSeq = m.Sequence
+	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
+	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
+	if len(l.inbound) >= cfg.MaxInboundMessages || l.inboundTotal+size > cfg.MaxInboundBytes {
+		l.closeLocked(fmt.Errorf("%w: %w", ErrLinkOverflow, wire.ErrLimit))
+		return true
+	}
+	l.inbound = append(l.inbound, LinkMessage{Generation: l.identity.Generation, Message: m})
+	l.inboundBytes = append(l.inboundBytes, size)
+	l.inboundTotal += size
+	l.signal()
+	return true
+}
+
+// Next returns the oldest undelivered inbound message. Accepted messages
+// drain before the terminal cause. ctx bounds only this wait; a canceled
+// wait consumes nothing.
+func (l *Link) Next(ctx context.Context) (LinkMessage, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return LinkMessage{}, err
+		}
+		done := ctx.Done()
+		l.mu.Lock()
+		select {
+		case <-done:
+			l.mu.Unlock()
+			return LinkMessage{}, ctx.Err()
+		default:
+		}
+		if len(l.inbound) > 0 {
+			m := l.inbound[0]
+			l.inbound[0] = LinkMessage{}
+			l.inbound = l.inbound[1:]
+			l.inboundTotal -= l.inboundBytes[0]
+			l.inboundBytes = l.inboundBytes[1:]
+			l.mu.Unlock()
+			return m, nil
+		}
+		err, changed := l.err, l.changed
+		l.mu.Unlock()
+		if err != nil {
+			return LinkMessage{}, err
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return LinkMessage{}, ctx.Err()
+		}
+	}
+}
+
+// Send queues m for the session of generation. It is refused, with an
+// error wrapping ErrNotSent and nothing queued, when ctx has ended, its
+// frame (the 41-byte header segment and every payload) exceeds
+// MessageLimit (also wire.ErrLimit), the link is closed, generation is not
+// current or the queue is full. ctx bounds only that decision: a queued
+// message is never withdrawn.
+func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) (*Outbound, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, notSent(err)
+	}
+	if m.FrameSize() > uint64(l.reg.config.MessageLimit) {
+		return nil, notSent(fmt.Errorf("%w: message frame larger than the frame limit", wire.ErrLimit))
+	}
+	o := &Outbound{link: l, generation: generation, done: make(chan struct{})}
+	o.message = msgr.MessageData{
+		Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion,
+		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch {
+	case l.state == linkClosed:
+		return nil, notSent(l.err)
+	case generation != l.identity.Generation:
+		return nil, notSent(ErrStaleGeneration)
+	case len(l.queue)+len(l.sent) >= l.reg.config.MaxQueued:
+		return nil, notSent(fmt.Errorf("%w: lossless send queue bound", wire.ErrLimit))
+	}
+	l.queue = append(l.queue, o)
+	if l.state == linkStandby {
+		if l.serverCookie != 0 {
+			l.connectSeq++
+		}
+		l.startDialLocked(false)
+	}
+	l.poke()
+	return o, nil
+}
+
+// Identity returns the current session's identity; its slices are copies.
+func (l *Link) Identity() LinkIdentity {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id := l.identity
+	id.Addresses = slices.Clone(id.Addresses)
+	return id
+}
+
+// State returns a local snapshot.
+func (l *Link) State() LinkState {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id := l.identity
+	id.Addresses = slices.Clone(id.Addresses)
+	return LinkState{
+		Closed: l.state == linkClosed, Ready: l.state == linkReady, Err: l.err, Identity: id,
+		Resumes: l.resumes, Resets: l.resets, Queued: len(l.queue), Unacked: len(l.sent),
+		ClientCookie: l.clientCookie, ServerCookie: l.serverCookie, ConnectSeq: l.connectSeq,
+		InSeq: l.inSeq, OutSeq: l.outSeq,
+	}
+}
+
+// Done is closed when the link has closed; Err is then its cause.
+func (l *Link) Done() <-chan struct{} { return l.done }
+
+// Err is the link's terminal cause, nil while it is open.
+func (l *Link) Err() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.err
+}
+
+// Changed is closed at the link's next state change.
+func (l *Link) Changed() <-chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.changed
+}
+
+// Break closes the current transport as a transport fault would, leaving
+// the session to resume (a forced transport break).
+func (l *Link) Break() {
+	l.mu.Lock()
+	attempt, ready := l.attempt, l.state == linkReady
+	if ready {
+		l.transport.Conn.Close()
+	}
+	l.mu.Unlock()
+	if ready {
+		l.fault(attempt)
+	}
+}
+
+// Close is idempotent: it ends the link with ErrClosed, finishing its
+// messages as Close of a session reset would.
+func (l *Link) Close() {
+	l.mu.Lock()
+	l.closeLocked(ErrClosed)
+	l.mu.Unlock()
+	l.reg.remove(l)
+}
+
+// SendState is a send's outcome so far.
+type SendState uint8
+
+const (
+	// SendQueued: not yet written.
+	SendQueued SendState = iota
+	// SendWritten: written at least once, not acknowledged.
+	SendWritten
+	// SendAcknowledged: the peer's messenger received it (final).
+	SendAcknowledged
+	// SendNotSent: discarded before any write (final).
+	SendNotSent
+	// SendUncertain: written, then discarded unacknowledged (final).
+	SendUncertain
+)
+
+// Outbound is one queued message's send handle.
+type Outbound struct {
+	link       *Link
+	message    msgr.MessageData
+	generation uint64
+	seq        uint64
+	written    bool
+	state      SendState
+	cause      error
+	done       chan struct{}
+}
+
+func (o *Outbound) finish(state SendState, cause error) { // link mu held
+	if o.state >= SendAcknowledged {
+		return
+	}
+	o.state, o.cause = state, cause
+	close(o.done)
+}
+
+// Generation is the session generation the message was sent for.
+func (o *Outbound) Generation() uint64 { return o.generation }
+
+// Done is closed once the outcome is final.
+func (o *Outbound) Done() <-chan struct{} { return o.done }
+
+// State returns the outcome so far and, when final and not acknowledged,
+// its cause.
+func (o *Outbound) State() (SendState, error) {
+	o.link.mu.Lock()
+	defer o.link.mu.Unlock()
+	return o.state, o.cause
+}
+
+// Result returns nil once acknowledged, an error wrapping ErrNotSent when
+// discarded before any write, or an *OutcomeUnknownError when written and
+// then discarded. ctx bounds only this wait.
+func (o *Outbound) Result(ctx context.Context) error {
+	select {
+	case <-o.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	state, cause := o.State()
+	switch state {
+	case SendAcknowledged:
+		return nil
+	case SendNotSent:
+		return notSent(cause)
+	}
+	return &OutcomeUnknownError{Cause: cause}
+}

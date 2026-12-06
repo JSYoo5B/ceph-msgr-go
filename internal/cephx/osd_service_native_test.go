@@ -90,7 +90,17 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 		for mode, m := range map[string]nativeExchangeMode{"secure": e.Secure, "crc": e.CRC} {
 			secure := mode == "secure"
 			v := NewServiceVerifier(ServiceOSD, lookup, secure)
-			v.random = bytes.NewReader(append(binary.LittleEndian.AppendUint64(nil, m.ServerChallenge), nativeHex(t, m.ConnectionSecret)...))
+			// The verifier draws the challenge, the challenge's aes256k
+			// confounder, the connection secret and the reply's confounder.
+			var confounder []byte
+			if e.KeyType == AES256K {
+				confounder = make([]byte, 16)
+			}
+			random := binary.LittleEndian.AppendUint64(nil, m.ServerChallenge)
+			random = append(random, confounder...)
+			random = append(random, nativeHex(t, m.ConnectionSecret)...)
+			random = append(random, confounder...)
+			v.random = bytes.NewReader(random)
 			challenge, done, err := v.Verify(nativeHex(t, e.Authorizer))
 			if err != nil || done {
 				t.Fatal(name, mode, "first round", err)
