@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
          {CEPH_OSD_OP_CREATE, CEPH_OSD_OP_OMAPSETHEADER, CEPH_OSD_OP_OMAPSETVALS, CEPH_OSD_OP_OMAPRMKEYS});
 
     ObjectOperation backtrace;
-    backtrace.setxattr("parent", value(std::string("\x05\x04backtrace", 11)));
+    backtrace.setxattr("parent", value(std::string("\x05\x04" "backtrace", 11)));
     emit(root, "mds-osd-backtrace-store", request(3, "10000000001.00000000", operations(std::move(backtrace))),
          {CEPH_OSD_OP_SETXATTR});
 
