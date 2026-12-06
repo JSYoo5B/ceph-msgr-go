@@ -1702,10 +1702,13 @@ type Outbound struct {
 	cause      error
 	done       chan struct{}
 	// writtenIn lists the generations the message was written in, in
-	// order; writtenMore counts later ones beyond the bound. ackedIn is the
-	// generation of the acknowledgement.
+	// order; writtenMore counts later ones beyond the bound. lastWritten
+	// is the generation of the latest write, kept apart from the bounded
+	// list so a rewrite in that generation is not counted again once the
+	// list is full. ackedIn is the generation of the acknowledgement.
 	writtenIn   []uint64
 	writtenMore uint64
+	lastWritten uint64
 	ackedIn     uint64
 }
 
@@ -1725,11 +1728,13 @@ func (o *Outbound) acknowledgedLocked(generation uint64) {
 }
 
 func (o *Outbound) noteWrittenLocked(generation uint64) {
-	switch n := len(o.writtenIn); {
-	case n > 0 && o.writtenIn[n-1] == generation:
-	case n < maxWrittenGenerations:
+	if len(o.writtenIn) > 0 && o.lastWritten == generation {
+		return
+	}
+	o.lastWritten = generation
+	if len(o.writtenIn) < maxWrittenGenerations {
 		o.writtenIn = append(o.writtenIn, generation)
-	default:
+	} else {
 		o.writtenMore++
 	}
 }

@@ -233,3 +233,23 @@ func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 		t.Fatal("refused message outcome", err)
 	}
 }
+
+// WrittenIn counts later distinct generations only: once the bounded list
+// is full, a rewrite in the latest generation (a resumption within it) is
+// not counted as another one.
+func TestOutboundWrittenInCountsDistinctGenerations(t *testing.T) {
+	o := &Outbound{}
+	for g := uint64(1); g <= maxWrittenGenerations+1; g++ {
+		o.noteWrittenLocked(g)
+		o.noteWrittenLocked(g)
+	}
+	o.noteWrittenLocked(maxWrittenGenerations + 1)
+	if len(o.writtenIn) != maxWrittenGenerations || o.writtenIn[maxWrittenGenerations-1] != maxWrittenGenerations || o.writtenMore != 1 {
+		t.Fatal("written in", o.writtenIn, "more", o.writtenMore)
+	}
+	o.noteWrittenLocked(maxWrittenGenerations + 2)
+	o.noteWrittenLocked(maxWrittenGenerations + 2)
+	if o.writtenMore != 2 {
+		t.Fatal("more after a later generation", o.writtenMore)
+	}
+}
