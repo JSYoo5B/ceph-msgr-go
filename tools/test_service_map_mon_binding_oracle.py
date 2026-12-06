@@ -14,6 +14,14 @@ DUMP = {"epoch": 3, "mons": [
                                                            {"type": "v1", "addr": "192.0.2.1:6789", "nonce": 0}]}},
     {"name": "b", "rank": 1, "public_addrs": {"addrvec": [{"type": "v2", "addr": "192.0.2.2:3300", "nonce": 0}]}},
 ]}
+# The fixture root in each host spelling, with the keyring path the oracle
+# must bind under it. The oracle joins with the root's own path type, so the
+# Windows spelling is exercised on every host, and a host Path root is
+# checked against its own platform's literal.
+ROOTS = ((pathlib.PurePosixPath("/root"), "/root/keyring"),
+         (pathlib.PureWindowsPath("C:\\root"), "C:\\root\\keyring"),
+         (pathlib.Path("/root"), "\\root\\keyring" if isinstance(pathlib.Path("/root"), pathlib.PureWindowsPath)
+          else "/root/keyring"))
 STATUS = {"fsid": "x", "health": {"status": "HEALTH_OK"}, "monmap": {"epoch": 3, "num_mons": 2},
           "servicemap": {"epoch": 9, "services": {}}}
 
@@ -51,14 +59,32 @@ class FakeNative:
 
 
 class MonBindingOracleTest(unittest.TestCase):
-    def assertConnectBounded(self, native):
+    def assertConnectBounded(self, native, keyring):
         # Rados.connect ignores its timeout argument: a handle whose MON is
         # stopped is bounded only by client_mount_timeout (default 300 s).
+        # keyring is the exact literal for the root's spelling.
         self.assertTrue(native.opened)
         for kind, conf in native.opened:
             self.assertEqual(conf.get("client_mount_timeout"), str(oracle.CONNECT_TIMEOUT), kind)
             self.assertEqual(conf.get("rados_mon_op_timeout"), str(oracle.OP_TIMEOUT), kind)
-            self.assertEqual(conf.get("keyring"), "/root/keyring", kind)
+            self.assertEqual(conf.get("keyring"), keyring, kind)
+
+    def test_connect_bound_check_rejects_a_wrong_keyring_or_timeout(self):
+        good = oracle.unbound_conf(pathlib.PurePosixPath("/root"))
+        native = FakeNative(pathlib.PurePosixPath("/root"))
+        native.opened = [("unbound", dict(good))]
+        self.assertConnectBounded(native, "/root/keyring")
+        for change in ({"keyring": "/elsewhere/keyring"}, {"keyring": "/root/keyring.bak"},
+                       {"keyring": "\\root\\keyring"}, {"client_mount_timeout": "300"},
+                       {"client_mount_timeout": None}, {"rados_mon_op_timeout": None}):
+            conf = dict(good, **change)
+            conf = {key: value for key, value in conf.items() if value is not None}
+            native.opened = [("unbound", dict(good)), ("bound", conf)]
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                self.assertConnectBounded(native, "/root/keyring")
+        native.opened = []
+        with self.assertRaises(AssertionError):
+            self.assertConnectBounded(native, "/root/keyring")
 
     def test_bind_names_the_rank_and_addresses_of_one_epoch(self):
         self.assertEqual(oracle.bind(DUMP, "a"), (3, 0, "[v2:192.0.2.1:3300/0,v1:192.0.2.1:6789/0]"))
@@ -69,8 +95,13 @@ class MonBindingOracleTest(unittest.TestCase):
                 oracle.bind(dump, name)
 
     def test_query_reads_status_over_a_handle_bound_to_the_rank(self):
+        for root, keyring in ROOTS:
+            with self.subTest(root=repr(root)):
+                self.check_query_reads_status_over_a_handle_bound_to_the_rank(root, keyring)
+
+    def check_query_reads_status_over_a_handle_bound_to_the_rank(self, root, keyring):
         with tempfile.TemporaryDirectory() as directory:
-            native = FakeNative(pathlib.Path("/root"))
+            native = FakeNative(root)
             result = oracle.query(native, "b", pathlib.Path(directory))
             kinds = [kind for kind, _ in native.opened]
             self.assertEqual(kinds, ["unbound", "bound"])
@@ -86,7 +117,7 @@ class MonBindingOracleTest(unittest.TestCase):
         # Only the two sections the caller decodes are kept.
         self.assertEqual(result["query"]["status"], {"monmap": STATUS["monmap"], "servicemap": STATUS["servicemap"]})
         self.assertEqual(native.closed, ["unbound", "bound"])
-        self.assertConnectBounded(native)
+        self.assertConnectBounded(native, keyring)
         for record in (result["binding"], result["query"]):
             self.assertLessEqual(record["started"], record["ended"])
 
@@ -103,8 +134,13 @@ class MonBindingOracleTest(unittest.TestCase):
             self.assertNotIn("status", result["query"])
 
     def test_interrupt_reads_before_readiness_and_after_resume(self):
+        for root, keyring in ROOTS:
+            with self.subTest(root=repr(root)):
+                self.check_interrupt_reads_before_readiness_and_after_resume(root, keyring)
+
+    def check_interrupt_reads_before_readiness_and_after_resume(self, root, keyring):
         with tempfile.TemporaryDirectory() as directory:
-            native = FakeNative(pathlib.Path("/root"))
+            native = FakeNative(root)
             steps = []
 
             def ready():
@@ -128,7 +164,7 @@ class MonBindingOracleTest(unittest.TestCase):
         self.assertEqual(result["after"]["reference"]["code"], 0)
         self.assertLessEqual(result["ready"], result["resumed"])
         self.assertEqual(sorted(native.closed), ["bound", "reference", "unbound"])
-        self.assertConnectBounded(native)
+        self.assertConnectBounded(native, keyring)
         status = [event for event in native.events if event.endswith("status")]
         self.assertEqual(len(status), 4)
 
