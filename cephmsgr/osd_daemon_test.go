@@ -478,3 +478,17 @@ func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
 		}
 	}
 }
+
+// TestOSDControlKeepsEveryRawSegment delivers a message of a type the
+// library does not decode with all three segments, as owned copies.
+func TestOSDControlKeepsEveryRawSegment(t *testing.T) {
+	m := msgr.MessageData{Type: 0x7fff, Version: 2, CompatVersion: 1, Front: []byte("front"), Middle: []byte("middle"), Data: []byte("data")}
+	out, err := decodeOSDControl(m, entityMON, 1, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Front[0], m.Middle[0], m.Data[0] = 'x', 'x', 'x'
+	if string(out.Front) != "front" || string(out.Middle) != "middle" || string(out.Data) != "data" || out.Version != 2 || out.CompatVersion != 1 {
+		t.Fatalf("delivered %+v", out)
+	}
+}

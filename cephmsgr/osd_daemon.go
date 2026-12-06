@@ -313,15 +313,16 @@ func (o *OSDDaemon) ticket() *cephx.Client {
 }
 
 // OSDControlMessage is one inbound message of an OSD-role session, in arrival
-// order. Peer is the sender's entity type (1 MON, 0x10 MGR, 4 OSD); Front
-// and Data are owned copies of the raw segments. At most one decoded field
-// is set, by Type; none for a type delivered raw.
+// order. Peer is the sender's entity type (1 MON, 0x10 MGR, 4 OSD); Front,
+// Middle and Data are owned copies of the three raw segments as received,
+// for every message, decoded or not. At most one decoded field is set, by
+// Type; none for a type delivered raw.
 type OSDControlMessage struct {
 	Peer                   uint8
 	Generation             uint64
 	Type                   uint16
 	Version, CompatVersion uint16
-	Front, Data            []byte
+	Front, Middle, Data    []byte
 
 	OSDMap        *OSDMapBatch
 	MgrMap        *ManagerMap
@@ -407,7 +408,7 @@ func (q *osdInbound) next(ctx context.Context, s *session.Session, expire func(e
 // session's frame limit.
 func decodeOSDControl(m msgr.MessageData, peer uint8, generation uint64, limit uint32) (OSDControlMessage, error) {
 	out := OSDControlMessage{Peer: peer, Generation: generation, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
-		Front: bytes.Clone(m.Front), Data: bytes.Clone(m.Data)}
+		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
 	var err error
 	switch m.Type {
 	case msgr.OSDMapMessage:
