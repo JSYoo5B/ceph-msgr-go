@@ -1285,12 +1285,17 @@ func (l *Link) Next(ctx context.Context) (LinkMessage, error) {
 }
 
 // Send queues m for the session of generation. It is refused, with an
-// error wrapping ErrNotSent and nothing queued, when ctx has ended, the
-// link is closed, generation is not current or the queue is full. ctx
-// bounds only that decision: a queued message is never withdrawn.
+// error wrapping ErrNotSent and nothing queued, when ctx has ended, its
+// frame (the 41-byte header segment and every payload) exceeds
+// MessageLimit (also wire.ErrLimit), the link is closed, generation is not
+// current or the queue is full. ctx bounds only that decision: a queued
+// message is never withdrawn.
 func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) (*Outbound, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, notSent(err)
+	}
+	if m.FrameSize() > uint64(l.reg.config.MessageLimit) {
+		return nil, notSent(fmt.Errorf("%w: message frame larger than the frame limit", wire.ErrLimit))
 	}
 	o := &Outbound{link: l, generation: generation, done: make(chan struct{})}
 	o.message = msgr.MessageData{

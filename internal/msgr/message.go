@@ -74,6 +74,12 @@ type MessageData struct {
 	Front, Middle, Data                    []byte
 }
 
+// FrameSize is the logical length of m's MESSAGE frame: the 41-byte header
+// segment plus every payload segment, the sum a frame limit bounds.
+func (m MessageData) FrameSize() uint64 {
+	return 41 + uint64(len(m.Front)) + uint64(len(m.Middle)) + uint64(len(m.Data))
+}
+
 func (m MessageData) Frame() Frame {
 	e := wire.Encoder{}
 	e.U64(m.Sequence)
