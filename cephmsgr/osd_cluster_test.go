@@ -410,3 +410,207 @@ func TestOSDClusterValidatesItsOptions(t *testing.T) {
 		}
 	}
 }
+
+// rawStructure is a complete encoded structure of version/compat.
+func rawStructure(version, compat uint8, payload ...byte) []byte {
+	return append([]byte{version, compat, byte(len(payload)), 0, 0, 0}, payload...)
+}
+
+// Each reply helper answers the request as Next received it: editing the
+// delivered message's exported correlation fields and generation, or
+// replacing its decoded pointer with another family's, changes neither
+// what a reply answers nor which helper may answer it, and a copy made
+// after the edits answers the original request too.
+func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
+	p := newClusterPair(t)
+	client, server := p.connect(t)
+	pg := testClusterPG.PG
+	reqID := OSDRequestID{NameType: 8, NameNum: 4100, TID: 3}
+	for _, c := range []struct {
+		name    string
+		request OSDClusterOutbound
+		// edit rewrites the correlation fields of the delivered message.
+		edit func(in *OSDClusterMessage)
+		// wrong is a helper of another family (or query type), refused.
+		wrong func(in *OSDClusterMessage) error
+		reply func(in *OSDClusterMessage) error
+		check func(out *OSDClusterMessage) bool
+	}{{
+		name: "repop",
+		request: OSDClusterOutbound{RepOp: &OSDRepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: reqID, PG: SPGID{PG: pg, Shard: -1},
+			Object: HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: OSDFlagOnDisk, PGStats: rawStructure(30, 22),
+			NewTempObject: rawStructure(4, 3), DiscardTempObject: rawStructure(4, 3), From: PGShard{OSD: 7, Shard: -1}}},
+		edit: func(in *OSDClusterMessage) {
+			in.RepOp.TID, in.RepOp.ReqID.TID, in.RepOp.MinEpoch, in.RepOp.PG.PG.Seed, in.RepOp.From.Shard = 99, 88, 1, 77, 4
+		},
+		wrong: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyUpdateLogMissing(bounded(t), 0, EVersion{})
+			return err
+		},
+		reply: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyRepOp(bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{Version: 1, Epoch: 12})
+			return err
+		},
+		check: func(out *OSDClusterMessage) bool {
+			r := out.RepOpReply
+			return r != nil && out.Transaction == 41 && r.TID == 41 && r.ReqID == reqID && r.MinEpoch == 11 && r.PG == SPGID{PG: pg, Shard: -1}
+		},
+	}, {
+		name: "update-log-missing",
+		request: OSDClusterOutbound{UpdateLogMissing: &OSDPGUpdateLogMissing{MapEpoch: 54, PG: SPGID{PG: pg, Shard: 1}, From: 0, RepTID: 0x55aa,
+			Entries: [][]byte{rawStructure(15, 4, 1)}, MinEpoch: 52}},
+		edit: func(in *OSDClusterMessage) {
+			u := in.UpdateLogMissing
+			u.MapEpoch, u.From, u.RepTID, u.MinEpoch, u.PG.PG.Pool = 1, 3, 9, 1, 9
+		},
+		wrong: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyRepOp(bounded(t), PGShard{}, 0, 12, OSDFlagOnDisk, EVersion{})
+			return err
+		},
+		reply: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyUpdateLogMissing(bounded(t), 1, EVersion{Version: 31, Epoch: 54})
+			return err
+		},
+		check: func(out *OSDClusterMessage) bool {
+			r := out.UpdateLogMissingReply
+			return r != nil && r.RepTID == 0x55aa && r.MapEpoch == 54 && r.MinEpoch == 52 && r.PG == SPGID{PG: pg, Shard: 0}
+		},
+	}, {
+		name: "query-info",
+		request: OSDClusterOutbound{Query: &OSDPGQuery2{PG: SPGID{PG: pg, Shard: 2},
+			Query: PGQuery{Type: PGQueryInfo, History: rawStructure(10, 4, 9, 9), EpochSent: 43, To: 2, From: 1}}},
+		edit: func(in *OSDClusterMessage) {
+			q := in.Query
+			q.Query.Type, q.Query.EpochSent, q.Query.To, q.Query.From, q.PG.PG.Seed = PGQueryLog, 1, 5, 6, 77
+		},
+		// The query type was INFO on receipt: a log reply is refused.
+		wrong: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyQueryLog(bounded(t), 44, rawStructure(34, 26), rawStructure(7, 3), rawStructure(5, 2), rawStructure(1, 1, 0))
+			return err
+		},
+		reply: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyQueryNotify(bounded(t), 44, rawStructure(34, 26, 1), rawStructure(1, 1, 0), 1)
+			return err
+		},
+		check: func(out *OSDClusterMessage) bool {
+			n := out.Notify
+			return n != nil && n.PG == SPGID{PG: pg, Shard: 1} && n.Notify.QueryEpoch == 43 && n.Notify.To == 1 && n.Notify.From == 2
+		},
+	}, {
+		name:    "lease",
+		request: testLease(12),
+		edit: func(in *OSDClusterMessage) {
+			// Replace the request with another family's.
+			in.Lease, in.RepOp = &OSDPGLease{PG: SPGID{PG: PGID{Pool: 9}}}, &OSDRepOp{TID: 5}
+		},
+		wrong: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyRepOp(bounded(t), PGShard{}, 0, 12, OSDFlagOnDisk, EVersion{})
+			return err
+		},
+		reply: func(in *OSDClusterMessage) error {
+			_, err := in.AckLease(bounded(t), 13, -1, PGLeaseAck{})
+			return err
+		},
+		check: func(out *OSDClusterMessage) bool {
+			return out.LeaseAck != nil && out.LeaseAck.PG == testClusterPG
+		},
+	}, {
+		name: "ec-write",
+		request: OSDClusterOutbound{ECWrite: &OSDECSubOpWrite{PG: SPGID{PG: pg, Shard: 2}, MapEpoch: 55, MinEpoch: 53,
+			Op: ECSubWrite{Version: 5, From: PGShard{OSD: 7, Shard: 0}, TID: 0x6611, ReqID: reqID, Rest: []byte("rest")}, Data: []byte("data")}},
+		edit: func(in *OSDClusterMessage) {
+			w := in.ECWrite
+			w.Op.TID, w.Op.From.Shard, w.MinEpoch, w.PG.PG.Seed = 1, 3, 1, 77
+		},
+		wrong: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyECRead(bounded(t), PGShard{}, 55, ECSubReadReply{Version: 2}, nil)
+			return err
+		},
+		reply: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyECWrite(bounded(t), PGShard{OSD: 3, Shard: 2}, 55, ECSubWriteReply{Committed: true, Applied: true})
+			return err
+		},
+		check: func(out *OSDClusterMessage) bool {
+			r := out.ECWriteReply
+			return r != nil && r.Op.TID == 0x6611 && r.MinEpoch == 53 && r.PG == SPGID{PG: pg, Shard: 0}
+		},
+	}, {
+		name: "ec-read",
+		request: OSDClusterOutbound{ECRead: &OSDECSubOpRead{PG: SPGID{PG: pg, Shard: 2}, MapEpoch: 56, MinEpoch: 53,
+			Op: ECSubRead{Version: 3, From: PGShard{OSD: 7, Shard: 0}, TID: 0x6622, Rest: []byte("extents")}, Cost: 4096}},
+		edit: func(in *OSDClusterMessage) {
+			r := in.ECRead
+			r.Op.TID, r.Op.From.Shard, r.MinEpoch, r.PG.PG.Seed = 1, 3, 1, 77
+		},
+		wrong: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyECWrite(bounded(t), PGShard{}, 56, ECSubWriteReply{})
+			return err
+		},
+		reply: func(in *OSDClusterMessage) error {
+			_, err := in.ReplyECRead(bounded(t), PGShard{OSD: 3, Shard: 2}, 56, ECSubReadReply{Version: 2, Rest: []byte("lengths")}, []byte("buffers"))
+			return err
+		},
+		check: func(out *OSDClusterMessage) bool {
+			r := out.ECReadReply
+			return r != nil && r.Op.TID == 0x6622 && r.MinEpoch == 53 && r.PG == SPGID{PG: pg, Shard: 0}
+		},
+	}} {
+		if _, err := client.Send(bounded(t), 1, c.request); err != nil {
+			t.Fatal(c.name, err)
+		}
+		in := nextCluster(t, server)
+		c.edit(in)
+		in.Generation, in.Transaction = 2, 1234
+		if err := c.wrong(in); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, ErrNotSent) {
+			t.Fatal(c.name, "answered by another family's helper", err)
+		}
+		copied := *in
+		if err := c.reply(&copied); err != nil {
+			t.Fatal(c.name, err)
+		}
+		if err := c.reply(in); !errors.Is(err, ErrOSDClusterReplyDuplicate) {
+			t.Fatal(c.name, "answered twice", err)
+		}
+		if out := nextCluster(t, client); !c.check(out) || out.Generation != 1 {
+			t.Fatalf("%s reply %+v", c.name, out)
+		}
+	}
+}
+
+// A request's reply handle stays in the generation the request arrived in:
+// after the peer restarted (generation 2, reached as in the test above
+// whichever branch the new instance's global sequence takes), setting the
+// old message's Generation to 2 does not let its reply reach the new
+// instance.
+func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
+	p := newClusterPair(t)
+	client, server := p.connect(t)
+	if _, err := client.Send(bounded(t), 1, testLease(1)); err != nil {
+		t.Fatal(err)
+	}
+	old := nextCluster(t, server)
+	p.clientCluster.Close()
+	carried, err := server.Send(bounded(t), 1, testLease(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.startClient(t)
+	if _, err := p.clientCluster.Dial(bounded(t), p.serverAddress); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-carried.Done():
+	case <-bounded(t).Done():
+		t.Fatal("the carried send has no outcome")
+	}
+	if id := server.Identity(); id.Generation != 2 || !id.PeerRestarted {
+		t.Fatalf("identity after the restart %+v", id)
+	}
+	old.Generation = 2
+	if _, err := old.AckLease(bounded(t), 2, -1, PGLeaseAck{}); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, ErrNotSent) {
+		t.Fatal("an old request answered in a later generation", err)
+	}
+	if _, err := server.Send(bounded(t), 2, testLease(6)); err != nil {
+		t.Fatal("generation 2 is current", err)
+	}
+}

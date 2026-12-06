@@ -153,7 +153,9 @@ func decoded[T any](v T, err error) (any, error) {
 // OSDClusterMessage is one message a cluster peer delivered, in arrival
 // order: the generation of the session it arrived in, its header, owned
 // copies of its segments and, for a part-2 message, exactly one decoded
-// field (the others nil). Its decoded structures alias the segments.
+// field (the others nil). Its decoded structures alias the segments. The
+// reply helpers answer the request as Next received it: editing these
+// fields, or a copy of the message, does not change the reply.
 type OSDClusterMessage struct {
 	Generation                             uint64
 	Sequence, Transaction                  uint64
@@ -182,12 +184,59 @@ type OSDClusterMessage struct {
 }
 
 // osdClusterReply is a received request's reply state, shared by copies of
-// its message.
+// its message. Next fixes the request's family, generation and correlation
+// fields here on receipt: the reply helpers build from this snapshot, never
+// from the message's exported fields, so editing or copying the message
+// cannot retarget the reply. The snapshot holds only the fields a reply
+// copies, all values (no aliased bytes).
 type osdClusterReply struct {
-	peer *OSDClusterPeer
-	mu   sync.Mutex
+	peer       *OSDClusterPeer
+	generation uint64
+	family     uint16
+	request    osdClusterRequest
+	mu         sync.Mutex
 	// sending is set while a reply is admitted, answered once one queued.
 	sending, answered bool
+}
+
+// osdClusterRequest is the correlation of a received request, the field of
+// its family set (each with only the fields its reply copies).
+type osdClusterRequest struct {
+	repOp            OSDRepOp
+	updateLogMissing OSDPGUpdateLogMissing
+	query            OSDPGQuery2
+	lease            OSDPGLease
+	ecWrite          OSDECSubOpWrite
+	ecRead           OSDECSubOpRead
+}
+
+// newOSDClusterReply snapshots the correlation of the request m carries
+// as Next built it, nil when m is not a request.
+func newOSDClusterReply(p *OSDClusterPeer, m *OSDClusterMessage) *osdClusterReply {
+	h := &osdClusterReply{peer: p, generation: m.Generation, family: m.Type}
+	r := &h.request
+	switch {
+	case m.RepOp != nil:
+		o := m.RepOp
+		r.repOp = OSDRepOp{TID: o.TID, MinEpoch: o.MinEpoch, ReqID: o.ReqID, PG: o.PG, From: o.From}
+	case m.UpdateLogMissing != nil:
+		u := m.UpdateLogMissing
+		r.updateLogMissing = OSDPGUpdateLogMissing{MapEpoch: u.MapEpoch, PG: u.PG, From: u.From, RepTID: u.RepTID, MinEpoch: u.MinEpoch}
+	case m.Query != nil:
+		q := m.Query
+		r.query = OSDPGQuery2{PG: q.PG, Query: PGQuery{Type: q.Query.Type, EpochSent: q.Query.EpochSent, To: q.Query.To, From: q.Query.From}}
+	case m.Lease != nil:
+		r.lease = OSDPGLease{PG: m.Lease.PG}
+	case m.ECWrite != nil:
+		w := m.ECWrite
+		r.ecWrite = OSDECSubOpWrite{PG: w.PG, MinEpoch: w.MinEpoch, Op: ECSubWrite{From: w.Op.From, TID: w.Op.TID}}
+	case m.ECRead != nil:
+		e := m.ECRead
+		r.ecRead = OSDECSubOpRead{PG: e.PG, MinEpoch: e.MinEpoch, Op: ECSubRead{From: e.Op.From, TID: e.Op.TID}}
+	default:
+		return nil
+	}
+	return h
 }
 
 // Next returns the peer's oldest undelivered message. Messages accepted
@@ -243,10 +292,7 @@ func (p *OSDClusterPeer) Next(ctx context.Context) (*OSDClusterMessage, error) {
 	case *OSDECSubOpReadReply:
 		out.ECReadReply = v
 	}
-	switch {
-	case out.Query != nil, out.Lease != nil, out.RepOp != nil, out.UpdateLogMissing != nil, out.ECWrite != nil, out.ECRead != nil:
-		out.reply = &osdClusterReply{peer: p}
-	}
+	out.reply = newOSDClusterReply(p, out)
 	return out, nil
 }
 
@@ -395,11 +441,14 @@ func (p *OSDClusterPeer) send(ctx context.Context, generation uint64, data msgr.
 	return &OSDClusterSend{outbound: o}, nil
 }
 
-// answer sends one reply to m in m's generation, once: a refusal before any
-// write leaves the request open, a queued reply closes it.
-func (m *OSDClusterMessage) answer(ctx context.Context, request bool, build func(limit uint32) (msgr.MessageData, error)) (*OSDClusterSend, error) {
+// answer sends one reply to the request m was received as, in the
+// generation it arrived in, once: a refusal before any write leaves the
+// request open, a queued reply closes it. family is the request type the
+// helper answers; ok, when set, further restricts the request (a query's
+// type). Both are checked against the receipt snapshot.
+func (m *OSDClusterMessage) answer(ctx context.Context, family uint16, ok func(*osdClusterRequest) bool, build func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error)) (*OSDClusterSend, error) {
 	h := m.reply
-	if !request || h == nil {
+	if h == nil || h.family != family || ok != nil && !ok(&h.request) {
 		return nil, notSent(ErrOSDClusterNotRequest)
 	}
 	h.mu.Lock()
@@ -410,11 +459,11 @@ func (m *OSDClusterMessage) answer(ctx context.Context, request bool, build func
 	h.sending = true
 	h.mu.Unlock()
 	s, err := func() (*OSDClusterSend, error) {
-		data, err := build(h.peer.cluster.options.MaxFrameSize)
+		data, err := build(&h.request, h.peer.cluster.options.MaxFrameSize)
 		if err != nil {
 			return nil, notSent(err)
 		}
-		return h.peer.send(ctx, m.Generation, data)
+		return h.peer.send(ctx, h.generation, data)
 	}()
 	h.mu.Lock()
 	h.sending, h.answered = false, err == nil
@@ -422,22 +471,28 @@ func (m *OSDClusterMessage) answer(ctx context.Context, request bool, build func
 	return s, err
 }
 
+// The reply helpers below take the request's correlation (header TID,
+// request ID, PG, shards, epochs, query type) as Next received it, in the
+// generation it arrived in: editing the message's exported fields, or
+// replacing its decoded pointers, changes neither what a reply answers nor
+// its generation.
+
 // ReplyRepOp answers a MOSDRepOp with the MOSDRepOpReply its constructor
 // builds (OSDRepOp.Reply): the header TID, request ID and PG (the primary's
 // shard) come from the request; from, result, mapEpoch, ackType and the
 // last complete version on disk are the consumer's. A stock primary counts
 // the write committed on a reply with OSDFlagOnDisk.
 func (m *OSDClusterMessage) ReplyRepOp(ctx context.Context, from PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk EVersion) (*OSDClusterSend, error) {
-	return m.answer(ctx, m.RepOp != nil, func(limit uint32) (msgr.MessageData, error) {
-		return msgr.EncodeOSDRepOpReply(m.RepOp.Reply(from, result, mapEpoch, ackType, lastCompleteOnDisk), limit)
+	return m.answer(ctx, OSDRepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		return msgr.EncodeOSDRepOpReply(r.repOp.Reply(from, result, mapEpoch, ackType, lastCompleteOnDisk), limit)
 	})
 }
 
 // ReplyUpdateLogMissing answers a MOSDPGUpdateLogMissing as
 // PrimaryLogPG::do_update_log_missing does (OSDPGUpdateLogMissing.Reply).
 func (m *OSDClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, lastCompleteOnDisk EVersion) (*OSDClusterSend, error) {
-	return m.answer(ctx, m.UpdateLogMissing != nil, func(limit uint32) (msgr.MessageData, error) {
-		return msgr.EncodeOSDPGUpdateLogMissingReply(m.UpdateLogMissing.Reply(from, lastCompleteOnDisk), limit)
+	return m.answer(ctx, OSDPGUpdateLogMissingMessage, nil, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		return msgr.EncodeOSDPGUpdateLogMissingReply(r.updateLogMissing.Reply(from, lastCompleteOnDisk), limit)
 	})
 }
 
@@ -448,8 +503,9 @@ func (m *OSDClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8
 // QueryEpoch its epoch_sent. epochSent (the replica's map epoch), info (a
 // complete pg_info_t), pastIntervals and pgFeatures are the consumer's.
 func (m *OSDClusterMessage) ReplyQueryNotify(ctx context.Context, epochSent uint32, info, pastIntervals []byte, pgFeatures uint64) (*OSDClusterSend, error) {
-	return m.answer(ctx, m.Query != nil && m.Query.Query.Type == PGQueryInfo, func(limit uint32) (msgr.MessageData, error) {
-		q := m.Query
+	ok := func(r *osdClusterRequest) bool { return r.query.Query.Type == PGQueryInfo }
+	return m.answer(ctx, OSDPGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		q := r.query
 		return msgr.EncodeOSDPGNotify2(OSDPGNotify2{PG: SPGID{PG: q.PG.PG, Shard: q.Query.From}, Notify: PGNotify{
 			QueryEpoch: q.Query.EpochSent, EpochSent: epochSent, Info: info, To: q.Query.From, From: q.Query.To,
 			PastIntervals: pastIntervals, PGFeatures: pgFeatures,
@@ -463,9 +519,11 @@ func (m *OSDClusterMessage) ReplyQueryNotify(ctx context.Context, epochSent uint
 // log, missing and past intervals (complete raw structures) are the
 // consumer's.
 func (m *OSDClusterMessage) ReplyQueryLog(ctx context.Context, epoch uint32, info, log, missing, pastIntervals []byte) (*OSDClusterSend, error) {
-	ok := m.Query != nil && (m.Query.Query.Type == PGQueryLog || m.Query.Query.Type == PGQueryFullLog)
-	return m.answer(ctx, ok, func(limit uint32) (msgr.MessageData, error) {
-		q := m.Query
+	ok := func(r *osdClusterRequest) bool {
+		return r.query.Query.Type == PGQueryLog || r.query.Query.Type == PGQueryFullLog
+	}
+	return m.answer(ctx, OSDPGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		q := r.query
 		return msgr.EncodeOSDPGLog(OSDPGLog{Epoch: epoch, QueryEpoch: q.Query.EpochSent, Info: info, Log: log, Missing: missing,
 			PastIntervals: pastIntervals, To: q.Query.From, From: q.Query.To}, limit)
 	})
@@ -476,8 +534,8 @@ func (m *OSDClusterMessage) ReplyQueryLog(ctx context.Context, epoch uint32, inf
 // primary's shard, which MOSDPGLease does not carry: -1 for a replicated
 // pool), the consumer's epoch and ack.
 func (m *OSDClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryShard int8, ack PGLeaseAck) (*OSDClusterSend, error) {
-	return m.answer(ctx, m.Lease != nil, func(limit uint32) (msgr.MessageData, error) {
-		return msgr.EncodeOSDPGLeaseAck(OSDPGLeaseAck{Epoch: epoch, PG: SPGID{PG: m.Lease.PG.PG, Shard: primaryShard}, LeaseAck: ack}, limit)
+	return m.answer(ctx, OSDPGLeaseMessage, nil, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		return msgr.EncodeOSDPGLeaseAck(OSDPGLeaseAck{Epoch: epoch, PG: SPGID{PG: r.lease.PG.PG, Shard: primaryShard}, LeaseAck: ack}, limit)
 	})
 }
 
@@ -486,8 +544,8 @@ func (m *OSDClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryS
 // minimum epoch and the sub-operation TID; from, mapEpoch and the rest of
 // reply are the consumer's.
 func (m *OSDClusterMessage) ReplyECWrite(ctx context.Context, from PGShard, mapEpoch uint32, reply ECSubWriteReply) (*OSDClusterSend, error) {
-	return m.answer(ctx, m.ECWrite != nil, func(limit uint32) (msgr.MessageData, error) {
-		w := m.ECWrite
+	return m.answer(ctx, OSDECSubOpWriteMessage, nil, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		w := r.ecWrite
 		reply.From, reply.TID = from, w.Op.TID
 		return msgr.EncodeOSDECSubOpWriteReply(OSDECSubOpWriteReply{PG: SPGID{PG: w.PG.PG, Shard: w.Op.From.Shard},
 			MapEpoch: mapEpoch, MinEpoch: w.MinEpoch, Op: reply}, limit)
@@ -499,10 +557,10 @@ func (m *OSDClusterMessage) ReplyECWrite(ctx context.Context, from PGShard, mapE
 // the TID; from, mapEpoch, the reply's version and rest, and data (the
 // buffers of a version-2 reply) are the consumer's.
 func (m *OSDClusterMessage) ReplyECRead(ctx context.Context, from PGShard, mapEpoch uint32, reply ECSubReadReply, data []byte) (*OSDClusterSend, error) {
-	return m.answer(ctx, m.ECRead != nil, func(limit uint32) (msgr.MessageData, error) {
-		r := m.ECRead
-		reply.From, reply.TID = from, r.Op.TID
-		return msgr.EncodeOSDECSubOpReadReply(OSDECSubOpReadReply{PG: SPGID{PG: r.PG.PG, Shard: r.Op.From.Shard},
-			MapEpoch: mapEpoch, MinEpoch: r.MinEpoch, Op: reply, Data: data}, limit)
+	return m.answer(ctx, OSDECSubOpReadMessage, nil, func(r *osdClusterRequest, limit uint32) (msgr.MessageData, error) {
+		e := r.ecRead
+		reply.From, reply.TID = from, e.Op.TID
+		return msgr.EncodeOSDECSubOpReadReply(OSDECSubOpReadReply{PG: SPGID{PG: e.PG.PG, Shard: e.Op.From.Shard},
+			MapEpoch: mapEpoch, MinEpoch: e.MinEpoch, Op: reply, Data: data}, limit)
 	})
 }
