@@ -165,7 +165,7 @@ func DecodeServerRequest(m msgr.MessageData, limit uint32) (ServerRequest, error
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
+	if _, err := boundedBytes(limit, messageHeaderSize, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
 		return r, err
 	}
 	if m.Type != RequestMessage || len(m.Middle) != 0 {
@@ -285,6 +285,16 @@ const (
 	NotifyIdentityWireSize = 16
 )
 
+// messageHeaderSize is the Messenger message header the frame limit counts
+// with the segments, as the repository's other bounded encoders do.
+const messageHeaderSize = 41
+
+// serverReplyFixedFront is the MOSDOpReply 8/2 front without the object
+// name, the operations and the redirect: the object name's length, pg_t,
+// flags, result, bad replay version, map epoch, operation count, retry
+// attempt, replay version, user version, the redirect flag and the trace.
+const serverReplyFixedFront = 4 + 17 + 8 + 4 + 12 + 4 + 4 + 4 + 12 + 8 + 1 + 24
+
 // locatorWireSize is the encoded size of loc as encodeLocator writes it:
 // the structure header and length, pool, preferred OSD, key, namespace and
 // hash.
@@ -330,9 +340,13 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (msgr.Me
 	for _, op := range r.Operations {
 		output += uint64(len(op.Output))
 	}
-	// Every variable part, the redirect included, is counted before any
-	// buffer is built.
-	if _, err := boundedBytes(limit, 120, uint64(len(r.Object)), uint64(len(r.Operations))*ReplyOperationWireSize, redirectSize, output); err != nil {
+	// The whole message (the message header, the exact front and the data
+	// segment) is counted against limit before any buffer is built.
+	front, err := boundedBytes(limit, serverReplyFixedFront, uint64(len(r.Object)), uint64(len(r.Operations))*ReplyOperationWireSize, redirectSize)
+	if err != nil {
+		return msgr.MessageData{}, err
+	}
+	if _, err := boundedBytes(limit, messageHeaderSize, front, output); err != nil {
 		return msgr.MessageData{}, err
 	}
 	var redirect wire.Encoder
@@ -340,7 +354,7 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (msgr.Me
 		redirect.Data = make([]byte, 0, redirectSize)
 		encodeRedirect(&redirect, *r.Redirect)
 	}
-	e := wire.Encoder{}
+	e := wire.Encoder{Data: make([]byte, 0, front)}
 	e.String(r.Object)
 	encodePG(&e, r.PG)
 	e.U64(r.Flags)
@@ -387,6 +401,11 @@ type WatchNotifyEvent struct {
 	Missed           []NotifyIdentity
 }
 
+// watchNotifyFixedFront is the MWatchNotify 3/1 front without the payload:
+// version byte, opcode, cookie, object version, notify ID, payload length,
+// return code and notifier global ID.
+const watchNotifyFixedFront = 1 + 1 + 8 + 8 + 8 + 4 + 4 + 8
+
 // EncodeWatchNotify writes MWatchNotify 3/1. A NOTIFY_COMPLETE's replies
 // (ordered by global ID, then cookie, as the stock OSD's map keeps them)
 // and missed watchers are its data segment (Notify::maybe_complete_notify);
@@ -431,7 +450,7 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (msgr.MessageData, erro
 	default:
 		return msgr.MessageData{}, ErrOperation
 	}
-	if _, err := boundedBytes(limit, 41+42, uint64(len(n.Payload)), uint64(len(data.Data))); err != nil {
+	if _, err := boundedBytes(limit, messageHeaderSize+watchNotifyFixedFront, uint64(len(n.Payload)), uint64(len(data.Data))); err != nil {
 		return msgr.MessageData{}, err
 	}
 	e := wire.Encoder{}
