@@ -48,13 +48,15 @@ type fakeMgrMon struct {
 	// MON side of each connection.
 	reports []msgr.MessageData
 	wrap    func(net.Conn) net.Conn
-	// entity, name and services are the daemon identity expected (zero:
-	// the MGR's, 0x10 "x" with MgrDaemonServices); serverFeatures, when
-	// nonzero, replaces the SERVER_IDENT features. idents are the
-	// CLIENT_IDENTs received, received the messages of no case below.
+	// The OSD and MDS roles' tests set entity, name and services (default
+	// MGR, "x", MgrDaemonServices) and extraTickets (default
+	// mockServiceTickets); serverFeatures, when nonzero, replaces the
+	// SERVER_IDENT features. idents are the CLIENT_IDENTs received,
+	// received the messages of no case below.
 	entity         uint32
 	name           string
 	services       uint32
+	extraTickets   func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
 	serverFeatures uint64
 	idents         []fakeClientIdent
 	received       []msgr.MessageData
@@ -158,9 +160,16 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 	f.mu.Unlock()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident fakeClientIdent
+	extra := f.extraTickets
+	if extra == nil {
+		extra = func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
+			return mockServiceTickets(key, encoded, services, ttl)
+		}
+	}
 	cfg := peerConfig{fsid: f.fsid, release: 20, role: 1, clientID: gid, entity: entity, name: name, services: services, authTTL: authTTL, mgrTTL: authTTL, serverFeatures: serverFeatures,
 		clientAddresses: func(a []msgr.Address) { ident.addresses = a },
 		clientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r },
+		extraTickets:    extra,
 		helloEntity:     func(e uint8) { f.mu.Lock(); f.hello = append(f.hello, e); f.mu.Unlock() },
 		authProof: func(previous, _ uint64, _ []byte) {
 			f.mu.Lock()
@@ -255,7 +264,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			if err != nil {
 				return
 			}
-			extra, err := mockServiceTickets(key.value, encoded, services, ttl)
+			extra, err := extra(key.value, encoded, ttl)
 			if err != nil {
 				return
 			}

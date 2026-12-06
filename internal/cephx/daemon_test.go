@@ -239,3 +239,30 @@ func TestMDSDaemonIdentityNamesTheMDSEntity(t *testing.T) {
 		t.Fatal("CLIENT accepted the MDS daemon mask")
 	}
 }
+
+func TestOSDDaemonIdentityNamesTheOSDEntity(t *testing.T) {
+	key := rfcKey(t)
+	for _, name := range []string{"osd.", "osd.01", "osd.-1", "osd.x", "osd.2147483648", "mgr.1", "client.1"} {
+		if c, err := NewOSDDaemon(name, key); err == nil || c != nil {
+			t.Fatal("accepted OSD identity", name)
+		}
+	}
+	if _, err := NewOSDDaemon("osd.0", Key{}); !errors.Is(err, ErrKey) {
+		t.Fatal("accepted an empty key", err)
+	}
+	c, err := NewOSDDaemon("osd.12", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EntityType() != 4 || c.ID() != "12" || c.Services() != ServiceMon|ServiceOSD|ServiceMgr|ServiceAuth {
+		t.Fatal("daemon identity", c.EntityType(), c.ID(), c.Services())
+	}
+	d := wire.NewDecoder(c.Initial())
+	if d.U8() != 10 || d.U32() != 4 || d.String() != "12" || d.U64() != 0 || d.Done() != nil {
+		t.Fatal("initial request does not name OSD 12")
+	}
+	assertServiceRequest(t, c, OSDDaemonServices)
+	if _, err := c.Authorizer(ServiceMDS); !errors.Is(err, ErrTicket) {
+		t.Fatal("MDS authorizer built for an OSD identity", err)
+	}
+}

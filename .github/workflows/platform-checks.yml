@@ -130,7 +130,7 @@ jobs:
       - name: Enforce pure-Go product dependency policy
         run: '"$DIAGNOSTIC_PYTHON" tools/product_dependencies.py'
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -197,7 +197,7 @@ jobs:
       - name: Vet fixture development tools
         run: go -C integration/fixture vet -mod=readonly ./...
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -268,7 +268,7 @@ jobs:
           CEPH_MSGR_TEST_RACE: '1'
           CEPH_MSGR_TEST_DIAGNOSTICS: ${{ runner.temp }}/ceph-diagnostics
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -350,7 +350,7 @@ jobs:
         timeout-minutes: 20
         run: python3 tools/fuzz_targets.py run --output "$RUNNER_TEMP/fuzz-results"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -469,7 +469,7 @@ jobs:
         timeout-minutes: 40
         run: python tools/windows_interop.py --distro $env:CEPH_MSGR_WSL_DISTRO --diagnostics "$env:RUNNER_TEMP/ceph-windows-diagnostics"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}

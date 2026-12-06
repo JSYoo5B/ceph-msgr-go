@@ -3,6 +3,7 @@ package msgr
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -454,6 +455,12 @@ type MgrCounterSchema struct {
 	types     map[string]uint8
 	pathBytes int
 	declared  map[string]struct{}
+}
+
+// Clone returns an independent copy of the schema, so that a report can be
+// applied to the copy and the copy kept only if the report is sent.
+func (s *MgrCounterSchema) Clone() MgrCounterSchema {
+	return MgrCounterSchema{types: maps.Clone(s.types), pathBytes: s.pathBytes, declared: maps.Clone(s.declared)}
 }
 
 // Declared returns the connection's current counter paths in packed order.

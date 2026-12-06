@@ -390,11 +390,12 @@
 //
 // Existing low-level codecs that part 1 reuses: the MMDSMap decoder
 // (internal/msgr/mds_map.go), the MON session and subscription machinery, the
-// raw MON command path, and the MGR open, report and close encoders and
-// MMgrConfigure decoder (internal/msgr/mgr_service.go). They carry no CLIENT
-// identity in their payloads; what part 1 changes is the identity around them:
-// an mds.<name> CephX principal (internal/cephx admits only client.* and the
-// MGR daemon identity today, NewMgrDaemon being the pattern), HELLO type MDS,
+// raw MON command path, the MGR close encoder and MMgrConfigure decoder
+// (internal/msgr/mgr_service.go), and the daemon MGR open and report and
+// MMonSubscribe encoders the OSD role shares (internal/msgr
+// mgr_daemon_client.go). They carry no CLIENT identity in their payloads;
+// what part 1 changes is the identity around them: an mds.<name> CephX
+// principal (internal/cephx NewMDSDaemon, after NewMgrDaemon), HELLO type MDS,
 // and the rank or MDS_RANK_NONE as CLIENT_IDENT gid instead of the global ID a
 // CLIENT presents.
 //

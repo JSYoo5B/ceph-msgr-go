@@ -140,6 +140,12 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
+      # What the restore provided, so the report below separates the job's
+      # module downloads and compilation from test time (tools/go_cache.py).
+      - name: Record the restored Go caches
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 "$RUNNER_TEMP/go_cache.py" census record "$RUNNER_TEMP/go-cache-census.json"
       - name: Read the provider release the tested commit pins
         id: provider_pin
         # Only a job whose evidence the collector claims needs the release;
@@ -228,6 +234,99 @@ jobs:
         with:
           path: ${{ runner.temp }}/ceph-image-cache
           key: ${{ steps.image_cache.outputs.key }}
+      # A row with osd_native_clients=1 runs the five native OSD tests that
+      # compare with an independent native client
+      # (native_test_results.STAGED_CLIENT_TESTS), and the result gate
+      # requires each of them it selects to pass. The job stages the four
+      # clients (tools/osd_native_clients.py): from a cache entry keyed by
+      # their inputs when it passes the fixture's staging check against the
+      # tested revision, otherwise built from the tested revision in a
+      # container of the pinned image. A client needs the pinned source's
+      # headers and CMake configuration and the image's librados, not the
+      # ceph-common build of the encoder vectors, so a build from nothing
+      # stays far below the encoder driver's 900-second step limit. Like the
+      # image cache, only the scheduled default-branch run writes an entry.
+      - name: Name the native OSD clients' cache entry
+        id: clients_key
+        if: matrix.osd_native_clients == '1'
+        run: python3 tools/osd_native_clients.py key
+      - name: Restore the native OSD clients
+        id: clients_restore
+        if: matrix.osd_native_clients == '1'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/osd-native-clients
+          key: ${{ steps.clients_key.outputs.key }}
+      - name: Check the restored native OSD clients
+        id: clients_cached
+        if: steps.clients_restore.outputs.cache-hit == 'true'
+        run: |
+          # A restored entry is used only when it passes the fixture's own
+          # staging check against this revision's wrappers.
+          if python3 tools/osd_native_clients.py verify --clients "$RUNNER_TEMP/osd-native-clients"; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::warning::The cached native OSD clients fail the staging check; building them again'
+            rm -rf "$RUNNER_TEMP/osd-native-clients"
+          fi
+      - name: Build the native OSD clients
+        id: clients_build
+        if: matrix.osd_native_clients == '1' && steps.clients_cached.outputs.ready != 'true'
+        timeout-minutes: 20
+        env:
+          IMAGE: quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9
+        run: |
+          # An owned disposable container of the pinned image builds them;
+          # the tested revision's tools are mounted read-only.
+          work="$RUNNER_TEMP/osd-native-clients-work"
+          mkdir -p "$work" "$RUNNER_TEMP/osd-native-clients"
+          started=$(date +%s)
+          docker run --rm --label ceph-msgr-go.osd-native-clients=true \
+            --volume "$work:/native-cache" --volume "$GITHUB_WORKSPACE/tools:/clients-tools:ro" \
+            --entrypoint python3 "$IMAGE" -u /clients-tools/osd_native_clients.py build \
+            --work /native-cache/work --output /native-cache/clients | tee "$RUNNER_TEMP/osd-native-clients-build.log"
+          echo "seconds=$(( $(date +%s) - started ))" >> "$GITHUB_OUTPUT"
+          sudo cp "$work"/clients/* "$RUNNER_TEMP/osd-native-clients/"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/osd-native-clients"
+          sudo rm -rf "$work"
+          python3 tools/osd_native_clients.py verify --clients "$RUNNER_TEMP/osd-native-clients"
+      - name: Save the native OSD clients
+        # Only the scheduled default-branch run writes the entry; requested
+        # revisions read it. Several jobs of one run may build the same
+        # entry, and the first save wins.
+        if: github.event_name == 'schedule' && steps.clients_build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/osd-native-clients
+          key: ${{ steps.clients_key.outputs.key }}
+      - name: Stage the native OSD clients
+        id: osd_native_clients
+        if: matrix.osd_native_clients == '1'
+        env:
+          CACHED: ${{ steps.clients_cached.outputs.ready == 'true' }}
+          SECONDS_BUILT: ${{ steps.clients_build.outputs.seconds }}
+        run: |
+          clients="$RUNNER_TEMP/osd-native-clients"
+          python3 tools/osd_native_clients.py verify --clients "$clients"
+          {
+            echo '### Native OSD clients'
+            echo "- cached entry used: $CACHED"
+            if test -n "$SECONDS_BUILT"; then
+              echo "- built in $SECONDS_BUILT s; stage seconds: \`$(tail -n 1 "$RUNNER_TEMP/osd-native-clients-build.log")\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The fixture inputs that stage them (osd_native_clients.CLIENTS);
+          # the run step passes these outputs, empty for any other row.
+          {
+            echo "ceph_msgr_test_writesame_oracle=$clients/writesame-oracle"
+            echo "ceph_msgr_test_u64_xattr_oracle=$clients/u64-xattr-oracle"
+            echo "ceph_msgr_test_sparse_read_oracle=$clients/sparse-read-oracle"
+            echo "ceph_msgr_test_mapext_oracle=$clients/mapext-range-oracle"
+          } >> "$GITHUB_OUTPUT"
       - name: Pre-pull the Testcontainers reaper image
         timeout-minutes: 5
         run: |
@@ -248,6 +347,9 @@ jobs:
         run: |
           sequence=()
           if test -n "$TEST_SEQUENCE"; then sequence=(--sequence); fi
+          # A row that stages the native OSD clients needs a pass of every
+          # selected test that compares with one.
+          if test "$NATIVE_CLIENTS" = 1; then sequence+=(--native-clients); fi
           # A routed RGW checkpoint (rgw_native=1) is bound to the tested
           # revision and to the test2json stream its run creates.
           if test "$RGW_ROUTED" = 1; then
@@ -293,14 +395,21 @@ jobs:
           JOB_BUDGET_MINUTES: ${{ matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
           JOB_STARTED: ${{ steps.job_clock.outputs.started }}
           # The result gate's own inputs: the selector, a fixture sequence
-          # (tools/scenario_plan.py plan, integration/fixture/sequence.go) and
+          # (tools/scenario_plan.py plan, integration/fixture/sequence.go),
           # the route of a row with rgw_native=1 to one RGW checkpoint of the
-          # fixture module (rgw_native_route.go).
+          # fixture module (rgw_native_route.go) and a row's staged native
+          # OSD clients (tools/osd_native_clients.py).
           TEST_SELECTOR: ${{ matrix.test_run || '' }}
           TEST_SEQUENCE: ${{ matrix.test_sequence || '' }}
           RGW_ROUTED: ${{ matrix.rgw_native || '0' }}
-          # The one fixture input the workflow sets itself (native_env.RESERVED).
+          NATIVE_CLIENTS: ${{ matrix.osd_native_clients || '' }}
+          # The fixture inputs the workflow sets itself (native_env.RESERVED).
           CEPH_MSGR_TEST_DIAGNOSTICS: ${{ runner.temp }}/ceph-diagnostics
+          # The staged native OSD clients, empty unless the row stages them.
+          CEPH_MSGR_TEST_WRITESAME_ORACLE: ${{ steps.osd_native_clients.outputs.ceph_msgr_test_writesame_oracle }}
+          CEPH_MSGR_TEST_U64_XATTR_ORACLE: ${{ steps.osd_native_clients.outputs.ceph_msgr_test_u64_xattr_oracle }}
+          CEPH_MSGR_TEST_SPARSE_READ_ORACLE: ${{ steps.osd_native_clients.outputs.ceph_msgr_test_sparse_read_oracle }}
+          CEPH_MSGR_TEST_MAPEXT_ORACLE: ${{ steps.osd_native_clients.outputs.ceph_msgr_test_mapext_oracle }}
           # The run's private temporary directory and the token its processes
           # carry; whatever is left of either after the runner is a leak.
           TMPDIR: ${{ steps.inventory_before.outputs.tmpdir }}
@@ -327,6 +436,11 @@ jobs:
             printf 'Containers left after the RGW checkpoint: %s\n' "$leftover"
             exit 1
           fi
+      - name: Report the Go cache work
+        if: always()
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 "$RUNNER_TEMP/go_cache.py" census report "$RUNNER_TEMP/go-cache-census.json"
       - name: Preserve failed Ceph test logs and crash metadata
         if: failure() && steps.ceph.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

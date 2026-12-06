@@ -69,11 +69,11 @@ type testOSDConfig struct {
 	client, identWrongID bool
 	// peerType, when set, makes the peer that entity type (ticket entity
 	// "x") whose CLIENT_IDENT numeric name is its global ID; service is the
-	// authorizer's service (zero: MGR).
-	peerType uint8
-	service  uint32
-	// required replaces the CLIENT_IDENT required features when nonzero.
-	required uint64
+	// authorizer's service (zero: MGR); supported and required, when set,
+	// replace the CLIENT_IDENT masks.
+	peerType            uint8
+	service             uint32
+	supported, required uint64
 }
 
 func osdTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
@@ -145,7 +145,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	_, sessionBytes := mockCredential()
 	session, _ := mockCredential()
-	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr)
+	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr|cephx.ServiceOSD)
 	if err != nil {
 		return fail(err)
 	}
@@ -233,7 +233,11 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		ident.U64(c.osd)
 	}
 	ident.U64(1)
-	ident.U64(^uint64(0) >> 2)
+	if c.supported != 0 {
+		ident.U64(c.supported)
+	} else {
+		ident.U64(^uint64(0) >> 2)
+	}
 	if c.required != 0 {
 		ident.U64(c.required)
 	} else {

@@ -310,46 +310,6 @@ func Handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uin
 	return handshake(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, nil)
 }
 
-// DaemonIdentity is the messenger identity a daemon role presents when it
-// dials: its HELLO entity type, the CLIENT_IDENT numeric name and address
-// vector, and the CLIENT_IDENT supported and required feature masks. A stock
-// daemon's messenger presents its own name and bound addresses this way
-// (ProtocolV2::send_client_ident at the pinned tag); the peer takes the
-// message source from entity_name_t(HELLO type, CLIENT_IDENT numeric name),
-// and a MON records the address vector as the daemon's address. Required
-// must contain MSG_ADDR2 and lie within Supported.
-type DaemonIdentity struct {
-	EntityType          uint8
-	ID                  uint64
-	Addresses           []msgr.Address
-	Supported, Required uint64
-}
-
-// daemonAuth carries a DaemonIdentity through handshake beside the
-// authenticator it wraps; identify presents self instead of the client
-// identity, and HELLO announces self's entity type.
-type daemonAuth struct {
-	Authenticator
-	self DaemonIdentity
-}
-
-func (a daemonAuth) entityType() uint8 { return a.self.EntityType }
-
-// HandshakeDaemon is Handshake presenting self instead of a client identity.
-// The session is lossy: the connector sends flag LOSSY with a zero cookie,
-// as Policy::lossy_client does, and requires SERVER_IDENT flag LOSSY, which
-// every stateless_server policy answers. The CLIENT_IDENT global sequence is
-// sampled for this connection. Nothing of self is inferred from the HELLO
-// exchange or the socket.
-func HandshakeDaemon(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, self DaemonIdentity, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
-	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&RequiredFeatures != RequiredFeatures || self.Required&^self.Supported != 0 {
-		conn.Close()
-		return nil, errors.New("ceph messenger: invalid daemon identity")
-	}
-	self.Addresses = slices.Clone(self.Addresses)
-	return handshake(ctx, conn, target, role, expectedID, daemonAuth{Authenticator: auth, self: self}, mode, limit, timeout, lossyHandshake, nil, nil)
-}
-
 // Instance is one client Messenger instance's address identity: the nonzero
 // address nonce every transport identified through it presents in
 // ClientIdent, and the global sequence those identifications take. A native
@@ -488,6 +448,36 @@ func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target msgr.Addre
 	return handshake(ctx, conn, target, 2, uint64(rank), auth, mode, limit, timeout, freshCephFSHandshake, &state, nil)
 }
 
+// DaemonIdentity is the messenger identity a daemon role presents when it
+// dials: its HELLO entity type, its CLIENT_IDENT numeric name and address
+// vector, and the CLIENT_IDENT feature masks. A stock daemon's messenger
+// presents its own entity name and bound addresses this way
+// (ProtocolV2::send_client_ident at the pinned tag); the peer takes the
+// message source from them (entity_name_t(HELLO type, CLIENT_IDENT gid)) and
+// a MON records the address vector as the daemon's address. Required must
+// contain MSG_ADDR2 and lie within Supported.
+type DaemonIdentity struct {
+	EntityType          uint8
+	ID                  uint64
+	Addresses           []msgr.Address
+	Supported, Required uint64
+}
+
+// HandshakeDaemon is Handshake presenting self instead of a client
+// identity. The session is lossy: the connector sends flag LOSSY with a zero
+// cookie, as Policy::lossy_client does, and requires a SERVER_IDENT with flag
+// LOSSY, which every stateless_server policy answers. The CLIENT_IDENT global
+// sequence is sampled for this connection. Nothing of self is inferred from
+// the HELLO exchange or the socket.
+func HandshakeDaemon(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, self DaemonIdentity, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
+	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&RequiredFeatures != RequiredFeatures || self.Required&^self.Supported != 0 {
+		conn.Close()
+		return nil, errors.New("ceph messenger: invalid daemon identity")
+	}
+	self.Addresses = slices.Clone(self.Addresses)
+	return handshakeAs(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, nil, &self)
+}
+
 type handshakePolicy uint8
 
 const (
@@ -501,7 +491,13 @@ const (
 // the socket on failure and labels the failing stage. The phases below see only
 // an io.ReadWriter and return no transport: a Transport is constructed once,
 // here, after the final phase has succeeded and setup ownership has ended.
-func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance) (_ *Transport, err error) {
+func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance) (*Transport, error) {
+	return handshakeAs(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, policy, resume, instance, nil)
+}
+
+// handshakeAs is handshake with an optional daemon identity (self), which
+// replaces the client identity of a lossy identification.
+func handshakeAs(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance, self *DaemonIdentity) (_ *Transport, err error) {
 	if target.Endpoint.IsValid() {
 		// Retain the target's wire family, including mapped IPv6. IPv6 scope
 		// is carried by ScopeID rather than a Go address zone.
@@ -545,7 +541,11 @@ func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uin
 	if err = conn.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
-	channel, err := authenticateChannel(conn, &stage, target, role, auth, mode, limit)
+	helloType := uint8(0)
+	if self != nil {
+		helloType = self.EntityType
+	}
+	channel, err := authenticateChannel(conn, &stage, target, role, auth, mode, limit, helloType)
 	if err != nil {
 		return nil, err
 	}
@@ -553,7 +553,7 @@ func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uin
 	if resume != nil {
 		admitted, err = channel.resume(&stage, *resume)
 	} else {
-		admitted, err = channel.identify(&stage, target, role, expectedID, auth, policy, instance)
+		admitted, err = channel.identify(&stage, target, role, expectedID, auth, policy, instance, self)
 	}
 	if err != nil {
 		return nil, err
@@ -605,7 +605,7 @@ type admission struct {
 // frame from the banner through AUTH_DONE is recorded, within 1 MiB per
 // direction, for the AUTH_SIGNATURE exchange. On failure the channel is
 // discarded and its owner closes the socket.
-func authenticateChannel(conn io.ReadWriter, stage *string, target msgr.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32) (*authenticatedChannel, error) {
+func authenticateChannel(conn io.ReadWriter, stage *string, target msgr.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, helloType uint8) (*authenticatedChannel, error) {
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
 	c := &authenticatedChannel{r: msgr.NewReader(rx, limit), w: msgr.NewWriter(tx, limit)}
@@ -619,7 +619,9 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target msgr.Address,
 	}
 	*stage = "hello"
 	self := uint8(8)
-	if identity, ok := auth.(interface{ entityType() uint8 }); ok {
+	if helloType != 0 {
+		self = helloType
+	} else if identity, ok := auth.(interface{ entityType() uint8 }); ok {
 		self = identity.entityType()
 	}
 	if c.localAddr, err = c.exchangeHello(target, self, role); err != nil {
@@ -851,7 +853,7 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 
 // identify performs fresh ClientIdent/ServerIdent identification with the
 // role-specific feature policy and session flags.
-func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, policy handshakePolicy, instance *Instance) (admission, error) {
+func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, policy handshakePolicy, instance *Instance, self *DaemonIdentity) (admission, error) {
 	var random [8]byte
 	*stage = "session identification"
 	if _, err := rand.Read(random[:]); err != nil {
@@ -877,16 +879,18 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 		myAddr.Endpoint = netip.AddrPortFrom(myAddr.Endpoint.Addr(), 0)
 	}
 	presented, name := []msgr.Address{myAddr}, c.globalID
-	supportedFeatures, requiredFeatures := handshakeFeatures(role, auth)
-	if daemon, ok := auth.(daemonAuth); ok {
-		presented, name = daemon.self.Addresses, daemon.self.ID
-		supportedFeatures, requiredFeatures = daemon.self.Supported, daemon.self.Required
+	if self != nil {
+		presented, name = self.Addresses, self.ID
 	}
 	ident := wire.Encoder{}
 	msgr.EncodeAddresses(&ident, presented)
 	target.Encode(&ident)
 	ident.U64(name)
 	ident.U64(globalSeq)
+	supportedFeatures, requiredFeatures := handshakeFeatures(role, auth)
+	if self != nil {
+		supportedFeatures, requiredFeatures = self.Supported, self.Required
+	}
 	flags, cookie := sessionFlagLossy, uint64(0)
 	if policy == freshMDSHandshake || policy == freshCephFSHandshake {
 		// Pinned ProtocolV2.cc:1963-1980: a fresh stateful connection has a

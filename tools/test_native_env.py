@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import native_env
+import osd_native_clients
 import scenario_order
 import scenario_plan as plan
 
@@ -174,6 +175,17 @@ class ForwardingRuleTests(unittest.TestCase):
             with self.assertRaises(native_env.ForwardingError):
                 native_env.environment(matrix)
 
+    def test_a_row_asks_for_native_clients_but_never_names_their_paths(self):
+        # osd_native_clients=1 asks the workflow to stage the clients; the
+        # fixture never receives it, and the paths are the step's own.
+        self.assertIsNone(native_env.parameter_problem("osd_native_clients"))
+        env = native_env.environment(dict(self.base, osd_native_clients="1"))
+        self.assertEqual(env, native_env.environment(self.base))
+        for _, _, variable in osd_native_clients.CLIENTS:
+            param = variable[len(native_env.PREFIX):].lower()
+            with self.subTest(param=param):
+                self.assertIn("is set by the native workflow itself", native_env.parameter_problem(param))
+
     def test_the_step_keeps_its_own_variables(self):
         with self.assertRaisesRegex(native_env.ForwardingError, "already sets CEPH_MSGR_TEST_OSD"):
             native_env.runner_environment({"CEPH_MSGR_TEST_OSD": "0"}, self.base)
@@ -237,10 +249,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(step.count("integration/run.sh"), 1)
         self.assertIn("MATRIX_JSON: ${{ toJSON(matrix) }}", step)
         self.assertNotIn("${{", step[:step.index("        env:")], "an expression inside the script")
-        # The variables the step sets itself are the reserved names.
+        # The variables the step sets itself are the reserved names: the
+        # diagnostics directory, then and now, and the paths of the staged
+        # native OSD clients, which only the staging step's outputs give.
         own = set(re.findall(r"(?m)^          (CEPH_[A-Z0-9_]+): ", step))
         self.assertEqual(own, set(native_env.RESERVED))
-        self.assertEqual(own, set(WORKFLOW_SET))
+        clients = {variable for _, _, variable in osd_native_clients.CLIENTS}
+        self.assertEqual(own, set(WORKFLOW_SET) | clients)
+        for variable in clients:
+            with self.subTest(variable=variable):
+                binding = re.findall(r"(?m)^          %s: (.+)$" % variable, step)
+                self.assertEqual(binding, ["${{ steps.osd_native_clients.outputs.%s }}" % variable.lower()])
 
 
 if __name__ == "__main__":

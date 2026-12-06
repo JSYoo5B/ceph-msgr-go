@@ -124,10 +124,6 @@ const (
 	MDSHealthOK    = mds.HealthOK
 )
 
-// MonSubscribeItem is one MMonSubscribe entry: the map name, the first
-// epoch wanted (0: the latest) and the flags (1: one time).
-type MonSubscribeItem = msgr.SubscribeItem
-
 // MDSDaemonOptions configures DialMDSDaemon. Fields mean what they mean on
 // MgrDaemonOptions unless stated otherwise.
 type MDSDaemonOptions struct {
@@ -186,13 +182,8 @@ type MDSDaemonState struct {
 	StaleRotatingReplies uint64
 }
 
-// entityMDS, entityMON and entityMGR are CEPH_ENTITY_TYPE_MDS, _MON and
-// _MGR.
-const (
-	entityMDS = 0x02
-	entityMON = 0x01
-	entityMGR = 0x10
-)
+// entityMDS is CEPH_ENTITY_TYPE_MDS (entityMON and entityMGR: osd_daemon.go).
+const entityMDS = 0x02
 
 // mdsRole is the MDS role's part of a MON control channel.
 type mdsRole struct {
@@ -266,16 +257,6 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 		return nil, err
 	}
 	return &MDSDaemon{core: d, role: role}, nil
-}
-
-func inboundLimit(configured int, frame uint32) (uint64, error) {
-	if configured == 0 {
-		configured = 64 << 20
-	}
-	if configured < int(frame) || configured > 1<<30 {
-		return 0, errors.New("ceph: MaxInboundBytes must be between MaxFrameSize and 1 GiB")
-	}
-	return uint64(configured), nil
 }
 
 // Identity returns the admitted identity.
@@ -440,18 +421,21 @@ func decodeMDSControl(m msgr.MessageData, peer uint8, generation, gid uint64, li
 	return out, nil
 }
 
-// deliverMDS queues one MDS-role MON session message. Overflow ends the
+// monitorInbound queues the MDS role's MON session messages, an MDSMap with
+// the entry of the global ID the transport authenticated. Overflow ends the
 // daemon (mgrDaemonTerminal), so no MDSMap transition is dropped.
-func (h *mgrDaemonSession) deliverMDS(m msgr.MessageData) error {
-	d := h.daemon
-	out, err := decodeMDSControl(m, entityMON, h.generation, h.globalID, d.options.MaxFrameSize)
-	if err != nil {
-		return err
+func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *session.Transport) (any, func(msgr.MessageData) error) {
+	queue, globalID := newInboundQueue[MDSControlMessage](r.maxInboundBytes), transport.GlobalID
+	return queue, func(m msgr.MessageData) error {
+		out, err := decodeMDSControl(m, entityMON, h.generation, globalID, h.daemon.options.MaxFrameSize)
+		if err != nil {
+			return err
+		}
+		if !queue.push(out, messageCost(m)) {
+			return &mgrDaemonTerminal{ErrMDSInboundOverflow}
+		}
+		return nil
 	}
-	if !h.inbound.push(out, messageCost(m)) {
-		return &mgrDaemonTerminal{ErrMDSInboundOverflow}
-	}
-	return nil
 }
 
 // MDSMonitorSession is a handle bound to one admitted MON session of an
@@ -489,7 +473,7 @@ func (m *MDSDaemon) Monitor(ctx context.Context) (*MDSMonitorSession, error) {
 			return nil, ctx.Err()
 		}
 		if s := d.mon; s != nil && d.monReady && s.Err() == nil {
-			h := &MDSMonitorSession{daemon: m, session: s, inbound: d.monInbound, generation: d.monGeneration, features: d.monFeatures}
+			h := &MDSMonitorSession{daemon: m, session: s, inbound: d.monInbound.(*inboundQueue[MDSControlMessage]), generation: d.monGeneration, features: d.monFeatures}
 			if remote := s.RemoteAddr(); remote != nil {
 				h.endpoint = remote.String()
 			}

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -15,7 +14,7 @@ import (
 // _send_report, as an OSD or MDS runs them), and MMonSubscribe for an
 // explicit item set. They are the forms the MGR daemon role decodes
 // (DecodeMgrDaemonOpen, DecodeMgrDaemonReport); the encoders write the
-// pinned head versions.
+// pinned head versions. The OSD and MDS daemon roles share them.
 
 // ErrDaemonClientContent refuses daemon content the pinned encoder could not
 // have written: a malformed raw structure, subscription names that are
@@ -45,8 +44,17 @@ func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uin
 // metric payload must be complete encodings, as DecodeMgrDaemonReport
 // returns them. Status and TaskStatus are written absent when nil. The
 // packed values are not read here; MgrCounterSchema checks them against
-// the connection's declarations.
+// the connection's declarations. A refusal wraps ErrDaemonClientContent and,
+// being MMgrReport content, ErrMgrReportContent.
 func EncodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (MessageData, error) {
+	m, err := encodeMgrDaemonReport(r, limit)
+	if err != nil {
+		return MessageData{}, fmt.Errorf("%w: %w", ErrMgrReportContent, err)
+	}
+	return m, nil
+}
+
+func encodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (MessageData, error) {
 	if len(r.Declare) > maxMgrCounterTypes || len(r.Undeclare) > maxMgrCounterTypes || len(r.HealthMetrics) > maxMgrMapEntries ||
 		len(r.OSDPerfMetricReports) > maxMgrMapEntries || len(r.Status) > maxMgrMapEntries || len(r.TaskStatus) > maxMgrMapEntries {
 		return MessageData{}, fmt.Errorf("%w: too many report entries", ErrDaemonClientContent)
@@ -125,12 +133,6 @@ func fitsFrame(front []byte, limit uint32) error {
 		return fmt.Errorf("%w: %w", ErrDaemonClientContent, wire.ErrLimit)
 	}
 	return nil
-}
-
-// Clone returns an independent copy of the schema, so that a report can be
-// applied to the copy and the copy kept only if the report is sent.
-func (s *MgrCounterSchema) Clone() MgrCounterSchema {
-	return MgrCounterSchema{types: maps.Clone(s.types), pathBytes: s.pathBytes, declared: maps.Clone(s.declared)}
 }
 
 // SubscribeItem is one MMonSubscribe entry (ceph_mon_subscribe_item): the
