@@ -196,8 +196,10 @@ type inodeReply struct {
 // keeps the default layout its CREATE reply reported.
 //
 // Snapshots: MKSNAP of the layout directory, carrying SnapPayload metadata,
-// replies with the snapshot inode (its snap id, metadata and btime) and a
-// snap trace whose first realm is the directory's new realm. LSSNAP lists it
+// replies with the snapshot inode (its snap id, metadata and btime) and no
+// snap trace (Server::set_trace_dist writes one only for a head target); the
+// directory's new realm, created at that snap id, arrives as a snap push to
+// this cap holder. LSSNAP lists it
 // with an infinite lease and a complete fragment, and LOOKUPSNAP finds it; the
 // stock client's snapshot listing, ceph_get_snap_info and ceph.snap.btime
 // agree on the name, id, metadata and btime. RENAMESNAP keeps the id and
@@ -564,9 +566,26 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 			t.Fatal("MKSNAP reply does not name the snapshot inode", first.Result)
 		}
 		snapID := made.Target.SnapID
-		realms, err := first.DecodeSnapTrace()
-		if err != nil || len(realms) == 0 || realms[0].Ino != subIno || !slices.Contains(realms[0].Snaps, snapID) || realms[0].Seq < snapID || realms[0].Created != snapID {
-			t.Fatal("MKSNAP snap trace does not lead with the directory's new realm", realms, err)
+		// Server::set_trace_dist writes a snap trace only for a head
+		// target, so the snapshot reply has none; the directory's new realm
+		// reaches this client in the snap push the MDS sends to the holders
+		// of caps in it (do_realm_invalidate_and_update_notify).
+		if len(first.SnapTrace) != 0 {
+			t.Error("MKSNAP reply of a snapshot inode carries a snap trace", len(first.SnapTrace))
+		}
+		var realm cephmsgr.MDSSnapRealm
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			r, ok := agent.realm(subIno)
+			if ok && slices.Contains(r.Snaps, snapID) {
+				realm = r
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no snap push names the directory's realm with the new snapshot", r, ok)
+			}
+		}
+		if realm.Created != snapID || realm.Seq < snapID {
+			t.Error("the pushed realm differs", realm)
 		}
 		listing := lssnap(t)
 		if len(listing.Entries) != 1 || listing.Entries[0].Name != a || listing.Entries[0].Inode.SnapID != snapID || listing.Entries[0].Inode.Ino != subIno ||
@@ -584,7 +603,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		checkSnapshot(t, "mksnap reply", made.Target, n.Snapshots[0])
 		checkSnapshot(t, "lssnap entry", &listing.Entries[0].Inode, n.Snapshots[0])
 		checkSnapshot(t, "lookupsnap reply", found, n.Snapshots[0])
-		facts["snapshot"] = map[string]any{"id": snapID, "btime": n.Snapshots[0].BTime, "realm": realms[0]}
+		facts["snapshot"] = map[string]any{"id": snapID, "btime": n.Snapshots[0].BTime, "realm": realm}
 
 		if first := send(t, "renamesnap", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRenamesnap, Path: snapPath(b), Path2: snapPath(a)}); first.Result != 0 {
 			t.Fatal("renamesnap", first.Result)
@@ -623,6 +642,12 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	})
 
 	t.Run("cleanup_remove_release_close", func(t *testing.T) {
+		// A failed snapshot step may leave a plan snapshot behind.
+		for _, name := range plan.Snapshots {
+			if first := send(t, "cleanup rmsnap "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmsnap, Path: snapPath(name)}); first.Result != 0 && first.Result != cephfsErrNoEnt {
+				t.Fatal("cleanup rmsnap", name, first.Result)
+			}
+		}
 		for _, step := range []struct {
 			op   uint32
 			base uint64
