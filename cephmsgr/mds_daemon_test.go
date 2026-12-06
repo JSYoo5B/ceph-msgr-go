@@ -391,6 +391,8 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 		"numeric name":       func(o *MDSDaemonOptions) { o.Identity = "mds.0" },
 		"inbound below":      func(o *MDSDaemonOptions) { o.MaxFrameSize, o.MaxInboundBytes = 8192, 4096 },
 		"inbound above 1GiB": func(o *MDSDaemonOptions) { o.MaxInboundBytes = 1<<30 + 1 },
+		"in-flight negative": func(o *MDSDaemonOptions) { o.MaxInFlight = -1 },
+		"in-flight above":    func(o *MDSDaemonOptions) { o.MaxInFlight = 1025 },
 	} {
 		options := mdsTestOptions(f)
 		edit(&options)

@@ -57,6 +57,12 @@ import (
 // placement is computed, no redirect followed, no request repeated: the
 // consumer owns journal formats, replay and routing.
 //
+// Admission. At most MDSDaemonOptions.MaxInFlight requests are outstanding
+// across the daemon's OSD sessions; a request beyond it waits for a slot,
+// before anything is encoded or sent, until ctx ends (its error is
+// returned) or the session ends (ErrMDSPeerExpired). A slot is released
+// when its request returns, whatever the outcome.
+//
 // Outcomes. As for OSDConnection.Request: an OSD result code below zero is
 // an OSDError with the reply (OSDBlocklisted, -108, once the MON
 // blocklisted the daemon's address vector, as MDSMonitor::fail_mds_gid
@@ -229,6 +235,17 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	}
 	if err := osdOmapEntryBound(request.Operations, s.limit); err != nil {
 		return result, err
+	}
+	// One MaxInFlight slot, taken before anything is copied or encoded and
+	// held until the reply or the failure: without it the session's pending
+	// calls would be bounded by nothing a peer that never replies respects.
+	select {
+	case s.daemon.objectCalls <- struct{}{}:
+		defer func() { <-s.daemon.objectCalls }()
+	case <-ctx.Done():
+		return result, ctx.Err()
+	case <-s.session.Done():
+		return result, mdsPeerExpired(s.session.Err())
 	}
 	input := osd.Request{
 		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,

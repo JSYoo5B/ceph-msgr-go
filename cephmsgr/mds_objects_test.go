@@ -232,3 +232,178 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		t.Fatal("close", s.Err())
 	}
 }
+
+// TestMDSObjectRequestsAreAdmittedByMaxInFlight holds a synthetic OSD that
+// reads requests and never answers. With MaxInFlight 2, two requests are
+// sent and outstanding; a third is neither encoded nor sent and returns
+// its ctx error; a reply, a cancellation after the write and the session's
+// end each release their slot, and a request queued for a slot when the
+// session ends returns ErrMDSPeerExpired.
+func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
+	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 16), conns: make(chan *fakeMgrMonConn, 4)}
+	var dials atomic.Int32
+	f := newFakeMDSMon(t)
+	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
+		o.MaxInFlight = 2
+		monitors := o.DialContext
+		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			if endpoint != "192.0.2.1:6804" {
+				return monitors(ctx, network, endpoint)
+			}
+			dials.Add(1)
+			client, peer := net.Pipe()
+			go fake.serve(peer, 3)
+			return client, nil
+		}
+	})
+	f.next(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := <-fake.conns
+	type response struct {
+		reply OSDReply
+		err   error
+	}
+	start := func(ctx context.Context) chan response {
+		done := make(chan response, 1)
+		go func() { r, err := s.Request(ctx, mdsObjectCallRequest()); done <- response{r, err} }()
+		return done
+	}
+	sent := func() msgr.MessageData {
+		t.Helper()
+		select {
+		case m := <-fake.requests:
+			return m
+		case <-time.After(5 * time.Second):
+			t.Fatal("request not sent")
+		}
+		return msgr.MessageData{}
+	}
+	notSent := func() {
+		t.Helper()
+		select {
+		case m := <-fake.requests:
+			t.Fatal("request beyond MaxInFlight sent", m.Transaction)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	first := start(ctx)
+	firstSent := sent()
+	cancelSecond, stopSecond := context.WithCancel(ctx)
+	second := start(cancelSecond)
+	sent()
+	short, stopShort := context.WithTimeout(ctx, 50*time.Millisecond)
+	if _, err := s.Request(short, mdsObjectCallRequest()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("request beyond MaxInFlight", err)
+	}
+	stopShort()
+	notSent()
+
+	// A reply releases the first slot.
+	third := start(ctx)
+	notSent()
+	front, data := nativeCallFixture(t, "call-native-reply-v6-read-output", "front"), nativeCallFixture(t, "call-native-reply-v6-read-output", "data")
+	if err := peer.send(msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-first; got.err != nil {
+		t.Fatal("answered request", got.err)
+	}
+	sent()
+
+	// Cancelling a sent request releases its slot with an unknown outcome.
+	fourth := start(ctx)
+	notSent()
+	stopSecond()
+	var unknown *OutcomeUnknownError
+	if got := <-second; !errors.As(got.err, &unknown) {
+		t.Fatal("cancelled sent request", got.err)
+	}
+	sent()
+
+	// The session's end releases the outstanding slots and ends a request
+	// queued for one.
+	fifth := start(ctx)
+	notSent()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []chan response{third, fourth} {
+		if got := <-c; !errors.As(got.err, &unknown) {
+			t.Fatal("outstanding request at close", got.err)
+		}
+	}
+	if got := <-fifth; !errors.Is(got.err, ErrMDSPeerExpired) || !errors.Is(got.err, ErrNotSent) {
+		t.Fatal("request queued at close", got.err)
+	}
+	if n := len(d.objectCalls); n != 0 {
+		t.Fatal("slots held after close", n)
+	}
+	// A new session of the daemon gets every slot again.
+	s2, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	<-fake.conns
+	for range 2 {
+		go func() { _, _ = s2.Request(ctx, mdsObjectCallRequest()) }()
+	}
+	sent()
+	sent()
+}
+
+// TestMDSObjectSessionInboundIsBounded fills an OSD session's queue of
+// messages that answer no request past MaxInboundBytes: the session ends
+// with ErrMDSInboundOverflow and the daemon stays open.
+func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
+	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 4), conns: make(chan *fakeMgrMonConn, 2)}
+	f := newFakeMDSMon(t)
+	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
+		o.MaxFrameSize, o.MaxInboundBytes = 4096, 4096
+		monitors := o.DialContext
+		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			if endpoint != "192.0.2.1:6804" {
+				return monitors(ctx, network, endpoint)
+			}
+			client, peer := net.Pipe()
+			go fake.serve(peer, 3)
+			return client, nil
+		}
+	})
+	f.next(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := <-fake.conns
+	for range 2 {
+		if err := peer.send(msgr.MessageData{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
+			break
+		}
+	}
+	select {
+	case <-s.Done():
+	case <-ctx.Done():
+		t.Fatal("inbound bound not enforced")
+	}
+	if !errors.Is(s.Err(), ErrMDSInboundOverflow) {
+		t.Fatal("session end", s.Err())
+	}
+	if _, err := s.Next(ctx); err != nil {
+		t.Fatal("the message admitted before the overflow", err)
+	}
+	if _, err := s.Next(ctx); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrMDSInboundOverflow) {
+		t.Fatal("next after the overflow", err)
+	}
+	if d.State().Closed || d.State().Err != nil {
+		t.Fatal("daemon ended with its OSD session")
+	}
+}
