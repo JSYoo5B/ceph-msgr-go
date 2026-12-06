@@ -834,7 +834,7 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 //scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolecontrol key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
-//fixture:isolated creates, boots, fails, marks down and purges extra OSD identities that the stock osd.0 heartbeats, and sets and removes MON and osd.0 options
+//fixture:isolated boots, fails and purges extra OSD identities heartbeated by osd.0 and sets and removes MON and osd.0 options
 func TestCephOSDRoleControlIntegration(t *testing.T) {
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if control == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
