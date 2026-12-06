@@ -425,7 +425,7 @@ func readReqIDKey(d *wire.Decoder) orderKey   { return decodeReqID(d).key() }
 
 // readStringSnapKey reads a string_snap_t 2/2 (name, snapid).
 func readStringSnapKey(d *wire.Decoder) orderKey {
-	body := currentStruct(d, 2, 2)
+	body := peerNested(d, 2, 2)
 	k := orderKey{s: body.String(), b: body.U64()}
 	d.Fail(body.Done())
 	return k
@@ -473,11 +473,37 @@ func fixed(n uint32) valueReader { return func(d *wire.Decoder) { d.Raw(n) } }
 
 func skipBytes(d *wire.Decoder) { d.Bytes() }
 
+// errNestedVersion refuses a nested structure whose version or compat is not
+// the pinned one; it is content, so it wraps ErrPeerMessageContent as well
+// as wire.ErrVersion.
+var errNestedVersion = fmt.Errorf("%w: nested structure version: %w", ErrPeerMessageContent, wire.ErrVersion)
+
+// peerNested reads a nested ENCODE_START envelope that must carry exactly
+// version and compat and returns a decoder over its body.
+func peerNested(d *wire.Decoder, version, compat uint8) *wire.Decoder {
+	v, c := d.U8(), d.U8()
+	data := d.Bytes()
+	body := wire.NewDecoderLimit(data, uint32(len(data)))
+	body.Fail(d.Err())
+	if v != version || c != compat {
+		body.Fail(errNestedVersion)
+	}
+	return body
+}
+
+// decodePeerFilePath reads a filepath, whose encoder writes struct_v 1.
+func decodePeerFilePath(d *wire.Decoder) FilePath {
+	if d.U8() != 1 {
+		d.Fail(errNestedVersion)
+	}
+	return FilePath{Ino: d.U64(), Path: d.String()}
+}
+
 // structOf checks a nested ENCODE_START envelope with the pinned version and
 // compat; body, if not nil, must consume the structure exactly.
 func structOf(version, compat uint8, body valueReader) valueReader {
 	return func(d *wire.Decoder) {
-		b := currentStruct(d, version, compat)
+		b := peerNested(d, version, compat)
 		if body != nil {
 			body(b)
 			d.Fail(b.Done())

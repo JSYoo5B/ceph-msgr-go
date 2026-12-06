@@ -40,7 +40,7 @@ func DecodeExportDirDiscover(m msgr.MessageData, limit uint32) (ExportDirDiscove
 	if err != nil {
 		return ExportDirDiscover{}, err
 	}
-	v := ExportDirDiscover{TID: m.Transaction, From: int32(d.U32()), DirFrag: decodeDirFrag(d), Path: decodeFilePath(d)}
+	v := ExportDirDiscover{TID: m.Transaction, From: int32(d.U32()), DirFrag: decodeDirFrag(d), Path: decodePeerFilePath(d)}
 	if err := d.Done(); err != nil {
 		return ExportDirDiscover{}, err
 	}

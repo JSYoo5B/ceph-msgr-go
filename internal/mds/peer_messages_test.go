@@ -571,3 +571,52 @@ func TestDecodedPeerFieldsDoNotShareCapacity(t *testing.T) {
 		}
 	}
 }
+
+// TestPeerDecodersRefuseNestedVersionsAsContent requires a nested structure
+// or filepath at a version the pinned encoder does not write to be refused
+// on receipt as content (ErrPeerMessageContent wrapping wire.ErrVersion), as
+// the encoders refuse it, and not as a header version.
+func TestPeerDecodersRefuseNestedVersionsAsContent(t *testing.T) {
+	received := map[string]struct {
+		typ   uint16
+		front []byte
+	}{
+		"filepath version 2": {FindInoReplyMessage, peerRaw(func(e *wire.Encoder) { e.U64(1); e.U8(2); e.U64(1); e.String("a") })},
+		"backpointer 3/2": {OpenInoMessage, peerRaw(func(e *wire.Encoder) {
+			e.U64(1)
+			e.U32(1)
+			peerStruct(e, 3, 2, func(e *wire.Encoder) { e.U64(1); e.String("a"); e.U64(1) })
+		})},
+		"client metadata 3/2": {ExportCapsMessage, peerRaw(func(e *wire.Encoder) {
+			e.U64(1)
+			e.U32(0)
+			e.U32(0)
+			e.U32(1)
+			e.U64(1)
+			peerStruct(e, 3, 2, func(*wire.Encoder) {})
+		})},
+		"string snap 3/2": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			for i := range 20 {
+				if i == 13 {
+					e.U32(1)
+					e.U64(1)
+					e.U32(1)
+					peerStruct(e, 3, 2, func(e *wire.Encoder) { e.String("a"); e.U64(1) })
+					e.Raw(make([]byte, 16))
+					continue
+				}
+				e.U32(0)
+			}
+		})},
+	}
+	for name, r := range received {
+		t.Run(name, func(t *testing.T) {
+			h := peerHeaders[r.typ]
+			_, _, err := DecodePeerMessage(msgr.MessageData{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
+			if !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrVersion) || errors.Is(err, ErrPeerMessageVersion) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

@@ -400,7 +400,7 @@ func DecodeDiscover(m msgr.MessageData, limit uint32) (Discover, error) {
 	if err != nil {
 		return Discover{}, err
 	}
-	v := Discover{TID: m.Transaction, BaseIno: d.U64(), BaseFrag: d.U32(), SnapID: d.U64(), Want: decodeFilePath(d)}
+	v := Discover{TID: m.Transaction, BaseIno: d.U64(), BaseFrag: d.U32(), SnapID: d.U64(), Want: decodePeerFilePath(d)}
 	v.WantBaseDir = decodeBool(d)
 	v.PathLocked = decodeBool(d)
 	if err := d.Done(); err != nil {
@@ -530,7 +530,7 @@ func DecodeDirUpdate(m msgr.MessageData, limit uint32) (DirUpdate, error) {
 	}
 	v := DirUpdate{TID: m.Transaction, FromMDS: int32(d.U32()), DirFrag: decodeDirFrag(d), DirRep: int32(d.U32()), Discover: int32(d.U32())}
 	v.DirRepBy = decodePeerRankSet(d)
-	v.Path = decodeFilePath(d)
+	v.Path = decodePeerFilePath(d)
 	if err := d.Done(); err != nil {
 		return DirUpdate{}, err
 	}
@@ -936,7 +936,7 @@ func DecodeFindInoReply(m msgr.MessageData, limit uint32) (FindInoReply, error) 
 	if err != nil {
 		return FindInoReply{}, err
 	}
-	v := FindInoReply{TID: m.Transaction, RequestTID: d.U64(), Path: decodeFilePath(d)}
+	v := FindInoReply{TID: m.Transaction, RequestTID: d.U64(), Path: decodePeerFilePath(d)}
 	if err := d.Done(); err != nil {
 		return FindInoReply{}, err
 	}
@@ -973,7 +973,7 @@ func decodeBackpointers(d *wire.Decoder) []Backpointer {
 	}
 	out := make([]Backpointer, n)
 	for i := range out {
-		body := currentStruct(d, 2, 2)
+		body := peerNested(d, 2, 2)
 		out[i] = Backpointer{DirIno: body.U64(), Name: body.String(), Version: body.U64()}
 		d.Fail(body.Done())
 	}
