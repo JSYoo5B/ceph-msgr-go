@@ -1107,42 +1107,53 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		go h.serve(ctx, l)
 	}
 
-	// Public and cluster listeners. Part 1 defines no traffic on them; the
-	// test admits only the OSD identities it creates and keeps every
-	// published session until the end.
+	// Public listener and cluster messenger. Part 1 defines no traffic on
+	// them; the test admits only the OSD identities it creates and keeps
+	// every published session until the end.
 	var peerMu sync.Mutex
 	var peerSessions []*cephmsgr.OSDPeerSession
-	peerListeners := map[cephmsgr.OSDMessenger]*cephmsgr.OSDPeerListener{}
-	for messenger, bound := range map[cephmsgr.OSDMessenger]net.Listener{cephmsgr.OSDMessengerPublic: publicListener, cephmsgr.OSDMessengerCluster: clusterListener} {
-		vector := public
-		if messenger == cephmsgr.OSDMessengerCluster {
-			vector = cluster
-		}
-		l, err := daemon.ListenPeers(cephmsgr.OSDPeerListenerOptions{
-			Listener: bound, Messenger: messenger, Addresses: []cephmsgr.OSDAddress{vector}, ConnectionMode: base.ConnectionMode,
-			Authorize: func(_ context.Context, peer cephmsgr.OSDPeerIdentity) error {
-				if !strings.HasPrefix(peer.Entity, "osd.") || !peer.IdentityBound {
-					return errors.New("only an OSD identity of this test is expected")
-				}
-				return nil
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		peerListeners[messenger] = l
-		go func() {
-			for {
-				s, err := l.Accept(ctx)
-				if err != nil {
-					return
-				}
-				peerMu.Lock()
-				peerSessions = append(peerSessions, s)
-				peerMu.Unlock()
+	publicPeers, err := daemon.ListenPeers(cephmsgr.OSDPeerListenerOptions{
+		Listener: publicListener, Messenger: cephmsgr.OSDMessengerPublic, Addresses: []cephmsgr.OSDAddress{public}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(_ context.Context, peer cephmsgr.OSDPeerIdentity) error {
+			if !strings.HasPrefix(peer.Entity, "osd.") || !peer.IdentityBound {
+				return errors.New("only an OSD identity of this test is expected")
 			}
-		}()
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	go func() {
+		for {
+			s, err := publicPeers.Accept(ctx)
+			if err != nil {
+				return
+			}
+			peerMu.Lock()
+			peerSessions = append(peerSessions, s)
+			peerMu.Unlock()
+		}
+	}()
+	clusterPeers, err := daemon.Cluster(cephmsgr.OSDClusterOptions{
+		Listener: clusterListener, Addresses: []cephmsgr.OSDAddress{cluster}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(_ context.Context, peer cephmsgr.OSDClusterIdentity) error {
+			if !strings.HasPrefix(peer.Entity, "osd.") || !peer.IdentityBound {
+				return errors.New("only an OSD identity of this test is expected")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			if _, err := clusterPeers.Accept(ctx); err != nil {
+				return
+			}
+		}
+	}()
 
 	// The MGR before boot ends the session. DaemonServer::handle_open queues
 	// MMgrConfigure and then marks the connection down, which discards what
@@ -1660,17 +1671,17 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	t.Logf("Go public listener published %s (stock-issued ticket, secret %d, caps %q, generation %d, features %#x)", ghostEntity, published.SecretID, published.Caps.Text, published.Generation, published.Features)
 	publicPeer.Close()
-	clusterRefusals := peerListeners[cephmsgr.OSDMessengerCluster].State().Refused + peerListeners[cephmsgr.OSDMessengerCluster].State().Failed
+	clusterRefusals := clusterPeers.State().Refused + clusterPeers.State().Failed
 	if _, err := ghost.DialHeartbeat(ctx, cephmsgr.OSDHeartbeatBack, int32(id), cluster, ghostSelf); err == nil {
 		ghost.Close()
-		t.Fatal("the Go cluster listener admitted a peer without UID")
+		t.Fatal("the Go cluster messenger admitted a peer without UID")
 	}
-	clusterRefusal, err := peerListeners[cephmsgr.OSDMessengerCluster].NextRefusal(ctx, clusterRefusals)
+	clusterRefusal, err := clusterPeers.NextRefusal(ctx, clusterRefusals)
 	if err != nil || !clusterRefusal.Refused || clusterRefusal.Entity != ghostEntity || clusterRefusal.Stage != "session identification" {
 		ghost.Close()
-		t.Fatalf("Go cluster listener refusal of %s: %+v %v", ghostEntity, clusterRefusal, err)
+		t.Fatalf("Go cluster messenger refusal of %s: %+v %v", ghostEntity, clusterRefusal, err)
 	}
-	t.Logf("Go cluster listener refused %s at %s: %s", ghostEntity, clusterRefusal.Stage, clusterRefusal.Reason)
+	t.Logf("Go cluster messenger refused %s at %s: %s", ghostEntity, clusterRefusal.Stage, clusterRefusal.Reason)
 
 	ghostPing := newPing(log.epoch(), 8)
 	got = pingOSD(t, ctx, ghostSession, ghostPing, 2)
@@ -1707,10 +1718,11 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			t.Fatalf("%s listener outlived the daemon: %+v", channel, state)
 		}
 	}
-	for messenger, l := range peerListeners {
-		if state := l.State(); !state.Closed || state.Peers != 0 {
-			t.Fatalf("%s listener outlived the daemon: %+v", messenger, state)
-		}
+	if state := publicPeers.State(); !state.Closed || state.Peers != 0 {
+		t.Fatalf("public listener outlived the daemon: %+v", state)
+	}
+	if state := clusterPeers.State(); !state.Closed {
+		t.Fatalf("cluster messenger outlived the daemon: %+v", state)
 	}
 	peerMu.Lock()
 	for _, s := range peerSessions {
