@@ -575,7 +575,9 @@ func DecodeMgrCommandRequest(m MessageData, limit uint32) (c MgrCommandRequest, 
 // 1/1, carrying the request's TID (zero included: a native MgrClient's
 // CommandTable numbers its first command 0, ceph/ceph/blob/v20.2.4/src/common/CommandTable.h), the signed result (errorcode32_t: Linux
 // errno values on the wire), the status string and the bulk output as the
-// data segment.
+// data segment. The whole message (the 41-byte message header, the result,
+// the status and the output) must fit limit; a larger one is refused with
+// wire.ErrLimit before the front is built or the output copied.
 func CommandReplyFor(request uint16, transaction uint64, result int32, status string, output []byte, limit uint32) (MessageData, error) {
 	typ := MgrCommandReplyMessage
 	switch request {
@@ -585,7 +587,7 @@ func CommandReplyFor(request uint16, transaction uint64, result int32, status st
 	default:
 		return MessageData{}, fmt.Errorf("%w: type %d is not a command", ErrFrame, request)
 	}
-	if uint64(len(status))+uint64(len(output))+8 > uint64(limit) {
+	if 41+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
 		return MessageData{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
@@ -644,7 +646,8 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 	if m := c.MetricConfig; m != nil && (m.Type != MgrMetricMDS || peerFeatures&serverPacificMask == serverPacificMask) {
 		size += 4 + uint64(max(len(m.Payload), 6))
 	}
-	if size > uint64(limit) {
+	// The message header counts against limit with the front.
+	if 41+size > uint64(limit) {
 		return MessageData{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
@@ -668,10 +671,11 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 		e.U32(m.Type)
 		e.Raw(m.Payload)
 	}
-	if uint64(len(e.Data)) > uint64(limit) {
+	m := MessageData{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}
+	if m.FrameSize() > uint64(limit) {
 		return MessageData{}, wire.ErrLimit
 	}
-	return MessageData{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return m, nil
 }
 
 func wrapDecode(what string, err *error) {

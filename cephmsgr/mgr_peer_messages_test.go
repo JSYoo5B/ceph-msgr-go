@@ -284,6 +284,42 @@ func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 	}
 }
 
+// TestMgrPeerCommandReplyCountsTheMessageHeader answers a command of each
+// family with a reply whose segments fit MaxFrameSize but which, with the
+// 41-byte message header, is one byte over it: the reply must be refused
+// with ErrLimitExceeded and ErrNotSent before anything is written, leaving
+// the handle open and the session live, and a reply at exactly the limit
+// is then the next message the client receives.
+func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
+	const limit = 4096
+	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxFrameSize: limit})
+	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9004})
+	status := "permission denied"
+	fits := limit - 41 - 8 - len(status)
+	for i, family := range []uint16{msgr.MgrCommandMessage, msgr.TellCommandMessage} {
+		tid := uint64(20 + i)
+		o.message(t, commandMessage(uint64(1+i), tid, family, nil))
+		c := nextMessage(t, p).Command
+		if c == nil {
+			t.Fatal("command", family)
+		}
+		err := c.Reply(context.Background(), -13, status, make([]byte, fits+1))
+		if !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, ErrNotSent) {
+			t.Fatalf("family %#x: reply one byte over the %d-byte limit: %v", family, limit, err)
+		}
+		if c.handle.state != replyOpen || p.Err() != nil {
+			t.Fatalf("family %#x: handle %v, session %v after the refused reply", family, c.handle.state, p.Err())
+		}
+		if err := c.Reply(context.Background(), -13, status, make([]byte, fits)); err != nil {
+			t.Fatalf("family %#x: reply at the limit: %v", family, err)
+		}
+		r := o.next(t)
+		if r.Transaction != tid || len(r.Data) != fits || r.FrameSize() != limit {
+			t.Fatalf("family %#x: client received TID %d, %d data bytes, frame %d; want the %d-byte reply at the limit", family, r.Transaction, len(r.Data), r.FrameSize(), limit)
+		}
+	}
+}
+
 func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
