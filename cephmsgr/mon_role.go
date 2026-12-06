@@ -1237,10 +1237,19 @@ func (s *MonMgrSession) closed(err error) {
 // Features is the negotiated feature set.
 func (s *MonMgrSession) Features() uint64 { return s.features }
 
-// Next returns the oldest undelivered message from the MGR.
+// Next returns the oldest undelivered message from the MGR. A canceled
+// ctx consumes nothing.
 func (s *MonMgrSession) Next(ctx context.Context) (MonInboundMessage, error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			return MonInboundMessage{}, err
+		}
+		done := ctx.Done()
 		s.mu.Lock()
+		if signaled(done) {
+			s.mu.Unlock()
+			return MonInboundMessage{}, ctx.Err()
+		}
 		if len(s.queue) > 0 {
 			m := s.queue[0]
 			s.queue = s.queue[1:]

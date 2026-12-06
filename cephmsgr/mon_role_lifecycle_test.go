@@ -623,3 +623,41 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 		t.Fatalf("crossed session reset (resumes %d resets %d)", resumes, resets)
 	}
 }
+
+// A canceled Next leaves a queued MGR message for a later live call.
+func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
+	mgrSecret := monTestKey(t, cephx.AES256K, 0x55)
+	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
+	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := mgrTransport(t, mgrAccepted)
+	m := msgr.MessageData{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
+	if err := tr.Writer.Write(m.Frame()); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		mgr.mu.Lock()
+		n := len(mgr.queue)
+		mgr.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("the message was not queued")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := mgr.Next(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Next: %v", err)
+	}
+	if got, err := mgr.Next(ctx); err != nil || got.Front[0] != 9 {
+		t.Fatalf("live Next after a canceled one: %+v %v", got, err)
+	}
+}
