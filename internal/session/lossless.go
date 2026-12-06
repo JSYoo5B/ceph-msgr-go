@@ -356,8 +356,11 @@ type Link struct {
 	attempt     uint64
 	replacing   bool
 	established bool
-	err         error
-	identity    LinkIdentity
+	// admitting is set while the Dial that created the link has not yet
+	// returned it (its admission may still refuse the session).
+	admitting bool
+	err       error
+	identity  LinkIdentity
 
 	clientCookie, serverCookie uint64
 	connectSeq, peerGlobalSeq  uint64
@@ -550,7 +553,7 @@ func (l *Link) redial(attempt uint64, afterWait bool) {
 				return
 			}
 		}
-		err := l.connect(l.reg.ctx, attempt)
+		err := l.connect(l.reg.ctx, attempt, nil)
 		if err == nil || errors.Is(err, errSuperseded) {
 			return
 		}
@@ -597,44 +600,90 @@ func newCookie() (uint64, error) {
 
 // Dial returns the link to the peer whose address vector is target,
 // establishing it first when none exists: one connection attempt, whose
-// failure is returned and leaves no link. An existing link is returned as
-// it is, established or not.
-func (r *Lossless) Dial(ctx context.Context, target []msgr.Address) (*Link, error) {
+// failure is returned and leaves no link. When that attempt identifies a
+// new session, admit (if not nil) decides it, without locks, before it is
+// installed; a non-nil error refuses it the same way. An existing link is
+// returned as it is, established or not, once the Dial that created it has
+// returned it. ctx and Close both end the attempt and admit's context, and
+// Close returns only after the attempt has.
+func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
 	if len(target) == 0 || !msgr2Of(target).Endpoint.IsValid() {
 		return nil, errors.New("ceph messenger: lossless peer needs an address with an endpoint")
 	}
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return nil, ErrClosed
-	}
-	if l := r.links[msgr2Of(target)]; l != nil {
-		l.mu.Lock()
-		closed := l.state == linkClosed
-		l.mu.Unlock()
-		if !closed {
+	for {
+		r.mu.Lock()
+		if r.closed {
 			r.mu.Unlock()
+			return nil, ErrClosed
+		}
+		l := r.links[msgr2Of(target)]
+		if l == nil {
+			break
+		}
+		l.mu.Lock()
+		closed, admitting, changed := l.state == linkClosed, l.admitting, l.changed
+		l.mu.Unlock()
+		r.mu.Unlock()
+		if closed {
+			r.remove(l)
+			continue
+		}
+		if !admitting {
 			return l, nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-r.ctx.Done():
+			return nil, ErrClosed
 		}
 	}
 	l := r.newLinkLocked(target)
 	l.attempt = 1
+	l.admitting = true
+	r.wg.Add(1)
 	r.mu.Unlock()
-	err := l.connect(ctx, 1)
+	defer r.wg.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(r.ctx, cancel)()
+	err := l.connect(ctx, 1, admit)
+	l.mu.Lock()
+	l.admitting = false
+	l.signal()
 	if err == nil || errors.Is(err, errSuperseded) {
-		l.mu.Lock()
 		closed := l.state == linkClosed
 		l.mu.Unlock()
 		if !closed {
 			return l, nil
 		}
 		err = ErrClosed
+	} else {
+		l.mu.Unlock()
+	}
+	if r.ctx.Err() != nil && !errors.Is(err, ErrClosed) {
+		err = fmt.Errorf("%w: %w", ErrClosed, err)
 	}
 	l.mu.Lock()
 	l.closeLocked(err)
 	l.mu.Unlock()
 	r.remove(l)
 	return nil, err
+}
+
+// Live reports that a link to the peer whose address vector is addresses
+// exists and is not closed: a CLIENT_IDENT from it continues that link.
+func (r *Lossless) Live(addresses []msgr.Address) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.links[msgr2Of(addresses)]
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.state != linkClosed
 }
 
 func (r *Lossless) remove(l *Link) {
@@ -645,8 +694,9 @@ func (r *Lossless) remove(l *Link) {
 	r.mu.Unlock()
 }
 
-// connect runs one outgoing connection attempt of attempt.
-func (l *Link) connect(ctx context.Context, attempt uint64) (err error) {
+// connect runs one outgoing connection attempt of attempt; admit, when not
+// nil, decides a newly identified session before it is installed.
+func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.Context, LinkIdentity) error) (err error) {
 	cfg := l.reg.config
 	ctx, cancel := context.WithTimeout(ctx, cfg.HandshakeTimeout)
 	defer cancel()
@@ -699,6 +749,17 @@ func (l *Link) connect(ctx context.Context, attempt uint64) (err error) {
 			return err
 		}
 		if t != nil {
+			if admit != nil {
+				l.mu.Lock()
+				fresh, id := !l.pending.resume, l.pending.identity
+				l.mu.Unlock()
+				if fresh {
+					id.Addresses = slices.Clone(id.Addresses)
+					if err := admit(ctx, id); err != nil {
+						return err
+					}
+				}
+			}
 			if !stop() {
 				return ctx.Err()
 			}

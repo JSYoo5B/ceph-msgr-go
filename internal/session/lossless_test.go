@@ -155,7 +155,7 @@ func (e *monEndpoint) dial(t *testing.T, peer *monEndpoint) *Link {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	l, err := e.registry().Dial(ctx, []msgr.Address{peer.addr})
+	l, err := e.registry().Dial(ctx, []msgr.Address{peer.addr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

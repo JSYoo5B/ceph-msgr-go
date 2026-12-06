@@ -222,8 +222,10 @@ type MonEndpointOptions struct {
 	// auth_allow_insecure_global_id_reclaim.
 	InsecureGlobalIDReclaim bool
 	// Authorize admits an authenticated, identified peer before it is
-	// published (a new MON-peer session, a client). nil refuses every
-	// peer. It runs on the peer's handshake goroutine.
+	// published (a new MON-peer session, accepted or dialed, or a client).
+	// nil refuses every peer. It runs on the peer's handshake goroutine
+	// (DialMon's for a dialed one); its ctx ends with the handshake or
+	// Close.
 	Authorize func(context.Context, MonPeerIdentity) error
 	// Dial opens outgoing connections (default net.Dialer).
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
@@ -443,18 +445,34 @@ func (e *MonEndpoint) peerFor(l *session.Link) (*MonPeer, error) {
 
 // DialMon returns the MON-peer session with the monitor at addresses (its
 // MonMap address vector), establishing it first when none exists; an
-// existing one, dialed or accepted, is returned as it is. Authorize is not
-// called for a dialed peer: the consumer chose it.
+// existing one, dialed or accepted, is returned as it is (one another
+// DialMon is establishing once that call has admitted it). A session this
+// call establishes is published only after Authorize admitted its
+// identity (Generation 0, Dialed set; the presented rank is not
+// authenticated); a refusal, or no Authorize, closes it and is returned
+// wrapping ErrMonPeerDenied.
 func (e *MonEndpoint) DialMon(ctx context.Context, addresses []ManagerAddress) (*MonPeer, error) {
-	l, err := e.lossless.Dial(ctx, wireAddresses(addresses))
+	l, err := e.lossless.Dial(ctx, wireAddresses(addresses), func(ctx context.Context, id session.LinkIdentity) error {
+		if e.options.Authorize == nil {
+			return ErrMonPeerDenied
+		}
+		identity := linkIdentity(id, e.options.ConnectionMode)
+		identity.Generation = 0
+		if err := e.options.Authorize(ctx, identity); err != nil {
+			return fmt.Errorf("%w: %w", ErrMonPeerDenied, err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	return e.peerFor(l)
 }
 
-// Close is idempotent: it closes every listener and session of the
-// endpoint and returns once their workers have.
+// Close is idempotent: it closes every listener, session (MON peer,
+// client, mon-mgrc) and dial of the endpoint, refuses new ones with
+// ErrClosed, and returns once their workers (and the Authorize calls it
+// canceled) have returned.
 func (e *MonEndpoint) Close() error {
 	e.mu.Lock()
 	e.closed = true
