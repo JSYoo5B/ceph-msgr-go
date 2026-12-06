@@ -67,6 +67,10 @@ type testOSDConfig struct {
 	// client makes the peer client.test (entity type CLIENT) whose
 	// CLIENT_IDENT numeric name is its global ID; identWrongID sends another.
 	client, identWrongID bool
+	// service is the authorizer's service (default MGR); supported and
+	// required, when set, replace the CLIENT_IDENT masks.
+	service             uint32
+	supported, required uint64
 }
 
 func osdTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
@@ -136,7 +140,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	_, sessionBytes := mockCredential()
 	session, _ := mockCredential()
-	client, err := cephx.NewClient("client.osd", session.value, 0)
+	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceOSD)
 	if err != nil {
 		return fail(err)
 	}
@@ -145,8 +149,12 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	if c.client {
 		blob = peerTicketInfo(t, c.ringKey, sessionBytes, entityTypeClient, "test", c.globalID)
 	}
-	client.Tickets[cephx.ServiceMgr] = cephx.Ticket{Key: session.value, SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
-	authorizer, err := client.Authorizer(cephx.ServiceMgr)
+	service := c.service
+	if service == 0 {
+		service = cephx.ServiceMgr
+	}
+	client.Tickets[service] = cephx.Ticket{Key: session.value, SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
+	authorizer, err := client.Authorizer(service)
 	if err != nil {
 		return fail(err)
 	}
@@ -215,8 +223,16 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		ident.U64(c.osd)
 	}
 	ident.U64(1)
-	ident.U64(^uint64(0) >> 2)
-	ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
+	if c.supported != 0 {
+		ident.U64(c.supported)
+	} else {
+		ident.U64(^uint64(0) >> 2)
+	}
+	if c.required != 0 {
+		ident.U64(c.required)
+	} else {
+		ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
+	}
 	ident.U64(1)
 	ident.U64(0)
 	if err := write(msgr.ClientIdent, ident.Data); err != nil {
