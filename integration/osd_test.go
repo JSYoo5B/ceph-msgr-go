@@ -102,23 +102,30 @@ func checkOSDMetadata(t *testing.T, reply cephmsgr.OSDReply, oracle osdFixtureOr
 	}
 }
 
-//scenario:suite osd.aes.ip4 key=aes service=aes family=4 stress= osd=1
-//scenario:suite osd.aes.ip4.crc key=aes service=aes mode=crc family=4 stress= osd=1
-//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3
-//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3
-//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3
-//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.race-1.suite-part-1-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=1/3
-//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.race-1.suite-part-2-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=2/3
-//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.race-1.suite-part-3-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=3/3
-//scenario:suite osd.aes256k.ip4.crc.host key=aes256k service=aes256k mode=crc family=4 stress= runtime=host osd=1
-//scenario:suite osd.aes256k.ip4.host key=aes256k service=aes256k family=4 stress= runtime=host osd=1
-//scenario:suite osd.aes256k.ip4.osd-store-bluestore key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore
-//scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3
-//scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3
-//scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3
-//scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3
-//scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3
-//scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3
+// TestCephOSDIOIntegration compares a stat and a read of the fixture object
+// with the native client. Its suite rows run the broad OSD selection; each
+// sets osd_native_clients=1, so the native workflow stages the native OSD
+// clients (tools/osd_native_clients.py) for the tests of
+// native_test_results.STAGED_CLIENT_TESTS that the row selects, and the
+// result gate requires each of them to pass.
+//
+//scenario:suite osd.aes.ip4 key=aes service=aes family=4 stress= osd=1 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc key=aes service=aes mode=crc family=4 stress= osd=1 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.race-1.suite-part-1-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=1/3 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.race-1.suite-part-2-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=2/3 osd_native_clients=1
+//scenario:suite osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.race-1.suite-part-3-of-3 key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 race=1 suite_part=3/3 osd_native_clients=1
+//scenario:suite osd.aes256k.ip4.crc.host key=aes256k service=aes256k mode=crc family=4 stress= runtime=host osd=1 osd_native_clients=1
+//scenario:suite osd.aes256k.ip4.host key=aes256k service=aes256k family=4 stress= runtime=host osd=1 osd_native_clients=1
+//scenario:suite osd.aes256k.ip4.osd-store-bluestore key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_native_clients=1
+//scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3 osd_native_clients=1
+//scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3 osd_native_clients=1
+//scenario:suite osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes256k service=aes256k family=4 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3 osd_native_clients=1
+//scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-1-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=1/3 osd_native_clients=1
+//scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-2-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=2/3 osd_native_clients=1
+//scenario:suite osd.aes256k.ip6.osd-store-bluestore.osd-replicas-3.suite-part-3-of-3 key=aes256k service=aes256k family=6 stress= osd=1 osd_store=bluestore osd_replicas=3 suite_part=3/3 osd_native_clients=1
 //scenario:covers CLIENT to OSD
 //fixture:shareable reads the fixture object and opens and closes client and OSD sessions only
 func TestCephOSDIOIntegration(t *testing.T) {
