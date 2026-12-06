@@ -263,6 +263,42 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil || c.Peer != entityMGR || c.MgrConfigure == nil || c.MgrConfigure.StatsPeriod != 5*time.Second {
 		t.Fatal("configure", c, err)
 	}
+	// Reports are checked against the session's declarations before they
+	// are sent: a stock MGR aborts on packed counters it cannot read.
+	packed := func(values ...uint64) []byte {
+		e := wire.Encoder{}
+		for _, v := range values {
+			e.U64(v)
+		}
+		out := wire.Encoder{}
+		out.Struct(1, 1, e.Data)
+		return out.Data
+	}
+	declare := []MgrPerfCounterType{{Version: 3, Path: "osd.op", Type: 2, Priority: 5}}
+	for name, r := range map[string]MgrDaemonReport{
+		"empty packed":         {DaemonName: "3"},
+		"missing value":        {DaemonName: "3", Declare: declare, Packed: packed()},
+		"value without a path": {DaemonName: "3", Packed: packed(1)},
+	} {
+		if err := s.SendReport(bounded(t), r); !errors.Is(err, ErrOSDControlContent) {
+			t.Fatal(name, err)
+		}
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("a declared path without its value", err)
+	}
+	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []uint64{7, 8} {
+		in, err := peer.Next(bounded(t))
+		if err != nil || in.Report == nil || len(in.Report.Counters) != 1 || in.Report.Counters[0].Path != "osd.op" || in.Report.Counters[0].Value != want {
+			t.Fatal("report", in, err)
+		}
+	}
 	// Closing the daemon ends the MGR session and joins it.
 	o.Close()
 	select {
