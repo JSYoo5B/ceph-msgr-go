@@ -34,3 +34,20 @@ func TestScanOSDRoleMONLogCountsTheSubjectAndStockOSD(t *testing.T) {
 		t.Fatal("an oversized log was not refused", err)
 	}
 }
+
+func TestScanOSDRoleOSDLogCountsWrongFSIDPingsOfTheSubject(t *testing.T) {
+	log := strings.Join([]string{
+		"debug 2026-12-06T09:00:00.000+0000 7f 20 osd.0 30 handle_osd_ping from osd.1 v2:10.0.0.1:6802/1 bad fsid 11111111-1111-1111-1111-111111111111 != 22222222-2222-2222-2222-222222222222",
+		"debug 2026-12-06T09:00:01.000+0000 7f 20 osd.0 30 handle_osd_ping from osd.12 v2:10.0.0.1:6802/1 bad fsid 11111111-1111-1111-1111-111111111111 != 22222222-2222-2222-2222-222222222222",
+		"debug 2026-12-06T09:00:02.000+0000 7f 20 osd.0 30 handle_osd_ping from osd.1 v2:10.0.0.1:6802/1 bad fsid 33333333-3333-3333-3333-333333333333 != 22222222-2222-2222-2222-222222222222",
+		"debug 2026-12-06T09:00:03.000+0000 7f 20 osd.0 30 handle_osd_ping osd.1 ping",
+	}, "\n")
+	var counts osdRoleOSDLogCounts
+	err := scanOSDRoleOSDLog(strings.NewReader(log), 1, "11111111-1111-1111-1111-111111111111", 1<<20, &counts)
+	if err != nil || counts != (osdRoleOSDLogCounts{BadFSID: 1}) {
+		t.Fatalf("wrong-FSID pings of osd.1: %+v %v", counts, err)
+	}
+	if err := scanOSDRoleOSDLog(strings.NewReader(log), 1, "x", 64, &counts); !errors.Is(err, errContainerLogExceedsBound) {
+		t.Fatal("an oversized log was not refused", err)
+	}
+}

@@ -190,3 +190,92 @@ func (c *fixtureCluster) osdRoleMONLog(ctx context.Context, out string, fields [
 var _ = defineRequestControl("osd-role-mon-log", controlAfterRanked, (*fixtureCluster).osdRoleMONLog)
 
 var _ = collectDiagnosticFiles("osd-role-mon-log.json")
+
+// osdRoleOSDLogCounts counts, in the stock OSD's log, the line the pinned
+// ceph/ceph/blob/v20.2.4/src/osd/OSD.cc handle_osd_ping writes at
+// debug_osd 20 when it drops an MOSDPing from osd.<osd> whose FSID is not
+// the cluster's: "handle_osd_ping from osd.<osd> <addr> bad fsid <sent> !=
+// <cluster>". It is counted only for the sent FSID the request names, and
+// only grows, so it is compared before and after a step. The receipt holds
+// counts, no log text.
+type osdRoleOSDLogCounts struct {
+	Label    string `json:"label"`
+	Admitted bool   `json:"admitted"`
+	BadFSID  int    `json:"bad_fsid"`
+}
+
+// scanOSDRoleOSDLog adds one complete OSD log's wrong-FSID drops of pings
+// from osd carrying fsid to counts, reading at most limit bytes.
+func scanOSDRoleOSDLog(r io.Reader, osd int, fsid string, limit int, counts *osdRoleOSDLogCounts) error {
+	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
+	scanner := bufio.NewScanner(counted)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	from := fmt.Sprintf("handle_osd_ping from osd.%d ", osd)
+	sent := " bad fsid " + fsid + " != "
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, from) && strings.Contains(line, sent) {
+			counts.BadFSID++
+		}
+	}
+	if counted.n > int64(limit) {
+		return errContainerLogExceedsBound
+	}
+	return scanner.Err()
+}
+
+// osdRoleOSDLog answers "<id> <label> <peer> <osd> <fsid>": it scans the
+// complete container log of the stock osd.<peer> for wrong-FSID pings from
+// osd.<osd> and replaces osd-role-osd-log.json atomically. The OSD role test
+// raises the stock OSD's debug_osd to 20 only around that ping.
+func (c *fixtureCluster) osdRoleOSDLog(ctx context.Context, out string, fields []string) error {
+	if len(fields) != 5 {
+		return errors.New("invalid OSD role OSD log request")
+	}
+	peer, err := strconv.Atoi(fields[2])
+	if err != nil || peer < 0 {
+		return fmt.Errorf("invalid stock OSD ID %q", fields[2])
+	}
+	osd, err := strconv.Atoi(fields[3])
+	if err != nil || osd < 0 || osd == peer {
+		return fmt.Errorf("invalid OSD ID %q", fields[3])
+	}
+	receipt := osdRoleOSDLogCounts{Label: fields[1], Admitted: c.profile.admits(capOSDRoleControl)}
+	if receipt.Admitted {
+		osds, err := c.cluster.OSDs(ctx)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, daemon := range osds {
+			if daemon.ID != peer {
+				continue
+			}
+			found = true
+			call, cancel := context.WithTimeout(ctx, time.Minute)
+			err := withContainerLog(call, daemon.Logs, func(r io.Reader) error {
+				return scanOSDRoleOSDLog(r, osd, fields[4], osdRoleMONLogLimit, &receipt)
+			})
+			cancel()
+			if err != nil {
+				return fmt.Errorf("osd.%d log for %s: %w", peer, fields[1], err)
+			}
+		}
+		if !found {
+			return fmt.Errorf("osd.%d is not a fixture OSD", peer)
+		}
+	}
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	temporary := filepath.Join(out, "osd-role-osd-log.tmp")
+	if err := os.WriteFile(temporary, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(temporary, filepath.Join(out, "osd-role-osd-log.json"))
+}
+
+var _ = defineRequestControl("osd-role-osd-log", controlAfterRanked, (*fixtureCluster).osdRoleOSDLog)
+
+var _ = collectDiagnosticFiles("osd-role-osd-log.json")
