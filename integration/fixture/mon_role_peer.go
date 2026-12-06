@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+)
+
+// Control mon-role-peer points one stock Ceph program at a Go MON-role
+// listener the test bound (TestCephMonRoleIntegration): the native `ceph`
+// CLI as client.<id>, or the stock ceph-osd or ceph-mds daemon as osd.<id>
+// or mds.<id>. The program authenticates with the test's own throwaway key,
+// which only the test's MON-role key server knows. The test passes the
+// listener address, the ID and that key in the private input
+// mon-role-peer-input.json (0600, written by the test's root process); the
+// worker, root in the client container, reads it from /out and removes it
+// before it starts anything, and writes the key only into a keyring in its
+// own private directory, removed when it exits. The daemons start with
+// no_mon_config, so their first MON connection is the daemon's own
+// messenger (ceph_osd.cc and ceph_mds.cc set the TYPE_MON policy
+// lossy_client with UID and PGID64, and OSDENC for the OSD), not the CLIENT
+// messenger of MonClient::get_monmap_and_config. The OSD needs an object
+// store before it reaches its MON (OSD::peek_meta), so the worker makes a
+// memstore with --mkfs first, which contacts no MON.
+//
+// Each program runs until its bound: the Go listener never answers the
+// client's first request and refuses the daemons, so a timeout is the
+// expected end. The receipt mon-role-peer-<kind>.json records the exits, the
+// bound and the last lines of the program's own log (debug_ms 1, debug_monc
+// 10; no key material). The test reads the outcome from its listener, not
+// from this receipt.
+
+const monRolePeerWorker = `
+import atexit, json, os, re, shutil, subprocess, sys, tempfile, uuid
+kind, bound = sys.argv[1], float(sys.argv[2])
+path = '/out/mon-role-peer-input.json'
+with open(path, 'rb') as f:
+    raw = f.read(4097)
+os.remove(path)
+request = json.loads(raw) if len(raw) <= 4096 else {}
+address, ident, key = request.get('address', ''), request.get('id', ''), request.get('key', '')
+if not re.fullmatch(r'v2:[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{1,5}/[0-9]{1,10}', address) or \
+        not re.fullmatch(r'[a-z0-9]{1,16}', ident) or not re.fullmatch(r'[A-Za-z0-9+/=]{20,128}', key):
+    raise SystemExit('MON-role peer input is malformed')
+work = tempfile.mkdtemp(prefix='ceph-msgr-monrole-')
+atexit.register(shutil.rmtree, work, True)
+name = {'client': 'client.', 'osd': 'osd.', 'mds': 'mds.'}[kind] + ident
+keyring = os.path.join(work, 'keyring')
+with os.fdopen(os.open(keyring, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+    f.write('[%s]\n\tkey = %s\n' % (name, key))
+common = ['-c', '/dev/null', '-m', address, '--keyring', keyring,
+          '--run-dir', work, '--admin-socket', os.path.join(work, 'asok'),
+          '--log-file', os.path.join(work, 'log'), '--debug-ms', '1', '--debug-monc', '10']
+steps = []
+def run(argv, limit):
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=limit)
+        steps.append({'program': argv[0], 'exit': p.returncode})
+        return p.returncode
+    except subprocess.TimeoutExpired:
+        steps.append({'program': argv[0], 'timeout': limit})
+        return None
+if kind == 'client':
+    run(['ceph', '-n', name, '--connect-timeout', str(int(bound))] + common + ['health'], bound + 5)
+elif kind == 'osd':
+    data = os.path.join(work, 'osd')
+    os.mkdir(data, 0o700)
+    store = ['--osd-data', data, '--osd-objectstore', 'memstore', '--pid-file', os.path.join(work, 'pid')]
+    if run(['ceph-osd', '--mkfs', '-i', ident, '--no-mon-config', '--fsid', str(uuid.uuid4())] + store + common, 60) == 0:
+        run(['ceph-osd', '-f', '-i', ident, '--no-mon-config'] + store + common, bound)
+else:
+    run(['ceph-mds', '-f', '-i', ident, '--no-mon-config', '--pid-file', os.path.join(work, 'pid')] + common, bound)
+tail = []
+try:
+    with open(os.path.join(work, 'log'), errors='replace') as f:
+        tail = [line[:400] for line in f.read().splitlines()[-40:]]
+except OSError:
+    pass
+json.dump({'kind': kind, 'name': name, 'steps': steps, 'log_tail': tail}, sys.stdout)
+`
+
+// monRolePeerBound is how long a program runs against the Go listener.
+const monRolePeerBound = 25 * time.Second
+
+func (c *fixtureCluster) controlMonRolePeer(ctx context.Context, out string, fields []string) error {
+	if len(fields) != 2 || (fields[1] != "client" && fields[1] != "osd" && fields[1] != "mds") {
+		return errors.New("invalid MON-role peer request")
+	}
+	kind := fields[1]
+	result, err := c.cluster.RunNativeCommand(ctx, c.Container, ceph.NativeCommand{
+		Argv:    []string{"python3", "-c", monRolePeerWorker, kind, strconv.Itoa(int(monRolePeerBound / time.Second))},
+		Timeout: monRolePeerBound + 90*time.Second, MaxStdout: 64 << 10, MaxStderr: 16 << 10, Label: "MON-role " + kind + " peer",
+	})
+	if err != nil {
+		return fmt.Errorf("MON-role %s peer: %w", kind, err)
+	}
+	if !result.Complete() || result.ExitCode != 0 || !json.Valid(result.Stdout) {
+		return fmt.Errorf("MON-role %s peer worker exit=%d complete=%t: %s", kind, result.ExitCode, result.Complete(), result.Stderr)
+	}
+	return os.WriteFile(filepath.Join(out, "mon-role-peer-"+kind+".json"), result.Stdout, 0644)
+}
+
+var _ = defineRequestControl("mon-role-peer", controlAfterRanked, (*fixtureCluster).controlMonRolePeer)
+
+var _ = collectDiagnosticFiles(
+	"mon-role-peer-client.json",
+	"mon-role-peer-osd.json",
+	"mon-role-peer-mds.json",
+)

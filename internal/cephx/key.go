@@ -43,6 +43,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -115,12 +117,17 @@ func (k Key) derive(usage uint32, kind byte, n int) []byte {
 }
 
 func (k Key) Encrypt(usage uint32, p []byte) ([]byte, error) {
+	return k.encryptFrom(rand.Reader, usage, p)
+}
+
+// encryptFrom is Encrypt drawing the aes256k confounder from random.
+func (k Key) encryptFrom(random io.Reader, usage uint32, p []byte) ([]byte, error) {
 	if len(p) > wire.DefaultLimit {
 		return nil, wire.ErrLimit
 	}
 	conf := make([]byte, 16)
 	if k.kind == AES256K {
-		if _, err := rand.Read(conf); err != nil {
+		if _, err := io.ReadFull(random, conf); err != nil {
 			return nil, err
 		}
 	}
@@ -211,11 +218,16 @@ func (k Key) Decrypt(usage uint32, p []byte) ([]byte, error) {
 // Seal/Open apply Ceph's version + magic envelope. The caller handles the
 // outer uint32-length encoding used for encrypted bufferlists.
 func (k Key) Seal(usage uint32, payload []byte) ([]byte, error) {
+	return k.sealFrom(rand.Reader, usage, payload)
+}
+
+// sealFrom is Seal drawing the aes256k confounder from random.
+func (k Key) sealFrom(random io.Reader, usage uint32, payload []byte) ([]byte, error) {
 	e := wire.Encoder{}
 	e.U8(1)
 	e.U64(magic)
 	e.Raw(payload)
-	return k.Encrypt(usage, e.Data)
+	return k.encryptFrom(random, usage, e.Data)
 }
 func (k Key) Open(usage uint32, ciphertext []byte) ([]byte, error) {
 	p, err := k.Decrypt(usage, ciphertext)
@@ -268,4 +280,15 @@ func decryptCTS(block cipher.Block, p []byte) []byte {
 		x[i] ^= penultimate[i]
 	}
 	return append(cbc, x[:tail]...)
+}
+
+// KeyringValue returns k in the base64 form of a keyring's "key =" value
+// (ParseKey's input), with a zero creation time. It is secret material, for
+// a consumer that hands a received key to an API taking that form.
+func (k Key) KeyringValue() (string, error) {
+	e := wire.Encoder{}
+	if err := encodeKey(&e, k, time.Unix(0, 0)); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(e.Data), nil
 }

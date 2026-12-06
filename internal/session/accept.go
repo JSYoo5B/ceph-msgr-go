@@ -100,6 +100,29 @@ type AcceptPolicy struct {
 	// identified peer. It runs on the handshake goroutine without locks; a
 	// non-nil error refuses the peer. ctx ends with the handshake.
 	Authorize func(context.Context, AcceptedPeer) error
+	// MON-role authentication, for an acceptor whose Self is MON: when
+	// MonKeys is set, a MON peer's authorizer is verified against MonSecret
+	// under the all-ones secret ID (cephx.NewMonPeerVerifier) and every
+	// other admitted peer type runs the AUTH_MODE_MON exchange against
+	// MonKeys (cephx.NewMonAuthServer, InsecureReclaim being native
+	// auth_allow_insecure_global_id_reclaim); Service and Keys are then
+	// unused. A refused exchange is answered with AUTH_BAD_METHOD carrying
+	// the native code: -EACCES for an authorizer, the MonAuthError code
+	// (-EACCES, -EOPNOTSUPP, -EBUSY and the request codes) otherwise.
+	MonSecret       cephx.MonSecretLookup
+	MonKeys         cephx.MonKeyServer
+	InsecureReclaim bool
+	// CheckIdentity, when set, replaces the default identity binding
+	// (checkIdentity) after CLIENT_IDENT: it decides what the peer's HELLO,
+	// ticket and CLIENT_IDENT must agree on. A non-nil error refuses the
+	// peer without a frame.
+	CheckIdentity func(AcceptedPeer) error
+	// Lossless, when set, holds the sessions of its peer type (lossless.go):
+	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
+	// its existing sessions, as native handle_existing_connection and
+	// handle_reconnect do, and an admitted connection is handed to its
+	// session instead of being returned as a Transport.
+	Lossless *Lossless
 	// newVerifier replaces cephx.NewServiceVerifier in tests.
 	newVerifier func(service uint32, keys cephx.ServiceKeyLookup, secure bool) serviceVerifier
 }
@@ -133,6 +156,14 @@ type AcceptedPeer struct {
 	// negotiated intersection of PeerSupported and the policy's Supported.
 	ServerGlobalSeq uint64
 	Features        uint64
+	// MonAuth is the AUTH_MODE_MON server that authenticated the peer
+	// (AcceptPolicy.MonKeys), kept for the session's in-session CephX
+	// requests; nil for an authorizer.
+	MonAuth *cephx.MonAuthServer
+	// Link is the lossless session (AcceptPolicy.Lossless) the connection
+	// was handed to; Published reports that the connection created it.
+	Link      *Link
+	Published bool
 	// IdentityBound reports that PeerID names the ticket's entity: an OSD's
 	// ID is its ticket's osd.<id>, a client's or a MGR's its ticket's global
 	// ID. It is false only for an OSD peer admitted under ReportOSDIdentity.
@@ -224,7 +255,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 			return nil, AcceptedPeer{}, errors.New("ceph messenger: invalid accept policy feature mask")
 		}
 	}
-	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || policy.Keys == nil || policy.GlobalSeq == nil || policy.Authorize == nil {
+	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || (policy.Keys == nil && policy.MonKeys == nil) || (policy.MonKeys != nil && policy.MonSecret == nil) || policy.GlobalSeq == nil || policy.Authorize == nil {
 		return nil, AcceptedPeer{}, errors.New("ceph messenger: incomplete accept policy")
 	}
 	deadline := time.Now().Add(timeout)
@@ -242,6 +273,13 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 		endpoint := tcp.AddrPort()
 		a.socketPeer = msgr.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
 	}
+	defer func() {
+		// A claimed lossless session that this connection did not complete
+		// goes back to its previous state (lossless.go).
+		if err != nil && a.claim != nil {
+			a.claim.abort(err)
+		}
+	}()
 	if err = a.run(ctx, &stage, &refused); err != nil {
 		return nil, a.peer, err
 	}
@@ -254,7 +292,19 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	}
 	a.r.SetLimit(policy.MessageLimit)
 	a.w.SetLimit(policy.MessageLimit)
-	return &Transport{Conn: conn, Reader: a.r, Writer: a.w, GlobalID: a.peer.Ticket.GlobalID, Features: a.peer.Features}, a.peer, nil
+	t := &Transport{Conn: conn, Reader: a.r, Writer: a.w, GlobalID: a.peer.Ticket.GlobalID, Features: a.peer.Features}
+	if a.claim != nil {
+		claim := a.claim
+		a.claim = nil
+		a.peer.Link, a.peer.Published = claim.link, claim.fresh
+		if !claim.complete(t, a.peer) {
+			// The session closed while this connection was completing it.
+			conn.Close()
+			return nil, a.peer, &AcceptError{Stage: AcceptIdentification, Err: ErrClosed}
+		}
+		return nil, a.peer, nil
+	}
+	return t, a.peer, nil
 }
 
 type acceptor struct {
@@ -268,6 +318,9 @@ type acceptor struct {
 	peer       AcceptedPeer
 	compress   bool
 	verifier   serviceVerifier
+	// claim is the lossless session this connection is establishing or
+	// resuming, held from the decision until it is completed or aborted.
+	claim *linkClaim
 }
 
 func (a *acceptor) write(tag msgr.Tag, p []byte) error {
@@ -345,14 +398,52 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	if err := a.identify(refused); err != nil {
 		return err
 	}
+	if a.claim != nil {
+		// A resumed lossless session: no new session, no authorization.
+		return a.write(msgr.SessionReconnectOK, u64Payload(a.claim.inSeq))
+	}
+	lossless := a.lossless()
+	if lossless && (a.peer.PeerFlags&sessionFlagLossy != 0 || a.peer.PeerCookie == 0) {
+		*refused = true
+		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", msgr.ErrFeatures)
+	}
 	*stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {
 		*refused = true
 		return err
 	}
 	*stage = AcceptIdentification
-	a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
+	if !lossless {
+		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
+		return a.write(msgr.ServerIdent, a.serverIdentPayload())
+	}
+	claim, answer, err := a.policy.Lossless.clientIdent(a.peer)
+	if err != nil {
+		*refused = true
+		return err
+	}
+	if claim == nil {
+		// The existing session wins the connection race.
+		*refused = true
+		if err := a.write(answer.tag, answer.payload); err != nil {
+			return err
+		}
+		return a.awaitClose(ErrLosslessRace)
+	}
+	a.claim = claim
+	a.peer.ServerGlobalSeq = claim.globalSeq
 	return a.write(msgr.ServerIdent, a.serverIdentPayload())
+}
+
+// lossless reports whether the admitted peer type has lossless sessions.
+func (a *acceptor) lossless() bool {
+	return a.policy.Lossless != nil && a.peer.PeerType == a.policy.Lossless.config.PeerType
+}
+
+func u64Payload(v uint64) []byte {
+	e := wire.Encoder{}
+	e.U64(v)
+	return e.Data
 }
 
 // The payload encoders below are the acceptor's control frames, compared
@@ -373,6 +464,12 @@ func (a *acceptor) serverIdentPayload() []byte {
 	e.U64(a.peer.ServerGlobalSeq)
 	e.U64(a.masks.Supported)
 	e.U64(a.masks.Required)
+	if a.claim != nil {
+		// A lossless session: flags 0 and its new server cookie.
+		e.U64(0)
+		e.U64(a.claim.serverCookie)
+		return e.Data
+	}
 	e.U64(sessionFlagLossy)
 	e.U64(0) // a lossy server keeps no session cookie
 	return e.Data
@@ -428,7 +525,17 @@ func (a *acceptor) authenticate(refused *bool) error {
 			return cephx.NewServiceVerifier(service, keys, secure)
 		}
 	}
-	a.verifier = newVerifier(a.policy.Service, a.policy.Keys, a.policy.Mode == SecureMode)
+	secure := a.policy.Mode == SecureMode
+	switch {
+	case a.policy.MonKeys != nil && a.peer.PeerType == uint8(cephx.ServiceMon):
+		a.verifier = cephx.NewMonPeerVerifier(a.policy.MonSecret, secure)
+	case a.policy.MonKeys != nil:
+		server := cephx.NewMonAuthServer(a.policy.MonKeys, secure, a.policy.InsecureReclaim)
+		a.peer.MonAuth = server
+		a.verifier = server
+	default:
+		a.verifier = newVerifier(a.policy.Service, a.policy.Keys, secure)
+	}
 	for round := 0; round < 2; round++ {
 		f, err := a.read()
 		if err != nil {
@@ -465,12 +572,18 @@ func (a *acceptor) authenticate(refused *bool) error {
 		}
 		reply, done, err := a.verifier.Verify(payload)
 		if err != nil {
+			code := errnoEACCES
 			var refusal *cephx.AuthorizerError
-			if !errors.As(err, &refusal) {
+			var monRefusal *cephx.MonAuthError
+			switch {
+			case errors.As(err, &refusal):
+			case errors.As(err, &monRefusal):
+				code = monRefusal.Code
+			default:
 				return err
 			}
 			*refused = true
-			if err := a.badMethod(2, errnoEACCES); err != nil {
+			if err := a.badMethod(2, code); err != nil {
 				return err
 			}
 			return a.awaitClose(err)
@@ -561,6 +674,13 @@ func (a *acceptor) identify(refused *bool) error {
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
 		case msgr.SessionReconnect:
+			if a.lossless() {
+				resumed, err := a.reconnectLossless(d, refused)
+				if err != nil || resumed {
+					return err
+				}
+				continue
+			}
 			msgr.DecodeAddresses(d)
 			for range 5 {
 				d.U64() // client and server cookies, global, connect and message sequences
@@ -607,7 +727,11 @@ func (a *acceptor) identify(refused *bool) error {
 			*refused = true
 			return fmt.Errorf("%w: peer requires unsupported 0x%016x", msgr.ErrFeatures, unsupported)
 		}
-		if err := a.checkIdentity(); err != nil {
+		check := a.checkIdentity
+		if a.policy.CheckIdentity != nil {
+			check = func() error { return a.policy.CheckIdentity(*p) }
+		}
+		if err := check(); err != nil {
 			*refused = true
 			return err
 		}

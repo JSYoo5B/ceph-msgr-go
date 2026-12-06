@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -266,24 +267,9 @@ func (c *Client) authRequest(challenge, nonce uint64) ([]byte, error) {
 	if !c.validMask() {
 		return nil, errors.New("cephx: invalid requested service mask")
 	}
-	b := wire.Encoder{}
-	b.U64(challenge)
-	b.U64(nonce)
-	var proof []byte
-	if c.Key.Type() == AES {
-		ciphertext, err := c.Key.Seal(0, b.Data)
-		if err != nil {
-			return nil, err
-		}
-		e := wire.Encoder{}
-		e.Bytes(ciphertext)
-		proof = e.Data
-	} else {
-		proof = c.Key.Signature(b.Data)
-	}
-	var sum uint64
-	for pos := 0; pos+8 <= len(proof); pos += 8 {
-		sum ^= binary.LittleEndian.Uint64(proof[pos:])
+	sum, err := challengeProof(c.Key, challenge, nonce)
+	if err != nil {
+		return nil, err
 	}
 	e := wire.Encoder{}
 	e.U16(0x100)
@@ -293,6 +279,34 @@ func (c *Client) authRequest(challenge, nonce uint64) ([]byte, error) {
 	c.Tickets[ServiceAuth].encode(&e)
 	e.U32(c.services)
 	return e.Data, nil
+}
+
+// challengeProof is cephx_calc_client_server_challenge
+// (ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc): the
+// CephXChallengeBlob (server then client challenge) encrypted with an AES
+// key, length-prefixed, or hashed with an aes256k key, folded by XOR over
+// its whole 8-byte words. Both the client proof and the MON's check use it.
+func challengeProof(key Key, server, client uint64) (uint64, error) {
+	b := wire.Encoder{}
+	b.U64(server)
+	b.U64(client)
+	var proof []byte
+	if key.Type() == AES {
+		ciphertext, err := key.Seal(0, b.Data)
+		if err != nil {
+			return 0, err
+		}
+		e := wire.Encoder{}
+		e.Bytes(ciphertext)
+		proof = e.Data
+	} else {
+		proof = key.Signature(b.Data)
+	}
+	var sum uint64
+	for pos := 0; pos+8 <= len(proof); pos += 8 {
+		sum ^= binary.LittleEndian.Uint64(proof[pos:])
+	}
+	return sum, nil
 }
 
 func parseReplies(d *wire.Decoder, secret Key, old map[uint32]Ticket, now time.Time) (map[uint32]Ticket, error) {
@@ -449,6 +463,8 @@ type Authorizer struct {
 	ticket Ticket
 	base   []byte
 	nonce  uint64
+	// random supplies aes256k confounders; nil is crypto/rand.
+	random io.Reader
 }
 
 // Authorizer builds a service authorizer (CephXAuthorize v2 with nonce and
@@ -503,7 +519,11 @@ func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 		e.U8(1)
 		e.U64(nonce + 1)
 	}
-	p, err := a.ticket.Key.Seal(0x10, e.Data)
+	random := a.random
+	if random == nil {
+		random = rand.Reader
+	}
+	p, err := a.ticket.Key.sealFrom(random, 0x10, e.Data)
 	if err != nil {
 		return nil, err
 	}

@@ -48,12 +48,15 @@ stage-3 path is a test fixture, not product code. Stage-3 protocols are
 verified against stock daemons like every other path. The MGR role's contract
 is in the doc comments of its code (`cephmsgr/mgr_daemon.go`,
 `cephmsgr/mgr_listener.go` and the MGR message codecs in `internal/msgr`). The
-MDS role's MON/MGR control and rank identity is in the doc comments of
+MON role's sessions and authentication (its part 1) are in the doc comments of
+their code (`cephmsgr/mon_role.go`, `internal/session/lossless.go`,
+`internal/cephx/mon_peer.go` and `internal/cephx/mon_server.go`). The MDS
+role's MON/MGR control and rank identity is in the doc comments of
 `cephmsgr/mds_daemon.go` and `cephmsgr/mds_manager.go`. The OSD role's control
 and heartbeat part is likewise in the doc comments of `cephmsgr/osd_daemon.go`,
-`cephmsgr/osd_manager.go` and `cephmsgr/osd_heartbeat.go`. The MON role and the
-other MDS and OSD role parts are not implemented yet; their contracts are the
-package documentation of `internal/monrole`, `internal/osdrole` and
+`cephmsgr/osd_manager.go` and `cephmsgr/osd_heartbeat.go`. The other MON, MDS
+and OSD role parts are not implemented yet; their contracts are the package
+documentation of `internal/monrole`, `internal/osdrole` and
 `internal/mdsrole`.
 
 ## Implementation priorities

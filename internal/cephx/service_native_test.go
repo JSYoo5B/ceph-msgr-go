@@ -151,8 +151,16 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			if m.ReplayAccepted {
 				t.Fatal(name, mode, "native verifier accepted a replay")
 			}
+			// The verifier draws the challenge, the challenge's aes256k
+			// confounder, the connection secret and the reply's confounder.
+			var confounder []byte
+			if e.KeyType == AES256K {
+				confounder = make([]byte, 16)
+			}
 			random := binary.LittleEndian.AppendUint64(nil, m.ServerChallenge)
+			random = append(random, confounder...)
 			random = append(random, nativeHex(t, m.ConnectionSecret)...)
+			random = append(random, confounder...)
 			v := NewServiceVerifier(ServiceMgr, lookup, secure)
 			v.random = bytes.NewReader(random)
 			challenge, done, err := v.Verify(first)
@@ -206,7 +214,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			// The native response, replayed into a handshake with another
 			// challenge, is refused as natively.
 			replay := NewServiceVerifier(ServiceMgr, lookup, secure)
-			replay.random = bytes.NewReader(binary.LittleEndian.AppendUint64(nil, m.ServerChallenge+2))
+			replay.random = bytes.NewReader(append(binary.LittleEndian.AppendUint64(nil, m.ServerChallenge+2), confounder...))
 			if _, _, err := replay.Verify(first); err != nil {
 				t.Fatal(err)
 			}
