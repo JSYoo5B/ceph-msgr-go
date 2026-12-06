@@ -74,13 +74,14 @@ func decodeSpan(d *wire.Decoder) Span {
 }
 
 // EncodeOSDPing builds MOSDPing 5/4. A message whose front, padding included,
-// exceeds limit is refused before any allocation of the padding.
+// with the 41-byte message header exceeds limit is refused before any
+// allocation of the padding.
 func EncodeOSDPing(p OSDPing, limit uint32) (MessageData, error) {
 	size := uint64(osdPingPrefix) + 4 + 4 + 8 + 8 + 1 + uint64(p.Padding)
 	if p.DeltaUB != nil {
 		size += 8
 	}
-	if size > uint64(limit) {
+	if 41+size > uint64(limit) {
 		return MessageData{}, fmt.Errorf("%w: ping of %d bytes: %w", ErrOSDControlContent, size, wire.ErrLimit)
 	}
 	e := wire.Encoder{Data: make([]byte, 0, size)}

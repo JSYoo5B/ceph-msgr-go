@@ -367,11 +367,14 @@ func checkAddresses(what string, addrs []Address) error {
 	return nil
 }
 
+// osdControl refuses the built message unless its front and the 41-byte
+// message header fit limit.
 func osdControl(typ, version, compat uint16, e *wire.Encoder, limit uint32) (MessageData, error) {
-	if uint64(len(e.Data)) > uint64(limit) {
+	m := MessageData{Type: typ, Version: version, CompatVersion: compat, Priority: 127, Front: e.Data}
+	if m.FrameSize() > uint64(limit) {
 		return MessageData{}, fmt.Errorf("%w: %w", ErrOSDControlContent, wire.ErrLimit)
 	}
-	return MessageData{Type: typ, Version: version, CompatVersion: compat, Priority: 127, Front: e.Data}, nil
+	return m, nil
 }
 
 // EncodeOSDBoot builds MOSDBoot 7/7.

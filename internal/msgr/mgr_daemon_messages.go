@@ -646,7 +646,8 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 	if m := c.MetricConfig; m != nil && (m.Type != MgrMetricMDS || peerFeatures&serverPacificMask == serverPacificMask) {
 		size += 4 + uint64(max(len(m.Payload), 6))
 	}
-	if size > uint64(limit) {
+	// The message header counts against limit with the front.
+	if 41+size > uint64(limit) {
 		return MessageData{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
@@ -670,10 +671,11 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 		e.U32(m.Type)
 		e.Raw(m.Payload)
 	}
-	if uint64(len(e.Data)) > uint64(limit) {
+	m := MessageData{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}
+	if m.FrameSize() > uint64(limit) {
 		return MessageData{}, wire.ErrLimit
 	}
-	return MessageData{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return m, nil
 }
 
 func wrapDecode(what string, err *error) {
