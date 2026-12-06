@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -616,6 +617,72 @@ func TestPeerDecodersRefuseNestedVersionsAsContent(t *testing.T) {
 			_, _, err := DecodePeerMessage(msgr.MessageData{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
 			if !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrVersion) || errors.Is(err, ErrPeerMessageVersion) {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestPeerEncodersRefuseOversizedContentBeforeBuilding requires an encoder
+// to count every variable part before it builds the front: a message whose
+// decoded collections alone exceed the limit is refused without growing an
+// encoding.
+func TestPeerEncodersRefuseOversizedContentBeforeBuilding(t *testing.T) {
+	many := make([]SubtreeBounds, 1<<16)
+	realms := make([]ExpireRealm, 1<<16)
+	for i := range many {
+		many[i].Root = DirFrag{Ino: uint64(i + 1)}
+		realms[i].Root = many[i].Root
+	}
+	ranks := make([]int32, 1<<18)
+	for i := range ranks {
+		ranks[i] = int32(i)
+	}
+	const limit = 1 << 16
+	for name, encode := range map[string]func() error{
+		"resolve subtrees": func() error { _, err := EncodeResolve(Resolve{Subtrees: many}, limit); return err },
+		"resolve ambiguous": func() error {
+			_, err := EncodeResolve(Resolve{AmbiguousImports: many}, limit)
+			return err
+		},
+		"dir_rep_by":          func() error { _, err := EncodeDirUpdate(DirUpdate{DirRepBy: ranks}, limit); return err },
+		"prep bystanders":     func() error { _, err := EncodeExportDirPrep(ExportDirPrep{Bystanders: ranks}, limit); return err },
+		"cache expire realms": func() error { _, err := EncodeCacheExpire(CacheExpire{Realms: realms}, limit); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := encode(); !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+				t.Fatal(err)
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_ = encode()
+			runtime.ReadMemStats(&after)
+			if grown := after.TotalAlloc - before.TotalAlloc; grown > limit/4 {
+				t.Fatalf("%d bytes allocated before the refusal", grown)
+			}
+		})
+	}
+}
+
+// TestPeerEncoderSizeChecksAreExact encodes every sample at the exact frame
+// limit and one byte below, with and without its raw collections, so a size
+// check that overcounts or undercounts a part fails.
+func TestPeerEncoderSizeChecksAreExact(t *testing.T) {
+	samples := samplePeerMessages()
+	samples["resolve without raw"] = PeerMessage{Resolve: &Resolve{Subtrees: samples["resolve"].Resolve.Subtrees}}
+	samples["rejoin without raw"] = PeerMessage{CacheRejoin: &CacheRejoin{Op: CacheRejoinAck}}
+	samples["export caps without raw"] = PeerMessage{ExportCaps: &ExportCaps{Ino: 1}}
+	for name, p := range samples {
+		t.Run(name, func(t *testing.T) {
+			m, err := EncodePeerMessage(p, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			limit := uint32(m.FrameSize())
+			if _, err := EncodePeerMessage(p, limit); err != nil {
+				t.Fatal("exact limit refused", err)
+			}
+			if _, err := EncodePeerMessage(p, limit-1); !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("over-limit frame encoded", err)
 			}
 		})
 	}

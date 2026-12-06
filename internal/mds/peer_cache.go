@@ -87,9 +87,23 @@ func decodeSubtrees(d *wire.Decoder) []SubtreeBounds {
 	return out
 }
 
+// subtreesSize is the encoded size of a subtree map.
+func subtreesSize(subtrees []SubtreeBounds) uint64 {
+	size := uint64(4)
+	for _, s := range subtrees {
+		size += 16 + 12*uint64(len(s.Bounds))
+	}
+	return size
+}
+
+// collectionSize is the encoded size of a raw collection: its bytes, or the
+// empty collection's count for nil.
+func collectionSize(raw []byte) uint64 { return max(uint64(len(raw)), 4) }
+
 // EncodeResolve builds MMDSResolve 1/1.
 func EncodeResolve(r Resolve, limit uint32) (msgr.MessageData, error) {
-	if err := peerWithin(limit, r.PeerRequests, r.TableClients); err != nil {
+	size := subtreesSize(r.Subtrees) + subtreesSize(r.AmbiguousImports)
+	if err := peerWithinSize(limit, size+collectionSize(r.PeerRequests)+collectionSize(r.TableClients)); err != nil {
 		return msgr.MessageData{}, err
 	}
 	if err := checkSubtrees("subtrees", r.Subtrees); err != nil {
@@ -506,7 +520,7 @@ type DirUpdate struct {
 
 // EncodeDirUpdate builds MDirUpdate 1/1.
 func EncodeDirUpdate(v DirUpdate, limit uint32) (msgr.MessageData, error) {
-	if err := peerWithin(limit, []byte(v.Path.Path)); err != nil {
+	if err := peerWithinSize(limit, 41+4*uint64(len(v.DirRepBy))+uint64(len(v.Path.Path))); err != nil {
 		return msgr.MessageData{}, err
 	}
 	if err := checkRankSet("dir_rep_by", v.DirRepBy); err != nil {

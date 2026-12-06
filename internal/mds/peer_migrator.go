@@ -132,7 +132,7 @@ func EncodeExportDirPrep(v ExportDirPrep, limit uint32) (msgr.MessageData, error
 	for _, t := range v.Traces {
 		size += uint64(len(t))
 	}
-	if err := peerWithinSize(limit, size+12*uint64(len(v.Bounds))); err != nil {
+	if err := peerWithinSize(limit, size+12*uint64(len(v.Bounds))+4*uint64(len(v.Bystanders))); err != nil {
 		return msgr.MessageData{}, err
 	}
 	if err := checkCount("bounds", len(v.Bounds)); err != nil {
