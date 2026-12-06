@@ -27,6 +27,10 @@ const (
 	// (ceph/ceph/blob/v20.2.4/src/mgr/MgrStandby.cc init). A MGR daemon
 	// identity requests exactly this mask.
 	MgrDaemonServices = ServiceMon | ServiceOSD | ServiceMDS | ServiceMgr | ServiceAuth
+	// MDSDaemonServices is a native MDS's fixed want_keys, MON|OSD|MDS|MGR,
+	// together with the AUTH ticket (ceph/ceph/blob/v20.2.4/src/mds/MDSDaemon.cc
+	// MDSDaemon::init). An MDS daemon identity requests exactly this mask.
+	MDSDaemonServices = ServiceMon | ServiceOSD | ServiceMDS | ServiceMgr | ServiceAuth
 )
 
 var ErrTicket = errors.New("cephx: missing, expired or malformed ticket")
@@ -74,8 +78,9 @@ type Client struct {
 	GlobalID uint64
 	Tickets  map[uint32]Ticket
 	services uint32
-	// entity is the CEPH_ENTITY_TYPE of Name: CLIENT (zero selects it) or
-	// MGR for NewMgrDaemon. It is the entity type of the initial request.
+	// entity is the CEPH_ENTITY_TYPE of Name: CLIENT (zero selects it), MGR
+	// for NewMgrDaemon or MDS for NewMDSDaemon. It is the entity type of the
+	// initial request.
 	entity uint32
 	// challenge is the MON's server challenge of the handshake that
 	// authenticated this identity. The in-session renewal proof is keyed
@@ -122,11 +127,29 @@ func NewMgrDaemon(name string, key Key) (*Client, error) {
 	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: MgrDaemonServices, entity: ServiceMgr}, nil
 }
 
+// NewMDSDaemon selects an mds.<name> daemon identity. A native MDS refuses a
+// name that is empty or starts with a decimal digit (main in
+// ceph/ceph/blob/v20.2.4/src/ceph_mds.cc); so does this constructor. It
+// requests the fixed MDSDaemonServices mask on initial authentication and on
+// renewal, and its initial request names the MDS entity type (0x02). A MON
+// answers its rotating-secret requests with the MDS service's rotating
+// secrets, which verify the authorizers of peers dialing this MDS.
+func NewMDSDaemon(name string, key Key) (*Client, error) {
+	id, ok := strings.CutPrefix(name, "mds.")
+	if !ok || id == "" || (id[0] >= '0' && id[0] <= '9') || len(name) > 1024 || strings.ContainsAny(name, "\x00\r\n") {
+		return nil, errors.New("cephx: identity must be mds.<name>, the name not starting with a digit")
+	}
+	if key.Type() != AES && key.Type() != AES256K {
+		return nil, ErrKey
+	}
+	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: MDSDaemonServices, entity: ServiceMDS}, nil
+}
+
 // Services returns the immutable request mask, preserved by Client value copies.
 func (c *Client) Services() uint32 { return c.services }
 
-// EntityType is the CEPH_ENTITY_TYPE of the identity: 0x08 for client.* and
-// 0x10 for a NewMgrDaemon identity.
+// EntityType is the CEPH_ENTITY_TYPE of the identity: 0x08 for client.*,
+// 0x10 for a NewMgrDaemon identity and 0x02 for a NewMDSDaemon identity.
 func (c *Client) EntityType() uint32 {
 	if c.entity == 0 {
 		return entityClient
@@ -146,8 +169,11 @@ func validServices(services uint32) bool {
 }
 
 func (c *Client) validMask() bool {
-	if c.entity == ServiceMgr {
+	switch c.entity {
+	case ServiceMgr:
 		return c.services == MgrDaemonServices
+	case ServiceMDS:
+		return c.services == MDSDaemonServices
 	}
 	return validServices(c.services)
 }
