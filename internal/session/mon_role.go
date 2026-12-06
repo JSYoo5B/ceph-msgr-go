@@ -1,7 +1,13 @@
 package session
 
 import (
+	"context"
+	"errors"
+	"net"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // MON-role sessions (protocol stage 3). Policies, from
@@ -78,4 +84,16 @@ func (a MonRoleAuth) More(p []byte) ([]byte, error)   { return a.Authorizer.Payl
 func (a MonRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (cephx.Key, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
 	return a.Authorizer.Key(), secret, err
+}
+
+// HandshakeMonMgrc connects the mon-mgrc messenger of instance to a MGR at
+// target: CLIENT_IDENT with flags 0, a nonzero cookie and MonMgrcFeatures,
+// admitted only by a LOSSY SERVER_IDENT. A nonzero mgrGID must equal the
+// SERVER_IDENT numeric name. It takes ownership of conn.
+func HandshakeMonMgrc(ctx context.Context, conn net.Conn, target msgr.Address, mgrGID uint64, auth MonRoleAuth, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+	if instance == nil || auth.Authorizer == nil {
+		conn.Close()
+		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and an authorizer")
+	}
+	return handshake(ctx, conn, target, uint8(cephx.ServiceMgr), mgrGID, auth, mode, limit, timeout, monMgrcHandshake, nil, instance)
 }
