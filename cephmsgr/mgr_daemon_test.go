@@ -48,6 +48,18 @@ type fakeMgrMon struct {
 	// MON side of each connection.
 	reports []msgr.MessageData
 	wrap    func(net.Conn) net.Conn
+	// The OSD role's tests set entity, name and services (default MGR,
+	// "x", MgrDaemonServices), extraTickets (default mockServiceTickets),
+	// and observe idents (CLIENT_IDENT address vectors) and other (every
+	// message of another type).
+	entity       uint32
+	name         string
+	services     uint32
+	extraTickets func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
+	idents       [][]msgr.Address
+	other        []msgr.MessageData
+	// serverFeatures replaces the advertised feature set when nonzero.
+	serverFeatures uint64
 }
 
 type fakeMgrMonConn struct {
@@ -135,7 +147,18 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 	}
 	f.mu.Unlock()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	cfg := peerConfig{fsid: f.fsid, release: 20, role: 1, clientID: gid, entity: 0x10, name: "x", services: cephx.MgrDaemonServices, authTTL: authTTL, mgrTTL: authTTL,
+	entity, name, services, extra := uint32(0x10), "x", uint32(cephx.MgrDaemonServices), f.extraTickets
+	if f.entity != 0 {
+		entity, name, services = f.entity, f.name, f.services
+	}
+	if extra == nil {
+		extra = func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
+			return mockServiceTickets(key, encoded, services, ttl)
+		}
+	}
+	cfg := peerConfig{fsid: f.fsid, release: 20, role: 1, clientID: gid, entity: entity, name: name, services: services, authTTL: authTTL, mgrTTL: authTTL,
+		clientAddresses: func(a []msgr.Address) { f.mu.Lock(); f.idents = append(f.idents, a); f.mu.Unlock() },
+		extraTickets:    extra, serverFeatures: f.serverFeatures,
 		helloEntity: func(e uint8) { f.mu.Lock(); f.hello = append(f.hello, e); f.mu.Unlock() },
 		authProof: func(previous, _ uint64, _ []byte) {
 			f.mu.Lock()
@@ -190,6 +213,10 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			f.mu.Lock()
 			f.reports = append(f.reports, m)
 			f.mu.Unlock()
+		default:
+			f.mu.Lock()
+			f.other = append(f.other, m)
+			f.mu.Unlock()
 		case msgr.AuthMessage:
 			d := wire.NewDecoder(m.Front)
 			d.Raw(18)
@@ -225,7 +252,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			if err != nil {
 				return
 			}
-			extra, err := mockServiceTickets(key.value, encoded, cephx.MgrDaemonServices, ttl)
+			extra, err := extra(key.value, encoded, ttl)
 			if err != nil {
 				return
 			}
