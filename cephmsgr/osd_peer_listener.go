@@ -133,10 +133,13 @@ func (s *OSDPeerSession) Identity() OSDPeerIdentity { return s.identity.clone() 
 func (s *OSDPeerSession) Done() <-chan struct{} { return s.peer.session.Done() }
 func (s *OSDPeerSession) Err() error            { return s.peer.session.Err() }
 
-// Next returns the oldest undelivered inbound message, raw (Peer is the
-// PeerType, no decoded field is set). After the session ended and its
-// queue drained it returns ErrOSDPeerExpired with the cause. ctx bounds
-// only this wait.
+// Next returns the oldest undelivered inbound message with its raw
+// segments (Peer is the PeerType). On a public session an MOSDOp, an
+// MOSDBackoff or an MCommand also sets ClientOp, Backoff or Command
+// (osd_client_traffic.go), and a message that fails its decoder ends the
+// session; any other message, and every message on a cluster session, has
+// no decoded field set. After the session ended and its queue drained it
+// returns ErrOSDPeerExpired with the cause. ctx bounds only this wait.
 func (s *OSDPeerSession) Next(ctx context.Context) (OSDControlMessage, error) {
 	return s.peer.next(ctx)
 }

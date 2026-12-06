@@ -277,6 +277,10 @@ func (h *osdReply) answer(ctx context.Context, m msgr.MessageData) error {
 
 func (p *osdPeer) hasFeatures(mask uint64) bool { return p.features&mask == mask }
 
+// osdMessageHeaderSize is the Messenger message header the frame limit
+// counts with the segments.
+const osdMessageHeaderSize = 41
+
 // boundedElements refuses n repeated elements of at least each encoded
 // bytes that cannot fit in limit, before they are converted or copied.
 func boundedElements(limit uint32, n int, each uint64) error {
@@ -340,6 +344,11 @@ func (c *OSDClientCommand) Reply(ctx context.Context, result int32, status strin
 		return notSent(errors.New("ceph: no received OSD command to reply to"))
 	}
 	h := c.handle
+	// The whole MCommandReply (message header, result, status and output)
+	// must fit the frame limit; CommandReplyFor does not count the header.
+	if osdMessageHeaderSize+4+4+uint64(len(status))+uint64(len(output)) > uint64(h.peer.limit) {
+		return notSent(fmt.Errorf("%w: command reply over the frame limit", wire.ErrLimit))
+	}
 	m, err := msgr.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.limit)
 	if err != nil {
 		return encodeError(err)

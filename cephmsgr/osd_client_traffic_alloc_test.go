@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
@@ -55,5 +56,27 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 	// The reply handle stays open after a refusal that wrote nothing.
 	if op.handle.state != replyOpen {
 		t.Fatal("reply handle", op.handle.state)
+	}
+}
+
+// TestOSDCommandReplyCountsTheWholeMessage refuses an MCommandReply whose
+// message header, front and output exceed the frame limit by one byte, and
+// keeps the counted size equal to what the encoder writes.
+func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
+	status, output := "permission denied", make([]byte, 4096-osdMessageHeaderSize-8-17)
+	m, err := msgr.CommandReplyFor(tellCommandMessage, 1, -13, status, output, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total := osdMessageHeaderSize + len(m.Front) + len(m.Middle) + len(m.Data); total != 4096 {
+		t.Fatal("counted size", total)
+	}
+	s := smallPublicSession()
+	c := &OSDClientCommand{handle: &osdReply{peer: s.peer, family: tellCommandMessage}}
+	if err := c.Reply(context.Background(), -13, status, append(output, 0)); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrNotSent) {
+		t.Fatal("one byte over the frame limit", err)
+	}
+	if c.handle.state != replyOpen {
+		t.Fatal("reply handle", c.handle.state)
 	}
 }
