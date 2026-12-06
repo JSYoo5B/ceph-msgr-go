@@ -675,11 +675,13 @@ const MgrOSDPeerRequiredFeatures uint64 = 1<<21 | RequiredFeatures
 // MgrClientPeerFeatures is what a MGR acceptor advertises to a client
 // peer: the OSD peer's mask plus OSDREPLYMUX (12), which librados requires
 // of every server it talks to (src/librados/RadosClient.cc,
-// lossy_client(CEPH_FEATURE_OSDREPLYMUX)). The bit only selects how an
-// OSD's MOSDOpReply carries per-operation data, which a MGR never sends;
-// advertising it to a client is admission only. The MGR messages a client
-// sends (MMgrOpen, MMgrReport, MMgrClose, the two command families) and the
-// replies sent to it have no feature-dependent encoding.
+// lossy_client(CEPH_FEATURE_OSDREPLYMUX)). At the pinned release the bit is
+// only a required peer feature in messenger policies (librados, neorados,
+// a stock OSD's ms_objecter and the stock MDS default policy) and a member
+// of CEPH_FEATURES_ALL; no encoder or decoder reads it, so advertising it to
+// a client is admission only. The MGR messages a client sends (MMgrOpen,
+// MMgrReport, MMgrClose, the two command families) and the replies sent to
+// it have no feature-dependent encoding.
 const MgrClientPeerFeatures uint64 = MgrOSDPeerFeatures | 1<<12
 
 // MgrClientPeerRequiredFeatures is the native required mask DaemonServer
