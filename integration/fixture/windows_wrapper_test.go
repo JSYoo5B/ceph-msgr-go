@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -82,6 +84,64 @@ func pythonOutput(t *testing.T, args ...string) string {
 	return string(out)
 }
 
+// outputLines splits a subprocess's text output into its lines. A Windows
+// python3 ends each printed line with CRLF; only that line terminator is
+// dropped, so every other byte of a line stays part of what is compared.
+func outputLines(output []byte) []string {
+	lines := []string{}
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		lines = append(lines, scanner.Text())
+	}
+	return lines
+}
+
+// forwardedEnvironment reads `scenario_plan.py env` output as sorted
+// "NAME=value" entries; every line must export one CEPH_MSGR_ variable.
+func forwardedEnvironment(output string) ([]string, error) {
+	var env []string
+	for _, line := range outputLines([]byte(output)) {
+		if line == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		if !ok || !strings.HasPrefix(line, "export CEPH_MSGR_") {
+			return nil, fmt.Errorf("scenario_plan.py env printed %q", line)
+		}
+		if value == "''" {
+			value = ""
+		}
+		env = append(env, name+"="+strings.Trim(value, "'"))
+	}
+	slices.Sort(env)
+	return env, nil
+}
+
+// The forwarded environment reads the same with either line terminator and
+// still rejects a line that exports nothing or another variable.
+func TestForwardedEnvironmentLines(t *testing.T) {
+	want := []string{"CEPH_MSGR_TEST_MODE_REJECTION=", "CEPH_MSGR_TEST_RUNTIME=host"}
+	for _, output := range []string{
+		"export CEPH_MSGR_TEST_RUNTIME='host'\nexport CEPH_MSGR_TEST_MODE_REJECTION=''\n",
+		"export CEPH_MSGR_TEST_RUNTIME='host'\r\nexport CEPH_MSGR_TEST_MODE_REJECTION=''\r\n",
+	} {
+		if got, err := forwardedEnvironment(output); err != nil || !slices.Equal(got, want) {
+			t.Errorf("forwardedEnvironment(%q) = %q, %v; want %q", output, got, err, want)
+		}
+	}
+	for _, output := range []string{"export PATH=/bin\r\n", "CEPH_MSGR_TEST_RUNTIME=host\r\n", "export CEPH_MSGR_TEST_RUNTIME\r\n"} {
+		if got, err := forwardedEnvironment(output); err == nil {
+			t.Errorf("forwardedEnvironment(%q) = %q, want a refusal", output, got)
+		}
+	}
+	if got, err := forwardedEnvironment("export CEPH_MSGR_TEST_RUNTIME='host'\r\n"); err != nil || !slices.Equal(got, want[1:]) {
+		t.Errorf("CRLF entry = %q, %v", got, err)
+	}
+	if got, _ := forwardedEnvironment("export CEPH_MSGR_TEST_RUNTIME='ho\rst'\r\n"); slices.Equal(got, want[1:]) {
+		t.Errorf("a carriage return inside a value was dropped: %q", got)
+	}
+}
+
 // windowsRows are the catalog rows the Windows driver starts fixtures for.
 func windowsRows(t *testing.T) []string {
 	t.Helper()
@@ -107,21 +167,10 @@ func TestWindowsWrapperEnvironmentIsAdmittedByTheFixture(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the wrapper refuses the row: %v", err)
 			}
-			var want []string
-			for _, line := range strings.Split(pythonOutput(t, filepath.Join("tools", "scenario_plan.py"), "env", row), "\n") {
-				if line == "" {
-					continue
-				}
-				name, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
-				if !ok || !strings.HasPrefix(line, "export CEPH_MSGR_") {
-					t.Fatalf("scenario_plan.py env printed %q", line)
-				}
-				if value == "''" {
-					value = ""
-				}
-				want = append(want, name+"="+strings.Trim(value, "'"))
+			want, err := forwardedEnvironment(pythonOutput(t, filepath.Join("tools", "scenario_plan.py"), "env", row))
+			if err != nil {
+				t.Fatal(err)
 			}
-			slices.Sort(want)
 			if !slices.Equal(env, want) {
 				t.Fatalf("the wrapper exports %v, want the row's forwarded environment %v", env, want)
 			}
