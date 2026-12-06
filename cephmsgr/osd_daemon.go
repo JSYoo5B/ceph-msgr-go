@@ -338,6 +338,10 @@ type OSDControlMessage struct {
 	MgrConfigure  *MgrServiceConfigure
 	MgrClose      bool
 	Ping          *OSDPing
+	// Public sessions (osd_client_traffic.go).
+	ClientOp *OSDClientOp
+	Backoff  *OSDClientBackoff
+	Command  *OSDClientCommand
 }
 
 // rawOSDControl is m as delivered without decoding: its header and owned

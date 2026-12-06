@@ -110,11 +110,11 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	if sid != 3 || supported != session.OSDPublicFeatures || required != session.RequiredFeatures || flags != 1 {
 		t.Fatalf("SERVER_IDENT id %d supported %#x required %#x flags %d", sid, supported, required, flags)
 	}
-	if id.Features&(1<<12) == 0 || id.Features&(1<<21) != 0 {
-		t.Fatalf("negotiated %#x: OSDREPLYMUX is offered, RESEND_ON_SPLIT is not", id.Features)
+	if id.Features&(1<<12) == 0 {
+		t.Fatalf("negotiated %#x: OSDREPLYMUX is offered", id.Features)
 	}
-	// Part 1 decodes nothing here: even a MOSDMap front that would not
-	// decode is delivered raw and the session stays up.
+	// Types outside the client operation traffic are delivered raw: even a
+	// MOSDMap front that would not decode leaves the session up.
 	client.send(t, 1, msgr.OSDMapMessage, []byte{9, 9, 9})
 	in, err := server.Next(bounded(t))
 	if err != nil || in.Peer != entityTypeClient || in.Type != msgr.OSDMapMessage || string(in.Front) != "\x09\x09\x09" || in.OSDMap != nil || in.Generation != id.Generation {
