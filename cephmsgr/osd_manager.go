@@ -44,7 +44,7 @@ type (
 type osdPeer struct {
 	daemon     *OSDDaemon
 	session    *session.Session
-	inbound    *osdInbound
+	inbound    *inboundQueue[OSDControlMessage]
 	peer       uint8
 	generation uint64
 	features   uint64
@@ -56,13 +56,13 @@ type osdPeer struct {
 
 func (p *osdPeer) receive(m msgr.MessageData) error {
 	if p.raw {
-		return p.inbound.push(rawOSDControl(m, p.peer, p.generation), messageCost(m))
+		return pushOSD(p.inbound, rawOSDControl(m, p.peer, p.generation), m)
 	}
 	out, err := decodeOSDControl(m, p.peer, p.generation, p.limit)
 	if err != nil {
 		return err
 	}
-	return p.inbound.push(out, messageCost(m))
+	return pushOSD(p.inbound, out, m)
 }
 
 func osdPeerExpired(cause error) error {
@@ -128,7 +128,7 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address msgr.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	p := &osdPeer{daemon: o, inbound: newOSDInbound(d.osd.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
+	p := &osdPeer{daemon: o, inbound: newInboundQueue[OSDControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
 	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
 	p.session = session.New(transport, config, p.receive, func(error) {})
 	if !d.adopt(p.session) {
@@ -161,7 +161,7 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
-	self := session.DaemonIdentity{EntityType: entityOSD, ID: uint64(o.id), Addresses: o.core.osd.public, Supported: session.OSDMgrFeatures, Required: session.OSDPeerRequiredFeatures}
+	self := session.DaemonIdentity{EntityType: entityOSD, ID: uint64(o.id), Addresses: o.role.public, Supported: session.OSDMgrFeatures, Required: session.OSDPeerRequiredFeatures}
 	var failures []error
 	for _, address := range wireAddresses(addresses) {
 		if address.Type != 2 {
@@ -210,10 +210,11 @@ func (m *OSDManagerSession) Next(ctx context.Context) (OSDControlMessage, error)
 func (m *OSDManagerSession) Close() error { return m.peer.close() }
 
 // SendOpen sends MMgrOpen 3/1 as a stock OSD does: daemon name the OSD ID,
-// no service, with the consumer's config and config-defaults blobs.
+// no service, with the consumer's config and config-defaults blobs. An
+// open over the frame limit is refused with ErrOSDControlContent.
 func (m *OSDManagerSession) SendOpen(ctx context.Context, config, configDefaults []byte) error {
-	message, err := msgr.EncodeMgrOSDOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
-	return m.peer.send(ctx, message, err)
+	message, err := msgr.EncodeMgrDaemonOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
+	return m.peer.send(ctx, message, osdContent(err))
 }
 
 // SendReport sends MMgrReport 9/1 with r as given (see

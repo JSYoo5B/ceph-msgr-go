@@ -67,8 +67,11 @@ type testOSDConfig struct {
 	// client makes the peer client.test (entity type CLIENT) whose
 	// CLIENT_IDENT numeric name is its global ID; identWrongID sends another.
 	client, identWrongID bool
-	// service is the authorizer's service (default MGR); supported and
-	// required, when set, replace the CLIENT_IDENT masks.
+	// peerType, when set, makes the peer that entity type (ticket entity
+	// "x") whose CLIENT_IDENT numeric name is its global ID; service is the
+	// authorizer's service (zero: MGR); supported and required, when set,
+	// replace the CLIENT_IDENT masks.
+	peerType            uint8
 	service             uint32
 	supported, required uint64
 }
@@ -126,7 +129,9 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	r, w := msgr.NewReader(conn, 1<<20), msgr.NewWriter(conn, 1<<20)
 	write := func(tag msgr.Tag, p []byte) error { return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}}) }
 	hello := wire.Encoder{}
-	if c.client {
+	if c.peerType != 0 {
+		hello.U8(c.peerType)
+	} else if c.client {
 		hello.U8(entityTypeClient)
 	} else {
 		hello.U8(4)
@@ -140,7 +145,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	_, sessionBytes := mockCredential()
 	session, _ := mockCredential()
-	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceOSD)
+	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr|cephx.ServiceOSD)
 	if err != nil {
 		return fail(err)
 	}
@@ -148,6 +153,9 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	blob := osdTicketInfo(t, c.ringKey, session.value, sessionBytes, c.osd, c.globalID)
 	if c.client {
 		blob = peerTicketInfo(t, c.ringKey, sessionBytes, entityTypeClient, "test", c.globalID)
+	}
+	if c.peerType != 0 {
+		blob = peerTicketInfo(t, c.ringKey, sessionBytes, uint32(c.peerType), "x", c.globalID)
 	}
 	service := c.service
 	if service == 0 {
@@ -215,6 +223,8 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	msgr.EncodeAddresses(&ident, []msgr.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
 	c.target.Encode(&ident)
 	switch {
+	case c.peerType != 0:
+		ident.U64(c.globalID)
 	case c.client && c.identWrongID:
 		ident.U64(c.globalID + 1)
 	case c.client:

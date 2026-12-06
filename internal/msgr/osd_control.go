@@ -702,35 +702,3 @@ func encodeBool(e *wire.Encoder, v bool) {
 		e.U8(0)
 	}
 }
-
-// SubscribeItem is one MMonSubscribe entry (ceph_mon_subscribe_item): the
-// map name, the first epoch wanted (0: the latest) and the flags
-// (CEPH_SUBSCRIBE_ONETIME 1).
-type SubscribeItem struct {
-	What  string
-	Start uint64
-	Flags uint8
-}
-
-// SubscribeItems builds MMonSubscribe 3/1 (messages/MMonSubscribe.h) for
-// exactly items, written in std::map key order, and the hostname. The MON
-// updates only the named subscriptions of the session (Monitor::
-// handle_subscribe). Names must be nonempty and distinct.
-func SubscribeItems(items []SubscribeItem, hostname string) (MessageData, error) {
-	sorted := slices.Clone(items)
-	slices.SortFunc(sorted, func(a, b SubscribeItem) int { return cmp.Compare(a.What, b.What) })
-	for i, item := range sorted {
-		if item.What == "" || (i > 0 && sorted[i-1].What == item.What) {
-			return MessageData{}, fmt.Errorf("%w: subscription names must be nonempty and distinct", ErrOSDControlContent)
-		}
-	}
-	e := wire.Encoder{}
-	e.U32(uint32(len(sorted)))
-	for _, item := range sorted {
-		e.String(item.What)
-		e.U64(item.Start)
-		e.U8(item.Flags)
-	}
-	e.String(hostname)
-	return MessageData{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
-}

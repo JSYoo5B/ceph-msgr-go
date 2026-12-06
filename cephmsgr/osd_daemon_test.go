@@ -130,9 +130,9 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	}
 	conn := f.next(t)
 	f.mu.Lock()
-	hello, idents := append([]uint8(nil), f.hello...), append([][]msgr.Address(nil), f.idents...)
+	hello, idents := append([]uint8(nil), f.hello...), append([]fakeClientIdent(nil), f.idents...)
 	f.mu.Unlock()
-	if len(hello) == 0 || hello[0] != entityOSD || len(idents) == 0 || !reflect.DeepEqual(idents[0], testOSDPublic) {
+	if len(hello) == 0 || hello[0] != entityOSD || len(idents) == 0 || !reflect.DeepEqual(idents[0].addresses, testOSDPublic) {
 		t.Fatal("presented identity", hello, idents)
 	}
 	if o.State().Monitor.Features == 0 || m.Features() == 0 {
@@ -149,7 +149,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		f.mu.Lock()
-		got := append([]msgr.MessageData(nil), f.other...)
+		got := append([]msgr.MessageData(nil), f.received...)
 		f.mu.Unlock()
 		var types []uint16
 		for _, m := range got {
@@ -490,5 +490,19 @@ func TestOSDControlKeepsEveryRawSegment(t *testing.T) {
 	m.Front[0], m.Middle[0], m.Data[0] = 'x', 'x', 'x'
 	if string(out.Front) != "front" || string(out.Middle) != "middle" || string(out.Data) != "data" || out.Version != 2 || out.CompatVersion != 1 {
 		t.Fatalf("delivered %+v", out)
+	}
+}
+
+func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
+	if err := osdContent(nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := msgr.SubscribeItems([]msgr.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
+	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) || !errors.Is(err, msgr.ErrDaemonClientContent) {
+		t.Fatal("subscribe refusal", err)
+	}
+	_, err = msgr.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
+	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("open refusal", err)
 	}
 }

@@ -16,12 +16,12 @@ func TestMgrOSDOpenMatchesNative(t *testing.T) {
 	if err != nil || open.ServiceDaemon || open.ServiceName != "" {
 		t.Fatal("native OSD open", open, err)
 	}
-	got, err := EncodeMgrOSDOpen(open.DaemonName, open.Config, open.ConfigDefaults, 1<<20)
+	got, err := EncodeMgrDaemonOpen(open.DaemonName, open.Config, open.ConfigDefaults, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sameMessage(t, "open-osd", got, native)
-	if _, err := EncodeMgrOSDOpen(open.DaemonName, open.Config, open.ConfigDefaults, uint32(len(native.Front)-1)); err == nil {
+	if _, err := EncodeMgrDaemonOpen(open.DaemonName, open.Config, open.ConfigDefaults, uint32(len(native.Front)-1)); err == nil {
 		t.Fatal("open over the frame limit encoded")
 	}
 }
