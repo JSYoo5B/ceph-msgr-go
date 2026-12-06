@@ -34,6 +34,9 @@ type nativeMDSCephFSCompletionPlan struct {
 	// Consumer is the consumer-request acceptance's plan
 	// (mds_cephfs_consumer_requests_test.go).
 	Consumer nativeMDSCephFSConsumerPlan `json:"consumer"`
+	// Inode is the inode-request acceptance's plan
+	// (mds_cephfs_inode_requests_test.go).
+	Inode nativeMDSCephFSInodePlan `json:"inode"`
 }
 
 type nativeMDSCephFSCompletionOracle struct {
@@ -173,6 +176,7 @@ type nativeMDSCephFSCompletionReceipt struct {
 	Native          *nativeMDSCephFSOutput            `json:"native"`
 	Charmap         *nativeMDSCephFSCharmapOutput     `json:"charmap_native"`
 	Consumer        *nativeMDSCephFSConsumerOutput    `json:"consumer_native"`
+	Inode           *nativeMDSCephFSInodeOutput       `json:"inode_native"`
 	Process         json.RawMessage                   `json:"native_process,omitempty"`
 	Mutation        *nativeMDSCephFSMutation          `json:"mutation"`
 	Runtime         *nativeMDSCephFSCompletionRuntime `json:"runtime"`
@@ -310,6 +314,11 @@ func (x *mdsCephFSCompletionControl) request(ctx context.Context, action string,
 		if c := result.Consumer; c == nil || c.NativeGlobalID == 0 || x.goGIDs[c.NativeGlobalID] || x.goGIDs[c.DiffGlobalID] || c.Stat == nil || c.FileStat == nil ||
 			result.Native != nil || result.Charmap != nil {
 			return result, errors.New("native CephFS consumer-request oracle output missing or bound to a Go client")
+		}
+	case "inode-read":
+		if n := result.Inode; n == nil || n.NativeGlobalID == 0 || x.goGIDs[n.NativeGlobalID] || n.Stat == nil || n.SubStat == nil || n.FileStat == nil || n.LayoutFileStat == nil ||
+			n.Xattr == nil || n.DirLayout == nil || n.FileLayout == nil || n.DefaultLayout == nil || result.Native != nil || result.Charmap != nil || result.Consumer != nil {
+			return result, errors.New("native CephFS inode-request oracle output missing or bound to a Go client")
 		}
 	}
 	x.mds, x.pending = expected, false
