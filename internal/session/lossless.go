@@ -565,20 +565,9 @@ func (l *Link) redial(attempt uint64, afterWait bool) {
 		if err == nil || errors.Is(err, errSuperseded) {
 			return
 		}
-		l.mu.Lock()
-		if l.attempt != attempt || l.state != linkConnecting {
-			l.mu.Unlock()
+		if owned, closed := l.attemptFailed(attempt, err, false); !owned || closed {
 			return
 		}
-		if terminalLinkError(err) {
-			l.closeLocked(err)
-			l.mu.Unlock()
-			return
-		}
-		if l.serverCookie != 0 {
-			l.connectSeq++
-		}
-		l.mu.Unlock()
 		if errors.Is(err, errLinkWait) {
 			delay = cfg.MaxBackoff
 		} else {
@@ -586,6 +575,38 @@ func (l *Link) redial(attempt uint64, afterWait bool) {
 			backoff = min(2*backoff, cfg.MaxBackoff)
 		}
 	}
+}
+
+// ownsLocked reports that attempt is still the link's connection attempt
+// in progress (mu held). Only that attempt may install a session, fail the
+// link or close it; any other attempt or claim superseded it.
+func (l *Link) ownsLocked(attempt uint64) bool {
+	return l.attempt == attempt && l.state == linkConnecting
+}
+
+// attemptFailed ends the failed connection attempt of attempt when it
+// still owns the link: a terminal error, or any error when final (Dial's
+// single attempt), closes and removes the link in the same section that
+// ends its admission; otherwise the attempt may retry. owned is false when
+// the attempt was superseded, and nothing is changed then.
+func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, closed bool) {
+	l.mu.Lock()
+	if !l.ownsLocked(attempt) {
+		l.mu.Unlock()
+		return false, false
+	}
+	if final || terminalLinkError(err) {
+		l.admitting = false
+		l.closeLocked(err)
+		l.mu.Unlock()
+		l.reg.remove(l)
+		return true, true
+	}
+	if l.serverCookie != 0 {
+		l.connectSeq++
+	}
+	l.mu.Unlock()
+	return true, false
 }
 
 // terminalLinkError reports a failure that retrying cannot change.
@@ -611,9 +632,14 @@ func newCookie() (uint64, error) {
 // failure is returned and leaves no link. When that attempt identifies a
 // new session, admit (if not nil) decides it, without locks, before it is
 // installed; a non-nil error refuses it the same way. An existing link is
-// returned as it is, established or not, once the Dial that created it has
-// returned it. ctx and Close both end the attempt and admit's context, and
-// Close returns only after the attempt has.
+// returned as it is, established or not, once its first session is no
+// longer being set up (admitting). If an accepted connection from the peer
+// takes the link over while the attempt is in progress, the attempt no
+// longer owns it: its failure ends nothing, and the link is then treated
+// as one that already existed (the acceptor admitted the peer). A link
+// that closes before it was admitted is replaced as if none existed. ctx
+// and Close both end the attempt and admit's context, and Close returns
+// only after the attempt has.
 func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
 	if len(target) == 0 || !msgr2Of(target).Endpoint.IsValid() {
 		return nil, errors.New("ceph messenger: lossless peer needs an address with an endpoint")
@@ -626,17 +652,44 @@ func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(c
 		}
 		l := r.links[msgr2Of(target)]
 		if l == nil {
-			break
+			l = r.newLinkLocked(target)
+			l.attempt = 1
+			l.admitting = true
+			r.wg.Add(1)
+			r.mu.Unlock()
+			if owned, err := r.firstAttempt(ctx, l, admit); owned {
+				if err != nil {
+					return nil, err
+				}
+				return l, nil
+			}
+			// Taken over by an accepted connection: its outcome decides,
+			// as for a link that already existed.
+		} else {
+			r.mu.Unlock()
 		}
+		if out, err := r.await(ctx, l); out != nil || !errors.Is(err, errLinkGone) {
+			return out, err
+		}
+	}
+}
+
+// errLinkGone tells Dial that a link it found closed before it was
+// admitted, so a new one may be established.
+var errLinkGone = errors.New("ceph messenger: link closed before admission")
+
+// await returns l once its first session is no longer being set up, or
+// an error once it closed (errLinkGone wrapping its cause).
+func (r *Lossless) await(ctx context.Context, l *Link) (*Link, error) {
+	for {
 		l.mu.Lock()
-		closed, admitting, changed := l.state == linkClosed, l.admitting, l.changed
+		closed, admitting, changed, cause := l.state == linkClosed, l.admitting, l.changed, l.err
 		l.mu.Unlock()
-		r.mu.Unlock()
-		if closed {
+		switch {
+		case closed:
 			r.remove(l)
-			continue
-		}
-		if !admitting {
+			return nil, fmt.Errorf("%w: %w", errLinkGone, cause)
+		case !admitting:
 			return l, nil
 		}
 		select {
@@ -647,35 +700,35 @@ func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(c
 			return nil, ErrClosed
 		}
 	}
-	l := r.newLinkLocked(target)
-	l.attempt = 1
-	l.admitting = true
-	r.wg.Add(1)
-	r.mu.Unlock()
+}
+
+// firstAttempt runs the first connection attempt of a link Dial created
+// (r.wg counted for it). owned is false when another connection took the
+// link over; the attempt then ended nothing.
+func (r *Lossless) firstAttempt(ctx context.Context, l *Link, admit func(context.Context, LinkIdentity) error) (owned bool, err error) {
 	defer r.wg.Done()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(r.ctx, cancel)()
-	err := l.connect(ctx, 1, admit)
-	if err != nil && !errors.Is(err, errSuperseded) && r.ctx.Err() != nil && !errors.Is(err, ErrClosed) {
+	err = l.connect(ctx, 1, admit)
+	if err == nil {
+		// Installed by this attempt; admission ends with it.
+		l.mu.Lock()
+		l.admitting = false
+		closed, cause := l.state == linkClosed, l.err
+		l.signal()
+		l.mu.Unlock()
+		if closed {
+			r.remove(l)
+			return true, cause
+		}
+		return true, nil
+	}
+	if r.ctx.Err() != nil && !errors.Is(err, ErrClosed) && !errors.Is(err, errSuperseded) {
 		err = fmt.Errorf("%w: %w", ErrClosed, err)
 	}
-	// Ending admission and closing a failed link are one transition: a
-	// waiter never sees a link that is neither admitted nor closed.
-	l.mu.Lock()
-	l.admitting = false
-	if err == nil || errors.Is(err, errSuperseded) {
-		if l.state != linkClosed {
-			l.signal()
-			l.mu.Unlock()
-			return l, nil
-		}
-		err = ErrClosed
-	}
-	l.closeLocked(err)
-	l.mu.Unlock()
-	r.remove(l)
-	return nil, err
+	owned, _ = l.attemptFailed(1, err, true)
+	return owned, err
 }
 
 // Live reports that a link to the peer whose address vector is addresses
@@ -774,7 +827,7 @@ func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.C
 			}
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			if l.attempt != attempt || l.state != linkConnecting {
+			if !l.ownsLocked(attempt) {
 				return errSuperseded
 			}
 			channel.r.SetLimit(cfg.MessageLimit)
@@ -822,7 +875,7 @@ func (l *Link) commitLocked() {
 func (l *Link) firstFrame(attempt uint64) (msgr.Frame, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.attempt != attempt || l.state != linkConnecting {
+	if !l.ownsLocked(attempt) {
 		return msgr.Frame{}, errSuperseded
 	}
 	l.globalSeq = l.reg.nextGlobalSeq(0)
@@ -873,7 +926,7 @@ func (l *Link) answer(attempt uint64, f msgr.Frame, channel *authenticatedChanne
 	d := wire.NewDecoder(f.Segments[0])
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.attempt != attempt || l.state != linkConnecting {
+	if !l.ownsLocked(attempt) {
 		return msgr.Frame{}, nil, errSuperseded
 	}
 	switch f.Tag {
@@ -957,10 +1010,14 @@ type answerFrame struct {
 // linkClaim is an accepted connection's hold on a link between its
 // decision and SERVER_IDENT or RECONNECT_OK having been written.
 type linkClaim struct {
-	link         *Link
-	attempt      uint64
-	fresh        bool
-	resume       bool
+	link    *Link
+	attempt uint64
+	fresh   bool
+	resume  bool
+	// admits: the link's first session was still being set up when this
+	// connection claimed it (it created the link, or took over a Dial's
+	// attempt); its outcome ends that admission.
+	admits       bool
 	serverCookie uint64
 	globalSeq    uint64
 	inSeq        uint64
@@ -1118,7 +1175,7 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	l.inSeq = 0
 	l.serverCookie = cookie
 	l.signal()
-	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
+	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
 }
 
 // complete hands t to the claimed link after SERVER_IDENT or RECONNECT_OK
@@ -1126,15 +1183,16 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 	l := c.link
 	l.mu.Lock()
-	if c.fresh {
+	if c.admits {
 		l.admitting = false
 	}
 	if l.attempt != c.attempt || l.state == linkClosed {
-		closed := c.fresh && l.state != linkClosed
+		closed := c.admits && l.state != linkClosed
 		if closed {
-			// A link this connection created is not left half set up.
+			// A link whose first session this connection was setting up
+			// is not left half set up.
 			l.closeLocked(ErrLosslessRace)
-		} else if c.fresh {
+		} else if c.admits {
 			l.signal()
 		}
 		l.mu.Unlock()
@@ -1158,12 +1216,13 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 }
 
 // abort releases a claim whose connection failed before completing it: a
-// link the connection created is removed, and an existing one continues
-// as after a fault.
+// link whose first session the connection was setting up (one it created,
+// or one whose Dial attempt it took over) is closed and removed, and an
+// established one continues as after a fault.
 func (c *linkClaim) abort(error) {
 	l := c.link
 	l.mu.Lock()
-	if c.fresh && l.state != linkClosed {
+	if c.admits && l.state != linkClosed {
 		// Not admitted for use: close it in the same section.
 		l.admitting = false
 		l.replacing = false
@@ -1172,7 +1231,7 @@ func (c *linkClaim) abort(error) {
 		l.reg.remove(l)
 		return
 	}
-	if c.fresh {
+	if c.admits {
 		l.admitting = false
 	}
 	if l.attempt != c.attempt || l.state == linkClosed {

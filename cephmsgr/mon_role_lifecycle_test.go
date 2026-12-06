@@ -550,3 +550,76 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 		})
 	}
 }
+
+// A DialMon whose own connection attempt fails after a crossed connection
+// from the peer took the link over and completed does not end that
+// session: the attempt no longer owns the link.
+func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
+	secret := monTestKey(t, cephx.AES256K, 0x49)
+	keys := &fixedKeyServer{}
+	type held struct {
+		gate, entered chan struct{}
+	}
+	var holds [2]atomic.Pointer[held]
+	fixture := func(i int) *monRoleFixture {
+		return newMonRoleFixtureWith(t, uint64(i), secret, keys, admitMonPeer, func(o *MonEndpointOptions) {
+			o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+				if h := holds[i].Swap(nil); h != nil {
+					close(h.entered)
+					<-h.gate
+					return nil, errors.New("synthetic late dial failure")
+				}
+				var d net.Dialer
+				return d.DialContext(ctx, network, address)
+			}
+		})
+	}
+	x, y := fixture(0), fixture(1)
+	// The accepting side takes a crossed connection over only from the
+	// peer with the smaller address (native lower-address rule); a is the
+	// other one, and its own dial is held.
+	ai, a, b := 0, x, y
+	if x.addr.Endpoint.Port() < y.addr.Endpoint.Port() {
+		ai, a, b = 1, y, x
+	}
+	h := &held{gate: make(chan struct{}), entered: make(chan struct{})}
+	holds[ai].Store(h)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	type result struct {
+		p   *MonPeer
+		err error
+	}
+	dialed := make(chan result, 1)
+	go func() {
+		p, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+		dialed <- result{p, err}
+	}()
+	select {
+	case <-h.entered:
+	case <-ctx.Done():
+		t.Fatal("the held dial did not start")
+	}
+	pb, err := b.endpoint.DialMon(ctx, []ManagerAddress{a.addr})
+	if err != nil {
+		t.Fatalf("crossed dial: %v", err)
+	}
+	close(h.gate)
+	r := <-dialed
+	if r.err != nil || r.p == nil {
+		t.Fatalf("the superseded dial ended the crossed session: %v", r.err)
+	}
+	s, err := pb.Send(ctx, pb.Identity().Generation, MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Result(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := r.p.Next(ctx); err != nil || m.Front[0] != 7 {
+		t.Fatalf("%+v %v", m, err)
+	}
+	if resumes, resets := pb.State(); resets != 0 {
+		t.Fatalf("crossed session reset (resumes %d resets %d)", resumes, resets)
+	}
+}
