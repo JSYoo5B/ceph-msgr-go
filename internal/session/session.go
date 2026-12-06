@@ -108,9 +108,10 @@ type Config struct {
 	// before retained frames are resent; it must not block or call into the
 	// session.
 	OnResume func()
-	// Inbound marks an accepted session that issues no requests: every
-	// received message, whatever its type, goes to onMessage, and none is
-	// matched to a pending request.
+	// Inbound marks a session that issues no requests (an accepted one, or
+	// a daemon role's session whose consumer correlates replies itself):
+	// every received message, whatever its type, goes to onMessage, and
+	// none is matched to a pending request.
 	Inbound bool
 }
 
