@@ -661,3 +661,27 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 		t.Fatalf("live Next after a canceled one: %+v %v", got, err)
 	}
 }
+
+// Keepalive options a ticker cannot take are refused at construction.
+func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
+	addr := ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6789")}
+	endpoint := func(interval, timeout time.Duration) error {
+		e, err := NewMonEndpoint(MonEndpointOptions{
+			Addresses: []ManagerAddress{addr}, ConnectionMode: SecureMode,
+			MonSecret: func() (Key, bool) { return Key{}, false }, KeyServer: &fixedKeyServer{}, Authorize: admitMonPeer,
+			KeepaliveInterval: interval, KeepaliveTimeout: timeout,
+		})
+		if err == nil {
+			e.Close()
+		}
+		return err
+	}
+	if err := endpoint(time.Second, 3*time.Second); err != nil {
+		t.Fatalf("valid keepalives refused: %v", err)
+	}
+	for _, k := range []struct{ interval, timeout time.Duration }{{-time.Second, 0}, {-time.Second, time.Second}, {10 * time.Second, 5 * time.Second}, {0, time.Second}} {
+		if endpoint(k.interval, k.timeout) == nil {
+			t.Fatalf("keepalive interval %v timeout %v accepted", k.interval, k.timeout)
+		}
+	}
+}

@@ -194,6 +194,9 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 		if *d.value == 0 {
 			*d.value = d.def
 		}
+		if *d.value < 0 {
+			return nil, errors.New("ceph messenger: negative lossless session duration")
+		}
 	}
 	if config.MaxQueued == 0 {
 		config.MaxQueued = 1024

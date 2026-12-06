@@ -384,6 +384,12 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 	if options.MaxBufferedBytes == 0 {
 		options.MaxBufferedBytes = int(options.MaxFrameSize)
 	}
+	if options.KeepaliveInterval == 0 {
+		options.KeepaliveInterval = 15 * time.Second
+	}
+	if options.KeepaliveTimeout == 0 {
+		options.KeepaliveTimeout = 45 * time.Second
+	}
 	for _, f := range []struct {
 		v        *int
 		def, max int
@@ -395,7 +401,8 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 			return nil, errors.New("ceph: MON endpoint bound out of range")
 		}
 	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 || options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.MonPeerTicketTTL < 0 {
+	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 || options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.MonPeerTicketTTL < 0 ||
+		options.KeepaliveInterval < 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
 		return nil, errors.New("ceph: invalid MON endpoint bounds")
 	}
 	if options.Dial == nil {
