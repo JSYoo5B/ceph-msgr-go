@@ -1348,17 +1348,22 @@ func (l *Link) readLoop(t *Transport, attempt uint64) {
 				l.mu.Unlock()
 				return
 			}
-			l.lastReceive = time.Now()
 			switch f.Tag {
 			case msgr.Ack:
-				seq := binary.LittleEndian.Uint64(f.Segments[0])
-				if seq > l.outSeq {
+				// An acknowledgement of a message never written is
+				// malformed: it acknowledges nothing, and the fault
+				// requeues every written message.
+				if seq := binary.LittleEndian.Uint64(f.Segments[0]); seq <= l.outSeq {
+					l.ackLocked(seq)
+				} else {
 					ok = false
 				}
-				l.ackLocked(seq)
 			case msgr.Keepalive:
 				l.controlLocked(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: [][]byte{slices.Clone(f.Segments[0])}})
 				l.poke()
+			}
+			if ok {
+				l.lastReceive = time.Now()
 			}
 			l.mu.Unlock()
 		default:
@@ -1380,10 +1385,10 @@ func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
 	if l.attempt != attempt {
 		return true
 	}
-	l.lastReceive = time.Now()
 	if m.Sequence == 0 || m.AckSequence > l.outSeq {
 		return false
 	}
+	l.lastReceive = time.Now()
 	l.ackLocked(m.AckSequence)
 	l.ackDue = true
 	l.poke()

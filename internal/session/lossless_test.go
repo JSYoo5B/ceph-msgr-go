@@ -525,3 +525,73 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatalf("%d send reservations left", reserved)
 	}
 }
+
+// An ACK beyond the last written sequence is malformed: it acknowledges
+// nothing, and the written message is requeued by the fault and delivered
+// once after the reconnect.
+func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
+	key := acceptTestKey(cephx.AES, 0x47)
+	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
+	la := a.dial(t, b)
+	lb := b.published(t)
+	sendAcked(t, la, ping(1))
+	if m := next(t, lb); m.Message.Front[0] != 1 {
+		t.Fatalf("delivered %+v", m.Message.Type)
+	}
+	// Holding lb.mu stops b from reading (and so acknowledging) and from
+	// writing; the test writes on b's transport itself.
+	lb.mu.Lock()
+	o, err := la.Send(context.Background(), la.Identity().Generation, ping(2))
+	if err != nil {
+		lb.mu.Unlock()
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var written uint64
+	for {
+		la.mu.Lock()
+		if len(la.sent) == 1 {
+			written = la.outSeq
+		}
+		la.mu.Unlock()
+		if written != 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if written == 0 {
+		lb.mu.Unlock()
+		t.Fatal("the message was not written")
+	}
+	if err := lb.transport.Writer.Write(msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{u64Payload(written + 1)}}); err != nil {
+		lb.mu.Unlock()
+		t.Fatal(err)
+	}
+	select {
+	case <-o.done:
+		state, err := o.State()
+		lb.mu.Unlock()
+		t.Fatalf("an ACK of sequence %d, never written, finished the send at %d: state %d, %v", written+1, written, state, err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	lb.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := o.Result(ctx); err != nil {
+		t.Fatalf("requeued send: %v", err)
+	}
+	if state, _ := o.State(); state != SendAcknowledged {
+		t.Fatalf("state %d", state)
+	}
+	if m := next(t, lb); m.Message.Front[0] != 2 {
+		t.Fatalf("delivered %+v", m.Message.Front)
+	}
+	if s := la.State(); s.Resumes == 0 {
+		t.Fatalf("the malformed ACK did not fault the transport: %+v", s)
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel2()
+	if m, err := lb.Next(ctx2); err == nil {
+		t.Fatalf("delivered twice: %+v", m.Message.Front)
+	}
+}
