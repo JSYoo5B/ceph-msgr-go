@@ -461,21 +461,27 @@ type DaemonIdentity struct {
 	ID                  uint64
 	Addresses           []msgr.Address
 	Supported, Required uint64
+	// Instance, when set, supplies the CLIENT_IDENT global sequence: its
+	// next value, so the daemon's connections present increasing values as
+	// one stock messenger's do (AsyncMessenger::get_global_seq). Its nonce
+	// is not used; Addresses are presented as given.
+	Instance *Instance
 }
 
 // HandshakeDaemon is Handshake presenting self instead of a client
 // identity. The session is lossy: the connector sends flag LOSSY with a zero
 // cookie, as Policy::lossy_client does, and requires a SERVER_IDENT with flag
 // LOSSY, which every stateless_server policy answers. The CLIENT_IDENT global
-// sequence is sampled for this connection. Nothing of self is inferred from
-// the HELLO exchange or the socket.
+// sequence is self.Instance's next value, or sampled for this connection
+// when self.Instance is nil. Nothing of self is inferred from the HELLO
+// exchange or the socket.
 func HandshakeDaemon(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, self DaemonIdentity, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
 	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&RequiredFeatures != RequiredFeatures || self.Required&^self.Supported != 0 {
 		conn.Close()
 		return nil, errors.New("ceph messenger: invalid daemon identity")
 	}
 	self.Addresses = slices.Clone(self.Addresses)
-	return handshakeAs(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, nil, &self)
+	return handshakeAs(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, self.Instance, &self)
 }
 
 type handshakePolicy uint8

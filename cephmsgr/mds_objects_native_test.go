@@ -1,0 +1,176 @@
+package cephmsgr
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+)
+
+type mdsObjectVector struct {
+	Type     uint16 `json:"type"`
+	Version  uint16 `json:"version"`
+	Compat   uint16 `json:"compat"`
+	Priority uint16 `json:"priority"`
+	TID      uint64 `json:"tid"`
+	Header   string `json:"header_hex"`
+	Front    string `json:"front_hex"`
+	Middle   string `json:"middle_hex"`
+	Data     string `json:"data_hex"`
+	Decoded  struct {
+		ReqID     string   `json:"reqid"`
+		TID       uint64   `json:"tid"`
+		ClientInc uint32   `json:"client_inc"`
+		Ops       []uint16 `json:"ops"`
+	} `json:"decoded"`
+}
+
+// mdsObjectVectors loads ../internal/mds/testdata/
+// mds-role-osd-native-provenance.json: MOSDOp built by fresh native Ceph
+// v20.2.4 (commit 7f793731f1b39eb4f465e960113d2363c311b964) objects as an
+// MDS's Objecter builds them, encoded by the canonical Message::encode at
+// the MDS role's OSD mask and decoded again by a native MOSDOp whose source
+// is mds.1, which derives the request identity. Regenerate on a Linux amd64
+// Docker host with copies of tools/mds_role_osd_native_encoder.{py,cc} and
+// tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted at
+// /tools and an empty /work:
+//
+//	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
+//	  quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9 \
+//	  /tools/mds_role_osd_native_encoder.py --work /work --wrapper /tools/mds_role_osd_native_encoder.cc
+//
+// The last JSON line of its output is the provenance file. Headers are an
+// offline MessageFrame projection (sequence 1, ACK 3), not a ProtocolV2
+// capture.
+func mdsObjectVectors(t *testing.T) map[string]mdsObjectVector {
+	t.Helper()
+	var proof struct {
+		Commit       string                     `json:"ceph_commit"`
+		Image        string                     `json:"image"`
+		Architecture string                     `json:"build_architecture"`
+		Wrapper      string                     `json:"wrapper_sha256"`
+		Driver       string                     `json:"build_driver_sha256"`
+		Bootstrap    map[string]string          `json:"bootstrap_sources_sha256"`
+		Canonical    bool                       `json:"canonical_message_encode_verified"`
+		Decoder      bool                       `json:"native_payload_decoder_verified"`
+		Loader       bool                       `json:"matching_native_loader_verified"`
+		Fixtures     map[string]mdsObjectVector `json:"fixtures"`
+	}
+	raw, err := os.ReadFile("../internal/mds/testdata/mds-role-osd-native-provenance.json")
+	if err != nil || json.Unmarshal(raw, &proof) != nil {
+		t.Fatal("native provenance", err)
+	}
+	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
+		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
+		proof.Architecture != "x86_64" || !proof.Canonical || !proof.Decoder || !proof.Loader || len(proof.Fixtures) != 4 {
+		t.Fatal("pinned native provenance missing")
+	}
+	producers := map[string]string{"mds_role_osd_native_encoder.cc": proof.Wrapper, "mds_role_osd_native_encoder.py": proof.Driver}
+	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+		producers[path] = proof.Bootstrap[path]
+	}
+	for path, want := range producers {
+		b, err := os.ReadFile(filepath.Join("..", "tools", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+			t.Fatal("producer differs from retained proof", path)
+		}
+	}
+	return proof.Fixtures
+}
+
+func mdsObjectHex(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestMDSObjectRequestsMatchNativeEncoder sends, through one MDS-role OSD
+// session against a synthetic OSD, the four requests the native wrapper
+// built (a journal append, a dirfrag commit, a backtrace store and a dirfrag
+// fetch with incarnation 7) and compares each written MOSDOp with the native
+// one: type, versions, priority, the TID the daemon counter assigned (the
+// TID a native decoder with source mds.1 puts in the request identity
+// mds.1.7:<TID>), and the front and data bytes.
+func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
+	vectors := mdsObjectVectors(t)
+	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 8), conns: make(chan *fakeMgrMonConn, 4)}
+	var dials atomic.Int32
+	d := dialTestMDSWithOSD(t, fake, &dials)
+	if err := d.SetMessengerName(1); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	<-fake.conns
+	const hash, pool = 0x1234abcd, 2
+	mtime := OSDTime{Seconds: 1700000000, Nanoseconds: 5}
+	object := func(name string) OSDObject { return OSDObject{Pool: pool, Name: name, Hash: hash} }
+	for _, c := range []struct {
+		name    string
+		request OSDRequest
+	}{
+		{"mds-osd-journal-write", OSDRequest{Object: object("200.00000001"), ModificationTime: mtime, Operations: []OSDOperation{
+			{Code: OSDWrite, Offset: 4194304, Length: 21, Data: []byte("journal entry payload")}}}},
+		{"mds-osd-dirfrag-commit", OSDRequest{Object: object("10000000000.00000000"), ModificationTime: mtime, Operations: []OSDOperation{
+			{Code: OSDCreate},
+			{Code: OSDSetOmapHeader, Omap: OSDOmapInput{Header: []byte("fnode\x00\x01")}},
+			{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "a_head", Value: []byte("A")}, {Key: "c_head", Value: []byte("CC")}}}},
+			{Code: OSDRemoveOmapKeys, Omap: OSDOmapInput{Keys: []string{"b_head"}}}}}},
+		{"mds-osd-backtrace-store", OSDRequest{Object: object("10000000001.00000000"), ModificationTime: mtime, Operations: []OSDOperation{
+			{Code: OSDSetXattr, Data: []byte("\x05\x04backtrace"), Xattr: OSDXattrInput{Name: "parent"}}}}},
+		{"mds-osd-dirfrag-fetch", OSDRequest{Object: object("10000000000.00000000"), Operations: []OSDOperation{
+			{Code: OSDGetOmapHeader, Omap: OSDOmapInput{MaxOutputBytes: 4096}},
+			{Code: OSDGetOmapValues, Omap: OSDOmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
+			{Code: OSDGetXattr, Xattr: OSDXattrInput{Name: "parent", MaxOutputBytes: 4096}}}}},
+	} {
+		v, ok := vectors[c.name]
+		if !ok {
+			t.Fatal("missing native vector", c.name)
+		}
+		header := mdsObjectHex(t, v.Header)
+		native, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, mdsObjectHex(t, v.Front), nil, mdsObjectHex(t, v.Data)}})
+		if err != nil || native.Type != msgr.OSDOpMessage || native.Transaction != v.TID || v.Middle != "" ||
+			v.Decoded.ReqID != fmt.Sprintf("mds.1.7:%d", v.TID) || v.Decoded.TID != v.TID || v.Decoded.ClientInc != 7 || len(v.Decoded.Ops) != len(c.request.Operations) {
+			t.Fatal("native vector", c.name, native, err, v.Decoded)
+		}
+		for i, op := range c.request.Operations {
+			if uint16(op.Code) != v.Decoded.Ops[i] {
+				t.Fatal("operation", c.name, i, op.Code, v.Decoded.Ops[i])
+			}
+		}
+		c.request.ClientIncarnation, c.request.MapEpoch = 7, 11
+		// The request stays pending: no reply is sent, and Close ends it.
+		go func() { _, _ = s.Request(ctx, c.request) }()
+		var got msgr.MessageData
+		select {
+		case got = <-fake.requests:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no request", c.name)
+		}
+		if got.Type != native.Type || got.Version != native.Version || got.CompatVersion != native.CompatVersion || got.Priority != native.Priority ||
+			got.Transaction != native.Transaction || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) {
+			t.Fatalf("%s differs from the native encoding (TID %d, native %d):\n go     %x\n native %x\n go data     %x\n native data %x",
+				c.name, got.Transaction, native.Transaction, got.Front, native.Front, got.Data, native.Data)
+		}
+	}
+}
