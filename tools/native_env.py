@@ -91,14 +91,20 @@ LEGACY_NAMES = {name: param for param, (name, _) in LEGACY.items()}
 # (a fixed check's marker, the first row, the rows and the row count of a
 # fixture sequence, a long row's job budget, scenario_plan.py
 # LONG_ROW_MINUTES, and an architecture request's runner architecture,
-# scenario_plan.py ARCHITECTURES) and the display release (the image selects
-# the daemon). A row may set release; it may not set a planner key.
+# scenario_plan.py ARCHITECTURES), the display release (the image selects
+# the daemon) and osd_native_clients=1, with which a row asks the workflow
+# to stage the native OSD clients (tools/osd_native_clients.py). A row may
+# set release and osd_native_clients; it may not set a planner key.
 PLANNER_KEYS = frozenset({"check", "scenario", "scenarios", "sequence_rows", "job_minutes", "arch"})
-UNFORWARDED = PLANNER_KEYS | {"release"}
+UNFORWARDED = PLANNER_KEYS | {"release", "osd_native_clients"}
 
-# The fixture inputs the workflow's run step sets itself. No row parameter
-# may name one; the step's own value reaches the runner unchanged.
-RESERVED = frozenset({"CEPH_MSGR_TEST_DIAGNOSTICS"})
+# The fixture inputs the workflow's run step sets itself: the diagnostics
+# directory, and the paths of the staged native OSD clients
+# (osd_native_clients.CLIENTS), empty for a job that stages none. No row
+# parameter may name one; the step's own value reaches the runner unchanged.
+RESERVED = frozenset({"CEPH_MSGR_TEST_DIAGNOSTICS", "CEPH_MSGR_TEST_WRITESAME_ORACLE",
+                      "CEPH_MSGR_TEST_U64_XATTR_ORACLE", "CEPH_MSGR_TEST_SPARSE_READ_ORACLE",
+                      "CEPH_MSGR_TEST_MAPEXT_ORACLE"})
 
 
 class ForwardingError(Exception):
