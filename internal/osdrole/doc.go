@@ -844,25 +844,21 @@
 // the osd.<id> identity and the MON control channel, OSDManagerSession
 // (osd_manager.go) for the MGR session, OSDHeartbeatSession and
 // OSDHeartbeatListener (osd_heartbeat.go) for the back and front heartbeat
-// channels, and OSDPeerListener (osd_peer_listener.go) for the public and
-// cluster acceptors, which share the heartbeat listener's accept loop
-// (osd_listener.go). Their session masks are internal/session
-// osd_role_features.go and their codecs internal/msgr osd_control.go and
-// osd_ping.go. The doc comments of that code are the part's contract:
-// identity binding, send outcomes, inbound ordering and bounds, session
-// ends and Close. The sections above remain the source facts that contract
-// rests on.
+// channels, and OSDPeerListener (osd_peer_listener.go) for the public
+// acceptor, which shares the heartbeat listener's accept loop
+// (osd_listener.go); the cluster messenger is part 2's OSDCluster. Their
+// session masks are internal/session osd_role_features.go and their codecs
+// internal/msgr osd_control.go and osd_ping.go. The doc comments of that
+// code are the part's contract: identity binding, send outcomes, inbound
+// ordering and bounds, session ends and Close. The sections above remain
+// the source facts that contract rests on.
 //
-// The public and cluster acceptors of part 1 verify OSD service authorizers
-// and publish a peer only after CLIENT_IDENT, SERVER_IDENT and the
-// consumer's Authorize, with the ticket's identity, the caps and the
-// negotiated features beside the session. They carry no traffic of their
-// own: client operations (part 4) and peering, replication, recovery and
-// scrub (parts 2, 3 and 5) add the messages, and part 2 adds the lossless
-// cluster policy ("Decision (session)"). Every acceptor runs the
-// repository's stateless server policy; part 4 decodes the client traffic
-// of the public acceptor, and the cluster acceptor delivers inbound
-// messages raw until part 2.
+// The public acceptor of part 1 verifies OSD service authorizers and
+// publishes a peer only after CLIENT_IDENT, SERVER_IDENT and the consumer's
+// Authorize, with the ticket's identity, the caps and the negotiated
+// features beside the session, under the repository's stateless server
+// policy; part 4 decodes its client traffic. The cluster messenger is
+// lossless_peer and part 2's (OSDCluster); ListenPeers refuses it.
 //
 // Evidence and its limits are stated beside each test: native codec and
 // authorizer vectors in internal/msgr osd_role_native_test.go and
@@ -874,8 +870,8 @@
 // (its dump_osd_network, its failure report from withheld replies,
 // YOU_DIED to a down OSD and to an ID outside the OSDMap, refusal of a
 // connection without an authorizer), service ticket expiry and
-// reconnection on live heartbeat sessions, and the Go public and cluster
-// acceptors verifying a stock-issued OSD service ticket. A ping with a
+// reconnection on live heartbeat sessions, and the Go public acceptor and
+// cluster messenger verifying a stock-issued OSD service ticket. A ping with a
 // wrong fsid is shown to be dropped both by the order of replies and by the
 // stock OSD's debug_osd 20 log line. The finite fixtures above need no
 // stock peer to open a public or cluster session (a stock peer does so for
@@ -931,10 +927,18 @@
 // raw remainder), with native vectors in both directions and refusal
 // vectors in osd_peering_native_test.go. The nested ECSubRead is admitted
 // only as 3/2, because no pinned decoder reads the 2/1 form its encoder
-// writes without OSD_FADVISE_FLAGS (osd_ec_subop.go). Not implemented yet:
-// the lossless session (Decision (session)), the session-bound events,
-// replies and send outcomes, the frame vectors and the stock exchanges; the
-// cluster acceptor delivers inbound messages raw until then.
+// writes without OSD_FADVISE_FLAGS (osd_ec_subop.go). The session, events,
+// replies and send outcomes below are implemented in package cephmsgr
+// (OSDCluster in osd_cluster.go and osd_cluster_messages.go, whose doc
+// comments are this part's public contract) on the shared lossless session
+// code (internal/session lossless.go with NoResetCheck), with the cluster
+// masks in internal/session osd_role_features.go. Evidence: unit tests of
+// the session decisions (internal/session lossless_peer_test.go) and of two
+// Go OSDs (cephmsgr osd_cluster_test.go), and the stock exchange of
+// integration/osd_role_peering_test.go, whose doc comment states what it
+// observed. Not done: the frame vectors, the interval-change and restart
+// faults on the PG fixture, and the erasure-coded exchange (bullets
+// below).
 //
 // Decision (session). The lossless session is new acceptor and connector
 // capability: the repository's Accept implements only the stateless server and
