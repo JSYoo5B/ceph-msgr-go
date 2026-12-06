@@ -327,6 +327,11 @@ func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 
 func (l *MgrListener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
 
+func (l *MgrListener) start() {
+	l.wg.Add(1)
+	go l.serve()
+}
+
 // errMgrPeerLimit refuses a peer beyond MaxPeers or MaxPendingPeers
 // before SERVER_IDENT, so a refused peer never believes it was admitted.
 var errMgrPeerLimit = errors.New("ceph: MGR peer or pending-session limit reached")

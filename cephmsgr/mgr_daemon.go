@@ -356,12 +356,22 @@ type MgrDaemon struct {
 	digest     *ClusterDigest
 	advertised []ManagerAddress
 
-	listeners map[*MgrListener]struct{}
+	listeners map[daemonListener]struct{}
 	globalSeq atomic.Uint64
 
 	// sends are the reports in flight (mgr_report.go), each withdrawn under
 	// this lock when its session's end is recorded.
 	sends map[*mgrMonitorSend]struct{}
+
+	// osd selects the OSD daemon role (osd_daemon.go): the same MON control
+	// channel presenting an OSD messenger identity, with every message other
+	// than MonMap and MAuth replies delivered through the session's inbound
+	// queue. Nil for a MGR daemon.
+	osd *osdRole
+	// monInbound and monFeatures belong to the current MON session (d.mon)
+	// of the OSD role: its inbound queue and negotiated features.
+	monInbound  *osdInbound
+	monFeatures uint64
 }
 
 // DialMgrDaemon authenticates options.Identity to a MON as the MGR entity
@@ -389,16 +399,29 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := checkDaemonOptions(&options); err != nil {
+		return nil, err
+	}
+	auth, err := cephx.NewMgrDaemon(options.Identity, options.Key.value)
+	if err != nil {
+		return nil, err
+	}
+	return startDaemon(ctx, options, auth, nil)
+}
+
+// checkDaemonOptions applies the defaults and bounds DialMgrDaemon documents
+// on options, which every daemon role's MON control channel shares.
+func checkDaemonOptions(options *MgrDaemonOptions) error {
 	if options.ConnectionMode.sessionMode() == 0 {
-		return nil, errors.New("ceph: invalid connection mode")
+		return errors.New("ceph: invalid connection mode")
 	}
 	if len(options.Monitors) == 0 {
-		return nil, errors.New("ceph: at least one monitor is required")
+		return errors.New("ceph: at least one monitor is required")
 	}
 	options.Monitors = append([]string(nil), options.Monitors...)
 	for _, seed := range options.Monitors {
 		if _, _, err := seedAddress(seed); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if options.ConnectTimeout == 0 {
@@ -411,39 +434,42 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 		options.KeepaliveTimeout = 45 * time.Second
 	}
 	if options.ConnectTimeout < 0 || options.KeepaliveInterval < 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return nil, errors.New("ceph: invalid MGR daemon timeouts")
+		return errors.New("ceph: invalid daemon timeouts")
 	}
 	if options.MaxFrameSize == 0 {
 		options.MaxFrameSize = wire.DefaultLimit
 	}
 	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return nil, errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
+		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
 	}
 	if options.ServiceTicketTTL == 0 {
 		options.ServiceTicketTTL = time.Hour
 	}
 	if options.ServiceTicketTTL < time.Second {
-		return nil, errors.New("ceph: ServiceTicketTTL must be at least one second")
+		return errors.New("ceph: ServiceTicketTTL must be at least one second")
 	}
 	if options.MaxBufferedMaps == 0 {
 		options.MaxBufferedMaps = 64
 	}
 	if options.MaxBufferedMaps < 1 || options.MaxBufferedMaps > 4096 {
-		return nil, errors.New("ceph: MaxBufferedMaps must be between 1 and 4096")
+		return errors.New("ceph: MaxBufferedMaps must be between 1 and 4096")
 	}
 	if uint64(len(options.Hostname))+109 > uint64(options.MaxFrameSize) {
-		return nil, fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
+		return fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}
 	if options.DialContext == nil {
 		dialer := &net.Dialer{Timeout: options.ConnectTimeout}
 		options.DialContext = dialer.DialContext
 	}
-	auth, err := cephx.NewMgrDaemon(options.Identity, options.Key.value)
-	if err != nil {
-		return nil, err
-	}
+	return nil
+}
+
+// startDaemon admits the first MON session of a daemon identity and starts
+// its worker; osd selects the OSD role (nil: MGR).
+func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Client, osd *osdRole) (*MgrDaemon, error) {
+	var err error
 	base, cancel := context.WithCancel(context.Background())
-	d := &MgrDaemon{options: options, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*session.Session]struct{}), sends: make(map[*mgrMonitorSend]struct{})}
+	d := &MgrDaemon{options: options, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*session.Session]struct{}), sends: make(map[*mgrMonitorSend]struct{}), osd: osd}
 	d.hooks, _ = ctx.Value(mgrDaemonHooksKey{}).(*mgrDaemonHooks)
 	d.identity = MgrDaemonIdentity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
@@ -512,8 +538,8 @@ func (d *MgrDaemon) stop(all []*session.Session, err error) {
 	}
 }
 
-func (d *MgrDaemon) listenersLocked() []*MgrListener {
-	out := make([]*MgrListener, 0, len(d.listeners))
+func (d *MgrDaemon) listenersLocked() []daemonListener {
+	out := make([]daemonListener, 0, len(d.listeners))
 	for l := range d.listeners {
 		out = append(out, l)
 	}
@@ -524,22 +550,55 @@ func (d *MgrDaemon) listenersLocked() []*MgrListener {
 // the lock Close and fail take to find the daemon's listeners: one that
 // finds l also waits for that worker (MgrListener.Close), and a daemon
 // already closed or failed refuses l.
-func (d *MgrDaemon) publishListener(l *MgrListener) bool {
+func (d *MgrDaemon) publishListener(l daemonListener) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.failure != nil {
 		return false
 	}
 	if d.listeners == nil {
-		d.listeners = make(map[*MgrListener]struct{})
+		d.listeners = make(map[daemonListener]struct{})
 	}
 	d.listeners[l] = struct{}{}
-	l.wg.Add(1)
-	go l.serve()
+	l.start()
 	return true
 }
 
-func (d *MgrDaemon) removeListener(l *MgrListener) {
+// daemonListener is an acceptor whose authorizers a daemon's rotating
+// secrets verify: the MGR role's MgrListener and the OSD role's heartbeat
+// listener. start launches its accept worker under daemon.mu; shutdown ends
+// it without blocking; Close also joins its workers and unregisters it.
+type daemonListener interface {
+	start()
+	shutdown(error)
+	Close() error
+}
+
+// adopt registers s, a session a daemon role opened besides its MON session
+// (the OSD role's MGR and heartbeat sessions), and starts it, so that the
+// daemon's Close and failure end it and Close joins its workers. A daemon
+// already closed or failed refuses s; the caller then fails it.
+func (d *MgrDaemon) adopt(s *session.Session) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.failure != nil {
+		return false
+	}
+	d.sessions[s] = struct{}{}
+	s.Start()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		<-s.Done()
+		s.Wait()
+		d.mu.Lock()
+		delete(d.sessions, s)
+		d.mu.Unlock()
+	}()
+	return true
+}
+
+func (d *MgrDaemon) removeListener(l daemonListener) {
 	d.mu.Lock()
 	delete(d.listeners, l)
 	d.mu.Unlock()
@@ -623,7 +682,12 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 			return errors.New("ceph: dialer returned no peer IP address")
 		}
 	}
-	transport, err := session.Handshake(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	var transport *session.Transport
+	if d.osd != nil {
+		transport, err = session.HandshakeDaemon(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.osd.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	} else {
+		transport, err = session.Handshake(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	}
 	if err != nil {
 		return err
 	}
@@ -635,6 +699,9 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	var s *session.Session
 	var generation uint64
 	handler := &mgrDaemonSession{daemon: d, admitted: admitted}
+	if d.osd != nil {
+		handler.inbound = newOSDInbound(d.osd.maxInboundBytes)
+	}
 	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
 	s = session.New(transport, config, func(m msgr.MessageData) error { return handler.handle(m) }, func(err error) {
 		if d.hooks != nil && d.hooks.beforeSessionClosed != nil {
@@ -653,6 +720,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	handler.session, handler.generation = s, generation
 	old := d.mon
 	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.endpoint, nil
+	d.monInbound, d.monFeatures = handler.inbound, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: MGR daemon MON session replaced"))
 	d.sessions[s] = struct{}{}
 	s.Start()
@@ -673,6 +741,14 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	subscribe := msgr.Subscribe(0, 0, d.options.Hostname)
 	if d.options.SubscribeDigest {
 		subscribe = msgr.DigestSubscribe(d.options.Hostname)
+	}
+	if d.osd != nil {
+		// The OSD role's daemon holds only the MonMap; the consumer
+		// subscribes to everything else (OSDMonitorSession.Subscribe).
+		if subscribe, err = msgr.SubscribeItems([]msgr.SubscribeItem{{What: "monmap"}}, d.options.Hostname); err != nil {
+			s.Fail(err)
+			return err
+		}
 	}
 	err = s.SendControl(linked, subscribe)
 	if err == nil {
@@ -879,6 +955,7 @@ type mgrDaemonSession struct {
 	ready      bool // A MonMap arrived; guarded by daemon.mu.
 	released   bool // The session was published; guarded by daemon.mu.
 	buffered   *maps.Mgr
+	inbound    *osdInbound // The OSD role's undelivered messages.
 }
 
 // release delivers a MgrMap that arrived before admission. daemon.mu held.
@@ -893,6 +970,9 @@ func (h *mgrDaemonSession) release() {
 
 func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 	d := h.daemon
+	if h.inbound != nil && m.Type != msgr.MonMapMessage && m.Type != msgr.AuthReplyMessage {
+		return h.deliverOSD(m)
+	}
 	switch m.Type {
 	case msgr.MonMapMessage:
 		if err := validateMapMessageHeader(m); err != nil {
