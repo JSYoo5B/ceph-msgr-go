@@ -2,17 +2,13 @@ name: Code quality
 
 on:
   pull_request:
+  # Runs of the default branch's own revision write the Go caches every pull
+  # request reads (tools/go_cache.py); pull requests never save. Every push
+  # recreates a lost entry, a manual dispatch on the default branch repairs
+  # one at once, and the weekly schedule refreshes toolchain patch releases.
   workflow_dispatch:
-  # Runs on the default branch write the Go caches every pull request reads
-  # (tools/go_cache.py); pull requests never save. A push runs when the key's
-  # inputs change, the weekly schedule refreshes toolchain patch releases.
   push:
     branches: [main]
-    paths:
-      - '**/go.mod'
-      - '**/go.sum'
-      - '.github/workflows/code.yml'
-      - 'tools/go_cache.py'
   schedule:
     - cron: '17 5 * * 1'
 
@@ -35,7 +31,7 @@ jobs:
 
   lint:
     needs: changes
-    # Default-branch runs (push, schedule) also write this job's Go caches.
+    # Trusted default-branch runs also write this job's Go caches.
     if: ${{ !cancelled() }}
     name: Static analysis advisory (${{ matrix.module }})
     runs-on: ubuntu-24.04
@@ -76,7 +72,7 @@ jobs:
           working-directory: ${{ matrix.module }}
           args: --timeout=10m --output.json.path=${{ runner.temp }}/lint.json
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -103,7 +99,7 @@ jobs:
 
   tooling:
     needs: changes
-    # Default-branch runs (push, schedule) also write this job's Go caches.
+    # Trusted default-branch runs also write this job's Go caches.
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Quality tooling tests
     runs-on: ubuntu-24.04
@@ -134,7 +130,7 @@ jobs:
       - run: go -C tools/quality test -mod=readonly ./...
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -215,7 +211,7 @@ jobs:
           cat "$RUNNER_TEMP/vulnerabilities.txt" >> "$GITHUB_STEP_SUMMARY"
           exit "$result"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
