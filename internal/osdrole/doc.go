@@ -862,9 +862,9 @@
 // connection without an authorizer), and service ticket expiry and
 // reconnection on live heartbeat sessions. It runs on one IPv4 network, so
 // a separate cluster network and IPv6 remain unverified; back and front are
-// told apart by endpoint, not network. A wrong fsid's drop is observed
-// through the order of replies, not through the stock OSD's debug_osd 20
-// log line.
+// told apart by endpoint, not network. A ping with a wrong fsid is shown to
+// be dropped both by the order of replies and by the stock OSD's debug_osd
+// 20 log line.
 //
 // The PG-dependent control messages (MOSDPGTemp without forced,
 // MOSDPGCreated, MOSDPGReadyToMerge) need the Go OSD as a PG's acting
