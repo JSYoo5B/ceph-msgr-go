@@ -85,7 +85,14 @@ func sampleCacheRejoin() CacheRejoin {
 			e.Bytes(nil)
 			e.Bytes([]byte("d"))
 		}),
-		AuthpinnedInodes: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(3); e.U64(2); e.U32(2); peerReqID(e, 1); peerReqID(e, 2) }),
+		AuthpinnedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(2)
+			peerReqID(e, 1)
+			peerReqID(e, 2)
+		}),
 		FrozenAuthpinInodes: peerRaw(func(e *wire.Encoder) {
 			e.U32(2)
 			e.U64(3)
@@ -105,7 +112,15 @@ func sampleCacheRejoin() CacheRejoin {
 			e.U32(128)
 			peerReqID(e, 2)
 		}),
-		WrlockedInodes: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(3); e.U64(2); e.U32(1); e.U32(64); e.U32(1); peerReqID(e, 3) }),
+		WrlockedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(1)
+			e.U32(64)
+			e.U32(1)
+			peerReqID(e, 3)
+		}),
 		CapExports: peerRaw(func(e *wire.Encoder) {
 			e.U32(1)
 			e.U64(3)
@@ -190,7 +205,7 @@ func samplePeerMessages() map[string]PeerMessage {
 			Path: FilePath{Ino: 1, Path: "dir/sub"}}},
 		"cache-expire": {CacheExpire: &CacheExpire{From: 1, Realms: []ExpireRealm{
 			{Root: DirFrag{Ino: 1}, Inodes: []ExpireInode{{Ino: 3, Snap: 5, Nonce: 4}, {Ino: 3, Snap: NoSnap, Nonce: 3}},
-				Dirs: []ExpireDir{{DirFrag: b, Nonce: 5}},
+				Dirs:     []ExpireDir{{DirFrag: b, Nonce: 5}},
 				Dentries: []ExpireDentries{{DirFrag: a, Dentries: []ExpireDentry{{Name: "y", Last: 8, Nonce: 7}, {Name: "z", Last: NoSnap, Nonce: 6}}}}},
 			{Root: a, Dentries: []ExpireDentries{{DirFrag: c, Dentries: []ExpireDentry{{Name: "x", Last: NoSnap, Nonce: 8}}}}},
 		}}},
@@ -344,12 +359,34 @@ func TestPeerMessagesRefuseContentThePinnedEncoderCannotWrite(t *testing.T) {
 		"trailing table clients":    {Resolve: &Resolve{TableClients: append(sampleTableClients(), 0)}},
 		"unsorted commits": {ResolveAck: &ResolveAck{Commit: []ResolveCommit{
 			{ReqID: MetaReqID{Name: EntityName{Type: 8, Num: 1}}}, {ReqID: MetaReqID{Name: EntityName{Type: 8, Num: -1}}}}}},
-		"rejoin op 0":                   {CacheRejoin: &CacheRejoin{}},
-		"rejoin op 4":                   {CacheRejoin: &CacheRejoin{Op: 4}},
-		"unsorted weak inodes":          {CacheRejoin: &CacheRejoin{Op: 1, WeakInodes: peerRaw(func(e *wire.Encoder) { e.U32(2); e.U64(3); e.U64(9); e.U64(3); e.U64(5) })}},
-		"unsorted signed lock keys":     {CacheRejoin: &CacheRejoin{Op: 1, XlockedInodes: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(3); e.U64(2); e.U32(2); e.U32(1); e.Raw(make([]byte, 21)); e.U32(0xffffffff); e.Raw(make([]byte, 21)) })}},
-		"string snap version":           {CacheRejoin: &CacheRejoin{Op: 1, Weak: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(1); e.U32(1); peerStruct(e, 3, 2, func(e *wire.Encoder) { e.String("a"); e.U64(1) }); e.Raw(make([]byte, 16)) })}},
-		"legacy client address":         {CacheRejoin: &CacheRejoin{Op: 1, ClientMap: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(1); e.U8(8); e.U64(1); e.U8(0); e.Raw(make([]byte, 5)) })}},
+		"rejoin op 0":          {CacheRejoin: &CacheRejoin{}},
+		"rejoin op 4":          {CacheRejoin: &CacheRejoin{Op: 4}},
+		"unsorted weak inodes": {CacheRejoin: &CacheRejoin{Op: 1, WeakInodes: peerRaw(func(e *wire.Encoder) { e.U32(2); e.U64(3); e.U64(9); e.U64(3); e.U64(5) })}},
+		"unsorted signed lock keys": {CacheRejoin: &CacheRejoin{Op: 1, XlockedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(2)
+			e.U32(1)
+			e.Raw(make([]byte, 21))
+			e.U32(0xffffffff)
+			e.Raw(make([]byte, 21))
+		})}},
+		"string snap version": {CacheRejoin: &CacheRejoin{Op: 1, Weak: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U32(1)
+			peerStruct(e, 3, 2, func(e *wire.Encoder) { e.String("a"); e.U64(1) })
+			e.Raw(make([]byte, 16))
+		})}},
+		"legacy client address": {CacheRejoin: &CacheRejoin{Op: 1, ClientMap: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U8(8)
+			e.U64(1)
+			e.U8(0)
+			e.Raw(make([]byte, 5))
+		})}},
 		"client metadata compat":        {ExportCaps: &ExportCaps{ClientMetadata: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(1); peerStruct(e, 3, 2, func(*wire.Encoder) {}) })}},
 		"client map count over entries": {ExportCaps: &ExportCaps{ClientMap: peerRaw(func(e *wire.Encoder) { e.U32(5); e.U64(1) })}},
 		"unsorted dir_rep_by":           {DirUpdate: &DirUpdate{DirRepBy: []int32{2, 0}}},
@@ -473,5 +510,38 @@ func TestEncodeMDSMapMessageCarriesTheMapUnchanged(t *testing.T) {
 	m, err := EncodeMDSMapMessage([16]byte{1}, nil, "", 0)
 	if !errors.Is(err, ErrPeerMessageContent) {
 		t.Fatal("empty map encoded", m, err)
+	}
+}
+
+// TestPeerDirFragsOrderAsFragT checks the frag_t order of dirfrag keys: by
+// value, then bit count. Frag 0/2 (0x02000000) sorts before 1/1
+// (0x01800000) although its encoded word is larger.
+func TestPeerDirFragsOrderAsFragT(t *testing.T) {
+	left, right := DirFrag{Ino: 1, Frag: 0x02000000}, DirFrag{Ino: 1, Frag: 0x01800000}
+	coarse := DirFrag{Ino: 1, Frag: 0x01000000} // value 0, 1 bit: before 0/2
+	sorted := []SubtreeBounds{{Root: coarse}, {Root: left}, {Root: right}}
+	m, err := EncodePeerMessage(PeerMessage{Resolve: &Resolve{Subtrees: sorted}}, 0)
+	if err != nil {
+		t.Fatal("frag_t order refused", err)
+	}
+	if _, _, err := DecodePeerMessage(m, 0); err != nil {
+		t.Fatal("frag_t order refused on receipt", err)
+	}
+	unsorted := []SubtreeBounds{{Root: coarse}, {Root: right}, {Root: left}}
+	if _, err := EncodePeerMessage(PeerMessage{Resolve: &Resolve{Subtrees: unsorted}}, 0); !errors.Is(err, ErrPeerMessageContent) {
+		t.Fatal("encoded-word order encoded", err)
+	}
+	front := peerRaw(func(e *wire.Encoder) {
+		encodeSubtrees(e, unsorted)
+		e.U32(0)
+		e.U32(0)
+		e.U32(0)
+	})
+	if _, _, err := DecodePeerMessage(msgr.MessageData{Type: ResolveMessage, Version: 1, CompatVersion: 1, Front: front}, 0); !errors.Is(err, ErrPeerMessageContent) {
+		t.Fatal("encoded-word order decoded", err)
+	}
+	weak := peerRaw(func(e *wire.Encoder) { e.U32(2); encodeDirFrag(e, left); encodeDirFrag(e, right) })
+	if _, err := EncodePeerMessage(PeerMessage{CacheRejoin: &CacheRejoin{Op: CacheRejoinWeak, WeakDirfrags: weak}}, 0); err != nil {
+		t.Fatal("raw dirfrag set in frag_t order refused", err)
 	}
 }

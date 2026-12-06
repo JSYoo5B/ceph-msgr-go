@@ -150,8 +150,10 @@ var peerHeaders = map[uint16][2]uint16{
 }
 
 // DirFrag is a dirfrag_t: a directory inode number and an encoded frag_t
-// (value and bit count, include/frag.h). std::map and std::set order it by
-// inode number, then by the encoded frag.
+// (bit count in the top byte, value in the low 24 bits, include/ceph_frag.h).
+// std::map and std::set order it by inode number, then as frag_t::operator<
+// does (include/frag.h): by the frag's value, then by its bit count, which is
+// not the order of the encoded word.
 type DirFrag struct {
 	// Ino is the directory's inode number.
 	Ino uint64
@@ -272,7 +274,9 @@ func encodeDirFrag(e *wire.Encoder, f DirFrag) {
 
 func decodeDirFrag(d *wire.Decoder) DirFrag { return DirFrag{Ino: d.U64(), Frag: d.U32()} }
 
-func (f DirFrag) key() orderKey { return orderKey{a: f.Ino, b: uint64(f.Frag)} }
+func (f DirFrag) key() orderKey {
+	return orderKey{a: f.Ino, b: uint64(f.Frag&0xffffff)<<8 | uint64(f.Frag>>24)}
+}
 
 func encodeReqID(e *wire.Encoder, r MetaReqID) {
 	e.U8(r.Name.Type)
