@@ -393,6 +393,19 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		t.Logf("mon.a after a forced break: resumes %d, resets %d, generation %d -> %d", resumes, resets, id.Generation, after.Generation)
 		peer.Close()
 	}
+	// Every dialed session was admitted by Authorize before publication.
+	authorizedMu.Lock()
+	for _, mon := range monMap.Mons {
+		found := false
+		for _, a := range authorized {
+			found = found || (a.Dialed && a.Lossless && a.Entity == "mon." && a.PresentedID == mon.Rank && a.Generation == 0)
+		}
+		if !found {
+			authorizedMu.Unlock()
+			t.Fatalf("mon.%s: the dialed session was not admitted through Authorize", mon.Name)
+		}
+	}
+	authorizedMu.Unlock()
 	wrongSecret, _ := monRoleKey(t, keyType)
 	wrong := options
 	wrong.Rank, wrong.MonSecret = 8, func() (cephmsgr.Key, bool) { return wrongSecret, true }
