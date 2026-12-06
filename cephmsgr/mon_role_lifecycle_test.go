@@ -472,3 +472,81 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 		t.Fatalf("first dial: %v", err)
 	}
 }
+
+// A DialMon whose setup fails or is refused never hands its link to the
+// DialMon calls that waited on it: with many callers waiting on one
+// blocked first attempt, every caller gets an error and no peer.
+func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
+	secret := monTestKey(t, cephx.AES256K, 0x48)
+	keys := &fixedKeyServer{}
+	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
+	const waiters, rounds = 64, 10
+	for _, kind := range []string{"failed", "denied"} {
+		t.Run(kind, func(t *testing.T) {
+			for round := range rounds {
+				// The first dial (or admission) blocks until gate closes and
+				// then fails; every later one fails at once.
+				gate, entered := make(chan struct{}), make(chan struct{})
+				var first atomic.Bool
+				block := func() {
+					if first.CompareAndSwap(false, true) {
+						close(entered)
+						<-gate
+					}
+				}
+				authorize := admitMonPeer
+				var dial func(context.Context, string, string) (net.Conn, error)
+				if kind == "failed" {
+					dial = func(context.Context, string, string) (net.Conn, error) {
+						block()
+						return nil, errors.New("synthetic dial failure")
+					}
+				} else {
+					authorize = func(_ context.Context, id MonPeerIdentity) error {
+						if !id.Dialed {
+							return errors.New("accepted sessions are not under test")
+						}
+						block()
+						return errors.New("refused")
+					}
+				}
+				a := newMonRoleFixtureWith(t, 0, secret, keys, authorize, func(o *MonEndpointOptions) {
+					if dial != nil {
+						o.Dial = dial
+					}
+				})
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				type result struct {
+					p   *MonPeer
+					err error
+				}
+				results := make(chan result, waiters+1)
+				call := func() {
+					p, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+					results <- result{p, err}
+				}
+				go call()
+				select {
+				case <-entered:
+				case <-ctx.Done():
+					t.Fatal("the first attempt did not start")
+				}
+				for range waiters {
+					go call()
+				}
+				// Let the waiters reach the admission wait before the first
+				// attempt fails.
+				time.Sleep(20 * time.Millisecond)
+				close(gate)
+				for range waiters + 1 {
+					r := <-results
+					if r.p != nil || r.err == nil {
+						t.Fatalf("round %d: a caller got peer %v with error %v from a %s setup", round, r.p, r.err, kind)
+					}
+				}
+				cancel()
+				a.endpoint.Close()
+			}
+		})
+	}
+}
