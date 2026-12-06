@@ -311,6 +311,18 @@ A row's fixture inputs need no workflow change: the trusted
 to the runner step only, so a pull request's new input runs in that pull
 request.
 
+Five OSD tests (`STAGED_CLIENT_TESTS` of `tools/native_test_results.py`)
+compare the Go client with an independent native client built from the
+pinned Ceph source and skip without it. An OSD row whose selection includes
+one of them sets `osd_native_clients=1`, which the fixture never receives;
+`tools/scenario_checks/osd_native_clients.py` requires exactly that. The
+row's job restores the four clients (`tools/osd_native_clients.py`) from a
+cache entry keyed by their inputs, which only the scheduled run writes, or
+builds them from the tested revision in a container of the pinned image,
+checks them as the fixture checks a staged client and stages them through
+the fixture inputs its run step sets (`native_env.RESERVED`). Its result gate
+requires a PASS of every one of those tests the fixture announces.
+
 Every native job also records what it still owns after its runner exits
 (`tools/native_inventory.py`): the containers, networks and volumes of the
 Testcontainers sessions announced by the runner and by any process it starts
