@@ -210,10 +210,11 @@ func (m *OSDManagerSession) Next(ctx context.Context) (OSDControlMessage, error)
 func (m *OSDManagerSession) Close() error { return m.peer.close() }
 
 // SendOpen sends MMgrOpen 3/1 as a stock OSD does: daemon name the OSD ID,
-// no service, with the consumer's config and config-defaults blobs.
+// no service, with the consumer's config and config-defaults blobs. An
+// open over the frame limit is refused with ErrOSDControlContent.
 func (m *OSDManagerSession) SendOpen(ctx context.Context, config, configDefaults []byte) error {
 	message, err := msgr.EncodeMgrDaemonOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
-	return m.peer.send(ctx, message, err)
+	return m.peer.send(ctx, message, osdContent(err))
 }
 
 // SendReport sends MMgrReport 9/1 with r as given (see

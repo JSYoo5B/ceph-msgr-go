@@ -524,10 +524,21 @@ func (m *OSDMonitorSession) send(ctx context.Context, message msgr.MessageData, 
 
 // Subscribe sends MMonSubscribe for exactly items (a stock OSD subscribes
 // to osdmap from its next epoch, osd_pg_creates and mgrmap); the MON keeps
-// the session's other subscriptions.
+// the session's other subscriptions. Items the shared encoder refuses
+// (empty or repeated names, more than 64, a frame over MaxFrameSize) are
+// refused with ErrOSDControlContent before anything is sent.
 func (m *OSDMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
 	message, err := msgr.SubscribeItems(items, m.daemon.core.options.Hostname, m.limit())
-	return m.send(ctx, message, err)
+	return m.send(ctx, message, osdContent(err))
+}
+
+// osdContent marks a refusal of a daemon encoder the OSD role shares with
+// the MDS role (internal/msgr mgr_daemon_client.go) as ErrOSDControlContent.
+func osdContent(err error) error {
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrOSDControlContent, err)
+	}
+	return nil
 }
 
 // GetOSDMaps sends MMonGetOSDMap for inclusive full and incremental ranges.

@@ -492,3 +492,17 @@ func TestOSDControlKeepsEveryRawSegment(t *testing.T) {
 		t.Fatalf("delivered %+v", out)
 	}
 }
+
+func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
+	if err := osdContent(nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := msgr.SubscribeItems([]msgr.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
+	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) || !errors.Is(err, msgr.ErrDaemonClientContent) {
+		t.Fatal("subscribe refusal", err)
+	}
+	_, err = msgr.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
+	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) {
+		t.Fatal("open refusal", err)
+	}
+}
