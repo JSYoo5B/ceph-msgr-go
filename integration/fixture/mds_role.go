@@ -34,6 +34,11 @@ import (
 //	            MON fails that daemon and blocklists its addresses
 //	restore     confirm that the owned filesystem is ready again with its
 //	            stock MDS active (cephfs.Filesystem.WaitReady and MDSStatus)
+//	objects <pool>:<namespace>:<object>
+//	            read one object back through native librados and the rados
+//	            CLI of the client container, as client.admin: its bytes,
+//	            size, xattrs, omap values and omap header (part 3 of the
+//	            MDS role: an independent reader of what the Go daemon wrote)
 //
 // Every action but admission requires a started, unfinished mgr-peer-mds
 // scope; the test removes the filesystem with mgr-peer-mds finish. Each
@@ -71,8 +76,47 @@ type mdsRoleReceiptData struct {
 	Output   json.RawMessage `json:"output,omitempty"`
 	Tell     *mdsRoleTell    `json:"tell,omitempty"`
 	Active   []string        `json:"active,omitempty"`
+	Objects  json.RawMessage `json:"objects,omitempty"`
 	Error    string          `json:"error,omitempty"`
 }
+
+// mdsRoleObject names one object of the objects action: a pool name, a
+// namespace and an object name, separated by colons.
+var mdsRoleObject = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}:[A-Za-z0-9._-]{1,64}:[A-Za-z0-9._-]{1,128}$`)
+
+// mdsRoleObjectsPython reads one object as client.admin through the pinned
+// python binding (src/pybind/rados/rados.pyx: read, stat, get_xattrs,
+// get_omap_vals) and its omap header through the rados CLI's
+// getomapheader, which the binding does not offer. Values are base64.
+const mdsRoleObjectsPython = `import base64, json, rados, subprocess, sys, tempfile
+pool, ns, name = sys.argv[1].split(':')
+b = lambda v: base64.b64encode(v).decode()
+c = rados.Rados(conffile='/etc/ceph/ceph.conf', name='client.admin')
+c.connect(timeout=30)
+out = {'exists': False}
+try:
+    io = c.open_ioctx(pool)
+    io.set_namespace(ns)
+    try:
+        size, _ = io.stat(name)
+    except rados.ObjectNotFound:
+        size = None
+    if size is not None:
+        out = {'exists': True, 'size': size, 'data': b(io.read(name, length=max(size, 1))),
+               'xattrs': {k: b(v) for k, v in io.get_xattrs(name)}}
+        with rados.ReadOpCtx() as op:
+            it, ret = io.get_omap_vals(op, '', '', 4096)
+            io.operate_read_op(op, name)
+            out['omap'] = {k: b(v) for k, v in it}
+        with tempfile.NamedTemporaryFile() as f:
+            subprocess.run(['rados', '-p', pool, '-N', ns, 'getomapheader', name, f.name], check=True, timeout=60,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            out['omap_header'] = b(open(f.name, 'rb').read())
+    io.close()
+finally:
+    c.shutdown()
+print(json.dumps(out))
+`
 
 // mdsRoleTellPython asks one MDS a `session ls` through Client::mds_command
 // on an initialized, unmounted libcephfs client. The pinned binding
@@ -125,6 +169,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 	case (action == "fs-dump" || action == "fs-status" || action == "restore") && argument == "":
 	case action == "tell" && mdsRoleName.MatchString(argument):
 	case action == "fail" && mdsRoleGID.MatchString(argument):
+	case action == "objects" && mdsRoleObject.MatchString(argument):
 	default:
 		return errors.New("invalid MDS role action or argument")
 	}
@@ -141,7 +186,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		}
 		c.mdsRoleFailed[argument] = true
 	}
-	bounds := map[string]time.Duration{"fs-dump": 30 * time.Second, "fs-status": 60 * time.Second, "tell": 2 * time.Minute, "fail": 30 * time.Second, "restore": 4 * time.Minute}
+	bounds := map[string]time.Duration{"fs-dump": 30 * time.Second, "fs-status": 60 * time.Second, "tell": 2 * time.Minute, "fail": 30 * time.Second, "restore": 4 * time.Minute, "objects": 2 * time.Minute}
 	call, stop := context.WithTimeout(ctx, bounds[action])
 	defer stop()
 	var err error
@@ -156,6 +201,8 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		_, err = c.cluster.Ceph(call, "mds", "fail", argument)
 	case "restore":
 		r.Active, err = mdsRoleRestore(call, s.fs)
+	case "objects":
+		r.Objects, err = c.mdsRoleObjects(call, argument)
 	}
 	if err != nil {
 		r.Error = action + ": " + err.Error()
@@ -197,6 +244,26 @@ func (c *fixtureCluster) mdsRoleTell(ctx context.Context, name string) (*mdsRole
 		return nil, fmt.Errorf("libcephfs mds_command result is malformed: %w", err)
 	}
 	return &tell, nil
+}
+
+func (c *fixtureCluster) mdsRoleObjects(ctx context.Context, object string) (json.RawMessage, error) {
+	target, err := c.cluster.ClientContainer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.cluster.RunNativeCommand(ctx, target, ceph.NativeCommand{Argv: []string{"python3", "-c", mdsRoleObjectsPython, object},
+		Timeout: 90 * time.Second, MaxStdout: mdsRoleJSONLimit, MaxStderr: 16 << 10, Label: "MDS role objects"})
+	if err != nil {
+		return nil, err
+	}
+	if !result.Complete() || result.ExitCode != 0 {
+		return nil, fmt.Errorf("native object read exit=%d complete=%t: %s", result.ExitCode, result.Complete(), bytes.TrimSpace(result.Stderr))
+	}
+	data := bytes.TrimSpace(result.Stdout)
+	if !json.Valid(data) {
+		return nil, errors.New("native object read result is malformed")
+	}
+	return data, nil
 }
 
 // mdsRoleRestore confirms that fs is ready with only its stock MDS active.

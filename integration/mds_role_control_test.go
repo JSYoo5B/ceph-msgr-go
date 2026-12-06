@@ -45,8 +45,9 @@ type mdsRoleReceipt struct {
 		Status string `json:"outs"`
 		Output string `json:"outb"`
 	} `json:"tell"`
-	Active []string `json:"active"`
-	Error  string   `json:"error"`
+	Active  []string        `json:"active"`
+	Objects json.RawMessage `json:"objects"`
+	Error   string          `json:"error"`
 }
 
 func mdsRole(t *testing.T, ctx context.Context, control, label string, args ...string) mdsRoleReceipt {
