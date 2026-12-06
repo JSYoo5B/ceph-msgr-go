@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/netip"
@@ -402,5 +403,49 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.conns) != 0 {
 		t.Fatal("refused options dialed a MON", len(f.conns))
+	}
+}
+
+// TestMDSDaemonDeliversNativeNullAndStandbyMaps hands the native null
+// MDSMap and the native null map holding only a standby's own entry
+// (internal/mds testdata/mds-role-native-provenance.json, which
+// internal/mds checks against its producers) to the MON session's
+// delivery: the first is marked NullEpoch without an own entry, the second
+// carries the daemon's standby entry and no NullEpoch, and another GID's
+// daemon finds no entry in it.
+func TestMDSDaemonDeliversNativeNullAndStandbyMaps(t *testing.T) {
+	var proof struct {
+		Fixtures map[string]struct {
+			Header string `json:"header_hex"`
+			Front  string `json:"front_hex"`
+		} `json:"fixtures"`
+	}
+	raw, err := os.ReadFile("../internal/mds/testdata/mds-role-native-provenance.json")
+	if err != nil || json.Unmarshal(raw, &proof) != nil {
+		t.Fatal("native provenance", err)
+	}
+	native := func(name string) msgr.MessageData {
+		header, err1 := hex.DecodeString(proof.Fixtures[name].Header)
+		front, err2 := hex.DecodeString(proof.Fixtures[name].Front)
+		m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, nil, nil}})
+		if err1 != nil || err2 != nil || err != nil {
+			t.Fatal("native vector", name, err1, err2, err)
+		}
+		return m
+	}
+	null, err := decodeMDSControl(native("mdsmap-null"), entityMON, 3, 4242, 1<<20)
+	if err != nil || null.MDSMap == nil || !null.MDSMap.NullEpoch || null.MDSMap.Self != nil || null.MDSMap.Update.Epoch != math.MaxUint32 || null.Generation != 3 {
+		t.Fatalf("native null map delivered as %+v %v", null.MDSMap, err)
+	}
+	standby, err := decodeMDSControl(native("mdsmap-standby"), entityMON, 3, 4242, 1<<20)
+	if err != nil || standby.MDSMap == nil || standby.MDSMap.NullEpoch || standby.MDSMap.Update.Epoch != 12 {
+		t.Fatalf("native standby map delivered as %+v %v", standby.MDSMap, err)
+	}
+	if self := standby.MDSMap.Self; self == nil || self.GID != 4242 || self.Name != "go-a0" || self.Rank != -1 || self.State != MDSStateStandby || self.StateSequence != 3 {
+		t.Fatalf("own standby entry %+v", standby.MDSMap.Self)
+	}
+	other, err := decodeMDSControl(native("mdsmap-standby"), entityMON, 3, 4243, 1<<20)
+	if err != nil || other.MDSMap == nil || other.MDSMap.Self != nil {
+		t.Fatalf("another GID found an entry: %+v %v", other.MDSMap, err)
 	}
 }
