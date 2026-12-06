@@ -53,3 +53,32 @@ const OSDMgrFeatures uint64 = MgrOSDPeerFeatures
 // stateless_server(0), ceph_osd.cc), and MOSDPing has no feature-selected
 // encoding.
 const OSDHeartbeatFeatures uint64 = Features
+
+// OSDPublicFeatures is what the OSD role's public acceptor advertises to
+// clients and OSD objecter peers: the base mask and OSDREPLYMUX (12),
+// admission only. librados (lossy_client(OSDREPLYMUX),
+// librados/RadosClient.cc), a stock OSD's ms_objecter (ceph_osd.cc) and a
+// stock MDS require it of an OSD; no pinned code reads it outside those
+// policies. RESEND_ON_SPLIT (21), SERVER_TENTACLE and the MOSDOp and
+// MOSDOpReply selectors change what such a peer sends and are advertised
+// with the client operations they select.
+const OSDPublicFeatures uint64 = Features | 1<<12
+
+// OSDClusterFeatures is what the OSD role's cluster acceptor advertises to
+// OSD peers: the base mask and UID (0), admission only (no pinned code
+// reads it outside messenger policies). PGID64 (9), OSDENC (13),
+// SERVER_OCTOPUS and SERVER_TENTACLE select the MOSDMap header, nested pool
+// encodings, MOSDRepOp and the erasure-coded sub-operations a stock peer
+// writes on this session, and are advertised with the peering and
+// replication messages that carry them. Until then a stock OSD, which
+// requires UID, PGID64 and OSDENC of a cluster peer (osd_required,
+// ceph_osd.cc), does not establish a session with this mask; that refusal
+// is an outcome, not interoperability.
+const OSDClusterFeatures uint64 = Features | 1<<0
+
+// OSDClusterRequiredFeatures is what the OSD role's cluster acceptor
+// requires of OSD peers: MSG_ADDR2 and UID, the part of a stock OSD's
+// osd_required (UID, PGID64, OSDENC) that OSDClusterFeatures offers. A
+// SERVER_IDENT required mask lies within its supported mask, so PGID64 and
+// OSDENC are required once they are offered.
+const OSDClusterRequiredFeatures uint64 = RequiredFeatures | 1<<0
