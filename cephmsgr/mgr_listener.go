@@ -125,8 +125,9 @@ type MgrPeerIdentity struct {
 	SecretID      uint64
 	TicketExpires time.Time
 	Caps          MgrPeerCaps
-	// MgrGlobalID is this daemon's global ID, sent as the SERVER_IDENT
-	// numeric name.
+	// MgrGlobalID is the SERVER_IDENT numeric name this connection was
+	// sent: a MGR daemon's global ID, or an MDS daemon's messenger name at
+	// the handshake (MDSDaemon.SetMessengerName).
 	MgrGlobalID uint64
 	// The peer's CLIENT_IDENT: its address vector, the target it dialed,
 	// numeric name (an OSD's ID, a client's global ID; either is bound to
@@ -199,16 +200,22 @@ const maxRecentRefusals = 32
 // entityTypeClient is CEPH_ENTITY_TYPE_CLIENT.
 const entityTypeClient = 0x08
 
-// MgrListener accepts OSD and client sessions for one MgrDaemon. Its methods are safe
-// for concurrent use.
+// MgrListener accepts OSD and client sessions for one MgrDaemon, or, for
+// the MDS role (MDSDaemon.Listen), client and MGR command sessions. Its
+// methods are safe for concurrent use.
 type MgrListener struct {
 	daemon   *MgrDaemon
 	options  MgrListenerOptions
 	listener net.Listener
 	policy   session.AcceptPolicy
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
+	// serverID is the SERVER_IDENT numeric name of the next handshake: the
+	// MGR's global ID, or the MDS role's current messenger name.
+	serverID func() uint64
+	// commandsOnly is the MDS role's acceptor: only MCommand is decoded.
+	commandsOnly bool
+	ctx          context.Context
+	cancel       context.CancelFunc
+	wg           sync.WaitGroup
 
 	mu         sync.Mutex
 	changed    chan struct{}
@@ -234,6 +241,30 @@ type MgrListener struct {
 // ErrClosed or a listener that the daemon has closed, never one whose
 // worker outlives the daemon's Close.
 func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
+	gid := d.Identity().GlobalID
+	role := acceptorRole{
+		self: uint8(cephx.ServiceMgr), service: cephx.ServiceMgr, serverID: func() uint64 { return gid },
+		peers: map[uint8]session.AcceptPeerFeatures{
+			uint8(cephx.ServiceOSD): {Supported: session.MgrOSDPeerFeatures, Required: session.MgrOSDPeerRequiredFeatures},
+			entityTypeClient:        {Supported: session.MgrClientPeerFeatures, Required: session.MgrClientPeerRequiredFeatures},
+		},
+	}
+	return d.listen(options, role)
+}
+
+// acceptorRole is what a daemon role's acceptor presents and admits: its
+// HELLO entity type and CephX service, the SERVER_IDENT numeric name of
+// each handshake, the peer types with their SERVER_IDENT masks, and whether
+// only MCommand is decoded.
+type acceptorRole struct {
+	self         uint8
+	service      uint32
+	serverID     func() uint64
+	peers        map[uint8]session.AcceptPeerFeatures
+	commandsOnly bool
+}
+
+func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrListener, error) {
 	if options.Listener == nil {
 		return nil, errors.New("ceph: MGR listener requires a bound listener")
 	}
@@ -302,16 +333,13 @@ func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 		return fail(errors.New("ceph: MaxBufferedBytes must be between 1 KiB and 1 GiB"))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &MgrListener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*MgrPeer]struct{})}
-	gid := d.Identity().GlobalID
+	l := &MgrListener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*MgrPeer]struct{}),
+		serverID: role.serverID, commandsOnly: role.commandsOnly}
 	l.policy = session.AcceptPolicy{
-		Self: uint8(cephx.ServiceMgr), ServerID: gid, Addresses: wireAddresses(options.Addresses),
-		Peers: map[uint8]session.AcceptPeerFeatures{
-			uint8(cephx.ServiceOSD): {Supported: session.MgrOSDPeerFeatures, Required: session.MgrOSDPeerRequiredFeatures},
-			entityTypeClient:        {Supported: session.MgrClientPeerFeatures, Required: session.MgrClientPeerRequiredFeatures},
-		},
+		Self: role.self, Addresses: wireAddresses(options.Addresses),
+		Peers:   role.peers,
 		Mode:    mode,
-		Service: cephx.ServiceMgr, Keys: d.rotatingKey,
+		Service: role.service, Keys: d.rotatingKey,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.nextGlobalSeq,
 	}
@@ -333,7 +361,7 @@ var errMgrPeerLimit = errors.New("ceph: MGR peer or pending-session limit reache
 
 // authorize reserves a publication slot, then asks the consumer's hook. A
 // reservation held by a handshake is released when it ends.
-func (l *MgrListener) authorize(ctx context.Context, peer session.AcceptedPeer, reserved *bool) error {
+func (l *MgrListener) authorize(ctx context.Context, peer session.AcceptedPeer, serverID uint64, reserved *bool) error {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
@@ -349,7 +377,7 @@ func (l *MgrListener) authorize(ctx context.Context, peer session.AcceptedPeer, 
 	if l.options.Authorize == nil {
 		return ErrMgrPeerDenied
 	}
-	identity := l.identity(peer, netip.AddrPort{})
+	identity := l.identity(peer, serverID, netip.AddrPort{})
 	identity.Generation = 0
 	if err := l.options.Authorize(ctx, identity); err != nil {
 		return fmt.Errorf("%w: %w", ErrMgrPeerDenied, err)
@@ -366,13 +394,13 @@ func entityName(kind uint32, id string) string {
 	return name + "." + id
 }
 
-func (l *MgrListener) identity(peer session.AcceptedPeer, remote netip.AddrPort) MgrPeerIdentity {
+func (l *MgrListener) identity(peer session.AcceptedPeer, serverID uint64, remote netip.AddrPort) MgrPeerIdentity {
 	t := peer.Ticket
 	target := managerAddresses([]msgr.Address{peer.Target})
 	return MgrPeerIdentity{
 		Generation: peer.ServerGlobalSeq, Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID,
 		SecretID: t.SecretID, TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
-		MgrGlobalID: l.policy.ServerID, Addresses: managerAddresses(peer.Addresses), Target: target[0],
+		MgrGlobalID: serverID, Addresses: managerAddresses(peer.Addresses), Target: target[0],
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,
 		PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags, PeerCookie: peer.PeerCookie,
 		Features: peer.Features, ConnectionMode: l.options.ConnectionMode, Remote: remote,
@@ -438,8 +466,11 @@ func (l *MgrListener) handshake(conn net.Conn) {
 	defer l.wg.Done()
 	remote := remoteOf(conn)
 	policy := l.policy
+	policy.ServerID = l.serverID()
 	reserved := false
-	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error { return l.authorize(ctx, peer, &reserved) }
+	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
+		return l.authorize(ctx, peer, policy.ServerID, &reserved)
+	}
 	transport, peer, err := session.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
 	l.mu.Lock()
 	l.handshakes--
@@ -463,7 +494,7 @@ func (l *MgrListener) handshake(conn net.Conn) {
 		l.mu.Unlock()
 		return
 	}
-	p := &MgrPeer{listener: l, identity: l.identity(peer, remote), changed: make(chan struct{})}
+	p := &MgrPeer{listener: l, identity: l.identity(peer, policy.ServerID, remote), changed: make(chan struct{})}
 	config := session.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout, Inbound: true}
 	p.session = session.New(transport, config, p.enqueue, p.closed)
 	l.peers[p] = struct{}{}

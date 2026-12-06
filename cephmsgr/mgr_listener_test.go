@@ -67,6 +67,13 @@ type testOSDConfig struct {
 	// client makes the peer client.test (entity type CLIENT) whose
 	// CLIENT_IDENT numeric name is its global ID; identWrongID sends another.
 	client, identWrongID bool
+	// peerType, when set, makes the peer that entity type (ticket entity
+	// "x") whose CLIENT_IDENT numeric name is its global ID; service is the
+	// authorizer's service (zero: MGR).
+	peerType uint8
+	service  uint32
+	// required replaces the CLIENT_IDENT required features when nonzero.
+	required uint64
 }
 
 func osdTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
@@ -122,7 +129,9 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	r, w := msgr.NewReader(conn, 1<<20), msgr.NewWriter(conn, 1<<20)
 	write := func(tag msgr.Tag, p []byte) error { return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}}) }
 	hello := wire.Encoder{}
-	if c.client {
+	if c.peerType != 0 {
+		hello.U8(c.peerType)
+	} else if c.client {
 		hello.U8(entityTypeClient)
 	} else {
 		hello.U8(4)
@@ -136,7 +145,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	_, sessionBytes := mockCredential()
 	session, _ := mockCredential()
-	client, err := cephx.NewClient("client.osd", session.value, 0)
+	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr)
 	if err != nil {
 		return fail(err)
 	}
@@ -145,8 +154,15 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	if c.client {
 		blob = peerTicketInfo(t, c.ringKey, sessionBytes, entityTypeClient, "test", c.globalID)
 	}
-	client.Tickets[cephx.ServiceMgr] = cephx.Ticket{Key: session.value, SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
-	authorizer, err := client.Authorizer(cephx.ServiceMgr)
+	if c.peerType != 0 {
+		blob = peerTicketInfo(t, c.ringKey, sessionBytes, uint32(c.peerType), "x", c.globalID)
+	}
+	service := c.service
+	if service == 0 {
+		service = cephx.ServiceMgr
+	}
+	client.Tickets[service] = cephx.Ticket{Key: session.value, SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
+	authorizer, err := client.Authorizer(service)
 	if err != nil {
 		return fail(err)
 	}
@@ -207,6 +223,8 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	msgr.EncodeAddresses(&ident, []msgr.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
 	c.target.Encode(&ident)
 	switch {
+	case c.peerType != 0:
+		ident.U64(c.globalID)
 	case c.client && c.identWrongID:
 		ident.U64(c.globalID + 1)
 	case c.client:
@@ -216,7 +234,11 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	ident.U64(1)
 	ident.U64(^uint64(0) >> 2)
-	ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
+	if c.required != 0 {
+		ident.U64(c.required)
+	} else {
+		ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
+	}
 	ident.U64(1)
 	ident.U64(0)
 	if err := write(msgr.ClientIdent, ident.Data); err != nil {
