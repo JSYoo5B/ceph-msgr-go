@@ -222,6 +222,8 @@ type peerConfig struct {
 	entity      uint32
 	name        string
 	helloEntity func(uint8)
+	// extraTickets replaces mockServiceTickets for the initial reply.
+	extraTickets func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
 	// mode is the only connection mode the peer accepts and selects: 2
 	// (secure, the default when zero) or 1 (CRC, keeping CRC framing).
 	mode uint32
@@ -356,7 +358,13 @@ func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer
 		}
 		wrapped := wire.Encoder{}
 		wrapped.Bytes(encrypted)
-		extra, err := mockServiceTickets(key.value, encoded, services, cfg.mgrTTL)
+		issue := cfg.extraTickets
+		if issue == nil {
+			issue = func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
+				return mockServiceTickets(key, encoded, services, ttl)
+			}
+		}
+		extra, err := issue(key.value, encoded, cfg.mgrTTL)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -492,6 +500,9 @@ func mockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer
 	features := session.Features
 	if cfg.role == 4 {
 		features |= 1<<8 | 1<<9
+	}
+	if cfg.serverFeatures != 0 {
+		features = cfg.serverFeatures
 	}
 	ident.U64(features)
 	ident.U64(session.RequiredFeatures)

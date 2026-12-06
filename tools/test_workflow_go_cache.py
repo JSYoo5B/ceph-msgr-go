@@ -1,5 +1,5 @@
 """Every workflow restores Go caches once per job and saves them only from
-the default branch.
+trusted default-branch revisions, whose producers keep the entries alive.
 
 actions/setup-go's own cache restored GOMODCACHE and GOCACHE (`go env`) on
 every invocation, whatever cache-dependency-path chose for the key, so a job
@@ -14,19 +14,41 @@ other pull request can read, and a `/ci run` request (issue_comment or
 dispatch, which run in the default branch's scope) caches built from the
 requested pull request revision into the scope every pull request reads.
 
-The layout this test requires instead (tools/go_cache.py):
+Later every shared entry disappeared while pull requests kept missing: the
+writers ran only for dependency or workflow changes and the weekly schedule,
+and an entry keyed by go.mod/go.sum could never publish the outputs of a
+newer source revision (issue 408).
+
+The layout this test requires (tools/go_cache.py):
 
 - every actions/setup-go step sets `cache: false`, and no step uses the
   combined actions/cache action, whose post step saves on any event;
 - a job restores Go caches at most once: its first setup-go, then
   `tools/go_cache.py locate <family>`, then one actions/cache/restore of the
-  located path, key and restore-key prefix, before any other step;
+  located path, key and restore keys, before any other step;
 - a job saves them at most once, after that restore, with the same path and
-  key, only on the default branch's push or schedule events (TRUSTED), only
-  when the restore was not an exact hit, and never when the job failed or was
-  cancelled;
+  key, only from trusted default-branch code: the condition requires the
+  default branch, an event among push, schedule and manual dispatch, the
+  tested checkout's HEAD being the event's commit (the located `revision`,
+  so a `/ci run` request or a dispatch that tests another revision never
+  writes) and no exact restore, and it never runs when the job failed or
+  was cancelled;
 - each family has one writing job, and every family a job restores is
-  written by some job, so no restore waits on an entry nothing creates;
+  written by some job;
+- the producer is reachable: a family that a pull request workflow reads,
+  or that follows the tested revision (go_cache.REVISION_FAMILIES), is
+  written by a workflow that runs on every push to the default branch,
+  without a path filter, and whose save admits that push, so the next push
+  writes a lost entry again;
+- a revision family's key changes with the revision; its writer reports the
+  key it saved (`go_cache_saved`), and a job of its workflow with
+  `actions: write` prunes the entries that key superseded. That job checks
+  out only the workflow's own revision and runs only on the default branch;
+  no job that restores Go caches, and no writer workflow as a whole, has
+  `actions: write`;
+- every job that restores a revision family runs `go test` with -count=1,
+  so a result restored from another revision never stands in for a test
+  execution;
 - the locator comes from the workflow's own revision. A job whose checkouts
   all take the event's revision (the workflow's own) may run the
   workspace's `tools/go_cache.py`. A job that checks out another revision
@@ -43,17 +65,24 @@ import re
 import unittest
 from pathlib import Path
 
+import go_cache
 from test_workflow_toolchains import jobs, steps
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
-TRUSTED = ("github.ref == 'refs/heads/main' && "
-           "(github.event_name == 'push' || github.event_name == 'schedule')")
+REF = "github.ref == 'refs/heads/main'"
+TRUSTED_EVENTS = {"push", "schedule", "workflow_dispatch"}
+BOUND = "steps.go_cache.outputs.revision == github.sha"
 RESTORED = "steps.go_cache_restore.outputs.cache-hit != 'true'"
+EVENTS = re.compile(r"\(?github\.event_name == '[a-z_]+'(?: \|\| github\.event_name == '[a-z_]+')*\)?")
+SAVED = "${{ steps.go_cache_save.outcome == 'success' && steps.go_cache.outputs.key || '' }}"
 WITH = {"path": "${{ steps.go_cache.outputs.path }}", "key": "${{ steps.go_cache.outputs.key }}"}
 PREFIX = "${{ steps.go_cache.outputs.prefix }}"
 GO_PATHS = re.compile(r"go/pkg/mod|go-build|GOMODCACHE|GOCACHE|steps\.go_cache\.outputs")
+# A shell command running `go test`, after a step's `run:` or a separator.
+GO_TEST = re.compile(r"(?:^|[;&|]\s*)(?:\w+=\S*\s+)*go (?:-C \S+ )?test\b(.*)$")
+ACTIONS_WRITE = re.compile(r"(?m)^\s+actions: write\s*$")
 
 
 def field(step, key):
@@ -77,6 +106,75 @@ def uses(step, action):
 
 def is_go_cache(step):
     return GO_PATHS.search(inputs(step).get("path", "")) is not None
+
+
+def conjuncts(condition):
+    """The top-level `&&` operands of a condition."""
+    condition = condition.strip()
+    if condition.startswith("${{") and condition.endswith("}}"):
+        condition = condition[3:-2].strip()
+    parts, depth, current, index = [], 0, "", 0
+    while index < len(condition):
+        char = condition[index]
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if depth == 0 and condition.startswith("&&", index):
+            parts.append(current.strip())
+            current, index = "", index + 2
+            continue
+        current += char
+        index += 1
+    parts.append(current.strip())
+    return [part for part in parts if part]
+
+
+def save_events(condition):
+    """The events a save condition admits; None unless it is limited to the
+    default branch's own tested revision, trusted events and a restore that
+    was not exact."""
+    parts = conjuncts(condition)
+    events = None
+    for part in parts:
+        if EVENTS.fullmatch(part) and events is None:
+            events = set(re.findall(r"'([a-z_]+)'", part))
+        elif "||" in part:
+            return None
+    if not events or not events <= TRUSTED_EVENTS:
+        return None
+    if REF not in parts or BOUND not in parts or RESTORED not in parts:
+        return None
+    return events
+
+
+def triggers(text):
+    """{event: its block} of a workflow's `on:` mapping."""
+    match = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", text)
+    if not match:
+        return {}
+    return dict(re.findall(r"(?ms)^  ([a-z_]+):[ \t]*\n?(.*?)(?=^  [a-z_]+:|\Z)", match.group(1)))
+
+
+def every_main_push(text):
+    block = triggers(text).get("push")
+    if block is None or not re.search(r"(?m)^\s+branches: \[main\]\s*$", block):
+        return False
+    return not re.search(r"(?m)^\s+(?:paths|paths-ignore|branches-ignore|tags|tags-ignore):", block)
+
+
+def workflow_permissions(text):
+    match = re.search(r"(?ms)^permissions:(.*?)(?=^\S)", text)
+    return match.group(1) if match else ""
+
+
+def job_header(job):
+    """The job's own keys before its steps."""
+    return re.split(r"(?m)^    steps:\n", job, maxsplit=1)[0]
+
+
+def needs(job):
+    match = re.search(r"(?m)^    needs: (?:\[(.*)\]|(\S+))\s*$", job)
+    if not match:
+        return []
+    return [name.strip() for name in (match.group(1) or match.group(2)).split(",") if name.strip()]
 
 
 LOCATE_COMMAND = re.compile(r"(?m)(\S*?)go_cache\.py\"? locate (.+?)\s*$")
@@ -111,7 +209,7 @@ def locator_problem(where, all_steps, index):
 
 
 def job_problems(name, job_name, job):
-    """(problems, restored family or None, written family or None)."""
+    """{problems, restored family, written family, save events} of a job."""
     where = "%s %s" % (name, job_name)
     result = []
     all_steps = steps(job)
@@ -130,7 +228,7 @@ def job_problems(name, job_name, job):
         if len(found) > 1:
             result.append("%s %s Go caches %d times" % (where, what, len(found)))
     family = locate_family(all_steps[locates[0]]) if locates else None
-    restored = written = None
+    restored = written = events = None
     if restores:
         index = restores[0]
         step = all_steps[index]
@@ -145,8 +243,17 @@ def job_problems(name, job_name, job):
         problem = locator_problem(where, all_steps, locates[0]) if locates else None
         if problem:
             result.append(problem)
+        if ACTIONS_WRITE.search(job_header(job)):
+            result.append("%s: restores Go caches with actions: write" % where)
     elif locates:
         result.append("%s: locates Go caches it never restores" % where)
+    if restored in go_cache.REVISION_FAMILIES:
+        for line in job.splitlines():
+            command = GO_TEST.search(re.sub(r"^(?:- )?run: ?", "", line.strip()))
+            if command and not line.strip().startswith("#") and not re.search(r"\s-(?:list|c)\b", command.group(1)) \
+                    and not re.search(r"\s-count=1\b", command.group(1)):
+                result.append("%s: runs go test without -count=1 on the restored %s family: %s"
+                              % (where, restored, line.strip()))
     if saves:
         index = saves[0]
         step = all_steps[index]
@@ -155,13 +262,41 @@ def job_problems(name, job_name, job):
             result.append("%s: saves Go caches it did not restore first" % where)
         if inputs(step) != WITH:
             result.append("%s: the Go cache save does not save the located path under the located key" % where)
-        if not condition.startswith(TRUSTED + " && ") or RESTORED not in condition:
-            result.append("%s: the Go cache save is not limited to default-branch push or schedule runs "
-                          "without an exact restore" % where)
+        events = save_events(condition)
+        if events is None:
+            result.append("%s: the Go cache save is not limited to the default branch's own revision on push, "
+                          "schedule or dispatch without an exact restore" % where)
         if re.search(r"\b(?:always|failure|cancelled)\(\)", condition) or field(step, "continue-on-error"):
             result.append("%s: the Go cache save runs or fails without the job's checks passing" % where)
         written = family
-    return result, restored, written
+        if family in go_cache.REVISION_FAMILIES and (
+                field(step, "id") != "go_cache_save"
+                or not re.search(r"(?m)^      go_cache_saved: %s\s*$" % re.escape(SAVED), job_header(job))):
+            result.append("%s: saves the revision family %s without reporting the saved key as go_cache_saved"
+                          % (where, family))
+    return {"problems": result, "restored": restored, "written": written, "events": events or set()}
+
+
+def prune_problems(name, text, writer):
+    """Why no job of the writer's workflow prunes the entries its saved key
+    supersedes with only the workflow's own code."""
+    where = "%s %s" % (name, writer)
+    for job_name, job in jobs(text):
+        if "go_cache.py prune" not in job or writer not in needs(job) \
+                or "needs.%s.outputs.go_cache_saved" % writer not in job:
+            continue
+        result = []
+        header = job_header(job)
+        if not ACTIONS_WRITE.search(header):
+            result.append("%s %s: prunes Go caches without actions: write" % (name, job_name))
+        condition = re.search(r"(?m)^    if: (.*)$", header)
+        if not condition or REF not in conjuncts(condition.group(1)):
+            result.append("%s %s: prunes Go caches outside the default branch" % (name, job_name))
+        if any(inputs(s).get("ref") != WORKFLOW_SHA for s in steps(job) if uses(s, "actions/checkout")):
+            result.append("%s %s: prunes Go caches with a checkout of another revision than the workflow's"
+                          % (name, job_name))
+        return result
+    return ["%s: no job prunes the Go cache entries its saved key supersedes" % where]
 
 
 def problems(workflows):
@@ -169,21 +304,37 @@ def problems(workflows):
     result = []
     readers = {}
     writers = {}
+    pull_request_families = set()
     for name, text in sorted(workflows.items()):
+        pull_request = "pull_request" in triggers(text)
         for job_name, job in jobs(text):
-            found, restored, written = job_problems(name, job_name, job)
-            result += found
-            where = "%s %s" % (name, job_name)
-            if written is not None:
-                writers.setdefault(written, []).append(where)
-            elif restored is not None:
-                readers.setdefault(restored, []).append(where)
-    for family, where in sorted(writers.items()):
-        if len(where) > 1:
-            result.append("Go cache family %s has %d writers: %s" % (family, len(where), ", ".join(where)))
+            found = job_problems(name, job_name, job)
+            result += found["problems"]
+            where = (name, job_name)
+            if found["restored"] is not None and pull_request:
+                pull_request_families.add(found["restored"])
+            if found["written"] is not None:
+                writers.setdefault(found["written"], []).append((where, found["events"]))
+            elif found["restored"] is not None:
+                readers.setdefault(found["restored"], []).append(where)
+    for family, written in sorted(writers.items()):
+        names = ["%s %s" % where for where, _ in written]
+        if len(written) > 1:
+            result.append("Go cache family %s has %d writers: %s" % (family, len(written), ", ".join(names)))
+        (name, job_name), events = written[0]
+        text = workflows[name]
+        if family in pull_request_families or family in go_cache.REVISION_FAMILIES:
+            if not every_main_push(text) or "push" not in events:
+                result.append("Go cache family %s: its writer %s does not save on every push to the default branch"
+                              % (family, names[0]))
+        if family in go_cache.REVISION_FAMILIES:
+            result += prune_problems(name, text, job_name)
+            if ACTIONS_WRITE.search(workflow_permissions(text)):
+                result.append("%s: grants actions: write to every job" % name)
     for family, where in sorted(readers.items()):
         if family not in writers:
-            result.append("Go cache family %s is restored by %s but no job writes it" % (family, ", ".join(where)))
+            result.append("Go cache family %s is restored by %s but no job writes it"
+                          % (family, ", ".join("%s %s" % w for w in where)))
     return result
 
 
@@ -208,35 +359,63 @@ RESTORE = """      - name: Restore the Go caches
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
 """
+TRUSTED = REF + " && (github.event_name == 'push' || github.event_name == 'schedule')"
+CONDITION = "%s && %s && %s" % (TRUSTED, BOUND, RESTORED)
 SAVE = """      - name: Save the Go caches from the default branch
-        if: %s && %s
+        id: go_cache_save
+        if: %s
         uses: actions/cache/save@v
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
-""" % (TRUSTED, RESTORED)
+""" % CONDITION
 TOOLS = "      - run: python3 -m unittest discover -s tools -p 'test_*.py'\n"
-PRODUCT = "      - run: go test ./...\n"
+PRODUCT = "      - run: go test -count=1 ./...\n"
 # A /ci run job: the tested revision, then the locator from the workflow's.
 TESTED = ("jobs:\n  unit:\n    steps:\n      - uses: actions/checkout@v\n        with:\n"
           "          ref: ${{ inputs.ref }}\n"
           "      - uses: actions/checkout@v\n        with:\n          ref: ${{ github.workflow_sha }}\n"
           "          path: .go-cache-locator\n"
-          + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + PRODUCT + SAVE).replace(
+          + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + PRODUCT + SAVE).replace(
     "python3 tools/go_cache.py", "python3 .go-cache-locator/tools/go_cache.py")
 COPIED = ("jobs:\n  native:\n    steps:\n      - uses: actions/checkout@v\n        with:\n"
           "          ref: ${{ github.workflow_sha }}\n          path: .trusted\n"
           "      - run: |\n          cp .trusted/tools/go_cache.py \"$RUNNER_TEMP/go_cache.py\"\n"
           "      - uses: actions/checkout@v\n        with:\n          ref: ${{ inputs.ref }}\n"
-          + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + PRODUCT).replace(
+          + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + PRODUCT).replace(
     "python3 tools/go_cache.py", "python3 \"$RUNNER_TEMP/go_cache.py\"")
 
-# Basic CI's product job as this test requires it, and as it was before:
-# two cached installations, the second restoring over the first.
+# A dependency family's job as this test requires it, and Basic CI's
+# product job as it was before: two cached installations, the second
+# restoring over the first.
 BASIC = ("jobs:\n  basic:\n    steps:\n      - uses: actions/checkout@v\n"
-         + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + TOOLS + SETUP % "1.25.0" + PRODUCT + SAVE)
+         + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + TOOLS + SETUP % "1.25.0" + PRODUCT + SAVE)
 READER = ("jobs:\n  native:\n    steps:\n      - uses: actions/checkout@v\n"
-          + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + PRODUCT)
+          + SETUP % "1.27.x" + LOCATE % "tooling" + RESTORE + PRODUCT)
+# A revision family as Basic CI writes it: every push, the saved key, and
+# the prune job that keeps one entry.
+PUSHED = "on:\n  pull_request:\n  push:\n    branches: [main]\n  schedule:\n    - cron: '41 4 * * 1'\n"
+PRUNE = """  prune:
+    needs: [basic]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.basic.outputs.go_cache_saved != '' }}
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v
+        with:
+          ref: ${{ github.workflow_sha }}
+      - name: Delete the older entries
+        env:
+          KEY: ${{ needs.basic.outputs.go_cache_saved }}
+        run: python3 tools/go_cache.py prune --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" "$KEY"
+"""
+REVISION = (PUSHED + "jobs:\n  basic:\n    outputs:\n      go_cache_saved: " + SAVED + "\n    steps:\n"
+            "      - uses: actions/checkout@v\n"
+            + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + TOOLS + PRODUCT + SAVE + PRUNE)
+REVISION_READER = (PUSHED.replace("  push:\n    branches: [main]\n", "") + "jobs:\n  native:\n    steps:\n"
+                   "      - uses: actions/checkout@v\n" + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE
+                   + "      - run: go -C integration/fixture test -c -o x.test .\n")
 OLD_BASIC = """jobs:
   basic:
     steps:
@@ -268,6 +447,8 @@ OLD_VULNERABILITIES = """jobs:
             go.sum
             integration/fixture/go.sum
 """
+# Basic CI's triggers before issue 408: only dependency and workflow pushes.
+FILTERED = PUSHED.replace("    branches: [main]\n", "    branches: [main]\n    paths:\n      - '**/go.mod'\n")
 
 
 class WorkflowGoCacheTest(unittest.TestCase):
@@ -279,18 +460,36 @@ class WorkflowGoCacheTest(unittest.TestCase):
         restored = {}
         for name, text in workflows.items():
             for job_name, job in jobs(text):
-                _, family, written = job_problems(name, job_name, job)
-                restored[(name, job_name)] = (family, written)
+                found = job_problems(name, job_name, job)
+                restored[(name, job_name)] = (found["restored"], found["written"])
         self.assertEqual(restored[("ci.yml", "basic")], ("basic", "basic"))
         self.assertEqual(restored[("ci.yml", "fixture-static")], ("fixture", "fixture"))
         self.assertEqual(restored[("platform-checks.yml", "unit")][1], "platform-unit-${{ matrix.go }}")
         self.assertEqual(restored[("code.yml", "vulnerabilities")][1], "vuln-${{ matrix.id }}")
         for reader in (("native-scenarios.yml", "ceph"), ("rgw-native.yml", "native"), ("periodic.yml", "plan")):
             self.assertEqual(restored[reader], ("fixture", None))
+        for writer in ("basic", "fixture-static"):
+            self.assertEqual(prune_problems("ci.yml", workflows["ci.yml"], writer), [])
+        self.assertTrue(every_main_push(workflows["ci.yml"]))
+        self.assertTrue(every_main_push(workflows["code.yml"]))
+
+    def test_a_revision_family_key_follows_the_revision(self):
+        linux = {"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
+        go_env = {"GOMODCACHE": "/m", "GOCACHE": "/b", "GOVERSION": "go1.27.4"}
+        for family in go_cache.REVISION_FAMILIES:
+            with self.subTest(family=family):
+                first = go_cache.outputs(family, linux, go_env, "0" * 32, "a" * 40)
+                second = go_cache.outputs(family, linux, go_env, "0" * 32, "b" * 40)
+                self.assertNotEqual(first["key"], second["key"])
+                self.assertTrue(first["key"].startswith(second["prefix"].split("\n")[0]))
 
     def test_the_example_layouts_pass(self):
         self.assertEqual(problems({"ci.yml": BASIC}), [])
         self.assertEqual(problems({"ci.yml": BASIC, "n.yml": READER}), [])
+        self.assertEqual(problems({"ci.yml": REVISION, "n.yml": REVISION_READER}), [])
+        dispatch = REVISION.replace("github.event_name == 'schedule')",
+                                    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')")
+        self.assertEqual(problems({"ci.yml": dispatch}), [])
         uncached = "jobs:\n  poc:\n    steps:\n" + SETUP % "1.25.0" + PRODUCT + SETUP % "1.27.x" + PRODUCT
         self.assertEqual(problems({"p.yml": uncached}), [])
 
@@ -306,13 +505,13 @@ class WorkflowGoCacheTest(unittest.TestCase):
     def test_a_second_or_late_restore_is_refused(self):
         twice = BASIC.replace(PRODUCT, RESTORE.replace("go_cache_restore", "again") + PRODUCT, 1)
         self.assertIn("ci.yml basic restores Go caches 2 times", problems({"ci.yml": twice}))
-        late = BASIC.replace(LOCATE % "basic" + RESTORE + TOOLS, TOOLS + LOCATE % "basic" + RESTORE)
+        late = BASIC.replace(LOCATE % "tooling" + RESTORE + TOOLS, TOOLS + LOCATE % "tooling" + RESTORE)
         self.assertEqual(problems({"ci.yml": late}),
                          ["ci.yml basic: the Go cache restore does not directly follow the first setup-go "
                           "and its locate step"])
         # Restoring for the second toolchain is as late as after a go install.
-        second = BASIC.replace(LOCATE % "basic" + RESTORE, "").replace(
-            SETUP % "1.25.0", SETUP % "1.25.0" + LOCATE % "basic" + RESTORE)
+        second = BASIC.replace(LOCATE % "tooling" + RESTORE, "").replace(
+            SETUP % "1.25.0", SETUP % "1.25.0" + LOCATE % "tooling" + RESTORE)
         self.assertEqual(problems({"ci.yml": second}),
                          ["ci.yml basic: the Go cache restore does not directly follow the first setup-go "
                           "and its locate step"])
@@ -327,25 +526,90 @@ class WorkflowGoCacheTest(unittest.TestCase):
                          ["ci.yml basic: the Go cache restore is not one restore of the located path, key and prefix"])
 
     def test_an_untrusted_or_unconditional_save_is_refused(self):
-        refused = ["ci.yml basic: the Go cache save is not limited to default-branch push or schedule runs "
-                   "without an exact restore"]
-        for condition in ("github.ref == 'refs/heads/main' && " + RESTORED,
-                          "github.event_name != 'pull_request' && " + RESTORED,
-                          "(github.event_name == 'push' || github.event_name == 'schedule') && " + RESTORED,
-                          TRUSTED):
+        refused = ["ci.yml basic: the Go cache save is not limited to the default branch's own revision on push, "
+                   "schedule or dispatch without an exact restore"]
+        events = "(github.event_name == 'push' || github.event_name == 'schedule')"
+        for condition in (
+                # Any default-branch event, a pull request or a comment.
+                "%s && %s && %s" % (REF, BOUND, RESTORED),
+                "%s && github.event_name != 'pull_request' && %s && %s" % (REF, BOUND, RESTORED),
+                "%s && (github.event_name == 'push' || github.event_name == 'pull_request') && %s && %s"
+                % (REF, BOUND, RESTORED),
+                "%s && (github.event_name == 'issue_comment') && %s && %s" % (REF, BOUND, RESTORED),
+                # Another branch.
+                "%s && %s && %s" % (events, BOUND, RESTORED),
+                # A dispatch or /ci run request testing another revision.
+                "%s && %s && %s" % (TRUSTED, RESTORED, "github.event_name != 'pull_request'"),
+                "%s && %s" % (TRUSTED, RESTORED),
+                # An exact restore saved again.
+                "%s && %s" % (TRUSTED, BOUND),
+                # A disjunction that admits anything.
+                "%s || %s" % (CONDITION, "github.event_name == 'pull_request'")):
             with self.subTest(condition=condition):
-                save = BASIC.replace("        if: %s && %s\n" % (TRUSTED, RESTORED), "        if: %s\n" % condition)
+                save = BASIC.replace("        if: %s\n" % CONDITION, "        if: %s\n" % condition)
                 self.assertEqual(problems({"ci.yml": save}), refused)
         always = BASIC.replace(RESTORED, RESTORED + " && always()")
         self.assertEqual(problems({"ci.yml": always}),
                          ["ci.yml basic: the Go cache save runs or fails without the job's checks passing"])
-        missing = BASIC.replace("        if: %s && %s\n" % (TRUSTED, RESTORED), "")
+        missing = BASIC.replace("        if: %s\n" % CONDITION, "")
         self.assertEqual(problems({"ci.yml": missing}), refused)
         other = BASIC.replace("          key: ${{ steps.go_cache.outputs.key }}\n" + "", "          key: other\n")
         self.assertIn("ci.yml basic: the Go cache save does not save the located path under the located key",
                       problems({"ci.yml": other}))
         early = BASIC.replace(SAVE, "").replace(RESTORE, SAVE + RESTORE)
         self.assertIn("ci.yml basic: saves Go caches it did not restore first", problems({"ci.yml": early}))
+
+    def test_an_unreachable_producer_is_refused(self):
+        unreachable = "Go cache family basic: its writer ci.yml basic does not save on every push to the default branch"
+        # The layout before issue 408: dependency and workflow pushes only.
+        self.assertEqual(problems({"ci.yml": REVISION.replace(PUSHED, FILTERED)}), [unreachable])
+        self.assertEqual(problems({"ci.yml": REVISION.replace("  push:\n    branches: [main]\n", "")}), [unreachable])
+        scheduled = REVISION.replace(TRUSTED, REF + " && (github.event_name == 'schedule')")
+        self.assertEqual(problems({"ci.yml": scheduled}), [unreachable])
+        # A dependency family that pull requests read needs the same producer.
+        pulled = PUSHED.replace("  push:\n    branches: [main]\n", "") + BASIC
+        self.assertEqual(problems({"code.yml": pulled}),
+                         ["Go cache family tooling: its writer code.yml basic does not save on every push to the "
+                          "default branch"])
+        self.assertEqual(problems({"code.yml": PUSHED + BASIC}), [])
+        # Platform families written by the schedule alone have no pull request reader.
+        self.assertEqual(problems({"p.yml": "on:\n  workflow_call:\n" + BASIC}), [])
+
+    def test_a_revision_snapshot_that_never_advances_or_piles_up_is_refused(self):
+        unreported = REVISION.replace("    outputs:\n      go_cache_saved: " + SAVED + "\n", "")
+        self.assertEqual(problems({"ci.yml": unreported}),
+                         ["ci.yml basic: saves the revision family basic without reporting the saved key as "
+                          "go_cache_saved"])
+        unpruned = REVISION.replace(PRUNE, "")
+        self.assertEqual(problems({"ci.yml": unpruned}),
+                         ["ci.yml basic: no job prunes the Go cache entries its saved key supersedes"])
+        self.assertEqual(problems({"ci.yml": REVISION.replace("      actions: write\n", "")}),
+                         ["ci.yml prune: prunes Go caches without actions: write"])
+        self.assertEqual(problems({"ci.yml": REVISION.replace("github.ref == 'refs/heads/main' && needs",
+                                                              "needs")}),
+                         ["ci.yml prune: prunes Go caches outside the default branch"])
+        tested = REVISION.replace("          ref: ${{ github.workflow_sha }}\n      - name: Delete",
+                                  "          ref: ${{ inputs.ref }}\n      - name: Delete")
+        self.assertEqual(problems({"ci.yml": tested}),
+                         ["ci.yml prune: prunes Go caches with a checkout of another revision than the workflow's"])
+        writable = REVISION.replace("jobs:\n  basic:\n", "jobs:\n  basic:\n    permissions:\n      actions: write\n")
+        self.assertEqual(problems({"ci.yml": writable}), ["ci.yml basic: restores Go caches with actions: write"])
+        everyone = REVISION.replace("jobs:\n", "permissions:\n  actions: write\njobs:\n", 1)
+        self.assertIn("ci.yml: grants actions: write to every job", problems({"ci.yml": everyone}))
+
+    def test_a_restored_revision_family_never_replaces_test_execution(self):
+        cached = REVISION.replace(PRODUCT, "      - run: go test -json ./... > out.jsonl\n")
+        self.assertEqual(problems({"ci.yml": cached}),
+                         ["ci.yml basic: runs go test without -count=1 on the restored basic family: "
+                          "- run: go test -json ./... > out.jsonl"])
+        fixture = REVISION_READER.replace("test -c -o x.test .", "test -mod=readonly ./...")
+        self.assertEqual(problems({"ci.yml": REVISION, "n.yml": fixture}),
+                         ["n.yml native: runs go test without -count=1 on the restored basic family: "
+                          "- run: go -C integration/fixture test -mod=readonly ./..."])
+        listed = REVISION.replace(PRODUCT, "      # go test caches results\n      - run: go test -list . ./...\n")
+        self.assertEqual(problems({"ci.yml": listed}), [])
+        # A dependency family keeps its existing test commands.
+        self.assertEqual(problems({"ci.yml": BASIC.replace("go test -count=1", "go test")}), [])
 
     def test_the_locator_comes_from_the_workflow_revision(self):
         self.assertEqual(problems({"t.yml": TESTED}), [])
@@ -367,9 +631,9 @@ class WorkflowGoCacheTest(unittest.TestCase):
 
     def test_family_ownership(self):
         self.assertEqual(problems({"n.yml": READER}),
-                         ["Go cache family basic is restored by n.yml native but no job writes it"])
+                         ["Go cache family tooling is restored by n.yml native but no job writes it"])
         self.assertEqual(problems({"a.yml": BASIC, "b.yml": BASIC}),
-                         ["Go cache family basic has 2 writers: a.yml basic, b.yml basic"])
+                         ["Go cache family tooling has 2 writers: a.yml basic, b.yml basic"])
 
 
 if __name__ == "__main__":

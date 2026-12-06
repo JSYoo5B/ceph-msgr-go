@@ -57,8 +57,8 @@ import (
 // Stricter than native, for identity binding: the peer's HELLO entity type
 // must be an admitted peer type, the authenticated ticket must name that
 // entity type, an OSD's ticket ID must be the decimal of its CLIENT_IDENT
-// numeric ID and a client's CLIENT_IDENT numeric ID must be its ticket's
-// global ID, and a CLIENT_IDENT requiring a feature this acceptor does not
+// numeric ID (unless the policy reports that binding instead) and a client's
+// CLIENT_IDENT numeric ID must be its ticket's global ID, and a CLIENT_IDENT requiring a feature this acceptor does not
 // support is refused without a frame (native ignores the peer's required
 // mask). The caller's authorization runs last, before SERVER_IDENT; a denial
 // ends the handshake without a frame. No transport is published before
@@ -87,6 +87,14 @@ type AcceptPolicy struct {
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
 	// admitted; it identifies the published connection.
 	GlobalSeq func() uint64
+	// ReportOSDIdentity admits an OSD peer whose CLIENT_IDENT numeric ID is
+	// not the ID of its ticket's osd.<id>, publishing the disagreement in
+	// AcceptedPeer.IdentityBound instead of refusing the peer. The HELLO type
+	// and the ticket's entity type must still agree. A stock OSD takes a
+	// heartbeat peer's ID from the unauthenticated CLIENT_IDENT ID
+	// (OSD::handle_osd_ping); an OSD-role consumer decides what a mismatch
+	// means.
+	ReportOSDIdentity bool
 	// Authorize is the caller's admission decision on the authenticated and
 	// identified peer. It runs on the handshake goroutine without locks; a
 	// non-nil error refuses the peer. ctx ends with the handshake.
@@ -155,6 +163,10 @@ type AcceptedPeer struct {
 	// was handed to; Published reports that the connection created it.
 	Link      *Link
 	Published bool
+	// IdentityBound reports that PeerID names the ticket's entity: an OSD's
+	// ID is its ticket's osd.<id>, a client's its ticket's global ID. It is
+	// false only for an OSD peer admitted under ReportOSDIdentity.
+	IdentityBound bool
 }
 
 // AcceptStage names the handshake step an accepted connection stopped in.
@@ -734,7 +746,8 @@ func (a *acceptor) identify(refused *bool) error {
 // checkIdentity binds the HELLO entity type, the authenticated ticket and
 // the CLIENT_IDENT numeric name to one entity: an OSD's numeric name is its
 // ID (the ticket's osd.<id>), a client's its global ID (a native client
-// names itself client.<global ID> once authenticated).
+// names itself client.<global ID> once authenticated). Under
+// ReportOSDIdentity an OSD's numeric name is reported, not bound.
 func (a *acceptor) checkIdentity() error {
 	p := &a.peer
 	if p.Ticket.EntityType != uint32(p.PeerType) {
@@ -743,13 +756,18 @@ func (a *acceptor) checkIdentity() error {
 	switch p.PeerType {
 	case uint8(cephx.ServiceOSD):
 		id, err := strconv.ParseUint(p.Ticket.EntityID, 10, 32)
-		if err != nil || strconv.FormatUint(id, 10) != p.Ticket.EntityID || id != p.PeerID {
+		if err != nil || strconv.FormatUint(id, 10) != p.Ticket.EntityID {
+			return fmt.Errorf("%w: ticket osd.%s is not an OSD ID", ErrPeerIdentity, p.Ticket.EntityID)
+		}
+		if id != p.PeerID && !a.policy.ReportOSDIdentity {
 			return fmt.Errorf("%w: ticket osd.%s, identification %d", ErrPeerIdentity, p.Ticket.EntityID, p.PeerID)
 		}
+		p.IdentityBound = id == p.PeerID
 	case entityClient:
 		if p.PeerID != p.Ticket.GlobalID {
 			return fmt.Errorf("%w: ticket global ID %d, identification %d", ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
 		}
+		p.IdentityBound = true
 	default:
 		return fmt.Errorf("%w: entity type %d has no identity binding", ErrPeerIdentity, p.PeerType)
 	}

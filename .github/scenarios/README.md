@@ -324,12 +324,24 @@ assertions and an evidence family's cleanup fields are not this record.
 
 A request runs in the default branch's cache scope, so its jobs only read
 Go module and build caches: every job restores them once, before any step
-runs Go, and only default-branch push and schedule runs save them
-(`tools/go_cache.py`, checked by `tools/test_workflow_go_cache.py`). A
-requested revision never writes an entry another pull request would read.
-The cache locator itself comes from the controller's revision, like the
-result gate, so a requested head from before the locator still runs; the
-entry's key hashes that head's own go.mod and go.sum files.
+runs Go, and only a default-branch push, schedule or manual dispatch that
+tests the default branch's own commit saves them (`tools/go_cache.py`,
+checked by `tools/test_workflow_go_cache.py`). A requested revision never
+writes an entry another pull request would read. The cache locator itself
+comes from the controller's revision, like the result gate, so a requested
+head from before the locator still runs; the entry's key hashes that head's
+own go.mod and go.sum files.
+
+The fixture family the native jobs read follows the default branch's
+source: Basic CI's fixture job saves the build outputs of every
+default-branch push under that revision, and a separate job then deletes
+the family's older entries. A requested revision restores the newest entry
+with its own go.mod and go.sum, or else the newest of the family, and
+compiles only what differs. A lost entry is written again by the next
+default-branch push, or at once by dispatching Basic CI on the default
+branch. Each native job's summary reports, apart from its test time, the
+module archives and build outputs its restore provided and what it
+downloaded and compiled itself.
 
 The controller and the native workflow it calls are always the default
 branch's, also for a manual dispatch, so a change to either is first

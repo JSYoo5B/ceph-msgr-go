@@ -2,17 +2,14 @@ name: Basic CI
 
 on:
   pull_request:
+  # Runs of the default branch's own revision write the Go caches every pull
+  # request reads (tools/go_cache.py); pull requests never save. Every push
+  # publishes that revision's build outputs and recreates a lost entry, a
+  # manual dispatch on the default branch repairs one at once, and the
+  # schedule refreshes toolchain patch releases.
   workflow_dispatch:
-  # Runs on the default branch write the Go caches every pull request reads
-  # (tools/go_cache.py); pull requests never save. A push runs when the key's
-  # inputs change, the schedule refreshes toolchain patch releases.
   push:
     branches: [main]
-    paths:
-      - '**/go.mod'
-      - '**/go.sum'
-      - '.github/workflows/ci.yml'
-      - 'tools/go_cache.py'
   schedule:
     - cron: '41 4 * * 1'
 
@@ -45,6 +42,9 @@ jobs:
     name: Build, lint and unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # The key this job saved, for the prune job; empty without a save.
+      go_cache_saved: ${{ steps.go_cache_save.outcome == 'success' && steps.go_cache.outputs.key || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +70,10 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
+      - name: Record the restored Go caches
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 tools/go_cache.py census record "$RUNNER_TEMP/go-cache-census.json"
       - name: Test Python tools and validate scenarios
         # The merge proof (tools/test_merge_proof.py) takes most of this
         # suite's time, so the fixture job runs it instead; it skips here.
@@ -96,7 +100,7 @@ jobs:
         run: |
           packages=$(go list -mod=readonly ./... | sed '\|/integration$|d; \|/integration/|d')
           result=0
-          go test -mod=readonly -json -fullpath $packages > "$RUNNER_TEMP/unit-tests.jsonl" 2>&1 || result=$?
+          go test -mod=readonly -count=1 -json -fullpath $packages > "$RUNNER_TEMP/unit-tests.jsonl" 2>&1 || result=$?
           if test "$result" -ne 0; then
             python3 tools/go_test_annotations.py "$RUNNER_TEMP/unit-tests.jsonl" "$result" || true
           fi
@@ -107,7 +111,7 @@ jobs:
         run: |
           packages=$(go list -mod=readonly ./... | sed '\|/integration$|d; \|/integration/|d')
           result=0
-          go test -mod=readonly -race -json -fullpath $packages > "$RUNNER_TEMP/race-tests.jsonl" 2>&1 || result=$?
+          go test -mod=readonly -race -count=1 -json -fullpath $packages > "$RUNNER_TEMP/race-tests.jsonl" 2>&1 || result=$?
           if test "$result" -ne 0; then
             python3 tools/go_test_annotations.py "$RUNNER_TEMP/race-tests.jsonl" "$result" || true
           fi
@@ -127,8 +131,17 @@ jobs:
         run: python3 tools/fuzz_targets.py verify
       - name: Validate workflow syntax
         run: python3 tools/workflow_lint.py
+      - name: Report the Go cache work
+        id: go_cache_census
+        if: always()
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 tools/go_cache.py census report "$RUNNER_TEMP/go-cache-census.json"
+      # A revision that added no module or build output keeps the entry it
+      # restored.
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        id: go_cache_save
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -151,6 +164,9 @@ jobs:
     name: Fixture build and unit checks without a cluster
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # The key this job saved, for the prune job; empty without a save.
+      go_cache_saved: ${{ steps.go_cache_save.outcome == 'success' && steps.go_cache.outputs.key || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,6 +187,10 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
+      - name: Record the restored Go caches
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 tools/go_cache.py census record "$RUNNER_TEMP/go-cache-census.json"
       - name: Build and lint fixture tools
         run: |
           go -C integration/fixture build -mod=readonly ./...
@@ -180,7 +200,7 @@ jobs:
           CEPH_MSGR_CI_SELECTION_REPORT: ${{ runner.temp }}/native-test-selection.json
         run: |
           result=0
-          go -C integration/fixture test -mod=readonly -json -fullpath ./... > "$RUNNER_TEMP/fixture-tests.jsonl" 2>&1 || result=$?
+          go -C integration/fixture test -mod=readonly -count=1 -json -fullpath ./... > "$RUNNER_TEMP/fixture-tests.jsonl" 2>&1 || result=$?
           if test "$result" -ne 0; then
             python3 tools/go_test_annotations.py "$RUNNER_TEMP/fixture-tests.jsonl" "$result" || true
           fi
@@ -196,8 +216,15 @@ jobs:
         run: |
           python3 -m unittest discover -s tools -p 'test_merge_proof.py' -v --durations 20 2>&1 | tee "$RUNNER_TEMP/merge-proof.log"
           test "$(tail -n 1 "$RUNNER_TEMP/merge-proof.log")" = OK
+      - name: Report the Go cache work
+        id: go_cache_census
+        if: always()
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 tools/go_cache.py census report "$RUNNER_TEMP/go-cache-census.json"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && steps.go_cache_restore.outputs.cache-hit != 'true'
+        id: go_cache_save
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
@@ -228,3 +255,31 @@ jobs:
           path: ${{ runner.temp }}/native-test-selection.json
           retention-days: 7
           if-no-files-found: warn
+
+  # The Go cache entries the writers above superseded: both families follow
+  # the tested revision, so each trusted revision saves a new entry and this
+  # job deletes the family's older default-branch entries
+  # (tools/go_cache.py prune). Only this job may write to the Actions cache
+  # API; it runs the workflow's own locator and no tested code.
+  go-cache-prune:
+    needs: [basic, fixture-static]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.basic.outputs.go_cache_saved != '' || needs.fixture-static.outputs.go_cache_saved != '') }}
+    name: Prune superseded Go caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: tools/go_cache.py
+          sparse-checkout-cone-mode: false
+      - name: Delete the older entries of each saved family
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASIC_KEY: ${{ needs.basic.outputs.go_cache_saved }}
+          FIXTURE_KEY: ${{ needs.fixture-static.outputs.go_cache_saved }}
+        run: python3 tools/go_cache.py prune --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" "$BASIC_KEY" "$FIXTURE_KEY"
