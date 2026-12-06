@@ -1,16 +1,18 @@
 // Package monrole is the contract for the MON daemon role (protocol stage 3,
 // SPEC.md "Protocol stages"): the sessions, authentication and messages a MON
 // endpoint uses with other daemons and clients, and the boundary between this
-// library and the consumer that implements a monitor above it. No MON-role
-// path is implemented yet; the package holds only this contract, which the
-// implementation follows and which moves into the doc comments of that code as
-// it lands.
+// library and the consumer that implements a monitor above it. Part 1
+// (sessions and authentication) is implemented, and its contract now lives in
+// the doc comments of that code (listed under "Part 1"). This package keeps the
+// shared source facts and the contract of parts 2 and 3, which moves into the
+// doc comments of their code as it lands.
 //
 // The contract has three implementation parts: sessions and authentication,
 // MON-to-MON quorum and store synchronization, and client and daemon service
 // traffic at an accepting MON. Statements that are choices rather than source
 // facts are marked Decision. Every other statement is derived from the pinned
-// sources below; no native observation was made for it (see "Unverified").
+// sources below; the part-1 native observations are listed under "Part 1" and
+// "Unverified", which also names what was not observed.
 //
 // # Sources
 //
@@ -283,6 +285,18 @@
 //     the legacy-command check of Monitor::handle_command (line 3602) and OSD
 //     and MDS service decisions on other session types. Admission-only on
 //     MON-peer sessions.
+//   - The CRUSH-generation bits CRUSH_TUNABLES (18), CRUSH_TUNABLES2 (25),
+//     CRUSH_V2 (36), CRUSH_TUNABLES3 (41), CRUSH_V4 (48) and CRUSH_TUNABLES5
+//     (58). OSDMonitor::update_msgr_features (mon/OSDMonitor.cc lines
+//     1094-1112) raises the MON, OSD, CLIENT and MDS policies' required masks
+//     to what the OSDMap's CRUSH map needs (OSDMap::get_features), so a stock
+//     MON's handshake requirement of a MON peer is more than SERVER_LUMINOUS
+//     once its OSDMap is active. A stock Tentacle fixture required
+//     0x0401020002040000 (bits 18, 25, 41, 48 and 58) of the Go MON-peer
+//     connector (observed, TestCephMonRoleIntegration); CRUSH_V2 follows once
+//     a rule needs it. They select CRUSH encodings inside OSDMap, which are
+//     consumer bytes here. Admission-only on MON-peer sessions
+//     (session.MonPeerFeatures).
 //
 // Until a bit is advertised, a stock peer's OP_MISSING_FEATURES, NAK, ignored
 // sync request or IDENT_MISSING_FEATURES is a reported refusal outcome, never
@@ -440,15 +454,29 @@
 //
 // # Part 1: sessions and authentication
 //
+// Implemented. The contract of each item is in the doc comments of its code:
+// the lossless MON-peer registry, connector and acceptor (session.Lossless,
+// session.Link and the acceptor in internal/session), the MON-peer and
+// MON-to-MGR authorizers and the MON-peer verifier
+// (cephx.NewMonPeerAuthorizer, cephx.NewMonMgrAuthorizer,
+// cephx.NewMonPeerVerifier), the AUTH_MODE_MON server (cephx.MonAuthServer
+// with the consumer's cephx.MonKeyServer), the mon-mgrc connector
+// (session.HandshakeMonMgrc), and the public endpoint (cephmsgr.MonEndpoint,
+// its MonListener, MonPeer and MonMgrSession). The evidence is
+// TestMonRoleNativeTranscript and TestMonRoleNativeRefusals (internal/cephx),
+// TestLosslessFramesMatchNativeAssembly (internal/session) and
+// TestCephMonRoleIntegration (integration). The scope below is the
+// requirement those satisfy.
+//
 // Required scope:
 //
 //  1. A MON-role listener over the internal/session Accept, with the
 //     per-peer-type policy of the first section. MON peers are not lossy: the
 //     resumption, full reset and partial reset of "Session reset and
 //     resumption", WAIT and the connection race of
-//     ProtocolV2::handle_existing_connection and reuse_connection. The current
-//     Accept implements only the stateless server and sends SESSION_RESET to
-//     every reconnect. A stock MON resumes MON-peer sessions by cookie under
+//     ProtocolV2::handle_existing_connection and reuse_connection. Every other
+//     peer type keeps the stateless server, which answers every reconnect
+//     with SESSION_RESET. A stock MON resumes MON-peer sessions by cookie under
 //     lossless_peer_reuse, so this part implements that resumption for
 //     MON-peer sessions; SPEC.md "Messenger and CephX" scopes the absence of
 //     cookie resume to CLIENT sessions, which stay stateless here.
@@ -457,9 +485,8 @@
 //     native does.
 //  3. A CephX profile for the all-ones secret ID, admitted only for service
 //     MON and only against the consumer's mon. secret. The internal/cephx
-//     ServiceVerifier refuses it today (RefusedGeneralSecret), and that
-//     refusal stays for every other service. Global ID 0 is expected in a
-//     MON-peer ticket.
+//     ServiceVerifier keeps refusing it (RefusedGeneralSecret) for every
+//     other service. Global ID 0 is expected in a MON-peer ticket.
 //  4. The MON-to-MGR authorizer builder (mon. name, global ID 0,
 //     consumer-supplied MGR rotating secret and its ID), and the mon-mgrc
 //     connector policy.
@@ -693,9 +720,14 @@
 //
 // # Unverified
 //
-// Everything above is source-derived. No native observation was made for this
-// contract: neither whether a stock quorum admits a MON peer that advertises
-// exactly the admission-only bits above, nor any feature mask a stock Tentacle
-// quorum actually computes (it depends on its compat set and MonMap), nor the
-// partial-reset race on a MON-peer session.
+// Observed natively for part 1 (TestCephMonRoleIntegration, a three-MON
+// Tentacle fixture): the stock MONs admit a Go MON peer advertising the
+// MON-peer mask with the CRUSH-generation bits above; a stock MGR admits the
+// mon-mgrc session; a stock OSD and MDS refuse the Go listener's mask
+// (PGID64, and OSDENC for the OSD), as part 3 expects. Not observed: the
+// feature mask a stock quorum computes for a different compat set or MonMap,
+// the WAIT, race and partial-reset continuations on a stock MON-peer session
+// (native frame vectors and synthetic sessions cover them), and a stock MON
+// that dials a Go listener first, since a stock MON dials only the members
+// of its MonMap.
 package monrole
