@@ -25,22 +25,70 @@ import (
 // so MOSDAlive, MOSDFull, MOSDPGCreated, MOSDPGReadyToMerge and both purged
 // snaps messages are 1/1 on the wire.
 const (
-	OSDPingMessage                uint16 = 70
-	OSDBootMessage                uint16 = 71
-	OSDFailureMessage             uint16 = 72
-	OSDAliveMessage               uint16 = 73
-	OSDMarkMeDownMessage          uint16 = 74
-	OSDFullMessage                uint16 = 75
-	MonGetPurgedSnapsMessage      uint16 = 76
+	// OSDPingMessage is sent and received: MOSDPing on heartbeat sessions,
+	// header 5/4 both ways (messages/MOSDPing.h); any other header is refused.
+	OSDPingMessage uint16 = 70
+
+	// OSDBootMessage is sent: MOSDBoot with header 7/7 (messages/MOSDBoot.h).
+	OSDBootMessage uint16 = 71
+
+	// OSDFailureMessage is sent: MOSDFailure with header 4/4
+	// (messages/MOSDFailure.h).
+	OSDFailureMessage uint16 = 72
+
+	// OSDAliveMessage is sent: MOSDAlive with header 1/1, the class default 1/0
+	// as Message::encode writes it.
+	OSDAliveMessage uint16 = 73
+
+	// OSDMarkMeDownMessage is sent and received: MOSDMarkMeDown with header 4/3
+	// (messages/MOSDMarkMeDown.h); the MON's echo is received with exactly that
+	// header.
+	OSDMarkMeDownMessage uint16 = 74
+
+	// OSDFullMessage is sent: MOSDFull with header 1/1, the class default 1/0 as
+	// Message::encode writes it.
+	OSDFullMessage uint16 = 75
+
+	// MonGetPurgedSnapsMessage is sent: MMonGetPurgedSnaps with header 1/1, the
+	// class default 1/0 as Message::encode writes it.
+	MonGetPurgedSnapsMessage uint16 = 76
+
+	// MonGetPurgedSnapsReplyMessage is received: MMonGetPurgedSnapsReply with
+	// header 1/1 exactly, the class default 1/0 as Message::encode writes it.
 	MonGetPurgedSnapsReplyMessage uint16 = 77
-	OSDPGTempMessage              uint16 = 78
-	OSDBeaconMessage              uint16 = 79
-	OSDPGCreatedMessage           uint16 = 116
-	OSDPGCreate2Message           uint16 = 120
-	OSDScrub2Message              uint16 = 121
-	OSDPGReadyToMergeMessage      uint16 = 122
-	OSDMarkMeDeadMessage          uint16 = 123
-	OSDForceRecoveryMessage       uint16 = 151
+
+	// OSDPGTempMessage is sent: MOSDPGTemp with header 2/1
+	// (messages/MOSDPGTemp.h).
+	OSDPGTempMessage uint16 = 78
+
+	// OSDBeaconMessage is sent: MOSDBeacon with header 3/1
+	// (messages/MOSDBeacon.h).
+	OSDBeaconMessage uint16 = 79
+
+	// OSDPGCreatedMessage is sent: MOSDPGCreated with header 1/1, the class
+	// default 1/0 as Message::encode writes it.
+	OSDPGCreatedMessage uint16 = 116
+
+	// OSDPGCreate2Message is received: MOSDPGCreate2 with header 2/1 exactly
+	// (messages/MOSDPGCreate2.h).
+	OSDPGCreate2Message uint16 = 120
+
+	// OSDScrub2Message is received: MOSDScrub2 with header 1/1 exactly
+	// (messages/MOSDScrub2.h).
+	OSDScrub2Message uint16 = 121
+
+	// OSDPGReadyToMergeMessage is sent: MOSDPGReadyToMerge with header 1/1, the
+	// class default 1/0 as Message::encode writes it.
+	OSDPGReadyToMergeMessage uint16 = 122
+
+	// OSDMarkMeDeadMessage is sent: MOSDMarkMeDead with header 1/1
+	// (messages/MOSDMarkMeDead.h).
+	OSDMarkMeDeadMessage uint16 = 123
+
+	// OSDForceRecoveryMessage is received: MOSDForceRecovery with header 2/2
+	// exactly; the 1/1 form a pinned MON writes only to a session without
+	// SERVER_MIMIC is refused (messages/MOSDForceRecovery.h).
+	OSDForceRecoveryMessage uint16 = 151
 )
 
 // Structure versions of the raw nested structures, from
