@@ -4,7 +4,7 @@ import "testing"
 
 // TestFeatureMasksByRole pins what each session role and opt-in profile
 // advertises (supported) and requires of the peer (required) in ClientIdent,
-// and the MGR acceptor in ServerIdent,
+// the MGR acceptor in ServerIdent and the MON-role endpoint in both,
 // against the bit names of Ceph v20.2.4 include/ceph_features.h. A bit is
 // advertised only when the codec or admission rule it promises is
 // implemented; a Messenger feature bit does not establish a release family,
@@ -68,6 +68,20 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// of every server (admission only), and requires MSG_ADDR2 alone,
 		// as native stateless_server(0) does.
 		{"MGR acceptor to client", [2]uint64{MgrClientPeerFeatures, MgrClientPeerRequiredFeatures}, [2]uint64{0x2a00040010a0b237, 0x0800000000000000}},
+		// A MON-role endpoint to a MON peer (connector and acceptor): the
+		// base, PGID64 (9), the CRUSH admission bits 18, 25, 36, 41, 48 and
+		// 58, and the quorum bits SERVER_KRAKEN (14), SERVER_OCTOPUS (16),
+		// SERVER_PACIFIC (20), SERVER_LUMINOUS (21), SERVER_REEF (31),
+		// SERVER_QUINCY (33), OSDMAP_ENC (39), SERVER_SQUID (49) and
+		// SERVER_TENTACLE (50); required is native
+		// lossless_peer_reuse(SERVER_LUMINOUS) (bit 21 alone) and MSG_ADDR2.
+		{"MON role to MON peer", [2]uint64{MonPeerFeatures, MonPeerRequiredFeatures}, [2]uint64{0x2e07069292b5c036, 0x0800000000200000}},
+		// A MON acceptor to a client adds OSDREPLYMUX (12) and requires
+		// MSG_ADDR2 alone (stateless_server(0)).
+		{"MON acceptor to client", [2]uint64{MonClientPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a00040010809036, 0x0800000000000000}},
+		// mon-mgrc adds UID (0) and PGID64 (9), which DaemonServer requires
+		// of a MON.
+		{"mon-mgrc", [2]uint64{MonMgrcFeatures, RequiredFeatures}, [2]uint64{0x2a00040010808237, 0x0800000000000000}},
 	} {
 		if row.got != row.want {
 			t.Errorf("%s: supported/required %#016x/%#016x, want %#016x/%#016x", row.profile, row.got[0], row.got[1], row.want[0], row.want[1])
