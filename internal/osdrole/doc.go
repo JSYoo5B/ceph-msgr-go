@@ -836,19 +836,25 @@
 //
 // Part 1 is implemented in package cephmsgr: OSDDaemon (osd_daemon.go) for
 // the osd.<id> identity and the MON control channel, OSDManagerSession
-// (osd_manager.go) for the MGR session, and OSDHeartbeatSession and
+// (osd_manager.go) for the MGR session, OSDHeartbeatSession and
 // OSDHeartbeatListener (osd_heartbeat.go) for the back and front heartbeat
-// channels. Their session masks are internal/session osd_role_features.go
-// and their codecs internal/msgr osd_control.go and osd_ping.go. The doc
-// comments of that code are the part's contract: identity binding, send
-// outcomes, inbound ordering and bounds, session ends and Close. The
-// sections above remain the source facts that contract rests on.
+// channels, and OSDPeerListener (osd_peer_listener.go) for the public and
+// cluster acceptors, which share the heartbeat listener's accept loop
+// (osd_listener.go). Their session masks are internal/session
+// osd_role_features.go and their codecs internal/msgr osd_control.go and
+// osd_ping.go. The doc comments of that code are the part's contract:
+// identity binding, send outcomes, inbound ordering and bounds, session
+// ends and Close. The sections above remain the source facts that contract
+// rests on.
 //
-// The public and cluster acceptors of the first section are not part of it.
-// A stock peer opens those sessions for client operations (part 4) and for
-// peering, replication, recovery and scrub (parts 2, 3 and 5), so they land
-// with those parts; until then a consumer that boots an OSD serves its
-// public and cluster addresses itself.
+// The public and cluster acceptors of part 1 verify OSD service authorizers
+// and publish a peer only after CLIENT_IDENT, SERVER_IDENT and the
+// consumer's Authorize, with the ticket's identity, the caps and the
+// negotiated features beside the session. They carry no traffic of their
+// own: client operations (part 4) and peering, replication, recovery and
+// scrub (parts 2, 3 and 5) add the messages, and part 2 adds the lossless
+// cluster policy ("Decision (session)"). Until then every acceptor runs the
+// repository's stateless server policy and delivers inbound messages raw.
 //
 // Evidence and its limits are stated beside each test: native codec and
 // authorizer vectors in internal/msgr osd_role_native_test.go and
@@ -859,12 +865,17 @@
 // session with MPGStats, heartbeat in both directions with a stock OSD
 // (its dump_osd_network, its failure report from withheld replies,
 // YOU_DIED to a down OSD and to an ID outside the OSDMap, refusal of a
-// connection without an authorizer), and service ticket expiry and
-// reconnection on live heartbeat sessions. It runs on one IPv4 network, so
-// a separate cluster network and IPv6 remain unverified; back and front are
-// told apart by endpoint, not network. A ping with a wrong fsid is shown to
-// be dropped both by the order of replies and by the stock OSD's debug_osd
-// 20 log line.
+// connection without an authorizer), service ticket expiry and
+// reconnection on live heartbeat sessions, and the Go public and cluster
+// acceptors verifying a stock-issued OSD service ticket. A ping with a
+// wrong fsid is shown to be dropped both by the order of replies and by the
+// stock OSD's debug_osd 20 log line. The finite fixtures above need no
+// stock peer to open a public or cluster session (a stock peer does so for
+// client operations and peering), so the Go-built OSD connector is the
+// peer there. The profiles are secure/aes256k and CRC/aes on one IPv4
+// network: back and front, public and cluster are told apart by endpoint,
+// as ceph osd dump shows them; a separate cluster network and IPv6 are
+// unverified profiles.
 //
 // The PG-dependent control messages (MOSDPGTemp without forced,
 // MOSDPGCreated, MOSDPGReadyToMerge) need the Go OSD as a PG's acting
