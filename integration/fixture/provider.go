@@ -73,6 +73,9 @@ type fixtureCluster struct {
 	mgrPeerMDS *mgrPeerMDSScope
 	// mdsRoleFailed are the GIDs the MDS role control failed (mds_role.go).
 	mdsRoleFailed map[string]bool
+	// mdsRoleFrozen are the GIDs the MDS role control froze and has not
+	// thawed yet.
+	mdsRoleFrozen map[string]bool
 	// mdsRoleFuse owns the ceph-fuse helper of the MDS role's stock client
 	// (mds_role_fuse.go).
 	mdsRoleFuse *mdsRoleFuseScope

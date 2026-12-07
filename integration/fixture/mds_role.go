@@ -32,8 +32,15 @@ import (
 //	            client.admin; records the return code, status and output
 //	fail <gid>  the native `ceph mds fail <gid>`, once per GID: the stock
 //	            MON fails that daemon and blocklists its addresses
-//	restore     confirm that the owned filesystem is ready again with its
-//	            stock MDS active (cephfs.Filesystem.WaitReady and MDSStatus)
+//	freeze <gid>
+//	            the native `ceph mds freeze <gid> yes`: the MON neither
+//	            promotes that standby (FSMap::get_available_standby skips a
+//	            frozen daemon) nor drops it for a missed beacon
+//	thaw <gid>  the native `ceph mds freeze <gid> no`, for a GID this
+//	            control froze
+//	restore     thaw every GID still frozen by this control, then confirm
+//	            that the owned filesystem is ready again with its stock MDS
+//	            active (cephfs.Filesystem.WaitReady and MDSStatus)
 //	objects <pool>:<namespace>:<object>
 //	            read one object back through native librados and the rados
 //	            CLI of the client container, as client.admin: its bytes,
@@ -168,7 +175,7 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 	switch {
 	case (action == "fs-dump" || action == "fs-status" || action == "restore") && argument == "":
 	case action == "tell" && mdsRoleName.MatchString(argument):
-	case action == "fail" && mdsRoleGID.MatchString(argument):
+	case (action == "fail" || action == "freeze" || action == "thaw") && mdsRoleGID.MatchString(argument):
 	case action == "objects" && mdsRoleObject.MatchString(argument):
 	default:
 		return errors.New("invalid MDS role action or argument")
@@ -186,7 +193,11 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		}
 		c.mdsRoleFailed[argument] = true
 	}
-	bounds := map[string]time.Duration{"fs-dump": 30 * time.Second, "fs-status": 60 * time.Second, "tell": 2 * time.Minute, "fail": 30 * time.Second, "restore": 4 * time.Minute, "objects": 2 * time.Minute}
+	if action == "thaw" && !c.mdsRoleFrozen[argument] {
+		return fmt.Errorf("MDS GID %s was not frozen by this control", argument)
+	}
+	bounds := map[string]time.Duration{"fs-dump": 30 * time.Second, "fs-status": 60 * time.Second, "tell": 2 * time.Minute, "fail": 30 * time.Second,
+		"freeze": 30 * time.Second, "thaw": 30 * time.Second, "restore": 5 * time.Minute, "objects": 2 * time.Minute}
 	call, stop := context.WithTimeout(ctx, bounds[action])
 	defer stop()
 	var err error
@@ -199,8 +210,25 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 		r.Tell, err = c.mdsRoleTell(call, argument)
 	case "fail":
 		_, err = c.cluster.Ceph(call, "mds", "fail", argument)
+	case "freeze":
+		if c.mdsRoleFrozen == nil {
+			c.mdsRoleFrozen = map[string]bool{}
+		}
+		// Recorded before the command, so restore thaws a GID whose
+		// freeze the MON applied although the reply was lost.
+		c.mdsRoleFrozen[argument] = true
+		_, err = c.cluster.Ceph(call, "mds", "freeze", argument, "yes")
+	case "thaw":
+		err = c.mdsRoleThaw(call, argument)
 	case "restore":
-		r.Active, err = mdsRoleRestore(call, s.fs)
+		for gid := range c.mdsRoleFrozen {
+			if err = c.mdsRoleThaw(call, gid); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			r.Active, err = mdsRoleRestore(call, s.fs)
+		}
 	case "objects":
 		r.Objects, err = c.mdsRoleObjects(call, argument)
 	}
@@ -213,6 +241,15 @@ func (c *fixtureCluster) controlMDSRole(ctx context.Context, out string, fields 
 var _ = defineRequestControl("mds-role", controlAfterRanked, (*fixtureCluster).controlMDSRole)
 
 var _ = collectDiagnosticFiles(mdsRoleReceipt)
+
+// mdsRoleThaw unfreezes gid and forgets it.
+func (c *fixtureCluster) mdsRoleThaw(ctx context.Context, gid string) error {
+	if _, err := c.cluster.Ceph(ctx, "mds", "freeze", gid, "no"); err != nil {
+		return err
+	}
+	delete(c.mdsRoleFrozen, gid)
+	return nil
+}
 
 func (c *fixtureCluster) mdsRoleJSON(ctx context.Context, args ...string) (json.RawMessage, error) {
 	data, err := c.cluster.Ceph(ctx, args...)
