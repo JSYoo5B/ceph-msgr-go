@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -846,5 +847,30 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 			t.Fatalf("round %d: state %+v", round, s)
 		}
 		c.Close()
+	}
+}
+
+// A frame of exactly MaxFrameSize, header included, is delivered under the
+// default MaxBufferedBytes: the inbound queue counts each message's
+// segments plus 64 bytes, and the default leaves room for that.
+func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
+	const limit = 4096
+	server, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{MaxFrameSize: limit})
+	client := dialingCluster(t, "7", []OSDAddress{unusedAddress(t, 77)}, OSDClusterOptions{MaxFrameSize: limit})
+	out, err := client.Dial(bounded(t), serverAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := bytes.Repeat([]byte{7}, limit-41)
+	if _, err := out.Send(bounded(t), 1, OSDClusterOutbound{Raw: &MonOutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
+		t.Fatal(err)
+	}
+	m := nextCluster(t, in)
+	if m.Type != 0x99 || !bytes.Equal(m.Front, front) {
+		t.Fatalf("delivered type %#x, %d front bytes", m.Type, len(m.Front))
 	}
 }
