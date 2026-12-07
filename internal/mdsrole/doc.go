@@ -17,9 +17,9 @@
 // metadata object traffic; client traffic at an accepting MDS; and inter-rank
 // coordination and rank services. Statements that are choices rather than
 // source facts are marked Decision. Every other statement is derived from the
-// pinned sources below; except where parts 1 and 3 and the codec vectors of
-// parts 2 and 4 say otherwise, no native run was made for it (see
-// "Unverified").
+// pinned sources below; except where parts 1 and 3, and the codec vectors
+// and native evidence of parts 2 and 4, say otherwise, no native run was made
+// for it (see "Unverified").
 //
 // # Sources
 //
@@ -539,6 +539,23 @@
 // message-specific consumer validation (for example tid, attempt or epoch
 // fields of individual messages) outside this contract.
 //
+// Native evidence (integration/mds_role_peer_test.go, the stock MDS of the
+// pinned image beside a Go rank 1 of the same filesystem): the stock rank 0
+// opened an MDS-peer session to the Go messenger; a directory pinned to rank 1
+// and a second one exported through the stock admin socket (`export dir`)
+// each delivered exactly MExportDirDiscover, MExportDirPrep, MExportDir and
+// MExportDirFinish, and rank 0's subtree map gave both to mds.1; two
+// transport breaks during the second export resumed the session, each
+// message delivered once in the same generation, and rank 0 completed the
+// export without MExportDirCancel. A failover of the stock rank 0 reached the
+// Go messenger on a new connection with its MMDSMap, MMDSResolve and weak
+// MMDSCacheRejoin, which the consumer answered, and rank 0 returned to
+// up:active. A Go rank restarted with a fresh nonce and a new GID was
+// reached by rank 0 on new sessions only, and nothing written to the
+// previous instance was delivered to it. Not observed: the same-address
+// restart above; any client request at the Go rank (it neither serves nor
+// forwards them in that profile).
+//
 // # Part 3: role-authenticated journal and metadata object traffic
 //
 // The MDS's Objecter shares the MDS messenger (MDSRank::MDSRank), so its OSD
@@ -631,6 +648,22 @@
 // message. Session state, capabilities, leases, locking and every reply's
 // content stay with the consumer.
 //
+// Native evidence (integration/mds_role_clients_test.go, stock ceph-fuse of
+// the pinned image against a Go rank 0 whose consumer answers a bounded
+// request subset): ceph-fuse mounted the Go rank and observed the
+// consumer's root inode (stat), an empty listing, ENOENT for a lookup and
+// EROFS for mkdir, and closed its session on unmount; client.admin and the
+// client's global ID were delivered beside every message. A transport break
+// when the mount's GETATTR arrived resumed the stateful_server session in the
+// same generation and the request was delivered once. A killed client's
+// session stayed in standby until the consumer marked its address vector
+// down, while a new instance (new address vector and global ID) opened a new
+// session of generation 1. After `ceph mds fail` moved rank 0 to a second Go
+// daemon, the still mounted client sent it MClientReconnect 5 on a new
+// session, the consumer answered OPEN, and the same calls gave the same
+// outcome. Not observed: capabilities, leases, snap realms, forwards and
+// writes of a stock client; MClientReclaim; the kernel client.
+//
 // # Part 5: inter-rank coordination and rank services
 //
 // Messages a rank exchanges with every other active rank outside the cache and
@@ -688,19 +721,19 @@
 //
 // # Unverified
 //
-// Everything above but parts 1 and 3 is source-derived from the pinned
-// files; no native run was made for it. Parts 2 and 4 have native codec
-// vectors (internal/mds) and their sessions are unit-tested between Go
-// peers (cephmsgr mds_messenger_test.go, internal/session
-// lossless_server_test.go); no stock MDS or client has opened a session with
-// them. Part 3 is not observed against a
+// Everything above but parts 1 and 3 and the native evidence of parts 2 and
+// 4 is source-derived from the pinned files; no native run was made for it.
+// Parts 2 and 4 have native codec vectors (internal/mds), their sessions are
+// unit-tested between Go peers (cephmsgr mds_messenger_test.go,
+// internal/session lossless_server_test.go), and only the stock exchanges
+// named in their native evidence were observed; frame vectors and
+// transcripts do not exist. Part 3 is not observed against a
 // stock MDS's own object traffic (the reference is the pinned source), on
 // data pools, on an erasure-coded pool, or with a map change during a
-// request. Not observed: the exact message sequence of a
-// stock export to or rejoin with a fake rank; the stock reaction to partial
-// mds_features claims; the MDS-peer partial-reset and restart continuations on
-// a stock session; whether a stock rank's handlers tolerate a message carried
-// to a same-address restarted rank; which header versions and feature
+// request. Not observed: the stock reaction to partial
+// mds_features claims; the MDS-peer partial-reset continuation on a stock
+// session; whether a stock rank's handlers tolerate a message carried to a
+// same-address restarted rank; which header versions and feature
 // requirements the Linux kernel client uses (its source is not part of the
 // pinned tree); and whether a stock MGR, MON or MDS refuses an MDS-role
 // session that advertises exactly the admission-only bits above.
