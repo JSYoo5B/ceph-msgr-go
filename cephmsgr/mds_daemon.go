@@ -194,12 +194,12 @@ const entityMDS = 0x02
 // mdsRole is the MDS role's part of a MON control channel.
 type mdsRole struct {
 	addresses       []msgr.Address
-	name            atomic.Uint64
+	naming          atomic.Pointer[mdsNaming]
 	maxInboundBytes uint64
 }
 
 func (r *mdsRole) identity(supported, required uint64) session.DaemonIdentity {
-	return session.DaemonIdentity{EntityType: entityMDS, ID: r.name.Load(), Addresses: r.addresses, Supported: supported, Required: required}
+	return session.DaemonIdentity{EntityType: entityMDS, ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
 func (r *mdsRole) monitorIdentity() session.DaemonIdentity {
@@ -278,7 +278,7 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 		return nil, err
 	}
 	role := &mdsRole{addresses: wireAddresses(options.Addresses), maxInboundBytes: limit}
-	role.name.Store(MDSRankNone)
+	role.naming.Store(&mdsNaming{name: MDSRankNone})
 	d, err := startDaemon(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
@@ -303,7 +303,7 @@ func (m *MDSDaemon) State() MDSDaemonState {
 	m.core.mu.Lock()
 	state.Monitor.Features = m.core.monFeatures
 	m.core.mu.Unlock()
-	state.MessengerName = m.role.name.Load()
+	state.MessengerName = m.role.naming.Load().name
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state
 }
@@ -321,16 +321,34 @@ func (m *MDSDaemon) SetMessengerName(name uint64) error {
 	if name != MDSRankNone && name > math.MaxInt32 && name != m.Identity().GlobalID {
 		return fmt.Errorf("ceph: MDS messenger name %d is neither MDSRankNone, a rank nor the daemon's global ID", name)
 	}
-	if m.role.name.Swap(name) != name {
-		if n := m.messenger.Load(); n != nil {
-			n.renamed()
+	for {
+		old := m.role.naming.Load()
+		if old.name == name {
+			return nil
 		}
+		if m.role.naming.CompareAndSwap(old, &mdsNaming{name: name, epoch: old.epoch + 1}) {
+			break
+		}
+	}
+	if n := m.messenger.Load(); n != nil {
+		n.renamed()
 	}
 	return nil
 }
 
 // MessengerName returns the name later sessions present.
-func (m *MDSDaemon) MessengerName() uint64 { return m.role.name.Load() }
+func (m *MDSDaemon) MessengerName() uint64 { return m.role.naming.Load().name }
+
+// mdsNaming is the messenger name and its epoch, which grows with every
+// change: a session identified under a name changed away and back has an
+// older epoch than the current one.
+type mdsNaming struct{ name, epoch uint64 }
+
+// nameOf is LosslessConfig.NameOf of the MDS messenger.
+func (r *mdsRole) nameOf() (name, epoch uint64) {
+	n := r.naming.Load()
+	return n.name, n.epoch
+}
 
 // WaitRotatingKeys waits for a published set of rotating MDS service secrets
 // whose Generation exceeds after. ctx bounds only this wait.

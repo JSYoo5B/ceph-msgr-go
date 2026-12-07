@@ -152,10 +152,11 @@ type LosslessConfig struct {
 	// Name is this endpoint's numeric name, sent as the CLIENT_IDENT and
 	// SERVER_IDENT gid (a MON's rank). NameOf, when set, replaces it in the
 	// CLIENT_IDENT this endpoint sends and is read at each one (an MDS's
-	// messenger name changes with the rank it holds); the SERVER_IDENT gid
-	// is AcceptPolicy.ServerID.
+	// messenger name changes with the rank it holds), together with an
+	// epoch that changes with every name change, recorded as
+	// LinkIdentity.NameEpoch; the SERVER_IDENT gid is AcceptPolicy.ServerID.
 	Name   uint64
-	NameOf func() uint64
+	NameOf func() (name, epoch uint64)
 	// Addresses is this endpoint's address vector, sent in CLIENT_IDENT and
 	// SESSION_RECONNECT; its msgr2 entry decides connection races.
 	Addresses []msgr.Address
@@ -404,8 +405,10 @@ type LinkIdentity struct {
 	PeerGlobalSeq uint64
 	Features      uint64
 	// Name is this endpoint's numeric name presented in the CLIENT_IDENT
-	// or SERVER_IDENT that began this generation.
-	Name uint64
+	// or SERVER_IDENT that began this generation, and NameEpoch the epoch
+	// of that name (LosslessConfig.NameOf, AcceptPolicy.ServerEpoch): a
+	// name changed away and back has another epoch.
+	Name, NameEpoch uint64
 	// PeerRestarted reports, on the accepting side, that the CLIENT_IDENT
 	// beginning this generation carried a client cookie different from the
 	// session it replaced (a restarted peer instance).
@@ -464,7 +467,7 @@ type Link struct {
 	clientCookie, serverCookie uint64
 	connectSeq, peerGlobalSeq  uint64
 	globalSeq                  uint64
-	identName                  uint64 // the name the last CLIENT_IDENT presented
+	identName, identEpoch      uint64 // the name the last CLIENT_IDENT presented, and its epoch
 	inSeq, outSeq              uint64
 	resumes, resets            uint64
 
@@ -1044,11 +1047,11 @@ func (l *Link) clientIdentLocked() (msgr.Frame, error) {
 	}
 	l.beginSessionLocked()
 	cfg := l.reg.config
-	name := cfg.Name
+	name, epoch := cfg.Name, uint64(0)
 	if cfg.NameOf != nil {
-		name = cfg.NameOf()
+		name, epoch = cfg.NameOf()
 	}
-	l.identName = name
+	l.identName, l.identEpoch = name, epoch
 	e := wire.Encoder{}
 	msgr.EncodeAddresses(&e, cfg.Addresses)
 	l.target.Encode(&e)
@@ -1091,7 +1094,7 @@ func (l *Link) answer(attempt uint64, f msgr.Frame, channel *authenticatedChanne
 			return msgr.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", msgr.ErrFeatures, supported, required)
 		}
 		features := supported & cfg.Supported
-		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName}}
+		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName, NameEpoch: l.identEpoch}}
 		return msgr.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
 	case msgr.SessionReconnectOK:
 		seq := d.U64()
@@ -1368,7 +1371,7 @@ func (r *Lossless) sameEntityLocked(l *Link, ticket cephx.PeerTicket) error {
 // complete hands t to the claimed link after SERVER_IDENT (presenting
 // name) or RECONNECT_OK was written; false when the link moved on or
 // closed meanwhile.
-func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name uint64) bool {
+func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name, epoch uint64) bool {
 	l := c.link
 	l.mu.Lock()
 	if c.admits {
@@ -1396,7 +1399,7 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name uint64) bool 
 		l.identity = LinkIdentity{
 			Generation: l.identity.Generation, Ticket: peer.Ticket, PeerID: peer.PeerID,
 			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
-			Name: name, PeerRestarted: c.restarted,
+			Name: name, NameEpoch: epoch, PeerRestarted: c.restarted,
 		}
 		l.established = true
 	}

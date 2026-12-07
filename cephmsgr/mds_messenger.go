@@ -62,6 +62,7 @@ import (
 // being established when the name changes, whose identification presented
 // the earlier name, is closed the same way when it would be published:
 // DialPeer returns ErrMDSMessengerRenamed and AcceptPeer never returns it.
+// Every change counts, so a name changed away and back still ends them.
 // CLIENT and command sessions are kept: no client keys anything on the
 // name.
 //
@@ -335,7 +336,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		clientSupported |= session.MDSClientContentFeatures
 	}
 	peerLinks, err := session.NewLossless(session.LosslessConfig{
-		Self: entityMDS, PeerType: entityMDS, NameOf: m.role.name.Load, Addresses: addresses,
+		Self: entityMDS, PeerType: entityMDS, NameOf: m.role.nameOf, Addresses: addresses,
 		Supported: session.MDSPeerFeatures, Required: session.MDSPeerRequiredFeatures, Mode: mode,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		Authenticator: m.peerAuthenticator, Dial: n.dialAddress,
@@ -348,7 +349,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		return fail(err)
 	}
 	clients, err := session.NewLossless(session.LosslessConfig{
-		Self: entityMDS, PeerType: entityTypeClient, NameOf: m.role.name.Load, Addresses: addresses,
+		Self: entityMDS, PeerType: entityTypeClient, NameOf: m.role.nameOf, Addresses: addresses,
 		Supported: clientSupported, Required: session.MDSClientRequiredFeatures, Mode: mode,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
@@ -568,7 +569,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
 	remote := remoteOf(conn)
 	policy := n.policy
-	policy.ServerID = n.daemon.role.name.Load()
+	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
 	var key msgr.Address
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
@@ -644,7 +645,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	}
 	// A session that presented an earlier messenger name (one renamed
 	// while this handshake ran) is not published or continued.
-	if err == nil && peer.PeerType == entityMDS && peer.Link.Identity().Name != n.daemon.role.name.Load() {
+	if err == nil && peer.PeerType == entityMDS && peer.Link.Identity().NameEpoch != n.daemon.role.naming.Load().epoch {
 		peer.Link.CloseWith(ErrMDSMessengerRenamed)
 		err = &session.AcceptError{Stage: "admission", Err: ErrMDSMessengerRenamed}
 	}
@@ -755,7 +756,8 @@ func checkPeerAddresses(addresses []ManagerAddress) error {
 // session this call establishes is admitted by AuthorizePeer (Generation 0,
 // Dialed set) before it is used; a refusal, or no hook, closes it and is
 // returned wrapping ErrMDSPeerDenied. A session that presented a messenger
-// name changed meanwhile is closed and ErrMDSMessengerRenamed returned. An
+// name changed meanwhile (even back again) is closed and
+// ErrMDSMessengerRenamed returned. An
 // existing peer, dialed or accepted, is returned as it is. ctx bounds only
 // this call.
 func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress) (*MDSPeer, error) {
@@ -799,7 +801,7 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 	}
 	// A session that presented an earlier messenger name (one renamed
 	// while it was established) is not returned or kept.
-	if l.Identity().Name != n.daemon.role.name.Load() {
+	if l.Identity().NameEpoch != n.daemon.role.naming.Load().epoch {
 		l.CloseWith(ErrMDSMessengerRenamed)
 		return nil, ErrMDSMessengerRenamed
 	}
@@ -831,16 +833,16 @@ func (n *MDSMessenger) MarkDown(addresses []ManagerAddress) bool {
 	return peer || client
 }
 
-// renamed closes every published MDS-peer session that presented another
-// name than the current one, after a messenger-name change (the name is
-// stored first). A session still being established is checked when
+// renamed closes every published MDS-peer session that presented a name
+// of an earlier epoch than the current one, after a messenger-name change
+// (the name and its epoch are stored first). A session still being established is checked when
 // DialPeer or the accepting handshake publishes it, under the same mu.
 func (n *MDSMessenger) renamed() {
-	name := n.daemon.role.name.Load()
+	epoch := n.daemon.role.naming.Load().epoch
 	n.mu.Lock()
 	links := make([]*session.Link, 0, len(n.peers))
 	for l := range n.peers {
-		if l.Identity().Name != name {
+		if l.Identity().NameEpoch != epoch {
 			links = append(links, l)
 		}
 	}

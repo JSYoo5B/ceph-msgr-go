@@ -68,11 +68,12 @@ import (
 // AcceptPolicy is the fixed policy of one accepting endpoint.
 type AcceptPolicy struct {
 	// Self is this endpoint's entity type (HELLO), ServerID its numeric
-	// name (SERVER_IDENT gid) and Addresses the exact address vector a
+	// name (SERVER_IDENT gid), ServerEpoch the epoch of that name recorded
+	// as LinkIdentity.NameEpoch, and Addresses the exact address vector a
 	// CLIENT_IDENT target must belong to and SERVER_IDENT carries.
-	Self      uint8
-	ServerID  uint64
-	Addresses []msgr.Address
+	Self                  uint8
+	ServerID, ServerEpoch uint64
+	Addresses             []msgr.Address
 	// Peers maps each admitted peer entity type to the SERVER_IDENT feature
 	// masks of its policy; every required mask must include MSG_ADDR2 and
 	// lie within its supported mask.
@@ -300,7 +301,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 		claim := a.claim
 		a.claim = nil
 		a.peer.Link, a.peer.Published = claim.link, claim.fresh
-		if !claim.complete(t, a.peer, a.policy.ServerID) {
+		if !claim.complete(t, a.peer, a.policy.ServerID, a.policy.ServerEpoch) {
 			// The session closed while this connection was completing it.
 			conn.Close()
 			return nil, a.peer, &AcceptError{Stage: AcceptIdentification, Err: ErrClosed}

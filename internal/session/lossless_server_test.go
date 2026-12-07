@@ -244,7 +244,7 @@ func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	key := acceptTestKey(cephx.AES256K, 0x62)
 	name := uint64(5)
 	var seen []LinkIdentity
-	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NameOf = func() uint64 { return name } })
+	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NameOf = func() (uint64, uint64) { return name, 0 } })
 	b := newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
 		c.DecodeSession = func(_ *Link, id LinkIdentity, m msgr.MessageData) (any, error) {
 			seen = append(seen, id)

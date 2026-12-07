@@ -192,9 +192,15 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 }
 
 // A DialPeer whose CLIENT_IDENT presented the messenger name changed while
-// it was admitted is closed, not returned: the next session presents the
-// new name.
+// it was admitted is closed, not returned, also when the name was changed
+// away and back: the next session presents the current name.
 func TestMDSRenameEndsAnOutgoingEstablishment(t *testing.T) {
+	for name, renames := range map[string][]uint64{"changed": {2}, "away and back": {2, 1}} {
+		t.Run(name, func(t *testing.T) { testRenameEndsAnOutgoingEstablishment(t, renames) })
+	}
+}
+
+func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 	bound, aAddresses := listenMDS(t, 31)
 	a := startMDSNode(t, "a", 50, aAddresses, bound, nil)
 	b, hook := startPausedDialer(t, nil)
@@ -204,8 +210,10 @@ func TestMDSRenameEndsAnOutgoingEstablishment(t *testing.T) {
 		dialed <- err
 	}()
 	hook.reached(t, "DialPeer")
-	if err := b.daemon.SetMessengerName(2); err != nil {
-		t.Fatal(err)
+	for _, name := range renames {
+		if err := b.daemon.SetMessengerName(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	close(hook.release)
 	select {
@@ -231,15 +239,21 @@ func TestMDSRenameEndsAnOutgoingEstablishment(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := nextPeer(t, server)
-	if in.Content == nil || in.Content.FindIno.Ino != 1 || in.Identity.PeerName != 2 {
+	if in.Content == nil || in.Content.FindIno.Ino != 1 || in.Identity.PeerName != renames[len(renames)-1] {
 		t.Fatalf("message after the rename %+v from %+v", in.Content, in.Identity)
 	}
 }
 
 // An accepted session whose SERVER_IDENT presented the messenger name
 // changed while it was authorized is closed and recorded, never returned
-// by AcceptPeer.
+// by AcceptPeer, also when the name was changed away and back.
 func TestMDSRenameEndsAnAcceptedEstablishment(t *testing.T) {
+	for name, renames := range map[string][]uint64{"changed": {2}, "away and back": {2, 1}} {
+		t.Run(name, func(t *testing.T) { testRenameEndsAnAcceptedEstablishment(t, renames) })
+	}
+}
+
+func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 	hook := newPausedHook()
 	bound, aAddresses := listenMDS(t, 31)
 	a := startMDSNode(t, "a", 50, aAddresses, bound, func(o *MDSMessengerOptions) { o.AuthorizePeer = hook.authorize })
@@ -254,9 +268,12 @@ func TestMDSRenameEndsAnAcceptedEstablishment(t *testing.T) {
 	b := startMDSNode(t, "b", 51, []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
 	go b.messenger.DialPeer(bounded(t), aAddresses)
 	hook.reached(t, "the accepted handshake")
-	if err := a.daemon.SetMessengerName(2); err != nil {
-		t.Fatal(err)
+	for _, name := range renames {
+		if err := a.daemon.SetMessengerName(name); err != nil {
+			t.Fatal(err)
+		}
 	}
+	current := a.daemon.role.naming.Load()
 	close(hook.release)
 	// mds.b's session may begin again under the new name; nothing that
 	// presented the earlier one is returned.
@@ -267,8 +284,8 @@ func TestMDSRenameEndsAnAcceptedEstablishment(t *testing.T) {
 		if err != nil {
 			break
 		}
-		if name := p.link.Identity().Name; name != 2 {
-			t.Fatalf("AcceptPeer returned a session presenting name %d", name)
+		if id := p.link.Identity(); id.Name != current.name || id.NameEpoch != current.epoch {
+			t.Fatalf("AcceptPeer returned a session presenting name %d epoch %d, not %+v", id.Name, id.NameEpoch, *current)
 		}
 	}
 	r, err := a.messenger.NextRefusal(bounded(t), 0)
