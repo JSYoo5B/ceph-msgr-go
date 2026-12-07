@@ -73,7 +73,6 @@ const (
 	mdsRoleFuseReceipt     = "mds-role-fuse.json"
 	mdsRoleFuseLabel       = "ceph-msgr-go.mds-role-fuse"
 	mdsRoleFuseOutputLimit = 256 << 10
-	mdsRoleFuseLogLimit    = 4 << 20
 	mdsRoleFuseInstances   = 4
 )
 
@@ -375,7 +374,7 @@ func (c *fixtureCluster) mdsRoleFuseFinish(ctx context.Context) (int, error) {
 				continue
 			}
 			_, _, _, log, _ := mdsRoleFusePaths(n)
-			code, data, err := mdsRoleFuseExec(ctx, s.helper, time.Minute, "tail", "-c", strconv.Itoa(mdsRoleFuseLogLimit/2), log)
+			code, data, err := mdsRoleFuseExec(ctx, s.helper, time.Minute, "tail", "-c", strconv.Itoa(mdsRoleFuseOutputLimit), log)
 			if err == nil && code == 0 {
 				err = os.WriteFile(filepath.Join(s.out, fmt.Sprintf("mds-role-fuse-%d.log", n)), []byte(data), 0o644)
 			}
