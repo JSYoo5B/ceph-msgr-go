@@ -300,7 +300,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 		claim := a.claim
 		a.claim = nil
 		a.peer.Link, a.peer.Published = claim.link, claim.fresh
-		if !claim.complete(t, a.peer) {
+		if !claim.complete(t, a.peer, a.policy.ServerID) {
 			// The session closed while this connection was completing it.
 			conn.Close()
 			return nil, a.peer, &AcceptError{Stage: AcceptIdentification, Err: ErrClosed}

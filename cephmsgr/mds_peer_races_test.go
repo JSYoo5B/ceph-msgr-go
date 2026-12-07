@@ -2,9 +2,11 @@ package cephmsgr
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
+	"time"
 )
 
 // pausedHook is an AuthorizePeer hook that holds its first call until
@@ -186,5 +188,94 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 		if s := a.messenger.State(); s.Accepted != 1 || s.Peers != 1 || s.PendingPeers != 0 || s.Refused != 0 || s.Failed != 0 || first.Err() != nil {
 			t.Fatalf("round %d: state %+v, peer %v", round, s, first.Err())
 		}
+	}
+}
+
+// A DialPeer whose CLIENT_IDENT presented the messenger name changed while
+// it was admitted is closed, not returned: the next session presents the
+// new name.
+func TestMDSRenameEndsAnOutgoingEstablishment(t *testing.T) {
+	bound, aAddresses := listenMDS(t, 31)
+	a := startMDSNode(t, "a", 50, aAddresses, bound, nil)
+	b, hook := startPausedDialer(t, nil)
+	dialed := make(chan error, 1)
+	go func() {
+		_, err := b.messenger.DialPeer(bounded(t), aAddresses)
+		dialed <- err
+	}()
+	hook.reached(t, "DialPeer")
+	if err := b.daemon.SetMessengerName(2); err != nil {
+		t.Fatal(err)
+	}
+	close(hook.release)
+	select {
+	case err := <-dialed:
+		if !errors.Is(err, ErrMDSMessengerRenamed) {
+			t.Fatal("DialPeer across a rename", err)
+		}
+	case <-bounded(t).Done():
+		t.Fatal("DialPeer did not return")
+	}
+	if s := b.messenger.State(); s.Peers != 0 {
+		t.Fatalf("a renamed session was kept: %+v", s)
+	}
+	client, err := b.messenger.DialPeer(bounded(t), aAddresses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Send(bounded(t), client.Identity().Generation, findIno(1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	server, err := a.messenger.AcceptPeer(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := nextPeer(t, server)
+	if in.Content == nil || in.Content.FindIno.Ino != 1 || in.Identity.PeerName != 2 {
+		t.Fatalf("message after the rename %+v from %+v", in.Content, in.Identity)
+	}
+}
+
+// An accepted session whose SERVER_IDENT presented the messenger name
+// changed while it was authorized is closed and recorded, never returned
+// by AcceptPeer.
+func TestMDSRenameEndsAnAcceptedEstablishment(t *testing.T) {
+	hook := newPausedHook()
+	bound, aAddresses := listenMDS(t, 31)
+	a := startMDSNode(t, "a", 50, aAddresses, bound, func(o *MDSMessengerOptions) { o.AuthorizePeer = hook.authorize })
+	if err := a.daemon.SetMessengerName(1); err != nil {
+		t.Fatal(err)
+	}
+	bBound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unused := unusedAddress(t, 77)
+	b := startMDSNode(t, "b", 51, []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
+	go b.messenger.DialPeer(bounded(t), aAddresses)
+	hook.reached(t, "the accepted handshake")
+	if err := a.daemon.SetMessengerName(2); err != nil {
+		t.Fatal(err)
+	}
+	close(hook.release)
+	// mds.b's session may begin again under the new name; nothing that
+	// presented the earlier one is returned.
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	for {
+		p, err := a.messenger.AcceptPeer(ctx)
+		if err != nil {
+			break
+		}
+		if name := p.link.Identity().Name; name != 2 {
+			t.Fatalf("AcceptPeer returned a session presenting name %d", name)
+		}
+	}
+	r, err := a.messenger.NextRefusal(bounded(t), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Stage != "admission" || !errors.Is(r.Err, ErrMDSMessengerRenamed) {
+		t.Fatalf("refusal %+v", r)
 	}
 }

@@ -58,8 +58,12 @@ import (
 // MDS-peer session this messenger holds, with ErrMDSMessengerRenamed
 // (Decision: a rank change starts a new generation of every MDS-peer
 // session; here the peer handle ends and the next DialPeer, or the peer's
-// next connection, begins a new one presenting the new name). CLIENT and
-// command sessions are kept: no client keys anything on the name.
+// next connection, begins a new one presenting the new name). A session
+// being established when the name changes, whose identification presented
+// the earlier name, is closed the same way when it would be published:
+// DialPeer returns ErrMDSMessengerRenamed and AcceptPeer never returns it.
+// CLIENT and command sessions are kept: no client keys anything on the
+// name.
 //
 // Sessions. MDS-peer sessions follow the OSD role's cluster sessions
 // (osd_cluster.go) message for message: resumption without duplicates, a
@@ -638,6 +642,12 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		peer.Link.Close()
 		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
 	}
+	// A session that presented an earlier messenger name (one renamed
+	// while this handshake ran) is not published or continued.
+	if err == nil && peer.PeerType == entityMDS && peer.Link.Identity().Name != n.daemon.role.name.Load() {
+		peer.Link.CloseWith(ErrMDSMessengerRenamed)
+		err = &session.AcceptError{Stage: "admission", Err: ErrMDSMessengerRenamed}
+	}
 	if err == nil && peer.Published && !peerReserved && !clientReserved {
 		var full error
 		if peer.PeerType == entityMDS && n.peers[peer.Link] == nil {
@@ -744,8 +754,10 @@ func checkPeerAddresses(addresses []ManagerAddress) error {
 // one connection attempt, whose failure is returned and leaves no peer. A
 // session this call establishes is admitted by AuthorizePeer (Generation 0,
 // Dialed set) before it is used; a refusal, or no hook, closes it and is
-// returned wrapping ErrMDSPeerDenied. An existing peer, dialed or accepted,
-// is returned as it is. ctx bounds only this call.
+// returned wrapping ErrMDSPeerDenied. A session that presented a messenger
+// name changed meanwhile is closed and ErrMDSMessengerRenamed returned. An
+// existing peer, dialed or accepted, is returned as it is. ctx bounds only
+// this call.
 func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress) (*MDSPeer, error) {
 	if err := checkPeerAddresses(addresses); err != nil {
 		return nil, err
@@ -785,6 +797,12 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 		l.Close()
 		return nil, ErrClosed
 	}
+	// A session that presented an earlier messenger name (one renamed
+	// while it was established) is not returned or kept.
+	if l.Identity().Name != n.daemon.role.name.Load() {
+		l.CloseWith(ErrMDSMessengerRenamed)
+		return nil, ErrMDSMessengerRenamed
+	}
 	if p := n.peers[l]; p != nil {
 		return p, nil
 	}
@@ -813,16 +831,22 @@ func (n *MDSMessenger) MarkDown(addresses []ManagerAddress) bool {
 	return peer || client
 }
 
-// renamed closes every MDS-peer session after a messenger-name change.
+// renamed closes every published MDS-peer session that presented another
+// name than the current one, after a messenger-name change (the name is
+// stored first). A session still being established is checked when
+// DialPeer or the accepting handshake publishes it, under the same mu.
 func (n *MDSMessenger) renamed() {
+	name := n.daemon.role.name.Load()
 	n.mu.Lock()
 	links := make([]*session.Link, 0, len(n.peers))
 	for l := range n.peers {
-		links = append(links, l)
+		if l.Identity().Name != name {
+			links = append(links, l)
+		}
 	}
 	n.mu.Unlock()
 	for _, l := range links {
-		n.peerLinks.MarkDown(l.Identity().Addresses, ErrMDSMessengerRenamed)
+		l.CloseWith(ErrMDSMessengerRenamed)
 	}
 }
 

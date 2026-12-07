@@ -403,6 +403,9 @@ type LinkIdentity struct {
 	Addresses     []msgr.Address
 	PeerGlobalSeq uint64
 	Features      uint64
+	// Name is this endpoint's numeric name presented in the CLIENT_IDENT
+	// or SERVER_IDENT that began this generation.
+	Name uint64
 	// PeerRestarted reports, on the accepting side, that the CLIENT_IDENT
 	// beginning this generation carried a client cookie different from the
 	// session it replaced (a restarted peer instance).
@@ -461,6 +464,7 @@ type Link struct {
 	clientCookie, serverCookie uint64
 	connectSeq, peerGlobalSeq  uint64
 	globalSeq                  uint64
+	identName                  uint64 // the name the last CLIENT_IDENT presented
 	inSeq, outSeq              uint64
 	resumes, resets            uint64
 
@@ -1044,6 +1048,7 @@ func (l *Link) clientIdentLocked() (msgr.Frame, error) {
 	if cfg.NameOf != nil {
 		name = cfg.NameOf()
 	}
+	l.identName = name
 	e := wire.Encoder{}
 	msgr.EncodeAddresses(&e, cfg.Addresses)
 	l.target.Encode(&e)
@@ -1086,7 +1091,7 @@ func (l *Link) answer(attempt uint64, f msgr.Frame, channel *authenticatedChanne
 			return msgr.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", msgr.ErrFeatures, supported, required)
 		}
 		features := supported & cfg.Supported
-		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features}}
+		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName}}
 		return msgr.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
 	case msgr.SessionReconnectOK:
 		seq := d.U64()
@@ -1360,9 +1365,10 @@ func (r *Lossless) sameEntityLocked(l *Link, ticket cephx.PeerTicket) error {
 	return nil
 }
 
-// complete hands t to the claimed link after SERVER_IDENT or RECONNECT_OK
-// was written; false when the link moved on or closed meanwhile.
-func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
+// complete hands t to the claimed link after SERVER_IDENT (presenting
+// name) or RECONNECT_OK was written; false when the link moved on or
+// closed meanwhile.
+func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name uint64) bool {
 	l := c.link
 	l.mu.Lock()
 	if c.admits {
@@ -1390,7 +1396,7 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 		l.identity = LinkIdentity{
 			Generation: l.identity.Generation, Ticket: peer.Ticket, PeerID: peer.PeerID,
 			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
-			PeerRestarted: c.restarted,
+			Name: name, PeerRestarted: c.restarted,
 		}
 		l.established = true
 	}
@@ -1768,9 +1774,13 @@ func (l *Link) Break() {
 
 // Close is idempotent: it ends the link with ErrClosed, finishing its
 // messages as Close of a session reset would.
-func (l *Link) Close() {
+func (l *Link) Close() { l.CloseWith(ErrClosed) }
+
+// CloseWith ends the link as Close does, with cause, unless it has
+// already closed.
+func (l *Link) CloseWith(cause error) {
 	l.mu.Lock()
-	l.closeLocked(ErrClosed)
+	l.closeLocked(cause)
 	l.mu.Unlock()
 	l.reg.remove(l)
 }
