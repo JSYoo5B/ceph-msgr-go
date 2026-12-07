@@ -121,8 +121,10 @@ type OSDClusterOptions struct {
 	// min(16, MaxPeers)) accepted peers not yet returned by Accept.
 	MaxHandshakes, MaxPeers, MaxPendingPeers int
 	// Per peer: MaxBufferedMessages (default 64) and MaxBufferedBytes
-	// (default MaxFrameSize) bound undelivered inbound messages,
-	// MaxQueuedMessages (default 1024) queued and unacknowledged ones.
+	// bound undelivered inbound messages, MaxQueuedMessages (default
+	// 1024) queued and unacknowledged ones. Each inbound message counts
+	// its segments plus 64 bytes, so MaxBufferedBytes defaults to
+	// MaxFrameSize plus 64: one maximum frame is always deliverable.
 	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
 	// HandshakeTimeout (default 10s) bounds one handshake and one frame
 	// write; keepalive and frame limits default to the daemon's.
@@ -255,7 +257,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
 	}
 	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
+		options.MaxBufferedBytes = int(options.MaxFrameSize) + osdClusterBufferedOverhead
 	}
 	for _, f := range []struct {
 		value      *int
@@ -441,6 +443,10 @@ func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
 	return out
 }
 
+// osdClusterBufferedOverhead is what each undelivered inbound message
+// counts beyond its segments (internal/session lossless.go).
+const osdClusterBufferedOverhead = 64
+
 // capacityLocked reports whether the peer whose link key is key fits beside
 // the open peers and the slots reserved for other peers (mu held): pending
 // for an accepted one. Reservations for key itself are that peer's own
@@ -522,14 +528,21 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	if err == nil && peer.Link == nil {
 		err = &session.AcceptError{Stage: session.AcceptIdentification, Err: errors.New("ceph: not a lossless OSD cluster session")}
 	}
-	if err == nil && peer.Published && (c.closed || c.peers[peer.Link] != nil) {
+	if err == nil && peer.Published && c.closed {
 		peer.Link.Close()
 		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
+	}
+	// A concurrent Dial for this peer may have adopted the link this
+	// handshake installed before it got here: that peer is this link,
+	// already counted, and is reused rather than closed.
+	var adopted *OSDClusterPeer
+	if err == nil && peer.Published {
+		adopted = c.peers[peer.Link]
 	}
 	// A new link of a peer that was live when Authorize ran took no
 	// reservation, and a reserved one has just released its own: either
 	// way the slot is checked again before the link is published.
-	if err == nil && peer.Published {
+	if err == nil && peer.Published && adopted == nil {
 		if limit := c.capacityLocked(true, session.LinkKey(peer.Addresses)); limit != nil {
 			peer.Link.Close()
 			err = &session.AcceptError{Stage: "admission", Refused: true, Err: limit}
@@ -549,6 +562,19 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	}
 	if !peer.Published {
 		c.continued++
+		c.signal()
+		return
+	}
+	if adopted != nil {
+		// Accept returns it too, as a peer an accepted connection began,
+		// while MaxPendingPeers has room; otherwise only its Dial callers
+		// hold it, as for a continuation.
+		if len(c.pending) < c.options.MaxPendingPeers {
+			c.pending = append(c.pending, adopted)
+			c.accepted++
+		} else {
+			c.continued++
+		}
 		c.signal()
 		return
 	}

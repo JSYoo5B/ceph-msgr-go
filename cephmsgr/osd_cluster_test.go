@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -846,5 +848,152 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 			t.Fatalf("round %d: state %+v", round, s)
 		}
 		c.Close()
+	}
+}
+
+// A frame of exactly MaxFrameSize, header included, is delivered under the
+// default MaxBufferedBytes: the inbound queue counts each message's
+// segments plus 64 bytes, and the default leaves room for that.
+func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
+	const limit = 4096
+	server, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{MaxFrameSize: limit})
+	client := dialingCluster(t, "7", []OSDAddress{unusedAddress(t, 77)}, OSDClusterOptions{MaxFrameSize: limit})
+	out, err := client.Dial(bounded(t), serverAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.Accept(bounded(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := bytes.Repeat([]byte{7}, limit-41)
+	if _, err := out.Send(bounded(t), 1, OSDClusterOutbound{Raw: &MonOutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
+		t.Fatal(err)
+	}
+	m := nextCluster(t, in)
+	if m.Type != 0x99 || !bytes.Equal(m.Front, front) {
+		t.Fatalf("delivered type %#x, %d front bytes", m.Type, len(m.Front))
+	}
+}
+
+// pausingListener holds the first accepted handshake once it clears its
+// deadline, just before it installs and publishes its lossless link.
+type pausingListener struct {
+	net.Listener
+	once            sync.Once
+	entered, resume chan struct{}
+}
+
+type pausingConn struct {
+	net.Conn
+	l *pausingListener
+}
+
+func (l *pausingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &pausingConn{Conn: c, l: l}, nil
+}
+
+func (c *pausingConn) SetDeadline(d time.Time) error {
+	if d.IsZero() {
+		c.l.once.Do(func() {
+			close(c.l.entered)
+			<-c.l.resume
+		})
+	}
+	return c.Conn.SetDeadline(d)
+}
+
+// Dial calls for a peer whose incoming session is being accepted converge
+// on the link that handshake installs, and may adopt it before the
+// handshake publishes it. The handshake then reuses that peer: every Dial
+// handle stays open, Accept returns the same peer, and nothing is refused.
+func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
+	const callers = 32
+	for round := 0; round < 10; round++ {
+		d := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
+		if _, err := d.WaitRotatingKeys(bounded(t), 0); err != nil {
+			t.Fatal(err)
+		}
+		bound, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener := &pausingListener{Listener: bound, entered: make(chan struct{}), resume: make(chan struct{})}
+		serverAddress := []OSDAddress{{Type: 2, Nonce: 33, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+		server, err := d.Cluster(OSDClusterOptions{Listener: listener, Addresses: serverAddress, MaxPeers: 1,
+			Authorize: func(context.Context, OSDClusterIdentity) error { return nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		clientAddress := []OSDAddress{unusedAddress(t, 77)}
+		client := dialingCluster(t, "7", clientAddress, OSDClusterOptions{})
+		dialed := make(chan error, 1)
+		go func() {
+			_, err := client.Dial(bounded(t), serverAddress)
+			dialed <- err
+		}()
+		select {
+		case <-listener.entered:
+		case <-bounded(t).Done():
+			t.Fatal("the incoming handshake did not complete")
+		}
+		type result struct {
+			peer *OSDClusterPeer
+			err  error
+		}
+		results := make(chan result, callers)
+		for range callers {
+			go func() {
+				p, err := server.Dial(bounded(t), clientAddress)
+				results <- result{p, err}
+			}()
+		}
+		close(listener.resume)
+		var first *OSDClusterPeer
+		for range callers {
+			var r result
+			select {
+			case r = <-results:
+			case <-bounded(t).Done():
+				t.Fatalf("round %d: a Dial did not return", round)
+			}
+			if r.err != nil {
+				t.Fatalf("round %d: Dial: %v", round, r.err)
+			}
+			if first == nil {
+				first = r.peer
+			} else if r.peer != first {
+				t.Fatalf("round %d: two peers for one link", round)
+			}
+		}
+		accepted, err := server.Accept(bounded(t))
+		if err != nil {
+			t.Fatalf("round %d: Accept: %v", round, err)
+		}
+		if accepted != first {
+			t.Fatalf("round %d: Accept returned another peer", round)
+		}
+		select {
+		case err := <-dialed:
+			if err != nil {
+				t.Fatalf("round %d: the incoming Dial: %v", round, err)
+			}
+		case <-bounded(t).Done():
+			t.Fatalf("round %d: the incoming Dial did not return", round)
+		}
+		select {
+		case <-first.Done():
+			t.Fatalf("round %d: the shared link was closed: %v", round, first.Err())
+		default:
+		}
+		if s := server.State(); s.Peers != 1 || s.Accepted != 1 || s.Refused+s.Failed != 0 {
+			t.Fatalf("round %d: server state %+v", round, s)
+		}
+		server.Close()
+		client.Close()
 	}
 }
