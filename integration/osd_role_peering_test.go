@@ -104,6 +104,7 @@ type peeringReplica struct {
 	mu        sync.Mutex
 	failures  []string
 	peers     []cephmsgr.OSDClusterIdentity
+	handles   []*cephmsgr.OSDClusterPeer
 	notifies  int
 	activated int
 	leases    int
@@ -145,6 +146,7 @@ func (r *peeringReplica) serve(c *cephmsgr.OSDCluster) {
 		}
 		r.mu.Lock()
 		r.peers = append(r.peers, p.Identity())
+		r.handles = append(r.handles, p)
 		r.mu.Unlock()
 		go r.peer(p)
 	}
@@ -597,7 +599,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	}
 
 	replica.mu.Lock()
-	failures, repops, peers := slices.Clone(replica.failures), slices.Clone(replica.repops), slices.Clone(replica.peers)
+	failures, repops, peers, handles := slices.Clone(replica.failures), slices.Clone(replica.repops), slices.Clone(replica.peers), slices.Clone(replica.handles)
 	notifies, activated, leases, broke, sends, raw := replica.notifies, replica.activated, replica.leases, replica.broke, slices.Clone(replica.sends), slices.Clone(replica.raw)
 	replica.mu.Unlock()
 	if len(failures) != 0 {
@@ -627,11 +629,16 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if len(repops) != 2 || heldOps != 1 {
 		t.Fatalf("MOSDRepOps %+v", repops)
 	}
-	// The break while the reply was withheld: the stock primary reconnected
-	// and the session continued (no new session, no reset).
-	if state := clusterPeers.State(); state.Accepted != 1 || state.Continued == 0 || state.Peers != 1 {
-		t.Fatalf("cluster sessions after the break: %+v", state)
+	// The break while the reply was withheld: the session continued (no new
+	// session, no reset). Either side may reconnect first, as both are
+	// lossless peers: the stock primary (an accepted continuation) when it
+	// has a message to send, or the Go replica when its withheld reply is
+	// queued (a resumption of its link).
+	state, link := clusterPeers.State(), handles[0].State()
+	if state.Accepted != 1 || state.Peers != 1 || link.Resets != 0 || link.Closed || state.Continued == 0 && link.Resumes == 0 {
+		t.Fatalf("cluster sessions after the break: %+v; link %+v", state, link)
 	}
+	t.Logf("after the break: %d accepted continuations, %d resumptions of the Go link", state.Continued, link.Resumes)
 	for _, s := range sends {
 		check, stop := context.WithTimeout(ctx, 30*time.Second)
 		err := s.Result(check)

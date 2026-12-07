@@ -205,7 +205,7 @@ type OSDCluster struct {
 	closed     bool
 	failure    error
 	handshakes int
-	reserved   int
+	reserved   map[msgr.Address]int
 	peers      map[*session.Link]*OSDClusterPeer
 	pending    []*OSDClusterPeer
 	accepted   uint64
@@ -281,7 +281,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	if options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
 		return fail(errors.New("ceph: invalid OSD cluster bounds"))
 	}
-	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*session.Link]*OSDClusterPeer)}
+	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*session.Link]*OSDClusterPeer), reserved: make(map[msgr.Address]int)}
 	addresses := options.Addresses
 	lossless, err := session.NewLossless(session.LosslessConfig{
 		Self: entityOSD, PeerType: entityOSD, Name: uint64(o.id), Addresses: addresses,
@@ -441,20 +441,47 @@ func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
 	return out
 }
 
-// reserveLocked takes a slot for a peer that may begin a new session (mu
-// held): pending for an accepted one.
-func (c *OSDCluster) reserveLocked(pending bool) error {
+// capacityLocked reports whether the peer whose link key is key fits beside
+// the open peers and the slots reserved for other peers (mu held): pending
+// for an accepted one. Reservations for key itself are that peer's own
+// slot, shared by every caller that converges on its one link.
+func (c *OSDCluster) capacityLocked(pending bool, key msgr.Address) error {
 	if c.closed {
 		return ErrClosed
 	}
-	if len(c.peers)+c.reserved >= c.options.MaxPeers {
+	others := len(c.reserved)
+	if c.reserved[key] > 0 {
+		others--
+	}
+	if len(c.peers)+others >= c.options.MaxPeers {
 		return ErrOSDClusterPeerLimit
 	}
-	if pending && len(c.pending)+c.reserved >= c.options.MaxPendingPeers {
+	if pending && len(c.pending)+others >= c.options.MaxPendingPeers {
 		return fmt.Errorf("%w: pending cluster peers", ErrOSDClusterPeerLimit)
 	}
-	c.reserved++
 	return nil
+}
+
+// reserveLocked takes the slot of a peer that may begin a new session (mu
+// held); callers for a peer already holding one share it. The Live check
+// that skips it is only a snapshot: whoever publishes a new link releases
+// its own reservation and checks capacityLocked again under the same hold
+// of mu.
+func (c *OSDCluster) reserveLocked(pending bool, key msgr.Address) error {
+	if c.reserved[key] == 0 {
+		if err := c.capacityLocked(pending, key); err != nil {
+			return err
+		}
+	}
+	c.reserved[key]++
+	return nil
+}
+
+// releaseLocked returns one reservation of key (mu held).
+func (c *OSDCluster) releaseLocked(key msgr.Address) {
+	if c.reserved[key]--; c.reserved[key] <= 0 {
+		delete(c.reserved, key)
+	}
 }
 
 func (c *OSDCluster) handshake(conn net.Conn) {
@@ -462,13 +489,15 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	remote := remoteOf(conn)
 	policy := c.policy
 	reserved := false
+	var key msgr.Address
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
 		if err := checkOSDPeerID(peer); err != nil {
 			return err
 		}
 		if !c.lossless.Live(peer.Addresses) {
+			key = session.LinkKey(peer.Addresses)
 			c.mu.Lock()
-			err := c.reserveLocked(true)
+			err := c.reserveLocked(true, key)
 			reserved = err == nil
 			c.mu.Unlock()
 			if err != nil {
@@ -488,7 +517,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	defer c.mu.Unlock()
 	c.handshakes--
 	if reserved {
-		c.reserved--
+		c.releaseLocked(key)
 	}
 	if err == nil && peer.Link == nil {
 		err = &session.AcceptError{Stage: session.AcceptIdentification, Err: errors.New("ceph: not a lossless OSD cluster session")}
@@ -496,6 +525,15 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	if err == nil && peer.Published && (c.closed || c.peers[peer.Link] != nil) {
 		peer.Link.Close()
 		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
+	}
+	// A new link of a peer that was live when Authorize ran took no
+	// reservation, and a reserved one has just released its own: either
+	// way the slot is checked again before the link is published.
+	if err == nil && peer.Published {
+		if limit := c.capacityLocked(true, session.LinkKey(peer.Addresses)); limit != nil {
+			peer.Link.Close()
+			err = &session.AcceptError{Stage: "admission", Refused: true, Err: limit}
+		}
 	}
 	if err != nil {
 		refusal := OSDClusterRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
@@ -544,31 +582,25 @@ func (c *OSDCluster) adoptLocked(l *session.Link) *OSDClusterPeer {
 // first when none exists: one connection attempt, whose failure is
 // returned and leaves no peer. A session this call establishes is admitted
 // by Authorize (Generation 0, Dialed set) before it is used; a refusal, or
-// no Authorize, closes it and is returned wrapping ErrOSDPeerDenied. An
-// existing peer, dialed or accepted, is returned as it is. ctx bounds only
-// this call.
+// no Authorize, closes it and is returned wrapping ErrOSDPeerDenied. A new
+// peer beyond MaxPeers is refused with ErrOSDClusterPeerLimit, closing a
+// session established meanwhile. An existing peer, dialed or accepted, is
+// returned as it is. ctx bounds only this call.
 func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClusterPeer, error) {
 	if err := checkOSDAddresses(addresses); err != nil {
 		return nil, err
 	}
 	// A new peer takes a slot under MaxPeers while it is established.
+	key := session.LinkKey(addresses)
 	reserved := false
 	if !c.lossless.Live(addresses) {
 		c.mu.Lock()
-		err := c.reserveLocked(false)
+		err := c.reserveLocked(false, key)
 		c.mu.Unlock()
 		if err != nil {
 			return nil, err
 		}
 		reserved = true
-	}
-	release := func() {
-		if reserved {
-			c.mu.Lock()
-			c.reserved--
-			c.mu.Unlock()
-			reserved = false
-		}
 	}
 	l, err := c.lossless.Dial(ctx, addresses, func(ctx context.Context, id session.LinkIdentity) error {
 		if c.options.Authorize == nil {
@@ -581,18 +613,29 @@ func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClus
 		}
 		return nil
 	})
-	release()
+	// The reservation is released under the same hold of mu that adopts
+	// the link, so no other new peer takes the slot in between.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if reserved {
+		c.releaseLocked(key)
+	}
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
 		l.Close()
 		return nil, ErrClosed
 	}
 	if p := c.peers[l]; p != nil {
 		return p, nil
+	}
+	// A new link: the Live snapshot may have been stale (the peer's link
+	// ended and another peer took the slot meanwhile). Reservations of
+	// concurrent callers for this same peer are its own slot.
+	if limit := c.capacityLocked(false, key); limit != nil {
+		l.Close()
+		return nil, limit
 	}
 	return c.adoptLocked(l), nil
 }
