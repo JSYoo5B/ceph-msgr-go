@@ -5,18 +5,21 @@
 // metadata server above it. The package holds only this contract, which the
 // implementation follows and which moves into the doc comments of that code as
 // it lands: part 1 is implemented by cephmsgr/mds_daemon.go and
-// cephmsgr/mds_manager.go and part 3 by cephmsgr/mds_objects.go, whose doc
-// comments are their contract; parts 2, 4 and 5 are not implemented. The CLIENT side of CephFS is package internal/mds and
-// cephmsgr/mds_session.go; a CLIENT session, its requests and its capabilities
-// do not establish any part of this role.
+// cephmsgr/mds_manager.go, part 3 by cephmsgr/mds_objects.go, and the
+// sessions of parts 2 and 4 by cephmsgr/mds_messenger.go, mds_peer.go and
+// mds_client_session.go over the internal/mds codecs, whose doc comments are
+// their contract; part 5 is not implemented. The CLIENT side of CephFS is
+// package internal/mds and cephmsgr/mds_session.go; a CLIENT session, its
+// requests and its capabilities do not establish any part of this role.
 //
 // The contract has five implementation parts: MON/MGR control and rank
 // identity; inter-rank migration and recovery; role-authenticated journal and
 // metadata object traffic; client traffic at an accepting MDS; and inter-rank
 // coordination and rank services. Statements that are choices rather than
 // source facts are marked Decision. Every other statement is derived from the
-// pinned sources below; except where parts 1 and 3 say otherwise, no native
-// run was made for it (see "Unverified").
+// pinned sources below; except where parts 1 and 3 and the codec vectors of
+// parts 2 and 4 say otherwise, no native run was made for it (see
+// "Unverified").
 //
 // # Sources
 //
@@ -279,7 +282,10 @@
 // stock MDS code chooses reply and capability encodings by the client
 // connection's DIRLAYOUTHASH, MDS_INLINE_DATA, MDS_QUOTA and FS_FILE_LAYOUT_V2
 // (mds/CInode.cc lines 4309-4325, mds/Capability.cc lines 167-171,
-// mds/Server.cc lines 1757-1768), all deferred to part 4. Until a bit is
+// mds/Server.cc lines 1757-1768), all deferred to part 4. Part 4's CLIENT
+// sessions advertise FLOCK, MDSENC and EXPORT_PEER, and the four content
+// bits with CREATEPOOLID and REPLY_CREATE_INODE only as the consumer's claim
+// (cephmsgr MDSMessengerOptions.ClientContentFeatures). Until a bit is
 // advertised, a stock refusal is a reported outcome, never interoperability.
 //
 // Decision (payload claims). mds_features and the CompatSet are claims about
@@ -401,8 +407,9 @@
 //
 // Implementation: cephmsgr/mds_daemon.go (the MON control channel, beacons,
 // load targets, remove-snaps, commands and inbound delivery) and
-// cephmsgr/mds_manager.go (the MGR session and the command acceptor); their
-// doc comments state the public contract. Native evidence: the vectors of
+// cephmsgr/mds_manager.go (the MGR session), with `ceph tell` served on the
+// MDS messenger of parts 2 and 4 (cephmsgr/mds_messenger.go); their doc
+// comments state the public contract. Native evidence: the vectors of
 // tools/mds_role_native_encoder.cc (MMDSBeacon at boot and as a standby, the
 // MON's beacon reply, MMDSLoadTargets, MRemoveSnaps in both directions, the
 // null MDSMap and one carrying only the daemon's standby entry), checked by
@@ -682,7 +689,11 @@
 // # Unverified
 //
 // Everything above but parts 1 and 3 is source-derived from the pinned
-// files; no native run was made for it. Part 3 is not observed against a
+// files; no native run was made for it. Parts 2 and 4 have native codec
+// vectors (internal/mds) and their sessions are unit-tested between Go
+// peers (cephmsgr mds_messenger_test.go, internal/session
+// lossless_server_test.go); no stock MDS or client has opened a session with
+// them. Part 3 is not observed against a
 // stock MDS's own object traffic (the reference is the pinned source), on
 // data pools, on an erasure-coded pool, or with a map change during a
 // request. Not observed: the exact message sequence of a
