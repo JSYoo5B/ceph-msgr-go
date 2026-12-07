@@ -776,3 +776,75 @@ func TestOSDClusterDialRechecksCapacity(t *testing.T) {
 		t.Fatalf("cluster state %+v", s)
 	}
 }
+
+// Concurrent Dial calls for one peer converge on its one lossless link.
+// Callers that found the link live take no reservation of their own, so
+// whichever of them publishes the link must count the first caller's
+// reservation as this peer's slot, not another peer's: with MaxPeers=1
+// every caller gets the one peer and its link stays open.
+func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
+	const callers = 16
+	for round := 0; round < 10; round++ {
+		_, serverAddress := listeningCluster(t, "5", 55, OSDClusterOptions{})
+		var once sync.Once
+		entered, release := make(chan struct{}), make(chan struct{})
+		c := dialingCluster(t, "3", []OSDAddress{unusedAddress(t, 33)}, OSDClusterOptions{MaxPeers: 1,
+			Authorize: func(context.Context, OSDClusterIdentity) error {
+				first := false
+				once.Do(func() { first = true })
+				if first {
+					close(entered)
+					<-release
+				}
+				return nil
+			}})
+		type result struct {
+			peer *OSDClusterPeer
+			err  error
+		}
+		results := make(chan result, callers+1)
+		dial := func() {
+			p, err := c.Dial(bounded(t), serverAddress)
+			results <- result{p, err}
+		}
+		go dial()
+		select {
+		case <-entered:
+		case <-bounded(t).Done():
+			t.Fatal("the first Dial did not reach Authorize")
+		}
+		if !c.lossless.Live(serverAddress) {
+			t.Fatal("the link being established is not live")
+		}
+		for range callers {
+			go dial()
+		}
+		close(release)
+		var first *OSDClusterPeer
+		for range callers + 1 {
+			var r result
+			select {
+			case r = <-results:
+			case <-bounded(t).Done():
+				t.Fatalf("round %d: a Dial did not return", round)
+			}
+			if r.err != nil {
+				t.Fatalf("round %d: %v", round, r.err)
+			}
+			if first == nil {
+				first = r.peer
+			} else if r.peer != first {
+				t.Fatalf("round %d: two peers for one address", round)
+			}
+		}
+		select {
+		case <-first.link.Done():
+			t.Fatalf("round %d: the shared link was closed", round)
+		default:
+		}
+		if s := c.State(); s.Peers != 1 {
+			t.Fatalf("round %d: state %+v", round, s)
+		}
+		c.Close()
+	}
+}

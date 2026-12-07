@@ -272,6 +272,11 @@ func (r *Lossless) nextGlobalSeq(floor uint64) uint64 {
 }
 
 // msgr2Of is the msgr2 entry of a vector, or its first entry.
+// LinkKey is the key a Lossless registry holds a peer's link under: the
+// msgr2 entry of its address vector, else its first entry. Callers that
+// account for peers before a link exists use it to recognize one peer.
+func LinkKey(addresses []msgr.Address) msgr.Address { return msgr2Of(addresses) }
+
 func msgr2Of(addresses []msgr.Address) msgr.Address {
 	for _, a := range addresses {
 		if a.Type == 2 {
