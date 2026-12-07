@@ -105,14 +105,19 @@ func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool)
 	return a, b, down
 }
 
-// notReady blocks until l has seen its transport fail.
+// notReady blocks until l has seen its transport fail. The change channel
+// is taken before each look so that no transition is missed.
 func notReady(t *testing.T, l *Link) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for l.State().Ready {
+	for {
+		changed := l.Changed()
+		if !l.State().Ready {
+			return
+		}
 		select {
-		case <-l.Changed():
+		case <-changed:
 		case <-ctx.Done():
 			t.Fatal("link still ready")
 		}

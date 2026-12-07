@@ -297,9 +297,13 @@ func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
 	la := a.dial(t, b)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for lb.State().Identity.Generation != 2 {
+	for {
+		changed := lb.Changed()
+		if lb.State().Identity.Generation == 2 {
+			break
+		}
 		select {
-		case <-lb.Changed():
+		case <-changed:
 		case <-ctx.Done():
 			t.Fatalf("existing session not reset: %+v", lb.State())
 		case l := <-b.links:
