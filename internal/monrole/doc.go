@@ -745,9 +745,9 @@
 //
 // Observed natively for part 1 (TestCephMonRoleIntegration, a three-MON
 // Tentacle fixture): the stock MONs admit a Go MON peer advertising the
-// MON-peer mask with the CRUSH-generation bits above; a stock MGR admits the
-// mon-mgrc session; a stock OSD and MDS refuse the Go listener's mask
-// (PGID64, and OSDENC for the OSD), as part 3 expects. Not observed: the
+// MON-peer mask with the CRUSH-generation bits above, and a stock MGR, OSD
+// and MDS admit the Go listener's service-session masks of part 3 (an OSD
+// only with the CRUSH-generation admission bits). Not observed: the
 // feature mask a stock quorum computes for a different compat set or MonMap,
 // the WAIT, race and partial-reset continuations on a stock MON-peer session
 // (native frame vectors and synthetic sessions cover them), and a stock MON
