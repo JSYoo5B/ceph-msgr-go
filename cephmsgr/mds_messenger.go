@@ -659,9 +659,18 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		n.signal()
 		return
 	}
-	if n.peers[peer.Link] != nil {
-		// DialPeer returned this session before it was published here.
-		n.accepted++
+	if adopted := n.peers[peer.Link]; adopted != nil {
+		// A concurrent DialPeer adopted the link this handshake installed
+		// before it got here: AcceptPeer returns that same peer too, as
+		// one an accepted connection began, while MaxPendingPeers has
+		// room; otherwise only its DialPeer callers hold it, as for a
+		// continuation.
+		if len(n.pendingPeers) < n.options.MaxPendingPeers {
+			n.pendingPeers = append(n.pendingPeers, adopted)
+			n.accepted++
+		} else {
+			n.continued++
+		}
 		n.signal()
 		return
 	}
@@ -853,8 +862,10 @@ func popPending[T any](n *MDSMessenger, ctx context.Context, q *[]T) (T, error) 
 }
 
 // AcceptPeer returns the next MDS-peer session an accepted connection
-// began, in order. A connection that continued an existing session
-// publishes nothing. ctx bounds only this wait; a canceled wait consumes
+// began, in order, including one a concurrent DialPeer for that peer
+// already returned (unless MaxPendingPeers was full: it then counts as
+// continued). A connection that continued an existing session publishes
+// nothing. ctx bounds only this wait; a canceled wait consumes
 // nothing.
 func (n *MDSMessenger) AcceptPeer(ctx context.Context) (*MDSPeer, error) {
 	return popPending(n, ctx, &n.pendingPeers)

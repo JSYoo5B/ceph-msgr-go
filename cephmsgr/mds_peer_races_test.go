@@ -111,3 +111,80 @@ func TestMDSConcurrentDialPeersShareOneSlot(t *testing.T) {
 		}
 	}
 }
+
+// DialPeer calls for a peer whose incoming session is being accepted
+// converge on the link that handshake installs, and may adopt it before
+// the handshake publishes it. AcceptPeer still returns that same peer, and
+// nothing is refused.
+func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
+	const callers = 32
+	for round := range 10 {
+		bound, aAddresses := listenMDS(t, 31)
+		listener := &pausingListener{Listener: bound, entered: make(chan struct{}), resume: make(chan struct{})}
+		a := startMDSNode(t, "a", 50, aAddresses, listener, nil)
+		bBound, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		unused := unusedAddress(t, 77)
+		bAddresses := []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
+		b := startMDSNode(t, "b", 51, bAddresses, bBound, nil)
+		dialed := make(chan error, 1)
+		go func() {
+			_, err := b.messenger.DialPeer(bounded(t), aAddresses)
+			dialed <- err
+		}()
+		select {
+		case <-listener.entered:
+		case <-bounded(t).Done():
+			t.Fatal("the incoming handshake did not complete")
+		}
+		type result struct {
+			peer *MDSPeer
+			err  error
+		}
+		results := make(chan result, callers)
+		for range callers {
+			go func() {
+				p, err := a.messenger.DialPeer(bounded(t), bAddresses)
+				results <- result{p, err}
+			}()
+		}
+		close(listener.resume)
+		var first *MDSPeer
+		for range callers {
+			var r result
+			select {
+			case r = <-results:
+			case <-bounded(t).Done():
+				t.Fatalf("round %d: a DialPeer did not return", round)
+			}
+			if r.err != nil {
+				t.Fatalf("round %d: DialPeer: %v", round, r.err)
+			}
+			if first == nil {
+				first = r.peer
+			} else if r.peer != first {
+				t.Fatalf("round %d: two peers for one link", round)
+			}
+		}
+		accepted, err := a.messenger.AcceptPeer(bounded(t))
+		if err != nil {
+			t.Fatalf("round %d: AcceptPeer: %v %+v", round, err, a.messenger.State())
+		}
+		if accepted != first {
+			t.Fatalf("round %d: AcceptPeer returned another peer", round)
+		}
+		select {
+		case err := <-dialed:
+			if err != nil {
+				t.Fatalf("round %d: mds.b DialPeer: %v", round, err)
+			}
+		case <-bounded(t).Done():
+			t.Fatalf("round %d: mds.b DialPeer did not return", round)
+		}
+		if s := a.messenger.State(); s.Accepted != 1 || s.Peers != 1 || s.PendingPeers != 0 || s.Refused != 0 || s.Failed != 0 || first.Err() != nil {
+			t.Fatalf("round %d: state %+v, peer %v", round, s, first.Err())
+		}
+	}
+}
