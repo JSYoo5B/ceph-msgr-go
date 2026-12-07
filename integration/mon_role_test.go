@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,18 +20,19 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
 // monRoleKeys is the test consumer's KeyServer: one throwaway key for
-// client.<id>, osd.<id> and mds.<id>, and fresh secrets of every service.
-// The stock cluster knows none of them.
+// client.<id>, osd.<id>, mds.<id> and mgr.<id>, fresh secrets of every
+// service and a rotating set of three for each service. The stock cluster
+// knows none of them.
 type monRoleKeys struct {
 	mu       sync.Mutex
 	peerKey  cephmsgr.Key
 	ids      map[uint32]string
 	services map[uint32]cephmsgr.MonServiceSecret
+	rotating map[uint32][]cephmsgr.MonRotatingSecret
 	nextID   uint64
 }
 
@@ -62,8 +64,12 @@ func (k *monRoleKeys) Caps(e cephmsgr.MonEntity, service uint32) (bool, string, 
 	_, known := k.Entity(e)
 	return false, "allow *", known
 }
-func (k *monRoleKeys) Rotating(cephmsgr.MonEntity) ([]cephmsgr.MonRotatingSecret, uint64, bool) {
-	return nil, 0, false
+func (k *monRoleKeys) Rotating(e cephmsgr.MonEntity) ([]cephmsgr.MonRotatingSecret, uint64, bool) {
+	set, ok := k.rotating[e.Type]
+	if _, known := k.Entity(e); !known || !ok {
+		return nil, 0, false
+	}
+	return set, set[len(set)-1].ID, true
 }
 
 func monRoleKey(t *testing.T, kind uint16) (cephmsgr.Key, string) {
@@ -327,11 +333,17 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	peerID := fmt.Sprintf("gomon%d", time.Now().UnixNano()%1_000_000)
 	peerKey, peerEncoded := monRoleKey(t, keyType)
 	keys := &monRoleKeys{peerKey: peerKey, nextID: 4100,
-		ids:      map[uint32]string{8: peerID, cephx.ServiceOSD: "7", cephx.ServiceMDS: peerID},
-		services: map[uint32]cephmsgr.MonServiceSecret{}}
+		ids:      map[uint32]string{8: peerID, cephx.ServiceOSD: "7", cephx.ServiceMDS: peerID, cephx.ServiceMgr: peerID},
+		services: map[uint32]cephmsgr.MonServiceSecret{}, rotating: map[uint32][]cephmsgr.MonRotatingSecret{}}
 	for _, service := range []uint32{cephx.ServiceAuth, cephx.ServiceMon, cephx.ServiceOSD, cephx.ServiceMDS, cephx.ServiceMgr} {
 		secret, _ := monRoleKey(t, keyType)
 		keys.services[service] = cephmsgr.MonServiceSecret{ID: 1, Secret: secret, TTL: time.Hour}
+		// A daemon needs a rotating set of three whose middle secret has
+		// not expired (RotatingSecrets::need_new_secrets).
+		for id := uint64(1); id <= 3; id++ {
+			rotating, _ := monRoleKey(t, keyType)
+			keys.rotating[service] = append(keys.rotating[service], cephmsgr.MonRotatingSecret{ID: id, Secret: rotating, Expires: time.Now().Add(time.Duration(id) * time.Hour)})
+		}
 	}
 	var authorizedMu sync.Mutex
 	var authorized []cephmsgr.MonPeerIdentity
@@ -343,7 +355,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 			authorizedMu.Lock()
 			defer authorizedMu.Unlock()
 			authorized = append(authorized, id)
-			if id.Entity == "mon." || id.Entity == "client."+peerID {
+			switch id.Entity {
+			case "mon.", "client." + peerID, "osd.7", "mds." + peerID, "mgr." + peerID:
 				return nil
 			}
 			return errors.New("unexpected peer")
@@ -359,8 +372,14 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	fsid, err := parseFSID(monMap.FSID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// MON peers.
 	var monA cephmsgr.ManagerAddress
+	var quorumPeer *cephmsgr.MonPeer
 	for _, mon := range monMap.Mons {
 		target := msgr2Address(t, mon.Addrs.Addrvec)
 		if mon.Name == "a" {
@@ -391,8 +410,10 @@ func TestCephMonRoleIntegration(t *testing.T) {
 			t.Fatalf("mon.a after a forced break: resumes %d resets %d, generation %d -> %d, answer in %d", resumes, resets, id.Generation, after.Generation, reply.Generation)
 		}
 		t.Logf("mon.a after a forced break: resumes %d, resets %d, generation %d -> %d", resumes, resets, id.Generation, after.Generation)
-		peer.Close()
+		monQuorumExchanges(t, ctx, peer, fsid, peerID)
+		quorumPeer = peer
 	}
+	defer quorumPeer.Close()
 	// Every dialed session was admitted by Authorize before publication.
 	authorizedMu.Lock()
 	for _, mon := range monMap.Mons {
@@ -421,95 +442,17 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 	t.Logf("mon.a refuses another mon. secret: %v", err)
 
-	// Peers at the Go listener.
-	input, err := json.Marshal(map[string]string{"address": fmt.Sprintf("v2:%s/%d", advertised.Endpoint, advertised.Nonce), "id": peerID, "key": peerEncoded})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runPeer := func(kind, id string) <-chan error {
-		done := make(chan error, 1)
-		data := input
-		if kind == "osd" {
-			data = []byte(strings.Replace(string(input), `"id":"`+peerID+`"`, `"id":"`+id+`"`, 1))
-		}
-		go func() {
-			done <- testcluster.RequestControlInput(ctx, control, "mon-role-peer", "mon-role-peer-completed",
-				[]testcluster.ControlInput{{Name: "mon-role-peer-input.json", Data: data, Private: true}}, kind)
-		}()
-		return done
-	}
-	clientDone := runPeer("client", peerID)
-	accept, stop := context.WithTimeout(ctx, 90*time.Second)
-	var client *cephmsgr.MonPeer
+	// Stock client, OSD, MDS and MGR at the Go listener, served by the
+	// test's fake MON.
 	var monPeers []*cephmsgr.MonPeer
 	defer func() {
 		for _, p := range monPeers {
 			p.Close()
 		}
 	}()
-	for client == nil {
-		p, err := listener.Accept(accept)
-		if err != nil {
-			stop()
-			t.Fatalf("native client: %v (listener %+v)", err, listener.State())
-		}
-		if id := p.Identity(); id.Entity == "mon." {
-			// A stock MON whose session this endpoint closed reconnects
-			// to the advertised address with queued messages; the
-			// registry no longer holds that session, so it is a new one.
-			if !id.Lossless || id.Dialed || id.Generation == 0 {
-				t.Fatalf("stock MON reconnection identity %+v", id)
-			}
-			resumes, resets := p.State()
-			t.Logf("stock MON rank %d reconnected to the listener as a new session: generation %d, resumes %d, resets %d", id.PresentedID, id.Generation, resumes, resets)
-			monPeers = append(monPeers, p)
-			continue
-		}
-		client = p
-	}
-	stop()
-	id := client.Identity()
-	if id.Entity != "client."+peerID || id.EntityType != 8 || id.GlobalID <= 4100 || id.GlobalIDStatus == "" || id.Lossless || id.Generation == 0 || id.Caps.Text != "allow *" || id.ConnectionMode != base.ConnectionMode {
-		t.Fatalf("native client identity %+v", id)
-	}
-	first, err := client.Next(ctx)
-	if err != nil || first.Generation != id.Generation {
-		t.Fatalf("native client first message %+v: %v", first, err)
-	}
-	t.Logf("native client: %s global ID %d (%s), features %#x; first message type %d version %d, %d front bytes", id.Entity, id.GlobalID, id.GlobalIDStatus, id.Features, first.Type, first.Version, len(first.Front))
-	client.Close()
-	if err := <-clientDone; err != nil {
-		t.Fatal("control mon-role-peer client", err)
-	}
-	for _, daemon := range []struct{ kind, entity string }{{"osd", "osd.7"}, {"mds", "mds." + peerID}} {
-		after := listener.State()
-		var last uint64
-		for _, r := range after.Recent {
-			last = max(last, r.Sequence)
-		}
-		done := runPeer(daemon.kind, "7")
-		deadline, stop := context.WithTimeout(ctx, 90*time.Second)
-		var found *cephmsgr.MonListenerRefusal
-		for found == nil {
-			r, err := listener.WaitRefusal(deadline, last)
-			if err != nil {
-				stop()
-				t.Fatalf("stock %s: no refusal recorded: %v (listener %+v)", daemon.kind, err, listener.State())
-			}
-			last = r.Sequence
-			if r.Entity == daemon.entity {
-				found = &r
-			}
-		}
-		stop()
-		if !found.Refused {
-			t.Fatalf("stock %s: %+v is a failure, not a refusal", daemon.kind, *found)
-		}
-		t.Logf("stock %s: refused %s in stage %s: %s", daemon.kind, found.Entity, found.Stage, found.Reason)
-		if err := <-done; err != nil {
-			t.Fatal("control mon-role-peer "+daemon.kind, err)
-		}
-	}
+	monServiceExchanges(t, ctx, control, admin, listener, map[string]string{
+		"address": fmt.Sprintf("v2:%s/%d", advertised.Endpoint, advertised.Nonce), "id": peerID, "key": peerEncoded, "fsid": monMap.FSID,
+	}, fsid, &monPeers)
 
 	// mon-mgrc.
 	entity := "mgr." + peerID
@@ -550,6 +493,10 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	t.Logf("mon-mgrc: mgr.%s (gid %d) accepted the MON-to-MGR authorizer under MGR secret ID %d, features %#x", mgrMap.ActiveName, mgrMap.ActiveGID, rotating.ID, mgrc.Features())
 	mgrc.Close()
 
+	// MMonJoin last: it changes the stock MonMap until monJoin removes the
+	// member again.
+	monJoin(t, ctx, admin, quorumPeer, listener, fsid, peerID, advertised)
+
 	authorizedMu.Lock()
 	for _, a := range authorized {
 		t.Logf("authorized: %s (type %d, generation %d)", a.Entity, a.EntityType, a.Generation)
@@ -558,4 +505,14 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// parseFSID reads a UUID in its canonical text form.
+func parseFSID(text string) (fsid [16]byte, err error) {
+	raw, err := hex.DecodeString(strings.ReplaceAll(text, "-", ""))
+	if err != nil || len(raw) != 16 || len(text) != 36 {
+		return fsid, fmt.Errorf("fsid %q: %v", text, err)
+	}
+	copy(fsid[:], raw)
+	return fsid, nil
 }

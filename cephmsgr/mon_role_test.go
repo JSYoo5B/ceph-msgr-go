@@ -268,7 +268,8 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 
 // The HELLO type binds only a MON peer's ticket; a daemon's startup
 // MonClient presents its daemon ticket through a CLIENT messenger and is a
-// client session, as at a stock MON; daemon messengers are refused (part 3).
+// client session, as at a stock MON; a daemon messenger is a service session
+// under its ticket's name.
 func TestMonCheckIdentity(t *testing.T) {
 	peer := func(hello uint8, kind uint32, id string, gid uint64) session.AcceptedPeer {
 		return session.AcceptedPeer{PeerType: hello, Ticket: cephx.PeerTicket{EntityType: kind, EntityID: id, GlobalID: gid}}
@@ -282,9 +283,9 @@ func TestMonCheckIdentity(t *testing.T) {
 		{peer(1, entityTypeClient, "admin", 7), session.ErrPeerIdentity},
 		{peer(entityTypeClient, entityTypeClient, "admin", 7), nil},
 		{peer(entityTypeClient, cephx.ServiceOSD, "0", 7), nil},
-		{peer(uint8(cephx.ServiceOSD), cephx.ServiceOSD, "0", 7), errMonPartThree},
-		{peer(uint8(cephx.ServiceMDS), cephx.ServiceMDS, "a", 7), errMonPartThree},
-		{peer(uint8(cephx.ServiceMgr), entityTypeClient, "admin", 7), errMonPartThree},
+		{peer(uint8(cephx.ServiceOSD), cephx.ServiceOSD, "0", 7), nil},
+		{peer(uint8(cephx.ServiceMDS), cephx.ServiceMDS, "a", 7), nil},
+		{peer(uint8(cephx.ServiceMgr), entityTypeClient, "admin", 7), nil},
 	} {
 		if err := monCheckIdentity(c.peer); !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
 			t.Errorf("%+v: %v, want %v", c.peer.Ticket, err, c.want)

@@ -1,0 +1,444 @@
+package integration_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+)
+
+// MON-role quorum, synchronization and service messages against stock
+// peers (TestCephMonRoleIntegration). The fake-MON decisions (which map to
+// serve, what a command answers) are this test's; the map it serves is
+// built by the fixture's stock monmaptool (control mon-role-peer monmap).
+
+// monNext returns the next message of p whose decoded value satisfies want,
+// logging the ones it skips.
+func monNext(t *testing.T, ctx context.Context, p *cephmsgr.MonPeer, what string, want func(any) bool) cephmsgr.MonInboundMessage {
+	t.Helper()
+	for {
+		m, err := p.Next(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if m.DecodeErr != nil && !errors.Is(m.DecodeErr, cephmsgr.ErrMonMessageType) {
+			t.Fatalf("%s: type %d %d/%d not decoded: %v", what, m.Type, m.Version, m.CompatVersion, m.DecodeErr)
+		}
+		if m.Decoded != nil && want(m.Decoded) {
+			return m
+		}
+		t.Logf("%s: skipped type %d (%T) in generation %d", what, m.Type, m.Decoded, m.Generation)
+	}
+}
+
+func monSend(t *testing.T, ctx context.Context, p *cephmsgr.MonPeer, generation, transaction uint64, m any) {
+	t.Helper()
+	if _, err := p.SendMessage(ctx, generation, transaction, m); err != nil {
+		t.Fatalf("send %T: %v", m, err)
+	}
+}
+
+// monQuorumExchanges runs the part-2 exchanges with no sender-membership
+// check against a stock MON over a Go MON-peer session: MMonProbe, MForward
+// of an MStatfs answered through MRoute, and store synchronization (a full
+// scan, with a forced transport break in the middle, and a recent catch-up)
+// to OP_LAST_CHUNK.
+func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, fsid [16]byte, name string) {
+	id := peer.Identity()
+	gen := id.Generation
+	monSend(t, ctx, peer, gen, 0, cephmsgr.MonProbe{FSID: fsid, Op: msgr.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
+	reply := monNext(t, ctx, peer, "MMonProbe answer", func(v any) bool { _, ok := v.(cephmsgr.MonProbe); return ok })
+	probe := reply.Decoded.(cephmsgr.MonProbe)
+	if probe.FSID != fsid || (probe.Op != msgr.MonProbeOpReply && probe.Op != msgr.MonProbeOpMissingFeatures) || reply.Generation != gen {
+		t.Fatalf("stock MMonProbe answer %+v in generation %d", probe, reply.Generation)
+	}
+	t.Logf("MMonProbe: stock mon.%s answered op %d, quorum %v, leader %d, paxos %d..%d, monmap %d bytes, required features %#x, release %d",
+		probe.Name, probe.Op, probe.Quorum, probe.Leader, probe.PaxosFirst, probe.PaxosLast, len(probe.MonMap), probe.RequiredFeatures, probe.MonRelease)
+
+	// MForward of a read-only MStatfs under forwarded caps, answered by an
+	// MRoute carrying the MStatfsReply.
+	statfs := msgr.Statfs(fsid, nil)
+	const forwardTID, statfsTID = 9001, 9002
+	monSend(t, ctx, peer, gen, 0, cephmsgr.MonForward{TID: forwardTID, ClientType: 8, Caps: "allow r", ConFeatures: id.Features,
+		Entity: cephmsgr.MonEntityName{Type: 8, ID: "admin"},
+		Message: cephmsgr.MonNestedMessage{Sequence: 1, Transaction: statfsTID, Type: statfs.Type, Priority: statfs.Priority,
+			Version: statfs.Version, CompatVersion: statfs.CompatVersion, SourceType: 8, SourceNum: 4242, Front: statfs.Front}})
+	routed := monNext(t, ctx, peer, "MRoute of MStatfsReply", func(v any) bool { _, ok := v.(cephmsgr.MonRoute); return ok })
+	route := routed.Decoded.(cephmsgr.MonRoute)
+	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != msgr.StatfsReplyMessage || route.Message.Transaction != statfsTID {
+		t.Fatalf("stock MRoute %+v", route)
+	}
+	result, err := msgr.DecodeStatfsReply(msgr.MessageData{Type: route.Message.Type, Version: route.Message.Version,
+		CompatVersion: route.Message.CompatVersion, Front: route.Message.Front}, 1<<20)
+	// The monrole rows run without OSDs, so the totals may be zero; the
+	// cluster fsid and a nonzero map version show the stock MON answered.
+	if err != nil || result.FSID != fsid || result.Version == 0 {
+		t.Fatalf("routed MStatfsReply %+v: %v", result, err)
+	}
+	t.Logf("MForward/MRoute: stock MON executed the forwarded MStatfs and routed MStatfsReply (tid %d, %d KB, %d objects)", route.Message.Transaction, result.KB, result.Objects)
+
+	// Store synchronization: a full scan with a forced break after the
+	// cookie, then a recent catch-up.
+	sync := func(op uint32, lastCommitted uint64, breakAfterCookie bool) {
+		gen := peer.Identity().Generation
+		monSend(t, ctx, peer, gen, 0, cephmsgr.MonSync{Op: op, LastCommitted: lastCommitted})
+		cookie := monNext(t, ctx, peer, "MMonSync cookie", func(v any) bool { _, ok := v.(cephmsgr.MonSync); return ok }).Decoded.(cephmsgr.MonSync)
+		if cookie.Op != msgr.MonSyncOpCookie || cookie.Cookie == 0 {
+			t.Fatalf("stock MMonSync answer to op %d: %+v", op, cookie)
+		}
+		if breakAfterCookie {
+			peer.Break()
+			deadline := time.Now().Add(30 * time.Second)
+			for peer.Identity().Generation == gen && time.Now().Before(deadline) {
+				resumes, resets := peer.State()
+				if resumes+resets > 0 {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			resumes, resets := peer.State()
+			after := peer.Identity().Generation
+			if after != gen {
+				if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
+					t.Fatalf("send for the generation before the reset: %v", err)
+				}
+			}
+			t.Logf("MMonSync: forced break after the cookie: resumes %d, resets %d, generation %d -> %d", resumes, resets, gen, after)
+			gen = after
+		}
+		chunks, bytes := 0, 0
+		for {
+			monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie})
+			chunk := monNext(t, ctx, peer, "MMonSync chunk", func(v any) bool { _, ok := v.(cephmsgr.MonSync); return ok }).Decoded.(cephmsgr.MonSync)
+			if chunk.Cookie != cookie.Cookie || (chunk.Op != msgr.MonSyncOpChunk && chunk.Op != msgr.MonSyncOpLastChunk) {
+				t.Fatalf("stock MMonSync chunk %+v", chunk)
+			}
+			chunks++
+			bytes += len(chunk.Chunk)
+			if chunk.Op == msgr.MonSyncOpLastChunk {
+				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes, last committed %d, last key %q", op, chunks, bytes, chunk.LastCommitted, chunk.LastKey)
+				return
+			}
+			if chunks > 100000 {
+				t.Fatal("MMonSync did not reach its last chunk")
+			}
+		}
+	}
+	sync(msgr.MonSyncOpGetCookieFull, 0, true)
+	last := max(probe.PaxosFirst, probe.PaxosLast-min(probe.PaxosLast, 3))
+	sync(msgr.MonSyncOpGetCookieRecent, last, false)
+}
+
+// fakeMon answers one stock peer at the Go listener as a minimal MON would
+// for the requests the peer makes before it needs real cluster state: the
+// served MonMap (one member, this listener), an empty configuration, the
+// stock OSDMap the fixture's OSDMap epoch names, version answers, CephX
+// renewals, the CLI's command table and health for a command, and MDS
+// beacon acknowledgements. It
+// records every message it received, decoded, by type.
+type fakeMon struct {
+	monmap   []byte
+	osdmap   []byte
+	osdEpoch uint32
+	fsid     [16]byte
+
+	mu       sync.Mutex
+	received map[string]int
+	refused  []string
+}
+
+// monKind is the key fakeMon records a decoded value under: its dynamic
+// type, which names the underlying type of an alias.
+func monKind(v any) string { return fmt.Sprintf("%T", v) }
+
+func (f *fakeMon) note(kind string) {
+	f.mu.Lock()
+	f.received[kind]++
+	f.mu.Unlock()
+}
+
+func (f *fakeMon) seen(kind string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.received[kind]
+}
+
+func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *cephmsgr.MonPeer) {
+	id := p.Identity()
+	send := func(transaction uint64, m any) {
+		if _, err := p.SendMessage(ctx, id.Generation, transaction, m); err != nil && ctx.Err() == nil {
+			t.Logf("fake MON to %s: send %T: %v", id.Entity, m, err)
+		}
+	}
+	for {
+		m, err := p.Next(ctx)
+		if err != nil {
+			return
+		}
+		if m.DecodeErr != nil {
+			f.mu.Lock()
+			f.refused = append(f.refused, fmt.Sprintf("%s type %d %d/%d: %v", id.Entity, m.Type, m.Version, m.CompatVersion, m.DecodeErr))
+			f.mu.Unlock()
+			continue
+		}
+		f.note(monKind(m.Decoded))
+		switch v := m.Decoded.(type) {
+		case cephmsgr.MonSubscribeRequest:
+			for _, s := range v.Entries {
+				f.note("subscribe " + s.Topic)
+				switch s.Topic {
+				case "monmap":
+					send(0, cephmsgr.MonMapPush{MonMap: f.monmap})
+				case "config":
+					send(0, cephmsgr.MonConfig{Config: map[string]string{}})
+				case "osdmap":
+					send(0, cephmsgr.MonOSDMap{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
+						FullMaps: []cephmsgr.MonOSDMapBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}})
+				}
+			}
+		case cephmsgr.MonGetVersion:
+			version := uint64(1)
+			if v.What == "osdmap" {
+				version = uint64(f.osdEpoch)
+			}
+			send(0, cephmsgr.MonGetVersionReply{Handle: v.Handle, Version: version, OldestVersion: 1})
+		case cephmsgr.MonAuthRequest:
+			payload, status := p.CephX(v.Payload)
+			send(m.Transaction, cephmsgr.MonAuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload})
+		case cephmsgr.MonCommandRequest:
+			// The ceph CLI first asks for the command table (ceph.in,
+			// parse_json_funcsigs of src/pybind/ceph_argparse.py) and
+			// validates its command against it; this MON knows only health.
+			output := []byte("HEALTH_OK\n")
+			if len(v.Command) == 1 && strings.Contains(v.Command[0], `"get_command_descriptions"`) {
+				output = []byte(`{"cmd000":{"sig":["health"],"help":"show cluster health","module":"mon","perm":"r","flags":0}}`)
+			}
+			f.note("command " + strings.Join(v.Command, " "))
+			send(m.Transaction, cephmsgr.MonCommandAck{Result: 0, Command: v.Command, Output: output})
+		case cephmsgr.MonGetMapRequest:
+			send(0, cephmsgr.MonMapPush{MonMap: f.monmap})
+		case cephmsgr.MDSBeacon:
+			send(0, v)
+		}
+	}
+}
+
+// monServiceExchanges points the stock client, OSD, MDS and MGR programs at
+// the Go listener (control mon-role-peer) and serves each with a fakeMon;
+// it returns once each program's control completed.
+func monServiceExchanges(t *testing.T, ctx context.Context, control string, admin *cephmsgr.Client, listener *cephmsgr.MonListener,
+	input map[string]string, fsid [16]byte, monPeers *[]*cephmsgr.MonPeer) {
+	osdmap := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap"})
+	var dump struct {
+		Epoch uint32 `json:"epoch"`
+	}
+	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &dump); err != nil || dump.Epoch == 0 {
+		t.Fatal("native OSDMap epoch", err)
+	}
+	request := func(kind, id string) <-chan error {
+		in := map[string]string{}
+		for k, v := range input {
+			in[k] = v
+		}
+		in["id"] = id
+		data, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- testcluster.RequestControlInput(ctx, control, "mon-role-peer", "mon-role-peer-completed",
+				[]testcluster.ControlInput{{Name: "mon-role-peer-input.json", Data: data, Private: true}}, kind)
+		}()
+		return done
+	}
+	if err := <-request("monmap", input["id"]); err != nil {
+		t.Fatal("control mon-role-peer monmap", err)
+	}
+	var built struct {
+		MonMap string `json:"monmap"`
+	}
+	raw, err := os.ReadFile(filepath.Join(control, "mon-role-peer-monmap.json"))
+	if err != nil || json.Unmarshal(raw, &built) != nil {
+		t.Fatal("fixture MonMap", err)
+	}
+	monmap, err := base64.StdEncoding.DecodeString(built.MonMap)
+	if err != nil || len(monmap) == 0 {
+		t.Fatal("fixture MonMap encoding", err)
+	}
+	for _, peer := range []struct{ kind, id, entity string }{
+		{"client", input["id"], "client." + input["id"]},
+		{"osd", "7", "osd.7"},
+		{"mds", input["id"], "mds." + input["id"]},
+		{"mgr", input["id"], "mgr." + input["id"]},
+	} {
+		fake := &fakeMon{monmap: monmap, osdmap: osdmap, osdEpoch: dump.Epoch, fsid: fsid, received: map[string]int{}}
+		done := request(peer.kind, peer.id)
+		serving, stop := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		var sessions []cephmsgr.MonPeerIdentity
+		accepting := make(chan struct{})
+		go func() {
+			defer close(accepting)
+			for {
+				p, err := listener.Accept(serving)
+				if err != nil {
+					return
+				}
+				id := p.Identity()
+				if id.Entity == "mon." {
+					*monPeers = append(*monPeers, p)
+					continue
+				}
+				sessions = append(sessions, id)
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer p.Close()
+					fake.serve(serving, t, p)
+				}()
+			}
+		}()
+		err := <-done
+		stop()
+		<-accepting
+		wg.Wait()
+		if err != nil {
+			t.Fatalf("control mon-role-peer %s: %v", peer.kind, err)
+		}
+		var receipt struct {
+			Steps []struct {
+				Program string   `json:"program"`
+				Exit    *int     `json:"exit"`
+				Timeout *float64 `json:"timeout"`
+			} `json:"steps"`
+			Tail []string `json:"log_tail"`
+		}
+		raw, err := os.ReadFile(filepath.Join(control, "mon-role-peer-"+peer.kind+".json"))
+		if err != nil || json.Unmarshal(raw, &receipt) != nil {
+			t.Fatalf("stock %s receipt: %v", peer.kind, err)
+		}
+		var entities []string
+		for _, s := range sessions {
+			entities = append(entities, fmt.Sprintf("%s (type %d, features %#x)", s.Entity, s.EntityType, s.Features))
+		}
+		fake.mu.Lock()
+		var steps []string
+		for _, s := range receipt.Steps {
+			switch {
+			case s.Exit != nil:
+				steps = append(steps, fmt.Sprintf("%s exit %d", s.Program, *s.Exit))
+			case s.Timeout != nil:
+				steps = append(steps, fmt.Sprintf("%s ran to its %gs bound", s.Program, *s.Timeout))
+			}
+		}
+		t.Logf("stock %s at the fake MON: sessions %v; received %v; refused %v; steps %v", peer.kind, entities, fake.received, fake.refused, steps)
+		refused := len(fake.refused)
+		fake.mu.Unlock()
+		if !slices.ContainsFunc(sessions, func(s cephmsgr.MonPeerIdentity) bool { return s.Entity == peer.entity }) || refused != 0 {
+			t.Fatalf("stock %s: sessions %v, %d undecoded messages; listener refusals %+v; log %v", peer.kind, entities, refused,
+				listener.State().Recent, receipt.Tail)
+		}
+		switch peer.kind {
+		case "client":
+			last := receipt.Steps[len(receipt.Steps)-1]
+			if fake.seen(monKind(cephmsgr.MonCommandRequest{})) == 0 || fake.seen("subscribe monmap") == 0 || last.Exit == nil || *last.Exit != 0 {
+				t.Fatalf("stock client: received %v, steps %v; log %v", fake.received, steps, receipt.Tail)
+			}
+		case "osd":
+			if fake.seen(monKind(cephmsgr.MonGetVersion{})) == 0 || fake.seen(monKind(cephmsgr.MonSubscribeRequest{})) == 0 {
+				t.Fatalf("stock OSD: received %v; log %v", fake.received, receipt.Tail)
+			}
+		case "mds":
+			if fake.seen(monKind(cephmsgr.MDSBeacon{})) == 0 {
+				t.Fatalf("stock MDS: received %v; log %v", fake.received, receipt.Tail)
+			}
+		case "mgr":
+			if fake.seen(monKind(cephmsgr.MonMgrBeacon{})) == 0 {
+				t.Fatalf("stock MGR: received %v; log %v", fake.received, receipt.Tail)
+			}
+		}
+	}
+}
+
+// monJoin sends MMonJoin for name at the Go listener's address through a
+// MON-peer session, waits until the stock quorum committed it, records the
+// stock MONs' first MON-to-MON messages to the new member at the listener,
+// and removes the member again so the fixture's quorum is what it was.
+func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *cephmsgr.MonPeer, listener *cephmsgr.MonListener,
+	fsid [16]byte, name string, address cephmsgr.ManagerAddress) {
+	monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonJoin{FSID: fsid, Name: name,
+		Addresses: []msgr.Address{{Type: address.Type, Nonce: address.Nonce, Endpoint: address.Endpoint}}})
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer stop()
+		for {
+			result, err := admin.MonCommand(cleanup, cephmsgr.Command{JSON: []byte(`{"prefix":"mon rm","name":"` + name + `"}`)})
+			if err == nil && (result.Code == 0 || result.Code == -2) {
+				t.Logf("mon rm %s: code %d", name, result.Code)
+				return
+			}
+			if cleanup.Err() != nil {
+				t.Errorf("mon rm %s: %v %+v", name, err, result)
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	}()
+	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
+	defer stop()
+	joined := false
+	for !joined {
+		var dump struct {
+			Mons []nativeMonEntry `json:"mons"`
+		}
+		result, err := admin.MonCommand(deadline, cephmsgr.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
+		if err == nil && result.Code == 0 && json.Unmarshal(result.Data, &dump) == nil {
+			joined = slices.ContainsFunc(dump.Mons, func(m nativeMonEntry) bool { return m.Name == name })
+		}
+		if !joined {
+			if deadline.Err() != nil {
+				t.Fatal("MMonJoin was not committed to the stock MonMap")
+			}
+			time.Sleep(time.Second)
+		}
+	}
+	t.Logf("MMonJoin: the stock quorum committed mon.%s at %s", name, address.Endpoint)
+	// A stock MON now probes the new member at the listener.
+	p, err := listener.Accept(deadline)
+	for err == nil && p.Identity().Entity != "mon." {
+		p.Close()
+		p, err = listener.Accept(deadline)
+	}
+	if err != nil {
+		t.Fatalf("no stock MON reached the joined member: %v", err)
+	}
+	defer p.Close()
+	m := monNext(t, deadline, p, "stock MON to the joined member", func(v any) bool {
+		switch v.(type) {
+		case cephmsgr.MonProbe, cephmsgr.MonElection, cephmsgr.MonPing:
+			return true
+		}
+		return false
+	})
+	switch v := m.Decoded.(type) {
+	case cephmsgr.MonProbe:
+		t.Logf("stock MON rank %d to the joined member: MMonProbe op %d from mon.%s, quorum %v", p.Identity().PresentedID, v.Op, v.Name, v.Quorum)
+	case cephmsgr.MonElection:
+		t.Logf("stock MON rank %d to the joined member: MMonElection op %d, epoch %d, monmap %d bytes", p.Identity().PresentedID, v.Op, v.Epoch, len(v.MonMap))
+	case cephmsgr.MonPing:
+		t.Logf("stock MON rank %d to the joined member: MMonPing op %d", p.Identity().PresentedID, v.Op)
+	}
+}

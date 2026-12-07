@@ -50,16 +50,22 @@ is in the doc comments of its code (`cephmsgr/mgr_daemon.go`,
 `cephmsgr/mgr_listener.go` and the MGR message codecs in `internal/msgr`). The
 MON role's sessions and authentication (its part 1) are in the doc comments of
 their code (`cephmsgr/mon_role.go`, `internal/session/lossless.go`,
-`internal/cephx/mon_peer.go` and `internal/cephx/mon_server.go`). The MDS
+`internal/cephx/mon_peer.go` and `internal/cephx/mon_server.go`), and its
+MON-to-MON quorum and synchronization messages and client and daemon service
+messages (parts 2 and 3) in the doc comments of `cephmsgr/mon_messages.go`
+and the MON-role codecs in `internal/msgr` (`mon_quorum.go`,
+`mon_service.go`). The MDS
 role's MON/MGR control and rank identity is in the doc comments of
 `cephmsgr/mds_daemon.go` and `cephmsgr/mds_manager.go`, and its MDS-peer and
 CLIENT sessions are in those of `cephmsgr/mds_messenger.go`,
 `cephmsgr/mds_peer.go` and `cephmsgr/mds_client_session.go`. The OSD role's
 control and heartbeat part is likewise in the doc comments of
 `cephmsgr/osd_daemon.go`, `cephmsgr/osd_manager.go` and
-`cephmsgr/osd_heartbeat.go`. The other MON, MDS and OSD role parts are not
+`cephmsgr/osd_heartbeat.go`. The other MDS and OSD role parts are not
 implemented yet; their contracts are the package documentation of
-`internal/monrole`, `internal/osdrole` and `internal/mdsrole`.
+`internal/osdrole` and `internal/mdsrole`. The package documentation of
+`internal/monrole` keeps the MON role's shared source facts and the scope each
+of its parts satisfies.
 
 ## Implementation priorities
 
