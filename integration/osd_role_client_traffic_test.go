@@ -868,9 +868,9 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	go consumer.serve(publicPeers)
-	clusterPeers, err := daemon.ListenPeers(cephmsgr.OSDPeerListenerOptions{
-		Listener: clusterListener, Messenger: cephmsgr.OSDMessengerCluster, Addresses: []cephmsgr.OSDAddress{cluster}, ConnectionMode: base.ConnectionMode,
-		Authorize: func(context.Context, cephmsgr.OSDPeerIdentity) error {
+	clusterPeers, err := daemon.Cluster(cephmsgr.OSDClusterOptions{
+		Listener: clusterListener, Addresses: []cephmsgr.OSDAddress{cluster}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(context.Context, cephmsgr.OSDClusterIdentity) error {
 			return errors.New("no cluster peer is expected")
 		},
 	})

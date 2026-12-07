@@ -1,0 +1,654 @@
+package integration_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+)
+
+// osdRolePeeringAdmitted asks the fixture whether this run admits the
+// osd-role-peering capability (integration/fixture/osd_role_peering.go).
+func osdRolePeeringAdmitted(t *testing.T, ctx context.Context, control string) bool {
+	t.Helper()
+	if err := testcluster.RequestControl(ctx, control, "osd-role-peering-admission", "osd-role-peering-admission-completed", "osd-role-peering"); err != nil {
+		t.Fatal("OSD role peering admission:", err)
+	}
+	data, err := os.ReadFile(filepath.Join(control, "osd-role-peering-admission.json"))
+	var answer struct {
+		Label    string `json:"label"`
+		Admitted bool   `json:"admitted"`
+	}
+	if err != nil || json.Unmarshal(data, &answer) != nil || answer.Label != "osd-role-peering" {
+		t.Fatal("OSD role peering admission receipt:", err, string(data))
+	}
+	return answer.Admitted
+}
+
+// osdPeeringResult is the osdpeering oracle's receipt
+// (tools/osd_pool_mode_osdpeering_oracle.py).
+type osdPeeringResult struct {
+	Peering struct {
+		PGInfo        string `json:"pg_info"`
+		PastIntervals string `json:"past_intervals"`
+		Writes        []struct {
+			Code      int `json:"code"`
+			ElapsedMS int `json:"elapsed_ms"`
+		} `json:"writes"`
+		ReadCode int    `json:"read_code"`
+		Read     string `json:"read"`
+	} `json:"osd_peering"`
+}
+
+// emptyPGInfo is the native default pg_info_t with its pg_t set to pg: an
+// ENCODE_START(34, 26) header (u8, u8, u32 length) followed by the pg_t
+// (u8 version 1, u64 pool, u32 seed, i32 -1). The default spg_t shard is
+// NO_SHARD, a replicated PG's.
+func emptyPGInfo(template []byte, pg cephmsgr.PGID) ([]byte, error) {
+	if len(template) < 23 || template[0] != 34 || template[1] != 26 || template[6] != 1 ||
+		int(binary.LittleEndian.Uint32(template[2:6])) != len(template)-6 || binary.LittleEndian.Uint32(template[19:23]) != 0xffffffff {
+		return nil, errors.New("native pg_info_t template is not a pg_info_t 34/26 with a pg_t 1")
+	}
+	info := slices.Clone(template)
+	binary.LittleEndian.PutUint64(info[7:15], pg.Pool)
+	binary.LittleEndian.PutUint32(info[15:19], pg.Seed)
+	return info, nil
+}
+
+func TestEmptyPGInfoSetsOnlyThePG(t *testing.T) {
+	template := append([]byte{34, 26, 22, 0, 0, 0, 1}, make([]byte, 12)...)
+	template = append(template, 0xff, 0xff, 0xff, 0xff, 9, 9, 9, 9, 9)
+	info, err := emptyPGInfo(template, cephmsgr.PGID{Pool: 5, Seed: 3})
+	if err != nil || binary.LittleEndian.Uint64(info[7:]) != 5 || binary.LittleEndian.Uint32(info[15:]) != 3 || !bytes.Equal(info[19:], template[19:]) || !bytes.Equal(info[:7], template[:7]) {
+		t.Fatal(info, err)
+	}
+	for _, bad := range [][]byte{template[:20], append([]byte{33}, template[1:]...), append(slices.Clone(template[:6]), append([]byte{2}, template[7:]...)...)} {
+		if _, err := emptyPGInfo(bad, cephmsgr.PGID{}); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}
+
+// peeringReplica answers a stock primary as the replica of its PG does,
+// with what this test can supply: an empty PG (OSD::handle_pg_query_nopg),
+// the activation acknowledgement (PeeringState::ReplicaActive::react
+// ActivateCommitted), lease acknowledgements (react MLease) and a committed
+// reply to every replicated write (ReplicatedBackend::repop_commit). It
+// keeps no object data: the primary serves the reads.
+type peeringReplica struct {
+	t       *testing.T
+	ctx     context.Context
+	maps    *osdMapStore
+	id      int32
+	info    []byte
+	past    []byte
+	hold    []byte
+	holdFor time.Duration
+
+	mu        sync.Mutex
+	failures  []string
+	peers     []cephmsgr.OSDClusterIdentity
+	handles   []*cephmsgr.OSDClusterPeer
+	notifies  int
+	activated int
+	leases    int
+	repops    []peeringRepOp
+	raw       []uint16
+	sends     []*cephmsgr.OSDClusterSend
+	broke     bool
+}
+
+type peeringRepOp struct {
+	TID        uint64
+	Generation uint64
+	ReqID      cephmsgr.OSDRequestID
+	Version    cephmsgr.EVersion
+	Held       bool
+}
+
+func (r *peeringReplica) fail(format string, args ...any) {
+	r.mu.Lock()
+	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+	r.mu.Unlock()
+}
+
+func (r *peeringReplica) sent(s *cephmsgr.OSDClusterSend, err error, what string) {
+	if err != nil {
+		r.fail("%s: %v", what, err)
+		return
+	}
+	r.mu.Lock()
+	r.sends = append(r.sends, s)
+	r.mu.Unlock()
+}
+
+func (r *peeringReplica) serve(c *cephmsgr.OSDCluster) {
+	for {
+		p, err := c.Accept(r.ctx)
+		if err != nil {
+			return
+		}
+		r.mu.Lock()
+		r.peers = append(r.peers, p.Identity())
+		r.handles = append(r.handles, p)
+		r.mu.Unlock()
+		go r.peer(p)
+	}
+}
+
+func (r *peeringReplica) epoch(at uint32) uint32 { return max(r.maps.newest(), at) }
+
+func (r *peeringReplica) peer(p *cephmsgr.OSDClusterPeer) {
+	self := cephmsgr.PGShard{OSD: r.id, Shard: -1}
+	for {
+		m, err := p.Next(r.ctx)
+		if err != nil {
+			if r.ctx.Err() == nil && !errors.Is(err, cephmsgr.ErrClosed) {
+				r.fail("cluster peer ended: %v", err)
+			}
+			return
+		}
+		switch {
+		case m.Query != nil:
+			q := m.Query
+			if q.Query.Type != cephmsgr.PGQueryInfo {
+				r.fail("query type %d for %+v: this replica has no log to answer with", q.Query.Type, q.PG)
+				continue
+			}
+			info, err := emptyPGInfo(r.info, q.PG.PG)
+			if err != nil {
+				r.fail("%v", err)
+				continue
+			}
+			s, err := m.ReplyQueryNotify(r.ctx, r.epoch(q.Query.EpochSent), info, r.past, 1) // PG_FEATURE_CLASSIC_ALL
+			r.sent(s, err, "notify")
+			r.mu.Lock()
+			r.notifies++
+			r.mu.Unlock()
+		case m.Log != nil, m.Info != nil && m.Info.Lease != nil:
+			// Activation: the primary's MOSDPGLog, or its MOSDPGInfo2 when
+			// the logs already match, each with the lease.
+			var (
+				pg    cephmsgr.SPGID
+				info  []byte
+				lease *cephmsgr.PGLease
+				epoch uint32
+			)
+			if m.Log != nil {
+				spg, err := m.Log.SPG()
+				if err != nil {
+					r.fail("activation log: %v", err)
+					continue
+				}
+				pg, info, lease, epoch = cephmsgr.SPGID{PG: spg.PG, Shard: m.Log.From}, m.Log.Info, m.Log.Lease, m.Log.Epoch
+			} else {
+				// The primary addresses its info to this shard; the
+				// acknowledgement names the primary's, NO_SHARD here.
+				pg, info, lease, epoch = cephmsgr.SPGID{PG: m.Info.PG.PG, Shard: -1}, m.Info.Info, m.Info.Lease, m.Info.EpochSent
+			}
+			out := cephmsgr.OSDPGInfo2{PG: pg, Info: info}
+			out.EpochSent = r.epoch(epoch)
+			out.MinEpoch = out.EpochSent
+			if lease != nil {
+				out.LeaseAck = &cephmsgr.PGLeaseAck{ReadableUntilUB: lease.ReadableUntilUB}
+			}
+			s, err := p.Send(r.ctx, m.Generation, cephmsgr.OSDClusterOutbound{Info: &out})
+			r.sent(s, err, "activation info")
+			r.mu.Lock()
+			r.activated++
+			r.mu.Unlock()
+		case m.Lease != nil:
+			s, err := m.AckLease(r.ctx, r.epoch(m.Lease.Epoch), -1, cephmsgr.PGLeaseAck{ReadableUntilUB: m.Lease.Lease.ReadableUntilUB})
+			r.sent(s, err, "lease ack")
+			r.mu.Lock()
+			r.leases++
+			r.mu.Unlock()
+		case m.RepOp != nil:
+			op := m.RepOp
+			held := len(r.hold) != 0 && (bytes.Contains(op.Middle, r.hold) || bytes.Contains(op.Data, r.hold))
+			r.mu.Lock()
+			r.repops = append(r.repops, peeringRepOp{TID: op.TID, Generation: m.Generation, ReqID: op.ReqID, Version: op.Version, Held: held})
+			r.mu.Unlock()
+			if held {
+				// Withhold the commit, and break the transport meanwhile:
+				// the session resumes and the reply is written after it.
+				p.Break()
+				r.mu.Lock()
+				r.broke = true
+				r.mu.Unlock()
+				select {
+				case <-time.After(r.holdFor):
+				case <-r.ctx.Done():
+					return
+				}
+			}
+			s, err := m.ReplyRepOp(r.ctx, self, 0, r.epoch(op.MapEpoch), cephmsgr.OSDFlagOnDisk, op.Version)
+			r.sent(s, err, "repop reply")
+		case m.UpdateLogMissing != nil:
+			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, cephmsgr.EVersion{})
+			r.sent(s, err, "log-missing reply")
+		default:
+			r.mu.Lock()
+			r.raw = append(r.raw, m.Type)
+			r.mu.Unlock()
+		}
+	}
+}
+
+// TestCephOSDRolePeeringIntegration runs a Go OSD role as the replica of a
+// stock primary: a size-2 replicated pool whose one PG an explicit pg_upmap
+// places on osd.0 and the Go OSD (in the default root with CRUSH weight 0,
+// so CRUSH maps no other PG to it). The
+// stock osd.0 dials the Go OSD's cluster address (lossless_peer), queries
+// its empty PG, activates it, keeps its read lease, and replicates stock
+// librados writes to it; the Go consumer answers through the library's
+// reply API. It checks the PG reaches active+clean with up and acting
+// [0, Go], that each write completes only after the Go MOSDRepOpReply (one
+// reply is withheld for a bounded time, during which the Go side breaks the
+// transport and the session resumes without delivering any MOSDRepOp
+// twice), and that a read returns the last write. Interval changes, peer
+// restarts and erasure-coded shards are not exercised.
+//
+//scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolepeering key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
+//scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolepeering key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
+//scenario:covers Messenger/CephX
+//scenario:covers Daemon-to-daemon
+//fixture:isolated boots and purges an extra OSD identity, adds it to the default CRUSH root and upmaps a size-2 pool to it
+func TestCephOSDRolePeeringIntegration(t *testing.T) {
+	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if control == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+		t.Skip("requires the disposable one-OSD fixture")
+	}
+	requireUsableFixture(t, control)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	if !osdRolePeeringAdmitted(t, ctx, control) {
+		t.Skip("a pool replicated to an extra Go OSD identity requires this test alone with fixture capability osd-role-peering")
+	}
+	base := integrationOptions(t)
+	admin, err := cephmsgr.Dial(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	ttl := runningServiceTicketTTL(t, ctx, admin)
+	before := osdRoleDump(t, ctx, admin)
+	fsid := parseUUID(t, before.FSID)
+	stockX, ok := before.xinfo(0)
+	if stock, up := before.osd(0); !up || stock.Up != 1 || !ok || stockX.Features == 0 {
+		t.Fatal("the stock osd.0 is not up with features in the native map")
+	}
+	var templates osdPeeringResult
+	nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "templates"}, &templates)
+	pgInfo, err := base64.StdEncoding.DecodeString(templates.Peering.PGInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past, err := base64.StdEncoding.DecodeString(templates.Peering.PastIntervals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emptyPGInfo(pgInfo, cephmsgr.PGID{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Names this test owns.
+	var suffix [4]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	tag := fmt.Sprintf("%x", suffix)
+	rule, pool := "ceph-msgr-go-rule-"+tag, "ceph-msgr-peering-"+tag
+
+	var cleanups []func(context.Context) error
+	defer func() {
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
+			if err := cleanups[i](cleanup); err != nil {
+				t.Error("cleanup:", err)
+			}
+			stop()
+		}
+	}()
+	mon := func(ctx context.Context, command map[string]any) error {
+		encoded, err := json.Marshal(command)
+		if err != nil {
+			return err
+		}
+		result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+		if err == nil && result.Code != 0 {
+			err = fmt.Errorf("code %d %q", result.Code, result.Message)
+		}
+		if err != nil {
+			return fmt.Errorf("%v: %w", command["prefix"], err)
+		}
+		return nil
+	}
+
+	// The identity.
+	uuid := randomUUID(t)
+	var created struct {
+		ID int `json:"osdid"`
+	}
+	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd new", "uuid": uuid, "format": "json"}), &created); err != nil || created.ID <= 0 {
+		t.Fatal("osd new", err, created)
+	}
+	id := created.ID
+	entity := "osd." + strconv.Itoa(id)
+	t.Logf("created %s with UUID %s", entity, uuid)
+	cleanups = append(cleanups, func(ctx context.Context) error {
+		if dump := osdRoleDump(t, ctx, admin); func() bool { e, ok := dump.osd(id); return ok && e.Up == 1 }() {
+			if err := mon(ctx, map[string]any{"prefix": "osd down", "ids": []string{strconv.Itoa(id)}}); err != nil {
+				return err
+			}
+		}
+		if err := mon(ctx, map[string]any{"prefix": "osd purge-actual", "id": id, "yes_i_really_mean_it": true}); err != nil {
+			return err
+		}
+		if _, ok := osdRoleDump(t, ctx, admin).osd(id); ok {
+			return fmt.Errorf("%s is still in the native map after purge", entity)
+		}
+		return nil
+	})
+	var keyring []struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity,
+		"caps": []string{"mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *"}, "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
+		t.Fatal("OSD credential", err)
+	}
+	key, err := cephmsgr.ParseKey(keyring[0].Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Listeners on the host address the fixture reaches.
+	var localMu sync.Mutex
+	var hostAddress netip.Addr
+	dial := func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+		conn, err := base.DialContext(ctx, network, endpoint)
+		if err == nil {
+			if tcp, ok := conn.LocalAddr().(*net.TCPAddr); ok {
+				localMu.Lock()
+				if !hostAddress.IsValid() {
+					hostAddress = tcp.AddrPort().Addr().Unmap()
+				}
+				localMu.Unlock()
+			}
+		}
+		return conn, err
+	}
+	probe, err := dial(ctx, "tcp", base.Monitors[0])
+	if err != nil {
+		t.Fatal("reach a MON", err)
+	}
+	probe.Close()
+	localMu.Lock()
+	address := hostAddress
+	localMu.Unlock()
+	var nonceBytes [4]byte
+	if _, err := rand.Read(nonceBytes[:]); err != nil {
+		t.Fatal(err)
+	}
+	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
+	bind := func(name string) (net.Listener, cephmsgr.OSDAddress) {
+		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		return l, cephmsgr.OSDAddress{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
+	}
+	publicListener, public := bind("public")
+	defer publicListener.Close()
+	clusterListener, cluster := bind("cluster")
+	defer clusterListener.Close()
+	backListener, back := bind("heartbeat back")
+	defer backListener.Close()
+	frontListener, front := bind("heartbeat front")
+	defer frontListener.Close()
+	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
+
+	daemon, err := cephmsgr.DialOSDDaemon(ctx, cephmsgr.OSDDaemonOptions{
+		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
+		ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []cephmsgr.OSDAddress{public},
+		ServiceTicketTTL: ttl, DialContext: dial,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer daemon.Close()
+	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
+		t.Fatal("rotating OSD secrets", err)
+	}
+	store := &osdMapStore{changed: make(chan struct{}), fsid: fsid, full: map[uint32][]byte{}, inc: map[uint32][]byte{}}
+	drainCtx, stopDrain := context.WithCancel(ctx)
+	defer stopDrain()
+	go store.drain(drainCtx, daemon)
+	monitor, err := daemon.Monitor(ctx)
+	if err != nil {
+		t.Fatal("MON session", err)
+	}
+	if err := monitor.Subscribe(ctx, []cephmsgr.MonSubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	store.until(t, time.Minute, "the current OSDMap", func() bool { return store.top >= before.Epoch })
+
+	// Heartbeat listeners answer osd.0's pings.
+	start := time.Now()
+	advertised := map[cephmsgr.OSDHeartbeatChannel]cephmsgr.OSDAddress{cephmsgr.OSDHeartbeatBack: back, cephmsgr.OSDHeartbeatFront: front}
+	for channel, bound := range map[cephmsgr.OSDHeartbeatChannel]net.Listener{cephmsgr.OSDHeartbeatBack: backListener, cephmsgr.OSDHeartbeatFront: frontListener} {
+		l, err := daemon.ListenHeartbeat(cephmsgr.OSDHeartbeatListenerOptions{
+			Listener: bound, Channel: channel, Addresses: []cephmsgr.OSDAddress{advertised[channel]}, ConnectionMode: base.ConnectionMode,
+			Authorize: func(_ context.Context, peer cephmsgr.OSDHeartbeatIdentity) error {
+				if peer.Entity != "osd.0" || !peer.IdentityBound {
+					return errors.New("only the stock osd.0 is expected")
+				}
+				return nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go (&heartbeatServer{channel: channel, changed: make(chan struct{}), epoch: store.newest, fsid: fsid, upFrom: func() uint32 { return 0 }, start: start}).serve(ctx, l)
+	}
+	// The public messenger admits nobody: the Go OSD is never primary.
+	publicPeers, err := daemon.ListenPeers(cephmsgr.OSDPeerListenerOptions{
+		Listener: publicListener, Messenger: cephmsgr.OSDMessengerPublic, Addresses: []cephmsgr.OSDAddress{public}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(context.Context, cephmsgr.OSDPeerIdentity) error { return errors.New("no public peer is expected") },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer publicPeers.Close()
+
+	// The cluster messenger: the replica.
+	hold := []byte("ceph-msgr-peering-held-" + tag)
+	replica := &peeringReplica{t: t, ctx: ctx, maps: store, id: int32(id), info: pgInfo, past: past, hold: hold, holdFor: 3 * time.Second}
+	var authorized []cephmsgr.OSDClusterIdentity
+	var authMu sync.Mutex
+	clusterPeers, err := daemon.Cluster(cephmsgr.OSDClusterOptions{
+		Listener: clusterListener, Addresses: []cephmsgr.OSDAddress{cluster}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(_ context.Context, peer cephmsgr.OSDClusterIdentity) error {
+			authMu.Lock()
+			authorized = append(authorized, peer)
+			authMu.Unlock()
+			if peer.Dialed || peer.Entity != "osd.0" || !peer.IdentityBound || peer.PeerID != 0 {
+				return errors.New("only the stock osd.0 is expected")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clusterPeers.Close()
+	go replica.serve(clusterPeers)
+
+	// Boot.
+	held := store.newest()
+	if err := monitor.SendBoot(ctx, cephmsgr.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
+		HBBackAddrs: []cephmsgr.OSDAddress{back}, ClusterAddrs: []cephmsgr.OSDAddress{cluster}, HBFrontAddrs: []cephmsgr.OSDAddress{front},
+		Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: stockX.Features}); err != nil {
+		t.Fatal("boot", err)
+	}
+	osdRoleUntil(t, ctx, admin, time.Minute, entity+" up", func(d nativeOSDRoleDump) bool { e, ok := d.osd(id); return ok && e.Up == 1 && e.In == 1 })
+
+	// Placement: the Go OSD beside osd.0 in the default root with CRUSH
+	// weight 0 (a JSON float, which the MON's weight field requires), so
+	// CRUSH maps no PG to it, and an explicit pg_upmap of
+	// this test's PG to [0, Go]: osd.0 primary, the Go OSD its replica.
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush add", "id": id, "weight": json.RawMessage("0.0"), "args": []string{"root=default"}})
+	cleanups = append(cleanups, func(ctx context.Context) error {
+		return mon(ctx, map[string]any{"prefix": "osd crush remove", "name": entity})
+	})
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd crush rule create-replicated", "name": rule, "root": "default", "type": "osd"})
+	cleanups = append(cleanups, func(ctx context.Context) error {
+		return mon(ctx, map[string]any{"prefix": "osd crush rule rm", "name": rule})
+	})
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool create", "pool": pool, "pg_num": 1, "pgp_num": 1, "pool_type": "replicated",
+		"rule": rule, "size": 2, "autoscale_mode": "off"})
+	deleteConfig := osdRoleConfig(t, ctx, admin, "mon", "mon_allow_pool_delete", "true")
+	cleanups = append(cleanups, func(context.Context) error { deleteConfig(); return nil })
+	cleanups = append(cleanups, func(ctx context.Context) error {
+		return mon(ctx, map[string]any{"prefix": "osd pool rm", "pool": pool, "pool2": pool, "yes_i_really_really_mean_it": true})
+	})
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool application enable", "pool": pool, "app": "rados"})
+	var pools []struct {
+		ID   int64  `json:"pool_id"`
+		Name string `json:"pool_name"`
+	}
+	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pool ls", "detail": "detail", "format": "json"}), &pools); err != nil {
+		t.Fatal("osd pool ls", err)
+	}
+	poolID := int64(-1)
+	for _, p := range pools {
+		if p.Name == pool {
+			poolID = p.ID
+		}
+	}
+	if poolID < 0 {
+		t.Fatal("pool", pool, "not listed")
+	}
+	pgid := fmt.Sprintf("%d.0", poolID)
+	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd pg-upmap", "pgid": pgid, "id": []int{0, id}})
+
+	// Peering to active+clean, as the MGR's PG statistics report it.
+	type pgStat struct {
+		PGID   string `json:"pgid"`
+		State  string `json:"state"`
+		Up     []int  `json:"up"`
+		Acting []int  `json:"acting"`
+	}
+	var last []pgStat
+	for deadline := time.Now().Add(3 * time.Minute); ; {
+		result, err := admin.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"pg ls-by-pool","poolstr":%q,"format":"json"}`, pool))})
+		var listed struct {
+			Stats []pgStat `json:"pg_stats"`
+		}
+		if err == nil && result.Code == 0 && json.Unmarshal(result.Data, &listed) == nil {
+			last = listed.Stats
+			if len(last) == 1 && last[0].State == "active+clean" && slices.Equal(last[0].Up, []int{0, id}) && slices.Equal(last[0].Acting, []int{0, id}) {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			// The primary's own account of the peering state.
+			primary := int32(0)
+			query := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: &primary, Command: fmt.Sprintf(`{"prefix":"query","pgid":%q}`, pgid), Timeout: 5})
+			recovery := query.Data
+			if i := bytes.Index(recovery, []byte(`"recovery_state"`)); i >= 0 {
+				recovery = recovery[i:]
+			}
+			authMu.Lock()
+			replica.mu.Lock()
+			t.Fatalf("PG of %s: %+v (%v); replica: notifies %d activations %d leases %d failures %q raw %v; authorized %+v; cluster %+v; osd.0 query %d: %.4000s",
+				pool, last, err, replica.notifies, replica.activated, replica.leases, replica.failures, replica.raw, authorized, clusterPeers.State(), query.Code, recovery)
+		}
+		sleepUntil(t, ctx, time.Now().Add(time.Second))
+	}
+	t.Logf("PG %s active+clean, up and acting [0 %d]", last[0].PGID, id)
+
+	// Stock writes: the second one's reply is withheld for 3 s with a
+	// transport break meanwhile.
+	data := []string{"first write from stock librados " + tag, "second write " + string(hold)}
+	var io osdPeeringResult
+	nativePoolResult(t, ctx, "osdpeering", map[string]any{"action": "io", "pool": pool, "object": "ceph-msgr-object-" + tag, "data": data}, &io)
+	r := io.Peering
+	t.Logf("oracle: %+v", r)
+	if len(r.Writes) != 2 || r.Writes[0].Code != 0 || r.Writes[1].Code != 0 || r.ReadCode != len(data[1]) || r.Read != data[1] {
+		t.Fatalf("stock writes and read: %+v", r)
+	}
+	if r.Writes[1].ElapsedMS < int(replica.holdFor/time.Millisecond) {
+		t.Fatalf("the write completed in %d ms, before the withheld MOSDRepOpReply", r.Writes[1].ElapsedMS)
+	}
+
+	replica.mu.Lock()
+	failures, repops, peers, handles := slices.Clone(replica.failures), slices.Clone(replica.repops), slices.Clone(replica.peers), slices.Clone(replica.handles)
+	notifies, activated, leases, broke, sends, raw := replica.notifies, replica.activated, replica.leases, replica.broke, slices.Clone(replica.sends), slices.Clone(replica.raw)
+	replica.mu.Unlock()
+	if len(failures) != 0 {
+		t.Fatal("replica failures:", failures)
+	}
+	if len(peers) != 1 || peers[0].Entity != "osd.0" || peers[0].Dialed || peers[0].Features&(1<<16) == 0 {
+		t.Fatalf("cluster peers %+v", peers)
+	}
+	if notifies == 0 || activated == 0 || !broke {
+		t.Fatalf("replica: notifies %d activations %d leases %d break %v", notifies, activated, leases, broke)
+	}
+	// Each write is one MOSDRepOp, delivered once, the held one included.
+	tids := map[uint64]bool{}
+	heldOps := 0
+	for _, op := range repops {
+		if tids[op.TID] {
+			t.Fatalf("MOSDRepOp TID %d delivered twice: %+v", op.TID, repops)
+		}
+		tids[op.TID] = true
+		if op.Held {
+			heldOps++
+		}
+		if op.Generation != 1 || op.ReqID.NameType != 8 {
+			t.Fatalf("MOSDRepOp %+v", op)
+		}
+	}
+	if len(repops) != 2 || heldOps != 1 {
+		t.Fatalf("MOSDRepOps %+v", repops)
+	}
+	// The break while the reply was withheld: the session continued (no new
+	// session, no reset). Either side may reconnect first, as both are
+	// lossless peers: the stock primary (an accepted continuation) when it
+	// has a message to send, or the Go replica when its withheld reply is
+	// queued (a resumption of its link).
+	state, link := clusterPeers.State(), handles[0].State()
+	if state.Accepted != 1 || state.Peers != 1 || link.Resets != 0 || link.Closed || state.Continued == 0 && link.Resumes == 0 {
+		t.Fatalf("cluster sessions after the break: %+v; link %+v", state, link)
+	}
+	t.Logf("after the break: %d accepted continuations, %d resumptions of the Go link", state.Continued, link.Resumes)
+	for _, s := range sends {
+		check, stop := context.WithTimeout(ctx, 30*time.Second)
+		err := s.Result(check)
+		stop()
+		if err != nil {
+			t.Fatalf("a reply of the Go replica (generation %d) was not acknowledged: %v", s.Generation(), err)
+		}
+	}
+	authMu.Lock()
+	t.Logf("cluster: authorized %d sessions, %d notifies, %d activations, %d lease acks, %d MOSDRepOps, other types %v, state %+v",
+		len(authorized), notifies, activated, leases, len(repops), raw, clusterPeers.State())
+	authMu.Unlock()
+}

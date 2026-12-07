@@ -49,11 +49,8 @@ type osdPeer struct {
 	generation uint64
 	features   uint64
 	limit      uint32
-	// raw delivers every inbound message with its segments only, decoding
-	// none: the cluster session carries traffic of later parts. public
-	// decodes the client operation traffic of a public session
+	// public decodes the client operation traffic of a public session
 	// (osd_client_traffic.go); peerID is the peer's presented numeric name.
-	raw    bool
 	public bool
 	peerID uint64
 }
@@ -65,9 +62,6 @@ func (p *osdPeer) receive(m msgr.MessageData) error {
 			return err
 		}
 		return pushOSD(p.inbound, out, m)
-	}
-	if p.raw {
-		return pushOSD(p.inbound, rawOSDControl(m, p.peer, p.generation), m)
 	}
 	out, err := decodeOSDControl(m, p.peer, p.generation, p.limit)
 	if err != nil {

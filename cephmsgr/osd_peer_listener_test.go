@@ -14,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
-// The OSD role's public and cluster acceptors against Go peers: a client-
+// The OSD role's public acceptor against Go peers: a client-
 // or OSD-shaped initiating handshake (dialTestOSD) presenting an OSD
 // service authorizer sealed with the accepting daemon's rotating OSD
 // secret 5.
@@ -190,49 +190,9 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 		t.Fatal("authorizer refusal", refusal, err)
 	}
 
-	// The cluster messenger admits OSD peers only, and requires UID of
-	// them.
-	cluster := newPeerListenerFixture(t, OSDMessengerCluster, allowPeer)
-	if _, err := cluster.dial(t, testOSDConfig{client: true, globalID: 4100, required: 1<<0 | 1<<59}); err == nil {
-		t.Fatal("the cluster messenger admitted a client")
-	}
-	if _, err := cluster.dial(t, testOSDConfig{osd: 7, globalID: 4200, supported: session.Features, required: 1<<0 | 1<<59}); err == nil {
-		t.Fatal("the cluster messenger admitted an OSD without UID")
-	}
-	for _, r := range cluster.listener.State().Recent {
-		if !r.Refused || (r.Stage != string(session.AcceptHello) && r.Stage != string(session.AcceptIdentification) && r.Stage != string(session.AcceptAuthentication)) {
-			t.Fatal("cluster refusal", r)
-		}
-	}
-	// A peer requiring PGID64 and OSDENC of this OSD, as a stock OSD
-	// does, is refused too: part 1 does not offer them (OSDClusterFeatures).
-	if _, err := cluster.dial(t, testOSDConfig{osd: 7, globalID: 4200}); err == nil {
-		t.Fatal("the cluster messenger admitted a peer requiring PGID64 and OSDENC")
-	}
-	if s := cluster.listener.State(); s.Accepted != 0 || s.Refused+s.Failed != 3 {
-		t.Fatal("cluster refusals", s)
-	}
-	o, err := cluster.dial(t, testOSDConfig{osd: 7, globalID: 4200, required: 1<<0 | 1<<59})
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := cluster.listener.Accept(bounded(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, supported, required, flags := serverIdentFeatures(t, o.server)
-	if supported != session.OSDClusterFeatures || required != session.OSDClusterRequiredFeatures || flags != 1 {
-		t.Fatalf("cluster SERVER_IDENT supported %#x required %#x flags %d", supported, required, flags)
-	}
-	if id := server.Identity(); id.Messenger != OSDMessengerCluster || id.PeerType != entityOSD || id.PeerID != 7 {
-		t.Fatal("cluster identity", id)
-	}
-	// The daemon's Close ends the listener and its sessions.
-	cluster.daemon.Close()
-	if _, err := server.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
-		t.Fatal("session after the daemon's Close", err)
-	}
-	if !cluster.listener.State().Closed {
+	// The daemon's Close ends the listener.
+	public.daemon.Close()
+	if !public.listener.State().Closed {
 		t.Fatal("listener outlived the daemon")
 	}
 }
@@ -244,8 +204,10 @@ func TestOSDPeerListenerValidatesItsOptions(t *testing.T) {
 		"no messenger": {Addresses: address},
 		"hb channel":   {Messenger: 3, Addresses: address},
 		"no addresses": {Messenger: OSDMessengerPublic},
-		"timeouts":     {Messenger: OSDMessengerCluster, Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second},
-		"pending":      {Messenger: OSDMessengerCluster, Addresses: address, MaxPeers: 1, MaxPendingPeers: 2},
+		"timeouts":     {Messenger: OSDMessengerPublic, Addresses: address, KeepaliveInterval: time.Second, KeepaliveTimeout: time.Second},
+		"pending":      {Messenger: OSDMessengerPublic, Addresses: address, MaxPeers: 1, MaxPendingPeers: 2},
+		// The cluster messenger is lossless: OSDDaemon.Cluster.
+		"cluster": {Messenger: OSDMessengerCluster, Addresses: address},
 	} {
 		bound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {

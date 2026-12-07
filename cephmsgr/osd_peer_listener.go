@@ -13,49 +13,35 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
-// OSD role public and cluster acceptors (internal/osdrole, "Part 1",
-// required scope 1, and "Messengers, directions and session policies"). A
-// stock OSD serves ms_public at its public address and ms_cluster at its
-// cluster address (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc). ListenPeers
-// serves one of them for this daemon with the part-1 primitive: it
-// verifies each peer's CephX OSD service authorizer against the daemon's
-// rotating OSD service secrets by exact secret ID, exchanges CLIENT_IDENT
-// and SERVER_IDENT, runs the consumer's Authorize on the identified peer
-// and only then publishes the session, with the ticket's identity and
-// caps and the negotiated features beside it.
+// OSD role public acceptor (internal/osdrole, "Part 1", required scope 1,
+// and "Messengers, directions and session policies"). A stock OSD serves
+// ms_public at its public address and ms_cluster at its cluster address
+// (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc). ListenPeers serves ms_public
+// for this daemon: it verifies each peer's CephX OSD service authorizer
+// against the daemon's rotating OSD service secrets by exact secret ID,
+// exchanges CLIENT_IDENT and SERVER_IDENT, runs the consumer's Authorize on
+// the identified peer and only then publishes the session, with the
+// ticket's identity and caps and the negotiated features beside it.
+// ms_cluster is the lossless OSD cluster messenger, OSDDaemon.Cluster
+// (osd_cluster.go); ListenPeers refuses OSDMessengerCluster.
 //
-// Admitted peers and masks, per messenger:
+// Admitted peers and masks: clients and OSD objecter peers (a stock OSD's
+// default stateless_registered_server(0) policy). Both are offered
+// OSDPublicFeatures and required to have only MSG_ADDR2. A client's numeric
+// name must be its ticket's global ID; an OSD's is reported beside its
+// ticket's osd.<id> as on heartbeat sessions. Other entity types (an MDS or
+// MGR objecter) have no identity binding in the library and are refused.
 //
-//   - Public: clients and OSD objecter peers (a stock OSD's default
-//     stateless_registered_server(0) policy). Both are offered
-//     OSDPublicFeatures and required to have only MSG_ADDR2. A client's
-//     numeric name must be its ticket's global ID; an OSD's is reported
-//     beside its ticket's osd.<id> as on heartbeat sessions. Other entity
-//     types (an MDS or MGR objecter) have no identity binding in the
-//     library and are refused.
-//   - Cluster: OSD peers only, offered OSDClusterFeatures and required to
-//     have OSDClusterRequiredFeatures (UID and MSG_ADDR2). A stock OSD
-//     requires PGID64 and OSDENC of a cluster peer as well
-//     (lossless_peer(osd_required)), but an acceptor requires only bits it
-//     offers, and those two are offered with part 2.
-//
-// Session policy. Part 1 delivers the authenticated accept and publish
-// primitive under the repository's one implemented acceptor policy, a
-// stateless server: SERVER_IDENT carries flag LOSSY, a SESSION_RECONNECT is
-// answered with SESSION_RESET, and a session's loss ends it without
-// resumption. That is the stock public policy for clients and OSD objecter
-// peers. It is not the stock cluster policy for OSD peers,
-// lossless_peer(osd_required): internal/osdrole "Part 2" ("Decision
-// (session)") assigns the lossless session, its resumption and the
-// connection race to part 2, which carries peering and replication.
+// Session policy: a stateless server, the stock public policy for clients
+// and OSD objecter peers. SERVER_IDENT carries flag LOSSY, a
+// SESSION_RECONNECT is answered with SESSION_RESET, and a session's loss
+// ends it without resumption.
 //
 // Messages. Every inbound message is delivered in order with its header
 // and owned copies of its segments, bounded by MaxInboundBytes as on the
 // MON session, and the library sends nothing on its own: no reply, no map
-// share, no ack. On the public session part 4 also decodes the client
-// operation traffic (osd_client_traffic.go). Peering, replication,
-// recovery and scrub are parts 2, 3 and 5, so the cluster session delivers
-// every message raw.
+// share, no ack. Part 4 also decodes the client operation traffic
+// (osd_client_traffic.go).
 
 // OSDMessenger names the public or cluster messenger of an OSD.
 type OSDMessenger uint8
@@ -117,8 +103,8 @@ func (id OSDPeerIdentity) clone() OSDPeerIdentity {
 	return id
 }
 
-// OSDPeerSession is one accepted public or cluster session. Its methods
-// are safe for concurrent use.
+// OSDPeerSession is one accepted public session. Its methods are safe for
+// concurrent use.
 type OSDPeerSession struct {
 	peer     *osdPeer
 	identity OSDPeerIdentity
@@ -137,8 +123,7 @@ func (s *OSDPeerSession) Err() error            { return s.peer.session.Err() }
 // segments (Peer is the PeerType). On a public session an MOSDOp, an
 // MOSDBackoff or an MCommand also sets ClientOp, Backoff or Command
 // (osd_client_traffic.go), and a message that fails its decoder ends the
-// session; any other message, and every message on a cluster session, has
-// no decoded field set. After the session ended and its queue drained it
+// session; any other message has no decoded field set. After the session ended and its queue drained it
 // returns ErrOSDPeerExpired with the cause. ctx bounds only this wait.
 func (s *OSDPeerSession) Next(ctx context.Context) (OSDControlMessage, error) {
 	return s.peer.next(ctx)
@@ -154,7 +139,7 @@ type OSDPeerListenerOptions struct {
 	Listener  net.Listener
 	Messenger OSDMessenger
 	// Addresses is the address vector this messenger advertises, the
-	// public or cluster addresses of the consumer's boot. A peer's
+	// public addresses of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
 	Addresses      []OSDAddress
 	ConnectionMode ConnectionMode
@@ -189,15 +174,16 @@ type OSDPeerListenerState struct {
 	Recent     []OSDListenerRefusal
 }
 
-// OSDPeerListener accepts public or cluster sessions. Its methods are safe
+// OSDPeerListener accepts public sessions. Its methods are safe
 // for concurrent use; the daemon's Close or failure closes it.
 type OSDPeerListener struct {
 	*osdAcceptor[*OSDPeerSession, OSDPeerIdentity]
 	options OSDPeerListenerOptions
 }
 
-// ListenPeers starts accepting sessions of options.Messenger as this OSD on
-// options.Listener, with SERVER_IDENT numeric name <id> and the advertised
+// ListenPeers starts accepting public sessions (options.Messenger
+// OSDMessengerPublic; the cluster messenger is OSDDaemon.Cluster) as this
+// OSD on options.Listener, with SERVER_IDENT numeric name <id> and the advertised
 // address vector. A peer's authorizer verifies only once WaitRotatingKeys
 // has returned a set holding its ticket's secret ID.
 func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListener, error) {
@@ -214,7 +200,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 		offer := session.AcceptPeerFeatures{Supported: session.OSDPublicFeatures, Required: session.RequiredFeatures}
 		peers = map[uint8]session.AcceptPeerFeatures{entityTypeClient: offer, entityOSD: offer}
 	case OSDMessengerCluster:
-		peers = map[uint8]session.AcceptPeerFeatures{entityOSD: {Supported: session.OSDClusterFeatures, Required: session.OSDClusterRequiredFeatures}}
+		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use OSDDaemon.Cluster"))
 	default:
 		return fail(errors.New("ceph: unknown OSD messenger"))
 	}
@@ -235,7 +221,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	l := &OSDPeerListener{options: options}
 	a := &osdAcceptor[*OSDPeerSession, OSDPeerIdentity]{
 		daemon: o, limits: limits, listener: options.Listener, what: options.Messenger.String(),
-		raw: options.Messenger == OSDMessengerCluster, public: options.Messenger == OSDMessengerPublic,
+		public: true,
 		policy: session.AcceptPolicy{
 			Self: entityOSD, ServerID: uint64(o.id), Addresses: options.Addresses,
 			Peers: peers, Mode: mode,
