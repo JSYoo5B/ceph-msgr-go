@@ -833,13 +833,22 @@ func (n *MDSMessenger) MarkDown(addresses []ManagerAddress) bool {
 	return peer || client
 }
 
+// mdsRenameHook, when set (tests only), runs as renamed begins.
+var mdsRenameHook func()
+
 // renamed closes every published MDS-peer session that presented a name
 // of an earlier epoch than the current one, after a messenger-name change
 // (the name and its epoch are stored first). A session still being established is checked when
 // DialPeer or the accepting handshake publishes it, under the same mu.
 func (n *MDSMessenger) renamed() {
-	epoch := n.daemon.role.naming.Load().epoch
+	if mdsRenameHook != nil {
+		mdsRenameHook()
+	}
 	n.mu.Lock()
+	// The current epoch, read under the lock of the publication checks: a
+	// delayed callback of an earlier rename closes nothing published
+	// under a newer name.
+	epoch := n.daemon.role.naming.Load().epoch
 	links := make([]*session.Link, 0, len(n.peers))
 	for l := range n.peers {
 		if l.Identity().NameEpoch != epoch {

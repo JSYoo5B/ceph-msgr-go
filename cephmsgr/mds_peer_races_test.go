@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -294,5 +295,56 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 	}
 	if r.Stage != "admission" || !errors.Is(r.Err, ErrMDSMessengerRenamed) {
 		t.Fatalf("refusal %+v", r)
+	}
+}
+
+// A rename callback that runs late, after a newer rename and a session
+// published under it, closes nothing of the newer name: renamed reads the
+// current epoch under the publication lock.
+func TestMDSDelayedRenameKeepsANewerSession(t *testing.T) {
+	bound, aAddresses := listenMDS(t, 31)
+	startMDSNode(t, "a", 50, aAddresses, bound, nil)
+	bBound, bAddresses := listenMDS(t, 32)
+	b := startMDSNode(t, "b", 51, bAddresses, bBound, nil)
+	held, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	mdsRenameHook = func() {
+		// Only the first rename's callback is held; later ones run.
+		if first.CompareAndSwap(false, true) {
+			close(held)
+			<-release
+		}
+	}
+	t.Cleanup(func() { mdsRenameHook = nil })
+	renamed := make(chan error, 1)
+	go func() { renamed <- b.daemon.SetMessengerName(2) }()
+	select {
+	case <-held:
+	case <-bounded(t).Done():
+		t.Fatal("the first rename did not reach renamed")
+	}
+	if err := b.daemon.SetMessengerName(3); err != nil {
+		t.Fatal(err)
+	}
+	p, err := b.messenger.DialPeer(bounded(t), aAddresses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case err := <-renamed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-bounded(t).Done():
+		t.Fatal("the first rename did not return")
+	}
+	select {
+	case <-p.Done():
+		t.Fatalf("a session of the current name was closed: %v", p.Err())
+	default:
+	}
+	if id := p.link.Identity(); id.Name != 3 {
+		t.Fatalf("session identity %+v", id)
 	}
 }
