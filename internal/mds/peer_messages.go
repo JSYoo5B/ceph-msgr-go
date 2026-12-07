@@ -84,39 +84,68 @@ import (
 
 // Cache port message types (msg/Message.h).
 const (
-	ResolveMessage           uint16 = 0x200
-	ResolveAckMessage        uint16 = 0x201
-	CacheRejoinMessage       uint16 = 0x202
-	DiscoverMessage          uint16 = 0x203
-	DiscoverReplyMessage     uint16 = 0x204
-	DirUpdateMessage         uint16 = 0x206
-	CacheExpireMessage       uint16 = 0x207
-	DentryUnlinkMessage      uint16 = 0x208
-	FragmentNotifyMessage    uint16 = 0x209
-	DentryLinkMessage        uint16 = 0x20c
-	FindInoMessage           uint16 = 0x20d
-	FindInoReplyMessage      uint16 = 0x20e
-	OpenInoMessage           uint16 = 0x20f
-	OpenInoReplyMessage      uint16 = 0x210
-	SnapUpdateMessage        uint16 = 0x211
+	// ResolveMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ResolveMessage uint16 = 0x200
+	// ResolveAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ResolveAckMessage uint16 = 0x201
+	// CacheRejoinMessage is sent and received between MDS ranks; only header 2/1 is admitted.
+	CacheRejoinMessage uint16 = 0x202
+	// DiscoverMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	DiscoverMessage uint16 = 0x203
+	// DiscoverReplyMessage is sent and received between MDS ranks; only header 2/2 is admitted.
+	DiscoverReplyMessage uint16 = 0x204
+	// DirUpdateMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	DirUpdateMessage uint16 = 0x206
+	// CacheExpireMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	CacheExpireMessage uint16 = 0x207
+	// DentryUnlinkMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	DentryUnlinkMessage uint16 = 0x208
+	// FragmentNotifyMessage is sent and received between MDS ranks; only header 2/1 is admitted.
+	FragmentNotifyMessage uint16 = 0x209
+	// DentryLinkMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	DentryLinkMessage uint16 = 0x20c
+	// FindInoMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	FindInoMessage uint16 = 0x20d
+	// FindInoReplyMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	FindInoReplyMessage uint16 = 0x20e
+	// OpenInoMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	OpenInoMessage uint16 = 0x20f
+	// OpenInoReplyMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	OpenInoReplyMessage uint16 = 0x210
+	// SnapUpdateMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	SnapUpdateMessage uint16 = 0x211
+	// FragmentNotifyAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
 	FragmentNotifyAckMessage uint16 = 0x212
 )
 
 // Migrator port message types (msg/Message.h).
 const (
-	ExportDirDiscoverMessage    uint16 = 0x449
+	// ExportDirDiscoverMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirDiscoverMessage uint16 = 0x449
+	// ExportDirDiscoverAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
 	ExportDirDiscoverAckMessage uint16 = 0x450
-	ExportDirCancelMessage      uint16 = 0x451
-	ExportDirPrepMessage        uint16 = 0x452
-	ExportDirPrepAckMessage     uint16 = 0x453
-	ExportDirMessage            uint16 = 0x456
-	ExportDirAckMessage         uint16 = 0x457
-	ExportDirNotifyMessage      uint16 = 0x458
-	ExportDirNotifyAckMessage   uint16 = 0x459
-	ExportDirFinishMessage      uint16 = 0x460
-	ExportCapsMessage           uint16 = 0x470
-	ExportCapsAckMessage        uint16 = 0x471
-	GatherCapsMessage           uint16 = 0x472
+	// ExportDirCancelMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirCancelMessage uint16 = 0x451
+	// ExportDirPrepMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirPrepMessage uint16 = 0x452
+	// ExportDirPrepAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirPrepAckMessage uint16 = 0x453
+	// ExportDirMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirMessage uint16 = 0x456
+	// ExportDirAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirAckMessage uint16 = 0x457
+	// ExportDirNotifyMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirNotifyMessage uint16 = 0x458
+	// ExportDirNotifyAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirNotifyAckMessage uint16 = 0x459
+	// ExportDirFinishMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportDirFinishMessage uint16 = 0x460
+	// ExportCapsMessage is sent and received between MDS ranks; only header 2/1 is admitted.
+	ExportCapsMessage uint16 = 0x470
+	// ExportCapsAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	ExportCapsAckMessage uint16 = 0x471
+	// GatherCapsMessage is sent and received between MDS ranks; only header 1/1 is admitted.
+	GatherCapsMessage uint16 = 0x472
 )
 
 // MaxPeerEntries bounds the entries of any one collection of a cache or

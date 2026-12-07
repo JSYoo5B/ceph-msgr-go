@@ -81,7 +81,7 @@ import (
 // cap_reconnect_t's lock blob and the metric payloads are consumer bytes,
 // bounded by the frame limit; only their envelopes are checked here.
 
-// ClientMetricsMessage is CEPH_MSG_CLIENT_METRICS, received with header 1/1.
+// ClientMetricsMessage is received (CEPH_MSG_CLIENT_METRICS) with header 1/1.
 const ClientMetricsMessage uint16 = 29
 
 // MaxClientMetrics bounds the metric updates of one MClientMetrics.
