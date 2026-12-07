@@ -416,7 +416,7 @@ func TestLosslessDecisions(t *testing.T) {
 		l := link(r, c.peer, c.state, c.cc, c.sc, c.cs, c.pgs)
 		l.replacing = c.replacing
 		c.rc.addresses = []msgr.Address{c.peer}
-		claim, answer, err := r.reconnect(c.rc)
+		claim, answer, err := r.reconnect(c.rc, cephx.PeerTicket{})
 		if err != nil || (claim != nil) != c.claimed || answer.tag != c.tag || string(answer.payload) != string(c.payload) {
 			t.Errorf("%s: claim %v answer %+v err %v", c.name, claim != nil, answer, err)
 		}
@@ -618,7 +618,7 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	l.outSeq, l.queue = 2, []*Outbound{requeued}
 	l.mu.Unlock()
 	rc := reconnectRequest{addresses: []msgr.Address{peer}, clientCookie: 1, globalSeq: 6, connectSeq: 2, messageSeq: 4}
-	if claim, _, err := r.reconnect(rc); claim != nil || !errors.Is(err, msgr.ErrFrame) {
+	if claim, _, err := r.reconnect(rc, cephx.PeerTicket{}); claim != nil || !errors.Is(err, msgr.ErrFrame) {
 		t.Fatalf("reconnect acknowledging 4: claim %v, %v", claim != nil, err)
 	}
 	l.mu.Lock()

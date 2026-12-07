@@ -121,8 +121,11 @@ type AcceptPolicy struct {
 	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
 	// its existing sessions, as native handle_existing_connection and
 	// handle_reconnect do, and an admitted connection is handed to its
-	// session instead of being returned as a Transport.
-	Lossless *Lossless
+	// session instead of being returned as a Transport. MoreLossless holds
+	// the sessions of further peer types, each registry's PeerType distinct
+	// (an MDS serves MDS peers and CLIENTs under two policies).
+	Lossless     *Lossless
+	MoreLossless []*Lossless
 	// newVerifier replaces cephx.NewServiceVerifier in tests.
 	newVerifier func(service uint32, keys cephx.ServiceKeyLookup, secure bool) serviceVerifier
 }
@@ -417,7 +420,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
 		return a.write(msgr.ServerIdent, a.serverIdentPayload())
 	}
-	claim, answer, err := a.policy.Lossless.clientIdent(a.peer)
+	claim, answer, err := a.registry().clientIdent(a.peer)
 	if err != nil {
 		*refused = true
 		return err
@@ -436,8 +439,19 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 }
 
 // lossless reports whether the admitted peer type has lossless sessions.
-func (a *acceptor) lossless() bool {
-	return a.policy.Lossless != nil && a.peer.PeerType == a.policy.Lossless.config.PeerType
+func (a *acceptor) lossless() bool { return a.registry() != nil }
+
+// registry is the lossless registry of the admitted peer type, or nil.
+func (a *acceptor) registry() *Lossless {
+	if r := a.policy.Lossless; r != nil && a.peer.PeerType == r.config.PeerType {
+		return r
+	}
+	for _, r := range a.policy.MoreLossless {
+		if r != nil && a.peer.PeerType == r.config.PeerType {
+			return r
+		}
+	}
+	return nil
 }
 
 func u64Payload(v uint64) []byte {

@@ -48,7 +48,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// A reconnect presenting another client cookie.
 		r := reg()
 		link(r, linkReady, 5)
-		_, answer, err := r.reconnect(reconnectRequest{addresses: []msgr.Address{high}, clientCookie: 3, globalSeq: 6, connectSeq: 2})
+		_, answer, err := r.reconnect(reconnectRequest{addresses: []msgr.Address{high}, clientCookie: 3, globalSeq: 6, connectSeq: 2}, cephx.PeerTicket{})
 		want := []byte{1}
 		if noReset {
 			want = []byte{0}
