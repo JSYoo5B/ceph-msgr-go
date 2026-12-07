@@ -212,6 +212,8 @@ void reconnect(const std::filesystem::path& root) {
   auto m = ceph::make_message<MClientReconnect>();
   m->set_encoding_version(0);
   ceph::buffer::list none, locks = flock_blob();
+  // add_cap claims the lock buffer, so keep its bytes for the decode check.
+  const std::string lock_bytes = locks.to_str();
   m->add_cap(inodeno_t(0x10000000001), 0x7777, inodeno_t(0x10000000000), "file", CEPH_CAP_FILE_RD,
              CEPH_CAP_PIN | CEPH_CAP_FILE_SHARED, inodeno_t(0x10000000000), snapid_t(5), locks);
   m->add_cap(inodeno_t(0x10000000000), 0x7778, inodeno_t(1), "dir", 0, CEPH_CAP_PIN,
@@ -221,11 +223,12 @@ void reconnect(const std::filesystem::path& root) {
   emit(root, "reconnect-v3", m.get(), session_features, CEPH_MSG_CLIENT_RECONNECT, 3, 3, CEPH_MSG_PRIO_DEFAULT, 0);
   require(m->get_payload().length() == 0 && m->get_data().length() != 0, "reconnect v3 is not in the data segment");
   auto d = redecode<MClientReconnect>(*m);
-  require(d->caps.size() == 2 && d->realms.empty() && !d->has_more() &&
-          d->caps.at(inodeno_t(0x10000000001)).flockbl.length() == locks.length() &&
-          d->caps.at(inodeno_t(0x10000000000)).path == "dir", "native reconnect v3 decode differs");
+  require(d->caps.size() == 2, "native reconnect v3 caps: " + std::to_string(d->caps.size()));
+  require(d->realms.empty() && !d->has_more(), "native reconnect v3 realms: " + std::to_string(d->realms.size()));
+  require(d->caps.at(inodeno_t(0x10000000001)).flockbl.to_str() == lock_bytes, "native reconnect v3 flock");
+  require(d->caps.at(inodeno_t(0x10000000000)).path == "dir", "native reconnect v3 path");
   decoded(root, "reconnect-v3", kv("caps", d->caps.size()) + "," + kv("realms", d->realms.size()) + "," +
-          ks("flock_hex", hex(locks.to_str())));
+          ks("flock_hex", hex(lock_bytes)));
 }
 
 void reclaims(const std::filesystem::path& root) {
@@ -247,7 +250,9 @@ void reclaims(const std::filesystem::path& root) {
   reply->set_epoch(42);
   entity_addr_t a2, a1;
   require(a2.parse("v2:192.0.2.9:6800/77") && a1.parse("v1:[2001:db8::9]:6801/78"), "fixture address parse");
-  reply->set_addrs(entity_addrvec_t(std::vector<entity_addr_t>{a2, a1}));
+  entity_addrvec_t addrs;
+  addrs.v = {a2, a1};
+  reply->set_addrs(addrs);
   emit(root, "reclaim-reply", reply.get(), session_features, CEPH_MSG_CLIENT_RECLAIM_REPLY, 1, 1, CEPH_MSG_PRIO_DEFAULT, 0);
   auto r = redecode<MClientReclaimReply>(*reply);
   require(r->get_result() == 0 && r->get_epoch() == 42 && r->get_addrs().v.size() == 2 &&
