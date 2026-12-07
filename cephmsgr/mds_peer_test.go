@@ -157,6 +157,11 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 			count++
 		}
 		binary.LittleEndian.PutUint32(extra[1:5], count)
+		if cfg.extraTickets != nil {
+			if extra, err = cfg.extraTickets(key.value, encoded, cfg.mgrTTL); err != nil {
+				return nil, nil, err
+			}
+		}
 		response := wire.Encoder{}
 		response.U16(0x100)
 		response.U32(0)
@@ -538,9 +543,14 @@ func mdsMockMonitorID(conn net.Conn, id uint64) error {
 }
 
 func mdsMockMonitorServices(conn net.Conn, id uint64, services uint32) error {
+	return mdsMockMonitorConfig(conn, peerConfig{role: 1, clientID: id, services: services})
+}
+
+// mdsMockMonitorConfig is the synthetic MON of a client with cfg.
+func mdsMockMonitorConfig(conn net.Conn, cfg peerConfig) error {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := mdsMockAuthenticate(conn, peerConfig{role: 1, clientID: id, services: services})
+	r, w, err := mdsMockAuthenticate(conn, cfg)
 	if err != nil {
 		return err
 	}
