@@ -218,7 +218,7 @@ func (c *fixtureCluster) controlMDSRoleFuse(ctx context.Context, out string, fie
 		r.Exit, r.Output, err = c.mdsRoleFuseKill(ctx, s, r.Instance)
 	case "log":
 		_, _, _, log, _ := mdsRoleFusePaths(r.Instance)
-		r.Exit, r.Log, err = mdsRoleFuseExec(ctx, s.helper, time.Minute, "sh", "-c", `grep -E "$1" "$2" | tail -c 200000`, "sh", mdsRoleFuseLogPattern, log)
+		r.Exit, r.Log, err = mdsRoleFuseExec(ctx, s.helper, time.Minute, "sh", "-c", `grep -E "$1" "$2" | tail -c 60000`, "sh", mdsRoleFuseLogPattern, log)
 	case "finish":
 		r.Helpers, err = c.mdsRoleFuseFinish(ctx)
 	}
@@ -322,17 +322,18 @@ func (c *fixtureCluster) mdsRoleFuseMount(ctx context.Context, s *mdsRoleFuseSco
 		return err
 	}
 	mount, socket, pid, log, out := mdsRoleFusePaths(r.Instance)
-	start := `mkdir -p "$1" && setsid -f ceph-fuse -f "$1" -n client.admin --client_fs "$2" --admin-socket "$3" --pid-file "$4" --log-file "$5" --debug-client 20 --debug-ms 1 --client_mount_timeout 120 > "$6" 2>&1 < /dev/null`
+	// The launching shell records its own PID and then becomes ceph-fuse,
+	// so the PID file names the instance from its start. The fixture's
+	// ceph.conf logs to stderr only, so the command line turns the log
+	// file on.
+	start := `mkdir -p "$1" && rm -f "$4" && setsid -f sh -c 'echo $$ > "$4"; exec ceph-fuse -f "$1" -n client.admin --client_fs "$2" --admin-socket "$3" --log-file "$5" --log_to_file true --log_to_stderr false --debug-client 20 --debug-ms 1 --client_mount_timeout 120 > "$6" 2>&1 < /dev/null' sh "$@"`
 	if code, output, err := mdsRoleFuseExec(ctx, s.helper, time.Minute, "sh", "-c", start, "sh", mount, fs, socket, pid, log, out); err != nil || code != 0 {
 		return fmt.Errorf("start ceph-fuse: exit %d %v %s", code, err, strings.TrimSpace(output))
 	}
-	// The PID file appears once ceph-fuse has initialized; until then the
-	// mount cannot be listed either, so the first check waits for both.
 	wait := `i=0; while :; do
   if awk -v m="$1" '$2 == m && $3 ~ /^fuse/ {f=1} END {exit !f}' /proc/mounts; then cat "$3"; exit 0; fi
   if [ -s "$2" ] && ! kill -0 "$(cat "$2")" 2>/dev/null; then cat "$3"; exit 2; fi
   i=$((i+1)); if [ $i -gt 300 ]; then cat "$3"; exit 3; fi
-  if [ $i -gt 20 ] && [ ! -s "$2" ] && ! pgrep -x ceph-fuse > /dev/null; then cat "$3"; exit 2; fi
   sleep 0.5
 done`
 	var err error
