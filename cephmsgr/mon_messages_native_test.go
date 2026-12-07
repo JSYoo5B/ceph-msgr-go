@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -416,5 +417,22 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 	}
 	if older != 13 {
 		t.Fatal("older vector inventory differs", older)
+	}
+}
+
+// The decoded MMDSLoadTargets is the public MonLoadTargets, so a consumer
+// outside this module can switch on it (TestMonLoadTargetsPublicSwitch).
+func TestMonLoadTargetsDecodesToPublicType(t *testing.T) {
+	m := monServiceMessage(t, monServiceVectors(t), "mds-load-targets")
+	v, err := decodeMonMessage(m, uint32(m.FrameSize()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := v.(MonLoadTargets)
+	if !ok {
+		t.Fatalf("decoded %T, not MonLoadTargets", v)
+	}
+	if got.GlobalID != 4300 || !slices.Equal(got.Targets, []int32{1, 2}) {
+		t.Fatalf("decoded %+v", got)
 	}
 }

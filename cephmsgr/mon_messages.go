@@ -117,6 +117,7 @@ type (
 	MonMDSMap            = msgr.MonMDSMap
 	MonNVMeofGwBeacon    = msgr.NVMeofGwBeacon
 	MonMgrReport         = msgr.MonMgrReport
+	MonLoadTargets       = msgr.MonLoadTargets
 	MonOSDMap            = maps.OSDMessage
 	MonOSDMapBlob        = maps.OSDBlob
 	MonMgrBeaconContent  = maps.MgrBeacon
