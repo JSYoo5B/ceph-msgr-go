@@ -78,6 +78,28 @@ func checkSession(s ClientSession) error {
 	return nil
 }
 
+// sessionFrontSize is the length of encodeSessionFront(s), counted without
+// building it: every variable field of the trailer with its prefixes.
+func sessionFrontSize(s ClientSession) uint64 {
+	size := uint64(28) // op, seq, stamp, max_caps, max_leases
+	if sessionVersion(s) == 1 {
+		return size
+	}
+	size += 4
+	for k, v := range s.Metadata {
+		size += 8 + uint64(len(k)) + uint64(len(v))
+	}
+	size += 4 + uint64(len(s.SupportedFeatures))
+	size += 6 + 4 + uint64(len(s.MetricFlags)) // metric spec struct
+	size += 4 + 4                              // flags, cap_auths count
+	for _, auth := range s.CapAuths {
+		// MDSCapAuth struct around the MDSCapMatch struct: uid, gids,
+		// path, fs_name, root_squash; then readable and writeable.
+		size += 6 + 6 + 8 + 4 + 4*uint64(len(auth.GIDs)) + 4 + uint64(len(auth.Path)) + 4 + uint64(len(auth.FilesystemName)) + 1 + 2
+	}
+	return size + 8 // oldest_client_tid
+}
+
 // encodeSessionFront writes s in the form sessionVersion selects.
 func encodeSessionFront(s ClientSession) []byte {
 	e := wire.Encoder{}
@@ -140,11 +162,7 @@ func EncodeServerSession(s ClientSession, limit uint32) (msgr.MessageData, error
 	if err := checkSession(s); err != nil {
 		return msgr.MessageData{}, err
 	}
-	parts := [][]byte{s.SupportedFeatures, s.MetricFlags}
-	for k, v := range s.Metadata {
-		parts = append(parts, []byte(k), []byte(v))
-	}
-	if err := serverWithin(limit, parts...); err != nil {
+	if err := serverWithin(limit, sessionFrontSize(s)); err != nil {
 		return msgr.MessageData{}, err
 	}
 	return serverMessage(ClientSessionMessage, sessionVersion(s), 1, 0, encodeSessionFront(s), nil, nil, limit)

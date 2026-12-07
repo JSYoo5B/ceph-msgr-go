@@ -56,7 +56,8 @@ func EncodeServerCaps(c Caps, tid uint64, features uint64, limit uint32) (msgr.M
 	if err := checkCaps(c, features); err != nil {
 		return msgr.MessageData{}, err
 	}
-	if err := serverWithin(limit, c.SnapTrace, c.Xattrs, c.Flock, c.InlineData, c.FscryptAuth, c.FscryptFile, []byte(c.Layout.PoolNamespace)); err != nil {
+	if err := serverWithin(limit, uint64(len(c.SnapTrace)), uint64(len(c.Xattrs)), uint64(len(c.Flock)), uint64(len(c.InlineData)),
+		uint64(len(c.FscryptAuth)), uint64(len(c.FscryptFile)), uint64(len(c.Layout.PoolNamespace))); err != nil {
 		return msgr.MessageData{}, err
 	}
 	return serverMessage(ClientCapsMessage, capsVersion, 1, tid, encodeCapsFront(c), bytes.Clone(c.Xattrs), nil, limit)
@@ -113,7 +114,7 @@ func decodeServerLease(m msgr.MessageData, limit uint32) (Lease, error) {
 // EncodeServerLease builds the MClientLease 1/1 an MDS sends (a REVOKE, or a
 // RENEW answer that copies the client's lease); TID 0.
 func EncodeServerLease(l Lease, limit uint32) (msgr.MessageData, error) {
-	if err := serverWithin(limit, []byte(l.DentryName)); err != nil {
+	if err := serverWithin(limit, uint64(len(l.DentryName))); err != nil {
 		return msgr.MessageData{}, err
 	}
 	return serverMessage(ClientLeaseMessage, 1, 1, 0, EncodeLease(l).Front, nil, nil, limit)

@@ -166,12 +166,13 @@ func serverMessage(typ, version, compat uint16, tid uint64, front, middle, data 
 	return m, nil
 }
 
-// serverWithin refuses, before anything is built, consumer bytes that alone
-// would make the framed message exceed the frame limit.
-func serverWithin(limit uint32, parts ...[]byte) error {
+// serverWithin refuses, before anything is built or copied, segment
+// content of the given sizes that alone would make the framed message
+// exceed the frame limit.
+func serverWithin(limit uint32, sizes ...uint64) error {
 	size := uint64(41)
-	for _, p := range parts {
-		size += uint64(len(p))
+	for _, n := range sizes {
+		size += n
 	}
 	if size > uint64(serverLimit(limit)) {
 		return serverContent("%w", wire.ErrLimit)

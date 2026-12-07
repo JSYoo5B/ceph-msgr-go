@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -456,5 +458,57 @@ func TestEncodeClientOutboundRefusals(t *testing.T) {
 	grant.InlineData = nil
 	if _, err := EncodeServerCaps(grant, 0, serverTestFeatures&^featureMDSInlineData, 0); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The MClientSession preflight counts the whole front, so content past the
+// frame limit in any trailer field is refused before the front, or a copy
+// of any field, is built.
+func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
+	open := ClientSession{Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
+		Metadata: map[string]string{"error_string": "x", "a": "bc"}, Flags: 1, OldestClientTID: NoOldestClientTID,
+		CapAuths: []CapAuth{{UID: 1, GIDs: []uint32{1, 2, 3}, Path: "/p", FilesystemName: "fs", Readable: true}, {}}}
+	for _, s := range []ClientSession{open, {Op: SessionStale, OldestClientTID: NoOldestClientTID}} {
+		if got, want := sessionFrontSize(s), len(encodeSessionFront(s)); got != uint64(want) {
+			t.Fatalf("front size %d, encoded %d", got, want)
+		}
+	}
+	const big = 16 << 20
+	path := strings.Repeat("p", big)
+	refusedWithoutCopy := func(name string, encode func() error) {
+		t.Helper()
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		err := encode()
+		runtime.ReadMemStats(&after)
+		if !errors.Is(err, ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+			t.Fatal(name, err)
+		}
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
+			t.Fatalf("%s: %d bytes allocated before the refusal", name, allocated)
+		}
+	}
+	// The other preflights count string fields without copying them.
+	grant := *sampleOutbound()["caps-grant"].Caps
+	grant.Layout.PoolNamespace = path
+	refusedWithoutCopy("caps pool namespace", func() error {
+		_, err := EncodeServerCaps(grant, 0, serverTestFeatures, 4096)
+		return err
+	})
+	refusedWithoutCopy("lease dentry", func() error {
+		_, err := EncodeServerLease(Lease{DentryName: path}, 4096)
+		return err
+	})
+	for name, s := range map[string]ClientSession{
+		"cap auth path":    {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{Path: path}}},
+		"cap auth fs name": {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{FilesystemName: path}}},
+		"cap auth GIDs":    {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{GIDs: make([]uint32, 2000)}}},
+		"metadata value":   {Op: SessionOpen, Metadata: map[string]string{"error_string": path}},
+	} {
+		refusedWithoutCopy(name, func() error {
+			_, err := EncodeServerSession(s, 4096)
+			return err
+		})
 	}
 }

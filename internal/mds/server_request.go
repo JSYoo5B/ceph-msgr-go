@@ -91,7 +91,7 @@ func decodeServerRequest(m msgr.MessageData, features uint64, limit uint32) (Inb
 // then the consumer's trace, extra and snap blobs, each bounded by the frame
 // limit and written unchanged.
 func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (msgr.MessageData, error) {
-	if err := serverWithin(limit, r.Trace, r.Extra, r.Snap); err != nil {
+	if err := serverWithin(limit, uint64(len(r.Trace)), uint64(len(r.Extra)), uint64(len(r.Snap))); err != nil {
 		return msgr.MessageData{}, err
 	}
 	e := wire.Encoder{}
