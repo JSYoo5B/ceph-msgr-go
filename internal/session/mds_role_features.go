@@ -1,7 +1,8 @@
 package session
 
 // Feature masks of the MDS daemon role's MON, MGR and command sessions (part
-// 1 of the internal/mdsrole contract). Bit numbers are from
+// 1 of the internal/mdsrole contract), its OSD sessions (part 3), its
+// MDS-peer sessions (part 2) and its CLIENT sessions (part 4). Bit numbers are from
 // ceph/ceph/blob/v20.2.4/src/include/ceph_features.h; a feature of
 // incarnation 2 also needs bit 57 and one of incarnation 3 bits 57 and 28,
 // which Features always carries. The stock MDS policies these follow are in
@@ -58,19 +59,11 @@ const MDSMgrFeatures uint64 = Features | 1<<12 | 1<<21
 // stock default policy does: OSDREPLYMUX, and MSG_ADDR2.
 const MDSMgrRequiredFeatures uint64 = RequiredFeatures | 1<<12
 
-// MDSCommandClientFeatures and MDSCommandClientRequiredFeatures are the
-// SERVER_IDENT masks the MDS role's command acceptor sends a CLIENT peer:
-// the base mask, and MSG_ADDR2 alone, as stateful_server(0) requires
-// nothing. MCommand and MCommandReply have no feature-selected encoding.
-const (
-	MDSCommandClientFeatures         uint64 = Features
-	MDSCommandClientRequiredFeatures uint64 = RequiredFeatures
-)
-
 // MDSCommandMgrFeatures and MDSCommandMgrRequiredFeatures are the masks the
-// command acceptor sends a MGR peer: the MGR session's, since the stock
-// MDS's default policy lossy_client(OSDREPLYMUX) also governs MGR peers it
-// accepts.
+// MDS messenger sends a MGR peer (a lossy command session): the MGR
+// session's, since the stock MDS's default policy lossy_client(OSDREPLYMUX)
+// also governs MGR peers it accepts. MCommand and MCommandReply have no
+// feature-selected encoding.
 const (
 	MDSCommandMgrFeatures         uint64 = MDSMgrFeatures
 	MDSCommandMgrRequiredFeatures uint64 = MDSMgrRequiredFeatures
@@ -101,3 +94,68 @@ const MDSOSDFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<12
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,
 // and MSG_ADDR2.
 const MDSOSDRequiredFeatures uint64 = RequiredFeatures | 1<<8 | 1<<9 | 1<<12
+
+// MDSPeerFeatures is what the MDS role advertises on its lossless sessions
+// with MDS peers (part 2), as connector and as acceptor. Beyond the base
+// Features:
+//
+//   - UID (0): admission only. A stock MDS requires it of an MDS peer
+//     (lossless_peer(UID), ceph_mds.cc); no pinned code reads it outside
+//     messenger policies, and MDS code reads no connection feature of an
+//     MDS peer.
+//   - PGID64 (9) and MDSENC (29): with MSG_ADDR2 and the SERVER_NAUTILUS
+//     mask of the base they make a stock rank send MMDSMap's nested MDSMap as
+//     it encoded it (messages/MMDSMap.h encode_payload), the only form the
+//     role decodes (internal/mds DecodeMDSMapMessage). MSG_ADDR2 and
+//     SERVER_NAUTILUS also select the versioned entity_addr_t of the client
+//     maps of MMDSCacheRejoin and MExportCaps, the form those codecs admit.
+//
+// No other bit selects an encoding of a cache or migrator message
+// (internal/mds peer_messages.go).
+const MDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<29
+
+// MDSPeerRequiredFeatures is what the MDS role requires of an MDS peer: the
+// stock MDS's UID, PGID64 and MDSENC for the MMDSMap form it decodes, and
+// MSG_ADDR2. Every Tentacle MDS has them.
+const MDSPeerRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<29
+
+// MDSClientFeatures is what the MDS role advertises in SERVER_IDENT to a
+// CLIENT peer (part 4, stateful_server). Beyond the base Features, each bit
+// selects a form the client-traffic codecs implement (internal/mds
+// server_messages.go):
+//
+//   - FLOCK (3) and EXPORT_PEER (37): a stock client writes, and the MDS
+//     writes, MClientCaps 12/1 only with both (messages/MClientCaps.h); the
+//     codecs implement that form alone.
+//   - MDSENC (29): a client whose MDS does not advertise the CephFS feature
+//     MULTI_RECONNECT writes MClientReconnect 3 with it (messages
+//     MClientReconnect.h); the codecs implement 3 and 5, not 2 or 1.
+//
+// FS_BTIME, which selects the current MClientRequest head, shares bit 59
+// with MSG_ADDR2 and is in the base. Required is MSG_ADDR2 alone, as
+// stateful_server(0) requires nothing: a client without FLOCK or EXPORT_PEER
+// writes a form the decoder refuses, which ends its session, not the
+// handshake.
+const MDSClientFeatures uint64 = Features | 1<<3 | 1<<29 | 1<<37
+
+// MDSClientRequiredFeatures is what the MDS role requires of a CLIENT peer.
+const MDSClientRequiredFeatures uint64 = RequiredFeatures
+
+// MDSClientContentFeatures are bits whose only effect is on content the
+// consumer supplies, added to MDSClientFeatures when the consumer claims it
+// writes that content in the forms they select. A stock MDS reads each from
+// the client's connection (ceph/ceph/blob/v20.2.4/src/mds/CInode.cc
+// encode_inodestat, mds/Capability.cc and mds/Server.cc):
+//
+//   - DIRLAYOUTHASH (7), MDS_INLINE_DATA (40), MDS_QUOTA (47) and
+//     FS_FILE_LAYOUT_V2 (58): the legacy inodestat of a reply trace carries
+//     the directory layout, the inline data, the quota and the layout pool
+//     namespace; a capability's state omits inline data, quota and pool
+//     namespace without them. MClientCaps carries non-empty inline data only
+//     with MDS_INLINE_DATA, which the codec checks.
+//   - CREATEPOOLID (26): a create request's layout pool is honoured.
+//   - REPLY_CREATE_INODE (27): a create reply's extra data carries the
+//     created inode number.
+//
+// The repository's own CephFS client requires all six of an MDS.
+const MDSClientContentFeatures uint64 = 1<<7 | 1<<26 | 1<<27 | 1<<40 | 1<<47 | 1<<58

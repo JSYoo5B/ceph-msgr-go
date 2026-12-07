@@ -11,8 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
-// MDS role's MGR session and command acceptor (part 1 of the MDS daemon
-// role; mds_daemon.go).
+// MDS role's MGR session (part 1 of the MDS daemon role; mds_daemon.go).
 //
 // MGR session. DialManager connects to the active MGR the consumer names,
 // with a CephX MGR service authorizer from the daemon's tickets,
@@ -29,24 +28,13 @@ import (
 // every other message is delivered raw, in order, bounded by
 // MaxInboundBytes; overflow ends that session with ErrMDSInboundOverflow.
 //
-// Command acceptor. Listen accepts the CLIENT and MGR connections that
-// carry `ceph tell mds.<name>` (a stock CLI's libcephfs Client::mds_command,
-// and a MGR's) on a listener the consumer bound, as MgrListener does for a
-// MGR: each peer's MDS service authorizer is verified against the daemon's
-// rotating MDS secrets, the peer's CLIENT_IDENT numeric name must be its
-// ticket's global ID, and SERVER_IDENT names the daemon's messenger name
-// at that handshake with the address vector given. The session is lossy:
-// a stock client adopts the LOSSY flag SERVER_IDENT carries
-// (ProtocolV2::handle_server_ident). Only MCommand is decoded
-// (MgrInboundMessage.Command); MgrPeerCommand.Reply answers with
-// MCommandReply and its TID. Admission (the consumer's Authorize hook) and
-// the reply, -EACCES unless the caps allow everything as a stock MDS
-// answers (MDSDaemon::handle_command), are the consumer's. Decision: the
-// stateful CLIENT session of a filesystem client is part 4 of the role and
-// is not accepted here.
+// The MDS messenger, which accepts MGR command peers, CLIENT sessions and
+// MDS-peer sessions, is MDSDaemon.Serve (mds_messenger.go).
 
 // ErrMDSPeerExpired refuses a send through an MDS-role MGR or OSD session
-// that has ended. It wraps ErrNotSent and the session's cause.
+// that has ended, wrapping ErrNotSent and the session's cause; Next of an
+// ended MDS peer or CLIENT session (mds_messenger.go) returns it wrapping
+// the cause.
 var ErrMDSPeerExpired = errors.New("ceph: MDS role peer session ended")
 
 // mdsPeer is one MGR session the daemon opened.
@@ -248,21 +236,4 @@ func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 		s.counters = next
 	}
 	return err
-}
-
-// Listen starts the daemon's command acceptor on options.Listener (see the
-// package section above). options mean what they mean for
-// MgrDaemon.Listen; Addresses is normally the daemon's own address vector.
-// The rotating MDS secrets verify each authorizer, so a peer is admitted
-// only once WaitRotatingKeys has returned a set holding its ticket's
-// secret ID. Closing the daemon closes the listener and joins its workers.
-func (m *MDSDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
-	role := acceptorRole{
-		self: entityMDS, service: cephx.ServiceMDS, serverID: m.role.name.Load, commandsOnly: true,
-		peers: map[uint8]session.AcceptPeerFeatures{
-			entityTypeClient: {Supported: session.MDSCommandClientFeatures, Required: session.MDSCommandClientRequiredFeatures},
-			entityMGR:        {Supported: session.MDSCommandMgrFeatures, Required: session.MDSCommandMgrRequiredFeatures},
-		},
-	}
-	return m.core.listen(options, role)
 }
