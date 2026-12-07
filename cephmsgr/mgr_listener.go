@@ -200,18 +200,19 @@ const maxRecentRefusals = 32
 // entityTypeClient is CEPH_ENTITY_TYPE_CLIENT.
 const entityTypeClient = 0x08
 
-// MgrListener accepts OSD and client sessions for one MgrDaemon, or, for
-// the MDS role (MDSDaemon.Listen), client and MGR command sessions. Its
-// methods are safe for concurrent use.
+// MgrListener accepts OSD and client sessions for one MgrDaemon. The MDS
+// messenger (MDSDaemon.Serve) holds one without a socket of its own for its
+// MGR command peers: it runs their handshakes and hands each admitted one
+// to finishLocked. Its methods are safe for concurrent use.
 type MgrListener struct {
 	daemon   *MgrDaemon
 	options  MgrListenerOptions
 	listener net.Listener
 	policy   session.AcceptPolicy
 	// serverID is the SERVER_IDENT numeric name of the next handshake: the
-	// MGR's global ID, or the MDS role's current messenger name.
+	// MGR's global ID.
 	serverID func() uint64
-	// commandsOnly is the MDS role's acceptor: only MCommand is decoded.
+	// commandsOnly is the MDS messenger's: only MCommand is decoded.
 	commandsOnly bool
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -254,14 +255,12 @@ func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 
 // acceptorRole is what a daemon role's acceptor presents and admits: its
 // HELLO entity type and CephX service, the SERVER_IDENT numeric name of
-// each handshake, the peer types with their SERVER_IDENT masks, and whether
-// only MCommand is decoded.
+// each handshake and the peer types with their SERVER_IDENT masks.
 type acceptorRole struct {
-	self         uint8
-	service      uint32
-	serverID     func() uint64
-	peers        map[uint8]session.AcceptPeerFeatures
-	commandsOnly bool
+	self     uint8
+	service  uint32
+	serverID func() uint64
+	peers    map[uint8]session.AcceptPeerFeatures
 }
 
 func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrListener, error) {
@@ -334,7 +333,7 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &MgrListener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*MgrPeer]struct{}),
-		serverID: role.serverID, commandsOnly: role.commandsOnly}
+		serverID: role.serverID}
 	l.policy = session.AcceptPolicy{
 		Self: role.self, Addresses: wireAddresses(options.Addresses),
 		Peers:   role.peers,
@@ -478,7 +477,31 @@ func (l *MgrListener) handshake(conn net.Conn) {
 	}
 	transport, peer, err := session.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.handshakes--
+	if err = l.finishLocked(transport, peer, policy.ServerID, remote, reserved, err); err != nil {
+		l.record(acceptRefusal(remote, peer, err))
+	}
+}
+
+// acceptRefusal is the record of a handshake that ended with err.
+func acceptRefusal(remote netip.AddrPort, peer session.AcceptedPeer, err error) MgrListenerRefusal {
+	refusal := MgrListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
+	var accept *session.AcceptError
+	if errors.As(err, &accept) {
+		refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
+	}
+	if peer.Ticket.EntityID != "" {
+		refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
+	}
+	return refusal
+}
+
+// finishLocked ends one handshake (mu held): it releases the publication
+// slot authorize reserved and publishes the session of an admitted peer,
+// returning the handshake's cause when no session was published. The MDS
+// messenger finishes its MGR command handshakes here too.
+func (l *MgrListener) finishLocked(transport *session.Transport, peer session.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved bool, err error) error {
 	if reserved {
 		l.reserved--
 	}
@@ -487,19 +510,9 @@ func (l *MgrListener) handshake(conn net.Conn) {
 		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
 	}
 	if err != nil {
-		refusal := MgrListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *session.AcceptError
-		if errors.As(err, &accept) {
-			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
-		}
-		if peer.Ticket.EntityID != "" {
-			refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
-		}
-		l.record(refusal)
-		l.mu.Unlock()
-		return
+		return err
 	}
-	p := &MgrPeer{listener: l, identity: l.identity(peer, policy.ServerID, remote), changed: make(chan struct{})}
+	p := &MgrPeer{listener: l, identity: l.identity(peer, serverID, remote), changed: make(chan struct{})}
 	config := session.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout, Inbound: true}
 	p.session = session.New(transport, config, p.enqueue, p.closed)
 	l.peers[p] = struct{}{}
@@ -518,7 +531,7 @@ func (l *MgrListener) handshake(conn net.Conn) {
 	}()
 	p.session.Start()
 	l.signal()
-	l.mu.Unlock()
+	return nil
 }
 
 // Accept returns the next published peer session in publication order.
@@ -612,11 +625,15 @@ func (l *MgrListener) WaitRefusal(ctx context.Context, after uint64) (MgrListene
 func (l *MgrListener) State() MgrListenerState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return MgrListenerState{
-		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Advertised: slices.Clone(l.options.Addresses),
+	s := MgrListenerState{
+		Closed: l.closed, Err: l.failure, Advertised: slices.Clone(l.options.Addresses),
 		Handshakes: l.handshakes, Peers: len(l.peers), Pending: len(l.pending),
 		Accepted: l.accepted, Refused: l.refused, Failed: l.failed, Recent: slices.Clone(l.recent), LastAccepted: l.last.clone(),
 	}
+	if l.listener != nil {
+		s.Bound = l.listener.Addr()
+	}
+	return s
 }
 
 // shutdown stops accepting and ends every handshake and session without
@@ -636,7 +653,9 @@ func (l *MgrListener) shutdown(cause error) {
 	l.signal()
 	l.mu.Unlock()
 	l.cancel()
-	l.listener.Close()
+	if l.listener != nil {
+		l.listener.Close()
+	}
 	for _, p := range peers {
 		p.session.Fail(ErrClosed)
 	}

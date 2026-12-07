@@ -178,16 +178,16 @@ type featureBit struct {
 // operation results are separate evidence; the checks below cannot prove an
 // obligation's statement correct.
 var tentacleFeatureBits = [64]featureBit{
-	0:  {"UID", 1, "MGR acceptor to OSD peers, MDS role to its MON, MON acceptor to OSD and MDS peers and MON-role mon-mgrc: admission only, required as the stock OSD, MDS and MGR (of a MON) require it; it carries no field of its own"},
+	0:  {"UID", 1, "MGR acceptor to OSD peers, MDS role to its MON and MDS peers, MON acceptor to OSD and MDS peers and MON-role mon-mgrc: admission only, required as the stock OSD, MDS and MGR (of a MON) require it; it carries no field of its own"},
 	1:  {"NOSRCADDR", 1, "base header2 has no legacy source-entity field; the authenticated connection identifies the peer"},
 	2:  {"SERVER_NAUTILUS", 3, "base current-encoding marker with 28+57; no support for older families or daemon roles"},
-	3:  {"FLOCK", 1, "CephFS flock and reconnect wire fields; the consumer owns lock state, waits and interrupts"},
+	3:  {"FLOCK", 1, "CephFS flock and reconnect wire fields; the consumer owns lock state, waits and interrupts; the MDS role to a client selects MClientCaps 12 with it"},
 	4:  {"SUBSCRIBE2", 1, "base current MON subscription encoding; a watch ACK is not authorization or delivered data"},
 	5:  {"MONNAMES", 1, "base keeps named MON-map members and exact named targets, with no silent fallback"},
 	6:  {"RECONNECT_SEQ", 1, ""},
-	7:  {"DIRLAYOUTHASH", 1, "CephFS directory layout metadata; hash and rank selection stay with the caller"},
+	7:  {"DIRLAYOUTHASH", 1, "CephFS directory layout metadata; hash and rank selection stay with the caller; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	8:  {"OBJECTLOCATOR", 1, "OSD locator pool, namespace, key and hash encoding; the caller supplies placement"},
-	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MON-role MON-peer and mon-mgrc admission only; a MON acceptor advertises it to service peers for the MOSDMap 4/3 header and the current MMDSMap form it writes"},
+	9:  {"PGID64", 1, "MON and OSD 64-bit pool and PG; map acquisition applies no inner map and computes no placement; an OSD peer of the MGR acceptor encodes the PG IDs of its MPGStats in this form, which is the form decoded; MON-role MON-peer and mon-mgrc admission only; a MON acceptor advertises it to service peers for the MOSDMap 4/3 header and the current MMDSMap form it writes; with MDSENC it selects the MMDSMap form an MDS peer sends"},
 	10: {"INCSUBOSDMAP", 1, ""},
 	11: {"PGPOOL3", 1, "MON acceptor to service peers only: with PGID64 and OSDENC it selects the MOSDMap 4/3 header the MON role writes; the OSDMap bytes inside are the consumer's"},
 	12: {"OSDREPLYMUX", 1, "MGR and MON acceptors to client peers and MDS role to MGR peers: admission only, required as librados and the stock MDS default policy require it; no pinned encoder or decoder reads it outside messenger policies"},
@@ -204,10 +204,10 @@ var tentacleFeatureBits = [64]featureBit{
 	23: {"MSG_AUTH", 1, "base msgr2 transcript verification and CRC/secure framing; no msgr1 transport or per-message signature"},
 	24: {"RECOVERY_RESERVATION_2", 2, ""},
 	25: {"CRUSH_TUNABLES2", 1, "MON-only admission; no CRUSH computation; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
-	26: {"CREATEPOOLID", 1, "CephFS current create/reply layout with the inode layout pool; not pool management"},
-	27: {"REPLY_CREATE_INODE", 1, "CephFS keeps the create reply's inode identity; the consumer keeps inode state"},
+	26: {"CREATEPOOLID", 1, "CephFS current create/reply layout with the inode layout pool; not pool management; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
+	27: {"REPLY_CREATE_INODE", 1, "CephFS keeps the create reply's inode identity; the consumer keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	28: {"SERVER_MIMIC", 2, "base, with its bit-57 marker; supplies the incarnation-3 marker of bit 2, not a release claim"},
-	29: {"MDSENC", 1, "EnableMDSMaps and the MDS role add and require it on MON only, for current MDS maps; fresh MDS transport does not inherit it; a MON acceptor advertises it to client and MDS peers for the current MMDSMap form it writes"},
+	29: {"MDSENC", 1, "EnableMDSMaps and the MDS role add and require it on MON and MDS-peer sessions, for current MDS maps; the MDS role to a client admits MClientReconnect 3 with it; fresh MDS transport does not inherit it; a MON acceptor advertises it to client and MDS peers for the current MMDSMap form it writes"},
 	30: {"OSDHASHPSPOOL", 1, "modern OSD profile on MON and OSD, and MDS role MON admission; the caller supplies raw hash and actual PG, nothing is folded or mapped"},
 	31: {"SERVER_REEF", 3, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
 	32: {"STRETCH_MODE", 3, ""},
@@ -215,17 +215,17 @@ var tentacleFeatureBits = [64]featureBit{
 	34: {"RANGE_BLOCKLIST", 3, ""},
 	35: {"OSD_CACHEPOOL", 1, "EnableOSDCachePools on MON and OSD only; bounded IGNORE_CACHE, no flush/evict/pin/overlay policy"},
 	36: {"CRUSH_V2", 1, "MON and OSD admission once any EC rule exists; computes no placement and establishes no EC I/O"},
-	37: {"EXPORT_PEER", 1, "CephFS keeps cap export/import peer metadata; the consumer owns handoff and per-rank state"},
+	37: {"EXPORT_PEER", 1, "CephFS keeps cap export/import peer metadata; the consumer owns handoff and per-rank state; the MDS role to a client selects MClientCaps 12 with it"},
 	38: {"CRUSH_MSR", 2, ""}, // Not enabled by the request-v9 profile.
 	39: {"OSDMAP_ENC", 1, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it"},
-	40: {"MDS_INLINE_DATA", 1, "CephFS keeps inline inode data and version; OSD I/O and file/cache policy are separate"},
+	40: {"MDS_INLINE_DATA", 1, "CephFS keeps inline inode data and version; OSD I/O and file/cache policy are separate; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	41: {"CRUSH_TUNABLES3, OSD_PRIMARY_AFFINITY", 1, "MON-only admission; no primary selection or placement; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	42: {"MSGR_KEEPALIVE2", 1, "base keepalive and ACK timestamps for liveness; no execution or durability acknowledgement"},
 	43: {"OSD_POOLRESEND", 1, ""},
 	44: {"NVMEOFHA", 2, ""},
 	45: {"NVMEOFHAMAP", 2, ""},
 	46: {"OSD_FADVISE_FLAGS", 1, ""},
-	47: {"MDS_QUOTA", 1, "CephFS decodes quota and rstat pushes; the consumer enforces limits and keeps inode state"},
+	47: {"MDS_QUOTA", 1, "CephFS decodes quota and rstat pushes; the consumer enforces limits and keeps inode state; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	48: {"CRUSH_V4", 1, "MON-only admission; no CRUSH computation; also MON-role MON-peer admission (OSDMonitor::update_msgr_features)"},
 	49: {"SERVER_SQUID", 2, "only the untraced request-v9/reply-v8 OSD profile requires 49+57; no OTEL, trace acceptance or CRUSH_MSR; MON-role MON-peer admission only"},
 	50: {"SERVER_TENTACLE", 2, "MON-role MON-peer admission only: a stock quorum checks it per connection; no MON-to-MON message the library decodes reads it; never on client or other daemon sessions (a Tentacle-only client need not promise every Tentacle daemon feature)"},
@@ -236,7 +236,7 @@ var tentacleFeatureBits = [64]featureBit{
 	55: {"-", 0, ""},
 	56: {"NEW_OSDOP_ENCODING", 1, "modern OSD actual-PG request v8/v9; the base v6 profile refuses the requirement and never picks v8 from an optional peer bit"},
 	57: {"MON_STATEFUL_SUB, SERVER_JEWEL", 1, "base subscription cursor and incarnation marker; a cursor is not full history and renewal replays nothing"},
-	58: {"CRUSH_TUNABLES5, NEW_OSDOPREPLY_ENCODING, FS_FILE_LAYOUT_V2", 1, "MON admission; OSD reply-v8/v9 profiles require strict reply v8; CephFS requires current layouts; the old OSD profile never gains reply v8"},
+	58: {"CRUSH_TUNABLES5, NEW_OSDOPREPLY_ENCODING, FS_FILE_LAYOUT_V2", 1, "MON admission; OSD reply-v8/v9 profiles require strict reply v8; CephFS requires current layouts; the old OSD profile never gains reply v8; the MDS role advertises it to a client only with the consumer's content claim (MDSClientContentFeatures)"},
 	59: {"FS_BTIME, FS_CHANGE_ATTR, MSG_ADDR2", 1, "base requires address vectors; CephFS also keeps birth/change metadata; other sessions are not filesystem clients"},
 	60: {"OSD_RECOVERY_DELETES", 1, ""},
 	61: {"CEPHX_V2", 1, "base CephX v2 authorizer and proof; requested tickets are not permissions or completion"},
@@ -272,8 +272,8 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	// advertised too. The MGR acceptor's and the MON-peer required masks
 	// are the native ones, bit 21 without the bit-57 marker (accept.go,
 	// mon_role.go), so only their supported masks are held to the marker
-	// rule. The MDS role's MON and MGR sessions and its command acceptor
-	// follow.
+	// rule. The MDS role's MON and MGR sessions and its messenger's MDS-peer,
+	// CLIENT and MGR command sessions follow.
 	advertisedOnly := []featureAdmissionProfile{
 		{name: "mgr-acceptor-osd-peer", supported: MgrOSDPeerFeatures},
 		{name: "mgr-acceptor-client-peer", supported: MgrClientPeerFeatures},
@@ -285,7 +285,9 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 		{name: "mon-role-mon-mgrc", supported: MonMgrcFeatures, required: RequiredFeatures},
 		{name: "mds-role-mon", supported: MDSMonFeatures, required: MDSMonRequiredFeatures},
 		{name: "mds-role-mgr", supported: MDSMgrFeatures, required: MDSMgrRequiredFeatures},
-		{name: "mds-command-client", supported: MDSCommandClientFeatures, required: MDSCommandClientRequiredFeatures},
+		{name: "mds-role-mds-peer", supported: MDSPeerFeatures, required: MDSPeerRequiredFeatures},
+		{name: "mds-role-client", supported: MDSClientFeatures, required: MDSClientRequiredFeatures},
+		{name: "mds-role-client-content", supported: MDSClientFeatures | MDSClientContentFeatures, required: MDSClientRequiredFeatures},
 		{name: "mds-command-mgr", supported: MDSCommandMgrFeatures, required: MDSCommandMgrRequiredFeatures},
 	}
 	for _, profile := range append(featureAdmissionProfiles(), advertisedOnly...) {

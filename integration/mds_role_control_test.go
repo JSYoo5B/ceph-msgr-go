@@ -28,9 +28,15 @@ import (
 
 // MDS daemon states (MDSMap::DaemonState, include/ceph_fs.h).
 const (
-	mdsStateBoot    = -4
-	mdsStateStandby = -5
-	mdsStateReplay  = 8
+	mdsStateBoot      = -4
+	mdsStateStandby   = -5
+	mdsStateCreating  = -6
+	mdsStateStarting  = -7
+	mdsStateReplay    = 8
+	mdsStateResolve   = 9
+	mdsStateReconnect = 10
+	mdsStateRejoin    = 11
+	mdsStateActive    = 13
 )
 
 // mdsRoleReceipt is the public receipt of the fixture control mds-role
@@ -317,15 +323,15 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmsgr.MDSMapDaemon, bool) {
 // authenticates as the MDS entity type; its boot beacon, which carries
 // sys_info and the stock MDS's own CompatSet and mds_features read from
 // `fs dump`, makes it a standby in the native `fs dump`, with the address
-// vector of its command acceptor; the MON answers its standby beacons with
+// vector of its MDS messenger; the MON answers its standby beacons with
 // MMDSBeacon replies of the same seq, and delivers the null MDSMap holding
 // the daemon's own standby entry. The MGR's status module reports the
 // ceph_version the boot sys_info gave (`fs status`), a MGR session opens
 // and is configured and takes a report; `ceph tell mds.<name> session ls`
-// through libcephfs reaches the command acceptor as client.admin and gets
-// the consumer's reply. MRemoveSnaps for a pool that does not exist is
-// answered with the same snaps, and a MON command reply arrives with its
-// TID. Renewal: the daemon renews its tickets in session and refreshes the
+// through libcephfs reaches the messenger on a CLIENT session as
+// client.admin and gets the consumer's reply. MRemoveSnaps for a pool that
+// does not exist is answered with the same snaps, and a MON command reply
+// arrives with its TID. Renewal: the daemon renews its tickets in session and refreshes the
 // rotating MDS secrets while it stays a standby. Connection loss: the
 // test closes the daemon's MON connection; the daemon reconnects under the
 // same global ID and its beacons are answered on the new session.
@@ -438,7 +444,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}()
 	}
 
-	// The command acceptor's endpoint is the daemon's address vector.
+	// The MDS messenger's endpoint is the daemon's address vector.
 	localMu.Lock()
 	host := local
 	localMu.Unlock()
@@ -552,11 +558,12 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		t.Fatal("rotating MDS secrets", err)
 	}
 
-	// Command acceptor: `ceph tell mds.<name>` from libcephfs.
+	// MDS messenger: `ceph tell mds.<name>` from libcephfs arrives on a
+	// CLIENT session.
 	var tellsMu sync.Mutex
 	var tells []string
-	listener, err := daemon.Listen(cephmsgr.MgrListenerOptions{Listener: bound, Addresses: addresses, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
-		Authorize: func(_ context.Context, id cephmsgr.MgrPeerIdentity) error {
+	messenger, err := daemon.Serve(cephmsgr.MDSMessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
+		AuthorizeClient: func(_ context.Context, id cephmsgr.MDSClientIdentity) error {
 			if !strings.HasPrefix(id.Entity, "client.") {
 				return errors.New("only clients are expected")
 			}
@@ -565,22 +572,22 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer messenger.Close()
 	go func() {
 		for {
-			peer, err := listener.Accept(ctx)
+			client, err := messenger.AcceptClient(ctx)
 			if err != nil {
 				return
 			}
 			go func() {
 				for {
-					in, err := peer.Next(ctx)
+					in, err := client.Next(ctx)
 					if err != nil {
 						return
 					}
 					if in.Command != nil {
 						tellsMu.Lock()
-						tells = append(tells, fmt.Sprintf("%s %d %v", peer.Identity().Entity, peer.Identity().MgrGlobalID, in.Command.Command))
+						tells = append(tells, fmt.Sprintf("%s %d %v", in.Identity.Entity, in.Generation, in.Command.Command))
 						tellsMu.Unlock()
 						in.Command.Reply(ctx, 0, "", []byte("[]"))
 					}
@@ -603,7 +610,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	})
 	info, _, _ := dump.find(gid)
 	if info.Name != name || !sameNativeAddresses(info.Addrs.Addrvec, addresses) {
-		t.Fatalf("native standby entry %+v, want the acceptor address %v", info, addresses)
+		t.Fatalf("native standby entry %+v, want the messenger address %v", info, addresses)
 	}
 	t.Logf("FSMap epoch %d: mds.%s GID %d up:standby at %v", dump.Epoch, name, gid, info.Addrs.Addrvec)
 	consumer.until(t, ctx, "its standby entry", func() bool {
@@ -704,9 +711,9 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	received := slices.Clone(tells)
 	tellsMu.Unlock()
 	if tell.Error != "" || tell.Tell == nil || tell.Tell.Return != 0 || tell.Tell.Output != "[]" || len(received) != 1 || !strings.Contains(received[0], "session ls") || !strings.HasPrefix(received[0], "client.admin ") {
-		t.Fatalf("tell through libcephfs: %+v %+v, acceptor received %v", tell, tell.Tell, received)
+		t.Fatalf("tell through libcephfs: %+v %+v, messenger received %v", tell, tell.Tell, received)
 	}
-	t.Logf("libcephfs mds_command reached the acceptor: %s", received[0])
+	t.Logf("libcephfs mds_command reached the messenger: %s", received[0])
 
 	// MRemoveSnaps for a pool that does not exist, and a MON command.
 	consumer.mu.Lock()

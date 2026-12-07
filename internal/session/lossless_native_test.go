@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -90,7 +91,7 @@ func TestLosslessFramesMatchNativeAssembly(t *testing.T) {
 		link.state, link.clientCookie, link.serverCookie, link.connectSeq, link.peerGlobalSeq = c.state, c.cc, c.sc, c.cs, c.pgs
 		link.identity.Generation, link.established, link.inSeq = 1, true, 41
 		c.rc.addresses = []msgr.Address{high}
-		claim, answer, err := reg.reconnect(c.rc)
+		claim, answer, err := reg.reconnect(c.rc, cephx.PeerTicket{})
 		if err != nil {
 			t.Fatal(name, err)
 		}

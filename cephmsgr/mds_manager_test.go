@@ -16,7 +16,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
-// The MDS role's MGR session and command acceptor against synthetic peers
+// The MDS role's MGR session and the MDS messenger's MGR command path
+// against synthetic peers
 // (see mds_daemon_test.go for what these tests do and do not check).
 
 // fakeMDSMgr is a synthetic MGR accepting the MDS role's MGR sessions.
@@ -213,9 +214,18 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 }
 
-func TestMDSCommandAcceptorAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
+// The MDS messenger's MGR command path: a MGR peer with an MDS service
+// ticket gets a lossy command session whose MCommand is decoded and
+// answered; other peers of that path are refused.
+func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
+	bound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
+	address := msgr.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	f := newFakeMDSMon(t)
-	d := dialTestMDS(t, f, nil)
+	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) { o.Addresses = []ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}} })
 	f.next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -225,15 +235,9 @@ func TestMDSCommandAcceptorAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
 	if err := d.SetMessengerName(3); err != nil {
 		t.Fatal(err)
 	}
-	bound, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
-	address := msgr.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	var seen []MgrPeerIdentity
 	var mu sync.Mutex
-	l, err := d.Listen(MgrListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}, Authorize: func(_ context.Context, id MgrPeerIdentity) error {
+	n, err := d.Serve(MDSMessengerOptions{Listener: bound, AuthorizeCommand: func(_ context.Context, id MgrPeerIdentity) error {
 		mu.Lock()
 		seen = append(seen, id)
 		mu.Unlock()
@@ -244,45 +248,42 @@ func TestMDSCommandAcceptorAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
 	}
 	ring, _ := mockCredential()
 	dial := func(c testOSDConfig) (*testOSD, error) {
-		// A stock client's default messenger policy requires nothing beyond
-		// msgr2's MSG_ADDR2 of the MDS.
 		c.secretID, c.ringKey, c.target, c.service, c.required = 6, ring.value, address, cephx.ServiceMDS, session.RequiredFeatures
 		return dialTestOSD(t, endpoint.String(), c)
 	}
-	// An OSD is not a peer of the MDS command acceptor, and a ticket for
-	// the MGR service does not verify against the MDS secrets.
+	// An OSD is not a peer of the MDS messenger, a ticket for the MGR
+	// service does not verify against the MDS secrets, and a CLIENT that
+	// asks for a lossy session is refused (CLIENT sessions are lossless).
 	if _, err := dial(testOSDConfig{osd: 2, globalID: 700}); err == nil {
 		t.Fatal("OSD peer admitted")
 	}
-	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{client: true, globalID: 701, secretID: 6, ringKey: ring.value, target: address, required: session.RequiredFeatures}); err == nil {
+	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{peerType: entityMGR, globalID: 701, secretID: 6, ringKey: ring.value, target: address, required: session.RequiredFeatures}); err == nil {
 		t.Fatal("MGR-service ticket admitted")
 	}
-	client, err := dial(testOSDConfig{client: true, globalID: 777})
+	if _, err := dial(testOSDConfig{client: true, globalID: 702}); err == nil {
+		t.Fatal("lossy CLIENT admitted")
+	}
+	mgr, err := dial(testOSDConfig{peerType: entityMGR, globalID: 99})
 	if err != nil {
-		r, _ := l.WaitRefusal(ctx, 2)
+		r, _ := n.NextRefusal(ctx, 3)
 		t.Fatal(err, r)
 	}
-	defer client.conn.Close()
-	server := wire.NewDecoder(client.server.Segments[0])
+	defer mgr.conn.Close()
+	server := wire.NewDecoder(mgr.server.Segments[0])
 	msgr.DecodeAddresses(server)
 	if name := server.U64(); name != 3 {
 		t.Fatal("SERVER_IDENT names the messenger name", name)
 	}
 	server.U64()
-	if supported := server.U64(); supported != session.MDSCommandClientFeatures {
+	if supported := server.U64(); supported != session.MDSCommandMgrFeatures {
 		t.Fatalf("SERVER_IDENT features %#x", supported)
 	}
-	mgrPeer, err := dial(testOSDConfig{peerType: entityMGR, globalID: 99})
-	if err != nil {
-		t.Fatal("MGR peer", err)
-	}
-	mgrPeer.conn.Close()
 
-	peer, err := l.Accept(ctx)
+	peer, err := n.AcceptCommand(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := peer.Identity(); id.Entity != "client.test" || id.MgrGlobalID != 3 || id.GlobalID != 777 {
+	if id := peer.Identity(); id.Entity != "mgr.x" || id.MgrGlobalID != 3 || id.GlobalID != 99 {
 		t.Fatalf("peer identity %+v", id)
 	}
 	if err := peer.Configure(ctx, MgrConfigure{StatsPeriod: 5}); err == nil {
@@ -290,12 +291,12 @@ func TestMDSCommandAcceptorAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
 	}
 	tell := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"session ls"}`}, []byte("in"))
 	tell.Transaction, tell.Sequence = 12, 1
-	if err := client.w.Write(tell.Frame()); err != nil {
+	if err := mgr.w.Write(tell.Frame()); err != nil {
 		t.Fatal(err)
 	}
 	openFront := wire.Encoder{}
 	openFront.String("x")
-	client.send(t, 2, msgr.MgrOpenMessage, openFront.Data)
+	mgr.send(t, 2, msgr.MgrOpenMessage, openFront.Data)
 	in, err := peer.Next(ctx)
 	if err != nil || in.Command == nil || in.Command.Family != msgr.TellCommandMessage || in.Command.Transaction != 12 || !reflect.DeepEqual(in.Command.Command, []string{`{"prefix":"session ls"}`}) || string(in.Command.Input) != "in" {
 		t.Fatalf("MCommand %+v %v", in, err)
@@ -304,11 +305,11 @@ func TestMDSCommandAcceptorAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
 		t.Fatal(err)
 	}
 	if raw, err := peer.Next(ctx); err != nil || raw.Type != msgr.MgrOpenMessage || raw.Open != nil {
-		t.Fatalf("MMgrOpen on the command acceptor %+v %v", raw, err)
+		t.Fatalf("MMgrOpen on the command path %+v %v", raw, err)
 	}
-	client.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	mgr.conn.SetDeadline(time.Now().Add(5 * time.Second))
 	for {
-		frame, err := client.r.Read()
+		frame, err := mgr.r.Read()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -325,9 +326,16 @@ func TestMDSCommandAcceptorAnswersTellAndDeliversOtherTypesRaw(t *testing.T) {
 		}
 		break
 	}
+	if st := n.State(); st.CommandPeers != 1 || st.Clients != 0 || st.Peers != 0 || st.Refused < 3 {
+		t.Fatalf("messenger state %+v", st)
+	}
+	// MarkDown does not touch the lossy command session.
+	if n.MarkDown([]ManagerAddress{{Type: 2, Endpoint: endpoint}}) {
+		t.Fatal("MarkDown closed a command session")
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(seen) != 2 || seen[0].Entity != "client.test" || seen[1].Entity != "mgr.x" || seen[1].MgrGlobalID != 3 {
+	if len(seen) != 1 || seen[0].Entity != "mgr.x" || seen[0].MgrGlobalID != 3 {
 		t.Fatalf("authorized peers %+v", seen)
 	}
 }

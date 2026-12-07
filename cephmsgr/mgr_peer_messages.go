@@ -265,9 +265,9 @@ func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string,
 // as absent to a peer without SERVER_PACIFIC, as native should_encode
 // decides; this acceptor never negotiates it. The outcomes are those of a
 // reply: nil once written to the socket, ErrNotSent, or an
-// OutcomeUnknownError. A peer of the MDS role's command acceptor
-// (MDSDaemon.Listen) is refused before anything is sent: a stock MDS sends
-// its command peers no MMgrConfigure.
+// OutcomeUnknownError. A MGR command peer of the MDS messenger
+// (MDSMessenger.AcceptCommand) is refused before anything is sent: a stock
+// MDS sends its command peers no MMgrConfigure.
 func (p *MgrPeer) Configure(ctx context.Context, c MgrConfigure) error {
 	if p.listener.commandsOnly {
 		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")

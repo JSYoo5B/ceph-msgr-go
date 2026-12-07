@@ -19,13 +19,17 @@ import (
 )
 
 // Lossless msgr2.1 sessions between peers that may both connect (protocol
-// stage 3: MON to MON and OSD to OSD). Native policies, from
-// ceph/ceph/blob/v20.2.4/src/msg/Policy.h: lossless_peer_reuse (not lossy,
-// not server, standby, resetcheck), given by
-// ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers, and lossless_peer
-// (the same without resetcheck, LosslessConfig.NoResetCheck), given by
+// stage 3: MON to MON, OSD to OSD and MDS to MDS), and the server side of
+// sessions only the peer connects (an MDS's CLIENT sessions). Native
+// policies, from ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
+// lossless_peer_reuse (not lossy, not server, standby, resetcheck), given by
+// ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers; lossless_peer (the
+// same without resetcheck, LosslessConfig.NoResetCheck), given by
 // ceph/ceph/blob/v20.2.4/src/ceph_osd.cc to OSD peers on the cluster
-// messenger. Translated from ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
+// messenger and by ceph/ceph/blob/v20.2.4/src/ceph_mds.cc to MDS peers; and
+// stateful_server (not lossy, server, standby, resetcheck,
+// LosslessConfig.ServerOnly), given by ceph_mds.cc to CLIENT peers.
+// Translated from ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
 // _fault, requeue_sent, discard_requeued_up_to, reset_session,
 // send_client_ident, send_reconnect, handle_session_reset,
 // handle_session_retry, handle_session_retry_global, handle_wait,
@@ -125,17 +129,34 @@ import (
 // (native discards its dispatch queue on reset_session; here they were
 // already handed over).
 //
+// Server side (ServerOnly), as native policy.server: the link never
+// connects. A fault requeues the written, unacknowledged messages and goes
+// to standby even with messages queued (native _fault), and a Send in
+// standby only queues; the queue is written once the peer's
+// SESSION_RECONNECT or CLIENT_IDENT continues the session. A reconnect with
+// an equal connect sequence is never answered with WAIT, and a connection
+// race is always won by the incoming connection (native handle_reconnect and
+// handle_existing_connection test policy.server). Dial is refused.
+//
 // Stricter than native: an authentication refusal (AUTH_BAD_METHOD), an
 // IDENT_MISSING_FEATURES answer, a lossy SERVER_IDENT or a feature mismatch
-// closes the link instead of retrying forever.
+// closes the link instead of retrying forever. Under SameEntity an accepted
+// connection that would continue a link whose current session was accepted
+// must authenticate the entity and global ID of that session; native looks
+// sessions up by the address vector alone.
 
 // LosslessConfig configures the lossless sessions of one endpoint.
 type LosslessConfig struct {
 	// Self is this endpoint's entity type and PeerType its peers'.
 	Self, PeerType uint8
 	// Name is this endpoint's numeric name, sent as the CLIENT_IDENT and
-	// SERVER_IDENT gid (a MON's rank).
-	Name uint64
+	// SERVER_IDENT gid (a MON's rank). NameOf, when set, replaces it in the
+	// CLIENT_IDENT this endpoint sends and is read at each one (an MDS's
+	// messenger name changes with the rank it holds), together with an
+	// epoch that changes with every name change, recorded as
+	// LinkIdentity.NameEpoch; the SERVER_IDENT gid is AcceptPolicy.ServerID.
+	Name   uint64
+	NameOf func() (name, epoch uint64)
 	// Addresses is this endpoint's address vector, sent in CLIENT_IDENT and
 	// SESSION_RECONNECT; its msgr2 entry decides connection races.
 	Addresses []msgr.Address
@@ -172,7 +193,21 @@ type LosslessConfig struct {
 	// before it is acknowledged; its value is LinkMessage.Decoded and an
 	// error closes the link with ErrLinkMessageRefused. It runs on the
 	// link's reader with the link locked and must not call the link.
-	Decode func(msgr.MessageData) (any, error)
+	// DecodeSession is the same with the link and the identity of the
+	// session the message arrived in (whose Addresses must not be
+	// modified), for decoders that depend on the negotiated features or on
+	// state the caller keeps per link (the link only identifies it: no
+	// method of it may be called); at most one of the two is set.
+	Decode        func(msgr.MessageData) (any, error)
+	DecodeSession func(*Link, LinkIdentity, msgr.MessageData) (any, error)
+	// ServerOnly selects native stateful_server: this endpoint never
+	// connects (see "Server side" above). Dial must be nil and
+	// NoResetCheck false.
+	ServerOnly bool
+	// SameEntity refuses, without a frame, an accepted connection that
+	// would continue a link whose current session was accepted when its
+	// ticket names another entity or global ID (ErrPeerIdentity).
+	SameEntity bool
 }
 
 var (
@@ -245,6 +280,12 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 	}
 	if config.HandshakeLimit == 0 || config.MessageLimit == 0 || config.MaxInboundBytes <= 0 || config.KeepaliveTimeout <= config.KeepaliveInterval {
 		return nil, errors.New("ceph messenger: invalid lossless session bounds")
+	}
+	if config.Decode != nil && config.DecodeSession != nil {
+		return nil, errors.New("ceph messenger: a lossless session has one decoder")
+	}
+	if config.ServerOnly && (config.Dial != nil || config.NoResetCheck) {
+		return nil, errors.New("ceph messenger: a server-only lossless session neither dials nor drops the reset check")
 	}
 	config.Addresses = slices.Clone(config.Addresses)
 	r := &Lossless{config: config, self: msgr2Of(config.Addresses), links: make(map[msgr.Address]*Link)}
@@ -363,6 +404,11 @@ type LinkIdentity struct {
 	Addresses     []msgr.Address
 	PeerGlobalSeq uint64
 	Features      uint64
+	// Name is this endpoint's numeric name presented in the CLIENT_IDENT
+	// or SERVER_IDENT that began this generation, and NameEpoch the epoch
+	// of that name (LosslessConfig.NameOf, AcceptPolicy.ServerEpoch): a
+	// name changed away and back has another epoch.
+	Name, NameEpoch uint64
 	// PeerRestarted reports, on the accepting side, that the CLIENT_IDENT
 	// beginning this generation carried a client cookie different from the
 	// session it replaced (a restarted peer instance).
@@ -370,10 +416,13 @@ type LinkIdentity struct {
 }
 
 // LinkMessage is one inbound message with owned segments and the
-// generation of the session it arrived in. Decoded is
-// LosslessConfig.Decode's value, nil without it.
+// generation of the session it arrived in. Identity is that session's
+// identity at receipt (its Addresses are shared with the link and must not
+// be modified). Decoded is the value of LosslessConfig.Decode or
+// DecodeSession, nil without them.
 type LinkMessage struct {
 	Generation uint64
+	Identity   LinkIdentity
 	Message    msgr.MessageData
 	Decoded    any
 }
@@ -418,6 +467,7 @@ type Link struct {
 	clientCookie, serverCookie uint64
 	connectSeq, peerGlobalSeq  uint64
 	globalSeq                  uint64
+	identName, identEpoch      uint64 // the name the last CLIENT_IDENT presented, and its epoch
 	inSeq, outSeq              uint64
 	resumes, resets            uint64
 
@@ -589,7 +639,8 @@ func (l *Link) faultLocked(attempt uint64) {
 	fromReady := l.state == linkReady
 	l.dropTransportLocked()
 	l.requeueLocked()
-	if len(l.queue) == 0 {
+	if len(l.queue) == 0 || l.reg.config.ServerOnly {
+		// Native policy.server goes to standby even with messages queued.
 		l.state = linkStandby
 		l.signal()
 		return
@@ -708,6 +759,9 @@ func newCookie() (uint64, error) {
 // and Close both end the attempt and admit's context, and Close returns
 // only after the attempt has.
 func (r *Lossless) Dial(ctx context.Context, target []msgr.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
+	if r.config.ServerOnly {
+		return nil, errors.New("ceph messenger: a server-only lossless session does not dial")
+	}
 	if len(target) == 0 || !msgr2Of(target).Endpoint.IsValid() {
 		return nil, errors.New("ceph messenger: lossless peer needs an address with an endpoint")
 	}
@@ -810,6 +864,26 @@ func (r *Lossless) Live(addresses []msgr.Address) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.state != linkClosed
+}
+
+// MarkDown closes the link to the peer whose address vector is addresses,
+// if one exists, with cause: its queued messages finish as not sent and its
+// written ones as uncertain, as native mark_down discards a connection's
+// queues. A later connection from or to the peer begins a new link. It
+// reports whether an open link was closed.
+func (r *Lossless) MarkDown(addresses []msgr.Address, cause error) bool {
+	r.mu.Lock()
+	l := r.links[msgr2Of(addresses)]
+	r.mu.Unlock()
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	open := l.state != linkClosed
+	l.closeLocked(cause)
+	l.mu.Unlock()
+	r.remove(l)
+	return open
 }
 
 func (r *Lossless) remove(l *Link) {
@@ -973,10 +1047,15 @@ func (l *Link) clientIdentLocked() (msgr.Frame, error) {
 	}
 	l.beginSessionLocked()
 	cfg := l.reg.config
+	name, epoch := cfg.Name, uint64(0)
+	if cfg.NameOf != nil {
+		name, epoch = cfg.NameOf()
+	}
+	l.identName, l.identEpoch = name, epoch
 	e := wire.Encoder{}
 	msgr.EncodeAddresses(&e, cfg.Addresses)
 	l.target.Encode(&e)
-	e.U64(cfg.Name)
+	e.U64(name)
 	e.U64(l.globalSeq)
 	e.U64(cfg.Supported)
 	e.U64(cfg.Required)
@@ -1015,7 +1094,7 @@ func (l *Link) answer(attempt uint64, f msgr.Frame, channel *authenticatedChanne
 			return msgr.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", msgr.ErrFeatures, supported, required)
 		}
 		features := supported & cfg.Supported
-		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features}}
+		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName, NameEpoch: l.identEpoch}}
 		return msgr.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
 	case msgr.SessionReconnectOK:
 		seq := d.U64()
@@ -1127,7 +1206,7 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 			return false, err
 		}
 	}
-	claim, answer, err := a.policy.Lossless.reconnect(rc)
+	claim, answer, err := a.registry().reconnect(rc, a.peer.Ticket)
 	if err != nil {
 		return false, err
 	}
@@ -1148,8 +1227,9 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 	return false, nil
 }
 
-// reconnect is native handle_reconnect.
-func (r *Lossless) reconnect(rc reconnectRequest) (*linkClaim, answerFrame, error) {
+// reconnect is native handle_reconnect; ticket is the connection's verified
+// ticket (SameEntity).
+func (r *Lossless) reconnect(rc reconnectRequest, ticket cephx.PeerTicket) (*linkClaim, answerFrame, error) {
 	key := msgr2Of(rc.addresses)
 	r.mu.Lock()
 	if r.closed {
@@ -1164,6 +1244,11 @@ func (r *Lossless) reconnect(rc reconnectRequest) (*linkClaim, answerFrame, erro
 	l.mu.Lock()
 	r.mu.Unlock()
 	defer l.mu.Unlock()
+	if l.state != linkClosed {
+		if err := r.sameEntityLocked(l, ticket); err != nil {
+			return nil, answerFrame{}, err
+		}
+	}
 	switch {
 	case l.state == linkClosed:
 		return nil, answerFrame{msgr.SessionReset, []byte{1}}, nil
@@ -1182,7 +1267,7 @@ func (r *Lossless) reconnect(rc reconnectRequest) (*linkClaim, answerFrame, erro
 		return nil, answerFrame{msgr.SessionRetryGlobal, u64Payload(l.peerGlobalSeq)}, nil
 	case l.connectSeq > rc.connectSeq:
 		return nil, answerFrame{msgr.SessionRetry, u64Payload(l.connectSeq)}, nil
-	case l.connectSeq == rc.connectSeq && addrLess(r.self, key):
+	case l.connectSeq == rc.connectSeq && addrLess(r.self, key) && !r.config.ServerOnly:
 		return nil, answerFrame{msgr.Wait, nil}, nil
 	case rc.messageSeq > l.sentUpToLocked():
 		// The peer claims messages this side never wrote: close the
@@ -1230,6 +1315,9 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	defer l.mu.Unlock()
 	restarted := false
 	if !fresh {
+		if err := r.sameEntityLocked(l, peer.Ticket); err != nil {
+			return nil, answerFrame{}, err
+		}
 		live := l.state == linkReady || l.state == linkStandby
 		restarted = l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
 		switch {
@@ -1244,7 +1332,8 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 			if !r.config.NoResetCheck {
 				l.resetSessionLocked(ErrPeerReset)
 			}
-		case l.clientCookie == peer.PeerCookie, live:
+		case l.clientCookie == peer.PeerCookie, live, r.config.ServerOnly:
+			// Under policy.server the incoming connection wins a race.
 		case !addrLess(key, r.self):
 			return nil, answerFrame{msgr.Wait, nil}, nil
 		}
@@ -1266,9 +1355,23 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
 }
 
-// complete hands t to the claimed link after SERVER_IDENT or RECONNECT_OK
-// was written; false when the link moved on or closed meanwhile.
-func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
+// sameEntityLocked is the SameEntity check of an accepted connection
+// continuing l (l.mu held).
+func (r *Lossless) sameEntityLocked(l *Link, ticket cephx.PeerTicket) error {
+	if !r.config.SameEntity || l.identity.Dialed || l.identity.Generation == 0 {
+		return nil
+	}
+	held := l.identity.Ticket
+	if held.EntityType != ticket.EntityType || held.EntityID != ticket.EntityID || held.GlobalID != ticket.GlobalID {
+		return fmt.Errorf("%w: the session at that address belongs to another entity", ErrPeerIdentity)
+	}
+	return nil
+}
+
+// complete hands t to the claimed link after SERVER_IDENT (presenting
+// name) or RECONNECT_OK was written; false when the link moved on or
+// closed meanwhile.
+func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name, epoch uint64) bool {
 	l := c.link
 	l.mu.Lock()
 	if c.admits {
@@ -1296,7 +1399,7 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer) bool {
 		l.identity = LinkIdentity{
 			Generation: l.identity.Generation, Ticket: peer.Ticket, PeerID: peer.PeerID,
 			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
-			PeerRestarted: c.restarted,
+			Name: name, NameEpoch: epoch, PeerRestarted: c.restarted,
 		}
 		l.established = true
 	}
@@ -1486,16 +1589,21 @@ func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
 	}
 	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	var decoded any
-	if cfg.Decode != nil {
+	if cfg.Decode != nil || cfg.DecodeSession != nil {
 		var err error
-		if decoded, err = cfg.Decode(m); err != nil {
+		if cfg.Decode != nil {
+			decoded, err = cfg.Decode(m)
+		} else {
+			decoded, err = cfg.DecodeSession(l, l.identity, m)
+		}
+		if err != nil {
 			// Neither acknowledged nor delivered.
 			l.closeLocked(fmt.Errorf("%w: type %#x version %d: %w", ErrLinkMessageRefused, m.Type, m.Version, err))
 			return true
 		}
 	}
 	l.inSeq = m.Sequence
-	l.inbound = append(l.inbound, LinkMessage{Generation: l.identity.Generation, Message: m, Decoded: decoded})
+	l.inbound = append(l.inbound, LinkMessage{Generation: l.identity.Generation, Identity: l.identity, Message: m, Decoded: decoded})
 	l.inboundBytes = append(l.inboundBytes, size)
 	l.inboundTotal += size
 	l.signal()
@@ -1574,7 +1682,7 @@ func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) 
 		return nil, err
 	}
 	l.queue = append(l.queue, o)
-	if l.state == linkStandby {
+	if l.state == linkStandby && !l.reg.config.ServerOnly {
 		if l.serverCookie != 0 {
 			l.connectSeq++
 		}
@@ -1669,9 +1777,13 @@ func (l *Link) Break() {
 
 // Close is idempotent: it ends the link with ErrClosed, finishing its
 // messages as Close of a session reset would.
-func (l *Link) Close() {
+func (l *Link) Close() { l.CloseWith(ErrClosed) }
+
+// CloseWith ends the link as Close does, with cause, unless it has
+// already closed.
+func (l *Link) CloseWith(cause error) {
 	l.mu.Lock()
-	l.closeLocked(ErrClosed)
+	l.closeLocked(cause)
 	l.mu.Unlock()
 	l.reg.remove(l)
 }

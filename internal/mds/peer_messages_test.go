@@ -1,0 +1,689 @@
+package mds
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"reflect"
+	"runtime"
+	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+)
+
+// peerRaw builds one raw collection or structure for the samples below.
+func peerRaw(build func(e *wire.Encoder)) []byte {
+	e := wire.Encoder{}
+	build(&e)
+	return e.Data
+}
+
+func peerStruct(e *wire.Encoder, version, compat uint8, build func(e *wire.Encoder)) {
+	e.Struct(version, compat, peerRaw(build))
+}
+
+func samplePeerRequests() []byte {
+	return peerRaw(func(e *wire.Encoder) {
+		e.U32(2)
+		encodeReqID(e, MetaReqID{Name: EntityName{Type: 8, Num: -5}, TID: 2})
+		peerStruct(e, 1, 1, func(e *wire.Encoder) { e.Bytes([]byte("caps")); e.U8(0) })
+		encodeReqID(e, MetaReqID{Name: EntityName{Type: 8, Num: 4100}, TID: 1})
+		peerStruct(e, 1, 1, func(e *wire.Encoder) { e.Bytes(nil); e.U8(1) })
+	})
+}
+
+func sampleTableClients() []byte {
+	return peerRaw(func(e *wire.Encoder) {
+		e.U32(2)
+		e.U8(1)
+		e.U32(2)
+		e.U64(5)
+		e.U64(9)
+		e.U8(0)
+		e.U32(0)
+	})
+}
+
+func sampleClientMap() []byte {
+	return peerRaw(func(e *wire.Encoder) {
+		e.U32(2)
+		for _, client := range []int64{-5, 4100} {
+			e.U64(uint64(client))
+			e.U8(8)
+			e.U64(uint64(client))
+			msgr.Address{Type: 2, Nonce: 77}.Encode(e)
+		}
+	})
+}
+
+func sampleClientMetadata() []byte {
+	return peerRaw(func(e *wire.Encoder) {
+		e.U32(1)
+		e.U64(4100)
+		peerStruct(e, 3, 1, func(e *wire.Encoder) { e.U32(0); e.U32(0); peerStruct(e, 1, 1, func(e *wire.Encoder) { e.U32(0) }) })
+	})
+}
+
+func sampleStringSnap(e *wire.Encoder, name string, snap uint64) {
+	peerStruct(e, 2, 2, func(e *wire.Encoder) { e.String(name); e.U64(snap) })
+}
+
+func sampleCacheRejoin() CacheRejoin {
+	peerReqID := func(e *wire.Encoder, tid uint64) {
+		encodeReqID(e, MetaReqID{Name: EntityName{Type: 8, Num: 4100}, TID: tid})
+		e.U32(2)
+	}
+	return CacheRejoin{
+		TID: 0, Op: CacheRejoinStrong,
+		StrongInodes: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(3); e.U64(NoSnap); e.Raw(make([]byte, 20)) }),
+		InodeBase:    []byte("base"),
+		InodeLocks:   []byte("locks"),
+		InodeScatterlocks: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.Bytes([]byte("f"))
+			e.Bytes(nil)
+			e.Bytes([]byte("d"))
+		}),
+		AuthpinnedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(2)
+			peerReqID(e, 1)
+			peerReqID(e, 2)
+		}),
+		FrozenAuthpinInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(2)
+			e.U64(3)
+			e.U64(2)
+			peerReqID(e, 1)
+			e.U64(3)
+			e.U64(5)
+			peerReqID(e, 2)
+		}),
+		XlockedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(2)
+			e.U32(0xffffffff)
+			peerReqID(e, 1)
+			e.U32(128)
+			peerReqID(e, 2)
+		}),
+		WrlockedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(1)
+			e.U32(64)
+			e.U32(1)
+			peerReqID(e, 3)
+		}),
+		CapExports: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U32(1)
+			e.U64(4100)
+			peerStruct(e, 2, 1, func(e *wire.Encoder) { e.String("opaque cap") })
+		}),
+		ClientMap:      sampleClientMap(),
+		ImportedCaps:   []byte("imported"),
+		StrongDirfrags: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(1); e.U32(0); e.U32(7); e.U8(1) }),
+		DirfragBases:   peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(1); e.U32(0); e.Bytes([]byte("dir")) }),
+		Weak: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U32(2)
+			sampleStringSnap(e, "a", 5)
+			e.U64(2)
+			e.U64(9)
+			sampleStringSnap(e, "a", NoSnap)
+			e.U64(2)
+			e.U64(10)
+		}),
+		WeakDirfrags: peerRaw(func(e *wire.Encoder) { e.U32(2); e.U64(1); e.U32(0); e.U64(1); e.U32(0x01000000) }),
+		WeakInodes:   peerRaw(func(e *wire.Encoder) { e.U32(2); e.U64(3); e.U64(5); e.U64(3); e.U64(NoSnap) }),
+		StrongDentries: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U32(0)
+			e.U32(1)
+			sampleStringSnap(e, "b", NoSnap)
+			e.Raw(make([]byte, 33))
+			e.String("alt")
+		}),
+		AuthpinnedDentries: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U32(0)
+			e.U32(1)
+			sampleStringSnap(e, "c", NoSnap)
+			e.U32(1)
+			peerReqID(e, 4)
+		}),
+		XlockedDentries: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U32(0)
+			e.U32(1)
+			sampleStringSnap(e, "d", 7)
+			peerReqID(e, 5)
+		}),
+		ClientMetadataMap: sampleClientMetadata(),
+	}
+}
+
+func sampleAncestors() []Backpointer {
+	return []Backpointer{{DirIno: 0x10000000001, Name: "leaf", Version: 12}, {DirIno: 1, Name: "dir", Version: 4}}
+}
+
+// samplePeerMessages returns one representative value of every cache and
+// migrator message.
+func samplePeerMessages() map[string]PeerMessage {
+	a, b, c := DirFrag{Ino: 0x10000000001, Frag: 0x01800000}, DirFrag{Ino: 0x10000000002}, DirFrag{Ino: 0x10000000002, Frag: 0x01000000}
+	reqA, reqB := MetaReqID{Name: EntityName{Type: 8, Num: 4100}, TID: 17}, MetaReqID{Name: EntityName{Type: 2, Num: 1}, TID: 3}
+	rejoin := sampleCacheRejoin()
+	return map[string]PeerMessage{
+		"resolve": {Resolve: &Resolve{
+			Subtrees:         []SubtreeBounds{{Root: DirFrag{Ino: 1}}, {Root: a, Bounds: []DirFrag{c, b}}},
+			AmbiguousImports: []SubtreeBounds{{Root: b, Bounds: []DirFrag{a}}},
+			PeerRequests:     samplePeerRequests(), TableClients: sampleTableClients(),
+		}},
+		"resolve-ack": {ResolveAck: &ResolveAck{
+			Commit: []ResolveCommit{{ReqID: reqB}, {ReqID: reqA, Data: []byte("rollback")}},
+			Abort:  []MetaReqID{reqA, reqB},
+		}},
+		"cache-rejoin": {CacheRejoin: &rejoin},
+		"discover": {Discover: &Discover{TID: 77, BaseIno: a.Ino, BaseFrag: a.Frag, SnapID: NoSnap,
+			Want: FilePath{Path: "sub/leaf"}, PathLocked: true}},
+		"discover-reply": {DiscoverReply: &DiscoverReply{TID: 77, BaseIno: a.Ino, BaseFrag: a.Frag, PathLocked: true,
+			WantedSnapID: NoSnap, ErrorDentry: true, ErrorDentryName: "missing", DirAuthHint: 1, Unsolicited: true,
+			StartsWith: 1, Trace: []byte("trace")}},
+		"dir-update": {DirUpdate: &DirUpdate{FromMDS: 1, DirFrag: a, DirRep: 2, Discover: 5, DirRepBy: []int32{0, 2},
+			Path: FilePath{Ino: 1, Path: "dir/sub"}}},
+		"cache-expire": {CacheExpire: &CacheExpire{From: 1, Realms: []ExpireRealm{
+			{Root: DirFrag{Ino: 1}, Inodes: []ExpireInode{{Ino: 3, Snap: 5, Nonce: 4}, {Ino: 3, Snap: NoSnap, Nonce: 3}},
+				Dirs:     []ExpireDir{{DirFrag: b, Nonce: 5}},
+				Dentries: []ExpireDentries{{DirFrag: a, Dentries: []ExpireDentry{{Name: "y", Last: 8, Nonce: 7}, {Name: "z", Last: NoSnap, Nonce: 6}}}}},
+			{Root: a, Dentries: []ExpireDentries{{DirFrag: c, Dentries: []ExpireDentry{{Name: "x", Last: NoSnap, Nonce: 8}}}}},
+		}}},
+		"dentry-unlink": {DentryUnlink: &DentryUnlink{DirFrag: a, Name: "victim", Stray: []byte("stray")}},
+		"dentry-link": {DentryLink: &DentryLink{Subtree: DirFrag{Ino: 1}, DirFrag: a, Name: "linked", IsPrimary: true,
+			Replica: []byte("replica")}},
+		"fragment-notify": {FragmentNotify: &FragmentNotify{TID: 91, BaseDirFrag: a, Bits: -2, Base: []byte("base"),
+			AckWanted: true}},
+		"fragment-notify-ack": {FragmentNotifyAck: &FragmentNotifyAck{TID: 91, BaseDirFrag: c, Bits: 3}},
+		"find-ino":            {FindIno: &FindIno{RequestTID: 15, Ino: 0x1000000000b}},
+		"find-ino-reply":      {FindInoReply: &FindInoReply{RequestTID: 15, Path: FilePath{Ino: 1, Path: "dir/found"}}},
+		"open-ino":            {OpenIno: &OpenIno{TID: 33, Ino: 0x1000000000c, Ancestors: sampleAncestors()}},
+		"open-ino-reply": {OpenInoReply: &OpenInoReply{TID: 33, Ino: 0x1000000000c, Ancestors: sampleAncestors(),
+			Hint: 2, Error: -2}},
+		"snap-update": {SnapUpdate: &SnapUpdate{TID: 44, Ino: 0x1000000000d, SnapOp: 3, SnapBlob: []byte("snap")}},
+		"export-dir-discover": {ExportDirDiscover: &ExportDirDiscover{TID: 101, DirFrag: a,
+			Path: FilePath{Ino: 1, Path: "dir/sub"}}},
+		"export-dir-discover-ack": {ExportDirDiscoverAck: &ExportDirDiscoverAck{TID: 101, DirFrag: a}},
+		"export-dir-cancel":       {ExportDirCancel: &ExportDirCancel{TID: 101, DirFrag: a}},
+		"export-dir-prep": {ExportDirPrep: &ExportDirPrep{TID: 101, DirFrag: a, BaseDir: []byte("base"),
+			Bounds: []DirFrag{c, b}, Traces: [][]byte{[]byte("one"), nil}, Bystanders: []int32{1, 3}}},
+		"export-dir-prep-ack": {ExportDirPrepAck: &ExportDirPrepAck{TID: 101, DirFrag: a, Success: true}},
+		"export-dir": {ExportDir: &ExportDir{TID: 101, DirFrag: a, Bounds: []DirFrag{c, b}, ExportData: []byte("data"),
+			ClientMap: []byte("clients")}},
+		"export-dir-ack": {ExportDirAck: &ExportDirAck{TID: 101, DirFrag: a, ImportedCaps: []byte("caps")}},
+		"export-dir-notify": {ExportDirNotify: &ExportDirNotify{TID: 101, Base: a, Ack: true,
+			OldAuth: Authority{First: 0, Second: -2}, NewAuth: Authority{First: 0, Second: 1}, Bounds: []DirFrag{c, b}}},
+		"export-dir-notify-ack": {ExportDirNotifyAck: &ExportDirNotifyAck{TID: 101, DirFrag: a,
+			NewAuth: Authority{First: 1, Second: -2}}},
+		"export-dir-finish": {ExportDirFinish: &ExportDirFinish{TID: 101, DirFrag: a, Last: true}},
+		"export-caps": {ExportCaps: &ExportCaps{Ino: 0x1000000000f, Caps: []byte("caps"), ClientMap: sampleClientMap(),
+			ClientMetadata: sampleClientMetadata()}},
+		"export-caps-ack": {ExportCapsAck: &ExportCapsAck{Ino: 0x1000000000f, Caps: []byte("ack")}},
+		"gather-caps":     {GatherCaps: &GatherCaps{Ino: 0x10000000010}},
+	}
+}
+
+// peerValue returns the one message a PeerMessage holds.
+func peerValue(t *testing.T, p PeerMessage) reflect.Value {
+	t.Helper()
+	var set []reflect.Value
+	v := reflect.ValueOf(p)
+	for i := range v.NumField() {
+		if !v.Field(i).IsNil() {
+			set = append(set, v.Field(i).Elem())
+		}
+	}
+	if len(set) != 1 {
+		t.Fatalf("%d messages set", len(set))
+	}
+	return set[0]
+}
+
+func TestPeerMessagesRoundTripEveryMessage(t *testing.T) {
+	samples := samplePeerMessages()
+	covered := map[string]bool{}
+	types := map[uint16]bool{}
+	for name, p := range samples {
+		t.Run(name, func(t *testing.T) {
+			m, err := EncodePeerMessage(p, wire.DefaultLimit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := peerHeaders[m.Type]
+			if m.Version != h[0] || m.CompatVersion != h[1] || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 {
+				t.Fatalf("envelope %+v", m)
+			}
+			got, known, err := DecodePeerMessage(m, wire.DefaultLimit)
+			if err != nil || !known {
+				t.Fatal(known, err)
+			}
+			if !reflect.DeepEqual(got, p) {
+				t.Fatalf("round trip differs:\n got  %+v\n want %+v", peerValue(t, got), peerValue(t, p))
+			}
+			if again, err := EncodePeerMessage(got, wire.DefaultLimit); err != nil || !bytes.Equal(again.Front, m.Front) || again.Transaction != m.Transaction {
+				t.Fatal("re-encoding differs", err)
+			}
+			covered[peerValue(t, p).Type().Name()] = true
+			types[m.Type] = true
+		})
+	}
+	if len(covered) != reflect.TypeOf(PeerMessage{}).NumField() || len(types) != len(peerHeaders) {
+		t.Fatalf("samples cover %d of %d messages and %d of %d types", len(covered), reflect.TypeOf(PeerMessage{}).NumField(), len(types), len(peerHeaders))
+	}
+}
+
+func TestPeerMessagesRefuseMalformedEnvelopes(t *testing.T) {
+	for name, p := range samplePeerMessages() {
+		t.Run(name, func(t *testing.T) {
+			m, err := EncodePeerMessage(p, wire.DefaultLimit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decode := func(m msgr.MessageData, limit uint32) error {
+				_, _, err := DecodePeerMessage(m, limit)
+				return err
+			}
+			for cut := range len(m.Front) {
+				short := m
+				short.Front = m.Front[:cut]
+				if decode(short, 0) == nil {
+					t.Fatalf("front truncated to %d bytes decoded", cut)
+				}
+			}
+			long := m
+			long.Front = append(bytes.Clone(m.Front), 0)
+			if decode(long, 0) == nil {
+				t.Fatal("trailing byte decoded")
+			}
+			for _, header := range [][2]uint16{{m.Version + 1, m.CompatVersion}, {m.Version, m.CompatVersion + 1}, {m.Version, 0}} {
+				other := m
+				other.Version, other.CompatVersion = header[0], header[1]
+				if err := decode(other, 0); !errors.Is(err, ErrPeerMessageVersion) || !errors.Is(err, wire.ErrVersion) {
+					t.Fatalf("header %d/%d: %v", header[0], header[1], err)
+				}
+			}
+			for _, segment := range []string{"middle", "data"} {
+				other := m
+				if segment == "middle" {
+					other.Middle = []byte{1}
+				} else {
+					other.Data = []byte{1}
+				}
+				if err := decode(other, 0); !errors.Is(err, msgr.ErrFrame) {
+					t.Fatalf("%s segment: %v", segment, err)
+				}
+			}
+			limit := uint32(m.FrameSize())
+			if err := decode(m, limit); err != nil {
+				t.Fatal("exact limit refused", err)
+			}
+			if err := decode(m, limit-1); !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("over-limit frame decoded", err)
+			}
+			if _, err := EncodePeerMessage(p, limit-1); !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("over-limit frame encoded", err)
+			}
+			if _, err := EncodePeerMessage(p, limit); err != nil {
+				t.Fatal("exact limit refused on encode", err)
+			}
+		})
+	}
+}
+
+func TestPeerMessagesRefuseContentThePinnedEncoderCannotWrite(t *testing.T) {
+	a, b := DirFrag{Ino: 2}, DirFrag{Ino: 1}
+	bad := map[string]PeerMessage{
+		"unsorted subtrees":         {Resolve: &Resolve{Subtrees: []SubtreeBounds{{Root: a}, {Root: b}}}},
+		"repeated ambiguous import": {Resolve: &Resolve{AmbiguousImports: []SubtreeBounds{{Root: a}, {Root: a}}}},
+		"truncated peer requests":   {Resolve: &Resolve{PeerRequests: samplePeerRequests()[:20]}},
+		"trailing table clients":    {Resolve: &Resolve{TableClients: append(sampleTableClients(), 0)}},
+		"unsorted commits": {ResolveAck: &ResolveAck{Commit: []ResolveCommit{
+			{ReqID: MetaReqID{Name: EntityName{Type: 8, Num: 1}}}, {ReqID: MetaReqID{Name: EntityName{Type: 8, Num: -1}}}}}},
+		"rejoin op 0":          {CacheRejoin: &CacheRejoin{}},
+		"rejoin op 4":          {CacheRejoin: &CacheRejoin{Op: 4}},
+		"unsorted weak inodes": {CacheRejoin: &CacheRejoin{Op: 1, WeakInodes: peerRaw(func(e *wire.Encoder) { e.U32(2); e.U64(3); e.U64(9); e.U64(3); e.U64(5) })}},
+		"unsorted signed lock keys": {CacheRejoin: &CacheRejoin{Op: 1, XlockedInodes: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(3)
+			e.U64(2)
+			e.U32(2)
+			e.U32(1)
+			e.Raw(make([]byte, 21))
+			e.U32(0xffffffff)
+			e.Raw(make([]byte, 21))
+		})}},
+		"string snap version": {CacheRejoin: &CacheRejoin{Op: 1, Weak: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U32(1)
+			peerStruct(e, 3, 2, func(e *wire.Encoder) { e.String("a"); e.U64(1) })
+			e.Raw(make([]byte, 16))
+		})}},
+		"legacy client address": {CacheRejoin: &CacheRejoin{Op: 1, ClientMap: peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			e.U64(1)
+			e.U8(8)
+			e.U64(1)
+			e.U8(0)
+			e.Raw(make([]byte, 5))
+		})}},
+		"client metadata compat":        {ExportCaps: &ExportCaps{ClientMetadata: peerRaw(func(e *wire.Encoder) { e.U32(1); e.U64(1); peerStruct(e, 3, 2, func(*wire.Encoder) {}) })}},
+		"client map count over entries": {ExportCaps: &ExportCaps{ClientMap: peerRaw(func(e *wire.Encoder) { e.U32(5); e.U64(1) })}},
+		"unsorted dir_rep_by":           {DirUpdate: &DirUpdate{DirRepBy: []int32{2, 0}}},
+		"repeated bystanders":           {ExportDirPrep: &ExportDirPrep{Bystanders: []int32{1, 1}}},
+		"unsorted realms":               {CacheExpire: &CacheExpire{Realms: []ExpireRealm{{Root: a}, {Root: b}}}},
+		"unsorted expired dentries": {CacheExpire: &CacheExpire{Realms: []ExpireRealm{{Root: a, Dentries: []ExpireDentries{{DirFrag: a,
+			Dentries: []ExpireDentry{{Name: "b"}, {Name: "a", Last: 9}}}}}}}},
+		"no message":  {},
+		"two message": {GatherCaps: &GatherCaps{}, ExportCapsAck: &ExportCapsAck{}},
+	}
+	for name, p := range bad {
+		t.Run(name, func(t *testing.T) {
+			if _, err := EncodePeerMessage(p, 0); !errors.Is(err, ErrPeerMessageContent) {
+				t.Fatalf("encoded: %v", err)
+			}
+		})
+	}
+	// The decoders refuse the same content on receipt.
+	received := map[string]struct {
+		typ   uint16
+		front []byte
+	}{
+		"unsorted subtrees": {ResolveMessage, peerRaw(func(e *wire.Encoder) {
+			encodeSubtrees(e, []SubtreeBounds{{Root: a}, {Root: b}})
+			e.U32(0)
+			e.U32(0)
+			e.U32(0)
+		})},
+		"rejoin op 4": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) { e.U32(4); e.Raw(make([]byte, 4*20)) })},
+		"bool 2":      {ExportDirFinishMessage, peerRaw(func(e *wire.Encoder) { encodeDirFrag(e, a); e.U8(2) })},
+		"unsorted dir_rep_by": {DirUpdateMessage, peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			encodeDirFrag(e, a)
+			e.U32(0)
+			e.U32(0)
+			encodeRankSet(e, []int32{2, 0})
+			encodeFilePath(e, FilePath{})
+		})},
+		"unsorted weak inodes": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			for i := range 20 {
+				if i == 15 {
+					e.U32(2)
+					e.U64(3)
+					e.U64(9)
+					e.U64(3)
+					e.U64(5)
+					continue
+				}
+				e.U32(0)
+			}
+		})},
+	}
+	for name, r := range received {
+		t.Run("decode "+name, func(t *testing.T) {
+			h := peerHeaders[r.typ]
+			_, known, err := DecodePeerMessage(msgr.MessageData{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
+			if !known || !errors.Is(err, ErrPeerMessageContent) {
+				t.Fatal(known, err)
+			}
+		})
+	}
+}
+
+func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
+	huge := peerRaw(func(e *wire.Encoder) {
+		e.U32(1)
+		encodeDirFrag(e, DirFrag{})
+		e.U32(0)
+		e.U32(0)
+		e.U32(0xffffffff)
+	})
+	_, _, err := DecodePeerMessage(msgr.MessageData{Type: DirUpdateMessage, Version: 1, CompatVersion: 1, Front: huge}, 0)
+	if !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+	// A count the remaining bytes could hold but above MaxPeerEntries.
+	front := peerRaw(func(e *wire.Encoder) {
+		e.U32(0)
+		e.U32(MaxPeerEntries + 1)
+		e.Raw(make([]byte, 24*(MaxPeerEntries+1)))
+	})
+	_, _, err = DecodePeerMessage(msgr.MessageData{Type: CacheExpireMessage, Version: 1, CompatVersion: 1, Front: front}, 64<<20)
+	if !errors.Is(err, wire.ErrLimit) {
+		t.Fatal(err)
+	}
+	_, _, err = DecodePeerMessage(msgr.MessageData{Type: ExportCapsAckMessage, Version: 1, CompatVersion: 1, Front: []byte{1, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 1}}, 0)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal(err)
+	}
+}
+
+func TestDecodePeerMessageLeavesOtherTypesRaw(t *testing.T) {
+	for _, typ := range []uint16{0x205, 0x20a, 0x300, 0x454, 0x455, MDSMapMessageType, 0x500} {
+		p, known, err := DecodePeerMessage(msgr.MessageData{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, 0)
+		if known || err != nil || !reflect.DeepEqual(p, PeerMessage{}) {
+			t.Fatal(typ, known, err)
+		}
+	}
+}
+
+func TestDecodedPeerMessageOwnsItsBytes(t *testing.T) {
+	m, err := EncodePeerMessage(samplePeerMessages()["cache-rejoin"], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := DecodePeerMessage(m, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Clone(p.CacheRejoin.ClientMap)
+	for i := range m.Front {
+		m.Front[i] = 0xee
+	}
+	if !bytes.Equal(p.CacheRejoin.ClientMap, want) {
+		t.Fatal("decoded raw set aliases the message front")
+	}
+}
+
+func TestEncodeMDSMapMessageCarriesTheMapUnchanged(t *testing.T) {
+	m, err := EncodeMDSMapMessage([16]byte{1}, nil, "", 0)
+	if !errors.Is(err, ErrPeerMessageContent) {
+		t.Fatal("empty map encoded", m, err)
+	}
+}
+
+// TestPeerDirFragsOrderAsFragT checks the frag_t order of dirfrag keys: by
+// value, then bit count. Frag 0/2 (0x02000000) sorts before 1/1
+// (0x01800000) although its encoded word is larger.
+func TestPeerDirFragsOrderAsFragT(t *testing.T) {
+	left, right := DirFrag{Ino: 1, Frag: 0x02000000}, DirFrag{Ino: 1, Frag: 0x01800000}
+	coarse := DirFrag{Ino: 1, Frag: 0x01000000} // value 0, 1 bit: before 0/2
+	sorted := []SubtreeBounds{{Root: coarse}, {Root: left}, {Root: right}}
+	m, err := EncodePeerMessage(PeerMessage{Resolve: &Resolve{Subtrees: sorted}}, 0)
+	if err != nil {
+		t.Fatal("frag_t order refused", err)
+	}
+	if _, _, err := DecodePeerMessage(m, 0); err != nil {
+		t.Fatal("frag_t order refused on receipt", err)
+	}
+	unsorted := []SubtreeBounds{{Root: coarse}, {Root: right}, {Root: left}}
+	if _, err := EncodePeerMessage(PeerMessage{Resolve: &Resolve{Subtrees: unsorted}}, 0); !errors.Is(err, ErrPeerMessageContent) {
+		t.Fatal("encoded-word order encoded", err)
+	}
+	front := peerRaw(func(e *wire.Encoder) {
+		encodeSubtrees(e, unsorted)
+		e.U32(0)
+		e.U32(0)
+		e.U32(0)
+	})
+	if _, _, err := DecodePeerMessage(msgr.MessageData{Type: ResolveMessage, Version: 1, CompatVersion: 1, Front: front}, 0); !errors.Is(err, ErrPeerMessageContent) {
+		t.Fatal("encoded-word order decoded", err)
+	}
+	weak := peerRaw(func(e *wire.Encoder) { e.U32(2); encodeDirFrag(e, left); encodeDirFrag(e, right) })
+	if _, err := EncodePeerMessage(PeerMessage{CacheRejoin: &CacheRejoin{Op: CacheRejoinWeak, WeakDirfrags: weak}}, 0); err != nil {
+		t.Fatal("raw dirfrag set in frag_t order refused", err)
+	}
+}
+
+// TestDecodedPeerFieldsDoNotShareCapacity appends to every byte field of a
+// decoded MMDSCacheRejoin and requires the other fields unchanged.
+func TestDecodedPeerFieldsDoNotShareCapacity(t *testing.T) {
+	m, err := EncodePeerMessage(samplePeerMessages()["cache-rejoin"], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := DecodePeerMessage(m, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sets := p.CacheRejoin.sets()
+	for i, s := range sets {
+		want := make([][]byte, len(sets))
+		for j, other := range sets {
+			want[j] = bytes.Clone(*other)
+		}
+		_ = append(*s, bytes.Repeat([]byte{0xee}, 64)...)
+		for j, other := range sets {
+			if j != i && !bytes.Equal(*other, want[j]) {
+				t.Fatalf("appending to set %d wrote set %d", i, j)
+			}
+		}
+	}
+}
+
+// TestPeerDecodersRefuseNestedVersionsAsContent requires a nested structure
+// or filepath at a version the pinned encoder does not write to be refused
+// on receipt as content (ErrPeerMessageContent wrapping wire.ErrVersion), as
+// the encoders refuse it, and not as a header version.
+func TestPeerDecodersRefuseNestedVersionsAsContent(t *testing.T) {
+	received := map[string]struct {
+		typ   uint16
+		front []byte
+	}{
+		"filepath version 2": {FindInoReplyMessage, peerRaw(func(e *wire.Encoder) { e.U64(1); e.U8(2); e.U64(1); e.String("a") })},
+		"backpointer 3/2": {OpenInoMessage, peerRaw(func(e *wire.Encoder) {
+			e.U64(1)
+			e.U32(1)
+			peerStruct(e, 3, 2, func(e *wire.Encoder) { e.U64(1); e.String("a"); e.U64(1) })
+		})},
+		"client metadata 3/2": {ExportCapsMessage, peerRaw(func(e *wire.Encoder) {
+			e.U64(1)
+			e.U32(0)
+			e.U32(0)
+			e.U32(1)
+			e.U64(1)
+			peerStruct(e, 3, 2, func(*wire.Encoder) {})
+		})},
+		"string snap 3/2": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
+			e.U32(1)
+			for i := range 20 {
+				if i == 13 {
+					e.U32(1)
+					e.U64(1)
+					e.U32(1)
+					peerStruct(e, 3, 2, func(e *wire.Encoder) { e.String("a"); e.U64(1) })
+					e.Raw(make([]byte, 16))
+					continue
+				}
+				e.U32(0)
+			}
+		})},
+	}
+	for name, r := range received {
+		t.Run(name, func(t *testing.T) {
+			h := peerHeaders[r.typ]
+			_, _, err := DecodePeerMessage(msgr.MessageData{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
+			if !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrVersion) || errors.Is(err, ErrPeerMessageVersion) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestPeerEncodersRefuseOversizedContentBeforeBuilding requires an encoder
+// to count every variable part before it builds the front: a message whose
+// decoded collections alone exceed the limit is refused without growing an
+// encoding.
+func TestPeerEncodersRefuseOversizedContentBeforeBuilding(t *testing.T) {
+	many := make([]SubtreeBounds, 1<<16)
+	realms := make([]ExpireRealm, 1<<16)
+	for i := range many {
+		many[i].Root = DirFrag{Ino: uint64(i + 1)}
+		realms[i].Root = many[i].Root
+	}
+	ranks := make([]int32, 1<<18)
+	for i := range ranks {
+		ranks[i] = int32(i)
+	}
+	const limit = 1 << 16
+	for name, encode := range map[string]func() error{
+		"resolve subtrees": func() error { _, err := EncodeResolve(Resolve{Subtrees: many}, limit); return err },
+		"resolve ambiguous": func() error {
+			_, err := EncodeResolve(Resolve{AmbiguousImports: many}, limit)
+			return err
+		},
+		"dir_rep_by":          func() error { _, err := EncodeDirUpdate(DirUpdate{DirRepBy: ranks}, limit); return err },
+		"prep bystanders":     func() error { _, err := EncodeExportDirPrep(ExportDirPrep{Bystanders: ranks}, limit); return err },
+		"cache expire realms": func() error { _, err := EncodeCacheExpire(CacheExpire{Realms: realms}, limit); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := encode(); !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+				t.Fatal(err)
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_ = encode()
+			runtime.ReadMemStats(&after)
+			if grown := after.TotalAlloc - before.TotalAlloc; grown > limit/4 {
+				t.Fatalf("%d bytes allocated before the refusal", grown)
+			}
+		})
+	}
+}
+
+// TestPeerEncoderSizeChecksAreExact encodes every sample at the exact frame
+// limit and one byte below, with and without its raw collections, so a size
+// check that overcounts or undercounts a part fails.
+func TestPeerEncoderSizeChecksAreExact(t *testing.T) {
+	samples := samplePeerMessages()
+	samples["resolve without raw"] = PeerMessage{Resolve: &Resolve{Subtrees: samples["resolve"].Resolve.Subtrees}}
+	samples["rejoin without raw"] = PeerMessage{CacheRejoin: &CacheRejoin{Op: CacheRejoinAck}}
+	samples["export caps without raw"] = PeerMessage{ExportCaps: &ExportCaps{Ino: 1}}
+	for name, p := range samples {
+		t.Run(name, func(t *testing.T) {
+			m, err := EncodePeerMessage(p, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			limit := uint32(m.FrameSize())
+			if _, err := EncodePeerMessage(p, limit); err != nil {
+				t.Fatal("exact limit refused", err)
+			}
+			if _, err := EncodePeerMessage(p, limit-1); !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("over-limit frame encoded", err)
+			}
+		})
+	}
+}

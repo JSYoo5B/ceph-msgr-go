@@ -68,11 +68,12 @@ import (
 // AcceptPolicy is the fixed policy of one accepting endpoint.
 type AcceptPolicy struct {
 	// Self is this endpoint's entity type (HELLO), ServerID its numeric
-	// name (SERVER_IDENT gid) and Addresses the exact address vector a
+	// name (SERVER_IDENT gid), ServerEpoch the epoch of that name recorded
+	// as LinkIdentity.NameEpoch, and Addresses the exact address vector a
 	// CLIENT_IDENT target must belong to and SERVER_IDENT carries.
-	Self      uint8
-	ServerID  uint64
-	Addresses []msgr.Address
+	Self                  uint8
+	ServerID, ServerEpoch uint64
+	Addresses             []msgr.Address
 	// Peers maps each admitted peer entity type to the SERVER_IDENT feature
 	// masks of its policy; every required mask must include MSG_ADDR2 and
 	// lie within its supported mask.
@@ -121,8 +122,11 @@ type AcceptPolicy struct {
 	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
 	// its existing sessions, as native handle_existing_connection and
 	// handle_reconnect do, and an admitted connection is handed to its
-	// session instead of being returned as a Transport.
-	Lossless *Lossless
+	// session instead of being returned as a Transport. MoreLossless holds
+	// the sessions of further peer types, each registry's PeerType distinct
+	// (an MDS serves MDS peers and CLIENTs under two policies).
+	Lossless     *Lossless
+	MoreLossless []*Lossless
 	// newVerifier replaces cephx.NewServiceVerifier in tests.
 	newVerifier func(service uint32, keys cephx.ServiceKeyLookup, secure bool) serviceVerifier
 }
@@ -297,7 +301,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 		claim := a.claim
 		a.claim = nil
 		a.peer.Link, a.peer.Published = claim.link, claim.fresh
-		if !claim.complete(t, a.peer) {
+		if !claim.complete(t, a.peer, a.policy.ServerID, a.policy.ServerEpoch) {
 			// The session closed while this connection was completing it.
 			conn.Close()
 			return nil, a.peer, &AcceptError{Stage: AcceptIdentification, Err: ErrClosed}
@@ -417,7 +421,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
 		return a.write(msgr.ServerIdent, a.serverIdentPayload())
 	}
-	claim, answer, err := a.policy.Lossless.clientIdent(a.peer)
+	claim, answer, err := a.registry().clientIdent(a.peer)
 	if err != nil {
 		*refused = true
 		return err
@@ -436,8 +440,19 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 }
 
 // lossless reports whether the admitted peer type has lossless sessions.
-func (a *acceptor) lossless() bool {
-	return a.policy.Lossless != nil && a.peer.PeerType == a.policy.Lossless.config.PeerType
+func (a *acceptor) lossless() bool { return a.registry() != nil }
+
+// registry is the lossless registry of the admitted peer type, or nil.
+func (a *acceptor) registry() *Lossless {
+	if r := a.policy.Lossless; r != nil && a.peer.PeerType == r.config.PeerType {
+		return r
+	}
+	for _, r := range a.policy.MoreLossless {
+		if r != nil && a.peer.PeerType == r.config.PeerType {
+			return r
+		}
+	}
+	return nil
 }
 
 func u64Payload(v uint64) []byte {

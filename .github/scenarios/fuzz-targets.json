@@ -27,11 +27,19 @@
     },
     {
       "package": "internal/mds",
+      "test": "FuzzDecodeClientInbound"
+    },
+    {
+      "package": "internal/mds",
       "test": "FuzzDecodeClientSession"
     },
     {
       "package": "internal/mds",
       "test": "FuzzDecodeCurrentMaps"
+    },
+    {
+      "package": "internal/mds",
+      "test": "FuzzDecodePeerMessage"
     },
     {
       "package": "internal/mds",

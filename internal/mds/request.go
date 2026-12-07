@@ -149,8 +149,17 @@ func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (msgr.MessageData,
 	if uint32(len(r.Releases)) > MaxRequestReleases || uint32(len(r.GIDs)) > MaxRequestGIDs || len(r.Releases) > 0xffff {
 		return msgr.MessageData{}, wire.ErrLimit
 	}
+	return msgr.MessageData{Type: ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: bytes.Clone(r.Data)}, nil
+}
+
+// encodeRequestFront writes the MClientRequest v6 front with a request head
+// of headVersion (1, 2 or 3) as ceph_mds_request_head's encode does: the
+// legacy u8 retry and forward counts are the low bytes of the 32-bit ones,
+// version 2 adds the 32-bit counts and version 3 the struct length and the
+// owner IDs. The caller has checked the release and GID counts.
+func encodeRequestFront(r ClientRequest, headVersion uint16) []byte {
 	e := wire.Encoder{}
-	e.U16(RequestHeadVersion)
+	e.U16(headVersion)
 	e.U64(r.OldestClientTID)
 	e.U32(r.MDSMapEpoch)
 	e.U32(r.Flags)
@@ -162,11 +171,15 @@ func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (msgr.MessageData,
 	e.U32(r.CallerGID)
 	e.U64(r.Ino)
 	e.Raw(r.Args[:])
-	e.U32(r.Retry)
-	e.U32(r.Forward)
-	e.U32(RequestHeadBytes)
-	e.U32(r.OwnerUID)
-	e.U32(r.OwnerGID)
+	if headVersion >= 2 {
+		e.U32(r.Retry)
+		e.U32(r.Forward)
+	}
+	if headVersion >= 3 {
+		e.U32(RequestHeadBytes)
+		e.U32(r.OwnerUID)
+		e.U32(r.OwnerGID)
+	}
 	encodeFilePath(&e, r.Path)
 	encodeFilePath(&e, r.Path2)
 	for _, rel := range r.Releases {
@@ -190,7 +203,7 @@ func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (msgr.MessageData,
 	e.Bytes(r.AlternateName)
 	e.Bytes(r.FscryptAuth)
 	e.Bytes(r.FscryptFile)
-	return msgr.MessageData{Type: ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: e.Data, Data: bytes.Clone(r.Data)}, nil
+	return e.Data
 }
 
 func encodeFilePath(e *wire.Encoder, p FilePath) {

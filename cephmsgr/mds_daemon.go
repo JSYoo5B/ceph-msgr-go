@@ -37,8 +37,8 @@ import (
 // the daemon's MDSMap address, maps the daemon's mdsmap subscription to its
 // MDSMap entry by it, and ignores a beacon from a source address without a
 // port (MDSMonitor::preprocess_beacon, prepare_beacon and check_sub); the
-// addresses are therefore those of the consumer's command acceptor
-// (Listen). The MON-assigned global ID is fixed for the daemon's lifetime:
+// addresses are therefore those of the consumer's MDS messenger (Serve).
+// The MON-assigned global ID is fixed for the daemon's lifetime:
 // a MON that assigns another one on reconnection or renewal ends the daemon
 // with ErrMgrDaemonIdentityChanged.
 //
@@ -73,8 +73,8 @@ import (
 // ErrMDSInboundOverflow, so no MDSMap transition is ever dropped. A
 // session's queue drains through its handle after the session ended.
 //
-// MGR session (DialManager) and command acceptor (Listen): see
-// mds_manager.go.
+// MGR session (DialManager): see mds_manager.go. MDS messenger (Serve):
+// see mds_messenger.go.
 
 // ErrMDSInboundOverflow ends an MDS daemon whose MON session's undelivered
 // messages exceeded MaxInboundBytes, or ends an MDS-role MGR or OSD session
@@ -135,9 +135,10 @@ type MDSDaemonOptions struct {
 	ConnectionMode ConnectionMode
 	ExpectedFSID   string
 	Hostname       string
-	// Addresses is the address vector of the consumer's command acceptor
-	// (Listen), presented in CLIENT_IDENT on every MON and MGR session: 1
-	// to 16 msgr2 addresses, each with a specific IP and a nonzero port.
+	// Addresses is the address vector of the consumer's MDS messenger
+	// (Serve), presented in CLIENT_IDENT on every MON, MGR and MDS-peer
+	// session and in SERVER_IDENT: 1 to 16 msgr2 addresses, each with a
+	// specific IP and a nonzero port.
 	Addresses        []ManagerAddress
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
@@ -193,12 +194,12 @@ const entityMDS = 0x02
 // mdsRole is the MDS role's part of a MON control channel.
 type mdsRole struct {
 	addresses       []msgr.Address
-	name            atomic.Uint64
+	naming          atomic.Pointer[mdsNaming]
 	maxInboundBytes uint64
 }
 
 func (r *mdsRole) identity(supported, required uint64) session.DaemonIdentity {
-	return session.DaemonIdentity{EntityType: entityMDS, ID: r.name.Load(), Addresses: r.addresses, Supported: supported, Required: required}
+	return session.DaemonIdentity{EntityType: entityMDS, ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
 func (r *mdsRole) monitorIdentity() session.DaemonIdentity {
@@ -221,6 +222,8 @@ type MDSDaemon struct {
 	// CLIENT_IDENT global sequence (mds_objects.go).
 	objectCalls    chan struct{}
 	objectInstance *session.Instance
+	// messenger is the open MDS messenger (Serve), at most one.
+	messenger atomic.Pointer[MDSMessenger]
 }
 
 func checkMDSAddresses(addresses []ManagerAddress) error {
@@ -275,7 +278,7 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 		return nil, err
 	}
 	role := &mdsRole{addresses: wireAddresses(options.Addresses), maxInboundBytes: limit}
-	role.name.Store(MDSRankNone)
+	role.naming.Store(&mdsNaming{name: MDSRankNone})
 	d, err := startDaemon(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
@@ -300,7 +303,7 @@ func (m *MDSDaemon) State() MDSDaemonState {
 	m.core.mu.Lock()
 	state.Monitor.Features = m.core.monFeatures
 	m.core.mu.Unlock()
-	state.MessengerName = m.role.name.Load()
+	state.MessengerName = m.role.naming.Load().name
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state
 }
@@ -310,18 +313,42 @@ func (m *MDSDaemon) State() MDSDaemonState {
 // the consumer holds (0 to MaxInt32), or the daemon's global ID in
 // standby-replay, as a stock MDS's set_myname does
 // (MDSRankDispatcher::handle_mds_map). Sessions already established keep
-// the name they presented; a stock MON keys nothing on it. Any other value
-// is refused. Which name is right is the consumer's decision.
+// the name they presented; a stock MON keys nothing on it. A different
+// name closes the MDS-peer sessions of the daemon's messenger (Serve) with
+// ErrMDSMessengerRenamed. Any other value is refused. Which name is right
+// is the consumer's decision.
 func (m *MDSDaemon) SetMessengerName(name uint64) error {
 	if name != MDSRankNone && name > math.MaxInt32 && name != m.Identity().GlobalID {
 		return fmt.Errorf("ceph: MDS messenger name %d is neither MDSRankNone, a rank nor the daemon's global ID", name)
 	}
-	m.role.name.Store(name)
+	for {
+		old := m.role.naming.Load()
+		if old.name == name {
+			return nil
+		}
+		if m.role.naming.CompareAndSwap(old, &mdsNaming{name: name, epoch: old.epoch + 1}) {
+			break
+		}
+	}
+	if n := m.messenger.Load(); n != nil {
+		n.renamed()
+	}
 	return nil
 }
 
 // MessengerName returns the name later sessions present.
-func (m *MDSDaemon) MessengerName() uint64 { return m.role.name.Load() }
+func (m *MDSDaemon) MessengerName() uint64 { return m.role.naming.Load().name }
+
+// mdsNaming is the messenger name and its epoch, which grows with every
+// change: a session identified under a name changed away and back has an
+// older epoch than the current one.
+type mdsNaming struct{ name, epoch uint64 }
+
+// nameOf is LosslessConfig.NameOf of the MDS messenger.
+func (r *mdsRole) nameOf() (name, epoch uint64) {
+	n := r.naming.Load()
+	return n.name, n.epoch
+}
 
 // WaitRotatingKeys waits for a published set of rotating MDS service secrets
 // whose Generation exceeds after. ctx bounds only this wait.
@@ -329,8 +356,8 @@ func (m *MDSDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (MgrRota
 	return m.core.WaitRotatingKeys(ctx, after)
 }
 
-// Close ends the MON session, the worker, every MGR session and command
-// acceptor of this daemon and every send in progress, and joins their
+// Close ends the MON session, the worker, every MGR session and the MDS
+// messenger of this daemon and every send in progress, and joins their
 // workers; a failure of the daemon ends them the same way. It sends nothing
 // (no final beacon); that is the consumer's decision.
 func (m *MDSDaemon) Close() error { return m.core.Close() }

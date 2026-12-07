@@ -97,12 +97,21 @@ func TestFeatureMasksByRole(t *testing.T) {
 		// Its MGR session adds OSDREPLYMUX (12, also required) and
 		// SERVER_LUMINOUS (21), both admission only.
 		{"MDS role to MGR", [2]uint64{MDSMgrFeatures, MDSMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
-		{"MDS command acceptor to client", [2]uint64{MDSCommandClientFeatures, MDSCommandClientRequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
-		{"MDS command acceptor to MGR", [2]uint64{MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
+		{"MDS messenger to a MGR command peer", [2]uint64{MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}, [2]uint64{0x2a00040010a09036, 0x0800000000001000}},
 		// Its OSD session adds OBJECTLOCATOR (8) and PGID64 (9) for the v6
 		// codecs and OSDREPLYMUX (12, admission only), all required; no
 		// CRUSH bit, not even the CLIENT OSD session's CRUSH_V2 admission.
 		{"MDS role to OSD", [2]uint64{MDSOSDFeatures, MDSOSDRequiredFeatures}, [2]uint64{0x2a00040010809336, 0x0800000000001300}},
+		// Its MDS-peer sessions add UID (0, admission only), PGID64 (9) and
+		// MDSENC (29) for the MMDSMap form decoded, all required.
+		{"MDS role to MDS peer", [2]uint64{MDSPeerFeatures, MDSPeerRequiredFeatures}, [2]uint64{0x2a00040030808237, 0x0800000020000201}},
+		// To a CLIENT it adds FLOCK (3), MDSENC (29) and EXPORT_PEER (37) for
+		// the MClientCaps 12 and MClientReconnect 3 forms, requiring MSG_ADDR2
+		// alone (stateful_server(0)); the consumer's content claim adds
+		// DIRLAYOUTHASH (7), CREATEPOOLID (26), REPLY_CREATE_INODE (27),
+		// MDS_INLINE_DATA (40), MDS_QUOTA (47) and FS_FILE_LAYOUT_V2 (58).
+		{"MDS role to client", [2]uint64{MDSClientFeatures, MDSClientRequiredFeatures}, [2]uint64{0x2a0004203080803e, 0x0800000000000000}},
+		{"MDS role client content", [2]uint64{MDSClientContentFeatures, 0}, [2]uint64{0x040081000c000080, 0}},
 	} {
 		if row.got != row.want {
 			t.Errorf("%s: supported/required %#016x/%#016x, want %#016x/%#016x", row.profile, row.got[0], row.got[1], row.want[0], row.want[1])
