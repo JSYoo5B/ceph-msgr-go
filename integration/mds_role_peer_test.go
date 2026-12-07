@@ -502,8 +502,11 @@ func summarize(m *cephmsgr.MDSPeerMessage) string {
 }
 
 func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *cephmsgr.MDSPeer, m *cephmsgr.MDSPeerMessage) {
-	id := p.Identity()
-	current := p.Err() == nil
+	// The source is the session the message arrived in, not the peer's
+	// current one; it is current while the peer is open in that
+	// generation.
+	id := m.Identity
+	current := p.Err() == nil && p.Identity().Generation == id.Generation
 	c.rank.mu.Lock()
 	if m.MDSMap != nil {
 		// A peer's MMDSMap is read even from a stale source; a newer one

@@ -466,6 +466,69 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	}
 }
 
+// A message buffered from an earlier session reports the identity it
+// arrived with, even after a new instance of the peer, under another
+// messenger name, replaced that session.
+func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
+	p := newMDSPair(t, nil)
+	client, server := p.connect(t)
+	sent, err := client.Send(bounded(t), 1, findIno(1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sent.Done():
+	case <-bounded(t).Done():
+		t.Fatal("the send has no outcome")
+	}
+	if state, cause := sent.State(); state != MDSSendAcknowledged {
+		t.Fatal("first send", state, cause)
+	}
+	p.b.messenger.Close()
+	// mds.a queues for mds.b while it is down, so its session is
+	// reconnecting rather than live when the new instance connects.
+	if _, err := server.Send(bounded(t), 1, findIno(9, 9)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		changed := server.link.Changed()
+		if !server.link.State().Ready {
+			break
+		}
+		select {
+		case <-changed:
+		case <-bounded(t).Done():
+			t.Fatal("mds.a kept the closed instance's transport")
+		}
+	}
+	p.startB(t)
+	if err := p.b.daemon.SetMessengerName(2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.b.messenger.DialPeer(bounded(t), p.aAddresses); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		changed := server.link.Changed()
+		id := server.Identity()
+		if id.Generation == 2 && id.PeerName == 2 {
+			break
+		}
+		select {
+		case <-changed:
+		case <-bounded(t).Done():
+			t.Fatalf("the peer did not reach its new session: %+v", id)
+		}
+	}
+	in := nextPeer(t, server)
+	if in.Content == nil || in.Content.FindIno.Ino != 1 || in.Generation != 1 {
+		t.Fatalf("buffered message %+v", in)
+	}
+	if id := in.Identity; id.Generation != 1 || id.PeerName != 1 || id.Entity != "mds.b" || !slices.Equal(id.Addresses, p.bAddresses) {
+		t.Fatalf("arrival identity %+v", id)
+	}
+}
+
 // A cache message the pinned encoder would not write is refused on
 // receipt: not acknowledged, and the peer ends wrapping
 // ErrMalformedMessage. The sender's handle is uncertain.

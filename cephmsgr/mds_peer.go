@@ -245,7 +245,8 @@ func (p *MDSPeer) Close() error {
 }
 
 // MDSPeerMessage is one message an MDS peer delivered, in arrival order:
-// the generation of the session it arrived in, its header, owned copies of
+// the generation of the session it arrived in and that session's peer
+// identity (its slices owned), its header, owned copies of
 // its segments and, for a cache or migrator message, Content (exactly one
 // field set), for an MMDSMap, MDSMap (the map as decoded, FilesystemID -1
 // and SourceGeneration the session generation); every other type is raw.
@@ -253,7 +254,11 @@ func (p *MDSPeer) Close() error {
 // arrived: Reply answers on the session and generation captured at
 // receipt, so editing them never changes where a reply goes.
 type MDSPeerMessage struct {
-	Generation                             uint64
+	Generation uint64
+	// Identity is the identity of the session the message arrived in, as
+	// it stood at receipt; MDSPeer.Identity may already describe a later
+	// session (another generation or peer name) when the message drains.
+	Identity                               MDSPeerIdentity
 	Sequence, Transaction                  uint64
 	Type, Priority, Version, CompatVersion uint16
 	Front, Middle, Data                    []byte
@@ -276,7 +281,7 @@ func (p *MDSPeer) Next(ctx context.Context) (*MDSPeerMessage, error) {
 	}
 	d := m.Message
 	out := &MDSPeerMessage{
-		Generation: m.Generation, Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type, Priority: d.Priority,
+		Generation: m.Generation, Identity: p.messenger.peerIdentity(m.Identity), Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type, Priority: d.Priority,
 		Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data,
 		peer: p, generation: m.Generation,
 	}
