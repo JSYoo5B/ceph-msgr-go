@@ -24,13 +24,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
-// MDS daemon states past replay (include/ceph_fs.h).
-const (
-	mdsStateReconnect = 10
-	mdsStateRejoin    = 11
-	mdsStateActive    = 13
-)
-
 // The CephFS request subset the stock-client test's consumer answers
 // (include/ceph_fs.h). Every other request is answered EOPNOTSUPP without
 // a trace.

@@ -23,17 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// MDS daemon states of a rank (include/ceph_fs.h) beside those of
-// mds_role_control_test.go.
-const (
-	mdsStateCreating  = -6
-	mdsStateStarting  = -7
-	mdsStateResolve   = 9
-	mdsStateReconnect = 10
-	mdsStateRejoin    = 11
-	mdsStateActive    = 13
-)
-
 // mdsRolePeerReceipt is the public receipt of the fixture control
 // mds-role-peer (integration/fixture/mds_role_peer.go).
 type mdsRolePeerReceipt struct {
@@ -183,7 +172,7 @@ func mdsPeerStale(m *cephmsgr.MDSMapMetadata, name uint64, addresses []cephmsgr.
 	return verdict
 }
 
-// mdsRankConsumer is the test's MON-facing consumer of one Go MDS daemon:
+// mdsPeerRankConsumer is the test's MON-facing consumer of one Go MDS daemon:
 // it beacons every second in the state the newest MDSMap gives the daemon,
 // or in the state the test asked for until a map publishes it, and keeps
 // the newest map of the filesystem, from the MON or from an MDS peer's
@@ -191,7 +180,7 @@ func mdsPeerStale(m *cephmsgr.MDSMapMetadata, name uint64, addresses []cephmsgr.
 // down or has a new incarnation, it marks that rank's previous address
 // vector down on the daemon's messenger, as
 // MDSRankDispatcher::handle_mds_map does.
-type mdsRankConsumer struct {
+type mdsPeerRankConsumer struct {
 	t      *testing.T
 	daemon *cephmsgr.MDSDaemon
 	base   cephmsgr.MDSBeacon
@@ -211,7 +200,7 @@ type mdsRankConsumer struct {
 	errors    []error
 }
 
-func (c *mdsRankConsumer) note(format string, args ...any) {
+func (c *mdsPeerRankConsumer) note(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
 	c.notes = append(c.notes, line)
 	c.t.Log(line)
@@ -219,7 +208,7 @@ func (c *mdsRankConsumer) note(format string, args ...any) {
 
 // adopt takes m as the newest map when its epoch is newer; source names
 // where it came from. mu held.
-func (c *mdsRankConsumer) adopt(m cephmsgr.MDSMapMetadata, source string) {
+func (c *mdsPeerRankConsumer) adopt(m cephmsgr.MDSMapMetadata, source string) {
 	if m.Epoch <= c.epoch && c.current != nil {
 		return
 	}
@@ -264,7 +253,7 @@ func (c *mdsRankConsumer) adopt(m cephmsgr.MDSMapMetadata, source string) {
 	}
 }
 
-func (c *mdsRankConsumer) run(ctx context.Context) {
+func (c *mdsPeerRankConsumer) run(ctx context.Context) {
 	for ctx.Err() == nil {
 		h, err := c.daemon.Monitor(ctx)
 		if err != nil {
@@ -302,7 +291,7 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 	}
 }
 
-func (c *mdsRankConsumer) fail(err error) {
+func (c *mdsPeerRankConsumer) fail(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, cephmsgr.ErrClosed) {
@@ -310,7 +299,7 @@ func (c *mdsRankConsumer) fail(err error) {
 	}
 }
 
-func (c *mdsRankConsumer) beacons(ctx context.Context) {
+func (c *mdsPeerRankConsumer) beacons(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -335,7 +324,7 @@ func (c *mdsRankConsumer) beacons(ctx context.Context) {
 }
 
 // want makes the consumer beacon state until a map publishes it.
-func (c *mdsRankConsumer) want(state int32) {
+func (c *mdsPeerRankConsumer) want(state int32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.state, c.hold = state, true
@@ -343,7 +332,7 @@ func (c *mdsRankConsumer) want(state int32) {
 }
 
 // until polls ok under the consumer's lock.
-func (c *mdsRankConsumer) until(t *testing.T, ctx context.Context, what string, ok func() bool) {
+func (c *mdsPeerRankConsumer) until(t *testing.T, ctx context.Context, what string, ok func() bool) {
 	t.Helper()
 	for {
 		c.mu.Lock()
@@ -364,7 +353,7 @@ func (c *mdsRankConsumer) until(t *testing.T, ctx context.Context, what string, 
 }
 
 // published reports the daemon's own rank and state in the newest map.
-func (c *mdsRankConsumer) published() (int32, int32, bool) {
+func (c *mdsPeerRankConsumer) published() (int32, int32, bool) {
 	if c.self == nil {
 		return 0, 0, false
 	}
@@ -372,7 +361,7 @@ func (c *mdsRankConsumer) published() (int32, int32, bool) {
 }
 
 // rankAddresses is the address vector of rank in the newest map.
-func (c *mdsRankConsumer) rankAddresses(rank int32) ([]cephmsgr.ManagerAddress, bool) {
+func (c *mdsPeerRankConsumer) rankAddresses(rank int32) ([]cephmsgr.ManagerAddress, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	d, up := mdsMapRank(c.current, rank)
@@ -404,7 +393,7 @@ type mdsPeerConsumer struct {
 	t         *testing.T
 	label     string
 	messenger *cephmsgr.MDSMessenger
-	rank      *mdsRankConsumer
+	rank      *mdsPeerRankConsumer
 
 	mu       sync.Mutex
 	sessions []*cephmsgr.MDSPeer
@@ -423,7 +412,7 @@ type mdsPeerConsumer struct {
 	errors   []error
 }
 
-func newMDSPeerConsumer(t *testing.T, label string, messenger *cephmsgr.MDSMessenger, rank *mdsRankConsumer, claims []cephmsgr.MDSSubtreeBounds) *mdsPeerConsumer {
+func newMDSPeerConsumer(t *testing.T, label string, messenger *cephmsgr.MDSMessenger, rank *mdsPeerRankConsumer, claims []cephmsgr.MDSSubtreeBounds) *mdsPeerConsumer {
 	return &mdsPeerConsumer{t: t, label: label, messenger: messenger, rank: rank, lastSeq: map[[2]uint64]uint64{}, verdicts: map[string]int{},
 		claims: slices.Clone(claims), bounds: map[cephmsgr.MDSDirFrag][]cephmsgr.MDSDirFrag{}}
 }
@@ -717,7 +706,7 @@ func (c *mdsPeerConsumer) exportEvents(ino uint64) []string {
 type mdsRoleRank struct {
 	daemon    *cephmsgr.MDSDaemon
 	messenger *cephmsgr.MDSMessenger
-	rank      *mdsRankConsumer
+	rank      *mdsPeerRankConsumer
 	peers     *mdsPeerConsumer
 	addresses []cephmsgr.ManagerAddress
 	stop      context.CancelFunc
@@ -926,7 +915,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			t.Fatal(label, err)
 		}
 		gid := daemon.Identity().GlobalID
-		rank := &mdsRankConsumer{t: t, daemon: daemon, gid: gid, state: mdsStateBoot, messenger: messenger,
+		rank := &mdsPeerRankConsumer{t: t, daemon: daemon, gid: gid, state: mdsStateBoot, messenger: messenger,
 			base: cephmsgr.MDSBeacon{FSID: fsidBytes, Name: name, GlobalID: gid, MDSFeatures: stock.Features,
 				Compat:  cephmsgr.MDSCompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 				SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}}

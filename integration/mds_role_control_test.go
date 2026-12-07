@@ -28,9 +28,15 @@ import (
 
 // MDS daemon states (MDSMap::DaemonState, include/ceph_fs.h).
 const (
-	mdsStateBoot    = -4
-	mdsStateStandby = -5
-	mdsStateReplay  = 8
+	mdsStateBoot      = -4
+	mdsStateStandby   = -5
+	mdsStateCreating  = -6
+	mdsStateStarting  = -7
+	mdsStateReplay    = 8
+	mdsStateResolve   = 9
+	mdsStateReconnect = 10
+	mdsStateRejoin    = 11
+	mdsStateActive    = 13
 )
 
 // mdsRoleReceipt is the public receipt of the fixture control mds-role
