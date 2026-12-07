@@ -134,6 +134,12 @@ func decodePeer(d *wire.Decoder) CapPeer {
 // EncodeCaps builds the v12 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
 func EncodeCaps(c Caps, tid uint64) msgr.MessageData {
+	return msgr.MessageData{Type: ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+}
+
+// encodeCapsFront writes the v12 MClientCaps front: the head, the export or
+// non-export body, the snap trace and every v2-v12 trailer field.
+func encodeCapsFront(c Caps) []byte {
 	e := wire.Encoder{}
 	e.U32(c.Op)
 	e.U64(c.Ino)
@@ -186,7 +192,7 @@ func EncodeCaps(c Caps, tid uint64) msgr.MessageData {
 	e.U64(uint64(c.Subdirs))
 	e.Bytes(c.FscryptAuth)
 	e.Bytes(c.FscryptFile)
-	return msgr.MessageData{Type: ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: e.Data, Middle: bytes.Clone(c.Xattrs)}
+	return e.Data
 }
 
 // DecodeCaps decodes a v12 MClientCaps; the xattr blob must exactly fill the

@@ -63,25 +63,13 @@ func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (m
 		}
 		return 0
 	})
-	e := wire.Encoder{}
-	e.U32(uint32(len(ordered)))
-	for i, c := range ordered {
-		if i > 0 && ordered[i-1].Ino == c.Ino {
+	for i := 1; i < len(ordered); i++ {
+		if ordered[i-1].Ino == ordered[i].Ino {
 			return msgr.MessageData{}, ErrRequest
 		}
-		e.U64(c.Ino)
-		body := wire.Encoder{}
-		body.String(c.Path)
-		body.U64(c.CapID)
-		body.U32(c.Wanted)
-		body.U32(c.Issued)
-		body.U64(c.SnapRealm)
-		body.U64(c.PathBase)
-		body.U32(uint32(len(c.Flock)))
-		body.Raw(c.Flock)
-		body.U64(c.SnapFollows)
-		e.Struct(2, 1, body.Data)
 	}
+	e := wire.Encoder{}
+	encodeReconnectCaps(&e, ordered)
 	e.U32(uint32(len(realms)))
 	for _, r := range realms {
 		body := wire.Encoder{}
@@ -115,6 +103,28 @@ func DecodeReconnect(m msgr.MessageData, limit uint32) ([]CapReconnect, []RealmR
 	}
 	raw := bytes.Clone(m.Data)
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
+	caps := decodeReconnectCaps(d)
+	n := d.Count(6+24, MaxReconnectRealms)
+	var realms []RealmReconnect
+	if n != 0 {
+		realms = make([]RealmReconnect, n)
+	}
+	for i := range realms {
+		b := currentStruct(d, 1, 1)
+		realms[i] = RealmReconnect{Ino: b.U64(), Seq: b.U64(), Parent: b.U64()}
+		d.Fail(b.Done())
+	}
+	more := d.Bool()
+	if err := d.Done(); err != nil {
+		return nil, nil, false, err
+	}
+	return caps, realms, more, nil
+}
+
+// decodeReconnectCaps reads the std::map<inodeno_t, cap_reconnect_t> both
+// the v5 and the v3 forms start with: ascending unique inodes, each with a
+// cap_reconnect_t 2/1.
+func decodeReconnectCaps(d *wire.Decoder) []CapReconnect {
 	n := d.Count(8+6+4+capReconnectInfoBytes+8, MaxReconnectCaps)
 	var caps []CapReconnect
 	if n != 0 {
@@ -133,19 +143,25 @@ func DecodeReconnect(m msgr.MessageData, limit uint32) ([]CapReconnect, []RealmR
 		d.Fail(b.Done())
 		caps[i] = c
 	}
-	n = d.Count(6+24, MaxReconnectRealms)
-	var realms []RealmReconnect
-	if n != 0 {
-		realms = make([]RealmReconnect, n)
+	return caps
+}
+
+// encodeReconnectCaps writes caps, already ordered by unique inode, as the
+// std::map<inodeno_t, cap_reconnect_t> both the v5 and v3 forms start with.
+func encodeReconnectCaps(e *wire.Encoder, caps []CapReconnect) {
+	e.U32(uint32(len(caps)))
+	for _, c := range caps {
+		e.U64(c.Ino)
+		body := wire.Encoder{}
+		body.String(c.Path)
+		body.U64(c.CapID)
+		body.U32(c.Wanted)
+		body.U32(c.Issued)
+		body.U64(c.SnapRealm)
+		body.U64(c.PathBase)
+		body.U32(uint32(len(c.Flock)))
+		body.Raw(c.Flock)
+		body.U64(c.SnapFollows)
+		e.Struct(2, 1, body.Data)
 	}
-	for i := range realms {
-		b := currentStruct(d, 1, 1)
-		realms[i] = RealmReconnect{Ino: b.U64(), Seq: b.U64(), Parent: b.U64()}
-		d.Fail(b.Done())
-	}
-	more := d.Bool()
-	if err := d.Done(); err != nil {
-		return nil, nil, false, err
-	}
-	return caps, realms, more, nil
 }
