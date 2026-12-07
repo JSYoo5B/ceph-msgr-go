@@ -192,12 +192,13 @@ type LosslessConfig struct {
 	// before it is acknowledged; its value is LinkMessage.Decoded and an
 	// error closes the link with ErrLinkMessageRefused. It runs on the
 	// link's reader with the link locked and must not call the link.
-	// DecodeSession is the same with the identity of the session the
-	// message arrived in (whose Addresses must not be modified), for
-	// decoders that depend on the negotiated features; at most one of the
-	// two is set.
+	// DecodeSession is the same with the link and the identity of the
+	// session the message arrived in (whose Addresses must not be
+	// modified), for decoders that depend on the negotiated features or on
+	// state the caller keeps per link (the link only identifies it: no
+	// method of it may be called); at most one of the two is set.
 	Decode        func(msgr.MessageData) (any, error)
-	DecodeSession func(LinkIdentity, msgr.MessageData) (any, error)
+	DecodeSession func(*Link, LinkIdentity, msgr.MessageData) (any, error)
 	// ServerOnly selects native stateful_server: this endpoint never
 	// connects (see "Server side" above). Dial must be nil and
 	// NoResetCheck false.
@@ -1579,7 +1580,7 @@ func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
 		if cfg.Decode != nil {
 			decoded, err = cfg.Decode(m)
 		} else {
-			decoded, err = cfg.DecodeSession(l.identity, m)
+			decoded, err = cfg.DecodeSession(l, l.identity, m)
 		}
 		if err != nil {
 			// Neither acknowledged nor delivered.

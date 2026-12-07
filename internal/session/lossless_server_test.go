@@ -118,11 +118,13 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	// Validation: a server-only registry neither dials nor drops the reset
 	// check, and has one decoder.
 	for name, edit := range map[string]func(*LosslessConfig){
-		"dial":     func(c *LosslessConfig) { c.Dial = func(context.Context, msgr.Address) (net.Conn, error) { return nil, nil } },
+		"dial": func(c *LosslessConfig) {
+			c.Dial = func(context.Context, msgr.Address) (net.Conn, error) { return nil, nil }
+		},
 		"no reset": func(c *LosslessConfig) { c.NoResetCheck = true },
 		"decoders": func(c *LosslessConfig) {
 			c.Decode = func(msgr.MessageData) (any, error) { return nil, nil }
-			c.DecodeSession = func(LinkIdentity, msgr.MessageData) (any, error) { return nil, nil }
+			c.DecodeSession = func(*Link, LinkIdentity, msgr.MessageData) (any, error) { return nil, nil }
 		},
 	} {
 		c := config
@@ -244,7 +246,7 @@ func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	var seen []LinkIdentity
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NameOf = func() uint64 { return name } })
 	b := newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
-		c.DecodeSession = func(id LinkIdentity, m msgr.MessageData) (any, error) {
+		c.DecodeSession = func(_ *Link, id LinkIdentity, m msgr.MessageData) (any, error) {
 			seen = append(seen, id)
 			if m.Front[0] == 0xff {
 				return nil, errors.New("refused")
