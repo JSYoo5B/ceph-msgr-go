@@ -200,9 +200,12 @@ type MDSMessengerState struct {
 }
 
 // mdsSlots bounds one kind of session: open (published) and pending ones,
-// and the slots handshakes and dials past authorization hold.
+// and the slots handshakes and dials past authorization hold. Reservations
+// are kept per link key (session.LinkKey): every caller converging on one
+// peer's link shares that peer's one slot.
 type mdsSlots struct {
-	max, maxPending, reserved int
+	max, maxPending int
+	reserved        map[msgr.Address]int
 }
 
 // MDSMessenger is this daemon's MDS messenger. Its methods are safe for
@@ -319,8 +322,8 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	addresses := m.role.addresses
 	n := &MDSMessenger{daemon: m, options: options, addresses: addresses, changed: make(chan struct{}),
 		reconnect:   make(map[*session.Link]mdsReconnectRecord),
-		peerSlots:   mdsSlots{max: options.MaxPeers, maxPending: options.MaxPendingPeers},
-		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients},
+		peerSlots:   mdsSlots{max: options.MaxPeers, maxPending: options.MaxPendingPeers, reserved: make(map[msgr.Address]int)},
+		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients, reserved: make(map[msgr.Address]int)},
 		peers:       make(map[*session.Link]*MDSPeer), sessions: make(map[*session.Link]*MDSClientSession)}
 	handshakeLimit := min(64<<10, options.MaxFrameSize)
 	clientSupported := session.MDSClientFeatures
@@ -514,29 +517,44 @@ func (n *MDSMessenger) serve() {
 	}
 }
 
-// reserveLocked takes a slot of s for a session that may begin (mu held):
-// pending for an accepted one.
-func (n *MDSMessenger) reserveLocked(s *mdsSlots, open, pending int, accepted bool) error {
+// reserveLocked takes the slot of s for the peer whose link key is key, a
+// session that may begin (mu held): pending for an accepted one. Callers
+// for a key already holding a slot share it.
+func (n *MDSMessenger) reserveLocked(s *mdsSlots, open, pending int, accepted bool, key msgr.Address) error {
 	if n.closed {
 		return ErrClosed
 	}
-	if err := s.full(open, pending, accepted); err != nil {
-		return err
+	if s.reserved[key] == 0 {
+		if err := s.full(open, pending, accepted, key); err != nil {
+			return err
+		}
 	}
-	s.reserved++
+	s.reserved[key]++
 	return nil
 }
 
-// full refuses one more session of s beyond its bounds, given the open and
-// pending ones and the reserved slots (mu held). A session published
-// without a slot (its address vector had a live session when it was
-// authorized or dialed, and that session ended before this one was
-// published) is checked again at publication.
-func (s *mdsSlots) full(open, pending int, accepted bool) error {
-	if open+s.reserved >= s.max {
+// release returns one reservation of key (mu held).
+func (s *mdsSlots) release(key msgr.Address) {
+	if s.reserved[key]--; s.reserved[key] <= 0 {
+		delete(s.reserved, key)
+	}
+}
+
+// full refuses the session whose link key is key beyond the bounds of s,
+// given the open and pending ones and the slots reserved for other keys
+// (mu held): reservations of key itself are that peer's own slot. A
+// session published without a slot (its address vector had a live session
+// when it was authorized or dialed, and that session ended before this one
+// was published) is checked again at publication.
+func (s *mdsSlots) full(open, pending int, accepted bool, key msgr.Address) error {
+	others := len(s.reserved)
+	if s.reserved[key] > 0 {
+		others--
+	}
+	if open+others >= s.max {
 		return ErrMDSSessionLimit
 	}
-	if accepted && pending+s.reserved >= s.maxPending {
+	if accepted && pending+others >= s.maxPending {
 		return fmt.Errorf("%w: pending sessions", ErrMDSSessionLimit)
 	}
 	return nil
@@ -548,14 +566,16 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	policy := n.policy
 	policy.ServerID = n.daemon.role.name.Load()
 	var peerReserved, clientReserved, commandReserved bool
+	var key msgr.Address
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
 		switch peer.PeerType {
 		case entityMGR:
 			return n.commands.authorize(ctx, peer, policy.ServerID, &commandReserved)
 		case entityMDS:
 			if !n.peerLinks.Live(peer.Addresses) {
+				key = session.LinkKey(peer.Addresses)
 				n.mu.Lock()
-				err := n.reserveLocked(&n.peerSlots, len(n.peers), len(n.pendingPeers), true)
+				err := n.reserveLocked(&n.peerSlots, len(n.peers), len(n.pendingPeers), true, key)
 				peerReserved = err == nil
 				n.mu.Unlock()
 				if err != nil {
@@ -571,8 +591,9 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 			return nil
 		default:
 			if !n.clients.Live(peer.Addresses) {
+				key = session.LinkKey(peer.Addresses)
 				n.mu.Lock()
-				err := n.reserveLocked(&n.clientSlots, len(n.sessions), len(n.pendingClients), true)
+				err := n.reserveLocked(&n.clientSlots, len(n.sessions), len(n.pendingClients), true, key)
 				clientReserved = err == nil
 				n.mu.Unlock()
 				if err != nil {
@@ -608,10 +629,10 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	defer n.mu.Unlock()
 	n.handshakes--
 	if peerReserved {
-		n.peerSlots.reserved--
+		n.peerSlots.release(key)
 	}
 	if clientReserved {
-		n.clientSlots.reserved--
+		n.clientSlots.release(key)
 	}
 	if err == nil && peer.Published && n.closed {
 		peer.Link.Close()
@@ -620,9 +641,9 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	if err == nil && peer.Published && !peerReserved && !clientReserved {
 		var full error
 		if peer.PeerType == entityMDS && n.peers[peer.Link] == nil {
-			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), true)
+			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), true, session.LinkKey(peer.Addresses))
 		} else if peer.PeerType != entityMDS {
-			full = n.clientSlots.full(len(n.sessions), len(n.pendingClients), true)
+			full = n.clientSlots.full(len(n.sessions), len(n.pendingClients), true, session.LinkKey(peer.Addresses))
 		}
 		if full != nil {
 			peer.Link.Close()
@@ -721,10 +742,11 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 		return nil, err
 	}
 	target := wireAddresses(addresses)
+	key := session.LinkKey(target)
 	reserved := false
 	if !n.peerLinks.Live(target) {
 		n.mu.Lock()
-		err := n.reserveLocked(&n.peerSlots, len(n.peers), len(n.pendingPeers), false)
+		err := n.reserveLocked(&n.peerSlots, len(n.peers), len(n.pendingPeers), false, key)
 		n.mu.Unlock()
 		if err != nil {
 			return nil, err
@@ -745,7 +767,7 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if reserved {
-		n.peerSlots.reserved--
+		n.peerSlots.release(key)
 	}
 	if err != nil {
 		return nil, err
@@ -759,8 +781,10 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 	}
 	// A dialed session published without a slot is checked now; an
 	// accepted one not yet published holds its handshake's slot.
+	// Reservations of concurrent callers for this same peer are its own
+	// slot.
 	if !reserved && l.Identity().Dialed {
-		if err := n.peerSlots.full(len(n.peers), len(n.pendingPeers), false); err != nil {
+		if err := n.peerSlots.full(len(n.peers), len(n.pendingPeers), false, key); err != nil {
 			l.Close()
 			return nil, err
 		}

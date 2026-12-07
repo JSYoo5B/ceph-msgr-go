@@ -1,0 +1,113 @@
+package cephmsgr
+
+import (
+	"context"
+	"net"
+	"sync"
+	"testing"
+)
+
+// pausedHook is an AuthorizePeer hook that holds its first call until
+// release is closed; entered is closed when that call begins.
+type pausedHook struct {
+	once             sync.Once
+	entered, release chan struct{}
+}
+
+func newPausedHook() *pausedHook {
+	return &pausedHook{entered: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (h *pausedHook) authorize(context.Context, MDSPeerIdentity) error {
+	first := false
+	h.once.Do(func() { first = true })
+	if first {
+		close(h.entered)
+		<-h.release
+	}
+	return nil
+}
+
+func (h *pausedHook) reached(t *testing.T, what string) {
+	t.Helper()
+	select {
+	case <-h.entered:
+	case <-bounded(t).Done():
+		t.Fatal(what, "did not reach AuthorizePeer")
+	}
+}
+
+// startPausedDialer starts mds.b (name 1), which dials, with edit applied
+// and AuthorizePeer held by the returned hook.
+func startPausedDialer(t *testing.T, edit func(*MDSMessengerOptions)) (*mdsNode, *pausedHook) {
+	t.Helper()
+	h := newPausedHook()
+	bound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unused := unusedAddress(t, 77)
+	b := startMDSNode(t, "b", 51, []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MDSMessengerOptions) {
+		o.AuthorizePeer = h.authorize
+		if edit != nil {
+			edit(o)
+		}
+	})
+	if err := b.daemon.SetMessengerName(1); err != nil {
+		t.Fatal(err)
+	}
+	return b, h
+}
+
+// Concurrent DialPeer calls for one address converge on its one link and
+// share its one slot: with MaxPeers=1 every caller gets the one peer and
+// its link stays open, whichever caller publishes it.
+func TestMDSConcurrentDialPeersShareOneSlot(t *testing.T) {
+	const callers = 16
+	for round := range 10 {
+		bound, aAddresses := listenMDS(t, 31)
+		startMDSNode(t, "a", 50, aAddresses, bound, nil)
+		b, hook := startPausedDialer(t, func(o *MDSMessengerOptions) { o.MaxPeers = 1 })
+		type result struct {
+			peer *MDSPeer
+			err  error
+		}
+		results := make(chan result, callers+1)
+		dial := func() {
+			p, err := b.messenger.DialPeer(bounded(t), aAddresses)
+			results <- result{p, err}
+		}
+		go dial()
+		hook.reached(t, "the first DialPeer")
+		if !b.messenger.peerLinks.Live(wireAddresses(aAddresses)) {
+			t.Fatal("the link being established is not live")
+		}
+		for range callers {
+			go dial()
+		}
+		close(hook.release)
+		var first *MDSPeer
+		for range callers + 1 {
+			var r result
+			select {
+			case r = <-results:
+			case <-bounded(t).Done():
+				t.Fatalf("round %d: a DialPeer did not return", round)
+			}
+			if r.err != nil {
+				t.Fatalf("round %d: %v", round, r.err)
+			}
+			if first == nil {
+				first = r.peer
+			} else if r.peer != first {
+				t.Fatalf("round %d: two peers for one address", round)
+			}
+		}
+		if first.Err() != nil {
+			t.Fatalf("round %d: the shared peer closed: %v", round, first.Err())
+		}
+		if s := b.messenger.State(); s.Peers != 1 {
+			t.Fatalf("round %d: state %+v", round, s)
+		}
+	}
+}
