@@ -742,7 +742,9 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	// Closed by the last cleanup, after the cleanups that remove the Go
+	// daemons' credentials through it.
+	t.Cleanup(func() { admin.Close() })
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	started, err := mgrPeerMDS(ctx, control, "stock-client-start", "start")
