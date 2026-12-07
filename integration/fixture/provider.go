@@ -73,6 +73,9 @@ type fixtureCluster struct {
 	mgrPeerMDS *mgrPeerMDSScope
 	// mdsRoleFailed are the GIDs the MDS role control failed (mds_role.go).
 	mdsRoleFailed map[string]bool
+	// mdsRoleFuse owns the ceph-fuse helper of the MDS role's stock client
+	// (mds_role_fuse.go).
+	mdsRoleFuse *mdsRoleFuseScope
 	// mgrVIP owns the MGR VIP helpers and public_addr overrides (mgr_vip.go).
 	mgrVIP *mgrVIPScope
 	// osdHeartbeat owns the cluster-endpoint cut of the OSD heartbeat
@@ -194,6 +197,8 @@ func (c *fixtureCluster) Terminate(ctx context.Context, opts ...testcontainers.T
 		// owned source filesystem, before the source cluster itself.
 		errs = append(errs, c.cephFSMirrorFinish(ctx, c.cephFSMirror), c.cephFSMirror.save())
 	}
+	// The stock CephFS clients of the owned filesystem go before it.
+	errs = append(errs, c.terminateMDSRoleFuse(ctx))
 	if c.mgrPeerMDS != nil && !c.mgrPeerMDS.finished {
 		// The owned filesystem goes before the cluster that holds it.
 		errs = append(errs, c.mgrPeerMDSFinish(ctx, c.mgrPeerMDS), c.mgrPeerMDS.save())
