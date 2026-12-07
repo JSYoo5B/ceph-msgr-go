@@ -15,8 +15,12 @@ import (
 
 // Control mon-role-peer points one stock Ceph program at a Go MON-role
 // listener the test bound (TestCephMonRoleIntegration): the native `ceph`
-// CLI as client.<id>, or the stock ceph-osd or ceph-mds daemon as osd.<id>
-// or mds.<id>. The program authenticates with the test's own throwaway key,
+// CLI as client.<id>, or the stock ceph-osd, ceph-mds or ceph-mgr daemon as
+// osd.<id>, mds.<id> or mgr.<id>. Kind monmap runs no program: it builds,
+// with the stock monmaptool, the MonMap the test's fake MON serves (one
+// member, mon.<id>, at the listener address, with the given fsid) and
+// returns it base64-encoded, so the map a stock peer receives is a native
+// encoding and the fake-MON decision of what to serve stays here. The program authenticates with the test's own throwaway key,
 // which only the test's MON-role key server knows. The test passes the
 // listener address, the ID and that key in the private input
 // mon-role-peer-input.json (0600, written by the test's root process); the
@@ -28,17 +32,17 @@ import (
 // lossy_client with UID and PGID64, and OSDENC for the OSD), not the CLIENT
 // messenger of MonClient::get_monmap_and_config. The OSD needs an object
 // store before it reaches its MON (OSD::peek_meta), so the worker makes a
-// memstore with --mkfs first, which contacts no MON.
+// memstore with --mkfs first under the input fsid, which contacts no MON.
 //
-// Each program runs until its bound: the Go listener never answers the
-// client's first request and refuses the daemons, so a timeout is the
-// expected end. The receipt mon-role-peer-<kind>.json records the exits, the
+// Each program runs until it exits or reaches its bound: the client exits
+// once the test's fake MON answered its command, and the daemons run until
+// the bound, since the fake MON never completes their boot. The receipt mon-role-peer-<kind>.json records the exits, the
 // bound and the last lines of the program's own log (debug_ms 1, debug_monc
 // 10; no key material). The test reads the outcome from its listener, not
 // from this receipt.
 
 const monRolePeerWorker = `
-import atexit, json, os, re, shutil, subprocess, sys, tempfile, uuid
+import atexit, base64, json, os, re, shutil, subprocess, sys, tempfile
 kind, bound = sys.argv[1], float(sys.argv[2])
 path = '/out/mon-role-peer-input.json'
 with open(path, 'rb') as f:
@@ -46,12 +50,22 @@ with open(path, 'rb') as f:
 os.remove(path)
 request = json.loads(raw) if len(raw) <= 4096 else {}
 address, ident, key = request.get('address', ''), request.get('id', ''), request.get('key', '')
+fsid = request.get('fsid', '')
 if not re.fullmatch(r'v2:[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{1,5}/[0-9]{1,10}', address) or \
-        not re.fullmatch(r'[a-z0-9]{1,16}', ident) or not re.fullmatch(r'[A-Za-z0-9+/=]{20,128}', key):
+        not re.fullmatch(r'[a-z0-9]{1,16}', ident) or not re.fullmatch(r'[A-Za-z0-9+/=]{20,128}', key) or \
+        not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', fsid):
     raise SystemExit('MON-role peer input is malformed')
 work = tempfile.mkdtemp(prefix='ceph-msgr-monrole-')
 atexit.register(shutil.rmtree, work, True)
-name = {'client': 'client.', 'osd': 'osd.', 'mds': 'mds.'}[kind] + ident
+if kind == 'monmap':
+    path = os.path.join(work, 'monmap')
+    subprocess.run(['monmaptool', '--create', '--fsid', fsid, '--enable-all-features', '--set-min-mon-release', 'tentacle',
+                    '--addv', ident, '[' + address + ']', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=30, check=True)
+    with open(path, 'rb') as f:
+        json.dump({'kind': kind, 'monmap': base64.b64encode(f.read()).decode()}, sys.stdout)
+    raise SystemExit(0)
+name = {'client': 'client.', 'osd': 'osd.', 'mds': 'mds.', 'mgr': 'mgr.'}[kind] + ident
 keyring = os.path.join(work, 'keyring')
 with os.fdopen(os.open(keyring, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
     f.write('[%s]\n\tkey = %s\n' % (name, key))
@@ -73,10 +87,14 @@ elif kind == 'osd':
     data = os.path.join(work, 'osd')
     os.mkdir(data, 0o700)
     store = ['--osd-data', data, '--osd-objectstore', 'memstore', '--pid-file', os.path.join(work, 'pid')]
-    if run(['ceph-osd', '--mkfs', '-i', ident, '--no-mon-config', '--fsid', str(uuid.uuid4())] + store + common, 60) == 0:
+    if run(['ceph-osd', '--mkfs', '-i', ident, '--no-mon-config', '--fsid', fsid] + store + common, 60) == 0:
         run(['ceph-osd', '-f', '-i', ident, '--no-mon-config'] + store + common, bound)
-else:
+elif kind == 'mds':
     run(['ceph-mds', '-f', '-i', ident, '--no-mon-config', '--pid-file', os.path.join(work, 'pid')] + common, bound)
+else:
+    data = os.path.join(work, 'mgr')
+    os.mkdir(data, 0o700)
+    run(['ceph-mgr', '-f', '-i', ident, '--no-mon-config', '--mgr-data', data, '--pid-file', os.path.join(work, 'pid')] + common, bound)
 tail = []
 try:
     with open(os.path.join(work, 'log'), errors='replace') as f:
@@ -90,7 +108,7 @@ json.dump({'kind': kind, 'name': name, 'steps': steps, 'log_tail': tail}, sys.st
 const monRolePeerBound = 25 * time.Second
 
 func (c *fixtureCluster) controlMonRolePeer(ctx context.Context, out string, fields []string) error {
-	if len(fields) != 2 || (fields[1] != "client" && fields[1] != "osd" && fields[1] != "mds") {
+	if len(fields) != 2 || (fields[1] != "client" && fields[1] != "osd" && fields[1] != "mds" && fields[1] != "mgr" && fields[1] != "monmap") {
 		return errors.New("invalid MON-role peer request")
 	}
 	kind := fields[1]
@@ -113,4 +131,6 @@ var _ = collectDiagnosticFiles(
 	"mon-role-peer-client.json",
 	"mon-role-peer-osd.json",
 	"mon-role-peer-mds.json",
+	"mon-role-peer-mgr.json",
+	"mon-role-peer-monmap.json",
 )

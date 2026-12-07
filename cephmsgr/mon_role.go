@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -37,11 +36,18 @@ import (
 //     Refusals carry the native codes (-EACCES, -EOPNOTSUPP, -EBUSY).
 //   - MGR (DialMgr): the mon-mgrc session, authenticated by a ticket for
 //     mon. sealed with the MGR rotating secret the consumer supplies.
-//   - OSD, MDS and MGR peers reaching Listen are authenticated by
-//     AUTH_MODE_MON and then refused: a stock OSD requires PGID64 and
-//     OSDENC and a stock MDS PGID64, which select map encodings the MON role
-//     does not send yet (internal/monrole, part 3), so they are not
-//     advertised; MGR sessions at a MON are part 3 as well.
+//   - OSD, MDS and MGR messengers (Listen): stateless service sessions
+//     authenticated by AUTH_MODE_MON like clients, each advertised the
+//     mask of its type (internal/session mon_role.go): the bits a stock
+//     daemon requires of a MON and those that select the current form of
+//     the maps the MON pushes to it.
+//
+// Messages (mon_messages.go). Every inbound message is delivered with its
+// envelope and, for the MON-to-MON and service types this role decodes,
+// the decoded value (MonInboundMessage.Decoded) or the reason it was
+// refused (DecodeErr); a refused message does not end the session.
+// MonPeer.SendMessage encodes a typed message for the session's negotiated
+// features; nothing is sent automatically.
 //
 // Publication. A peer is published (MonListener.Accept, DialMon) only after
 // the session is identified and the consumer's Authorize admitted it. Its
@@ -278,12 +284,30 @@ type MonPeerIdentity struct {
 }
 
 // MonInboundMessage is one received message with owned segments and the
-// generation of the session it arrived in.
+// generation of the session it arrived in. MonPeer.Next also decodes it
+// (mon_messages.go): Decoded is the value of its type, which may alias the
+// segments, or nil with DecodeErr saying why (ErrMonMessageType for a type
+// this role does not decode, a version or malformed-content refusal
+// otherwise). A refused message does not end the session.
 type MonInboundMessage struct {
 	Generation                             uint64
 	Sequence, Transaction                  uint64
 	Type, Priority, Version, CompatVersion uint16
 	Front, Middle, Data                    []byte
+	Decoded                                any
+	DecodeErr                              error
+}
+
+// decoded fills m's Decoded and DecodeErr.
+func (p *MonPeer) decoded(m MonInboundMessage) MonInboundMessage {
+	v, err := decodeMonMessage(msgr.MessageData{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type,
+		Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle,
+		Data: m.Data}, p.endpoint.options.MaxFrameSize)
+	if err != nil {
+		v = nil
+	}
+	m.Decoded, m.DecodeErr = v, err
+	return m
 }
 
 // MonOutboundMessage is one message to send; the library assigns its
@@ -570,8 +594,8 @@ func (p *MonPeer) Next(ctx context.Context) (MonInboundMessage, error) {
 			return MonInboundMessage{}, err
 		}
 		d := m.Message
-		return MonInboundMessage{Generation: m.Generation, Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type,
-			Priority: d.Priority, Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data}, nil
+		return p.decoded(MonInboundMessage{Generation: m.Generation, Sequence: d.Sequence, Transaction: d.Transaction, Type: d.Type,
+			Priority: d.Priority, Version: d.Version, CompatVersion: d.CompatVersion, Front: d.Front, Middle: d.Middle, Data: d.Data}), nil
 	}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -590,7 +614,7 @@ func (p *MonPeer) Next(ctx context.Context) (MonInboundMessage, error) {
 			p.bytes -= p.sizes[0]
 			p.sizes = p.sizes[1:]
 			p.mu.Unlock()
-			return m, nil
+			return p.decoded(m), nil
 		}
 		err, changed := p.err, p.changed
 		p.mu.Unlock()
@@ -809,11 +833,9 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 		Peers: map[uint8]session.AcceptPeerFeatures{
 			uint8(cephx.ServiceMon): {Supported: session.MonPeerFeatures, Required: session.MonPeerRequiredFeatures},
 			entityTypeClient:        {Supported: session.MonClientPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			// Authenticated, then refused for the encodings their
-			// required features select (part 3).
-			uint8(cephx.ServiceOSD): {Supported: session.Features, Required: session.RequiredFeatures},
-			uint8(cephx.ServiceMDS): {Supported: session.Features, Required: session.RequiredFeatures},
-			uint8(cephx.ServiceMgr): {Supported: session.Features, Required: session.RequiredFeatures},
+			uint8(cephx.ServiceOSD): {Supported: session.MonOSDPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+			uint8(cephx.ServiceMDS): {Supported: session.MonMDSPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+			uint8(cephx.ServiceMgr): {Supported: session.MonMgrPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
 		},
 		Mode: e.mode, MonSecret: e.monSecret, MonKeys: monKeys{o.KeyServer}, InsecureReclaim: o.InsecureGlobalIDReclaim,
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
@@ -833,30 +855,20 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 	return l, nil
 }
 
-// errMonPartThree refuses peer types whose sessions the MON role does not
-// serve yet.
-var errMonPartThree = errors.New("ceph: OSD, MDS and MGR sessions at a MON are not served yet")
-
 // monCheckIdentity binds a MON peer's ticket to its HELLO type: mon. with
 // global ID 0. Like the stock MON (Monitor::ms_handle_fast_authentication),
 // it does not bind any other HELLO type to the ticket's entity: a daemon's
 // startup MonClient (MonClient::get_monmap_and_config) connects through a
 // CLIENT messenger with its own osd., mds. or mgr. ticket, and the session
-// is a client session under that name. OSD, MDS and MGR HELLO types are
-// refused after authentication (part 3). The presented numeric name is
-// reported, not bound.
+// is a client session under that name; an OSD, MDS or MGR messenger is a
+// service session of that type under the ticket's name. The presented
+// numeric name is reported, not bound.
 func monCheckIdentity(p session.AcceptedPeer) error {
 	t := p.Ticket
-	switch p.PeerType {
-	case uint8(cephx.ServiceMon):
-		if t.EntityType != cephx.ServiceMon || t.EntityID != "" || t.GlobalID != 0 {
-			return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", session.ErrPeerIdentity)
-		}
-		return nil
-	case entityTypeClient:
-		return nil
+	if p.PeerType == uint8(cephx.ServiceMon) && (t.EntityType != cephx.ServiceMon || t.EntityID != "" || t.GlobalID != 0) {
+		return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", session.ErrPeerIdentity)
 	}
-	return fmt.Errorf("%w: %s through a %s messenger", errMonPartThree, entityName(t.EntityType, t.EntityID), strings.TrimSuffix(entityName(uint32(p.PeerType), ""), "."))
+	return nil
 }
 
 func (l *MonListener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
