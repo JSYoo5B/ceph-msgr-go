@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -430,6 +431,67 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	if !errors.Is(mgr.Err(), ErrMonPeerOverflow) {
 		t.Fatalf("ended with %v", mgr.Err())
 	}
+}
+
+// A message of exactly MaxFrameSize is delivered to a client peer and to a
+// mon-mgrc session under the default MaxBufferedBytes when nothing else is
+// undelivered, rather than overflowing that bound on its own.
+func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
+	const frame = 64 << 10
+	largest := func() msgr.MessageData {
+		m := msgr.MessageData{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{7}, frame-41)}
+		if m.FrameSize() != frame {
+			t.Fatalf("frame size %d", m.FrameSize())
+		}
+		return m
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	t.Run("client", func(t *testing.T) {
+		adminKey := monTestKey(t, cephx.AES256K, 0x12)
+		keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x23), TTL: time.Hour},
+			mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x24), TTL: time.Hour}}
+		f := newMonRoleFixtureWith(t, 2, monTestKey(t, cephx.AES256K, 0x32), keys, admitMonPeer, func(o *MonEndpointOptions) { o.MaxFrameSize = frame })
+		client, err := cephx.NewClient("client.admin", adminKey.value, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := net.Dial("tcp", f.addr.Endpoint.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := wireAddresses([]ManagerAddress{f.addr})[0]
+		tr, err := session.Handshake(ctx, conn, target, 1, 2, session.MonAuth{Client: client}, session.SecureMode, 1<<20, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tr.Conn.Close()
+		p := accepted(t, f.listener)
+		if err := tr.Writer.Write(largest().Frame()); err != nil {
+			t.Fatal(err)
+		}
+		in, err := p.Next(ctx)
+		if err != nil || len(in.Front) != frame-41 {
+			t.Fatalf("inbound %d bytes, %v", len(in.Front), err)
+		}
+	})
+	t.Run("mgr", func(t *testing.T) {
+		mgrSecret := monTestKey(t, cephx.AES256K, 0x55)
+		mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
+		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) { o.MaxFrameSize = frame })
+		mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := mgrTransport(t, mgrAccepted)
+		if err := tr.Writer.Write(largest().Frame()); err != nil {
+			t.Fatal(err)
+		}
+		in, err := mgr.Next(ctx)
+		if err != nil || len(in.Front) != frame-41 {
+			t.Fatalf("inbound %d bytes, %v (session %v)", len(in.Front), err, mgr.Err())
+		}
+	})
 }
 
 // A DialMon that finds a session another DialMon is still admitting does
