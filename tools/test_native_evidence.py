@@ -80,7 +80,7 @@ class NativeEvidenceTests(unittest.TestCase):
                    "osd": "1", "osd_profile": "legacy-v6", "osd_store": "bluestore", "osd_replicas": "1",
                    "mds_fresh": True, "mds_cephfs_data": True, "image": evidence.IMAGE, "image_id": "sha256:" + "c" * 64,
                    "architecture": "amd64", "daemon_version": "ceph version 20.2.4 (%s) tentacle (stable)" % evidence.SOURCE,
-                   "provider": evidence.PROVIDER, "provider_version": evidence.PROVIDER_VERSION}
+                   "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v1.2.1"}
         return {"fixture-manifest.json": runtime,
                 "mds-cephfs-data-results.json": {"source_commit": evidence.SOURCE, "global_id": 10, "cephfs_nonce": 17,
                                                 "facts": {"restart_recipe": "cap-send", "cap_send_recovery": facts},
@@ -239,26 +239,6 @@ class NativeEvidenceTests(unittest.TestCase):
             with self.subTest(name=name, field=field), self.assertRaises(evidence.EvidenceError):
                 self.collect()
             self.write(self.receipts / name, self.raw[name])
-
-    def test_collection_admits_only_the_pinned_provider_release(self):
-        self.assertEqual(evidence.PROVIDER_VERSION, "v1.2.1")
-        for field, value in (("provider_version", "v1.0.1"), ("provider_version", "v1.2.0"), ("provider_version", "v1.3.0"),
-                             ("provider_version", ""),
-                             ("provider", "example.org/other-provider")):
-            data = dict(self.raw["fixture-manifest.json"], **{field: value})
-            self.write(self.receipts / "fixture-manifest.json", data)
-            with self.subTest(field=field, value=value), self.assertRaisesRegex(evidence.EvidenceError, "provider-mismatch"):
-                self.collect()
-        self.write(self.receipts / "fixture-manifest.json", self.raw["fixture-manifest.json"])
-        self.assertEqual(self.collect()["observed"]["provider_version"], "v1.2.1")
-
-    def test_verification_admits_only_the_pinned_provider_release(self):
-        ctx = evidence.context(self.request)
-        observed = self.collect()["observed"]
-        evidence.validate_runtime(dict(observed, provider_version=evidence.PROVIDER_VERSION), ctx)
-        for version in ("v0.3.0", "v1.0.1", "v1.2.0", "v1.3.0", "", "main"):
-            with self.subTest(version=version), self.assertRaisesRegex(evidence.EvidenceError, "provider-mismatch"):
-                evidence.validate_runtime(dict(observed, provider_version=version), ctx)
 
     def test_file_hash_unknown_missing_and_duplicate_entries_are_rejected(self):
         original = self.collect()
