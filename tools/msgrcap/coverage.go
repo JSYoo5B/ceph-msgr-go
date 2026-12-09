@@ -17,7 +17,7 @@ import (
 // client activity outside the covered time fails the analysis.
 //
 // Segment reports use the JSON field names of the ceph-testcontainers-go
-// v1.0.1 capture.Report. A runner-host tcpdump segment carries the same
+// v1.2.1 capture.Report. A runner-host tcpdump segment carries the same
 // fields, written by live-poc.sh, with target "not-bound": it is not bound to
 // a container generation.
 
