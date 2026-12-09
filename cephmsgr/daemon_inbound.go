@@ -9,8 +9,10 @@ import (
 )
 
 // inboundQueue is one daemon-role session's undelivered messages, in
-// arrival order, bounded in bytes. A message that would pass the bound is
-// refused, never dropped; what that refusal ends is the caller's rule.
+// arrival order, bounded in bytes. A message that would pass the bound
+// behind undelivered ones is refused, never dropped; what that refusal
+// ends is the caller's rule. A message the frame reader admitted is always
+// queued when nothing is undelivered, whatever its cost.
 type inboundQueue[T any] struct {
 	mu      sync.Mutex
 	changed chan struct{}
@@ -33,14 +35,15 @@ func messageCost(m msgr.MessageData) uint64 {
 	return 256 + 2*(uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)))
 }
 
-// push appends m, refusing it when the queue would exceed its bound.
+// push appends m, refusing it when the queue holds messages and would
+// exceed its bound.
 func (q *inboundQueue[T]) push(m T, size uint64) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.expired {
 		return true
 	}
-	if size > q.max-q.bytes {
+	if len(q.queue) > 0 && q.bytes+size > q.max {
 		return false
 	}
 	q.queue = append(q.queue, m)

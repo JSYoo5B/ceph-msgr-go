@@ -142,7 +142,10 @@ type MDSDaemonOptions struct {
 	Addresses        []ManagerAddress
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
-	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB); see
+	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
+	// 256 bytes plus twice its segments, for its raw and decoded copies.
+	// The bound refuses a message only behind others: one MaxFrameSize
+	// admitted is always queued when nothing is undelivered. See
 	// ErrMDSInboundOverflow.
 	MaxInboundBytes int
 	// MaxInFlight bounds the object requests outstanding at once across
