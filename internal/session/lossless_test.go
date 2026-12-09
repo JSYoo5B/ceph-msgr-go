@@ -355,6 +355,11 @@ func TestLosslessClosedLinkFinishesQueuedAsNotSent(t *testing.T) {
 	la := a.dial(t, b)
 	b.published(t)
 	la.mu.Lock()
+	// In standby without a transport no write loop takes the constructed
+	// messages before Close: a live one would write the queued one at its
+	// next wake.
+	la.dropTransportLocked()
+	la.state = linkStandby
 	o := &Outbound{link: la, done: make(chan struct{})}
 	la.queue = append(la.queue, o) // queued, never written
 	w := &Outbound{link: la, done: make(chan struct{}), written: true, seq: 99}
