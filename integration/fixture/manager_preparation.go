@@ -26,7 +26,8 @@ type managerPreparationBackend struct {
 // reclaim the owned MONs refused for that daemon's entity since the same
 // process started. A ceph-mgr runs several MonClients (the beacon client whose
 // global_id is the MgrMap GID, and module clients), so the line alone does not
-// say which client lost its MON session. Start is that process's start line.
+// say which client lost its MON session. Start is the line where that process
+// begins (diagnostics.ProcessLog.Start).
 type managerRefusal struct {
 	Line    string
 	Refused []uint64

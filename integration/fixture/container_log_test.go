@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -73,23 +72,5 @@ func TestContainerLogClosesStreamWhenContextEnds(t *testing.T) {
 	cancel()
 	if err := <-result; err == nil {
 		t.Fatal("canceled collection returned a complete log")
-	}
-}
-
-func TestManagerRejectionRefusesOversizedLog(t *testing.T) {
-	start := "2026-10-18T00:00:00.000+0000 7f 0 ceph version 20.2.0\n"
-	rejected := "2026-10-18T00:00:01.000+0000 7f -1 monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied\n"
-	open := func(log string) containerLogOpener {
-		return containerLogFrom(&containerLogFake{Reader: strings.NewReader(log)})
-	}
-	line, process, err := managerRejectionFromLog(context.Background(), open(start+rejected))
-	if err != nil || line+"\n" != rejected || process+"\n" != start {
-		t.Fatal("complete MGR log not interpreted", line, process, err)
-	}
-	// The refusal is in the oversized log's head: a bounded prefix must not
-	// read as "no refusal".
-	huge := start + rejected + string(bytes.Repeat([]byte("x"), managerRejectionLogLimit))
-	if line, _, err := managerRejectionFromLog(context.Background(), open(huge)); err == nil || line != "" || !strings.Contains(err.Error(), "exceeds bound") {
-		t.Fatal("oversized MGR log was interpreted", line, err)
 	}
 }

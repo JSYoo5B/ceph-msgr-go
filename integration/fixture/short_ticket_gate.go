@@ -35,14 +35,9 @@ import (
 // The gate composes public ceph-testcontainers-go primitives: the
 // rosters come from Container.Managers and Container.Monitors, the sessions
 // from each MonitorContainer.AdminSocket, the MgrMap with its epoch from
-// Observer.ManagerStatus (observeManagerMap), and the refusal evidence from the
-// handles' container logs. One step keeps consumer code written when the
-// provider had no observation for it: the latest-process MonClient refusal
-// attribution (nativeManagerRefusal), which scans the MGR container log for
-// its latest process and every MON log since that process started.
-// diagnostics.Collect keeps only a bounded tail of those logs, so it cannot
-// replace the scan. The provider now offers diagnostics.CollectManagerRefusals;
-// the fixture has not moved to it.
+// Observer.ManagerStatus (observeManagerMap), and the latest-process MonClient
+// refusals with the MONs' refused reclaims since that process started from
+// diagnostics.CollectManagerRefusals (nativeManagerRefusal).
 var shortTicketGateLabels = map[string]bool{"pre-dial": true, "post-failure": true}
 
 const shortTicketGateFile = "manager-keyring-gate.json"
@@ -163,7 +158,7 @@ func (c *fixtureCluster) verifyShortTicketGate(ctx context.Context, out, label s
 	}
 	refusals := make(map[string]managerRefusal)
 	for _, name := range names {
-		if refusals[name], err = c.nativeManagerRefusal(ctx, name, daemons[name], true); err != nil {
+		if refusals[name], err = c.nativeManagerRefusal(ctx, daemons[name], true); err != nil {
 			return fmt.Errorf("native MGR keyring gate: %w", err)
 		}
 	}

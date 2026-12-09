@@ -11,7 +11,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/override"
-	"github.com/testcontainers/testcontainers-go"
 )
 
 func managerFailoverReady(status ceph.ManagerStatus, names map[string]bool) bool {
@@ -37,8 +36,8 @@ func (c *fixtureCluster) observeManagerMap(ctx context.Context) (ceph.ManagerSta
 	return state, err
 }
 
-func (c *fixtureCluster) ownedManagers(ctx context.Context) (map[string]testcontainers.Container, []string, error) {
-	daemons := make(map[string]testcontainers.Container)
+func (c *fixtureCluster) ownedManagers(ctx context.Context) (map[string]*ceph.ManagerContainer, []string, error) {
+	daemons := make(map[string]*ceph.ManagerContainer)
 	var names []string
 	managers, err := c.cluster.Managers(ctx)
 	if err != nil {
@@ -48,7 +47,7 @@ func (c *fixtureCluster) ownedManagers(ctx context.Context) (map[string]testcont
 		if _, duplicate := daemons[d.DaemonName]; duplicate {
 			return nil, nil, errors.New("duplicate owned MGR preparation identity")
 		}
-		daemons[d.DaemonName] = d.Container
+		daemons[d.DaemonName] = d
 		names = append(names, d.DaemonName)
 	}
 	return daemons, names, nil
@@ -62,7 +61,7 @@ func (c *fixtureCluster) prepareManagerFailover(ctx context.Context, out string)
 	backend := managerPreparationBackend{
 		observe: c.observeManagerMap,
 		rejection: func(call context.Context, name string) (managerRefusal, error) {
-			return c.nativeManagerRefusal(call, name, daemons[name], false)
+			return c.nativeManagerRefusal(call, daemons[name], false)
 		},
 		stop:  func(call context.Context, name string) error { return daemons[name].Stop(call, nil) },
 		start: func(call context.Context, name string) error { return daemons[name].Start(call) },

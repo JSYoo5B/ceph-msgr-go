@@ -56,3 +56,16 @@ func readCompleteContainerLog(ctx context.Context, open containerLogOpener, limi
 	}
 	return data, nil
 }
+
+// countedReader counts the bytes read through it, so a scan can tell a log
+// that exceeded its bound from one that ended within it.
+type countedReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countedReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
