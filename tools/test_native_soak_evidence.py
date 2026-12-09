@@ -22,7 +22,6 @@ from test_osd_soak_receipts import healthy_monitor
 
 DURATION = family.DURATION_NS
 TESTED = "a" * 40
-PIN = evidence.pinned_provider_text((Path(__file__).resolve().parents[1] / "integration" / "fixture" / "go.mod").read_bytes())
 CONTROLLER = "b" * 40
 PRIVATE_MARKER = "private-host.example.invalid"
 
@@ -66,7 +65,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                     "mds_fresh": False, "mds_cephfs_data": False, "rbd_base": False, "image": evidence.IMAGE,
                     "image_id": "sha256:" + "c" * 64, "architecture": "amd64",
                     "daemon_version": "ceph version 20.2.4 (%s) tentacle (stable)" % evidence.SOURCE,
-                    "provider": evidence.PROVIDER, "provider_version": PIN}
+                    "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v1.2.1"}
         self.put(self.receipts / "fixture-manifest.json", manifest)
         digest = hashlib.sha256((self.receipts / "fixture-manifest.json").read_bytes()).hexdigest()
         self.put(self.receipts / "osd-soak-v1-fixture-termination.json", {
@@ -117,7 +116,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         self.put(path, value)
 
     def collect(self, request=None):
-        return evidence.collect(request or self.request, self.receipts, self.tests, self.output, PIN)
+        return evidence.collect(request or self.request, self.receipts, self.tests, self.output)
 
     def context(self, request=None):
         return evidence.context(request or self.request)
@@ -531,18 +530,15 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                 self.put(self.tests, dict(self.gate(), **change))
                 self.rejected("required-test-not-passed")
 
-    def test_announced_order_legacy_records_and_retained_versions(self):
+    def test_announced_order_and_records_without_a_selection(self):
         tests = [family.TESTS[label] for label in ("failover", "steady")]
         self.put(self.tests, recorded_gate("", [], tests, tests))
         manifest = self.collect()
         self.assertEqual(json.loads((self.output / "tests.json").read_text())["selected"], [["api", test] for test in tests])
         retained = json.loads((self.output / "tests.json").read_text())
-        legacy = {key: value for key, value in retained.items() if key != "selected"}
-        family.validate_tests(legacy, 1)
-        family.validate_tests(retained, 2)
-        for value, version in ((retained, 1), (legacy, 2), (retained, 3)):
-            with self.subTest(version=version, fields=sorted(value)), self.assertRaises(evidence.EvidenceError):
-                family.validate_tests(value, version)
+        family.validate_tests(retained)
+        with self.assertRaises(evidence.EvidenceError):
+            family.validate_tests({key: value for key, value in retained.items() if key != "selected"})
         self.assertEqual(manifest["schema_version"], 2)
         self.reset_output()
         no_announcement = recorded_gate("", [], None, tests)
@@ -588,7 +584,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         link = self.root / "linked"
         link.symlink_to(self.receipts)
         with self.assertRaisesRegex(evidence.EvidenceError, "unsafe-receipt-directory"):
-            evidence.collect(self.request, link, self.tests, self.output, PIN)
+            evidence.collect(self.request, link, self.tests, self.output)
 
     def test_duplicate_json_fields_and_invalid_json_are_refused(self):
         path = self.receipts / "osd-soak-v1-steady-workload.json"
@@ -672,7 +668,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
         # closed in the collector instead of silently skipping retention.
         # The collector's family decision gates the evidence steps; every
         # matrix with an osd_soak value claims the soak family.
-        self.assertEqual(text.count("steps.evidence_family.outputs.family != ''"), 4)
+        self.assertEqual(text.count("steps.evidence_family.outputs.family != ''"), 3)
         for value in ("4m", "8h", "30s"):
             self.assertEqual(evidence.claimed_family({"osd_soak": value}), "soak")
         self.assertIn('--receipts "$RUNNER_TEMP/ceph-diagnostics"', text)
@@ -685,8 +681,7 @@ class NativeSoakEvidenceTests(unittest.TestCase):
 
     def collect_cli(self, request, status):
         return self.run_main("collect", "--request", str(request), "--receipts", str(self.receipts), "--tests", str(self.tests),
-                             "--output", str(self.output), "--status", str(status),
-                             "--provider-pin", PIN)
+                             "--output", str(self.output), "--status", str(status))
 
     def test_native_pass_with_failed_collection_is_incomplete_not_failed_or_complete(self):
         request, status = self.root / "request.json", self.root / "status.json"

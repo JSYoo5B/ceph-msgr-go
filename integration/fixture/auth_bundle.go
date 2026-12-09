@@ -26,18 +26,18 @@ import (
 // docs/guides/messenger-client-fixtures.md "Authentication first-failure
 // bundle"); the code here is written for this fixture.
 //
-// Every step composes public ceph-testcontainers-go v1.0.1 primitives:
+// Every step composes public ceph-testcontainers-go primitives:
 // mon_status and sessions run through MonitorContainer.AdminSocket (looked up
 // by Container.Monitors), quorum_names through Observer.QuorumStatus, MGR and
 // MON container instances through the Managers/Monitors handles' State and
 // container ID, the behavioural controls through ControlContainer and
-// RunNativeCommand, and redaction through diagnostics.Redact. One step has no
-// typed equivalent: the MgrMap read keeps its epoch (mgr_map_epoch and
-// mgr_map_epoch_after), which Observer.ManagerStatus drops, so it stays a
-// native `mgr dump` through Container.Ceph (observeManagerMap). The provider
-// reviewed this recipe and kept that native read rather than adding the epoch
-// to ManagerStatus (JSYoo5B/ceph-testcontainers-go#540). The request/bundle schema, the
-// classifier and the secrecy check are this consumer's own judgment.
+// RunNativeCommand, and redaction through diagnostics.Redact. One step stays
+// a native read: the MgrMap read keeps its epoch (mgr_map_epoch and
+// mgr_map_epoch_after) through a native `mgr dump` through Container.Ceph
+// (observeManagerMap). It was written when Observer.ManagerStatus dropped the
+// epoch. The provider's ManagerStatus now carries it, and the
+// fixture has not moved to it. The request/bundle schema, the classifier and
+// the secrecy check are this consumer's own judgment.
 //
 // The collection never repeats the tested authentication, never submits a
 // wipe, never restarts or reconfigures a daemon (debug_auth prints keys in

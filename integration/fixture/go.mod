@@ -3,7 +3,7 @@ module github.com/JSYoo5B/ceph-msgr-go/integration/fixture
 go 1.26.0
 
 require (
-	github.com/JSYoo5B/ceph-testcontainers-go v1.0.1
+	github.com/JSYoo5B/ceph-testcontainers-go v1.2.1
 	github.com/containerd/errdefs v1.0.0
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3

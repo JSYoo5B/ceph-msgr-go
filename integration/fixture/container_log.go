@@ -15,15 +15,16 @@ type containerLogOpener func(context.Context) (io.ReadCloser, error)
 var errContainerLogExceedsBound = errors.New("container log exceeds its bound")
 
 // withContainerLog is the only collection path for daemon logs that consumer
-// attribution needs from process start. ceph-testcontainers-go v1.0.1 has no
-// primitive that returns a daemon's complete log since its process started
-// together with an explicit truncation signal: diagnostics.Collect keeps a
-// bounded tail of at most LogTail lines, and Finalization.Verify evaluates only
-// classified events (assertions, fatal signals, cluster log levels) after its
-// own activation. The provider's review of these recipes
-// (JSYoo5B/ceph-testcontainers-go#540) also reads the handles' container Logs
-// and proposed no new API. So collection stays here: one full Docker log
-// stream, closed when ctx ends, with interpretation and bounds owned by read.
+// attribution needs from process start. It was written when
+// ceph-testcontainers-go had no primitive that returned a daemon's complete
+// log since its process started together with an explicit truncation signal:
+// diagnostics.Collect keeps a bounded tail of at most LogTail lines, and
+// Finalization.Verify evaluates only classified events (assertions, fatal
+// signals, cluster log levels) after its own activation. The provider's
+// diagnostics.CollectProcessLog now reads a daemon's latest-process log with a
+// completeness status; the fixture has not moved to it. So collection
+// stays here: one full Docker log stream, closed when ctx ends, with
+// interpretation and bounds owned by read.
 func withContainerLog(ctx context.Context, open containerLogOpener, read func(io.Reader) error) (err error) {
 	logs, err := open(ctx)
 	if err != nil {

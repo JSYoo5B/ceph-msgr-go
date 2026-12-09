@@ -25,7 +25,7 @@ import (
 // MgrClient connects to the active MGR like the OSD's, which
 // mgr-handshake-log then reads from the MDS's own container log. The
 // fixture otherwise runs no MDS, so this control starts one through the
-// provider's released cephfs.Start (ceph-testcontainers-go v1.0.1) and
+// provider's released cephfs.Start (ceph-testcontainers-go) and
 // removes it again.
 //
 // Requests are "<id> <action> [<period>]":

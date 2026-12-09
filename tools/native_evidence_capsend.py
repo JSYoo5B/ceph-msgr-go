@@ -20,8 +20,8 @@ COMMON = dict(evidence.DEFAULTS, osd="1", mds_fresh="1", mds_cephfs_data="1", te
 PROFILES = [dict(COMMON, key="aes", service="aes", mode="crc", family="4", runtime="host", osd_store="bluestore"),
             dict(COMMON, family="6")]
 # The fixture capability the cap-send rows declare. It travels in the matrix
-# but is not part of the recorded profile, so evidence recorded before rows
-# declared capabilities keeps its context.
+# but is not part of the recorded profile, so the context a manifest records
+# has none.
 CAPABILITIES = "exclusive-mds-cephfs-data"
 CLEAN_FLAGS = ("attempted", "completed", "config_restored", "osd_config_restored", "namespace_checked",
                "namespace_restored", "layout_restored", "blocklist_restored", "client_identity_removed", "native_identity_removed")
@@ -58,7 +58,7 @@ def project(receipts, tests, ctx):
 
 
 def validate(payloads, ctx):
-    evidence.tests_projection(payloads["tests.json"], TEST, ctx["schema_version"])
+    evidence.tests_projection(payloads["tests.json"], TEST)
     validate_caps(payloads["cap-send.json"])
     evidence.validate_cleanup(payloads["cleanup.json"], CLEAN_FLAGS, FRESH_FLAGS)
 

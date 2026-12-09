@@ -26,16 +26,16 @@ import (
 // containers with new start times, and a beacon session (con type "mgr",
 // MgrMap GID as global ID) on some owned MON.
 //
-// Every step composes public ceph-testcontainers-go v1.0.1 primitives: the
+// Every step composes public ceph-testcontainers-go primitives: the
 // rosters come from Container.Managers and Container.Monitors, the stop and
 // start from the ManagerContainer handles, the container instances from those
 // handles' State and container ID, and the beacon sessions from each
 // MonitorContainer.AdminSocket "sessions" (observeManagerSessions). The
-// bracketing MgrMap reads compare epochs, which Observer.ManagerStatus drops,
-// so they stay a native `mgr dump` through Container.Ceph (observeManagerMap),
-// as the provider's review of this recipe kept them
-// (JSYoo5B/ceph-testcontainers-go#540). The sample classification and the
-// receipt schema are this consumer's own judgment.
+// bracketing MgrMap reads compare epochs through a native `mgr dump` through
+// Container.Ceph (observeManagerMap). They were written when
+// Observer.ManagerStatus dropped the epoch. The provider's ManagerStatus
+// now carries it, and the fixture has not moved to it. The sample
+// classification and the receipt schema are this consumer's own judgment.
 const (
 	transitionReceiptSchema = "ceph-msgr-go/mgr-transition-receipt/v1"
 	transitionReceiptFile   = "mgr-transition-receipt.json"

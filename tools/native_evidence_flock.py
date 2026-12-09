@@ -55,7 +55,7 @@ def project(receipts, tests, ctx):
 
 
 def validate(payloads, ctx):
-    evidence.tests_projection(payloads["tests.json"], TEST, ctx["schema_version"])
+    evidence.tests_projection(payloads["tests.json"], TEST)
     validate_flock(payloads["flock.json"])
     evidence.validate_cleanup(payloads["cleanup.json"], CLEAN_FLAGS, FRESH_FLAGS)
 

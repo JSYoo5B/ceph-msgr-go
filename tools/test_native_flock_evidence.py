@@ -8,7 +8,7 @@ import unittest
 import native_evidence as evidence
 import native_evidence_flock as flock
 import scenario_plan
-from test_native_evidence import PIN, recorded_gate
+from test_native_evidence import recorded_gate
 
 
 def raw_receipt():
@@ -111,7 +111,7 @@ class SharedFlockCollectionTests(unittest.TestCase):
                    "osd_store": profile["osd_store"], "osd_replicas": "1", "mds_fresh": True, "mds_cephfs": True,
                    "mds_cephfs_data": False, "image": evidence.IMAGE, "image_id": "sha256:" + "c" * 64,
                    "architecture": "amd64", "daemon_version": "ceph version 20.2.4 (%s) tentacle (stable)" % evidence.SOURCE,
-                   "provider": evidence.PROVIDER, "provider_version": PIN}
+                   "provider": "github.com/JSYoo5B/ceph-testcontainers-go", "provider_version": "v1.2.1"}
         self.write(receipts / "fixture-manifest.json", runtime)
         self.write(receipts / "mds-cephfs-sharedflock-recovery-results.json", raw_receipt())
         self.write(receipts / "mds-cephfs-cleanup.json", dict.fromkeys(flock.CLEAN_FLAGS, True) | {
@@ -129,7 +129,7 @@ class SharedFlockCollectionTests(unittest.TestCase):
     def collect(self, row, tests):
         request, receipts, tests, output, status = self.stage(row, tests)
         code = evidence.main(["collect", "--request", str(request), "--receipts", str(receipts), "--tests", str(tests),
-                              "--output", str(output), "--status", str(status), "--provider-pin", PIN])
+                              "--output", str(output), "--status", str(status)])
         return code, json.loads(status.read_text()), output
 
     def test_both_rows_collect_the_current_recorder_output(self):
@@ -145,10 +145,10 @@ class SharedFlockCollectionTests(unittest.TestCase):
                 self.assertEqual(json.loads((output / "tests.json").read_text()), recorded)
 
     def test_a_record_without_the_exact_selection_is_refused(self):
-        legacy = recorded_gate(flock.SELECTOR, [flock.TEST], [flock.TEST], [flock.TEST])
-        del legacy["selected"]
+        unselected = recorded_gate(flock.SELECTOR, [flock.TEST], [flock.TEST], [flock.TEST])
+        del unselected["selected"]
         cases = [("no announcement", recorded_gate(flock.SELECTOR, [flock.TEST], None, [flock.TEST]), "required-test-not-passed"),
-                 ("legacy record", legacy, "schema-fields")]
+                 ("record without a selection", unselected, "schema-fields")]
         for name, value, code in cases:
             with self.subTest(name=name):
                 self.assertTrue(value["passed"])

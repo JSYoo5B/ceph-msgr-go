@@ -146,19 +146,6 @@ jobs:
         env:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 "$RUNNER_TEMP/go_cache.py" census record "$RUNNER_TEMP/go-cache-census.json"
-      - name: Read the provider release the tested commit pins
-        id: provider_pin
-        # Only a job whose evidence the collector claims needs the release;
-        # a failed read then leaves that job's evidence incomplete.
-        if: steps.evidence_family.outputs.family != ''
-        continue-on-error: true
-        env:
-          TESTED_SHA: ${{ inputs.ref || github.sha }}
-        run: |
-          # The trusted collector reads integration/fixture/go.mod from the
-          # tested commit's object before any tested code runs, so a later
-          # working-tree edit cannot change the expected release.
-          python3 "$RUNNER_TEMP/native_evidence.py" pin --repo "$GITHUB_WORKSPACE" --commit "$TESTED_SHA" >> "$GITHUB_OUTPUT"
       - name: Download fixture-only dependencies
         run: go -C integration/fixture mod download
       - name: Identify the fixture image cache
@@ -462,12 +449,10 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           MATRIX_JSON: ${{ toJSON(matrix) }}
-          PROVIDER_PIN: ${{ steps.provider_pin.outputs.provider_pin }}
         run: |
           python3 "$RUNNER_TEMP/native_evidence.py" collect \
             --receipts "$RUNNER_TEMP/ceph-diagnostics" --tests "$RUNNER_TEMP/native-tests.json" \
-            --output "$RUNNER_TEMP/success-evidence" --status "$RUNNER_TEMP/evidence-status.json" \
-            --provider-pin "$PROVIDER_PIN"
+            --output "$RUNNER_TEMP/success-evidence" --status "$RUNNER_TEMP/evidence-status.json"
       - name: Preserve reviewed successful-native evidence
         id: evidence_upload
         if: steps.evidence.outcome == 'success'

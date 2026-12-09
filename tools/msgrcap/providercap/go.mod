@@ -3,7 +3,7 @@ module github.com/JSYoo5B/ceph-msgr-go/tools/msgrcap/providercap
 go 1.26.0
 
 require (
-	github.com/JSYoo5B/ceph-testcontainers-go v1.0.1
+	github.com/JSYoo5B/ceph-testcontainers-go v1.2.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 )
 
