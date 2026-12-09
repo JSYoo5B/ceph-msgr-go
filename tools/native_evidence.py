@@ -37,9 +37,8 @@ provider version, fixture-reported profile). A bundle with an architecture
 requires the inspected image's to be it; a bundle without one (an ordinary
 amd64 job, or one recorded before architectures were planned) does not
 constrain it. Every field is required and
-unknown fields are refused. Collection requires the pinned SOURCE, IMAGE and
-PROVIDER_VERSION; verification also admits the provider releases of bundles
-recorded earlier. verify requires an expected run request (--request, or the
+unknown fields are refused. Collection and verification require the pinned
+SOURCE, IMAGE and PROVIDER_VERSION. verify requires an expected run request (--request, or the
 workflow's EXECUTION_SOURCE, TESTED_SHA, CONTROLLER_SHA, RUN_ID, RUN_ATTEMPT
 and MATRIX_JSON) supplied independently of the manifest; the manifest's own
 identity given back establishes only self-consistency.
@@ -88,12 +87,10 @@ GATE_FIELDS = frozenset({"selector", "expected", "selected", "observed", "proble
 LEGACY_GATE_FIELDS = GATE_FIELDS - {"selected"}
 SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
 IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
-# Collection admits only the fixture provider release that integration/fixture
-# pins now. Verification of a retained bundle also admits the earlier releases
-# named by bundles recorded before each move; a bundle never changes release.
+# The fixture provider release that integration/fixture pins; collection and
+# verification admit no other.
 PROVIDER = "github.com/JSYoo5B/ceph-testcontainers-go"
 PROVIDER_VERSION = "v1.2.1"
-RETAINED_PROVIDER_VERSIONS = frozenset({"v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1", PROVIDER_VERSION})
 INPUT_LIMIT = 16 << 20
 FILE_LIMIT = 256 << 10
 TOTAL_LIMIT = 1 << 20
@@ -384,7 +381,7 @@ def validate_runtime(value, ctx):
     need(value["architecture"] in {"amd64", "arm64"}, "observed-architecture")
     need(value["architecture"] == ctx.get(ARCHITECTURE_KEY, value["architecture"]), "architecture-mismatch")
     need(value["daemon_version"] == "ceph version 20.2.4 (%s) tentacle (stable)" % SOURCE, "observed-version")
-    need(value["provider_version"] in RETAINED_PROVIDER_VERSIONS, "provider-mismatch")
+    need(value["provider_version"] == PROVIDER_VERSION, "provider-mismatch")
     names = {"key", "service", "mode", "family", "runtime", "osd", "osd_profile", "osd_store", "osd_replicas"}
     keys(value["fixture_reported_profile"], names)
     need(value["fixture_reported_profile"] == {key: ctx["profile"][key] for key in names}, "fixture-profile-mismatch")

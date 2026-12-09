@@ -4,7 +4,6 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -253,13 +252,11 @@ class NativeEvidenceTests(unittest.TestCase):
         self.write(self.receipts / "fixture-manifest.json", self.raw["fixture-manifest.json"])
         self.assertEqual(self.collect()["observed"]["provider_version"], "v1.2.1")
 
-    def test_verification_admits_only_the_named_retained_provider_releases(self):
+    def test_verification_admits_only_the_pinned_provider_release(self):
         ctx = evidence.context(self.request)
         observed = self.collect()["observed"]
-        self.assertEqual(evidence.RETAINED_PROVIDER_VERSIONS, {"v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1", "v1.2.1"})
-        for version in ("v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1", "v1.2.1"):
-            evidence.validate_runtime(dict(observed, provider_version=version), ctx)
-        for version in ("v0.2.0", "v0.6.0", "v1.0.0", "v1.1.0", "v1.2.0", "", "main"):
+        evidence.validate_runtime(dict(observed, provider_version=evidence.PROVIDER_VERSION), ctx)
+        for version in ("v0.3.0", "v1.0.1", "v1.2.0", "v1.3.0", "", "main"):
             with self.subTest(version=version), self.assertRaisesRegex(evidence.EvidenceError, "provider-mismatch"):
                 evidence.validate_runtime(dict(observed, provider_version=version), ctx)
 
@@ -343,33 +340,6 @@ class NativeEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence.main(["collect", "--request", str(request), "--receipts", str(self.receipts),
                                         "--tests", str(self.tests), "--output", str(self.output), "--status", str(status)]), 1)
         self.assertEqual(json.loads(status.read_text())["test_result"], "unknown")
-
-    def test_retained_native_bundle_matches_the_independently_recorded_run(self):
-        request = {"execution_source": "linux-runner", "tested_sha": "b537120efe464d9f21f76fe3fd9f5152cd91e4fc",
-                   "controller_sha": "b537120efe464d9f21f76fe3fd9f5152cd91e4fc", "run_id": 2026102301, "attempt": 1,
-                   "matrix": dict(capsend.PROFILES[0], scenario=capsend.scenario_id(capsend.PROFILES[0]))}
-        path = scenario_plan.ROOT / ".github/scenarios/testdata/cap-send-native-v1"
-        try:
-            manifest = evidence.verify(path, evidence.context(request))
-        except evidence.EvidenceError as error:
-            # Preserve checkout-byte diagnostics without normalizing evidence or
-            # changing the independently recorded manifest's hashes.
-            records = json.loads((path / "manifest.json").read_bytes())["files"]
-            diagnostic = []
-            for record in records:
-                data = (path / record["name"]).read_bytes()
-                diagnostic.append({"name": record["name"], "recorded_size": record["size"], "size": len(data),
-                                   "recorded_sha256": record["sha256"], "sha256": hashlib.sha256(data).hexdigest(),
-                                   "crlf": data.count(b"\r\n"), "lf": data.count(b"\n")})
-            relative = [str((path / record["name"]).relative_to(scenario_plan.ROOT)).replace("\\", "/") for record in records]
-            attributes = subprocess.run(["git", "check-attr", "text", "eol", "--", *relative], cwd=scenario_plan.ROOT,
-                                        capture_output=True, text=True, check=False)
-            self.fail("retained bundle failed %s; checkout bytes=%s; attributes=%s" %
-                      (error, json.dumps(diagnostic, sort_keys=True), attributes.stdout.strip()))
-        self.assertEqual(manifest["total_bytes"], 3348)
-        caps = json.loads((path / "cap-send.json").read_text())
-        self.assertEqual([flush["tid"] for flush in caps["flushes"]], [6, 7])
-        self.assertEqual((caps["object_requests_before"], caps["object_requests_after"]), (177, 177))
 
     def test_workflow_keeps_the_collector_trusted_and_the_output_scope_closed(self):
         text = scenario_plan.NATIVE_WORKFLOW.read_text(encoding="utf-8")
