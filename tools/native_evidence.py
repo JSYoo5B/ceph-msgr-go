@@ -107,7 +107,7 @@ IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997
 # Verification of a retained bundle also admits the earlier releases named by
 # bundles recorded before each move; a bundle never changes release.
 PROVIDER = "github.com/JSYoo5B/ceph-testcontainers-go"
-COLLECTABLE_PROVIDER_VERSIONS = frozenset({"v0.5.0", "v1.0.1"})
+COLLECTABLE_PROVIDER_VERSIONS = frozenset({"v0.5.0", "v1.0.1", "v1.2.1"})
 RETAINED_PROVIDER_VERSIONS = frozenset({"v0.3.0", "v0.4.0"}) | COLLECTABLE_PROVIDER_VERSIONS
 PIN_LIMIT = 64 << 10
 INPUT_LIMIT = 16 << 20

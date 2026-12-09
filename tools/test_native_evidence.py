@@ -247,11 +247,12 @@ class NativeEvidenceTests(unittest.TestCase):
         # The trusted controller and the tested revision can pin different
         # collectable releases during a provider move. The receipt must
         # report the tested revision's pin, never the controller's.
-        self.assertEqual(evidence.COLLECTABLE_PROVIDER_VERSIONS, {"v0.5.0", "v1.0.1"})
+        self.assertEqual(evidence.COLLECTABLE_PROVIDER_VERSIONS, {"v0.5.0", "v1.0.1", "v1.2.1"})
         for pin in sorted(evidence.COLLECTABLE_PROVIDER_VERSIONS):
             others = sorted(evidence.COLLECTABLE_PROVIDER_VERSIONS - {pin})
             for field, value in [("provider_version", other) for other in others] + [
-                    ("provider_version", "v0.3.0"), ("provider_version", "v1.0.0"), ("provider_version", ""),
+                    ("provider_version", "v0.3.0"), ("provider_version", "v1.0.0"), ("provider_version", "v1.2.0"),
+                    ("provider_version", ""),
                     ("provider", "example.org/other-provider")]:
                 data = dict(self.raw["fixture-manifest.json"], provider_version=pin) | {field: value}
                 self.write(self.receipts / "fixture-manifest.json", data)
@@ -263,7 +264,7 @@ class NativeEvidenceTests(unittest.TestCase):
                 name.unlink()
             self.output.rmdir()
         self.write(self.receipts / "fixture-manifest.json", dict(self.raw["fixture-manifest.json"], provider_version="v1.0.0"))
-        for pin in ("v1.0.0", "v0.4.0", "", None):
+        for pin in ("v1.0.0", "v1.2.0", "v0.4.0", "", None):
             with self.subTest(pin=pin), self.assertRaisesRegex(evidence.EvidenceError, "provider-pin"):
                 self.collect(pin)
         self.write(self.receipts / "fixture-manifest.json", self.raw["fixture-manifest.json"])
@@ -312,6 +313,7 @@ class NativeEvidenceTests(unittest.TestCase):
             "indirect comment": "module m\nrequire (\n\t%s v1.0.1 // indirect\n)\n" % module,
             "quoted path and release": 'module m\nrequire "%s" "v1.0.1"\n' % module,
             "replace of another module": "module m\nrequire %s v1.0.1\nreplace other.example/x => ../x\n" % module,
+            "current release": "module m\nrequire %s v1.2.1\n" % module,
         }
         for name, text in good.items():
             with self.subTest(name):
@@ -319,6 +321,7 @@ class NativeEvidenceTests(unittest.TestCase):
         bad = {
             "missing": "module m\nrequire other.example/x v1.2.3\n",
             "unknown release": "module m\nrequire %s v1.0.0\n" % module,
+            "earlier minor release": "module m\nrequire %s v1.2.0\n" % module,
             "two requirements": "module m\nrequire %s v0.5.0\nrequire %s v1.0.1\n" % (module, module),
             "no release": "module m\nrequire (\n\t%s\n)\n" % module,
             "replace line": "module m\nrequire %s v1.0.1\nreplace %s => ../ctg\n" % (module, module),
@@ -381,10 +384,10 @@ class NativeEvidenceTests(unittest.TestCase):
     def test_verification_admits_only_the_named_retained_provider_releases(self):
         ctx = evidence.context(self.request)
         observed = self.collect()["observed"]
-        self.assertEqual(evidence.RETAINED_PROVIDER_VERSIONS, {"v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1"})
-        for version in ("v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1"):
+        self.assertEqual(evidence.RETAINED_PROVIDER_VERSIONS, {"v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1", "v1.2.1"})
+        for version in ("v0.3.0", "v0.4.0", "v0.5.0", "v1.0.1", "v1.2.1"):
             evidence.validate_runtime(dict(observed, provider_version=version), ctx)
-        for version in ("v0.2.0", "v0.6.0", "v1.0.0", "", "main"):
+        for version in ("v0.2.0", "v0.6.0", "v1.0.0", "v1.1.0", "v1.2.0", "", "main"):
             with self.subTest(version=version), self.assertRaisesRegex(evidence.EvidenceError, "provider-mismatch"):
                 evidence.validate_runtime(dict(observed, provider_version=version), ctx)
 
