@@ -4,8 +4,8 @@ github.com/AdaLogics/go-fuzz-headers v0.0.0-20240806141605-e8a1dd7889d6 h1:He8af
 github.com/AdaLogics/go-fuzz-headers v0.0.0-20240806141605-e8a1dd7889d6/go.mod h1:8o94RPi1/7XTJvwPpRSzSUedZrtlirdB3r9Z20bi2f8=
 github.com/Azure/go-ansiterm v0.0.0-20261013165250-51075c6ea6bc h1:58s5YzGPNAP7+e1uemaL0ax/NPSeJOHdRpRIowd+JDk=
 github.com/Azure/go-ansiterm v0.0.0-20261013165250-51075c6ea6bc/go.mod h1:DMNF6Kxv+EcuUvVuNkvC3f+BjEEmc/Fn9aU+qiD8zpU=
-github.com/JSYoo5B/ceph-testcontainers-go v1.0.1 h1:oZp8gS0n3uJCXBPiljbMwOtCgeKbZmyRufZAiIj5suI=
-github.com/JSYoo5B/ceph-testcontainers-go v1.0.1/go.mod h1:CCZnMopTWMbaEU75sBI5eHXaSvUrEQOba2NINiJS9z8=
+github.com/JSYoo5B/ceph-testcontainers-go v1.2.1 h1:+6JUU4E1YYvpffT1hdEiV0KhucyyPMxkK6cmLSzJV+A=
+github.com/JSYoo5B/ceph-testcontainers-go v1.2.1/go.mod h1:CCZnMopTWMbaEU75sBI5eHXaSvUrEQOba2NINiJS9z8=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
