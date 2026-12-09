@@ -182,7 +182,11 @@ type LosslessConfig struct {
 	// 15 s, native ms_initial_backoff and ms_max_backoff).
 	InitialBackoff, MaxBackoff time.Duration
 	// MaxQueued bounds a link's queued and unacknowledged messages;
-	// MaxInboundMessages and MaxInboundBytes its undelivered inbound ones.
+	// MaxInboundMessages and MaxInboundBytes its undelivered inbound ones
+	// (defaults 64 and MessageLimit). Each inbound message counts its
+	// segments plus 64 bytes. The byte bound refuses a message only behind
+	// others: one that MessageLimit admitted is always queued when nothing
+	// is undelivered.
 	MaxQueued, MaxInboundMessages, MaxInboundBytes int
 	// NoResetCheck selects native lossless_peer instead of
 	// lossless_peer_reuse: a reconnect with a different client cookie is
@@ -1583,7 +1587,7 @@ func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
 		return true // written again after a resumption
 	}
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
-	if len(l.inbound) >= cfg.MaxInboundMessages || l.inboundTotal+size > cfg.MaxInboundBytes {
+	if len(l.inbound) >= cfg.MaxInboundMessages || len(l.inbound) > 0 && l.inboundTotal+size > cfg.MaxInboundBytes {
 		l.closeLocked(fmt.Errorf("%w: %w", ErrLinkOverflow, wire.ErrLimit))
 		return true
 	}

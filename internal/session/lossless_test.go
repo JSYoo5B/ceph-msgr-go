@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -316,6 +317,44 @@ func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
 	sendAcked(t, la, ping(2))
 	if m := next(t, lb); m.Generation != 2 || m.Message.Sequence != 1 {
 		t.Fatalf("delivery after restart %+v", m)
+	}
+}
+
+// A message the frame reader admitted, of exactly MessageLimit, is
+// delivered under the default byte bound when nothing else is undelivered;
+// a second one behind it still overflows that bound.
+func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
+	key := acceptTestKey(cephx.AES, 0x45)
+	a := newMonEndpoint(t, 0, key, nil)
+	b := newMonEndpoint(t, 1, key, nil)
+	la := a.dial(t, b)
+	lb := b.published(t)
+	largest := func(n byte) msgr.MessageData {
+		m := ping(n)
+		m.Front = bytes.Repeat([]byte{n}, int(b.config.MessageLimit)-41)
+		return m
+	}
+	if m := largest(1); m.FrameSize() != uint64(b.config.MessageLimit) {
+		t.Fatalf("frame size %d", m.FrameSize())
+	}
+	sendAcked(t, la, largest(1))
+	if m := next(t, lb); m.Message.Sequence != 1 || len(m.Message.Front) != int(b.config.MessageLimit)-41 {
+		t.Fatalf("delivered %d bytes at sequence %d", len(m.Message.Front), m.Message.Sequence)
+	}
+	sendAcked(t, la, largest(2))
+	if _, err := la.Send(context.Background(), la.Identity().Generation, largest(3)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-lb.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a second undelivered maximum frame did not overflow the byte bound")
+	}
+	if m := next(t, lb); m.Message.Sequence != 2 {
+		t.Fatalf("accepted message lost: sequence %d", m.Message.Sequence)
+	}
+	if _, err := lb.Next(context.Background()); !errors.Is(err, ErrLinkOverflow) {
+		t.Fatalf("terminal cause %v", err)
 	}
 }
 
