@@ -114,11 +114,11 @@ class NativeEvidenceTests(unittest.TestCase):
         for row in rows:
             request = dict(self.request, matrix=dict(row["params"], scenario=row["id"]))
             self.assertIn(evidence.context(request)["profile"], capsend.PROFILES)
-        # The rows declare their fixture capability; evidence recorded
-        # before the declaration (no capabilities field) keeps its context.
+        # The rows declare their fixture capability; the context a manifest
+        # records has none, so a matrix without it resolves to the same profile.
         self.assertEqual({row["params"].get("capabilities") for row in rows}, {capsend.CAPABILITIES})
-        legacy = dict(self.request, matrix={key: value for key, value in rows[0]["params"].items() if key != "capabilities"} | {"scenario": rows[0]["id"]})
-        self.assertIn(evidence.context(legacy)["profile"], capsend.PROFILES)
+        missing = dict(self.request, matrix={key: value for key, value in rows[0]["params"].items() if key != "capabilities"} | {"scenario": rows[0]["id"]})
+        self.assertIn(evidence.context(missing)["profile"], capsend.PROFILES)
         for field, value in (("scenario", "arbitrary"), ("test_run", "^TestOther$"), ("mode", "secure"),
                              ("image", "quay.io/ceph/ceph:latest"), ("unknown", "1"), ("capabilities", "exclusive-mds-cephfs"),
                              ("capabilities", "")):
@@ -172,11 +172,11 @@ class NativeEvidenceTests(unittest.TestCase):
         # exact selection: a revision from before announcements, and a
         # selection that also names a skipped test.
         other = "TestCephOtherIntegration"
-        legacy = {key: value for key, value in self.recorded.items() if key != "selected"}
+        unselected = {key: value for key, value in self.recorded.items() if key != "selected"}
         shutil.rmtree(self.output)
         for name, value, code in (
                 ("no announcement", recorded_gate(capsend.SELECTOR, [capsend.TEST], None, [capsend.TEST]), "required-test-not-passed"),
-                ("legacy record", legacy, "schema-fields")):
+                ("record without a selection", unselected, "schema-fields")):
             with self.subTest(name=name):
                 self.assertTrue(value["passed"])
                 self.write(self.tests, value)
@@ -193,7 +193,7 @@ class NativeEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(evidence.EvidenceError, "required-test-not-passed"):
             self.collect()
 
-    def test_retained_versions_are_distinguished_explicitly(self):
+    def test_only_the_current_schema_version_verifies(self):
         self.collect()
         ctx = evidence.context(self.request)
         manifest_path, tests_path = self.output / "manifest.json", self.output / "tests.json"
@@ -211,13 +211,10 @@ class NativeEvidenceTests(unittest.TestCase):
             manifest["total_bytes"] = sum(record["size"] for record in manifest["files"])
             self.write(manifest_path, manifest)
 
-        legacy = {key: value for key, value in current.items() if key != "selected"}
-        # A version 1 bundle keeps the record from before the selection was retained.
-        retain(1, legacy)
-        self.assertEqual(evidence.verify(self.output, ctx)["schema_version"], 1)
-        for version, tests, code in ((1, current, "schema-fields"), (2, legacy, "schema-fields"),
+        unselected = {key: value for key, value in current.items() if key != "selected"}
+        for version, tests, code in ((1, unselected, "schema-version"), (1, current, "schema-version"), (2, unselected, "schema-fields"),
                                      (2, dict(current, selected=[]), "required-test-not-passed"),
-                                     (3, current, "schema-version"), (0, legacy, "schema-version")):
+                                     (3, current, "schema-version"), (0, unselected, "schema-version")):
             retain(version, tests)
             with self.subTest(version=version, tests=sorted(tests)), self.assertRaisesRegex(evidence.EvidenceError, code):
                 evidence.verify(self.output, ctx)

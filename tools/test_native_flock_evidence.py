@@ -145,10 +145,10 @@ class SharedFlockCollectionTests(unittest.TestCase):
                 self.assertEqual(json.loads((output / "tests.json").read_text()), recorded)
 
     def test_a_record_without_the_exact_selection_is_refused(self):
-        legacy = recorded_gate(flock.SELECTOR, [flock.TEST], [flock.TEST], [flock.TEST])
-        del legacy["selected"]
+        unselected = recorded_gate(flock.SELECTOR, [flock.TEST], [flock.TEST], [flock.TEST])
+        del unselected["selected"]
         cases = [("no announcement", recorded_gate(flock.SELECTOR, [flock.TEST], None, [flock.TEST]), "required-test-not-passed"),
-                 ("legacy record", legacy, "schema-fields")]
+                 ("record without a selection", unselected, "schema-fields")]
         for name, value, code in cases:
             with self.subTest(name=name):
                 self.assertTrue(value["passed"])

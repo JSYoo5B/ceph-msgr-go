@@ -91,7 +91,7 @@ def project(receipts, tests, ctx):
 
 
 def validate(payloads, ctx):
-    validate_tests(payloads["tests.json"], ctx["schema_version"], ctx["profile"])
+    validate_tests(payloads["tests.json"], ctx["profile"])
     validate_soak(payloads["soak.json"], ctx)
     validate_cleanup(payloads["cleanup.json"], labels(ctx["profile"]))
     validate_receipts(payloads["receipts.json"], payloads["soak.json"], labels(ctx["profile"]))
@@ -136,19 +136,17 @@ def selected_tests(value):
     need(isinstance(value, list) and len(value) == len(pairs) and all(pair in value for pair in pairs), "required-test-not-passed")
 
 
-def validate_tests(value, version, profile=PROFILE):
-    """The retained record: version 1 predates the retained announced selection."""
+def validate_tests(value, profile=PROFILE):
+    """The retained record of the row's required tests and announced selection."""
     label = long_label(profile)
     if label:
-        evidence.tests_projection(value, TESTS[label], version)
+        evidence.tests_projection(value, TESTS[label])
         return
-    need(version in evidence.RETAINED_SCHEMA_VERSIONS, "schema-version")
     wanted = {"selector": "", "fixture_selector": SELECTOR, "passed": True,
               "required": [{"suite": "api", "test": TESTS[label], "result": "PASS"} for label in LABELS]}
-    if version == 2:
-        keys(value, set(wanted) | {"selected"})
-        selected_tests(value["selected"])
-        wanted["selected"] = value["selected"]
+    keys(value, set(wanted) | {"selected"})
+    selected_tests(value["selected"])
+    wanted["selected"] = value["selected"]
     keys(value, set(wanted))
     need(value == wanted, "required-test-not-passed")
 

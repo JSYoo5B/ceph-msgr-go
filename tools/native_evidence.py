@@ -35,8 +35,7 @@ size and SHA-256 of each payload file), tests.json
 (see SCHEMA_VERSION) and runtime.json (inspected image ID and architecture, native daemon version,
 fixture-reported profile). A bundle with an architecture
 requires the inspected image's to be it; a bundle without one (an ordinary
-amd64 job, or one recorded before architectures were planned) does not
-constrain it. Every field is required and
+amd64 job) does not constrain it. Every field is required and
 unknown fields are refused. Collection and verification require the pinned
 SOURCE and IMAGE. verify requires an expected run request (--request, or the
 workflow's EXECUTION_SOURCE, TESTED_SHA, CONTROLLER_SHA, RUN_ID, RUN_ATTEMPT
@@ -71,20 +70,13 @@ import shutil
 import stat
 import sys
 
-# The manifest's schema_version names the shape of the retained tests.json.
-# Version 1 retains the result gate's record from before the gate recorded
-# the fixture's announced selection; version 2 also retains the announced
-# selection ("selected", tools/native_test_results.py), which collection
-# requires to equal exactly the row's required tests. Collection writes
-# SCHEMA_VERSION only. Verification admits every RETAINED_SCHEMA_VERSIONS
-# member and requires the tests.json shape of the manifest's own version, so
-# a version 1 bundle never carries a selection and a version 2 bundle never
-# lacks one.
+# The manifest's schema_version names the shape of the retained tests.json:
+# the result gate's record with the fixture's announced selection
+# ("selected", tools/native_test_results.py), which must equal exactly the
+# row's required tests. Collection writes it and verification requires it.
 SCHEMA_VERSION = 2
-RETAINED_SCHEMA_VERSIONS = frozenset({1, 2})
 # The fields of the result gate's record (native_test_results.py verify).
 GATE_FIELDS = frozenset({"selector", "expected", "selected", "observed", "problems", "passed"})
-LEGACY_GATE_FIELDS = GATE_FIELDS - {"selected"}
 SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
 IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
 INPUT_LIMIT = 16 << 20
@@ -338,20 +330,16 @@ def validate_context(value):
     need(value == expected, "context-mismatch")
 
 
-def tests_projection(value, test, version=SCHEMA_VERSION):
+def tests_projection(value, test):
     """The gate of a family whose row selects exactly one API parent test.
 
-    The current result gate's record (version 2) must also show that the
-    fixture announced exactly that test as its whole selection; a version 1
-    record is the shape retained before the gate recorded the announcement.
+    The result gate's record must also show that the fixture announced
+    exactly that test as its whole selection.
     """
-    need(version in RETAINED_SCHEMA_VERSIONS, "schema-version")
-    keys(value, GATE_FIELDS if version == 2 else LEGACY_GATE_FIELDS)
-    wanted = {"selector": "^" + test + "$", "expected": [["api", test]],
+    keys(value, GATE_FIELDS)
+    wanted = {"selector": "^" + test + "$", "expected": [["api", test]], "selected": [["api", test]],
               "observed": [{"suite": "api", "test": test, "result": "PASS"}],
               "problems": [], "passed": True}
-    if version == 2:
-        wanted["selected"] = [["api", test]]
     need(value["passed"] is True and value == wanted, "required-test-not-passed")
     return value
 
@@ -411,7 +399,7 @@ def verify(bundle, expected):
     need({item.name for item in bundle.iterdir()} == files | {"manifest.json"}, "bundle-inventory")
     manifest = document(bundle / "manifest.json", FILE_LIMIT)
     keys(manifest, context_keys(manifest) | {"schema_version", "kind", "files", "total_bytes", "observed"})
-    need(type(manifest["schema_version"]) is int and manifest["schema_version"] in RETAINED_SCHEMA_VERSIONS
+    need(type(manifest["schema_version"]) is int and manifest["schema_version"] == SCHEMA_VERSION
          and manifest["kind"] == family.KIND, "schema-version")
     ctx = {key: manifest[key] for key in context_keys(manifest)}
     validate_context(ctx)
@@ -429,8 +417,7 @@ def verify(bundle, expected):
     need(manifest["total_bytes"] == total and total + len(read(bundle / "manifest.json", FILE_LIMIT)) <= TOTAL_LIMIT, "total-limit")
     validate_runtime(payloads["runtime.json"], ctx)
     need(manifest["observed"] == payloads["runtime.json"], "observed-mismatch")
-    # A family validates the retained tests.json in its manifest's version.
-    family.validate(payloads, dict(ctx, schema_version=manifest["schema_version"]))
+    family.validate(payloads, ctx)
     privacy(manifest)
     for value in payloads.values():
         privacy(value)

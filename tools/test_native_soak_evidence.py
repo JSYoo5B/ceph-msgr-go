@@ -530,18 +530,15 @@ class NativeSoakEvidenceTests(unittest.TestCase):
                 self.put(self.tests, dict(self.gate(), **change))
                 self.rejected("required-test-not-passed")
 
-    def test_announced_order_legacy_records_and_retained_versions(self):
+    def test_announced_order_and_records_without_a_selection(self):
         tests = [family.TESTS[label] for label in ("failover", "steady")]
         self.put(self.tests, recorded_gate("", [], tests, tests))
         manifest = self.collect()
         self.assertEqual(json.loads((self.output / "tests.json").read_text())["selected"], [["api", test] for test in tests])
         retained = json.loads((self.output / "tests.json").read_text())
-        legacy = {key: value for key, value in retained.items() if key != "selected"}
-        family.validate_tests(legacy, 1)
-        family.validate_tests(retained, 2)
-        for value, version in ((retained, 1), (legacy, 2), (retained, 3)):
-            with self.subTest(version=version, fields=sorted(value)), self.assertRaises(evidence.EvidenceError):
-                family.validate_tests(value, version)
+        family.validate_tests(retained)
+        with self.assertRaises(evidence.EvidenceError):
+            family.validate_tests({key: value for key, value in retained.items() if key != "selected"})
         self.assertEqual(manifest["schema_version"], 2)
         self.reset_output()
         no_announcement = recorded_gate("", [], None, tests)
