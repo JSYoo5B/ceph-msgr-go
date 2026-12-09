@@ -228,6 +228,10 @@ func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 	if s := b.messenger.State(); s.Peers != 0 {
 		t.Fatalf("a renamed session was kept: %+v", s)
 	}
+	// mds.b saw SERVER_IDENT before mds.a installed the session it admitted;
+	// until then mds.a is replacing that session and answers another
+	// CLIENT_IDENT from mds.b with WAIT, which DialPeer returns.
+	acceptedSessions(t, a.messenger, 1)
 	client, err := b.messenger.DialPeer(bounded(t), aAddresses)
 	if err != nil {
 		t.Fatal(err)
@@ -242,6 +246,25 @@ func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 	in := nextPeer(t, server)
 	if in.Content == nil || in.Content.FindIno.Ino != 1 || in.Identity.PeerName != renames[len(renames)-1] {
 		t.Fatalf("message after the rename %+v from %+v", in.Content, in.Identity)
+	}
+}
+
+// acceptedSessions blocks until n has finished accepting want sessions.
+func acceptedSessions(t *testing.T, n *MDSMessenger, want uint64) {
+	t.Helper()
+	ctx := bounded(t)
+	for {
+		n.mu.Lock()
+		accepted, changed := n.accepted, n.changed
+		n.mu.Unlock()
+		if accepted >= want {
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("accepted sessions: %+v", n.State())
+		}
 	}
 }
 
