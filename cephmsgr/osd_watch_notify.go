@@ -48,6 +48,8 @@ var (
 
 // OSDWatchOptions bounds the retained queue, at most 64 events. The default
 // byte budget is MaxFrameSize; this conservative estimate is not a heap cap.
+// An event is always queued when no other event is undelivered, so the budget
+// never refuses a single event the frame limit admitted.
 // TimeoutSeconds is sent unchanged. The caller owns explicit Ping scheduling;
 // there is no automatic renewal, reconnection or re-registration.
 type OSDWatchOptions struct{ TimeoutSeconds, RegistrationGeneration, MaxBufferedBytes uint32 }
@@ -398,7 +400,9 @@ func (o *OSDConnection) publishWatchEvent(source *session.Session, e osd.WatchEv
 	if w.notifier && w.completionSeen {
 		return nil // Duplicate completion for the same notify ID.
 	}
-	if len(w.queue) >= 64 || size > uint64(w.options.MaxBufferedBytes)-w.bytes {
+	// An event the frame reader admitted always fits an empty queue; the
+	// budget refuses only what would accumulate behind undelivered events.
+	if len(w.queue) >= 64 || len(w.queue) != 0 && w.bytes+size > uint64(w.options.MaxBufferedBytes) {
 		w.finishLocked(ErrOSDWatchOverflow)
 		return nil
 	}

@@ -506,3 +506,45 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 		t.Fatal("canceled registration reconnected")
 	}
 }
+
+// A notify whose frame is exactly MaxFrameSize is queued under the default
+// MaxBufferedBytes (MaxFrameSize) when nothing is queued, although its
+// estimated cost exceeds the budget; a second one still overflows.
+func TestOSDWatchQueuesAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
+	c, peers, _ := osdTestClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-peers
+	w, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := uint64(c.options.MaxFrameSize)
+	event := func(id uint64) msgr.MessageData {
+		base := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, nil, nil).FrameSize()
+		m := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, make([]byte, limit-base), nil)
+		if m.FrameSize() != limit {
+			t.Fatal("frame size", m.FrameSize(), limit)
+		}
+		return m
+	}
+	if err := o.handleWatch(o.session, event(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.handleWatch(o.session, event(2)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.Next(ctx); err != nil || got.NotifyID != 1 || uint64(len(got.RawFront)) != limit-41 {
+		t.Fatal("maximum frame not delivered", got.NotifyID, err)
+	}
+	if _, err := w.Next(ctx); !errors.Is(err, ErrOSDWatchOverflow) {
+		t.Fatal("second maximum frame admitted", err)
+	}
+	if err := o.session.Err(); err != nil {
+		t.Fatal("stream overflow damaged shared session", err)
+	}
+}
