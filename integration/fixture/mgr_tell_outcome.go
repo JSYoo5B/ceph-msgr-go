@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 // Closed, test-only native observations of one manager-local runtime option.
@@ -80,7 +82,7 @@ type mgrTellManager struct {
 	Available  bool     `json:"available"`
 	ActiveName string   `json:"active_name"`
 	ActiveGID  uint64   `json:"active_gid"`
-	Epoch      uint32   `json:"epoch"`
+	Epoch      uint64   `json:"epoch"`
 	Standbys   []string `json:"standbys"`
 }
 
@@ -164,7 +166,7 @@ func (o mgrTellOwner) incarnation(read mgrTellManager) bool {
 // mgrTellBackend is the native surface of one request: a fresh MgrMap read and
 // one admin-socket command of one owned manager.
 type mgrTellBackend struct {
-	managerMap  func(context.Context) (managerPreparationMap, error)
+	managerMap  func(context.Context) (ceph.ManagerStatus, error)
 	adminSocket func(ctx context.Context, target string, args ...string) ([]byte, error)
 }
 

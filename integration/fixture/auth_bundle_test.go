@@ -18,8 +18,8 @@ const authBundleTestSecret = "AQBnever-log-this-key-material=="
 
 type fakeAuthBundleSources struct {
 	mu        sync.Mutex
-	state     managerPreparationMap
-	stateNext *managerPreparationMap
+	state     ceph.ManagerStatus
+	stateNext *ceph.ManagerStatus
 	started   map[string]string
 	tell      ceph.NativeCommandResult
 	tellErr   error
@@ -56,10 +56,10 @@ func (f *fakeAuthBundleSources) AdminSocket(ctx context.Context, daemon string, 
 	}
 	return nil, errors.New("invalid command")
 }
-func (f *fakeAuthBundleSources) ManagerMap(ctx context.Context) (managerPreparationMap, error) {
+func (f *fakeAuthBundleSources) ManagerMap(ctx context.Context) (ceph.ManagerStatus, error) {
 	f.record("mgr dump")
 	if err := f.wait(ctx); err != nil {
-		return managerPreparationMap{}, err
+		return ceph.ManagerStatus{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

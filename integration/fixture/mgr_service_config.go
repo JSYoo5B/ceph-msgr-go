@@ -33,7 +33,7 @@ type mgrServiceConfigAction struct {
 type mgrServiceConfigScope struct {
 	Manager  string                           `json:"manager"`
 	GID      uint64                           `json:"gid"`
-	Epoch    uint32                           `json:"epoch"`
+	Epoch    uint64                           `json:"epoch"`
 	Baseline map[string]mgrServiceConfigValue `json:"baseline"`
 	Current  map[string]mgrServiceConfigValue `json:"current"`
 	Actions  []mgrServiceConfigAction         `json:"actions"`

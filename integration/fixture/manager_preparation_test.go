@@ -91,7 +91,7 @@ func TestManagerFailoverReadyRequiresExactOwnedActiveAndStandby(t *testing.T) {
 }
 
 type managerPreparationFrame struct {
-	state   managerPreparationMap
+	state   ceph.ManagerStatus
 	lines   map[string]string
 	refused map[string][]uint64 // MON-attributed reclaim refusals per daemon.
 }
@@ -104,8 +104,8 @@ type fakeManagerPreparation struct {
 	startErr error
 }
 
-func managerMap(epoch uint32, active, standby uint64) managerPreparationMap {
-	state := managerPreparationMap{Epoch: epoch}
+func managerMap(epoch uint64, active, standby uint64) ceph.ManagerStatus {
+	state := ceph.ManagerStatus{Epoch: epoch}
 	if active != 0 {
 		state.Available, state.ActiveName, state.ActiveGID = true, "a", active
 	}
@@ -125,7 +125,7 @@ func (f *fakeManagerPreparation) backend() managerPreparationBackend {
 			frame := f.frames[f.index]
 			return managerRefusal{Line: frame.lines[name], Refused: frame.refused[name]}, ctx.Err()
 		},
-		observe: func(ctx context.Context) (managerPreparationMap, error) {
+		observe: func(ctx context.Context) (ceph.ManagerStatus, error) {
 			f.events = append(f.events, "map")
 			return f.frames[f.index].state, ctx.Err()
 		},
@@ -271,7 +271,7 @@ func TestManagerPreparationCancelledLateHealthyObservationCannotPublishReadiness
 	defer cancel()
 	f := fakeManagerPreparation{frames: []managerPreparationFrame{{state: managerMap(44, 100, 200)}}}
 	backend := f.backend()
-	backend.observe = func(context.Context) (managerPreparationMap, error) {
+	backend.observe = func(context.Context) (ceph.ManagerStatus, error) {
 		cancel()
 		return managerMap(44, 100, 200), nil
 	}

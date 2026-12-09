@@ -25,19 +25,13 @@ func managerFailoverReady(status ceph.ManagerStatus, names map[string]bool) bool
 // preparation budget silently.
 const nativeManagerMapTimeout = 15 * time.Second
 
-// observeManagerMap reads the MgrMap with its epoch. Observer.ManagerStatus
-// runs the same native `mgr dump` through the same CLI path and decodes the
-// same ceph.ManagerStatus, but drops the epoch that the MGR receipts record and
-// compare, so the read stays here. The provider kept this native read rather
-// than adding the epoch (JSYoo5B/ceph-testcontainers-go#540).
-func (c *fixtureCluster) observeManagerMap(ctx context.Context) (managerPreparationMap, error) {
+// observeManagerMap reads the MgrMap, with its epoch, through
+// Observer.ManagerStatus within nativeManagerMapTimeout.
+func (c *fixtureCluster) observeManagerMap(ctx context.Context) (ceph.ManagerStatus, error) {
 	call, cancel := context.WithTimeout(ctx, nativeManagerMapTimeout)
 	defer cancel()
-	data, err := c.cluster.Ceph(call, "mgr", "dump", "--format", "json")
-	var state managerPreparationMap
-	if err == nil {
-		err = json.Unmarshal(data, &state)
-	} else if call.Err() != nil && ctx.Err() == nil {
+	state, err := observe(c.cluster).ManagerStatus(call)
+	if err != nil && call.Err() != nil && ctx.Err() == nil {
 		err = fmt.Errorf("native mgr dump exceeded %v: %w", nativeManagerMapTimeout, err)
 	}
 	return state, err

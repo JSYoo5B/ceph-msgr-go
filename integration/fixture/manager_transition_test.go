@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 func transitionTestFrozen() transitionFrozen {
@@ -59,7 +61,7 @@ func TestClassifyTransitionSampleRequiresNewRegistrationsWithBeacons(t *testing.
 		"not restarted":          {transitionTestSample(restarted, beacons, transitionInstance{Name: "a", Status: queryComplete, ContainerID: "cid-a", StartedAt: "t0-a", Running: true}, transitionInstance{Name: "b", Status: queryComplete, ContainerID: "cid-b", StartedAt: "t1-b", Running: true}), samplePending, "container of mgr.a"},
 		"container replaced":     {transitionTestSample(restarted, beacons, transitionInstance{Name: "a", Status: queryComplete, ContainerID: "other", StartedAt: "t1-a", Running: true}, transitionInstance{Name: "b", Status: queryComplete, ContainerID: "cid-b", StartedAt: "t1-b", Running: true}), sampleViolated, "replaced"},
 		"unowned active":         {transitionTestSample(selectTransitionMap(gateState("x", 1, "a", 4410), nil), beacons), sampleViolated, "unowned"},
-		"failed map read":        {transitionSample{Before: selectTransitionMap(managerPreparationMap{}, errors.New("exec ceph: exit 1")), After: restarted}, sampleIncomplete, "mgr dump"},
+		"failed map read":        {transitionSample{Before: selectTransitionMap(ceph.ManagerStatus{}, errors.New("exec ceph: exit 1")), After: restarted}, sampleIncomplete, "mgr dump"},
 		"failed sessions read": {func() transitionSample {
 			s := accepted
 			s.Monitors = append([]monitorManagerSessions(nil), s.Monitors...)
@@ -67,7 +69,7 @@ func TestClassifyTransitionSampleRequiresNewRegistrationsWithBeacons(t *testing.
 			return s
 		}(), sampleIncomplete, "sessions of mon.b"},
 		"missing MON observation":    {func() transitionSample { s := accepted; s.Monitors = s.Monitors[:2]; return s }(), sampleIncomplete, "2 of 3 MONs"},
-		"malformed map is no answer": {transitionSample{Before: selectTransitionMap(managerPreparationMap{}, nil), After: restarted}, sampleIncomplete, "mgr dump"},
+		"malformed map is no answer": {transitionSample{Before: selectTransitionMap(ceph.ManagerStatus{}, nil), After: restarted}, sampleIncomplete, "mgr dump"},
 	} {
 		state, reason := classifyTransitionSample(frozen, managers, monitors, test.sample)
 		if state != test.state || !strings.Contains(reason, test.reason) {
@@ -78,10 +80,10 @@ func TestClassifyTransitionSampleRequiresNewRegistrationsWithBeacons(t *testing.
 
 func TestAwaitTransitionKeepsBoundedReceipt(t *testing.T) {
 	frozen := transitionTestFrozen()
-	maps := []managerPreparationMap{gateState("a", 4161, "b", 4170), gateState("a", 4161, "b", 4170), gateState("b", 4400, "a", 4410), gateState("b", 4400, "a", 4410)}
+	maps := []ceph.ManagerStatus{gateState("a", 4161, "b", 4170), gateState("a", 4161, "b", 4170), gateState("b", 4400, "a", 4410), gateState("b", 4400, "a", 4410)}
 	reads := 0
 	backend := transitionBackend{
-		managerMap: func(context.Context) (managerPreparationMap, error) {
+		managerMap: func(context.Context) (ceph.ManagerStatus, error) {
 			state := maps[min(reads, len(maps)-1)]
 			reads++
 			return state, nil
@@ -128,7 +130,7 @@ func TestAwaitTransitionKeepsBoundedReceipt(t *testing.T) {
 		t.Fatal("violation did not fail at once", err, receipt.Result)
 	}
 	if _, err := freezeTransition(context.Background(), transitionBackend{
-		managerMap: func(context.Context) (managerPreparationMap, error) { return gateState("a", 1, "b", 2), nil },
+		managerMap: func(context.Context) (ceph.ManagerStatus, error) { return gateState("a", 1, "b", 2), nil },
 		instance: func(_ context.Context, name string) transitionInstance {
 			return transitionInstance{Name: name, Status: queryFailed, Error: "inspect failed"}
 		},

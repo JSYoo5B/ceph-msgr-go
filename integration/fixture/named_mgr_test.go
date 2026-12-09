@@ -27,22 +27,22 @@ func TestNamedManagerOracleRejectsUnboundedSelectorsBeforeNativeWork(t *testing.
 }
 
 func TestNamedManagerOracleAfterRequiresNewAvailableIdentity(t *testing.T) {
-	initial := managerPreparationMap{ManagerStatus: ceph.ManagerStatus{Available: true, ActiveName: "a", ActiveGID: 100}, Epoch: 2}
+	initial := ceph.ManagerStatus{Available: true, ActiveName: "a", ActiveGID: 100, Epoch: 2}
 	baseline := namedManagerOracleReceipt{Phase: "before", Before: initial, After: initial}
 	if !namedManagerOracleReady(initial, nil) || namedManagerOracleReady(initial, &baseline) {
 		t.Fatal("initial identity accepted as replacement")
 	}
-	for _, current := range []managerPreparationMap{
-		{ManagerStatus: ceph.ManagerStatus{Available: false, ActiveName: "b", ActiveGID: 101}, Epoch: 3},
-		{ManagerStatus: ceph.ManagerStatus{Available: true, ActiveName: "a", ActiveGID: 101}, Epoch: 3},
-		{ManagerStatus: ceph.ManagerStatus{Available: true, ActiveName: "b", ActiveGID: 100}, Epoch: 3},
-		{ManagerStatus: ceph.ManagerStatus{Available: true, ActiveName: "b", ActiveGID: 101}, Epoch: 2},
+	for _, current := range []ceph.ManagerStatus{
+		{Available: false, ActiveName: "b", ActiveGID: 101, Epoch: 3},
+		{Available: true, ActiveName: "a", ActiveGID: 101, Epoch: 3},
+		{Available: true, ActiveName: "b", ActiveGID: 100, Epoch: 3},
+		{Available: true, ActiveName: "b", ActiveGID: 101, Epoch: 2},
 	} {
 		if namedManagerOracleReady(current, &baseline) {
 			t.Fatal("accepted stale or incomplete replacement", current)
 		}
 	}
-	current := managerPreparationMap{ManagerStatus: ceph.ManagerStatus{Available: true, ActiveName: "b", ActiveGID: 101}, Epoch: 3}
+	current := ceph.ManagerStatus{Available: true, ActiveName: "b", ActiveGID: 101, Epoch: 3}
 	if !namedManagerOracleReady(current, &baseline) {
 		t.Fatal("rejected available replacement")
 	}
