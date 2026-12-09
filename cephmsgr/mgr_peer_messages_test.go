@@ -194,6 +194,31 @@ func commandMessage(seq, tid uint64, family uint16, input []byte) msgr.MessageDa
 	return msgr.MessageData{Sequence: seq, Transaction: tid, Type: family, Version: 1, CompatVersion: 1, Front: front, Data: input}
 }
 
+// A message of exactly MaxFrameSize, raw or decoded (counted twice), is
+// delivered under the default MaxBufferedBytes when nothing else is
+// undelivered, rather than overflowing that bound on its own.
+func TestMgrPeerDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
+	const frame = 64 << 10
+	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxFrameSize: frame})
+	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
+	raw := msgr.MessageData{Sequence: 1, Type: rawOnlyType, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{1}, frame-41)}
+	command := commandMessage(2, 5, msgr.MgrCommandMessage, nil)
+	command.Data = bytes.Repeat([]byte{2}, frame-41-len(command.Front))
+	for _, m := range []msgr.MessageData{raw, command} {
+		if m.FrameSize() != frame {
+			t.Fatalf("frame size %d", m.FrameSize())
+		}
+	}
+	o.message(t, raw)
+	if m := nextMessage(t, p); len(m.Front) != frame-41 {
+		t.Fatalf("raw message of %d bytes", len(m.Front))
+	}
+	o.message(t, command)
+	if m := nextMessage(t, p); m.Command == nil || len(m.Command.Input) != len(command.Data) {
+		t.Fatalf("decoded command %+v", m.Command)
+	}
+}
+
 func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9001})
