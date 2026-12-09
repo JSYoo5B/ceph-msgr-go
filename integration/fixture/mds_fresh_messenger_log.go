@@ -19,7 +19,7 @@ import (
 // connections. Requests are "<id> <label> <action> [<endpoint>]":
 //
 //	debug-on        open one override.SetDebugLevel window of debug_ms 5/5
-//	                on that MDS (ceph-testcontainers-go v1.0.1), verified by
+//	                on that MDS (ceph-testcontainers-go v1.2.1), verified by
 //	                its readback and bound to the MDS incarnation of the
 //	                oracle's GID
 //	scan <endpoint> scan the MDS container's complete log for connections
