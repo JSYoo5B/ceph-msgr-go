@@ -123,8 +123,9 @@ type OSDClusterOptions struct {
 	// Per peer: MaxBufferedMessages (default 64) and MaxBufferedBytes
 	// bound undelivered inbound messages, MaxQueuedMessages (default
 	// 1024) queued and unacknowledged ones. Each inbound message counts
-	// its segments plus 64 bytes, so MaxBufferedBytes defaults to
-	// MaxFrameSize plus 64: one maximum frame is always deliverable.
+	// its segments plus 64 bytes; MaxBufferedBytes defaults to
+	// MaxFrameSize and refuses a message only behind undelivered ones, so
+	// one maximum frame is always deliverable.
 	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
 	// HandshakeTimeout (default 10s) bounds one handshake and one frame
 	// write; keepalive and frame limits default to the daemon's.
@@ -257,7 +258,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
 	}
 	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize) + osdClusterBufferedOverhead
+		options.MaxBufferedBytes = int(options.MaxFrameSize)
 	}
 	for _, f := range []struct {
 		value      *int
@@ -442,10 +443,6 @@ func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
 	}
 	return out
 }
-
-// osdClusterBufferedOverhead is what each undelivered inbound message
-// counts beyond its segments (internal/session lossless.go).
-const osdClusterBufferedOverhead = 64
 
 // capacityLocked reports whether the peer whose link key is key fits beside
 // the open peers and the slots reserved for other peers (mu held): pending

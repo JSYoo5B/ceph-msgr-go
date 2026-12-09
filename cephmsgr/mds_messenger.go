@@ -154,11 +154,11 @@ type MDSMessengerOptions struct {
 	MaxCommandPeers, MaxPendingCommandPeers int
 	// Per session: MaxBufferedMessages (default 64, at most 4096) and
 	// MaxBufferedBytes bound undelivered inbound messages. Each counts its
-	// segments plus 64 bytes, so MaxBufferedBytes defaults to MaxFrameSize
-	// plus 64, the room of one largest message, and is 1 KiB to 1 GiB plus
-	// 64; a message beyond it ends its session. MaxQueuedMessages (default
-	// 1024, at most 65536) bounds an MDS-peer's or CLIENT's queued and
-	// unacknowledged ones.
+	// segments plus 64 bytes. MaxBufferedBytes defaults to MaxFrameSize and
+	// is 1 KiB to 1 GiB; it refuses a message only behind undelivered ones,
+	// so one largest message is always deliverable. A refused message ends
+	// its session. MaxQueuedMessages (default 1024, at most 65536) bounds an
+	// MDS-peer's or CLIENT's queued and unacknowledged ones.
 	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
 	// Keepalive and frame limits default to the daemon's; MaxFrameSize is
 	// 1 KiB to 1 GiB, and frames before a session is established are
@@ -176,10 +176,6 @@ type MDSMessengerOptions struct {
 	// six of an MDS.
 	ClientContentFeatures bool
 }
-
-// mdsBufferedOverhead is what each undelivered inbound message counts
-// beyond its segments (internal/session).
-const mdsBufferedOverhead = 64
 
 // MDSMessengerRefusal records one accepted connection that did not begin
 // or continue a session. It carries no key material.
@@ -285,7 +281,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
 	}
 	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize) + mdsBufferedOverhead
+		options.MaxBufferedBytes = int(options.MaxFrameSize)
 	}
 	for _, f := range []struct {
 		value      *int
@@ -320,7 +316,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 			return fail(fmt.Errorf("ceph: %s must be between 1 and its open-session bound", f.name))
 		}
 	}
-	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30+mdsBufferedOverhead || options.HandshakeTimeout < 0 ||
+	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 || options.HandshakeTimeout < 0 ||
 		options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
 		return fail(errors.New("ceph: invalid MDS messenger bounds"))
 	}

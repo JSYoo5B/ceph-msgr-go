@@ -241,7 +241,11 @@ type MonEndpointOptions struct {
 	Authorize func(context.Context, MonPeerIdentity) error
 	// Dial opens outgoing connections (default net.Dialer).
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
-	// Timeouts and bounds; zero selects the default.
+	// Timeouts and bounds; zero selects the default. MaxBufferedMessages
+	// and MaxBufferedBytes bound each peer's and MGR session's undelivered
+	// inbound messages, each counting its segments plus 64 bytes. The byte
+	// bound refuses a message only behind others: one MaxFrameSize admitted
+	// is always queued when nothing is undelivered.
 	HandshakeTimeout    time.Duration // 10 s
 	MaxHandshakes       int           // 16
 	MaxPendingPeers     int           // 16
@@ -736,7 +740,7 @@ func (p *MonPeer) enqueue(m msgr.MessageData) error {
 		return p.err
 	}
 	options := p.endpoint.options
-	if len(p.queue) >= options.MaxBufferedMessages || p.bytes+size > options.MaxBufferedBytes {
+	if len(p.queue) >= options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > options.MaxBufferedBytes {
 		return fmt.Errorf("%w: %w", ErrMonPeerOverflow, wire.ErrLimit)
 	}
 	p.queue = append(p.queue, MonInboundMessage{
@@ -1234,7 +1238,7 @@ func (s *MonMgrSession) enqueue(m msgr.MessageData) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	options := s.endpoint.options
-	if len(s.queue) >= options.MaxBufferedMessages || s.bytes+size > options.MaxBufferedBytes {
+	if len(s.queue) >= options.MaxBufferedMessages || len(s.queue) > 0 && s.bytes+size > options.MaxBufferedBytes {
 		return fmt.Errorf("%w: %w", ErrMonPeerOverflow, wire.ErrLimit)
 	}
 	s.queue = append(s.queue, MonInboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,

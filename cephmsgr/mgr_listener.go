@@ -92,7 +92,9 @@ type MgrListenerOptions struct {
 	MaxPendingPeers int
 	// MaxBufferedMessages and MaxBufferedBytes bound one peer's undelivered
 	// inbound messages (defaults 64 and the frame limit); see
-	// ErrMgrPeerOverflow.
+	// ErrMgrPeerOverflow. Each counts its segments plus 64 bytes, twice when
+	// decoded. The byte bound refuses a message only behind others: one
+	// MaxFrameSize admitted is always queued when nothing is undelivered.
 	MaxBufferedMessages int
 	MaxBufferedBytes    int
 	// MaxFrameSize bounds one frame of a published session (default the
@@ -725,7 +727,7 @@ func (p *MgrPeer) enqueue(m msgr.MessageData) error {
 		// so nothing is queued after it.
 		return p.err
 	}
-	if len(p.queue) >= p.listener.options.MaxBufferedMessages || p.bytes+size > p.listener.options.MaxBufferedBytes {
+	if len(p.queue) >= p.listener.options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > p.listener.options.MaxBufferedBytes {
 		return fmt.Errorf("%w: %w", ErrMgrPeerOverflow, wire.ErrLimit)
 	}
 	p.queue = append(p.queue, in)

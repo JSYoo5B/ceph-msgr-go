@@ -852,8 +852,9 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 }
 
 // A frame of exactly MaxFrameSize, header included, is delivered under the
-// default MaxBufferedBytes: the inbound queue counts each message's
-// segments plus 64 bytes, and the default leaves room for that.
+// default MaxBufferedBytes (MaxFrameSize): the inbound queue counts each
+// message's segments plus 64 bytes, and refuses a message only behind
+// undelivered ones.
 func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 	const limit = 4096
 	server, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{MaxFrameSize: limit})
