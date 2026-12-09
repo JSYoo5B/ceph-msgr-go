@@ -97,7 +97,9 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 	if err := stale.Result(ctx); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrPeerReset) {
 		t.Fatalf("message for the previous instance: %v", err)
 	}
-	id := lb.Identity()
+	// The identity of the new generation is published when b installs the
+	// session after writing SERVER_IDENT, which a's Dial may return before.
+	id := linkUntil(t, lb, func(s LinkState) bool { return s.Ready || s.Closed }).Identity
 	if id.Generation != 2 || !id.PeerRestarted {
 		t.Fatalf("identity after restart %+v", id)
 	}

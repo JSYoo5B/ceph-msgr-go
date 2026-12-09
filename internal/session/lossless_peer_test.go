@@ -105,23 +105,30 @@ func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool)
 	return a, b, down
 }
 
-// notReady blocks until l has seen its transport fail. The change channel
-// is taken before each look so that no transition is missed.
-func notReady(t *testing.T, l *Link) {
+// linkUntil blocks until l's state satisfies done and returns that state.
+// The change channel is taken before each look so that no transition is
+// missed.
+func linkUntil(t *testing.T, l *Link, done func(LinkState) bool) LinkState {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for {
 		changed := l.Changed()
-		if !l.State().Ready {
-			return
+		if s := l.State(); done(s) {
+			return s
 		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			t.Fatal("link still ready")
+			t.Fatalf("link state unchanged: %+v", l.State())
 		}
 	}
+}
+
+// notReady blocks until l has seen its transport fail.
+func notReady(t *testing.T, l *Link) {
+	t.Helper()
+	linkUntil(t, l, func(s LinkState) bool { return !s.Ready })
 }
 
 func TestLosslessPeerRestartCarriesQueuedMessages(t *testing.T) {
@@ -191,8 +198,12 @@ func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
 	if err := dropped.Result(ctx); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrPeerReset) {
 		t.Fatal("dropped outcome", err)
 	}
-	if id := lb.Identity(); id.Generation != 2 || !id.PeerRestarted || lb.State().Resets != 1 {
-		t.Fatalf("after the restart %+v", lb.State())
+	// The reset and the new generation begin when the CLIENT_IDENT is
+	// admitted; the identity of that generation is published when the
+	// accepting side installs the session after writing SERVER_IDENT, which
+	// a's Dial may return before.
+	if s := linkUntil(t, lb, func(s LinkState) bool { return s.Ready || s.Closed }); s.Identity.Generation != 2 || !s.Identity.PeerRestarted || s.Resets != 1 {
+		t.Fatalf("after the restart %+v", s)
 	}
 	sendAcked(t, lb, ping(3))
 	if m := next(t, la); m.Message.Sequence != 1 || m.Message.Front[0] != 3 {
