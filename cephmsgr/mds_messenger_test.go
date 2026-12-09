@@ -219,6 +219,23 @@ func nextPeer(t *testing.T, p *MDSPeer) *MDSPeerMessage {
 	return m
 }
 
+// installedPeer blocks until p's session is ready (installed) or closed.
+func installedPeer(t *testing.T, p *MDSPeer) {
+	t.Helper()
+	ctx := bounded(t)
+	for {
+		changed := p.link.Changed()
+		if s := p.State(); s.Ready || s.Closed {
+			return
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("peer session not installed: %+v", p.State())
+		}
+	}
+}
+
 func nextClient(t *testing.T, s *MDSClientSession) *MDSClientMessage {
 	t.Helper()
 	m, err := s.Next(bounded(t))
@@ -417,6 +434,10 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	case <-bounded(t).Done():
 		t.Fatal("the carried send has no outcome")
 	}
+	// The identity of the new generation is published when mds.a installs
+	// the session after writing SERVER_IDENT, which DialPeer may return
+	// before.
+	installedPeer(t, server)
 	id := server.Identity()
 	if id.Generation != 2 || !id.PeerRestarted || id.Entity != "mds.b" {
 		t.Fatalf("identity after the restart %+v", id)
