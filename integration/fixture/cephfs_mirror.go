@@ -24,7 +24,7 @@ import (
 )
 
 // The CephFS mirror path-recovery checkpoint (issue #14, task T3) runs the
-// provider's released cephfs/mirror recipe (ceph-testcontainers-go v1.2.1)
+// provider's released cephfs/mirror recipe (ceph-testcontainers-go)
 // with the fixture's single-BlueStore cluster as the source: an owned source
 // filesystem there, an owned destination cluster with its own filesystem, and
 // one native cephfs-mirror daemon for one mirrored directory. The provider

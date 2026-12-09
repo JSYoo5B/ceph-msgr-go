@@ -20,9 +20,9 @@ var errContainerLogExceedsBound = errors.New("container log exceeds its bound")
 // log since its process started together with an explicit truncation signal:
 // diagnostics.Collect keeps a bounded tail of at most LogTail lines, and
 // Finalization.Verify evaluates only classified events (assertions, fatal
-// signals, cluster log levels) after its own activation. Since v1.1.0 the
-// provider's diagnostics.CollectProcessLog reads a daemon's latest-process log
-// with a completeness status; the fixture has not moved to it. So collection
+// signals, cluster log levels) after its own activation. The provider's
+// diagnostics.CollectProcessLog now reads a daemon's latest-process log with a
+// completeness status; the fixture has not moved to it. So collection
 // stays here: one full Docker log stream, closed when ctx ends, with
 // interpretation and bounds owned by read.
 func withContainerLog(ctx context.Context, open containerLogOpener, read func(io.Reader) error) (err error) {

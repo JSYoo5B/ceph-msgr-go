@@ -192,7 +192,7 @@ func monitorReclaimRefusals(ctx context.Context, monitors []monitorLogSource, na
 // It reads the handles' container logs. It was written when
 // ceph-testcontainers-go had no observation of latest-process MonClient
 // refusals and the bounded log tail of diagnostics.Collect did not cover a
-// whole process. Since v1.1.0 the provider's diagnostics.CollectManagerRefusals
+// whole process. The provider's diagnostics.CollectManagerRefusals now
 // observes those refusals; the fixture has not moved to it.
 func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, name string, daemon testcontainers.Container, scanAlways bool) (managerRefusal, error) {
 	line, start, err := nativeManagerRejection(ctx, daemon)
