@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -811,10 +812,10 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(cephmsgr.ListenerOptions{
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: rewrite, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id cephmsgr.PeerIdentity) error {
+		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			if id.Entity != "osd.0" {
 				return errors.New("only osd.0 is expected")
 			}

@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
@@ -167,7 +168,7 @@ type stockClientEvent struct {
 	Generation  uint64
 	Entity      string
 	GlobalID    uint64
-	Addresses   []cephmsgr.ManagerAddress
+	Addresses   []presence.ManagerAddress
 	Type        uint16
 	Transaction uint64
 	What        string
@@ -356,7 +357,7 @@ func (c *stockClientConsumer) await(t *testing.T, ctx context.Context, what stri
 	}
 }
 
-func addressText(addresses []cephmsgr.ManagerAddress) string {
+func addressText(addresses []presence.ManagerAddress) string {
 	var parts []string
 	for _, a := range addresses {
 		parts = append(parts, fmt.Sprintf("%d:%s/%d", a.Type, a.Endpoint, a.Nonce))
@@ -370,7 +371,7 @@ func addressText(addresses []cephmsgr.ManagerAddress) string {
 type mdsRankConsumer struct {
 	t      *testing.T
 	daemon *cephmsgr.MDSDaemon
-	base   cephmsgr.MDSBeacon
+	base   presence.MDSBeacon
 
 	mu     sync.Mutex
 	handle *cephmsgr.MDSMonitorSession
@@ -392,7 +393,7 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 		c.mu.Lock()
 		c.handle = h
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmsgr.SubscribeItem{{What: "mdsmap"}}); err != nil && ctx.Err() == nil {
+		if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}}); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {
@@ -796,7 +797,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		messenger *cephmsgr.MDSMessenger
 		rank      *mdsRankConsumer
 		clients   *stockClientConsumer
-		addresses []cephmsgr.ManagerAddress
+		addresses []presence.ManagerAddress
 		stop      context.CancelFunc
 	}
 	stamp := time.Now().UnixNano() % 1_000_000
@@ -827,7 +828,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		if _, err := rand.Read(nonce[:]); err != nil {
 			t.Fatal(err)
 		}
-		addresses := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+		addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 		daemon, err := cephmsgr.DialMDSDaemon(ctx, cephmsgr.MDSDaemonOptions{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
@@ -841,7 +842,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		run, stop := context.WithCancel(ctx)
 		g.stop = stop
 		g.rank = &mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot}
-		g.rank.base = cephmsgr.MDSBeacon{FSID: fsidBytes, Name: name, GlobalID: daemon.Identity().GlobalID, MDSFeatures: stock.Features, FS: started.Filesystem,
+		g.rank.base = presence.MDSBeacon{FSID: fsidBytes, Name: name, GlobalID: daemon.Identity().GlobalID, MDSFeatures: stock.Features, FS: started.Filesystem,
 			Compat:  cephmsgr.MDSCompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)", "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
 		g.clients = &stockClientConsumer{t: t, daemon: "mds." + name, epoch: g.rank.currentEpoch}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"os"
 	"slices"
 	"testing"
@@ -137,7 +138,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 		pool = pool[1:]
 		return a
 	}
-	goPresent := func(phase string, ticket principalTicket, wantHeld bool) (PeerIdentity, *ListenerRefusal, error) {
+	goPresent := func(phase string, ticket principalTicket, wantHeld bool) (presence.PeerIdentity, *presence.ListenerRefusal, error) {
 		t.Helper()
 		held, ids := lifetimeHolds(target.daemon, ticket.ticket.SecretID)
 		if held != wantHeld {

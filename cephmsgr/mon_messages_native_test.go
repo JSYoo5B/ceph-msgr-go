@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -201,7 +202,7 @@ func monInboundNames(vectors map[string]monServiceVector) []string {
 func monEchoValue(v any) any {
 	switch v := v.(type) {
 	case MonProbe, MonSync, MonElection, MonPing, MonPaxos, MonJoin, MonForward, MonRoute, MonTimeCheck2,
-		MonScrub, MonGlobalID, MonUsedPendingKeys, MonHealthChecks, MonLogAck, OSDMarkMeDown, MDSBeacon:
+		MonScrub, MonGlobalID, MonUsedPendingKeys, MonHealthChecks, MonLogAck, presence.OSDMarkMeDown, presence.MDSBeacon:
 		return v
 	case MonLogBatch:
 		return MonLogPush{Batch: v}
@@ -268,7 +269,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 			DeviceClass: "ssd"},
 		"get-version":      mon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
 		"mds-load-targets": mon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
-		"remove-snaps":     MonRemoveSnaps{Snaps: MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
+		"remove-snaps":     MonRemoveSnaps{Snaps: presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
 		"osd-beacon": osdproto.OSDBeacon{PaxosVersion: 44, PGs: []osdproto.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
 			LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
 		"osd-pg-temp": osdproto.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
@@ -284,7 +285,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		}
 		return
 	case "mds-beacon":
-		b, ok := v.(MDSBeacon)
+		b, ok := v.(presence.MDSBeacon)
 		if !ok || b.FSID != monNativeFSID || b.GlobalID != 4300 || b.Name != "a" || b.Seq != 6 || b.LastEpochSeen != 50 {
 			t.Errorf("%s: decoded %+v", name, v)
 		}
@@ -346,7 +347,7 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 		{"mgr-digest", policy.MonMgrPeerFeatures, MonMgrDigest{MonStatus: []byte(`{"quorum":[0]}`),
 			Health: []byte(`{"status":"HEALTH_OK"}`)}},
 		{"nvmeof-map", policy.MonClientPeerFeatures, MonNVMeofGwMap{Epoch: 10, Map: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}}},
-		{"remove-snaps-push", policy.MonOSDPeerFeatures, MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
+		{"remove-snaps-push", policy.MonOSDPeerFeatures, presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
 	}
 	for _, c := range cases {
 		want := monServiceMessage(t, vectors, c.name)

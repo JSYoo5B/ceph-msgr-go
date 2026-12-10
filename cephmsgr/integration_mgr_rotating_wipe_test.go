@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -114,7 +115,7 @@ func wipeFingerprints(d *MgrDaemon, probe []byte) map[uint64][]byte {
 	return out
 }
 
-func wipeIDs(keys RotatingKeys) []uint64 {
+func wipeIDs(keys presence.RotatingKeys) []uint64 {
 	var ids []uint64
 	for _, key := range keys.Keys {
 		ids = append(ids, key.ID)
@@ -265,10 +266,10 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(ListenerOptions{
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: bound, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id PeerIdentity) error {
+		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			if id.Entity != "osd.0" && id.Entity != base.Identity {
 				return errors.New("unexpected peer")
 			}
@@ -364,7 +365,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		return d.ActiveGID == gid && d.Available && len(d.ActiveAddrs.Addrvec) == 1 && d.ActiveAddrs.Addrvec[0].Nonce == advertised[0].Nonce
 	})
 
-	acceptOSD := func(label string) *Peer {
+	acceptOSD := func(label string) *presence.Peer {
 		t.Helper()
 		wait, stop := context.WithTimeout(ctx, 90*time.Second)
 		defer stop()
@@ -389,7 +390,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	// returns the listener's record of it: the admitted identity, or the
 	// refusal of the connection from the returned local address with the
 	// client's own handshake error.
-	present := func(label string, authorizer *cephx.Authorizer) (PeerIdentity, *ListenerRefusal, error) {
+	present := func(label string, authorizer *cephx.Authorizer) (presence.PeerIdentity, *presence.ListenerRefusal, error) {
 		t.Helper()
 		before := listener.State()
 		dial, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -434,7 +435,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 				t.Fatalf("%s: handshake failed (%v) with no listener record: %v", label, err, werr)
 			}
 			if r.Remote == localAddress {
-				return PeerIdentity{}, &r, err
+				return presence.PeerIdentity{}, &r, err
 			}
 			after = r.Sequence
 		}
@@ -557,7 +558,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	t.Logf("wipe committed in %v: native MonMap epoch %d -> %d, auth_epoch %d -> %d, equal to the daemon's", time.Since(wipeAt).Round(time.Millisecond), before.Epoch, after.Epoch, *before.AuthEpoch, *after.AuthEpoch)
 
 	// 4. The invalidation and the post-wipe set.
-	var post RotatingKeys
+	var post presence.RotatingKeys
 	for {
 		next, err := daemon.WaitRotatingKeys(ctx, pre.RotatingKeys.Generation)
 		if err != nil {

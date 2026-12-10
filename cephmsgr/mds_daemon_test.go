@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -31,24 +32,24 @@ import (
 // ordering and refusals; the native vectors in internal/proto/mds and
 // internal/proto/mgr and the native integration test cover wire compatibility.
 
-var testMDSAddresses = []ManagerAddress{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
+var testMDSAddresses = []presence.ManagerAddress{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
 
 // newFakeMDSMon is a fake MON that admits mds.a as global ID 50, the GID
 // of the first daemon of the native populated MDSMap vector.
-func newFakeMDSMon(t *testing.T) *fakeMgrMon {
-	f := newFakeMgrMon(t)
-	f.entity, f.name, f.services, f.serverFeatures = ceph.EntityTypeMDS, "a", cephx.MDSDaemonServices, policy.MDSMonFeatures
-	f.gids = []uint64{50}
+func newFakeMDSMon(t *testing.T) *FakeMon {
+	f := NewFakeMon(t)
+	f.Entity, f.Name, f.Services, f.ServerFeatures = ceph.EntityTypeMDS, "a", cephx.MDSDaemonServices, policy.MDSMonFeatures
+	f.Gids = []uint64{50}
 	return f
 }
 
-func mdsTestOptions(f *fakeMgrMon) MDSDaemonOptions {
-	o := f.options()
+func mdsTestOptions(f *FakeMon) MDSDaemonOptions {
+	o := f.Options()
 	return MDSDaemonOptions{Monitors: o.Monitors, Identity: "mds.a", Key: o.Key, Addresses: testMDSAddresses,
 		ConnectTimeout: o.ConnectTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, DialContext: o.DialContext}
 }
 
-func dialTestMDS(t *testing.T, f *fakeMgrMon, edit func(*MDSDaemonOptions)) *MDSDaemon {
+func dialTestMDS(t *testing.T, f *FakeMon, edit func(*MDSDaemonOptions)) *MDSDaemon {
 	t.Helper()
 	options := mdsTestOptions(f)
 	if edit != nil {
@@ -81,8 +82,8 @@ func testMDSMap(t *testing.T, epoch uint32) message.Message {
 	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: front}
 }
 
-func testMDSBeacon(gid uint64, state int32) MDSBeacon {
-	b := MDSBeacon{LastEpochSeen: 3, FSID: [16]byte{1}, GlobalID: gid, State: state, Seq: 4, Name: "a",
+func testMDSBeacon(gid uint64, state int32) presence.MDSBeacon {
+	b := presence.MDSBeacon{LastEpochSeen: 3, FSID: [16]byte{1}, GlobalID: gid, State: state, Seq: 4, Name: "a",
 		Compat: MDSCompatSet{
 			Compatible:         MDSFeatureSet{Names: []MDSNamedFeature{}},
 			ReadOnlyCompatible: MDSFeatureSet{Names: []MDSNamedFeature{}},
@@ -142,17 +143,17 @@ func receivedOf(t *testing.T, mu *sync.Mutex, all *[]message.Message, typ uint16
 func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, nil)
-	f.next(t)
+	f.Next(t)
 	if id := d.Identity(); id != (MDSDaemonIdentity{Entity: "mds.a", Name: "a", GlobalID: 50, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
 		t.Fatal("identity", id)
 	}
-	f.mu.Lock()
-	hello, idents := append([]uint8(nil), f.hello...), append([]fakeClientIdent(nil), f.idents...)
-	f.mu.Unlock()
+	f.Mu.Lock()
+	hello, idents := append([]uint8(nil), f.Hello...), append([]ClientIdent(nil), f.Idents...)
+	f.Mu.Unlock()
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) {
 		t.Fatal("HELLO entity type", hello)
 	}
-	want := fakeClientIdent{addresses: WireAddresses(testMDSAddresses), name: MDSRankNone, supported: policy.MDSMonFeatures, required: policy.MDSMonRequiredFeatures}
+	want := ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: MDSRankNone, Supported: policy.MDSMonFeatures, Required: policy.MDSMonRequiredFeatures}
 	if len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("CLIENT_IDENT %+v, want %+v", idents, want)
 	}
@@ -173,7 +174,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 		t.Fatal("rotating MDS secrets", keys, err)
 	}
 	// The daemon itself subscribes to the MonMap alone.
-	subscribe := receivedOf(t, &f.mu, &f.received, ceph.SubscribeMessage, 1)[0]
+	subscribe := receivedOf(t, &f.Mu, &f.Received, ceph.SubscribeMessage, 1)[0]
 	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, "", 0); string(subscribe.Front) != string(want.Front) {
 		t.Fatalf("daemon subscription %x, want %x", subscribe.Front, want.Front)
 	}
@@ -182,7 +183,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, nil)
-	c := f.next(t)
+	c := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	h, err := d.Monitor(ctx)
@@ -197,20 +198,20 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err := h.SendBeacon(ctx, testMDSBeacon(51, MDSStateBoot)); !errors.Is(err, ErrMDSBeaconIdentity) {
 		t.Fatal("foreign GID beacon", err)
 	}
-	if err := h.SendBeacon(ctx, MDSBeacon{GlobalID: 50, State: MDSStateStandby, SysInfo: map[string]string{"a": "b"}}); !errors.Is(err, ErrMDSControlContent) {
+	if err := h.SendBeacon(ctx, presence.MDSBeacon{GlobalID: 50, State: MDSStateStandby, SysInfo: map[string]string{"a": "b"}}); !errors.Is(err, ErrMDSControlContent) {
 		t.Fatal("sys_info outside boot", err)
 	}
 	boot := testMDSBeacon(50, MDSStateBoot)
 	if err := h.SendBeacon(ctx, boot); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Subscribe(ctx, []SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
+	if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SendLoadTargets(ctx, MDSLoadTargets{GlobalID: 50, Targets: []int32{1, 3}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SendRemoveSnaps(ctx, MDSRemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}); err != nil {
+	if err := h.SendRemoveSnaps(ctx, presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SendCommand(ctx, 9, []string{`{"prefix":"osd blocklist"}`}, []byte("in")); err != nil {
@@ -219,26 +220,26 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err := h.SendCommand(ctx, 9, nil, nil); err == nil {
 		t.Fatal("empty command sent")
 	}
-	beacons := receivedOf(t, &f.mu, &f.received, ceph.MDSBeaconMessage, 1)
+	beacons := receivedOf(t, &f.Mu, &f.Received, ceph.MDSBeaconMessage, 1)
 	if len(beacons) != 1 {
 		t.Fatal("refused beacons reached the MON", len(beacons))
 	}
 	if got, err := mdsproto.DecodeBeacon(beacons[0], 0); err != nil || !reflect.DeepEqual(got, boot) {
 		t.Fatalf("beacon %#v, want %#v: %v", got, boot, err)
 	}
-	subscriptions := receivedOf(t, &f.mu, &f.received, ceph.SubscribeMessage, 2)
+	subscriptions := receivedOf(t, &f.Mu, &f.Received, ceph.SubscribeMessage, 2)
 	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}, "", 0); string(subscriptions[1].Front) != string(want.Front) {
 		t.Fatal("consumer subscription")
 	}
-	targets := receivedOf(t, &f.mu, &f.received, ceph.MDSLoadTargetsMessage, 1)[0]
+	targets := receivedOf(t, &f.Mu, &f.Received, ceph.MDSLoadTargetsMessage, 1)[0]
 	if want, _ := mdsproto.EncodeLoadTargets(mdsproto.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}, 0); string(targets.Front) != string(want.Front) {
 		t.Fatal("load targets")
 	}
-	snaps := receivedOf(t, &f.mu, &f.received, ceph.RemoveSnapsMessage, 1)[0]
+	snaps := receivedOf(t, &f.Mu, &f.Received, ceph.RemoveSnapsMessage, 1)[0]
 	if got, _, err := mdsproto.DecodeRemoveSnaps(snaps, 0); err != nil || !reflect.DeepEqual(got.Snaps, map[int32][]uint64{2: {5, 4}}) {
 		t.Fatal("remove snaps", got, err)
 	}
-	command := receivedOf(t, &f.mu, &f.received, ceph.MonCommandMessage, 1)[0]
+	command := receivedOf(t, &f.Mu, &f.Received, ceph.MonCommandMessage, 1)[0]
 	if command.Transaction != 9 || string(command.Data) != "in" || !strings.Contains(string(command.Front), "osd blocklist") {
 		t.Fatalf("command %+v", command)
 	}
@@ -253,8 +254,8 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	snapReply, _ := mdsproto.EncodeRemoveSnaps(mdsproto.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
-	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), testMgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
-		if err := c.push(m); err != nil {
+	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
+		if err := c.Push(m); err != nil {
 			t.Fatal(err, h.session.Err())
 		}
 	}
@@ -291,7 +292,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 
 	// A decoded type that does not decode ends the session with its cause;
 	// what was queued before it still drains, then the handle expires.
-	if err := c.push(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: []byte{1}}); err != nil {
+	if err := c.Push(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -306,7 +307,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatal("send through an expired handle", err)
 	}
 	// The daemon reconnects; the new session needs a new handle.
-	f.next(t)
+	f.Next(t)
 	h2, err := d.Monitor(ctx)
 	if err != nil || h2.Generation() != 2 {
 		t.Fatal("replacement session", h2, err)
@@ -319,7 +320,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, nil)
-	c := f.next(t)
+	c := f.Next(t)
 	for _, refused := range []uint64{math.MaxInt32 + 1, 1 << 40} {
 		if err := d.SetMessengerName(refused); err == nil {
 			t.Fatal("messenger name accepted", refused)
@@ -330,12 +331,12 @@ func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 			t.Fatal("messenger name", name, err)
 		}
 	}
-	c.conn.Close()
-	f.next(t)
-	f.mu.Lock()
-	idents := append([]fakeClientIdent(nil), f.idents...)
-	f.mu.Unlock()
-	if len(idents) != 2 || idents[0].name != MDSRankNone || idents[1].name != 0 {
+	c.Conn.Close()
+	f.Next(t)
+	f.Mu.Lock()
+	idents := append([]ClientIdent(nil), f.Idents...)
+	f.Mu.Unlock()
+	if len(idents) != 2 || idents[0].Name != MDSRankNone || idents[1].Name != 0 {
 		t.Fatalf("CLIENT_IDENT names %+v", idents)
 	}
 }
@@ -343,7 +344,7 @@ func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) { o.MaxFrameSize, o.MaxInboundBytes = 4096, 4096 })
-	c := f.next(t)
+	c := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	h, err := d.Monitor(ctx)
@@ -351,7 +352,7 @@ func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 4 {
-		if c.push(message.Message{Type: ceph.OSDMapMessage, Front: make([]byte, 1000)}) != nil {
+		if c.Push(message.Message{Type: ceph.OSDMapMessage, Front: make([]byte, 1000)}) != nil {
 			break
 		}
 	}
@@ -383,13 +384,13 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 	for name, edit := range map[string]func(*MDSDaemonOptions){
 		"no addresses": func(o *MDSDaemonOptions) { o.Addresses = nil },
 		"legacy address": func(o *MDSDaemonOptions) {
-			o.Addresses = []ManagerAddress{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
+			o.Addresses = []presence.ManagerAddress{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
 		},
 		"unspecified IP": func(o *MDSDaemonOptions) {
-			o.Addresses = []ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}
+			o.Addresses = []presence.ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}
 		},
 		"no port": func(o *MDSDaemonOptions) {
-			o.Addresses = []ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}}
+			o.Addresses = []presence.ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}}
 		},
 		"MGR identity":       func(o *MDSDaemonOptions) { o.Identity = "mgr.a" },
 		"numeric name":       func(o *MDSDaemonOptions) { o.Identity = "mds.0" },
@@ -405,10 +406,10 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 			t.Fatal(name, "accepted")
 		}
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.conns) != 0 {
-		t.Fatal("refused options dialed a MON", len(f.conns))
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if len(f.Conns) != 0 {
+		t.Fatal("refused options dialed a MON", len(f.Conns))
 	}
 }
 

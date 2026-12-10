@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -166,13 +167,13 @@ type OSDManagerSession struct {
 // addresses (tried in order, msgr2 addresses only), normally the
 // ActiveGlobalID and ActiveAddresses of the latest MgrMap; ctx bounds setup
 // only.
-func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses []ManagerAddress) (*OSDManagerSession, error) {
+func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses []presence.ManagerAddress) (*OSDManagerSession, error) {
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
 	self := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}
 	var failures []error
-	for _, address := range WireAddresses(addresses) {
+	for _, address := range presence.WireAddresses(addresses) {
 		if address.Type != 2 {
 			continue
 		}
@@ -244,7 +245,7 @@ func (m *OSDManagerSession) SendOpen(ctx context.Context, config, configDefaults
 // refusal included, nothing reached the MGR and they stay as they were.
 // A stock MGR keeps the first type declared for a path by any daemon; a
 // consumer that declares a known path with another type is not detected.
-func (m *OSDManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) error {
+func (m *OSDManagerSession) SendReport(ctx context.Context, r presence.MgrDaemonReport) error {
 	m.reports.Lock()
 	defer m.reports.Unlock()
 	next := m.counters.Clone()

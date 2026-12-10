@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"net"
 	"net/netip"
 	"reflect"
@@ -22,7 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -30,65 +30,65 @@ import (
 // frame codec and CephX implementation, so it checks state transitions and
 // message routing, not wire compatibility; the native vectors in
 // internal/proto/mgr and the native integration test cover those.
-type fakeMgrMon struct {
-	t     *testing.T
-	fsid  [16]byte
-	mu    sync.Mutex
-	gids  []uint64 // GID per connection; the last repeats
-	conns []*fakeMgrMonConn
-	ready chan *fakeMgrMonConn
+type FakeMon struct {
+	T     *testing.T
+	Fsid  [16]byte
+	Mu    sync.Mutex
+	Gids  []uint64 // GID per connection; the last repeats
+	Conns []*FakeMonConn
+	Ready chan *FakeMonConn
 	// rings returns the rotating set for the n-th rotating request (from 0).
-	rings      func(n int) []cephx.RotatingKey
-	rotations  int
-	renewals   int
-	beacons    []maps.MgrBeacon
-	hello      []uint8
-	reclaims   []uint64
-	authTTL    time.Duration
-	authEpoch  uint32
-	onRotating func(conn *fakeMgrMonConn, n int) bool // false withholds the reply
+	Rings      func(n int) []cephx.RotatingKey
+	Rotations  int
+	Renewals   int
+	Beacons    []maps.MgrBeacon
+	Hello      []uint8
+	Reclaims   []uint64
+	AuthTTL    time.Duration
+	AuthEpoch  uint32
+	OnRotating func(conn *FakeMonConn, n int) bool // false withholds the reply
 	// monMap overrides the minimum release and FSID of the MonMap sent on
 	// the index-th connection (from 0); nil sends release 20 and fsid.
-	monMap func(index int) (release uint8, fsid [16]byte)
+	MonMap func(index int) (release uint8, fsid [16]byte)
 	// reports are the MMonMgrReports received; wrap, when set, wraps the
 	// MON side of each connection.
-	reports []message.Message
-	wrap    func(net.Conn) net.Conn
+	Reports []message.Message
+	Wrap    func(net.Conn) net.Conn
 	// The OSD and MDS roles' tests set entity, name and services (default
 	// MGR, "x", MgrDaemonServices) and extraTickets (default
 	// mockServiceTickets); serverFeatures, when nonzero, replaces the
 	// SERVER_IDENT features. idents are the CLIENT_IDENTs received,
 	// received the messages of no case below.
-	entity         uint32
-	name           string
-	services       uint32
-	extraTickets   func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
-	serverFeatures uint64
-	idents         []fakeClientIdent
-	received       []message.Message
+	Entity         uint32
+	Name           string
+	Services       uint32
+	ExtraTickets   func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
+	ServerFeatures uint64
+	Idents         []ClientIdent
+	Received       []message.Message
 }
 
 // fakeClientIdent is one CLIENT_IDENT a fake peer received.
-type fakeClientIdent struct {
-	addresses           []ceph.Address
-	name                uint64
-	supported, required uint64
+type ClientIdent struct {
+	Addresses           []ceph.Address
+	Name                uint64
+	Supported, Required uint64
 }
 
-type fakeMgrMonConn struct {
-	conn net.Conn
-	send func(message.Message) error
-	mu   sync.Mutex
+type FakeMonConn struct {
+	Conn net.Conn
+	Send func(message.Message) error
+	Mu   sync.Mutex
 }
 
-func (c *fakeMgrMonConn) push(m message.Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.send(m)
+func (c *FakeMonConn) Push(m message.Message) error {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	return c.Send(m)
 }
 
-func newFakeMgrMon(t *testing.T) *fakeMgrMon {
-	return &fakeMgrMon{t: t, fsid: [16]byte{1}, gids: []uint64{4242}, ready: make(chan *fakeMgrMonConn, 16), rings: func(n int) []cephx.RotatingKey {
+func NewFakeMon(t *testing.T) *FakeMon {
+	return &FakeMon{T: t, Fsid: [16]byte{1}, Gids: []uint64{4242}, Ready: make(chan *FakeMonConn, 16), Rings: func(n int) []cephx.RotatingKey {
 		key, _ := clienttest.CredentialKey()
 		base := time.Now().Add(time.Hour)
 		var keys []cephx.RotatingKey
@@ -99,16 +99,25 @@ func newFakeMgrMon(t *testing.T) *fakeMgrMon {
 	}}
 }
 
-func (f *fakeMgrMon) options() MgrDaemonOptions {
+// options returns daemon options whose MON is f: identity mgr.x with the
+// test credential, short timeouts and every dial served by f.
+func (f *FakeMon) Options() presence.Options {
 	key, _ := clienttest.CredentialKey()
-	return MgrDaemonOptions{Monitors: []string{"192.0.2.1:3300"}, Identity: "mgr.x", Key: key, ConnectTimeout: time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+	return presence.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "mgr.x", Key: key, ConnectTimeout: time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		go f.serve(peer)
+		go f.Serve(peer)
 		return client, nil
 	}}
 }
 
-func encodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.RotatingKey, gid uint64) message.Message {
+// mgrOptions are the MGR daemon options of f's options.
+func mgrOptions(f *FakeMon) MgrDaemonOptions {
+	o := f.Options()
+	return MgrDaemonOptions{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
+		KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, DialContext: o.DialContext}
+}
+
+func EncodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.RotatingKey, gid uint64) message.Message {
 	t.Helper()
 	plain := wire.Encoder{}
 	plain.U8(1)
@@ -132,10 +141,10 @@ func encodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.Rotatin
 	result.U16(0x0400)
 	result.U32(0)
 	result.Bytes(ciphertext)
-	return authReplyMessage(gid, 0, result.Data)
+	return AuthReplyMessage(gid, 0, result.Data)
 }
 
-func authReplyMessage(gid uint64, code int32, result []byte) message.Message {
+func AuthReplyMessage(gid uint64, code int32, result []byte) message.Message {
 	e := wire.Encoder{}
 	e.U32(2)
 	e.U32(uint32(code))
@@ -145,50 +154,50 @@ func authReplyMessage(gid uint64, code int32, result []byte) message.Message {
 	return message.Message{Type: ceph.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
-func (f *fakeMgrMon) serve(conn net.Conn) {
+func (f *FakeMon) Serve(conn net.Conn) {
 	defer conn.Close()
-	f.mu.Lock()
-	if f.wrap != nil {
-		conn = f.wrap(conn)
+	f.Mu.Lock()
+	if f.Wrap != nil {
+		conn = f.Wrap(conn)
 	}
-	index := len(f.conns)
-	gid := f.gids[min(index, len(f.gids)-1)]
-	authTTL, authEpoch := f.authTTL, f.authEpoch
-	release, fsid := uint8(20), f.fsid
-	if f.monMap != nil {
-		release, fsid = f.monMap(index)
+	index := len(f.Conns)
+	gid := f.Gids[min(index, len(f.Gids)-1)]
+	authTTL, authEpoch := f.AuthTTL, f.AuthEpoch
+	release, fsid := uint8(20), f.Fsid
+	if f.MonMap != nil {
+		release, fsid = f.MonMap(index)
 	}
-	entity, name, services := f.entity, f.name, f.services
+	entity, name, services := f.Entity, f.Name, f.Services
 	if entity == 0 {
 		entity, name, services = 0x10, "x", cephx.MgrDaemonServices
 	}
-	serverFeatures := f.serverFeatures
-	f.mu.Unlock()
+	serverFeatures := f.ServerFeatures
+	f.Mu.Unlock()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	var ident fakeClientIdent
-	extra := f.extraTickets
+	var ident ClientIdent
+	extra := f.ExtraTickets
 	if extra == nil {
 		extra = func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
 			return clienttest.ServiceTickets(key, encoded, services, ttl)
 		}
 	}
-	cfg := clienttest.Peer{FSID: f.fsid, Release: 20, Role: 1, ClientID: gid, Entity: entity, Name: name, Services: services, AuthTTL: authTTL, MgrTTL: authTTL, ServerFeatures: serverFeatures,
-		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
-		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r },
+	cfg := clienttest.Peer{FSID: f.Fsid, Release: 20, Role: 1, ClientID: gid, Entity: entity, Name: name, Services: services, AuthTTL: authTTL, MgrTTL: authTTL, ServerFeatures: serverFeatures,
+		ClientAddresses: func(a []ceph.Address) { ident.Addresses = a },
+		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r },
 		ExtraTickets:    extra,
-		HelloEntity:     func(e uint8) { f.mu.Lock(); f.hello = append(f.hello, e); f.mu.Unlock() },
+		HelloEntity:     func(e uint8) { f.Mu.Lock(); f.Hello = append(f.Hello, e); f.Mu.Unlock() },
 		AuthProof: func(previous, _ uint64, _ []byte) {
-			f.mu.Lock()
-			f.reclaims = append(f.reclaims, previous)
-			f.mu.Unlock()
+			f.Mu.Lock()
+			f.Reclaims = append(f.Reclaims, previous)
+			f.Mu.Unlock()
 		}}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return
 	}
 	var sequence uint64
-	c := &fakeMgrMonConn{conn: conn}
-	c.send = func(m message.Message) error {
+	c := &FakeMonConn{Conn: conn}
+	c.Send = func(m message.Message) error {
 		sequence++
 		m.Sequence = sequence
 		if m.Version == 0 {
@@ -196,14 +205,14 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 		}
 		return w.Write(transport.MessageFrame(m))
 	}
-	f.mu.Lock()
-	f.conns = append(f.conns, c)
-	f.idents = append(f.idents, ident)
-	f.mu.Unlock()
-	if c.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}) != nil {
+	f.Mu.Lock()
+	f.Conns = append(f.Conns, c)
+	f.Idents = append(f.Idents, ident)
+	f.Mu.Unlock()
+	if c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}) != nil {
 		return
 	}
-	f.ready <- c
+	f.Ready <- c
 	key, encoded := clienttest.CredentialKey()
 	for {
 		frame, err := r.Read()
@@ -219,53 +228,53 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 		}
 		switch m.Type {
 		case ceph.MgrBeaconMessage:
-			beacon, err := decodeTestMgrBeacon(m)
+			beacon, err := DecodeMgrBeacon(m)
 			if err != nil {
-				f.t.Error("beacon decode", err)
+				f.T.Error("beacon decode", err)
 				return
 			}
-			f.mu.Lock()
-			f.beacons = append(f.beacons, beacon)
-			f.mu.Unlock()
+			f.Mu.Lock()
+			f.Beacons = append(f.Beacons, beacon)
+			f.Mu.Unlock()
 		case ceph.MonMgrReportMessage:
-			f.mu.Lock()
-			f.reports = append(f.reports, m)
-			f.mu.Unlock()
+			f.Mu.Lock()
+			f.Reports = append(f.Reports, m)
+			f.Mu.Unlock()
 		default:
-			f.mu.Lock()
-			f.received = append(f.received, m)
-			f.mu.Unlock()
+			f.Mu.Lock()
+			f.Received = append(f.Received, m)
+			f.Mu.Unlock()
 		case ceph.AuthMessage:
 			d := wire.NewDecoder(m.Front)
 			d.Raw(18)
 			if d.U32() != 2 {
-				f.t.Error("MAuth protocol")
+				f.T.Error("MAuth protocol")
 				return
 			}
 			payload := d.Bytes()
 			d.U32()
 			if d.Done() != nil || len(payload) < 2 {
-				f.t.Error("MAuth shape")
+				f.T.Error("MAuth shape")
 				return
 			}
 			if payload[0] == 0x00 && payload[1] == 0x04 {
-				f.mu.Lock()
-				n := f.rotations
-				f.rotations++
-				keys, hook := f.rings(n), f.onRotating
-				f.mu.Unlock()
+				f.Mu.Lock()
+				n := f.Rotations
+				f.Rotations++
+				keys, hook := f.Rings(n), f.OnRotating
+				f.Mu.Unlock()
 				if hook != nil && !hook(c, n) {
 					continue
 				}
-				if c.push(encodeRotatingReply(f.t, cephx.FromKey(key), keys, gid)) != nil {
+				if c.Push(EncodeRotatingReply(f.T, cephx.FromKey(key), keys, gid)) != nil {
 					return
 				}
 				continue
 			}
-			f.mu.Lock()
-			f.renewals++
-			ttl := f.authTTL
-			f.mu.Unlock()
+			f.Mu.Lock()
+			f.Renewals++
+			ttl := f.AuthTTL
+			f.Mu.Unlock()
 			tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, ceph.EntityTypeAuth, ttl)
 			if err != nil {
 				return
@@ -280,17 +289,17 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			result.Raw(tickets)
 			result.Bytes(nil)
 			result.Bytes(extra)
-			if c.push(authReplyMessage(gid, 0, result.Data)) != nil {
+			if c.Push(AuthReplyMessage(gid, 0, result.Data)) != nil {
 				return
 			}
 		}
 	}
 }
 
-func (f *fakeMgrMon) next(t *testing.T) *fakeMgrMonConn {
+func (f *FakeMon) Next(t *testing.T) *FakeMonConn {
 	t.Helper()
 	select {
-	case c := <-f.ready:
+	case c := <-f.Ready:
 		return c
 	case <-time.After(5 * time.Second):
 		t.Fatal("no MON session")
@@ -300,7 +309,7 @@ func (f *fakeMgrMon) next(t *testing.T) *fakeMgrMonConn {
 
 // decodeTestMgrBeacon reads an MMgrBeacon v11 front for the tests; the
 // product only encodes beacons.
-func decodeTestMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
+func DecodeMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
 	var b maps.MgrBeacon
 	if m.Type != ceph.MgrBeaconMessage || m.Version != 11 || m.CompatVersion != 8 || m.Priority != 196 {
 		return b, message.ErrFrame
@@ -352,7 +361,7 @@ func decodeTestMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
 	return b, d.Done()
 }
 
-func testMgrMap(epoch uint32, active uint64, available bool, addresses []ceph.Address, standbys ...uint64) message.Message {
+func MgrMap(epoch uint32, active uint64, available bool, addresses []ceph.Address, standbys ...uint64) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
 	ceph.EncodeAddresses(&e, addresses)
@@ -410,8 +419,8 @@ func waitDaemon(t *testing.T, d *MgrDaemon, ok func(MgrDaemonState) bool) MgrDae
 }
 
 func TestMgrDaemonRejectsNonManagerIdentityBeforeDialing(t *testing.T) {
-	f := newFakeMgrMon(t)
-	options := f.options()
+	f := NewFakeMon(t)
+	options := mgrOptions(f)
 	var dialed atomic.Bool
 	options.DialContext = func(context.Context, string, string) (net.Conn, error) {
 		dialed.Store(true)
@@ -429,20 +438,20 @@ func TestMgrDaemonRejectsNonManagerIdentityBeforeDialing(t *testing.T) {
 }
 
 func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
-	f := newFakeMgrMon(t)
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	c := f.next(t)
+	c := f.Next(t)
 	identity := d.Identity()
-	if identity != (Identity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
+	if identity != (presence.Identity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
 		t.Fatal("identity", identity)
 	}
-	f.mu.Lock()
-	hello := append([]uint8(nil), f.hello...)
-	f.mu.Unlock()
+	f.Mu.Lock()
+	hello := append([]uint8(nil), f.Hello...)
+	f.Mu.Unlock()
 	if !reflect.DeepEqual(hello, []uint8{0x10}) {
 		t.Fatal("HELLO did not name the MGR entity type", hello)
 	}
@@ -469,23 +478,23 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if err := d.SendBeacon(ctx, MgrBeacon{Metadata: map[string]string{"k": "v"}}); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []ManagerAddress{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
-	if err := d.SendBeacon(ctx, MgrBeacon{Available: true, Addresses: advertised, Commands: []MgrCommandDescriptor{{Command: "c", Module: "mgr", Permissions: "r", Flags: 8}}, Clients: []MgrBeaconClient{{Name: "z"}, {Name: "a", Addresses: advertised[:1]}}}); err != nil {
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
+	if err := d.SendBeacon(ctx, MgrBeacon{Available: true, Addresses: advertised, Commands: []MgrCommandDescriptor{{Command: "c", Module: "mgr", Permissions: "r", Flags: 8}}, Clients: []presence.MgrBeaconClient{{Name: "z"}, {Name: "a", Addresses: advertised[:1]}}}); err != nil {
 		t.Fatal(err)
 	}
 	var beacons []maps.MgrBeacon
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		f.mu.Lock()
-		beacons = append([]maps.MgrBeacon(nil), f.beacons...)
-		f.mu.Unlock()
+		f.Mu.Lock()
+		beacons = append([]maps.MgrBeacon(nil), f.Beacons...)
+		f.Mu.Unlock()
 		if len(beacons) == 2 {
 			break
 		}
 	}
-	if len(beacons) != 2 || beacons[0].GlobalID != 4242 || beacons[0].Name != "x" || beacons[0].FSID != f.fsid || beacons[0].Available || len(beacons[0].ServerAddresses) != 0 || beacons[0].Metadata["k"] != "v" {
+	if len(beacons) != 2 || beacons[0].GlobalID != 4242 || beacons[0].Name != "x" || beacons[0].FSID != f.Fsid || beacons[0].Available || len(beacons[0].ServerAddresses) != 0 || beacons[0].Metadata["k"] != "v" {
 		t.Fatal("standby beacon", beacons)
 	}
-	if !beacons[1].Available || !reflect.DeepEqual(beacons[1].ServerAddresses, WireAddresses(advertised)) || len(beacons[1].Commands) != 1 || beacons[1].Commands[0].Flags != 8 || beacons[1].Clients[0].Name != "a" || beacons[1].Clients[1].Name != "z" {
+	if !beacons[1].Available || !reflect.DeepEqual(beacons[1].ServerAddresses, presence.WireAddresses(advertised)) || len(beacons[1].Commands) != 1 || beacons[1].Commands[0].Flags != 8 || beacons[1].Clients[0].Name != "a" || beacons[1].Clients[1].Name != "z" {
 		t.Fatal("available beacon", beacons[1])
 	}
 	if got := d.State().Advertised; !reflect.DeepEqual(got, advertised) {
@@ -493,13 +502,13 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	}
 	active := []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
 	for _, m := range []message.Message{
-		testMgrMap(2, 99, true, active[:1], 4242),
-		testMgrMap(3, 4242, false, nil, 99),
-		testMgrMap(2, 99, true, active[:1], 4242), // older: never a rollback
-		testMgrMap(maps.NullMgrEpoch, 0, false, nil),
-		testMgrMap(4, 4242, true, active),
+		MgrMap(2, 99, true, active[:1], 4242),
+		MgrMap(3, 4242, false, nil, 99),
+		MgrMap(2, 99, true, active[:1], 4242), // older: never a rollback
+		MgrMap(maps.NullMgrEpoch, 0, false, nil),
+		MgrMap(4, 4242, true, active),
 	} {
-		if err := c.push(m); err != nil {
+		if err := c.Push(m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -513,7 +522,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		t.Fatal("null map event", e)
 	}
 	e := nextEvent(t, d)
-	if e.Role != MgrRoleActive || e.Map.Epoch != 4 || !e.Map.Available || !reflect.DeepEqual(e.Map.ActiveAddresses, ManagerAddresses(active)) {
+	if e.Role != MgrRoleActive || e.Map.Epoch != 4 || !e.Map.Available || !reflect.DeepEqual(e.Map.ActiveAddresses, presence.ManagerAddresses(active)) {
 		t.Fatal("ordinary map after the null map", e)
 	}
 	state = d.State()
@@ -523,14 +532,14 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 }
 
 func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T) {
-	f := newFakeMgrMon(t)
-	f.authTTL = 2 * time.Second
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	f.AuthTTL = 2 * time.Second
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	c := f.next(t)
+	c := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	first, err := d.WaitRotatingKeys(ctx, 0)
@@ -544,7 +553,7 @@ func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T)
 	}
 	// A service-key wipe raises the MonMap auth epoch: the held set is
 	// discarded and fetched again on the same session.
-	if err := c.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
+	if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.Fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := d.WaitRotatingKeys(ctx, first.Generation)
@@ -558,7 +567,7 @@ func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T)
 // session with one whose MonMap raises the auth epoch, lets the new session
 // publish, then releases the old reply: the visible set must not change.
 func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
-	f := newFakeMgrMon(t)
+	f := NewFakeMon(t)
 	parked, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	hooks := &daemon.Hooks{BeforeRotatingPublish: func(generation uint64) {
@@ -567,12 +576,12 @@ func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
 		}
 	}}
 	ctx := daemon.WithHooks(context.Background(), hooks)
-	d, err := DialMgrDaemon(ctx, f.options())
+	d, err := DialMgrDaemon(ctx, mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	first := f.next(t)
+	first := f.Next(t)
 	select {
 	case <-parked:
 	case <-time.After(5 * time.Second):
@@ -580,11 +589,11 @@ func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
 	}
 	// MON loss while the old reply waits; the next MON also reports a
 	// service-key wipe (a higher auth epoch), which invalidates the set.
-	f.mu.Lock()
-	f.authEpoch = 1
-	f.mu.Unlock()
-	first.conn.Close()
-	f.next(t)
+	f.Mu.Lock()
+	f.AuthEpoch = 1
+	f.Mu.Unlock()
+	first.Conn.Close()
+	f.Next(t)
 	wait, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	current, err := d.WaitRotatingKeys(wait, 0)
@@ -599,19 +608,19 @@ func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
 }
 
 func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
-	f := newFakeMgrMon(t)
-	f.gids = []uint64{4242, 4242, 5000}
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	f.Gids = []uint64{4242, 4242, 5000}
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	f.next(t).conn.Close()
-	second := f.next(t)
+	f.Next(t).Conn.Close()
+	second := f.Next(t)
 	state := waitDaemon(t, d, func(s MgrDaemonState) bool { return s.Monitor.Ready && s.Monitor.Generation == 2 })
-	f.mu.Lock()
-	reclaims := append([]uint64(nil), f.reclaims...)
-	f.mu.Unlock()
+	f.Mu.Lock()
+	reclaims := append([]uint64(nil), f.Reclaims...)
+	f.Mu.Unlock()
 	if state.Identity.GlobalID != 4242 || !reflect.DeepEqual(reclaims, []uint64{0, 4242}) {
 		t.Fatal("reconnection did not reclaim the global ID", state.Identity, reclaims)
 	}
@@ -620,31 +629,31 @@ func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
 	if err := d.SendBeacon(ctx, MgrBeacon{}); err != nil {
 		t.Fatal("beacon after reconnection", err)
 	}
-	second.conn.Close()
+	second.Conn.Close()
 	state = waitDaemon(t, d, func(s MgrDaemonState) bool { return s.Err != nil })
-	if !errors.Is(state.Err, ErrIdentityChanged) {
+	if !errors.Is(state.Err, presence.ErrIdentityChanged) {
 		t.Fatal("a new global ID was not fenced", state.Err)
 	}
-	if _, err := d.NextMgrMap(ctx); !errors.Is(err, ErrIdentityChanged) {
+	if _, err := d.NextMgrMap(ctx); !errors.Is(err, presence.ErrIdentityChanged) {
 		t.Fatal("waits do not report the fence", err)
 	}
-	if err := d.SendBeacon(ctx, MgrBeacon{}); !errors.Is(err, ErrIdentityChanged) {
+	if err := d.SendBeacon(ctx, MgrBeacon{}); !errors.Is(err, presence.ErrIdentityChanged) {
 		t.Fatal("beacon under another identity", err)
 	}
 }
 
 func TestMgrDaemonMapOverflowFailsClosedAfterDraining(t *testing.T) {
-	f := newFakeMgrMon(t)
-	options := f.options()
+	f := NewFakeMon(t)
+	options := mgrOptions(f)
 	options.MaxBufferedMaps = 2
 	d, err := DialMgrDaemon(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	c := f.next(t)
+	c := f.Next(t)
 	for epoch := uint32(2); epoch <= 4; epoch++ {
-		if err := c.push(testMgrMap(epoch, 99, false, nil, 4242)); err != nil {
+		if err := c.Push(MgrMap(epoch, 99, false, nil, 4242)); err != nil {
 			break
 		}
 	}
@@ -665,13 +674,13 @@ func TestMgrDaemonMapOverflowFailsClosedAfterDraining(t *testing.T) {
 // as soon as SendBeacon returns, as a consumer's per-call timeout does. Every
 // admitted beacon must still reach the MON.
 func TestMgrDaemonBeaconSurvivesCallerCancellation(t *testing.T) {
-	f := newFakeMgrMon(t)
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	f.next(t)
+	f.Next(t)
 	const beacons = 50
 	for i := range beacons {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -682,9 +691,9 @@ func TestMgrDaemonBeaconSurvivesCallerCancellation(t *testing.T) {
 		}
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		f.mu.Lock()
-		n := len(f.beacons)
-		f.mu.Unlock()
+		f.Mu.Lock()
+		n := len(f.Beacons)
+		f.Mu.Unlock()
 		if n == beacons {
 			break
 		}
@@ -699,16 +708,16 @@ func TestMgrDaemonBeaconSurvivesCallerCancellation(t *testing.T) {
 // deadline (KeepaliveTimeout) must retire that session, and the next session
 // must refresh from an empty request queue.
 func TestMgrDaemonRetiresSessionWithUnansweredAuthRequest(t *testing.T) {
-	f := newFakeMgrMon(t)
-	f.onRotating = func(_ *fakeMgrMonConn, n int) bool { return n > 0 }
-	options := f.options()
+	f := NewFakeMon(t)
+	f.OnRotating = func(_ *FakeMonConn, n int) bool { return n > 0 }
+	options := mgrOptions(f)
 	options.KeepaliveTimeout = 1500 * time.Millisecond
 	d, err := DialMgrDaemon(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	first := f.next(t)
+	first := f.Next(t)
 	// Keep the first transport live, so only the request deadline can end it.
 	live := make(chan struct{})
 	defer close(live)
@@ -720,7 +729,7 @@ func TestMgrDaemonRetiresSessionWithUnansweredAuthRequest(t *testing.T) {
 			case <-live:
 				return
 			case <-tick.C:
-				if first.push(testMgrMap(2, 99, false, nil, 4242)) != nil {
+				if first.Push(MgrMap(2, 99, false, nil, 4242)) != nil {
 					return
 				}
 			}
@@ -744,7 +753,7 @@ func TestMgrDaemonRetiresSessionWithUnansweredAuthRequest(t *testing.T) {
 // daemon with that cause, without another MON session.
 func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 	other := [16]byte{2}
-	invalidMgrMap := message.Message{Type: ceph.MgrMapMessage, Front: testMgrMap(2, 99, false, nil, 4242).Front[:20]}
+	invalidMgrMap := message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(2, 99, false, nil, 4242).Front[:20]}
 	for _, test := range []struct {
 		name      string
 		reconnect bool
@@ -760,28 +769,28 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 		{name: "reconnect release", reconnect: true, release: 19, cause: isReleaseRejection},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newFakeMgrMon(t)
+			f := NewFakeMon(t)
 			release, fsid := test.release, test.fsid
 			if release == 0 {
 				release = 20
 			}
 			if fsid == [16]byte{} {
-				fsid = f.fsid
+				fsid = f.Fsid
 			}
 			if test.reconnect {
-				f.monMap = func(index int) (uint8, [16]byte) {
+				f.MonMap = func(index int) (uint8, [16]byte) {
 					if index == 0 {
-						return 20, f.fsid
+						return 20, f.Fsid
 					}
 					return release, fsid
 				}
 			}
-			d, err := DialMgrDaemon(context.Background(), f.options())
+			d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer d.Close()
-			c := f.next(t)
+			c := f.Next(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
@@ -789,13 +798,13 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 			}
 			switch {
 			case test.reconnect:
-				c.conn.Close()
+				c.Conn.Close()
 			case test.message != nil:
-				if err := c.push(*test.message); err != nil {
+				if err := c.Push(*test.message); err != nil {
 					t.Fatal(err)
 				}
 			default:
-				if err := c.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+				if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -808,9 +817,9 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 			}
 			// No retry as MON loss: no session after the failing one.
 			time.Sleep(700 * time.Millisecond)
-			f.mu.Lock()
-			sessions := len(f.conns)
-			f.mu.Unlock()
+			f.Mu.Lock()
+			sessions := len(f.Conns)
+			f.Mu.Unlock()
 			want := 1
 			if test.reconnect {
 				want = 2
@@ -823,30 +832,15 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 }
 
 func isFSIDMismatch(err error) bool {
-	var terminal *TerminalError
+	var terminal *presence.TerminalError
 	return errors.As(err, &terminal) && strings.Contains(err.Error(), "FSID mismatch")
 }
 
 func isReleaseRejection(err error) bool { return errors.Is(err, maps.ErrRelease) }
 
 func isTerminalFrame(err error) bool {
-	var terminal *TerminalError
+	var terminal *presence.TerminalError
 	return errors.As(err, &terminal) && errors.Is(err, message.ErrFrame)
-}
-
-// TestMgrDaemonIgnoresFatalCauseOfReplacedSession checks that only the
-// current MON session's cause can end the daemon.
-func TestMgrDaemonIgnoresFatalCauseOfReplacedSession(t *testing.T) {
-	replaced, current := &messenger.Session{}, &messenger.Session{}
-	d := &Daemon{changed: make(chan struct{}), wake: make(chan struct{}, 1), cancel: func() {}, sessions: map[*messenger.Session]struct{}{}, mon: current, monReady: true}
-	d.sessionClosed(replaced, maps.ErrRelease)
-	if d.failure != nil || !d.monReady {
-		t.Fatal("a replaced session's cause changed the daemon", d.failure, d.monReady)
-	}
-	d.sessionClosed(current, maps.ErrRelease)
-	if !errors.Is(d.failure, maps.ErrRelease) || d.monReady {
-		t.Fatal("the current session's cause was discarded", d.failure, d.monReady)
-	}
 }
 
 // TestMgrDaemonSettlesFatalCauseBeforeCloseCallback ends the established MON
@@ -855,7 +849,7 @@ func TestMgrDaemonIgnoresFatalCauseOfReplacedSession(t *testing.T) {
 // supervisor must classify the session's own error and end the daemon with
 // it instead of reconnecting as after MON loss.
 func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
-	f := newFakeMgrMon(t)
+	f := NewFakeMon(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	hooks := &daemon.Hooks{BeforeSessionClosed: func(generation uint64) {
@@ -863,19 +857,19 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 			once.Do(func() { close(entered); <-release })
 		}
 	}}
-	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), f.options())
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
 	defer close(release) // before Close, which waits for the held callback
-	first := f.next(t)
+	first := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	if err := first.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -889,7 +883,7 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 		result <- err
 	}()
 	select {
-	case <-f.ready:
+	case <-f.Ready:
 		t.Fatal("the supervisor reconnected before the fatal cause was settled")
 	case err := <-result:
 		if !isFSIDMismatch(err) {
@@ -906,13 +900,13 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 // so d.mon still names the ended session when the reply resumes. The reply
 // must count as stale instead of publishing a set of the ended session.
 func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
-	f := newFakeMgrMon(t)
+	f := NewFakeMon(t)
 	parked, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	hooks := &daemon.Hooks{BeforeRotatingPublish: func(generation uint64) {
 		once.Do(func() { close(parked); <-resume })
 	}}
-	options := f.options()
+	options := mgrOptions(f)
 	dial := options.DialContext
 	var dials atomic.Int32
 	redial, hold := make(chan struct{}), make(chan struct{})
@@ -962,9 +956,9 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 
 // idleCore is a daemon core that never connects, for the MGR role's
 // waits on state guarded by its lock.
-func idleCore(t *testing.T) *Daemon {
+func idleCore(t *testing.T) *presence.Daemon {
 	t.Helper()
-	d, err := New(context.Background(), Options{}, &cephx.Client{}, nil)
+	d, err := presence.New(context.Background(), presence.Options{}, &cephx.Client{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -997,43 +991,6 @@ func TestMgrDaemonCanceledWaitConsumesNothing(t *testing.T) {
 	}
 }
 
-// sampledContext reports, by closing sampled, the first Err call that saw a
-// live context, so a test can cancel only after a wait has sampled ctx.
-type sampledContext struct {
-	context.Context
-	once    sync.Once
-	sampled chan struct{}
-}
-
-func newSampledContext() (*sampledContext, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
-	return &sampledContext{Context: ctx, sampled: make(chan struct{})}, cancel
-}
-
-func (c *sampledContext) Err() error {
-	err := c.Context.Err()
-	if err == nil {
-		c.once.Do(func() { close(c.sampled) })
-	}
-	return err
-}
-
-// contendedCancel holds mu while call samples a live ctx, then cancels ctx,
-// publishes under mu and releases it. It returns the call's error.
-func contendedCancel(t *testing.T, mu sync.Locker, call func(context.Context) error, publish func()) error {
-	t.Helper()
-	ctx, cancel := newSampledContext()
-	defer cancel()
-	mu.Lock()
-	done := make(chan error, 1)
-	go func() { done <- call(ctx) }()
-	<-ctx.sampled
-	cancel()
-	publish()
-	mu.Unlock()
-	return <-done
-}
-
 // TestMgrDaemonCanceledContendedWaitConsumesNothing cancels NextMgrMap and
 // NextDigest after they sampled a live context but before they acquired
 // daemon.mu, and publishes an event and a digest under that lock. Neither
@@ -1041,7 +998,7 @@ func contendedCancel(t *testing.T, mu sync.Locker, call func(context.Context) er
 // error and leave the value queued.
 func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
 	d := &MgrDaemon{core: idleCore(t), subscribeDigest: true}
-	err := contendedCancel(t, d.core, func(ctx context.Context) error {
+	err := clienttest.ContendedCancel(t, d.core, func(ctx context.Context) error {
 		_, err := d.NextMgrMap(ctx)
 		return err
 	}, func() {
@@ -1051,7 +1008,7 @@ func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || len(d.events) != 1 {
 		t.Fatal("NextMgrMap consumed an event published after cancellation", err, d.events)
 	}
-	err = contendedCancel(t, d.core, func(ctx context.Context) error {
+	err = clienttest.ContendedCancel(t, d.core, func(ctx context.Context) error {
 		_, err := d.NextDigest(ctx)
 		return err
 	}, func() {

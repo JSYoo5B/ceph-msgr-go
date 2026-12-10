@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -150,7 +151,7 @@ type MonMgrBeacon struct {
 // version 0, as the pinned MON constructs it).
 type MonRemoveSnaps struct {
 	PaxosVersion uint64
-	Snaps        MDSRemoveSnaps
+	Snaps        presence.MDSRemoveSnaps
 }
 
 // MonPingReply is the MPing reply 1/0 a MON writes: the payload the
@@ -370,15 +371,15 @@ func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, er
 		return mgr.EncodeMonMgrDigest(m.MonStatus, m.Health, limit)
 	case MonNVMeofGwMap:
 		return mon.EncodeMonNVMeofGwMap(m.Epoch, m.Map, limit)
-	case MonGetPurgedSnapsReply:
+	case presence.MonGetPurgedSnapsReply:
 		return osdproto.EncodeMonGetPurgedSnapsReply(m, limit)
-	case OSDPGCreate2:
+	case presence.OSDPGCreate2:
 		return osdproto.EncodeOSDPGCreate2(m, limit)
-	case OSDMarkMeDown:
+	case presence.OSDMarkMeDown:
 		return osdproto.EncodeOSDMarkMeDown(m, limit)
-	case MDSBeacon:
+	case presence.MDSBeacon:
 		return mdsproto.EncodeBeacon(m, limit)
-	case MDSRemoveSnaps:
+	case presence.MDSRemoveSnaps:
 		return mdsproto.EncodeRemoveSnaps(m, limit)
 	}
 	return message.Message{}, fmt.Errorf("%w: %T", ErrMonMessageType, v)
@@ -395,12 +396,12 @@ func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, er
 func (p *MonPeer) SendMessage(ctx context.Context, generation, transaction uint64, m any) (*MonSend, error) {
 	id := p.Identity()
 	if generation != id.Generation {
-		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, ErrStaleGeneration)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, presence.ErrStaleGeneration)
 	}
 	data, err := encodeMonMessage(m, id.Features, p.endpoint.options.MaxFrameSize)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, err)
 	}
-	return p.Send(ctx, generation, OutboundMessage{Transaction: transaction, Type: data.Type, Priority: data.Priority,
+	return p.Send(ctx, generation, presence.OutboundMessage{Transaction: transaction, Type: data.Type, Priority: data.Priority,
 		Version: data.Version, CompatVersion: data.CompatVersion, Front: data.Front, Middle: data.Middle, Data: data.Data})
 }

@@ -7,19 +7,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The query and limits are native-produced bytes, not a second product codec.
 // This test-only projection admits exactly that CLIENT_ID/OPS/BYTES query and
 // at most ten groups. Product callers retain the complete opaque envelopes.
-func mgrPerfQuery(t *testing.T) cephmsgr.MgrOpaqueEntry {
+func mgrPerfQuery(t *testing.T) presence.MgrOpaqueEntry {
 	t.Helper()
 	decode := func(s string) []byte {
 		b, err := hex.DecodeString(s)
@@ -28,7 +28,7 @@ func mgrPerfQuery(t *testing.T) cephmsgr.MgrOpaqueEntry {
 		}
 		return b
 	}
-	return cephmsgr.MgrOpaqueEntry{
+	return presence.MgrOpaqueEntry{
 		Key:   decode("0101210000000101010b00000000060000005e282e2a2924020101010000000001010100000003"),
 		Value: decode("0100000001010f000000010101000000030a00000000000000"),
 	}
@@ -91,12 +91,12 @@ func mgrPerfProjection(payload, query []byte, descriptors []uint8) (map[string]m
 
 // A separate native handle gives this phase a fresh global ID. Counts are
 // interval deltas, so accumulate reports instead of treating the last as total.
-func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant bool) {
+func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant bool) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(ctx, 90*time.Second)
 	defer stop()
 	query := mgrPerfQuery(t)
-	c := cephmsgr.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5, OSDPerfMetricQueries: []cephmsgr.MgrOpaqueEntry{query}}
+	c := presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5, OSDPerfMetricQueries: []presence.MgrOpaqueEntry{query}}
 	if variant {
 		var body, envelope wire.Encoder
 		body.U32(1)
@@ -104,12 +104,12 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant
 		body.Raw(query.Value)
 		envelope.Struct(1, 1, body.Data)
 		c.OSDPerfMetricQueries = nil
-		c.MetricConfig = &cephmsgr.MgrMetricPayload{Type: 0, Payload: envelope.Data}
+		c.MetricConfig = &presence.MgrMetricPayload{Type: 0, Payload: envelope.Data}
 	}
 	if err := peer.Configure(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	next := func() *cephmsgr.PeerReport {
+	next := func() *presence.PeerReport {
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		for {
@@ -122,7 +122,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant
 			}
 		}
 	}
-	projection := func(r *cephmsgr.PeerReport) map[string]mgrPerfCounts {
+	projection := func(r *presence.PeerReport) map[string]mgrPerfCounts {
 		if r.MetricReport == nil || r.MetricReport.Type != 0 {
 			t.Fatal("missing stock OSD metric variant")
 		}
@@ -168,7 +168,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant
 	// Empty legacy queries mean no update; explicitly withdraw via OSD variant.
 	var empty wire.Encoder
 	empty.Struct(1, 1, []byte{0, 0, 0, 0})
-	if err := peer.Configure(ctx, cephmsgr.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5, MetricConfig: &cephmsgr.MgrMetricPayload{Type: 0, Payload: empty.Data}}); err != nil {
+	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5, MetricConfig: &presence.MgrMetricPayload{Type: 0, Payload: empty.Data}}); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -181,7 +181,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant
 			break
 		}
 	}
-	if err := peer.Configure(ctx, cephmsgr.MgrConfigure{StatsPeriod: 1}); err != nil {
+	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1}); err != nil {
 		t.Fatal(err)
 	}
 	for len(next().Declare) == 0 {
@@ -190,7 +190,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant
 	// A second schema transition fences reports after the negative workload.
 	// Empty reports without traffic cannot prove withdrawal: stock OSD also
 	// emits an empty map when an installed query has no populated groups.
-	if err := peer.Configure(ctx, cephmsgr.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5}); err != nil {
+	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5}); err != nil {
 		t.Fatal(err)
 	}
 	cleared := 0
@@ -205,7 +205,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant
 			break
 		}
 	}
-	if err := peer.Configure(ctx, cephmsgr.MgrConfigure{StatsPeriod: 1}); err != nil {
+	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1}); err != nil {
 		t.Fatal(err)
 	}
 	for {

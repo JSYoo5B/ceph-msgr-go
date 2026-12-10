@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -102,7 +103,7 @@ type nativeMonEntry struct {
 	} `json:"public_addrs"`
 }
 
-func msgr2Address(t *testing.T, addrs []nativeMgrAddress) cephmsgr.ManagerAddress {
+func msgr2Address(t *testing.T, addrs []nativeMgrAddress) presence.ManagerAddress {
 	t.Helper()
 	for _, a := range addrs {
 		if a.Type != "v2" {
@@ -112,10 +113,10 @@ func msgr2Address(t *testing.T, addrs []nativeMgrAddress) cephmsgr.ManagerAddres
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cephmsgr.ManagerAddress{Type: 2, Nonce: a.Nonce, Endpoint: ap}
+		return presence.ManagerAddress{Type: 2, Nonce: a.Nonce, Endpoint: ap}
 	}
 	t.Fatalf("no msgr2 address in %v", addrs)
-	return cephmsgr.ManagerAddress{}
+	return presence.ManagerAddress{}
 }
 
 // monPong is the part of a stock MON's MPing answer (Monitor::handle_ping:
@@ -133,7 +134,7 @@ type monPong struct {
 // pingMon sends CEPH_MSG_PING in generation and returns the stock answer.
 func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generation uint64) (cephmsgr.MonInboundMessage, monPong) {
 	t.Helper()
-	sent, err := peer.Send(ctx, generation, cephmsgr.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1})
+	sent, err := peer.Send(ctx, generation, presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1})
 	if err != nil {
 		t.Fatal("send MPing", err)
 	}
@@ -163,7 +164,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 // returns the MGR service secret the MON's KeyServer currently seals MGR
 // tickets with: the second-oldest of the rotating set
 // (KeyServerData::get_service_secret).
-func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession cephmsgr.ManagerAddress, entity, encoded string, mode messenger.ConnectionMode) cephx.RotatingKey {
+func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession presence.ManagerAddress, entity, encoded string, mode messenger.ConnectionMode) cephx.RotatingKey {
 	t.Helper()
 	key, err := cephx.ParseKey(encoded)
 	if err != nil {
@@ -331,7 +332,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := cephmsgr.ManagerAddress{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1,
+	advertised := presence.ManagerAddress{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1,
 		Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}
 
 	peerID := fmt.Sprintf("gomon%d", time.Now().UnixNano()%1_000_000)
@@ -359,7 +360,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// (over the 16 MiB default), and the Paxos version committing it holds
 	// it twice (about 32 MiB).
 	options := cephmsgr.MonEndpointOptions{
-		Rank: 7, Addresses: []cephmsgr.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
+		Rank: 7, Addresses: []presence.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
 		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: cephmsgr.MonPeerCaps{AllowAll: true},
 		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
 		Authorize: func(_ context.Context, id cephmsgr.MonPeerIdentity) error {
@@ -389,14 +390,14 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 
 	// MON peers.
-	var monA cephmsgr.ManagerAddress
+	var monA presence.ManagerAddress
 	var quorumPeer *cephmsgr.MonPeer
 	for _, mon := range monMap.Mons {
 		target := msgr2Address(t, mon.Addrs.Addrvec)
 		if mon.Name == "a" {
 			monA = target
 		}
-		peer, err := endpoint.DialMon(ctx, []cephmsgr.ManagerAddress{target})
+		peer, err := endpoint.DialMon(ctx, []presence.ManagerAddress{target})
 		if err != nil {
 			t.Fatalf("mon.%s: MON-peer session: %v", mon.Name, err)
 		}
@@ -445,7 +446,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = wrongEndpoint.DialMon(ctx, []cephmsgr.ManagerAddress{monA})
+	_, err = wrongEndpoint.DialMon(ctx, []presence.ManagerAddress{monA})
 	wrongEndpoint.Close()
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) {

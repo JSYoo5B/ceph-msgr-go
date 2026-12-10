@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -145,7 +146,7 @@ type MDSDaemonOptions struct {
 	// (Serve), presented in CLIENT_IDENT on every MON, MGR and MDS-peer
 	// session and in SERVER_IDENT: 1 to 16 msgr2 addresses, each with a
 	// specific IP and a nonzero port.
-	Addresses        []ManagerAddress
+	Addresses        []presence.ManagerAddress
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
 	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
@@ -191,9 +192,9 @@ type MDSDaemonState struct {
 	// MessengerName is the CLIENT_IDENT numeric name later sessions
 	// present (SetMessengerName).
 	MessengerName uint64
-	Tickets       []Ticket
+	Tickets       []presence.Ticket
 	Renewals      uint64
-	RotatingKeys  RotatingKeys // The held rotating MDS service secrets.
+	RotatingKeys  presence.RotatingKeys // The held rotating MDS service secrets.
 	// StaleRotatingReplies counts verified rotating replies not published.
 	StaleRotatingReplies uint64
 }
@@ -222,7 +223,7 @@ func (r *mdsRole) MonitorSubscribe(hostname string, limit uint32) (message.Messa
 // MDSDaemon is one MDS identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connections and workers.
 type MDSDaemon struct {
-	core *Daemon
+	core *presence.Daemon
 	role *mdsRole
 	// generations counts the MGR sessions this daemon dialed,
 	// objectGenerations its OSD sessions; objectTransactions is the TID
@@ -239,7 +240,7 @@ type MDSDaemon struct {
 	messenger atomic.Pointer[MDSMessenger]
 }
 
-func checkMDSAddresses(addresses []ManagerAddress) error {
+func checkMDSAddresses(addresses []presence.ManagerAddress) error {
 	if len(addresses) == 0 || len(addresses) > 16 {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
@@ -263,13 +264,13 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err := checkMDSAddresses(options.Addresses); err != nil {
 		return nil, err
 	}
-	core := Options{
+	core := presence.Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize, DialContext: options.DialContext,
 	}
-	if err := CheckOptions(&core); err != nil {
+	if err := presence.CheckOptions(&core); err != nil {
 		return nil, err
 	}
 	limit, err := daemon.Limit(options.MaxInboundBytes, core.MaxFrameSize)
@@ -290,9 +291,9 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err != nil {
 		return nil, err
 	}
-	role := &mdsRole{addresses: WireAddresses(options.Addresses), maxInboundBytes: limit}
+	role := &mdsRole{addresses: presence.WireAddresses(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: MDSRankNone})
-	d, err := New(ctx, core, auth, role)
+	d, err := presence.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +367,7 @@ func (r *mdsRole) nameOf() (name, epoch uint64) {
 
 // WaitRotatingKeys waits for a published set of rotating MDS service secrets
 // whose Generation exceeds after. ctx bounds only this wait.
-func (m *MDSDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (RotatingKeys, error) {
+func (m *MDSDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.RotatingKeys, error) {
 	return m.core.WaitRotatingKeys(ctx, after)
 }
 
@@ -418,9 +419,9 @@ type MDSControlMessage struct {
 	Front, Middle, Data    []byte
 
 	MDSMap       *MDSRoleMap
-	BeaconReply  *MDSBeacon
-	RemoveSnaps  *MDSRemoveSnaps
-	MgrMap       *ManagerMap
+	BeaconReply  *presence.MDSBeacon
+	RemoveSnaps  *presence.MDSRemoveSnaps
+	MgrMap       *presence.ManagerMap
 	CommandReply *MDSMonCommandReply
 	MgrConfigure *mgrservice.Configure
 	MgrClose     bool
@@ -465,7 +466,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
-				mapped := NewManagerMap(mgr)
+				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped
 			}
 		}
@@ -488,15 +489,15 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 // monitorInbound queues the MDS role's MON session messages, an MDSMap with
 // the entry of the global ID the transport authenticated. Overflow ends the
 // daemon (TerminalError), so no MDSMap transition is dropped.
-func (r *mdsRole) MonitorInbound(admission *Admission, transport *messenger.Transport) Delivery {
+func (r *mdsRole) MonitorInbound(admission *presence.Admission, transport *messenger.Transport) presence.Delivery {
 	queue, globalID := daemon.NewQueue[MDSControlMessage](r.maxInboundBytes), transport.GlobalID
-	return Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
+	return presence.Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
 		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
 		if err != nil {
 			return err
 		}
 		if !queue.Push(out, daemon.Cost(m)) {
-			return &TerminalError{ErrMDSInboundOverflow}
+			return &presence.TerminalError{Err: ErrMDSInboundOverflow}
 		}
 		return nil
 	}}
@@ -565,7 +566,7 @@ func (s *MDSMonitorSession) send(ctx context.Context, message message.Message, e
 // mdsmap subscription with the map of the filesystem whose entry carries
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
-func (s *MDSMonitorSession) Subscribe(ctx context.Context, items []SubscribeItem) error {
+func (s *MDSMonitorSession) Subscribe(ctx context.Context, items []presence.SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, s.daemon.core.Options().Hostname, s.limit())
 	return s.send(ctx, message, err)
 }
@@ -579,7 +580,7 @@ func (s *MDSMonitorSession) Subscribe(ctx context.Context, items []SubscribeItem
 // otherwise answers with an MMDSBeacon of the same seq or by publishing a
 // new map (MDSMonitor::preprocess_beacon); each answer arrives through
 // Next.
-func (s *MDSMonitorSession) SendBeacon(ctx context.Context, b MDSBeacon) error {
+func (s *MDSMonitorSession) SendBeacon(ctx context.Context, b presence.MDSBeacon) error {
 	if gid := s.daemon.Identity().GlobalID; b.GlobalID != gid {
 		return fmt.Errorf("%w: beacon %d, daemon %d", ErrMDSBeaconIdentity, b.GlobalID, gid)
 	}
@@ -600,7 +601,7 @@ func (s *MDSMonitorSession) SendLoadTargets(ctx context.Context, t MDSLoadTarget
 // requires "osd pool rmsnap" caps and answers with the same MRemoveSnaps
 // on this session, which negotiates the SERVER_OCTOPUS mask the answer
 // needs (OSDMonitor::preprocess_remove_snaps).
-func (s *MDSMonitorSession) SendRemoveSnaps(ctx context.Context, r MDSRemoveSnaps) error {
+func (s *MDSMonitorSession) SendRemoveSnaps(ctx context.Context, r presence.MDSRemoveSnaps) error {
 	message, err := mdsproto.EncodeRemoveSnaps(r, s.limit())
 	return s.send(ctx, message, err)
 }

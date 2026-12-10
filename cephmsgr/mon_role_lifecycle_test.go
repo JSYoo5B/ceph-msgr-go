@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -27,15 +28,15 @@ import (
 // syntheticMgr accepts one mon-mgrc connection as a MGR (numeric name
 // 4100, rotating secret ID 12) with this repository's acceptor and sends
 // its transport, or nil when the handshake failed.
-func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *messenger.Transport) {
+func syntheticMgr(t *testing.T, secret ceph.Key) (presence.ManagerAddress, <-chan *messenger.Transport) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	addr := ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
-	target := WireAddresses([]ManagerAddress{addr})[0]
+	addr := presence.ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
+	target := presence.WireAddresses([]presence.ManagerAddress{addr})[0]
 	out := make(chan *messenger.Transport, 1)
 	go func() {
 		conn, err := ln.Accept()
@@ -121,7 +122,7 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	p, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+	p, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
 	if p != nil || !errors.Is(err, ErrMonPeerDenied) || !errors.Is(err, deny) {
 		t.Fatalf("denied dial: %v %v", p, err)
 	}
@@ -135,16 +136,16 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 	if !id.Dialed || !id.Lossless || id.PresentedID != 1 || id.Generation != 0 || id.Entity != "mon." {
 		t.Fatalf("admission identity %+v", id)
 	}
-	if a.endpoint.lossless.Live(WireAddresses([]ManagerAddress{b.addr})) {
+	if a.endpoint.lossless.Live(presence.WireAddresses([]presence.ManagerAddress{b.addr})) {
 		t.Fatal("a refused session was kept")
 	}
 	c := newMonRoleFixture(t, 2, secret, keys, nil)
-	if _, err := c.endpoint.DialMon(ctx, []ManagerAddress{b.addr}); !errors.Is(err, ErrMonPeerDenied) {
+	if _, err := c.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr}); !errors.Is(err, ErrMonPeerDenied) {
 		t.Fatalf("dial without Authorize: %v", err)
 	}
 	// An admitted dial is published.
 	d := newMonRoleFixture(t, 3, secret, keys, admitMonPeer)
-	if _, err := d.endpoint.DialMon(ctx, []ManagerAddress{b.addr}); err != nil {
+	if _, err := d.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -161,7 +162,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			// ends (the caller's 20 s or Close) and returns 300 ms later,
 			// so a Close that does not cancel and join the dial returns
 			// before it does.
-			silent := ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:9")}
+			silent := presence.ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:9")}
 			var dials atomic.Int32
 			dialed := make(chan struct{}, 1)
 			f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x44), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) {
@@ -192,7 +193,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			go func() {
 				var err error
 				if kind == "DialMon" {
-					_, err = f.endpoint.DialMon(pending, []ManagerAddress{silent})
+					_, err = f.endpoint.DialMon(pending, []presence.ManagerAddress{silent})
 				} else {
 					_, err = f.endpoint.DialMgr(pending, MonMgrDial{Address: silent, SecretID: 12, Secret: mgrSecret})
 				}
@@ -225,7 +226,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			if _, err := f.endpoint.DialMgr(ctx, dial); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
 				t.Errorf("DialMgr after Close: %v, %d dials", err, dials.Load()-n)
 			}
-			if _, err := f.endpoint.DialMon(ctx, []ManagerAddress{mgrAddr}); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
+			if _, err := f.endpoint.DialMon(ctx, []presence.ManagerAddress{mgrAddr}); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
 				t.Errorf("DialMon after Close: %v, %d dials", err, dials.Load()-n)
 			}
 		})
@@ -249,7 +250,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 			return ctx.Err()
 		}
 	}, func(o *MonEndpointOptions) { o.MaxPendingPeers = 1 })
-	target := WireAddresses([]ManagerAddress{f.addr})[0]
+	target := presence.WireAddresses([]presence.ManagerAddress{f.addr})[0]
 	type result struct {
 		tr  *messenger.Transport
 		err error
@@ -325,8 +326,8 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	b := newMonRoleFixtureWith(t, 1, secret, keys, admitMonPeer, small)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	big := OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 1024-41+1)}
-	fits := OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
+	big := presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 1024-41+1)}
+	fits := presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
 	refused := func(what string, err error) {
 		t.Helper()
 		if !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrLimitExceeded) {
@@ -334,7 +335,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 		}
 	}
 
-	pa, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+	pa, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +367,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := policy.Handshake(ctx, conn, WireAddresses([]ManagerAddress{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(ctx, conn, presence.WireAddresses([]presence.ManagerAddress{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +464,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		target := WireAddresses([]ManagerAddress{f.addr})[0]
+		target := presence.WireAddresses([]presence.ManagerAddress{f.addr})[0]
 		tr, err := policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
@@ -520,7 +521,7 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 	defer cancel()
 	first := make(chan error, 1)
 	go func() {
-		_, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+		_, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
 		first <- err
 	}()
 	select {
@@ -530,7 +531,7 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 	}
 	short, stop := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer stop()
-	if p, err := a.endpoint.DialMon(short, []ManagerAddress{b.addr}); p != nil || !errors.Is(err, context.DeadlineExceeded) {
+	if p, err := a.endpoint.DialMon(short, []presence.ManagerAddress{b.addr}); p != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("second dial during admission: %v %v", p, err)
 	}
 	verdict <- errors.New("refused")
@@ -588,7 +589,7 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 				}
 				results := make(chan result, waiters+1)
 				call := func() {
-					p, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+					p, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
 					results <- result{p, err}
 				}
 				go call()
@@ -658,7 +659,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	}
 	dialed := make(chan result, 1)
 	go func() {
-		p, err := a.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
+		p, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
 		dialed <- result{p, err}
 	}()
 	select {
@@ -666,7 +667,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the held dial did not start")
 	}
-	pb, err := b.endpoint.DialMon(ctx, []ManagerAddress{a.addr})
+	pb, err := b.endpoint.DialMon(ctx, []presence.ManagerAddress{a.addr})
 	if err != nil {
 		t.Fatalf("crossed dial: %v", err)
 	}
@@ -675,7 +676,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	if r.err != nil || r.p == nil {
 		t.Fatalf("the superseded dial ended the crossed session: %v", r.err)
 	}
-	s, err := pb.Send(ctx, pb.Identity().Generation, OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
+	s, err := pb.Send(ctx, pb.Identity().Generation, presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -730,10 +731,10 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 
 // Keepalive options a ticker cannot take are refused at construction.
 func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
-	addr := ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6789")}
+	addr := presence.ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6789")}
 	endpoint := func(interval, timeout time.Duration) error {
 		e, err := NewMonEndpoint(MonEndpointOptions{
-			Addresses: []ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
+			Addresses: []presence.ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
 			MonSecret: func() (ceph.Key, bool) { return ceph.Key{}, false }, KeyServer: &fixedKeyServer{}, Authorize: admitMonPeer,
 			KeepaliveInterval: interval, KeepaliveTimeout: timeout,
 		})
@@ -753,7 +754,7 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 }
 
 // allocatedBytes reports the bytes the process allocated while f ran.
-func allocatedBytes(f func()) uint64 {
+func AllocatedBytes(f func()) uint64 {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
@@ -776,11 +777,11 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
-	big := OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big := presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()
-		allocated := allocatedBytes(func() {
+		allocated := AllocatedBytes(func() {
 			for range refused {
 				if err := send(); !errors.Is(err, messenger.ErrNotSent) {
 					t.Errorf("%s: %v", stage, err)

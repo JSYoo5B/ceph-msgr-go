@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -137,11 +138,11 @@ type MDSClientIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          PeerCaps
+	Caps          presence.PeerCaps
 	// Addresses is the client's presented address vector, the key of its
 	// session: a client binds no socket, so what identifies it is the
 	// client instance's nonce.
-	Addresses     []ManagerAddress
+	Addresses     []presence.ManagerAddress
 	PeerGlobalSeq uint64
 	Features      uint64
 	// PeerRestarted: the CLIENT_IDENT that began this generation carried a
@@ -163,7 +164,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remot
 	t := policy.PeerTicket(peer.Auth)
 	return MDSClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
-		Caps: identityCaps(t), Addresses: ManagerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
+		Caps: identityCaps(t), Addresses: presence.ManagerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
 		Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
@@ -172,7 +173,7 @@ func (n *MDSMessenger) clientIdentity(id messenger.LinkIdentity) MDSClientIdenti
 	t := policy.PeerTicket(id.Auth)
 	return MDSClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: ManagerAddresses(id.Addresses),
+		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: presence.ManagerAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 }
@@ -302,7 +303,7 @@ func (s *MDSClientSession) Next(ctx context.Context) (*MDSClientMessage, error) 
 func (s *MDSClientSession) Send(ctx context.Context, generation uint64, o MDSClientOutbound) (*MDSSend, error) {
 	id := s.link.Identity()
 	if id.Generation != generation {
-		return nil, daemon.NotSent(ErrStaleGeneration)
+		return nil, daemon.NotSent(presence.ErrStaleGeneration)
 	}
 	return s.send(ctx, generation, id.Features, o)
 }

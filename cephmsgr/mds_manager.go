@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -103,12 +104,12 @@ type MDSManagerSession struct {
 // addresses (tried in order, msgr2 addresses only), normally the
 // ActiveGlobalID and ActiveAddresses of the latest MgrMap; ctx bounds setup
 // only.
-func (m *MDSDaemon) DialManager(ctx context.Context, globalID uint64, addresses []ManagerAddress) (*MDSManagerSession, error) {
+func (m *MDSDaemon) DialManager(ctx context.Context, globalID uint64, addresses []presence.ManagerAddress) (*MDSManagerSession, error) {
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
 	var failures []error
-	for _, address := range WireAddresses(addresses) {
+	for _, address := range presence.WireAddresses(addresses) {
 		if address.Type != 2 {
 			continue
 		}
@@ -224,7 +225,7 @@ func (s *MDSManagerSession) SendOpen(ctx context.Context, config, configDefaults
 // its write started and failed (an messenger.OutcomeUnknownError, after which the
 // MGR may hold them); on every other error nothing reached the MGR and
 // they stay as they were.
-func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) error {
+func (s *MDSManagerSession) SendReport(ctx context.Context, r presence.MgrDaemonReport) error {
 	s.reports.Lock()
 	defer s.reports.Unlock()
 	next := s.counters.Clone()

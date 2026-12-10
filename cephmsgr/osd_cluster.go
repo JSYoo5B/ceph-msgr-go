@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
@@ -156,7 +157,7 @@ type OSDClusterIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          PeerCaps
+	Caps          presence.PeerCaps
 	// Addresses is the peer's presented address vector.
 	Addresses     []OSDAddress
 	PeerGlobalSeq uint64
@@ -219,7 +220,7 @@ type OSDCluster struct {
 	failed     uint64
 	recent     []OSDClusterRefusal
 
-	acceptor Acceptor
+	acceptor presence.Acceptor
 }
 
 // Cluster starts this OSD's cluster messenger: it accepts on
@@ -312,7 +313,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
 	}
-	c.acceptor = Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
+	c.acceptor = presence.Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
 	if !d.Publish(&c.acceptor) {
 		c.cancel()
 		lossless.Close()
@@ -343,8 +344,8 @@ func (c *OSDCluster) record(r OSDClusterRefusal) { // mu held
 	}
 	r.Sequence = c.refused + c.failed
 	c.recent = append(c.recent, r)
-	if len(c.recent) > MaxRecentRefusals {
-		c.recent = slices.Delete(c.recent, 0, len(c.recent)-MaxRecentRefusals)
+	if len(c.recent) > presence.MaxRecentRefusals {
+		c.recent = slices.Delete(c.recent, 0, len(c.recent)-presence.MaxRecentRefusals)
 	}
 	c.signal()
 }
@@ -410,7 +411,7 @@ func (c *OSDCluster) serve() {
 			return
 		}
 		if c.handshakes >= c.options.MaxHandshakes {
-			c.record(OSDClusterRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			c.record(OSDClusterRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			c.mu.Unlock()
 			conn.Close()
 			continue
@@ -427,7 +428,7 @@ func (c *OSDCluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.
 	return OSDClusterIdentity{
 		PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
-		Caps:      PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
+		Caps:      presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
 		ConnectionMode: connect.Mode(c.options.ConnectionMode), Remote: remote,
 	}
@@ -443,7 +444,7 @@ func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity 
 	if !id.Dialed {
 		t := policy.PeerTicket(id.Auth)
 		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires = ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), t.GlobalID, t.SecretID, t.Expires
-		out.Caps = PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
+		out.Caps = presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
 		out.IdentityBound = t.EntityType == ceph.EntityTypeOSD && id.PeerID <= 1<<31-1 && t.EntityID == strconv.FormatUint(id.PeerID, 10)
 	}
 	return out
@@ -494,7 +495,7 @@ func (c *OSDCluster) releaseLocked(key ceph.Address) {
 
 func (c *OSDCluster) handshake(conn net.Conn) {
 	defer c.wg.Done()
-	remote := RemoteOf(conn)
+	remote := presence.RemoteOf(conn)
 	accept := c.policy
 	reserved := false
 	var key ceph.Address

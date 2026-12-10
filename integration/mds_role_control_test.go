@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"net"
@@ -171,7 +172,7 @@ func nativeFeatureSet(t *testing.T, m map[string]string) cephmsgr.MDSFeatureSet 
 type mdsRoleConsumer struct {
 	t      *testing.T
 	daemon *cephmsgr.MDSDaemon
-	base   cephmsgr.MDSBeacon
+	base   presence.MDSBeacon
 
 	mu       sync.Mutex
 	handle   *cephmsgr.MDSMonitorSession
@@ -181,10 +182,10 @@ type mdsRoleConsumer struct {
 	paused   bool
 	replies  map[uint64]uint64 // beacon reply seq -> MON session generation
 	maps     []cephmsgr.MDSRoleMap
-	snaps    []cephmsgr.MDSRemoveSnaps
+	snaps    []presence.MDSRemoveSnaps
 	commands map[uint64]cephmsgr.MDSMonCommandReply
 	output   map[uint64][]byte
-	mgr      *cephmsgr.ManagerMap
+	mgr      *presence.ManagerMap
 	sessions []uint64
 	errors   []error
 }
@@ -226,7 +227,7 @@ func (c *mdsRoleConsumer) run(ctx context.Context) {
 		c.handle = h
 		c.sessions = append(c.sessions, h.Generation())
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmsgr.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
+		if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {
@@ -252,7 +253,7 @@ func (c *mdsRoleConsumer) fail(err error) {
 }
 
 // beat sends one beacon; it returns the seq sent, or 0.
-func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*cephmsgr.MDSBeacon)) uint64 {
+func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*presence.MDSBeacon)) uint64 {
 	c.mu.Lock()
 	h := c.handle
 	c.seq++
@@ -461,7 +462,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	addresses := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+	addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 	var connsMu sync.Mutex
 	var conns []net.Conn
 	options := func(entity string) cephmsgr.MDSDaemonOptions {
@@ -508,8 +509,8 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		fsidBytes = raw
 	}
 	version := "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)"
-	beaconBase := func(n string) cephmsgr.MDSBeacon {
-		return cephmsgr.MDSBeacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
+	beaconBase := func(n string) presence.MDSBeacon {
+		return presence.MDSBeacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
 			Compat:  cephmsgr.MDSCompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
 	}
@@ -633,7 +634,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	consumer.paused = true
 	consumer.mu.Unlock()
-	foreign := consumer.beat(ctx, func(b *cephmsgr.MDSBeacon) { b.FSID[0] ^= 0xff })
+	foreign := consumer.beat(ctx, func(b *presence.MDSBeacon) { b.FSID[0] ^= 0xff })
 	if foreign == 0 {
 		t.Fatal("foreign-FSID beacon not sent")
 	}
@@ -699,7 +700,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		e.Struct(1, 1, p.Data)
 		return e.Data
 	}
-	if err := mgr.SendReport(ctx, cephmsgr.MgrDaemonReport{DaemonName: name, Declare: []cephmsgr.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
+	if err := mgr.SendReport(ctx, presence.MgrDaemonReport{DaemonName: name, Declare: []presence.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
 		t.Fatal("MMgrReport", err)
 	}
 	time.Sleep(3 * time.Second)
@@ -723,7 +724,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	h := consumer.handle
 	consumer.mu.Unlock()
-	snaps := cephmsgr.MDSRemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
+	snaps := presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
 	if err := h.SendRemoveSnaps(ctx, snaps); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package cephmsgr
+package presence
 
 import (
 	"net/netip"

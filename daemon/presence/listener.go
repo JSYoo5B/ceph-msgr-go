@@ -1,21 +1,22 @@
-package cephmsgr
+package presence
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -50,7 +51,7 @@ import (
 // nothing is resumed or replayed.
 //
 // Inbound messages are delivered in order with their raw segments; the
-// MGR daemon messages are also decoded (daemon_peer_messages.go), and a
+// MGR daemon messages are also decoded (peer_messages.go), and a
 // malformed one ends the session as native decode failure does. Outbound,
 // a peer is sent only what the consumer asks for: MMgrConfigure
 // (Peer.Configure), the MMgrClose acknowledgement (PeerClose) and
@@ -155,7 +156,7 @@ type PeerIdentity struct {
 
 // InboundMessage is one message received from a peer, with owned copies
 // of its segments. Exactly one of the decoded fields is set for a MGR
-// daemon message of its type (daemon_peer_messages.go); every other type is
+// daemon message of its type (peer_messages.go); every other type is
 // delivered raw only.
 type InboundMessage struct {
 	Sequence, Transaction                  uint64
@@ -247,104 +248,6 @@ type ListenerRole struct {
 	Service  uint32
 	ServerID func() uint64
 	Peers    map[uint8]messenger.AcceptPeerFeatures
-}
-
-// Listen starts accepting sessions on options.Listener as role presents
-// this daemon. The daemon's rotating secrets of role.Service verify each
-// authorizer, so a peer can be admitted only once WaitRotatingKeys has
-// returned a set holding its ticket's secret ID. Closing the daemon closes
-// the listener and waits for its workers: a Listen racing the daemon's
-// Close or failure either returns messenger.ErrClosed or a listener that
-// the daemon has closed, never one whose worker outlives the daemon's
-// Close.
-func (d *Daemon) Listen(options ListenerOptions, role ListenerRole) (*Listener, error) {
-	if options.Listener == nil {
-		return nil, errors.New("ceph: MGR listener requires a bound listener")
-	}
-	fail := func(err error) (*Listener, error) {
-		options.Listener.Close()
-		return nil, err
-	}
-	mode := connect.Mode(options.ConnectionMode)
-	if mode == 0 {
-		return fail(errors.New("ceph: invalid connection mode"))
-	}
-	if len(options.Addresses) == 0 || len(options.Addresses) > 16 {
-		return fail(errors.New("ceph: MGR listener needs 1 to 16 advertised addresses"))
-	}
-	for _, a := range options.Addresses {
-		if a.Type != 2 || !a.Endpoint.IsValid() {
-			return fail(errors.New("ceph: every advertised MGR address must be a msgr2 address with an endpoint"))
-		}
-	}
-	options.Addresses = slices.Clone(options.Addresses)
-	defaults := []struct {
-		value      *int
-		def, limit int
-		name       string
-	}{
-		{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"},
-		{&options.MaxPeers, 256, 65536, "MaxPeers"},
-		{&options.MaxBufferedMessages, 64, 4096, "MaxBufferedMessages"},
-	}
-	for _, field := range defaults {
-		if *field.value == 0 {
-			*field.value = field.def
-		}
-		if *field.value < 1 || *field.value > field.limit {
-			return fail(fmt.Errorf("ceph: %s must be between 1 and %d", field.name, field.limit))
-		}
-	}
-	if options.MaxPendingPeers == 0 {
-		options.MaxPendingPeers = min(16, options.MaxPeers)
-	}
-	if options.MaxPendingPeers < 1 || options.MaxPendingPeers > options.MaxPeers {
-		return fail(errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers"))
-	}
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
-	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.Options().KeepaliveInterval
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
-	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.Options().MaxFrameSize
-	}
-	if options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return fail(errors.New("ceph: invalid MGR listener timeouts"))
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
-	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
-	}
-	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 {
-		return fail(errors.New("ceph: MaxBufferedBytes must be between 1 KiB and 1 GiB"))
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	l := &Listener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*Peer]struct{}),
-		serverID: role.ServerID}
-	l.policy = messenger.AcceptPolicy{
-		Self: role.Self, Addresses: WireAddresses(options.Addresses),
-		Peers:    role.Peers,
-		Mode:     mode,
-		Verifier: policy.ServiceVerifier(role.Service, d.RotatingKey), CheckIdentity: policy.CheckIdentity(false),
-		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: d.NextGlobalSeq,
-	}
-	l.acceptor = Acceptor{Start: l.start, Shutdown: l.shutdown, Close: l.Close}
-	if !d.Publish(&l.acceptor) {
-		cancel()
-		return fail(messenger.ErrClosed)
-	}
-	if d.hooks != nil && d.hooks.AfterListenerPublished != nil {
-		d.hooks.AfterListenerPublished(l)
-	}
-	return l, nil
 }
 
 func (l *Listener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
@@ -758,7 +661,8 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 // Done is closed when the session has ended; Err is then its terminal
 // cause (messenger.ErrClosed after Close).
 func (p *Peer) Done() <-chan struct{} { return p.session.Done() }
-func (p *Peer) Err() error            { return p.session.Err() }
+
+func (p *Peer) Err() error { return p.session.Err() }
 
 // Close ends the session and waits for its workers. The stock peer sees a
 // connection reset and reconnects as a new session.
@@ -773,13 +677,6 @@ func (p *Peer) Close() error {
 // messenger) hands it each MGR command peer. Its methods are safe for
 // concurrent use.
 type CommandListener struct{ l *Listener }
-
-// CommandListener returns a command listener of this daemon whose sessions
-// end with ctx. It is not registered with the daemon: its owner shuts it
-// down and joins it.
-func (d *Daemon) CommandListener(ctx context.Context, options ListenerOptions) *CommandListener {
-	return &CommandListener{&Listener{daemon: d, ctx: ctx, cancel: func() {}, changed: make(chan struct{}), peers: make(map[*Peer]struct{}), commandsOnly: true, options: options}}
-}
 
 // Authorize reserves a publication slot for an authenticated command peer
 // presented as serverID, then asks the Authorize hook; *reserved reports
@@ -809,3 +706,84 @@ func (c *CommandListener) Shutdown(cause error) { c.l.shutdown(cause) }
 // Join returns once every command session worker and any Authorize call in
 // progress has ended.
 func (c *CommandListener) Join() { c.l.wg.Wait() }
+
+// decode fills the decoded field of in for a MGR daemon message type.
+func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
+	limit := p.listener.options.MaxFrameSize
+	generation := p.identity.Generation
+	if p.listener.commandsOnly && m.Type != ceph.TellCommandMessage {
+		// The MDS role's acceptor decodes MCommand alone; a stock MDS
+		// dispatches nothing else from these peers in part 1.
+		return false, nil
+	}
+	var err error
+	switch m.Type {
+	case ceph.MgrOpenMessage:
+		var o MgrDaemonOpen
+		if o, err = mgr.DecodeMgrDaemonOpen(m, limit); err == nil {
+			in.Open = &o
+		}
+	case ceph.MgrUpdateMessage:
+		var u MgrDaemonUpdate
+		if u, err = mgr.DecodeMgrDaemonUpdate(m, limit); err == nil {
+			in.Update = &u
+		}
+	case ceph.MgrReportMessage:
+		var r MgrDaemonReport
+		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
+			var counters []MgrCounterValue
+			if counters, err = p.schema.Apply(r); err == nil {
+				in.Report = &PeerReport{MgrDaemonReport: r, Counters: counters}
+			}
+		}
+	case ceph.PGStatsMessage:
+		var s MgrPGStats
+		if s, err = mgr.DecodePGStats(m, limit); err == nil {
+			in.PGStats = &s
+		}
+	case ceph.MgrCloseMessage:
+		var c mgr.MgrDaemonClose
+		if c, err = mgr.DecodeMgrDaemonClose(m, limit); err == nil {
+			in.Close = &PeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &peerReply{peer: p}}
+		}
+	case ceph.MgrCommandMessage, ceph.TellCommandMessage:
+		var c command.MgrCommandRequest
+		if c, err = command.DecodeMgrCommandRequest(m, limit); err == nil {
+			in.Command = &PeerCommand{Family: m.Type, Transaction: m.Transaction, FSID: c.FSID, Command: c.Command,
+				Input: slices.Clone(m.Data), Generation: generation, handle: &peerReply{peer: p, family: m.Type, transaction: m.Transaction}}
+		}
+	default:
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("ceph: MGR peer %s message type %#x refused: %w", p.identity.Entity, m.Type, err)
+	}
+	return true, nil
+}
+
+// Configure sends MMgrConfigure 4/1 to the peer: the reporting period and
+// threshold and any OSD perf-metric queries or metric configuration, all
+// the consumer's (native DaemonServer sends one in reply to every open and
+// again when its configuration changes). An MDS metric configuration goes
+// as absent to a peer without SERVER_PACIFIC, as native should_encode
+// decides; this acceptor never negotiates it. The outcomes are those of a
+// reply: nil once written to the socket, messenger.ErrNotSent, or an
+// messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
+// (MDSMessenger.AcceptCommand) is refused before anything is sent: a stock
+// MDS sends its command peers no MMgrConfigure.
+func (p *Peer) Configure(ctx context.Context, c MgrConfigure) error {
+	if p.listener.commandsOnly {
+		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
+	}
+	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.listener.options.MaxFrameSize)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	cause := p.err
+	p.mu.Unlock()
+	if cause != nil {
+		return daemon.NotSent(cause)
+	}
+	return p.session.Deliver(ctx, m)
+}

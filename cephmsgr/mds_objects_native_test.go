@@ -110,7 +110,7 @@ func mdsObjectHex(t *testing.T, s string) []byte {
 // mds.1.7:<TID>), and the front and data bytes.
 func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 	vectors := mdsObjectVectors(t)
-	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *fakeMgrMonConn, 4)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *FakeMonConn, 4)}
 	var dials atomic.Int32
 	d := dialTestMDSWithOSD(t, fake, &dials)
 	if err := d.SetMessengerName(1); err != nil {

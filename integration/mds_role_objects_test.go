@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
@@ -254,7 +255,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	addresses := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, 6800)}}
+	addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, 6800)}}
 	var armed atomic.Bool
 	options := func(entity string) cephmsgr.MDSDaemonOptions {
 		return cephmsgr.MDSDaemonOptions{
@@ -501,7 +502,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		// OSD keeps one session per peer address vector and closes the
 		// older one when another arrives from the same vector.
 		roOptions := options("mds." + readOnly)
-		roOptions.Addresses = []cephmsgr.ManagerAddress{addresses[0]}
+		roOptions.Addresses = []presence.ManagerAddress{addresses[0]}
 		roOptions.Addresses[0].Nonce ^= 0x40000000
 		ro, err := cephmsgr.DialMDSDaemon(ctx, roOptions)
 		if err != nil {

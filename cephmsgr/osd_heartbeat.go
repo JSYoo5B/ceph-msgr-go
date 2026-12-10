@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -111,7 +112,7 @@ type OSDHeartbeatIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          PeerCaps
+	Caps          presence.PeerCaps
 	// CLIENT_IDENT fields of an accepted peer.
 	Addresses     []OSDAddress
 	Target        OSDAddress
@@ -315,7 +316,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	}
 	a.init()
 	l.osdAcceptor = a
-	a.acceptor = Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
+	a.acceptor = presence.Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
 	if !d.Publish(&a.acceptor) {
 		a.cancel()
 		return fail(messenger.ErrClosed)
@@ -338,7 +339,7 @@ func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remo
 		Channel: l.options.Channel, Accepted: true, Generation: peer.ServerGlobalSeq,
 		PeerID: int32(peer.PeerID), IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
+		TicketExpires: t.Expires, Caps: presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
 		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Local: local, Remote: remote,

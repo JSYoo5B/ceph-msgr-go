@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"net"
 	"net/netip"
 	"os"
@@ -827,7 +828,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MON session", err)
 	}
-	if err := monitor.Subscribe(ctx, []cephmsgr.SubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
+	if err := monitor.Subscribe(ctx, []presence.SubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	store.until(t, time.Minute, "the current OSDMap", func() bool { return store.top >= before.Epoch })

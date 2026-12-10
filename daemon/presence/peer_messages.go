@@ -1,16 +1,15 @@
-package cephmsgr
+package presence
 
 import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
-
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -122,60 +121,6 @@ type peerReply struct {
 	state       uint8
 }
 
-// decode fills the decoded field of in for a MGR daemon message type.
-func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
-	limit := p.listener.options.MaxFrameSize
-	generation := p.identity.Generation
-	if p.listener.commandsOnly && m.Type != ceph.TellCommandMessage {
-		// The MDS role's acceptor decodes MCommand alone; a stock MDS
-		// dispatches nothing else from these peers in part 1.
-		return false, nil
-	}
-	var err error
-	switch m.Type {
-	case ceph.MgrOpenMessage:
-		var o MgrDaemonOpen
-		if o, err = mgr.DecodeMgrDaemonOpen(m, limit); err == nil {
-			in.Open = &o
-		}
-	case ceph.MgrUpdateMessage:
-		var u MgrDaemonUpdate
-		if u, err = mgr.DecodeMgrDaemonUpdate(m, limit); err == nil {
-			in.Update = &u
-		}
-	case ceph.MgrReportMessage:
-		var r MgrDaemonReport
-		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
-			var counters []MgrCounterValue
-			if counters, err = p.schema.Apply(r); err == nil {
-				in.Report = &PeerReport{MgrDaemonReport: r, Counters: counters}
-			}
-		}
-	case ceph.PGStatsMessage:
-		var s MgrPGStats
-		if s, err = mgr.DecodePGStats(m, limit); err == nil {
-			in.PGStats = &s
-		}
-	case ceph.MgrCloseMessage:
-		var c mgr.MgrDaemonClose
-		if c, err = mgr.DecodeMgrDaemonClose(m, limit); err == nil {
-			in.Close = &PeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &peerReply{peer: p}}
-		}
-	case ceph.MgrCommandMessage, ceph.TellCommandMessage:
-		var c command.MgrCommandRequest
-		if c, err = command.DecodeMgrCommandRequest(m, limit); err == nil {
-			in.Command = &PeerCommand{Family: m.Type, Transaction: m.Transaction, FSID: c.FSID, Command: c.Command,
-				Input: slices.Clone(m.Data), Generation: generation, handle: &peerReply{peer: p, family: m.Type, transaction: m.Transaction}}
-		}
-	default:
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("ceph: MGR peer %s message type %#x refused: %w", p.identity.Entity, m.Type, err)
-	}
-	return true, nil
-}
-
 // answer sends one reply through h, once.
 func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 	p := h.peer
@@ -249,31 +194,4 @@ func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, ou
 		return daemon.NotSent(err)
 	}
 	return c.handle.answer(ctx, m)
-}
-
-// Configure sends MMgrConfigure 4/1 to the peer: the reporting period and
-// threshold and any OSD perf-metric queries or metric configuration, all
-// the consumer's (native DaemonServer sends one in reply to every open and
-// again when its configuration changes). An MDS metric configuration goes
-// as absent to a peer without SERVER_PACIFIC, as native should_encode
-// decides; this acceptor never negotiates it. The outcomes are those of a
-// reply: nil once written to the socket, messenger.ErrNotSent, or an
-// messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
-// (MDSMessenger.AcceptCommand) is refused before anything is sent: a stock
-// MDS sends its command peers no MMgrConfigure.
-func (p *Peer) Configure(ctx context.Context, c MgrConfigure) error {
-	if p.listener.commandsOnly {
-		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
-	}
-	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.listener.options.MaxFrameSize)
-	if err != nil {
-		return err
-	}
-	p.mu.Lock()
-	cause := p.err
-	p.mu.Unlock()
-	if cause != nil {
-		return daemon.NotSent(cause)
-	}
-	return p.session.Deliver(ctx, m)
 }

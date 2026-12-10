@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -30,20 +31,20 @@ import (
 // fakeMDSMgr is a synthetic MGR accepting the MDS role's MGR sessions.
 type fakeMDSMgr struct {
 	mu       sync.Mutex
-	idents   []fakeClientIdent
+	idents   []ClientIdent
 	hello    []uint8
 	received []message.Message
-	conns    chan *fakeMgrMonConn
+	conns    chan *FakeMonConn
 }
 
 func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	var ident fakeClientIdent
+	var ident ClientIdent
 	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ClientID: gid, ID: 99, ServerFeatures: policy.MDSMgrFeatures,
 		HelloEntity:     func(e uint8) { g.mu.Lock(); g.hello = append(g.hello, e); g.mu.Unlock() },
-		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
-		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
+		ClientAddresses: func(a []ceph.Address) { ident.Addresses = a },
+		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return
@@ -52,7 +53,7 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 	g.idents = append(g.idents, ident)
 	g.mu.Unlock()
 	var sequence uint64
-	c := &fakeMgrMonConn{conn: conn, send: func(m message.Message) error {
+	c := &FakeMonConn{Conn: conn, Send: func(m message.Message) error {
 		sequence++
 		m.Sequence = sequence
 		return w.Write(transport.MessageFrame(m))
@@ -78,7 +79,7 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 
 func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	f := newFakeMDSMon(t)
-	peerMGR := &fakeMDSMgr{conns: make(chan *fakeMgrMonConn, 4)}
+	peerMGR := &fakeMDSMgr{conns: make(chan *FakeMonConn, 4)}
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
 		monitors := o.DialContext
 		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -90,7 +91,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 			return client, nil
 		}
 	})
-	f.next(t)
+	f.Next(t)
 	if err := d.SetMessengerName(0); err != nil {
 		t.Fatal(err)
 	}
@@ -99,23 +100,23 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if _, err := d.DialManager(ctx, 0, nil); err == nil {
 		t.Fatal("MGR session without a global ID")
 	}
-	if _, err := d.DialManager(ctx, 99, []ManagerAddress{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, 99, []presence.ManagerAddress{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
 		t.Fatal("MGR session over a legacy address")
 	}
-	s, err := d.DialManager(ctx, 99, []ManagerAddress{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}})
+	s, err := d.DialManager(ctx, 99, []presence.ManagerAddress{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c *fakeMgrMonConn
+	var c *FakeMonConn
 	select {
 	case c = <-peerMGR.conns:
 	case <-ctx.Done():
 		t.Fatal("no MGR session")
 	}
 	peerMGR.mu.Lock()
-	hello, idents := append([]uint8(nil), peerMGR.hello...), append([]fakeClientIdent(nil), peerMGR.idents...)
+	hello, idents := append([]uint8(nil), peerMGR.hello...), append([]ClientIdent(nil), peerMGR.idents...)
 	peerMGR.mu.Unlock()
-	want := fakeClientIdent{addresses: WireAddresses(testMDSAddresses), name: 0, supported: policy.MDSMgrFeatures, required: policy.MDSMgrRequiredFeatures}
+	want := ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: 0, Supported: policy.MDSMgrFeatures, Required: policy.MDSMgrRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("MGR session identity %v %+v", hello, idents)
 	}
@@ -136,31 +137,31 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	// A report whose packed values do not match its declarations is
 	// refused and its declarations are not recorded as sent.
-	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(1, 2)}); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(1, 2)}); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("mismatched report", err)
 	}
-	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed()}); err != nil {
+	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Packed: packed()}); err != nil {
 		t.Fatal("empty schema report", err)
 	}
 	// A report the encoder refuses, or one never written, leaves the
 	// declarations as they were: a value for a path the MGR never saw
 	// declared is still refused.
-	badMetric := MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7), MetricReport: &mgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	badMetric := presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7), MetricReport: &mgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
 	if err := s.SendReport(ctx, badMetric); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("encoder refusal", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendReport(canceled, presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
-	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); err != nil {
+	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed(8)}); err != nil {
+	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Packed: packed(8)}); err != nil {
 		t.Fatal("report against the sent declarations", err)
 	}
 	opens := receivedOf(t, &peerMGR.mu, &peerMGR.received, ceph.MgrOpenMessage, 1)
@@ -189,7 +190,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range []message.Message{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, closeMessage} {
-		if err := c.push(m); err != nil {
+		if err := c.Push(m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -216,7 +217,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if _, err := s.Next(ctx); !errors.Is(err, ErrMDSPeerExpired) {
 		t.Fatal("next after Close", err)
 	}
-	if _, err := d.DialManager(ctx, 99, []ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, 99, []presence.ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
 		t.Fatal("MGR session after Close")
 	}
 }
@@ -232,8 +233,10 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
 	address := ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	f := newFakeMDSMon(t)
-	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) { o.Addresses = []ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}} })
-	f.next(t)
+	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
+		o.Addresses = []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}
+	})
+	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
@@ -242,9 +245,9 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err := d.SetMessengerName(3); err != nil {
 		t.Fatal(err)
 	}
-	var seen []PeerIdentity
+	var seen []presence.PeerIdentity
 	var mu sync.Mutex
-	n, err := d.Serve(MDSMessengerOptions{Listener: bound, AuthorizeCommand: func(_ context.Context, id PeerIdentity) error {
+	n, err := d.Serve(MDSMessengerOptions{Listener: bound, AuthorizeCommand: func(_ context.Context, id presence.PeerIdentity) error {
 		mu.Lock()
 		seen = append(seen, id)
 		mu.Unlock()
@@ -254,29 +257,29 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		t.Fatal(err)
 	}
 	ring, _ := clienttest.CredentialKey()
-	dial := func(c testOSDConfig) (*testOSD, error) {
-		c.secretID, c.ringKey, c.target, c.service, c.required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, messenger.RequiredFeatures
-		return dialTestOSD(t, endpoint.String(), c)
+	dial := func(c OSDPeerConfig) (*OSDPeer, error) {
+		c.SecretID, c.RingKey, c.Target, c.Service, c.Required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, messenger.RequiredFeatures
+		return DialOSDPeer(t, endpoint.String(), c)
 	}
 	// An OSD is not a peer of the MDS messenger, a ticket for the MGR
 	// service does not verify against the MDS secrets, and a CLIENT that
 	// asks for a lossy session is refused (CLIENT sessions are lossless).
-	if _, err := dial(testOSDConfig{osd: 2, globalID: 700}); err == nil {
+	if _, err := dial(OSDPeerConfig{Osd: 2, GlobalID: 700}); err == nil {
 		t.Fatal("OSD peer admitted")
 	}
-	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{peerType: uint8(ceph.EntityTypeMgr), globalID: 701, secretID: 6, ringKey: cephx.FromKey(ring), target: address, required: messenger.RequiredFeatures}); err == nil {
+	if _, err := DialOSDPeer(t, endpoint.String(), OSDPeerConfig{PeerType: uint8(ceph.EntityTypeMgr), GlobalID: 701, SecretID: 6, RingKey: cephx.FromKey(ring), Target: address, Required: messenger.RequiredFeatures}); err == nil {
 		t.Fatal("MGR-service ticket admitted")
 	}
-	if _, err := dial(testOSDConfig{client: true, globalID: 702}); err == nil {
+	if _, err := dial(OSDPeerConfig{Client: true, GlobalID: 702}); err == nil {
 		t.Fatal("lossy CLIENT admitted")
 	}
-	peerMGR, err := dial(testOSDConfig{peerType: uint8(ceph.EntityTypeMgr), globalID: 99})
+	peerMGR, err := dial(OSDPeerConfig{PeerType: uint8(ceph.EntityTypeMgr), GlobalID: 99})
 	if err != nil {
 		r, _ := n.NextRefusal(ctx, 3)
 		t.Fatal(err, r)
 	}
-	defer peerMGR.conn.Close()
-	server := wire.NewDecoder(peerMGR.server.Segments[0])
+	defer peerMGR.Conn.Close()
+	server := wire.NewDecoder(peerMGR.Server.Segments[0])
 	ceph.DecodeAddresses(server)
 	if name := server.U64(); name != 3 {
 		t.Fatal("SERVER_IDENT names the messenger name", name)
@@ -293,17 +296,17 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if id := peer.Identity(); id.Entity != "mgr.x" || id.MgrGlobalID != 3 || id.GlobalID != 99 {
 		t.Fatalf("peer identity %+v", id)
 	}
-	if err := peer.Configure(ctx, MgrConfigure{StatsPeriod: 5}); err == nil {
+	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 5}); err == nil {
 		t.Fatal("MMgrConfigure sent to an MDS command peer")
 	}
 	tell := command.TellCommand([16]byte{1}, []string{`{"prefix":"session ls"}`}, []byte("in"))
 	tell.Transaction, tell.Sequence = 12, 1
-	if err := peerMGR.w.Write(transport.MessageFrame(tell)); err != nil {
+	if err := peerMGR.W.Write(transport.MessageFrame(tell)); err != nil {
 		t.Fatal(err)
 	}
 	openFront := wire.Encoder{}
 	openFront.String("x")
-	peerMGR.send(t, 2, ceph.MgrOpenMessage, openFront.Data)
+	peerMGR.Send(t, 2, ceph.MgrOpenMessage, openFront.Data)
 	in, err := peer.Next(ctx)
 	if err != nil || in.Command == nil || in.Command.Family != ceph.TellCommandMessage || in.Command.Transaction != 12 || !reflect.DeepEqual(in.Command.Command, []string{`{"prefix":"session ls"}`}) || string(in.Command.Input) != "in" {
 		t.Fatalf("MCommand %+v %v", in, err)
@@ -314,9 +317,9 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if raw, err := peer.Next(ctx); err != nil || raw.Type != ceph.MgrOpenMessage || raw.Open != nil {
 		t.Fatalf("MMgrOpen on the command path %+v %v", raw, err)
 	}
-	peerMGR.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	peerMGR.Conn.SetDeadline(time.Now().Add(5 * time.Second))
 	for {
-		frame, err := peerMGR.r.Read()
+		frame, err := peerMGR.R.Read()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -337,7 +340,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		t.Fatalf("messenger state %+v", st)
 	}
 	// MarkDown does not touch the lossy command session.
-	if n.MarkDown([]ManagerAddress{{Type: 2, Endpoint: endpoint}}) {
+	if n.MarkDown([]presence.ManagerAddress{{Type: 2, Endpoint: endpoint}}) {
 		t.Fatal("MarkDown closed a command session")
 	}
 	mu.Lock()

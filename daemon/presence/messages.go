@@ -1,4 +1,4 @@
-package cephmsgr
+package presence
 
 import (
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"

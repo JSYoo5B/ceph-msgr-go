@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -45,7 +46,7 @@ func (p *clusterPair) seen() []OSDClusterIdentity {
 }
 
 // unusedAddress is a msgr2 address nothing listens on.
-func unusedAddress(t *testing.T, nonce uint32) OSDAddress {
+func UnusedAddress(t *testing.T, nonce uint32) OSDAddress {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -59,7 +60,7 @@ func unusedAddress(t *testing.T, nonce uint32) OSDAddress {
 func newClusterPair(t *testing.T) *clusterPair {
 	t.Helper()
 	p := &clusterPair{server: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")}
-	if _, err := p.server.WaitRotatingKeys(bounded(t), 0); err != nil {
+	if _, err := p.server.WaitRotatingKeys(Bounded(t), 0); err != nil {
 		t.Fatal(err)
 	}
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
@@ -72,7 +73,7 @@ func newClusterPair(t *testing.T) *clusterPair {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { p.serverCluster.Close() })
-	p.clientAddress = []OSDAddress{unusedAddress(t, 77)}
+	p.clientAddress = []OSDAddress{UnusedAddress(t, 77)}
 	p.startClient(t)
 	return p
 }
@@ -93,11 +94,11 @@ func (p *clusterPair) startClient(t *testing.T) {
 // connect dials osd.3 from osd.7 and returns both ends.
 func (p *clusterPair) connect(t *testing.T) (client, server *OSDClusterPeer) {
 	t.Helper()
-	client, err := p.clientCluster.Dial(bounded(t), p.serverAddress)
+	client, err := p.clientCluster.Dial(Bounded(t), p.serverAddress)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err = p.serverCluster.Accept(bounded(t))
+	server, err = p.serverCluster.Accept(Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func testLease(epoch uint32) OSDClusterOutbound {
 
 func nextCluster(t *testing.T, p *OSDClusterPeer) *OSDClusterMessage {
 	t.Helper()
-	m, err := p.Next(bounded(t))
+	m, err := p.Next(Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,13 +152,13 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatalf("cluster features %#x", accepted.Features)
 	}
 	// Dial returns the existing peer.
-	again, err := p.clientCluster.Dial(bounded(t), p.serverAddress)
+	again, err := p.clientCluster.Dial(Bounded(t), p.serverAddress)
 	if err != nil || again != client {
 		t.Fatal("second Dial", again, err)
 	}
 
 	// A lease delivered decoded, answered once in its generation.
-	s, err := client.Send(bounded(t), 1, testLease(12))
+	s, err := client.Send(Bounded(t), 1, testLease(12))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,28 +166,28 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if in.Lease == nil || in.Type != OSDPGLeaseMessage || in.Generation != 1 || in.Lease.Epoch != 12 || in.Lease.PG != testClusterPG {
 		t.Fatalf("lease %+v", in)
 	}
-	if err := s.Result(bounded(t)); err != nil {
+	if err := s.Result(Bounded(t)); err != nil {
 		t.Fatal("lease send", err)
 	}
 	if got, _ := s.WrittenIn(); !slices.Equal(got, []uint64{1}) || s.AcknowledgedIn() != 1 || s.Generation() != 1 {
 		t.Fatal("lease outcome", got, s.AcknowledgedIn())
 	}
-	if _, err := in.ReplyRepOp(bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{}); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := in.ReplyRepOp(Bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{}); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a lease answered as a repop", err)
 	}
-	ack, err := in.AckLease(bounded(t), 13, -1, PGLeaseAck{ReadableUntilUB: PGSpan{Seconds: 10}})
+	ack, err := in.AckLease(Bounded(t), 13, -1, PGLeaseAck{ReadableUntilUB: PGSpan{Seconds: 10}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	copied := *in
-	if _, err := copied.AckLease(bounded(t), 13, -1, PGLeaseAck{}); !errors.Is(err, ErrOSDClusterReplyDuplicate) {
+	if _, err := copied.AckLease(Bounded(t), 13, -1, PGLeaseAck{}); !errors.Is(err, ErrOSDClusterReplyDuplicate) {
 		t.Fatal("second lease ack", err)
 	}
 	out := nextCluster(t, client)
 	if out.LeaseAck == nil || out.LeaseAck.Epoch != 13 || out.LeaseAck.PG != testClusterPG || out.LeaseAck.LeaseAck.ReadableUntilUB.Seconds != 10 {
 		t.Fatalf("lease ack %+v", out)
 	}
-	if err := ack.Result(bounded(t)); err != nil {
+	if err := ack.Result(Bounded(t)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -195,14 +196,14 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		Object: HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: OSDFlagOnDisk, Version: EVersion{Version: 1, Epoch: 12},
 		PGStats: []byte{30, 22, 0, 0, 0, 0}, NewTempObject: []byte{4, 3, 0, 0, 0, 0}, DiscardTempObject: []byte{4, 3, 0, 0, 0, 0},
 		From: PGShard{OSD: 7, Shard: -1}, Data: []byte("transaction")}
-	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{RepOp: &op}); err != nil {
+	if _, err := client.Send(Bounded(t), 1, OSDClusterOutbound{RepOp: &op}); err != nil {
 		t.Fatal(err)
 	}
 	in = nextCluster(t, server)
 	if in.RepOp == nil || in.Transaction != 41 || in.RepOp.TID != 41 || string(in.RepOp.Data) != "transaction" {
 		t.Fatalf("repop %+v", in)
 	}
-	if _, err := in.ReplyRepOp(bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{Version: 1, Epoch: 12}); err != nil {
+	if _, err := in.ReplyRepOp(Bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{Version: 1, Epoch: 12}); err != nil {
 		t.Fatal(err)
 	}
 	out = nextCluster(t, client)
@@ -211,20 +212,20 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 
 	// Exactly one field.
-	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{}); !errors.Is(err, ErrOSDPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := client.Send(Bounded(t), 1, OSDClusterOutbound{}); !errors.Is(err, ErrOSDPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
 	two := testLease(1)
-	two.Raw = &OutboundMessage{Type: 0x99}
-	if _, err := client.Send(bounded(t), 1, two); !errors.Is(err, ErrOSDPeerContent) {
+	two.Raw = &presence.OutboundMessage{Type: 0x99}
+	if _, err := client.Send(Bounded(t), 1, two); !errors.Is(err, ErrOSDPeerContent) {
 		t.Fatal("two fields", err)
 	}
 	// A stale generation is refused before any write.
-	if _, err := client.Send(bounded(t), 2, testLease(1)); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := client.Send(Bounded(t), 2, testLease(1)); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
 	// Other types are delivered raw.
-	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{Raw: &OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: []byte{1, 2}}}); err != nil {
+	if _, err := client.Send(Bounded(t), 1, OSDClusterOutbound{Raw: &presence.OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: []byte{1, 2}}}); err != nil {
 		t.Fatal(err)
 	}
 	in = nextCluster(t, server)
@@ -242,7 +243,7 @@ func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
 	for i := range uint32(3) {
-		if _, err := client.Send(bounded(t), 1, testLease(i+1)); err != nil {
+		if _, err := client.Send(Bounded(t), 1, testLease(i+1)); err != nil {
 			t.Fatal(err)
 		}
 		if i == 1 {
@@ -255,14 +256,14 @@ func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 			t.Fatalf("message %d after the break: %+v", i, in)
 		}
 	}
-	last, err := client.Send(bounded(t), 1, testLease(4))
+	last, err := client.Send(Bounded(t), 1, testLease(4))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if in := nextCluster(t, server); in.Lease == nil || in.Lease.Epoch != 4 {
 		t.Fatalf("after the resumption %+v", in)
 	}
-	if err := last.Result(bounded(t)); err != nil {
+	if err := last.Result(Bounded(t)); err != nil {
 		t.Fatal(err)
 	}
 	if s := client.State(); s.Generation != 1 || s.Closed {
@@ -285,28 +286,28 @@ func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
-	if _, err := client.Send(bounded(t), 1, testLease(1)); err != nil {
+	if _, err := client.Send(Bounded(t), 1, testLease(1)); err != nil {
 		t.Fatal(err)
 	}
 	nextCluster(t, server)
 	p.clientCluster.Close()
-	if _, err := client.Send(bounded(t), 1, testLease(2)); !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := client.Send(Bounded(t), 1, testLease(2)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send on a closed cluster", err)
 	}
 	// osd.3 queues for osd.7 while it is down; its reconnects fail.
-	carried, err := server.Send(bounded(t), 1, testLease(5))
+	carried, err := server.Send(Bounded(t), 1, testLease(5))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	p.startClient(t)
-	restarted, err := p.clientCluster.Dial(bounded(t), p.serverAddress)
+	restarted, err := p.clientCluster.Dial(Bounded(t), p.serverAddress)
 	if err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-carried.Done():
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal("the carried send has no outcome")
 	}
 	id := server.Identity()
@@ -339,10 +340,10 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 	default:
 		t.Fatal("outcome", state, cause)
 	}
-	if _, err := server.Send(bounded(t), 1, testLease(6)); !errors.Is(err, ErrStaleGeneration) {
+	if _, err := server.Send(Bounded(t), 1, testLease(6)); !errors.Is(err, presence.ErrStaleGeneration) {
 		t.Fatal("send for the replaced generation", err)
 	}
-	if _, err := server.Send(bounded(t), 2, testLease(7)); err != nil {
+	if _, err := server.Send(Bounded(t), 2, testLease(7)); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -367,22 +368,22 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
-	if _, err := client.Send(bounded(t), 1, testLease(1)); err != nil {
+	if _, err := client.Send(Bounded(t), 1, testLease(1)); err != nil {
 		t.Fatal(err)
 	}
-	bad, err := client.Send(bounded(t), 1, OSDClusterOutbound{Raw: &OutboundMessage{Type: OSDPGLeaseMessage, Version: 2, CompatVersion: 1, Front: []byte{1}}})
+	bad, err := client.Send(Bounded(t), 1, OSDClusterOutbound{Raw: &presence.OutboundMessage{Type: OSDPGLeaseMessage, Version: 2, CompatVersion: 1, Front: []byte{1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if in := nextCluster(t, server); in.Lease == nil {
 		t.Fatalf("first message %+v", in)
 	}
-	_, err = server.Next(bounded(t))
+	_, err = server.Next(Bounded(t))
 	if !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, ErrOSDPeerVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if err := bad.Result(bounded(t)); !errors.As(err, &unknown) {
+	if err := bad.Result(Bounded(t)); !errors.As(err, &unknown) {
 		t.Fatal("refused message outcome", err)
 	}
 }
@@ -448,11 +449,11 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			in.RepOp.TID, in.RepOp.ReqID.TID, in.RepOp.MinEpoch, in.RepOp.PG.PG.Seed, in.RepOp.From.Shard = 99, 88, 1, 77, 4
 		},
 		wrong: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyUpdateLogMissing(bounded(t), 0, EVersion{})
+			_, err := in.ReplyUpdateLogMissing(Bounded(t), 0, EVersion{})
 			return err
 		},
 		reply: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyRepOp(bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{Version: 1, Epoch: 12})
+			_, err := in.ReplyRepOp(Bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{Version: 1, Epoch: 12})
 			return err
 		},
 		check: func(out *OSDClusterMessage) bool {
@@ -468,11 +469,11 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			u.MapEpoch, u.From, u.RepTID, u.MinEpoch, u.PG.PG.Pool = 1, 3, 9, 1, 9
 		},
 		wrong: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyRepOp(bounded(t), PGShard{}, 0, 12, OSDFlagOnDisk, EVersion{})
+			_, err := in.ReplyRepOp(Bounded(t), PGShard{}, 0, 12, OSDFlagOnDisk, EVersion{})
 			return err
 		},
 		reply: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyUpdateLogMissing(bounded(t), 1, EVersion{Version: 31, Epoch: 54})
+			_, err := in.ReplyUpdateLogMissing(Bounded(t), 1, EVersion{Version: 31, Epoch: 54})
 			return err
 		},
 		check: func(out *OSDClusterMessage) bool {
@@ -489,11 +490,11 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 		},
 		// The query type was INFO on receipt: a log reply is refused.
 		wrong: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyQueryLog(bounded(t), 44, rawStructure(34, 26), rawStructure(7, 3), rawStructure(5, 2), rawStructure(1, 1, 0))
+			_, err := in.ReplyQueryLog(Bounded(t), 44, rawStructure(34, 26), rawStructure(7, 3), rawStructure(5, 2), rawStructure(1, 1, 0))
 			return err
 		},
 		reply: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyQueryNotify(bounded(t), 44, rawStructure(34, 26, 1), rawStructure(1, 1, 0), 1)
+			_, err := in.ReplyQueryNotify(Bounded(t), 44, rawStructure(34, 26, 1), rawStructure(1, 1, 0), 1)
 			return err
 		},
 		check: func(out *OSDClusterMessage) bool {
@@ -508,11 +509,11 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			in.Lease, in.RepOp = &OSDPGLease{PG: SPGID{PG: PGID{Pool: 9}}}, &OSDRepOp{TID: 5}
 		},
 		wrong: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyRepOp(bounded(t), PGShard{}, 0, 12, OSDFlagOnDisk, EVersion{})
+			_, err := in.ReplyRepOp(Bounded(t), PGShard{}, 0, 12, OSDFlagOnDisk, EVersion{})
 			return err
 		},
 		reply: func(in *OSDClusterMessage) error {
-			_, err := in.AckLease(bounded(t), 13, -1, PGLeaseAck{})
+			_, err := in.AckLease(Bounded(t), 13, -1, PGLeaseAck{})
 			return err
 		},
 		check: func(out *OSDClusterMessage) bool {
@@ -527,11 +528,11 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			w.Op.TID, w.Op.From.Shard, w.MinEpoch, w.PG.PG.Seed = 1, 3, 1, 77
 		},
 		wrong: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyECRead(bounded(t), PGShard{}, 55, ECSubReadReply{Version: 2}, nil)
+			_, err := in.ReplyECRead(Bounded(t), PGShard{}, 55, ECSubReadReply{Version: 2}, nil)
 			return err
 		},
 		reply: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyECWrite(bounded(t), PGShard{OSD: 3, Shard: 2}, 55, ECSubWriteReply{Committed: true, Applied: true})
+			_, err := in.ReplyECWrite(Bounded(t), PGShard{OSD: 3, Shard: 2}, 55, ECSubWriteReply{Committed: true, Applied: true})
 			return err
 		},
 		check: func(out *OSDClusterMessage) bool {
@@ -547,11 +548,11 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			r.Op.TID, r.Op.From.Shard, r.MinEpoch, r.PG.PG.Seed = 1, 3, 1, 77
 		},
 		wrong: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyECWrite(bounded(t), PGShard{}, 56, ECSubWriteReply{})
+			_, err := in.ReplyECWrite(Bounded(t), PGShard{}, 56, ECSubWriteReply{})
 			return err
 		},
 		reply: func(in *OSDClusterMessage) error {
-			_, err := in.ReplyECRead(bounded(t), PGShard{OSD: 3, Shard: 2}, 56, ECSubReadReply{Version: 2, Rest: []byte("lengths")}, []byte("buffers"))
+			_, err := in.ReplyECRead(Bounded(t), PGShard{OSD: 3, Shard: 2}, 56, ECSubReadReply{Version: 2, Rest: []byte("lengths")}, []byte("buffers"))
 			return err
 		},
 		check: func(out *OSDClusterMessage) bool {
@@ -559,7 +560,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 			return r != nil && r.Op.TID == 0x6622 && r.MinEpoch == 53 && r.PG == SPGID{PG: pg, Shard: 0}
 		},
 	}} {
-		if _, err := client.Send(bounded(t), 1, c.request); err != nil {
+		if _, err := client.Send(Bounded(t), 1, c.request); err != nil {
 			t.Fatal(c.name, err)
 		}
 		in := nextCluster(t, server)
@@ -589,32 +590,32 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
-	if _, err := client.Send(bounded(t), 1, testLease(1)); err != nil {
+	if _, err := client.Send(Bounded(t), 1, testLease(1)); err != nil {
 		t.Fatal(err)
 	}
 	old := nextCluster(t, server)
 	p.clientCluster.Close()
-	carried, err := server.Send(bounded(t), 1, testLease(5))
+	carried, err := server.Send(Bounded(t), 1, testLease(5))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.startClient(t)
-	if _, err := p.clientCluster.Dial(bounded(t), p.serverAddress); err != nil {
+	if _, err := p.clientCluster.Dial(Bounded(t), p.serverAddress); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-carried.Done():
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal("the carried send has no outcome")
 	}
 	if id := server.Identity(); id.Generation != 2 || !id.PeerRestarted {
 		t.Fatalf("identity after the restart %+v", id)
 	}
 	old.Generation = 2
-	if _, err := old.AckLease(bounded(t), 2, -1, PGLeaseAck{}); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := old.AckLease(Bounded(t), 2, -1, PGLeaseAck{}); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an old request answered in a later generation", err)
 	}
-	if _, err := server.Send(bounded(t), 2, testLease(6)); err != nil {
+	if _, err := server.Send(Bounded(t), 2, testLease(6)); err != nil {
 		t.Fatal("generation 2 is current", err)
 	}
 }
@@ -623,7 +624,7 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 // cond.
 func awaitClusterState(t *testing.T, c *OSDCluster, cond func(OSDClusterState) bool) OSDClusterState {
 	t.Helper()
-	ctx := bounded(t)
+	ctx := Bounded(t)
 	for {
 		c.mu.Lock()
 		changed := c.changed
@@ -643,7 +644,7 @@ func awaitClusterState(t *testing.T, c *OSDCluster, cond func(OSDClusterState) b
 func listeningCluster(t *testing.T, id string, nonce uint32, options OSDClusterOptions) (*OSDCluster, []OSDAddress) {
 	t.Helper()
 	d := dialTestOSDDaemon(t, newFakeOSDMon(t, id, id), id)
-	if _, err := d.WaitRotatingKeys(bounded(t), 0); err != nil {
+	if _, err := d.WaitRotatingKeys(Bounded(t), 0); err != nil {
 		t.Fatal(err)
 	}
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
@@ -700,12 +701,12 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 					}
 					return nil
 				}})
-			addressA := []OSDAddress{unusedAddress(t, 77)}
+			addressA := []OSDAddress{UnusedAddress(t, 77)}
 			a := dialingCluster(t, "7", addressA, OSDClusterOptions{})
-			if _, err := a.Dial(bounded(t), serverAddress); err != nil {
+			if _, err := a.Dial(Bounded(t), serverAddress); err != nil {
 				t.Fatal(err)
 			}
-			peerA, err := server.Accept(bounded(t))
+			peerA, err := server.Accept(Bounded(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -719,19 +720,19 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 			restarted := dialingCluster(t, "7", addressA, OSDClusterOptions{})
 			dialed := make(chan error, 1)
 			go func() {
-				_, err := restarted.Dial(bounded(t), serverAddress)
+				_, err := restarted.Dial(Bounded(t), serverAddress)
 				dialed <- err
 			}()
 			select {
 			case <-entered:
-			case <-bounded(t).Done():
+			case <-Bounded(t).Done():
 				t.Fatal("the continuation did not reach Authorize")
 			}
 			// The old session ends and osd.9 takes the freed slot, pending.
 			peerA.Close()
 			awaitClusterState(t, server, func(s OSDClusterState) bool { return s.Peers == 0 })
-			b := dialingCluster(t, "9", []OSDAddress{unusedAddress(t, 99)}, OSDClusterOptions{})
-			if _, err := b.Dial(bounded(t), serverAddress); err != nil {
+			b := dialingCluster(t, "9", []OSDAddress{UnusedAddress(t, 99)}, OSDClusterOptions{})
+			if _, err := b.Dial(Bounded(t), serverAddress); err != nil {
 				t.Fatal(err)
 			}
 			awaitClusterState(t, server, func(s OSDClusterState) bool { return s.Peers == 1 && s.Pending == 1 })
@@ -746,7 +747,7 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 			}
 			select {
 			case <-dialed:
-			case <-bounded(t).Done():
+			case <-Bounded(t).Done():
 				t.Fatal("the restarted instance's Dial did not return")
 			}
 		})
@@ -760,20 +761,20 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 func TestOSDClusterDialRechecksCapacity(t *testing.T) {
 	_, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{})
 	_, otherAddress := listeningCluster(t, "9", 99, OSDClusterOptions{})
-	c := dialingCluster(t, "7", []OSDAddress{unusedAddress(t, 77)}, OSDClusterOptions{MaxPeers: 1})
-	l, err := c.lossless.Dial(bounded(t), serverAddress, func(context.Context, messenger.LinkIdentity) error { return nil })
+	c := dialingCluster(t, "7", []OSDAddress{UnusedAddress(t, 77)}, OSDClusterOptions{MaxPeers: 1})
+	l, err := c.lossless.Dial(Bounded(t), serverAddress, func(context.Context, messenger.LinkIdentity) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Dial(bounded(t), otherAddress); err != nil {
+	if _, err := c.Dial(Bounded(t), otherAddress); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Dial(bounded(t), serverAddress); !errors.Is(err, ErrOSDClusterPeerLimit) {
+	if _, err := c.Dial(Bounded(t), serverAddress); !errors.Is(err, ErrOSDClusterPeerLimit) {
 		t.Fatal("a new peer beyond MaxPeers", err)
 	}
 	select {
 	case <-l.Done():
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal("the refused link stayed open")
 	}
 	if s := c.State(); s.Peers != 1 {
@@ -792,7 +793,7 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 		_, serverAddress := listeningCluster(t, "5", 55, OSDClusterOptions{})
 		var once sync.Once
 		entered, release := make(chan struct{}), make(chan struct{})
-		c := dialingCluster(t, "3", []OSDAddress{unusedAddress(t, 33)}, OSDClusterOptions{MaxPeers: 1,
+		c := dialingCluster(t, "3", []OSDAddress{UnusedAddress(t, 33)}, OSDClusterOptions{MaxPeers: 1,
 			Authorize: func(context.Context, OSDClusterIdentity) error {
 				first := false
 				once.Do(func() { first = true })
@@ -808,13 +809,13 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 		}
 		results := make(chan result, callers+1)
 		dial := func() {
-			p, err := c.Dial(bounded(t), serverAddress)
+			p, err := c.Dial(Bounded(t), serverAddress)
 			results <- result{p, err}
 		}
 		go dial()
 		select {
 		case <-entered:
-		case <-bounded(t).Done():
+		case <-Bounded(t).Done():
 			t.Fatal("the first Dial did not reach Authorize")
 		}
 		if !c.lossless.Live(serverAddress) {
@@ -829,7 +830,7 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 			var r result
 			select {
 			case r = <-results:
-			case <-bounded(t).Done():
+			case <-Bounded(t).Done():
 				t.Fatalf("round %d: a Dial did not return", round)
 			}
 			if r.err != nil {
@@ -860,17 +861,17 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 	const limit = 4096
 	server, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{MaxFrameSize: limit})
-	client := dialingCluster(t, "7", []OSDAddress{unusedAddress(t, 77)}, OSDClusterOptions{MaxFrameSize: limit})
-	out, err := client.Dial(bounded(t), serverAddress)
+	client := dialingCluster(t, "7", []OSDAddress{UnusedAddress(t, 77)}, OSDClusterOptions{MaxFrameSize: limit})
+	out, err := client.Dial(Bounded(t), serverAddress)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := server.Accept(bounded(t))
+	in, err := server.Accept(Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	front := bytes.Repeat([]byte{7}, limit-41)
-	if _, err := out.Send(bounded(t), 1, OSDClusterOutbound{Raw: &OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
+	if _, err := out.Send(Bounded(t), 1, OSDClusterOutbound{Raw: &presence.OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
 		t.Fatal(err)
 	}
 	m := nextCluster(t, in)
@@ -881,18 +882,18 @@ func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 
 // pausingListener holds the first accepted handshake once it clears its
 // deadline, just before it installs and publishes its lossless link.
-type pausingListener struct {
+type PausingListener struct {
 	net.Listener
 	once            sync.Once
-	entered, resume chan struct{}
+	Entered, Resume chan struct{}
 }
 
 type pausingConn struct {
 	net.Conn
-	l *pausingListener
+	l *PausingListener
 }
 
-func (l *pausingListener) Accept() (net.Conn, error) {
+func (l *PausingListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
 	if err != nil {
 		return nil, err
@@ -903,8 +904,8 @@ func (l *pausingListener) Accept() (net.Conn, error) {
 func (c *pausingConn) SetDeadline(d time.Time) error {
 	if d.IsZero() {
 		c.l.once.Do(func() {
-			close(c.l.entered)
-			<-c.l.resume
+			close(c.l.Entered)
+			<-c.l.Resume
 		})
 	}
 	return c.Conn.SetDeadline(d)
@@ -918,30 +919,30 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 	const callers = 32
 	for round := 0; round < 10; round++ {
 		d := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
-		if _, err := d.WaitRotatingKeys(bounded(t), 0); err != nil {
+		if _, err := d.WaitRotatingKeys(Bounded(t), 0); err != nil {
 			t.Fatal(err)
 		}
 		bound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		listener := &pausingListener{Listener: bound, entered: make(chan struct{}), resume: make(chan struct{})}
+		listener := &PausingListener{Listener: bound, Entered: make(chan struct{}), Resume: make(chan struct{})}
 		serverAddress := []OSDAddress{{Type: 2, Nonce: 33, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 		server, err := d.Cluster(OSDClusterOptions{Listener: listener, Addresses: serverAddress, MaxPeers: 1,
 			Authorize: func(context.Context, OSDClusterIdentity) error { return nil }})
 		if err != nil {
 			t.Fatal(err)
 		}
-		clientAddress := []OSDAddress{unusedAddress(t, 77)}
+		clientAddress := []OSDAddress{UnusedAddress(t, 77)}
 		client := dialingCluster(t, "7", clientAddress, OSDClusterOptions{})
 		dialed := make(chan error, 1)
 		go func() {
-			_, err := client.Dial(bounded(t), serverAddress)
+			_, err := client.Dial(Bounded(t), serverAddress)
 			dialed <- err
 		}()
 		select {
-		case <-listener.entered:
-		case <-bounded(t).Done():
+		case <-listener.Entered:
+		case <-Bounded(t).Done():
 			t.Fatal("the incoming handshake did not complete")
 		}
 		type result struct {
@@ -951,17 +952,17 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 		results := make(chan result, callers)
 		for range callers {
 			go func() {
-				p, err := server.Dial(bounded(t), clientAddress)
+				p, err := server.Dial(Bounded(t), clientAddress)
 				results <- result{p, err}
 			}()
 		}
-		close(listener.resume)
+		close(listener.Resume)
 		var first *OSDClusterPeer
 		for range callers {
 			var r result
 			select {
 			case r = <-results:
-			case <-bounded(t).Done():
+			case <-Bounded(t).Done():
 				t.Fatalf("round %d: a Dial did not return", round)
 			}
 			if r.err != nil {
@@ -973,7 +974,7 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 				t.Fatalf("round %d: two peers for one link", round)
 			}
 		}
-		accepted, err := server.Accept(bounded(t))
+		accepted, err := server.Accept(Bounded(t))
 		if err != nil {
 			t.Fatalf("round %d: Accept: %v", round, err)
 		}
@@ -985,7 +986,7 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 			if err != nil {
 				t.Fatalf("round %d: the incoming Dial: %v", round, err)
 			}
-		case <-bounded(t).Done():
+		case <-Bounded(t).Done():
 			t.Fatalf("round %d: the incoming Dial did not return", round)
 		}
 		select {

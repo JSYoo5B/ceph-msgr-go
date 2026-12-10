@@ -31,7 +31,7 @@ type peerListenerFixture struct {
 func newPeerListenerFixture(t *testing.T, messenger OSDMessenger, authorize func(context.Context, OSDPeerIdentity) error) *peerListenerFixture {
 	t.Helper()
 	f := &peerListenerFixture{daemon: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")}
-	if _, err := f.daemon.WaitRotatingKeys(bounded(t), 0); err != nil {
+	if _, err := f.daemon.WaitRotatingKeys(Bounded(t), 0); err != nil {
 		t.Fatal(err)
 	}
 	ring, ok := f.daemon.rotatingKey(5)
@@ -56,15 +56,15 @@ func newPeerListenerFixture(t *testing.T, messenger OSDMessenger, authorize func
 // of an OSD: OSDREPLYMUX and MSG_ADDR2.
 const publicRequired = 1<<12 | 1<<59
 
-func (f *peerListenerFixture) dial(t *testing.T, c testOSDConfig) (*testOSD, error) {
+func (f *peerListenerFixture) dial(t *testing.T, c OSDPeerConfig) (*OSDPeer, error) {
 	t.Helper()
-	c.service, c.secretID, c.ringKey, c.target = ceph.EntityTypeOSD, 5, f.ring, f.address
-	if c.required == 0 && f.listener.options.Messenger == OSDMessengerPublic {
-		c.required = publicRequired
+	c.Service, c.SecretID, c.RingKey, c.Target = ceph.EntityTypeOSD, 5, f.ring, f.address
+	if c.Required == 0 && f.listener.options.Messenger == OSDMessengerPublic {
+		c.Required = publicRequired
 	}
-	o, err := dialTestOSD(t, f.address.Endpoint.String(), c)
+	o, err := DialOSDPeer(t, f.address.Endpoint.String(), c)
 	if err == nil {
-		t.Cleanup(func() { o.conn.Close() })
+		t.Cleanup(func() { o.Conn.Close() })
 	}
 	return o, err
 }
@@ -91,11 +91,11 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 		seen = append(seen, id)
 		return nil
 	})
-	client, err := f.dial(t, testOSDConfig{client: true, globalID: 4100})
+	client, err := f.dial(t, OSDPeerConfig{Client: true, GlobalID: 4100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := f.listener.Accept(bounded(t))
+	server, err := f.listener.Accept(Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	if len(seen) != 1 || seen[0].Generation != 0 || seen[0].Entity != "client.test" {
 		t.Fatal("Authorize saw", seen)
 	}
-	sid, supported, required, flags := serverIdentFeatures(t, client.server)
+	sid, supported, required, flags := serverIdentFeatures(t, client.Server)
 	if sid != 3 || supported != policy.OSDPublicFeatures || required != messenger.RequiredFeatures || flags != 1 {
 		t.Fatalf("SERVER_IDENT id %d supported %#x required %#x flags %d", sid, supported, required, flags)
 	}
@@ -117,8 +117,8 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	}
 	// Types outside the client operation traffic are delivered raw: even a
 	// MOSDMap front that would not decode leaves the session up.
-	client.send(t, 1, ceph.OSDMapMessage, []byte{9, 9, 9})
-	in, err := server.Next(bounded(t))
+	client.Send(t, 1, ceph.OSDMapMessage, []byte{9, 9, 9})
+	in, err := server.Next(Bounded(t))
 	if err != nil || in.Peer != uint8(ceph.EntityTypeClient) || in.Type != ceph.OSDMapMessage || string(in.Front) != "\x09\x09\x09" || in.OSDMap != nil || in.Generation != id.Generation {
 		t.Fatal("raw delivery", in, err)
 	}
@@ -129,10 +129,10 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	}
 
 	// An OSD objecter peer is admitted with its numeric name reported.
-	if _, err := f.dial(t, testOSDConfig{osd: 7, globalID: 4200}); err != nil {
+	if _, err := f.dial(t, OSDPeerConfig{Osd: 7, GlobalID: 4200}); err != nil {
 		t.Fatal(err)
 	}
-	osd, err := f.listener.Accept(bounded(t))
+	osd, err := f.listener.Accept(Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,16 +142,16 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 
 	// The peer's end is observed: the session reports it after its queue
 	// drained.
-	client.conn.Close()
-	if _, err := server.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
+	client.Conn.Close()
+	if _, err := server.Next(Bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
 		t.Fatal("after the peer closed", err)
 	}
 	// The listener's Close ends every published session and the listener.
 	f.listener.Close()
-	if _, err := osd.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
+	if _, err := osd.Next(Bounded(t)); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("session after the listener's Close", err)
 	}
-	if _, err := f.listener.Accept(bounded(t)); !errors.Is(err, messenger.ErrClosed) {
+	if _, err := f.listener.Accept(Bounded(t)); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("accept after Close", err)
 	}
 	if s := f.listener.State(); !s.Closed || s.Accepted != 2 || s.Peers != 0 || s.Messenger != OSDMessengerPublic {
@@ -163,31 +163,31 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	// No Authorize hook denies every identified peer.
 	denied := newPeerListenerFixture(t, OSDMessengerPublic, nil)
-	if _, err := denied.dial(t, testOSDConfig{client: true, globalID: 4100}); err == nil {
+	if _, err := denied.dial(t, OSDPeerConfig{Client: true, GlobalID: 4100}); err == nil {
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
-	refusal, err := denied.listener.NextRefusal(bounded(t), 0)
+	refusal, err := denied.listener.NextRefusal(Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "client.test" || !errors.Is(refusal.Err, ErrOSDPeerDenied) {
 		t.Fatal("denial", refusal, err)
 	}
 
 	// A client naming another global ID is refused at identification.
 	public := newPeerListenerFixture(t, OSDMessengerPublic, allowPeer)
-	if _, err := public.dial(t, testOSDConfig{client: true, globalID: 4100, identWrongID: true}); err == nil {
+	if _, err := public.dial(t, OSDPeerConfig{Client: true, GlobalID: 4100, IdentWrongID: true}); err == nil {
 		t.Fatal("a client naming another global ID was admitted")
 	}
-	refusal, err = public.listener.NextRefusal(bounded(t), 0)
+	refusal, err = public.listener.NextRefusal(Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "client.test" {
 		t.Fatal("identity refusal", refusal, err)
 	}
 	// An authorizer sealed with another rotating secret is refused before
 	// any identity is known.
-	c := testOSDConfig{client: true, globalID: 4100, required: publicRequired}
-	c.service, c.secretID, c.ringKey, c.target = ceph.EntityTypeOSD, 5, acceptKey(0x44), public.address
-	if _, err := dialTestOSD(t, public.address.Endpoint.String(), c); err == nil {
+	c := OSDPeerConfig{Client: true, GlobalID: 4100, Required: publicRequired}
+	c.Service, c.SecretID, c.RingKey, c.Target = ceph.EntityTypeOSD, 5, AcceptKey(0x44), public.address
+	if _, err := DialOSDPeer(t, public.address.Endpoint.String(), c); err == nil {
 		t.Fatal("a foreign authorizer was admitted")
 	}
-	refusal, err = public.listener.NextRefusal(bounded(t), refusal.Sequence)
+	refusal, err = public.listener.NextRefusal(Bounded(t), refusal.Sequence)
 	if err != nil || refusal.Stage != string(messenger.AcceptAuthentication) || refusal.Entity != "" {
 		t.Fatal("authorizer refusal", refusal, err)
 	}

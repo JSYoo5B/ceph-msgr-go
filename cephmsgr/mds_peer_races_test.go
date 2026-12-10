@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -35,7 +36,7 @@ func (h *pausedHook) reached(t *testing.T, what string) {
 	t.Helper()
 	select {
 	case <-h.entered:
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal(what, "did not reach AuthorizePeer")
 	}
 }
@@ -49,8 +50,8 @@ func startPausedDialer(t *testing.T, edit func(*MDSMessengerOptions)) (*mdsNode,
 	if err != nil {
 		t.Fatal(err)
 	}
-	unused := unusedAddress(t, 77)
-	b := startMDSNode(t, "b", 51, []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MDSMessengerOptions) {
+	unused := UnusedAddress(t, 77)
+	b := startMDSNode(t, "b", 51, []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MDSMessengerOptions) {
 		o.AuthorizePeer = h.authorize
 		if edit != nil {
 			edit(o)
@@ -77,12 +78,12 @@ func TestMDSConcurrentDialPeersShareOneSlot(t *testing.T) {
 		}
 		results := make(chan result, callers+1)
 		dial := func() {
-			p, err := b.messenger.DialPeer(bounded(t), aAddresses)
+			p, err := b.messenger.DialPeer(Bounded(t), aAddresses)
 			results <- result{p, err}
 		}
 		go dial()
 		hook.reached(t, "the first DialPeer")
-		if !b.messenger.peerLinks.Live(WireAddresses(aAddresses)) {
+		if !b.messenger.peerLinks.Live(presence.WireAddresses(aAddresses)) {
 			t.Fatal("the link being established is not live")
 		}
 		for range callers {
@@ -94,7 +95,7 @@ func TestMDSConcurrentDialPeersShareOneSlot(t *testing.T) {
 			var r result
 			select {
 			case r = <-results:
-			case <-bounded(t).Done():
+			case <-Bounded(t).Done():
 				t.Fatalf("round %d: a DialPeer did not return", round)
 			}
 			if r.err != nil {
@@ -123,23 +124,23 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 	const callers = 32
 	for round := range 10 {
 		bound, aAddresses := listenMDS(t, 31)
-		listener := &pausingListener{Listener: bound, entered: make(chan struct{}), resume: make(chan struct{})}
+		listener := &PausingListener{Listener: bound, Entered: make(chan struct{}), Resume: make(chan struct{})}
 		a := startMDSNode(t, "a", 50, aAddresses, listener, nil)
 		bBound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		unused := unusedAddress(t, 77)
-		bAddresses := []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
+		unused := UnusedAddress(t, 77)
+		bAddresses := []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
 		b := startMDSNode(t, "b", 51, bAddresses, bBound, nil)
 		dialed := make(chan error, 1)
 		go func() {
-			_, err := b.messenger.DialPeer(bounded(t), aAddresses)
+			_, err := b.messenger.DialPeer(Bounded(t), aAddresses)
 			dialed <- err
 		}()
 		select {
-		case <-listener.entered:
-		case <-bounded(t).Done():
+		case <-listener.Entered:
+		case <-Bounded(t).Done():
 			t.Fatal("the incoming handshake did not complete")
 		}
 		type result struct {
@@ -149,17 +150,17 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 		results := make(chan result, callers)
 		for range callers {
 			go func() {
-				p, err := a.messenger.DialPeer(bounded(t), bAddresses)
+				p, err := a.messenger.DialPeer(Bounded(t), bAddresses)
 				results <- result{p, err}
 			}()
 		}
-		close(listener.resume)
+		close(listener.Resume)
 		var first *MDSPeer
 		for range callers {
 			var r result
 			select {
 			case r = <-results:
-			case <-bounded(t).Done():
+			case <-Bounded(t).Done():
 				t.Fatalf("round %d: a DialPeer did not return", round)
 			}
 			if r.err != nil {
@@ -171,7 +172,7 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 				t.Fatalf("round %d: two peers for one link", round)
 			}
 		}
-		accepted, err := a.messenger.AcceptPeer(bounded(t))
+		accepted, err := a.messenger.AcceptPeer(Bounded(t))
 		if err != nil {
 			t.Fatalf("round %d: AcceptPeer: %v %+v", round, err, a.messenger.State())
 		}
@@ -183,7 +184,7 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("round %d: mds.b DialPeer: %v", round, err)
 			}
-		case <-bounded(t).Done():
+		case <-Bounded(t).Done():
 			t.Fatalf("round %d: mds.b DialPeer did not return", round)
 		}
 		if s := a.messenger.State(); s.Accepted != 1 || s.Peers != 1 || s.PendingPeers != 0 || s.Refused != 0 || s.Failed != 0 || first.Err() != nil {
@@ -207,7 +208,7 @@ func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 	b, hook := startPausedDialer(t, nil)
 	dialed := make(chan error, 1)
 	go func() {
-		_, err := b.messenger.DialPeer(bounded(t), aAddresses)
+		_, err := b.messenger.DialPeer(Bounded(t), aAddresses)
 		dialed <- err
 	}()
 	hook.reached(t, "DialPeer")
@@ -222,7 +223,7 @@ func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 		if !errors.Is(err, ErrMDSMessengerRenamed) {
 			t.Fatal("DialPeer across a rename", err)
 		}
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal("DialPeer did not return")
 	}
 	if s := b.messenger.State(); s.Peers != 0 {
@@ -232,14 +233,14 @@ func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 	// until then mds.a is replacing that session and answers another
 	// CLIENT_IDENT from mds.b with WAIT, which DialPeer returns.
 	acceptedSessions(t, a.messenger, 1)
-	client, err := b.messenger.DialPeer(bounded(t), aAddresses)
+	client, err := b.messenger.DialPeer(Bounded(t), aAddresses)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Send(bounded(t), client.Identity().Generation, findIno(1, 1)); err != nil {
+	if _, err := client.Send(Bounded(t), client.Identity().Generation, findIno(1, 1)); err != nil {
 		t.Fatal(err)
 	}
-	server, err := a.messenger.AcceptPeer(bounded(t))
+	server, err := a.messenger.AcceptPeer(Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +253,7 @@ func testRenameEndsAnOutgoingEstablishment(t *testing.T, renames []uint64) {
 // acceptedSessions blocks until n has finished accepting want sessions.
 func acceptedSessions(t *testing.T, n *MDSMessenger, want uint64) {
 	t.Helper()
-	ctx := bounded(t)
+	ctx := Bounded(t)
 	for {
 		n.mu.Lock()
 		accepted, changed := n.accepted, n.changed
@@ -288,9 +289,9 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unused := unusedAddress(t, 77)
-	b := startMDSNode(t, "b", 51, []ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
-	go b.messenger.DialPeer(bounded(t), aAddresses)
+	unused := UnusedAddress(t, 77)
+	b := startMDSNode(t, "b", 51, []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
+	go b.messenger.DialPeer(Bounded(t), aAddresses)
 	hook.reached(t, "the accepted handshake")
 	for _, name := range renames {
 		if err := a.daemon.SetMessengerName(name); err != nil {
@@ -312,7 +313,7 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 			t.Fatalf("AcceptPeer returned a session presenting name %d epoch %d, not %+v", id.Name, id.NameEpoch, *current)
 		}
 	}
-	r, err := a.messenger.NextRefusal(bounded(t), 0)
+	r, err := a.messenger.NextRefusal(Bounded(t), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,13 +344,13 @@ func TestMDSDelayedRenameKeepsANewerSession(t *testing.T) {
 	go func() { renamed <- b.daemon.SetMessengerName(2) }()
 	select {
 	case <-held:
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal("the first rename did not reach renamed")
 	}
 	if err := b.daemon.SetMessengerName(3); err != nil {
 		t.Fatal(err)
 	}
-	p, err := b.messenger.DialPeer(bounded(t), aAddresses)
+	p, err := b.messenger.DialPeer(Bounded(t), aAddresses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +360,7 @@ func TestMDSDelayedRenameKeepsANewerSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-bounded(t).Done():
+	case <-Bounded(t).Done():
 		t.Fatal("the first rename did not return")
 	}
 	select {

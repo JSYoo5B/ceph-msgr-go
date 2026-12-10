@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -139,7 +140,7 @@ type MDSMessengerOptions struct {
 	// consumer's.
 	AuthorizePeer    func(context.Context, MDSPeerIdentity) error
 	AuthorizeClient  func(context.Context, MDSClientIdentity) error
-	AuthorizeCommand func(context.Context, PeerIdentity) error
+	AuthorizeCommand func(context.Context, presence.PeerIdentity) error
 	// MaxHandshakes (default 16, at most 1024) bounds concurrent accepted
 	// handshakes; a connection beyond it is closed at once.
 	// HandshakeTimeout (default 10 s) bounds one handshake and one frame
@@ -183,14 +184,14 @@ type MDSMessengerOptions struct {
 
 // MDSMessengerRefusal records one accepted connection that did not begin
 // or continue a session. It carries no key material.
-type MDSMessengerRefusal = ListenerRefusal
+type MDSMessengerRefusal = presence.ListenerRefusal
 
 // MDSMessengerState is a local snapshot.
 type MDSMessengerState struct {
 	Closed     bool
 	Err        error
 	Bound      net.Addr
-	Advertised []ManagerAddress
+	Advertised []presence.ManagerAddress
 	Handshakes int
 	// Open and pending sessions by kind.
 	Peers, PendingPeers               int
@@ -221,7 +222,7 @@ type MDSMessenger struct {
 	addresses []ceph.Address
 	peerLinks *messenger.Lossless
 	clients   *messenger.Lossless
-	commands  *CommandListener
+	commands  *presence.CommandListener
 	policy    messenger.AcceptPolicy
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -251,7 +252,7 @@ type MDSMessenger struct {
 	failed         uint64
 	recent         []MDSMessengerRefusal
 
-	acceptor Acceptor
+	acceptor presence.Acceptor
 }
 
 // Serve starts the daemon's MDS messenger on options.Listener (see the
@@ -365,8 +366,8 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	}
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	n.commands = d.CommandListener(n.ctx, ListenerOptions{
-		Addresses: ManagerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
+	n.commands = d.CommandListener(n.ctx, presence.ListenerOptions{
+		Addresses: presence.ManagerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -389,7 +390,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		clients.Close()
 		return fail(errors.New("ceph: the MDS daemon already serves a messenger"))
 	}
-	n.acceptor = Acceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
+	n.acceptor = presence.Acceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
 	if !d.Publish(&n.acceptor) {
 		m.messenger.CompareAndSwap(n, nil)
 		n.cancel()
@@ -444,8 +445,8 @@ func (n *MDSMessenger) record(r MDSMessengerRefusal) { // mu held
 	}
 	r.Sequence = n.refused + n.failed
 	n.recent = append(n.recent, r)
-	if len(n.recent) > MaxRecentRefusals {
-		n.recent = slices.Delete(n.recent, 0, len(n.recent)-MaxRecentRefusals)
+	if len(n.recent) > presence.MaxRecentRefusals {
+		n.recent = slices.Delete(n.recent, 0, len(n.recent)-presence.MaxRecentRefusals)
 	}
 	n.signal()
 }
@@ -512,7 +513,7 @@ func (n *MDSMessenger) serve() {
 			return
 		}
 		if n.handshakes >= n.options.MaxHandshakes {
-			n.record(MDSMessengerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			n.record(MDSMessengerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			n.mu.Unlock()
 			conn.Close()
 			continue
@@ -569,7 +570,7 @@ func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) erro
 
 func (n *MDSMessenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
-	remote := RemoteOf(conn)
+	remote := presence.RemoteOf(conn)
 	policy := n.policy
 	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
@@ -624,7 +625,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		defer n.mu.Unlock()
 		n.handshakes--
 		if err != nil {
-			n.record(AcceptRefusal(remote, peer, err))
+			n.record(presence.AcceptRefusal(remote, peer, err))
 		} else {
 			n.signal()
 		}
@@ -662,7 +663,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		}
 	}
 	if err != nil {
-		n.record(AcceptRefusal(remote, peer, err))
+		n.record(presence.AcceptRefusal(remote, peer, err))
 		return
 	}
 	if !peer.Published {
@@ -738,11 +739,11 @@ func (n *MDSMessenger) adoptClientLocked(l *messenger.Link) *MDSClientSession {
 // checkPeerAddresses admits an MDS's address vector as an MDSMap publishes
 // it: 1 to 16 entries, one of them a msgr2 address with a specific IP and a
 // nonzero port.
-func checkPeerAddresses(addresses []ManagerAddress) error {
+func checkPeerAddresses(addresses []presence.ManagerAddress) error {
 	if len(addresses) == 0 || len(addresses) > 16 {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
-	if !slices.ContainsFunc(addresses, func(a ManagerAddress) bool {
+	if !slices.ContainsFunc(addresses, func(a presence.ManagerAddress) bool {
 		return a.Type == 2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
 	}) {
 		return errors.New("ceph: an MDS address vector needs a msgr2 address with a specific IP and a nonzero port")
@@ -760,11 +761,11 @@ func checkPeerAddresses(addresses []ManagerAddress) error {
 // ErrMDSMessengerRenamed returned. An
 // existing peer, dialed or accepted, is returned as it is. ctx bounds only
 // this call.
-func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress) (*MDSPeer, error) {
+func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []presence.ManagerAddress) (*MDSPeer, error) {
 	if err := checkPeerAddresses(addresses); err != nil {
 		return nil, err
 	}
-	target := WireAddresses(addresses)
+	target := presence.WireAddresses(addresses)
 	key := messenger.LinkKey(target)
 	reserved := false
 	if !n.peerLinks.Live(target) {
@@ -826,8 +827,8 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 // sent and their written ones as uncertain, and a later connection from or
 // to that vector begins a new session. It reports whether an open session
 // was closed. MGR command sessions are lossy and are not affected.
-func (n *MDSMessenger) MarkDown(addresses []ManagerAddress) bool {
-	target := WireAddresses(addresses)
+func (n *MDSMessenger) MarkDown(addresses []presence.ManagerAddress) bool {
+	target := presence.WireAddresses(addresses)
 	peer := n.peerLinks.MarkDown(target, ErrMDSMarkedDown)
 	client := n.clients.MarkDown(target, ErrMDSMarkedDown)
 	return peer || client
@@ -916,7 +917,7 @@ func (n *MDSMessenger) AcceptClient(ctx context.Context) (*MDSClientSession, err
 // does: a lossy session on which only MCommand is decoded
 // (InboundMessage.Command) and PeerCommand.Reply answers it; its
 // MgrGlobalID is this daemon's messenger name at the handshake.
-func (n *MDSMessenger) AcceptCommand(ctx context.Context) (*Peer, error) {
+func (n *MDSMessenger) AcceptCommand(ctx context.Context) (*presence.Peer, error) {
 	return n.commands.Accept(ctx)
 }
 
@@ -961,7 +962,7 @@ func (n *MDSMessenger) State() MDSMessengerState {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return MDSMessengerState{
-		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: ManagerAddresses(n.addresses),
+		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: presence.ManagerAddresses(n.addresses),
 		Handshakes: n.handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
 		Clients: len(n.sessions), PendingClients: len(n.pendingClients),
 		CommandPeers: commands.Peers, PendingCommandPeers: commands.Pending,
@@ -1062,6 +1063,6 @@ func sendLink(ctx context.Context, l *messenger.Link, generation uint64, data me
 }
 
 // identityCaps is a verified ticket's caps.
-func identityCaps(t cephx.PeerTicket) PeerCaps {
-	return PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
+func identityCaps(t cephx.PeerTicket) presence.PeerCaps {
+	return presence.PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
 }

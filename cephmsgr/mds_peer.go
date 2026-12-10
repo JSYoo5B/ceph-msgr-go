@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -143,9 +144,9 @@ type MDSPeerIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          PeerCaps
+	Caps          presence.PeerCaps
 	// Addresses is the peer's presented address vector.
-	Addresses     []ManagerAddress
+	Addresses     []presence.ManagerAddress
 	PeerGlobalSeq uint64
 	Features      uint64
 	// PeerRestarted: the accepted CLIENT_IDENT that began this generation
@@ -160,7 +161,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 	t := policy.PeerTicket(peer.Auth)
 	return MDSPeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: ManagerAddresses(peer.Addresses),
+		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: presence.ManagerAddresses(peer.Addresses),
 		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
@@ -168,7 +169,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 // peerIdentity is a peer's identity from its link.
 func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 	out := MDSPeerIdentity{
-		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: ManagerAddresses(id.Addresses),
+		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: presence.ManagerAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 	if !id.Dialed {
@@ -315,7 +316,7 @@ type MDSPeerMap struct {
 type MDSPeerOutbound struct {
 	Content *MDSPeerContent
 	MDSMap  *MDSPeerMap
-	Raw     *OutboundMessage
+	Raw     *presence.OutboundMessage
 }
 
 func (o MDSPeerOutbound) encode(limit uint32) (message.Message, error) {

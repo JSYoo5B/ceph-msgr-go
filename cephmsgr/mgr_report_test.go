@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"net"
 	"net/netip"
 	"os"
@@ -48,32 +49,32 @@ func nativeTestDigest(t *testing.T, name string) []byte {
 	return b
 }
 
-func (f *fakeMgrMon) receivedReports() []message.Message {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]message.Message(nil), f.reports...)
+func (f *FakeMon) ReceivedReports() []message.Message {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	return append([]message.Message(nil), f.Reports...)
 }
 
-func waitReports(t *testing.T, f *fakeMgrMon, n int) []message.Message {
+func waitReports(t *testing.T, f *FakeMon, n int) []message.Message {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if r := f.receivedReports(); len(r) >= n {
+		if r := f.ReceivedReports(); len(r) >= n {
 			return r
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the MON received %d of %d reports", len(f.receivedReports()), n)
+			t.Fatalf("the MON received %d of %d reports", len(f.ReceivedReports()), n)
 		}
 	}
 }
 
 func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
-	f := newFakeMgrMon(t)
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	f.next(t)
+	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	h, err := d.Monitor(ctx)
@@ -111,7 +112,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 		t.Fatal("canceled report", err)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if n := len(f.receivedReports()); n != 1 {
+	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("refused reports reached the MON", n)
 	}
 }
@@ -121,21 +122,21 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 // report is refused before anything is queued, and never appears on the
 // replacement session, which a new handle reaches.
 func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
-	f := newFakeMgrMon(t)
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	first := f.next(t)
+	first := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	old, err := d.Monitor(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.conn.Close()
-	f.next(t)
+	first.Conn.Close()
+	f.Next(t)
 	select {
 	case <-old.Done():
 	case <-ctx.Done():
@@ -155,7 +156,7 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	}
 	waitReports(t, f, 1)
 	time.Sleep(100 * time.Millisecond)
-	if n := len(f.receivedReports()); n != 1 {
+	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	d.Close()
@@ -201,10 +202,10 @@ func (c stallConn) Read(p []byte) (int, error) {
 // is refused. A started one ends as an messenger.OutcomeUnknownError, never nil, and
 // the MON receives neither.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
-	f := newFakeMgrMon(t)
+	f := NewFakeMon(t)
 	gate := &stallGate{release: make(chan struct{})}
 	defer close(gate.release)
-	f.wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
+	f.Wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
 	results := make(chan error, 2)
 	var h *MgrMonitorSession
 	var early []error
@@ -220,12 +221,12 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 		}
 		late = h.SendReport(context.Background(), MgrMonReport{Digest: nativeTestDigest(t, "digest-empty")})
 	}}
-	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), f.options())
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	f.next(t)
+	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if h, err = d.Monitor(ctx); err != nil {
@@ -267,7 +268,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if left != 0 {
 		t.Fatal("sends left registered", left)
 	}
-	if n := len(f.receivedReports()); n != 0 {
+	if n := len(f.ReceivedReports()); n != 0 {
 		t.Fatal("the MON received a report across Close", n)
 	}
 }
@@ -275,13 +276,13 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 // TestMgrMonitorWaitsForAdmissionAndHonorsContext: Monitor returns a ctx
 // error without consuming anything when no session is admitted in time.
 func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
-	f := newFakeMgrMon(t)
-	d, err := DialMgrDaemon(context.Background(), f.options())
+	f := NewFakeMon(t)
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	f.next(t)
+	f.Next(t)
 	canceled, stop := context.WithCancel(context.Background())
 	stop()
 	if _, err := d.Monitor(canceled); !errors.Is(err, context.Canceled) {
@@ -313,15 +314,15 @@ func allocatedPerCall(f func()) uint64 {
 // limit, not by their number, and 65,536 repeats of one tag are sent as the
 // single tag at about the cost of one. Nothing refused reaches the MON.
 func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
-	f := newFakeMgrMon(t)
-	options := f.options()
+	f := NewFakeMon(t)
+	options := mgrOptions(f)
 	options.MaxFrameSize = 64 << 10
 	d, err := DialMgrDaemon(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	f.next(t)
+	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	h, err := d.Monitor(ctx)
@@ -348,9 +349,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		}
 		return m
 	}
-	ipv4 := ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
-	addresses := func(a ManagerAddress) []ManagerAddress {
-		out := make([]ManagerAddress, many)
+	ipv4 := presence.ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
+	addresses := func(a presence.ManagerAddress) []presence.ManagerAddress {
+		out := make([]presence.ManagerAddress, many)
 		for i := range out {
 			out[i] = a
 		}
@@ -372,7 +373,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	beacon := func(b MgrBeacon) func() error { return func() error { return d.SendBeacon(ctx, b) } }
 	report := func(r MgrMonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
 	rows := []row{
-		{"beacon Addresses (no endpoint)", beacon(MgrBeacon{Addresses: addresses(ManagerAddress{Type: 2})}), small},
+		{"beacon Addresses (no endpoint)", beacon(MgrBeacon{Addresses: addresses(presence.ManagerAddress{Type: 2})}), small},
 		{"beacon Addresses (IPv4)", beacon(MgrBeacon{Addresses: addresses(ipv4)}), small},
 		{"beacon Commands", beacon(MgrBeacon{Commands: make([]MgrCommandDescriptor, many)}), small},
 		{"beacon Commands[].Help", beacon(MgrBeacon{Commands: []MgrCommandDescriptor{{Help: big}}}), small},
@@ -388,9 +389,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		{"beacon option Tags (1,048,576 distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(1<<20, true)})}), setScratch},
 		{"beacon option SeeAlso (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{SeeAlso: strs(many, true)})}), setScratch},
 		{"beacon option Tags entry", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: []string{big}})}), small},
-		{"beacon Clients", beacon(MgrBeacon{Clients: make([]MgrBeaconClient, many)}), small},
-		{"beacon Clients[].Name", beacon(MgrBeacon{Clients: []MgrBeaconClient{{Name: big}}}), small},
-		{"beacon Clients[].Addresses", beacon(MgrBeacon{Clients: []MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
+		{"beacon Clients", beacon(MgrBeacon{Clients: make([]presence.MgrBeaconClient, many)}), small},
+		{"beacon Clients[].Name", beacon(MgrBeacon{Clients: []presence.MgrBeaconClient{{Name: big}}}), small},
+		{"beacon Clients[].Addresses", beacon(MgrBeacon{Clients: []presence.MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
 		{"report HealthChecks", report(MgrMonReport{Digest: digest, HealthChecks: make([]MgrHealthCheck, many)}), small},
 		{"report HealthChecks[].Summary", report(MgrMonReport{Digest: digest, HealthChecks: []MgrHealthCheck{{Code: "A", Summary: big}}}), small},
 		{"report HealthChecks[].Detail", report(MgrMonReport{Digest: digest, HealthChecks: []MgrHealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
@@ -412,9 +413,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		t.Logf("%s: refused with %d bytes per call", r.field, bytes)
 	}
 	time.Sleep(100 * time.Millisecond)
-	f.mu.Lock()
-	beacons, reports := len(f.beacons), len(f.reports)
-	f.mu.Unlock()
+	f.Mu.Lock()
+	beacons, reports := len(f.Beacons), len(f.Reports)
+	f.Mu.Unlock()
 	if beacons != 0 || reports != 0 {
 		t.Fatal("refused content reached the MON", beacons, reports)
 	}
@@ -439,9 +440,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		t.Fatal("65,536 repeats of one tag did not encode as the single tag", err)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		f.mu.Lock()
-		n := len(f.beacons)
-		f.mu.Unlock()
+		f.Mu.Lock()
+		n := len(f.Beacons)
+		f.Mu.Unlock()
 		if n == 10 {
 			break
 		}
@@ -455,16 +456,16 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 // never refuses a beacon whose encoding fits, duplicated set entries
 // included.
 func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
-	address := ManagerAddress{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
+	address := presence.ManagerAddress{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	option := control.ManagerModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
 	for name, b := range map[string]MgrBeacon{
 		"empty":     {},
-		"populated": {Available: true, Addresses: []ManagerAddress{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
+		"populated": {Available: true, Addresses: []presence.ManagerAddress{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
 		"modules": {Modules: []control.ManagerModule{{Name: "m", ErrorString: "e", Options: map[string]control.ManagerModuleOption{"o": option, "p": {}}}, {Name: "m"}},
 			Commands: []MgrCommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
-			Clients:  []MgrBeaconClient{{Name: "c", Addresses: []ManagerAddress{address}}, {Name: "b"}}},
+			Clients:  []presence.MgrBeaconClient{{Name: "c", Addresses: []presence.ManagerAddress{address}}, {Name: "b"}}},
 	} {
-		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
+		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
 		for _, m := range b.Modules {
 			content.Modules = append(content.Modules, wireModule(m))
 		}
@@ -472,7 +473,7 @@ func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 			content.Commands = append(content.Commands, maps.MgrCommand{Command: c.Command, Help: c.Help, Module: c.Module, Permissions: c.Permissions, Flags: c.Flags})
 		}
 		for _, c := range b.Clients {
-			content.Clients = append(content.Clients, maps.MgrClient{Name: c.Name, Addresses: WireAddresses(c.Addresses)})
+			content.Clients = append(content.Clients, maps.MgrClient{Name: c.Name, Addresses: presence.WireAddresses(c.Addresses)})
 		}
 		m, err := maps.EncodeMgrBeacon(content, 1<<20)
 		if err != nil {

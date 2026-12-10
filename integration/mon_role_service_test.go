@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -128,7 +129,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 					t.Fatalf("MMonSync: the first chunk after the forced break arrived without a resumption or reset: resumes %d, resets %d", resumes, resets)
 				}
 				if after != gen {
-					if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: mon.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
+					if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: mon.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, presence.ErrStaleGeneration) {
 						t.Fatalf("send for the generation before the reset: %v", err)
 					}
 				}
@@ -236,7 +237,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *cephmsgr.MonPeer) 
 			send(m.Transaction, cephmsgr.MonCommandAck{Result: 0, Command: v.Command, Output: output})
 		case cephmsgr.MonGetMapRequest:
 			send(0, cephmsgr.MonMapPush{MonMap: f.monmap})
-		case cephmsgr.MDSBeacon:
+		case presence.MDSBeacon:
 			send(0, v)
 		}
 	}
@@ -369,7 +370,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				t.Fatalf("stock OSD: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mds":
-			if fake.seen(monKind(cephmsgr.MDSBeacon{})) == 0 {
+			if fake.seen(monKind(presence.MDSBeacon{})) == 0 {
 				t.Fatalf("stock MDS: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mgr":
@@ -425,7 +426,7 @@ func monPostJoin(v any, fsid [16]byte) bool {
 // MON session and on every one the listener accepts meanwhile; each
 // session's identity, acceptance and messages are logged.
 func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *cephmsgr.MonPeer, listener *cephmsgr.MonListener,
-	held []monSession, fsid [16]byte, name string, address cephmsgr.ManagerAddress, stockRanks map[uint64]string) {
+	held []monSession, fsid [16]byte, name string, address presence.ManagerAddress, stockRanks map[uint64]string) {
 	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
 	type observed struct {

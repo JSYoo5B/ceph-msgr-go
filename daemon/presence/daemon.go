@@ -1,14 +1,9 @@
-package cephmsgr
+package presence
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,9 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -51,6 +51,7 @@ var ErrIdentityChanged = errors.New("ceph: MGR daemon global ID changed")
 type TerminalError struct{ Err error }
 
 func (e *TerminalError) Error() string { return e.Err.Error() }
+
 func (e *TerminalError) Unwrap() error { return e.Err }
 
 // daemonFatal reports whether a MON session cause ends the daemon instead
@@ -376,7 +377,8 @@ func (d *Daemon) Start(ctx context.Context) error {
 // Lock and Unlock take and release the daemon's lock, which guards its
 // state and the state a role keeps beside it (the MGR role's maps). Methods
 // named ...Locked are called with it held.
-func (d *Daemon) Lock()   { d.mu.Lock() }
+func (d *Daemon) Lock() { d.mu.Lock() }
+
 func (d *Daemon) Unlock() { d.mu.Unlock() }
 
 // SignalLocked wakes every wait on ChangedLocked's channel. Lock held.
@@ -1255,4 +1257,109 @@ func (d *Daemon) MonitorSend(ctx context.Context, s *messenger.Session, message 
 		return expire(s.Err())
 	}
 	return err
+}
+
+// Listen starts accepting sessions on options.Listener as role presents
+// this daemon. The daemon's rotating secrets of role.Service verify each
+// authorizer, so a peer can be admitted only once WaitRotatingKeys has
+// returned a set holding its ticket's secret ID. Closing the daemon closes
+// the listener and waits for its workers: a Listen racing the daemon's
+// Close or failure either returns messenger.ErrClosed or a listener that
+// the daemon has closed, never one whose worker outlives the daemon's
+// Close.
+func (d *Daemon) Listen(options ListenerOptions, role ListenerRole) (*Listener, error) {
+	if options.Listener == nil {
+		return nil, errors.New("ceph: MGR listener requires a bound listener")
+	}
+	fail := func(err error) (*Listener, error) {
+		options.Listener.Close()
+		return nil, err
+	}
+	mode := connect.Mode(options.ConnectionMode)
+	if mode == 0 {
+		return fail(errors.New("ceph: invalid connection mode"))
+	}
+	if len(options.Addresses) == 0 || len(options.Addresses) > 16 {
+		return fail(errors.New("ceph: MGR listener needs 1 to 16 advertised addresses"))
+	}
+	for _, a := range options.Addresses {
+		if a.Type != 2 || !a.Endpoint.IsValid() {
+			return fail(errors.New("ceph: every advertised MGR address must be a msgr2 address with an endpoint"))
+		}
+	}
+	options.Addresses = slices.Clone(options.Addresses)
+	defaults := []struct {
+		value      *int
+		def, limit int
+		name       string
+	}{
+		{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"},
+		{&options.MaxPeers, 256, 65536, "MaxPeers"},
+		{&options.MaxBufferedMessages, 64, 4096, "MaxBufferedMessages"},
+	}
+	for _, field := range defaults {
+		if *field.value == 0 {
+			*field.value = field.def
+		}
+		if *field.value < 1 || *field.value > field.limit {
+			return fail(fmt.Errorf("ceph: %s must be between 1 and %d", field.name, field.limit))
+		}
+	}
+	if options.MaxPendingPeers == 0 {
+		options.MaxPendingPeers = min(16, options.MaxPeers)
+	}
+	if options.MaxPendingPeers < 1 || options.MaxPendingPeers > options.MaxPeers {
+		return fail(errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers"))
+	}
+	if options.HandshakeTimeout == 0 {
+		options.HandshakeTimeout = 10 * time.Second
+	}
+	if options.KeepaliveInterval == 0 {
+		options.KeepaliveInterval = d.Options().KeepaliveInterval
+	}
+	if options.KeepaliveTimeout == 0 {
+		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
+	}
+	if options.MaxFrameSize == 0 {
+		options.MaxFrameSize = d.Options().MaxFrameSize
+	}
+	if options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
+		return fail(errors.New("ceph: invalid MGR listener timeouts"))
+	}
+	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
+		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
+	}
+	if options.MaxBufferedBytes == 0 {
+		options.MaxBufferedBytes = int(options.MaxFrameSize)
+	}
+	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 {
+		return fail(errors.New("ceph: MaxBufferedBytes must be between 1 KiB and 1 GiB"))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &Listener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*Peer]struct{}),
+		serverID: role.ServerID}
+	l.policy = messenger.AcceptPolicy{
+		Self: role.Self, Addresses: WireAddresses(options.Addresses),
+		Peers:    role.Peers,
+		Mode:     mode,
+		Verifier: policy.ServiceVerifier(role.Service, d.RotatingKey), CheckIdentity: policy.CheckIdentity(false),
+		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
+		GlobalSeq: d.NextGlobalSeq,
+	}
+	l.acceptor = Acceptor{Start: l.start, Shutdown: l.shutdown, Close: l.Close}
+	if !d.Publish(&l.acceptor) {
+		cancel()
+		return fail(messenger.ErrClosed)
+	}
+	if d.hooks != nil && d.hooks.AfterListenerPublished != nil {
+		d.hooks.AfterListenerPublished(l)
+	}
+	return l, nil
+}
+
+// CommandListener returns a command listener of this daemon whose sessions
+// end with ctx. It is not registered with the daemon: its owner shuts it
+// down and joins it.
+func (d *Daemon) CommandListener(ctx context.Context, options ListenerOptions) *CommandListener {
+	return &CommandListener{&Listener{daemon: d, ctx: ctx, cancel: func() {}, changed: make(chan struct{}), peers: make(map[*Peer]struct{}), commandsOnly: true, options: options}}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -30,22 +31,22 @@ import (
 
 type fakeMDSOSD struct {
 	mu       sync.Mutex
-	idents   []fakeClientIdent
+	idents   []ClientIdent
 	seqs     []uint64
 	hello    []uint8
 	requests chan message.Message
-	conns    chan *fakeMgrMonConn
+	conns    chan *FakeMonConn
 }
 
 func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	var ident fakeClientIdent
+	var ident ClientIdent
 	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeOSD), ClientID: 50, ID: osdID, ServerFeatures: policy.MDSOSDFeatures,
 		HelloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
-		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
+		ClientAddresses: func(a []ceph.Address) { ident.Addresses = a },
 		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
-		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
+		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return
@@ -55,7 +56,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	o.mu.Unlock()
 	var sequence uint64
 	var wmu sync.Mutex
-	o.conns <- &fakeMgrMonConn{conn: conn, send: func(m message.Message) error {
+	o.conns <- &FakeMonConn{Conn: conn, Send: func(m message.Message) error {
 		wmu.Lock()
 		defer wmu.Unlock()
 		sequence++
@@ -93,7 +94,7 @@ func dialTestMDSWithOSD(t *testing.T, fakeOSD *fakeMDSOSD, dials *atomic.Int32) 
 			return client, nil
 		}
 	})
-	f.next(t)
+	f.Next(t)
 	return d
 }
 
@@ -104,7 +105,7 @@ func mdsObjectCallRequest() osd.Request {
 }
 
 func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
-	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *fakeMgrMonConn, 4)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *FakeMonConn, 4)}
 	var dials atomic.Int32
 	d := dialTestMDSWithOSD(t, fake, &dials)
 	if err := d.SetMessengerName(1); err != nil {
@@ -121,9 +122,9 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 	peer := <-fake.conns
 	fake.mu.Lock()
-	hello, idents := append([]uint8(nil), fake.hello...), append([]fakeClientIdent(nil), fake.idents...)
+	hello, idents := append([]uint8(nil), fake.hello...), append([]ClientIdent(nil), fake.idents...)
 	fake.mu.Unlock()
-	want := fakeClientIdent{addresses: WireAddresses(testMDSAddresses), name: 1, supported: policy.MDSOSDFeatures, required: policy.MDSOSDRequiredFeatures}
+	want := ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: 1, Supported: policy.MDSOSDFeatures, Required: policy.MDSOSDRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("OSD session identity %v %+v", hello, idents)
 	}
@@ -165,10 +166,10 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		t.Fatal("request envelope", request.Type, request.Version, request.Transaction)
 	}
 	// An unsolicited OSDMap is delivered raw, before the reply.
-	if err := peer.send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: []byte{1, 2, 3}}); err != nil {
+	if err := peer.Send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: []byte{1, 2, 3}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
+	if err := peer.Send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-finished
@@ -198,7 +199,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 	// The connection breaks after the request was written: the outcome is
 	// unknown and nothing is repeated.
-	peer2.conn.Close()
+	peer2.Conn.Close()
 	got = <-finished
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != 2 {
@@ -237,7 +238,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		finished <- response{r, err}
 	}()
 	request = <-fake.requests
-	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
+	if err := peer.Send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
 		t.Fatal(err)
 	}
 	got = <-finished
@@ -257,7 +258,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 // end each release their slot, and a request queued for a slot when the
 // session ends returns ErrMDSPeerExpired.
 func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
-	fake := &fakeMDSOSD{requests: make(chan message.Message, 16), conns: make(chan *fakeMgrMonConn, 4)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 16), conns: make(chan *FakeMonConn, 4)}
 	var dials atomic.Int32
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
@@ -273,7 +274,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 			return client, nil
 		}
 	})
-	f.next(t)
+	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s, err := d.OpenOSD(ctx, osd.Target{ID: 3, Address: "192.0.2.1:6804"})
@@ -325,7 +326,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	third := start(ctx)
 	notSent()
 	front, data := prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.front.hex"), prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.data.hex")
-	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
+	if err := peer.Send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-first; got.err != nil {
@@ -379,7 +380,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 // messages that answer no request past MaxInboundBytes: the session ends
 // with ErrMDSInboundOverflow and the daemon stays open.
 func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
-	fake := &fakeMDSOSD{requests: make(chan message.Message, 4), conns: make(chan *fakeMgrMonConn, 2)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 4), conns: make(chan *FakeMonConn, 2)}
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
 		o.MaxFrameSize, o.MaxInboundBytes = 4096, 4096
@@ -393,7 +394,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 			return client, nil
 		}
 	})
-	f.next(t)
+	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s, err := d.OpenOSD(ctx, osd.Target{ID: 3, Address: "192.0.2.1:6804"})
@@ -402,7 +403,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 	}
 	peer := <-fake.conns
 	for range 2 {
-		if err := peer.send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
+		if err := peer.Send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
 			break
 		}
 	}

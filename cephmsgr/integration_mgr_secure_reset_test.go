@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -580,10 +581,10 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	localMu.Lock()
 	host := local
 	localMu.Unlock()
-	advertised := []ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(ListenerOptions{
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: rewrite, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id PeerIdentity) error {
+		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			if id.Entity != "osd.0" {
 				return errors.New("only osd.0 is expected")
 			}
@@ -680,7 +681,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	})
 	t.Logf("Go MGR %s/%d active at native epoch %d on %v/%d; stock %v stopped", entity, gid, active.Epoch, advertised[0].Endpoint, advertised[0].Nonce, stockNames)
 
-	accept := func(label string) *Peer {
+	accept := func(label string) *presence.Peer {
 		t.Helper()
 		wait, stop := context.WithTimeout(ctx, 90*time.Second)
 		defer stop()
@@ -801,7 +802,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	authorizer.U32(ceph.EntityTypeMgr)
 	authorizer.U8(1)
 	authorizer.U64(secretID)
-	authorizer.Bytes(peerTicketInfo(t, cephx.FromKey(ring), sessionBytes, ceph.EntityTypeOSD, "0", 4100))
+	authorizer.Bytes(PeerTicketInfo(t, cephx.FromKey(ring), sessionBytes, ceph.EntityTypeOSD, "0", 4100))
 	authorizer.Bytes([]byte{1, 2, 3})
 	request := wire.Encoder{}
 	request.U32(2)

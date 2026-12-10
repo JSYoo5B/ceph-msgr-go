@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
@@ -59,7 +60,7 @@ type osdListenerLimits struct {
 
 // resolve applies the defaults and checks the bounds; what names the
 // listener in errors.
-func (l *osdListenerLimits) resolve(d *Daemon, what string) error {
+func (l *osdListenerLimits) resolve(d *presence.Daemon, what string) error {
 	options := d.Options()
 	for _, field := range []struct {
 		value      *int
@@ -128,7 +129,7 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// acceptor registers the listener with its daemon.
-	acceptor Acceptor
+	acceptor presence.Acceptor
 
 	mu         sync.Mutex
 	changed    chan struct{}
@@ -192,8 +193,8 @@ func (a *osdAcceptor[S, I]) record(r OSDListenerRefusal) { // mu held
 	}
 	r.Sequence = a.refused + a.failed
 	a.recent = append(a.recent, r)
-	if len(a.recent) > MaxRecentRefusals {
-		a.recent = slices.Delete(a.recent, 0, len(a.recent)-MaxRecentRefusals)
+	if len(a.recent) > presence.MaxRecentRefusals {
+		a.recent = slices.Delete(a.recent, 0, len(a.recent)-presence.MaxRecentRefusals)
 	}
 	a.signal()
 }
@@ -219,7 +220,7 @@ func (a *osdAcceptor[S, I]) serve() {
 			return
 		}
 		if a.handshakes >= a.limits.MaxHandshakes {
-			a.record(OSDListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			a.record(OSDListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			a.mu.Unlock()
 			conn.Close()
 			continue
@@ -233,7 +234,7 @@ func (a *osdAcceptor[S, I]) serve() {
 
 func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	defer a.wg.Done()
-	remote, local := RemoteOf(conn), endpointOf(conn.LocalAddr())
+	remote, local := presence.RemoteOf(conn), endpointOf(conn.LocalAddr())
 	accept := a.policy
 	reserved := false
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {

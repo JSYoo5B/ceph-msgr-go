@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"io"
 	"net"
 	"net/netip"
@@ -55,40 +56,40 @@ func (c *recordingConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-type testOSD struct {
-	conn   net.Conn
-	r      *transport.Reader
-	w      *transport.Writer
-	server transport.Frame
-	gid    uint64
+type OSDPeer struct {
+	Conn   net.Conn
+	R      *transport.Reader
+	W      *transport.Writer
+	Server transport.Frame
+	Gid    uint64
 }
 
-type testOSDConfig struct {
-	mode     messenger.ConnectionMode
-	osd      uint64
-	globalID uint64
-	secretID uint64
-	ringKey  cephx.Key
-	target   ceph.Address
+type OSDPeerConfig struct {
+	Mode     messenger.ConnectionMode
+	Osd      uint64
+	GlobalID uint64
+	SecretID uint64
+	RingKey  cephx.Key
+	Target   ceph.Address
 	// stopAfter ends the handshake early: "hello" stops before HELLO.
-	stopAfter string
+	StopAfter string
 	// client makes the peer client.test (entity type CLIENT) whose
 	// CLIENT_IDENT numeric name is its global ID; identWrongID sends another.
-	client, identWrongID bool
+	Client, IdentWrongID bool
 	// peerType, when set, makes the peer that entity type (ticket entity
 	// "x") whose CLIENT_IDENT numeric name is its global ID; service is the
 	// authorizer's service (zero: MGR); supported and required, when set,
 	// replace the CLIENT_IDENT masks.
-	peerType            uint8
-	service             uint32
-	supported, required uint64
+	PeerType            uint8
+	Service             uint32
+	Supported, Required uint64
 }
 
-func osdTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
-	return peerTicketInfo(t, ringKey, sessionBytes, ceph.EntityTypeOSD, fmt.Sprint(osd), globalID)
+func OSDTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
+	return PeerTicketInfo(t, ringKey, sessionBytes, ceph.EntityTypeOSD, fmt.Sprint(osd), globalID)
 }
 
-func peerTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) []byte {
+func PeerTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) []byte {
 	t.Helper()
 	e := wire.Encoder{}
 	e.U8(1)
@@ -115,18 +116,18 @@ func peerTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, entity
 }
 
 // dialTestOSD runs an OSD-shaped initiating handshake against address.
-func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error) {
+func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error) {
 	t.Helper()
 	raw, err := net.DialTimeout("tcp", address, time.Second)
 	if err != nil {
 		return nil, err
 	}
 	raw.SetDeadline(time.Now().Add(5 * time.Second))
-	if c.stopAfter == "connect" {
-		return &testOSD{conn: raw}, nil
+	if c.StopAfter == "connect" {
+		return &OSDPeer{Conn: raw}, nil
 	}
 	conn := &recordingConn{Conn: raw, enabled: true}
-	fail := func(err error) (*testOSD, error) { raw.Close(); return nil, err }
+	fail := func(err error) (*OSDPeer, error) { raw.Close(); return nil, err }
 	local := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
 	if err := transport.WriteFull(conn, local.Encode()); err != nil {
 		return fail(err)
@@ -139,14 +140,14 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
 	}
 	hello := wire.Encoder{}
-	if c.peerType != 0 {
-		hello.U8(c.peerType)
-	} else if c.client {
+	if c.PeerType != 0 {
+		hello.U8(c.PeerType)
+	} else if c.Client {
 		hello.U8(uint8(ceph.EntityTypeClient))
 	} else {
 		hello.U8(4)
 	}
-	c.target.Encode(&hello)
+	c.Target.Encode(&hello)
 	if err := write(transport.Hello, hello.Data); err != nil {
 		return fail(err)
 	}
@@ -159,19 +160,19 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	if err != nil {
 		return fail(err)
 	}
-	client.GlobalID = c.globalID
-	blob := osdTicketInfo(t, c.ringKey, cephx.FromKey(session), sessionBytes, c.osd, c.globalID)
-	if c.client {
-		blob = peerTicketInfo(t, c.ringKey, sessionBytes, ceph.EntityTypeClient, "test", c.globalID)
+	client.GlobalID = c.GlobalID
+	blob := OSDTicketInfo(t, c.RingKey, cephx.FromKey(session), sessionBytes, c.Osd, c.GlobalID)
+	if c.Client {
+		blob = PeerTicketInfo(t, c.RingKey, sessionBytes, ceph.EntityTypeClient, "test", c.GlobalID)
 	}
-	if c.peerType != 0 {
-		blob = peerTicketInfo(t, c.ringKey, sessionBytes, uint32(c.peerType), "x", c.globalID)
+	if c.PeerType != 0 {
+		blob = PeerTicketInfo(t, c.RingKey, sessionBytes, uint32(c.PeerType), "x", c.GlobalID)
 	}
-	service := c.service
+	service := c.Service
 	if service == 0 {
 		service = ceph.EntityTypeMgr
 	}
-	client.Tickets[service] = cephx.Ticket{Key: cephx.FromKey(session), SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
+	client.Tickets[service] = cephx.Ticket{Key: cephx.FromKey(session), SecretID: c.SecretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
 	authorizer, err := client.Authorizer(service)
 	if err != nil {
 		return fail(err)
@@ -180,7 +181,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	request := wire.Encoder{}
 	request.U32(2)
 	request.U32(1)
-	request.U32(uint32(connect.Mode(c.mode)))
+	request.U32(uint32(connect.Mode(c.Mode)))
 	request.Bytes(payload)
 	if err := write(transport.AuthRequest, request.Data); err != nil {
 		return fail(err)
@@ -207,7 +208,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		case transport.AuthDone:
 			gid = d.U64()
 			d.U32()
-			if secret, err = authorizer.Finish(d.Bytes(), connect.Mode(c.mode) == messenger.SecureMode); err != nil {
+			if secret, err = authorizer.Finish(d.Bytes(), connect.Mode(c.Mode) == messenger.SecureMode); err != nil {
 				return fail(err)
 			}
 			done = true
@@ -217,7 +218,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 			return fail(fmt.Errorf("tag %d", f.Tag))
 		}
 	}
-	if connect.Mode(c.mode) == messenger.SecureMode {
+	if connect.Mode(c.Mode) == messenger.SecureMode {
 		r.EnableSecure(secret[:16], secret[16:28])
 		w.EnableSecure(secret[:16], secret[28:40])
 	}
@@ -231,25 +232,25 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	ident := wire.Encoder{}
 	ceph.EncodeAddresses(&ident, []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
-	c.target.Encode(&ident)
+	c.Target.Encode(&ident)
 	switch {
-	case c.peerType != 0:
-		ident.U64(c.globalID)
-	case c.client && c.identWrongID:
-		ident.U64(c.globalID + 1)
-	case c.client:
-		ident.U64(c.globalID)
+	case c.PeerType != 0:
+		ident.U64(c.GlobalID)
+	case c.Client && c.IdentWrongID:
+		ident.U64(c.GlobalID + 1)
+	case c.Client:
+		ident.U64(c.GlobalID)
 	default:
-		ident.U64(c.osd)
+		ident.U64(c.Osd)
 	}
 	ident.U64(1)
-	if c.supported != 0 {
-		ident.U64(c.supported)
+	if c.Supported != 0 {
+		ident.U64(c.Supported)
 	} else {
 		ident.U64(^uint64(0) >> 2)
 	}
-	if c.required != 0 {
-		ident.U64(c.required)
+	if c.Required != 0 {
+		ident.U64(c.Required)
 	} else {
 		ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
 	}
@@ -266,28 +267,28 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		return fail(fmt.Errorf("server ident tag %d", server.Tag))
 	}
 	raw.SetDeadline(time.Time{})
-	return &testOSD{conn: raw, r: r, w: w, server: server, gid: gid}, nil
+	return &OSDPeer{Conn: raw, R: r, W: w, Server: server, Gid: gid}, nil
 }
 
-func (o *testOSD) send(t *testing.T, seq uint64, typ uint16, front []byte) {
+func (o *OSDPeer) Send(t *testing.T, seq uint64, typ uint16, front []byte) {
 	t.Helper()
-	if err := o.w.Write(transport.MessageFrame(message.Message{Sequence: seq, Type: typ, Version: 1, CompatVersion: 1, Front: front})); err != nil {
+	if err := o.W.Write(transport.MessageFrame(message.Message{Sequence: seq, Type: typ, Version: 1, CompatVersion: 1, Front: front})); err != nil {
 		t.Fatal(err)
 	}
 }
 
 type listenerFixture struct {
-	mon      *fakeMgrMon
+	mon      *FakeMon
 	daemon   *MgrDaemon
-	listener *Listener
+	listener *presence.Listener
 	address  ceph.Address
 	ring     cephx.Key
 }
 
-func newListenerFixture(t *testing.T, options ListenerOptions) *listenerFixture {
+func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listenerFixture {
 	t.Helper()
-	f := &listenerFixture{mon: newFakeMgrMon(t)}
-	d, err := DialMgrDaemon(context.Background(), f.mon.options())
+	f := &listenerFixture{mon: NewFakeMon(t)}
+	d, err := DialMgrDaemon(context.Background(), mgrOptions(f.mon))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +309,7 @@ func newListenerFixture(t *testing.T, options ListenerOptions) *listenerFixture 
 	f.address = ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	options.Listener = bound
 	if options.Addresses == nil {
-		options.Addresses = []ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}
+		options.Addresses = []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}
 	}
 	l, err := d.Listen(options)
 	if err != nil {
@@ -319,34 +320,34 @@ func newListenerFixture(t *testing.T, options ListenerOptions) *listenerFixture 
 	return f
 }
 
-func (f *listenerFixture) osd(t *testing.T, c testOSDConfig) (*testOSD, error) {
+func (f *listenerFixture) osd(t *testing.T, c OSDPeerConfig) (*OSDPeer, error) {
 	t.Helper()
-	if c.secretID == 0 {
-		c.secretID = 6
+	if c.SecretID == 0 {
+		c.SecretID = 6
 	}
-	if c.globalID == 0 {
-		c.globalID = 777
+	if c.GlobalID == 0 {
+		c.GlobalID = 777
 	}
-	if c.ringKey.Type() == 0 {
-		c.ringKey = f.ring
+	if c.RingKey.Type() == 0 {
+		c.RingKey = f.ring
 	}
-	if c.target == (ceph.Address{}) {
-		c.target = f.address
+	if c.Target == (ceph.Address{}) {
+		c.Target = f.address
 	}
-	return dialTestOSD(t, f.listener.State().Bound.String(), c)
+	return DialOSDPeer(t, f.listener.State().Bound.String(), c)
 }
 
-func allowAll(context.Context, PeerIdentity) error { return nil }
+func allowAll(context.Context, presence.PeerIdentity) error { return nil }
 
 func TestMgrListenerRefusesEveryPeerWithoutAnAuthorizeHook(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{})
-	if _, err := f.osd(t, testOSDConfig{osd: 2}); err == nil {
+	f := newListenerFixture(t, presence.ListenerOptions{})
+	if _, err := f.osd(t, OSDPeerConfig{Osd: 2}); err == nil {
 		t.Fatal("peer admitted without an Authorize hook")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || !refusal.Refused || refusal.Stage != "authorization" || !errors.Is(refusal.Err, ErrPeerDenied) || refusal.Entity != "osd.2" {
+	if err != nil || !refusal.Refused || refusal.Stage != "authorization" || !errors.Is(refusal.Err, presence.ErrPeerDenied) || refusal.Entity != "osd.2" {
 		t.Fatal("refusal", refusal, err)
 	}
 	if s := f.listener.State(); s.Accepted != 0 || s.Peers != 0 || s.Refused != 1 {
@@ -356,23 +357,23 @@ func TestMgrListenerRefusesEveryPeerWithoutAnAuthorizeHook(t *testing.T) {
 
 func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.T) {
 	for _, mode := range []messenger.ConnectionMode{messenger.SecureMode, messenger.CRCMode} {
-		var seen []PeerIdentity
+		var seen []presence.PeerIdentity
 		var mu sync.Mutex
-		f := newListenerFixture(t, ListenerOptions{ConnectionMode: mode, Authorize: func(_ context.Context, id PeerIdentity) error {
+		f := newListenerFixture(t, presence.ListenerOptions{ConnectionMode: mode, Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			mu.Lock()
 			seen = append(seen, id)
 			mu.Unlock()
 			return nil
 		}})
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		osd, err := f.osd(t, testOSDConfig{mode: mode, osd: 2})
+		osd, err := f.osd(t, OSDPeerConfig{Mode: mode, Osd: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if osd.gid != 777 {
-			t.Fatal("AUTH_DONE global ID", osd.gid)
+		if osd.Gid != 777 {
+			t.Fatal("AUTH_DONE global ID", osd.Gid)
 		}
-		d := wire.NewDecoder(osd.server.Segments[0])
+		d := wire.NewDecoder(osd.Server.Segments[0])
 		addresses := ceph.DecodeAddresses(d)
 		if len(addresses) != 1 || addresses[0] != f.address || d.U64() != 4242 || d.U64() != 1 {
 			t.Fatal("SERVER_IDENT identity", addresses)
@@ -383,7 +384,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		}
 		id := peer.Identity()
 		if id.Generation != 1 || id.Entity != "osd.2" || id.GlobalID != 777 || id.SecretID != 6 || id.MgrGlobalID != 4242 ||
-			id.PeerID != 2 || id.Caps != (PeerCaps{Text: "allow profile osd"}) || id.ConnectionMode != mode ||
+			id.PeerID != 2 || id.Caps != (presence.PeerCaps{Text: "allow profile osd"}) || id.ConnectionMode != mode ||
 			id.Features != policy.MgrOSDPeerFeatures || len(id.Addresses) != 1 || id.Remote.Addr() != netip.MustParseAddr("127.0.0.1") {
 			t.Fatalf("identity %+v", id)
 		}
@@ -393,7 +394,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		}
 		mu.Unlock()
 		front := []byte("raw only")
-		osd.send(t, 1, rawOnlyType, front)
+		osd.Send(t, 1, rawOnlyType, front)
 		m, err := peer.Next(ctx)
 		if err != nil || m.Type != rawOnlyType || m.Sequence != 1 || string(m.Front) != "raw only" || m.Open != nil {
 			t.Fatal("inbound message", m, err)
@@ -405,19 +406,19 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		if _, err := peer.Next(short); !errors.Is(err, context.Canceled) {
 			t.Fatal("canceled Next", err)
 		}
-		osd.send(t, 2, 0x701, nil)
+		osd.Send(t, 2, 0x701, nil)
 		if m, err := peer.Next(ctx); err != nil || m.Type != 0x701 {
 			t.Fatal("second message", m, err)
 		}
 		// A type the initiating side matches to its requests (here a MGR
 		// command reply) is delivered like any other message.
-		osd.send(t, 3, ceph.MgrCommandReplyMessage, []byte("reply"))
+		osd.Send(t, 3, ceph.MgrCommandReplyMessage, []byte("reply"))
 		if m, err := peer.Next(ctx); err != nil || m.Type != ceph.MgrCommandReplyMessage || string(m.Front) != "reply" {
 			t.Fatal("reply-typed message", m, err)
 		}
 		// The peer's loss ends the session, after which a reconnection is a
 		// new session with a new generation.
-		osd.conn.Close()
+		osd.Conn.Close()
 		select {
 		case <-peer.Done():
 		case <-ctx.Done():
@@ -426,7 +427,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		if _, err := peer.Next(ctx); err == nil {
 			t.Fatal("Next after loss")
 		}
-		again, err := f.osd(t, testOSDConfig{mode: mode, osd: 2})
+		again, err := f.osd(t, OSDPeerConfig{Mode: mode, Osd: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -434,21 +435,21 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		if err != nil || second.Identity().Generation != 2 || second == peer {
 			t.Fatal("reconnection", err)
 		}
-		again.conn.Close()
+		again.Conn.Close()
 		cancel()
 	}
 }
 
 func TestMgrListenerRefusalsAreRecordedWithoutPublication(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
 	other := f.address
 	other.Nonce++
-	wrong := acceptKey(0x44)
-	for name, c := range map[string]testOSDConfig{
-		"unknown secret ID": {osd: 1, secretID: 99},
-		"wrong ring key":    {osd: 1, ringKey: wrong},
-		"other target":      {osd: 1, target: other},
-		"CRC to secure":     {osd: 1, mode: messenger.CRCMode},
+	wrong := AcceptKey(0x44)
+	for name, c := range map[string]OSDPeerConfig{
+		"unknown secret ID": {Osd: 1, SecretID: 99},
+		"wrong ring key":    {Osd: 1, RingKey: wrong},
+		"other target":      {Osd: 1, Target: other},
+		"CRC to secure":     {Osd: 1, Mode: messenger.CRCMode},
 	} {
 		before := f.listener.State()
 		if _, err := f.osd(t, c); err == nil {
@@ -467,7 +468,7 @@ func TestMgrListenerRefusalsAreRecordedWithoutPublication(t *testing.T) {
 	}
 }
 
-func acceptKey(fill byte) cephx.Key {
+func AcceptKey(fill byte) cephx.Key {
 	e := wire.Encoder{}
 	e.U16(2)
 	e.U32(0)
@@ -478,40 +479,40 @@ func acceptKey(fill byte) cephx.Key {
 }
 
 func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxHandshakes: 2, HandshakeTimeout: 500 * time.Millisecond})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxHandshakes: 2, HandshakeTimeout: 500 * time.Millisecond})
 	// Two stalled connections hold both handshake slots; a third connection
 	// is closed at once, and both stalled ones end at the deadline.
-	var stalled []*testOSD
+	var stalled []*OSDPeer
 	for range 2 {
-		o, err := f.osd(t, testOSDConfig{stopAfter: "connect"})
+		o, err := f.osd(t, OSDPeerConfig{StopAfter: "connect"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		stalled = append(stalled, o)
 	}
-	waitListener(t, f.listener, func(s ListenerState) bool { return s.Handshakes == 2 })
-	if _, err := f.osd(t, testOSDConfig{osd: 1}); err == nil {
+	waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Handshakes == 2 })
+	if _, err := f.osd(t, OSDPeerConfig{Osd: 1}); err == nil {
 		t.Fatal("handshake beyond the limit admitted")
 	}
-	s := waitListener(t, f.listener, func(s ListenerState) bool { return s.Handshakes == 0 && s.Failed == 2 })
+	s := waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Handshakes == 0 && s.Failed == 2 })
 	if s.Refused != 1 || s.Recent[0].Stage != "admission" {
 		t.Fatal("handshake limit refusal", s.Recent)
 	}
 	for _, o := range stalled {
-		o.conn.Close()
+		o.Conn.Close()
 	}
 	// One stalled peer does not delay another peer's admission.
-	slow, _ := f.osd(t, testOSDConfig{stopAfter: "connect"})
-	defer slow.conn.Close()
+	slow, _ := f.osd(t, OSDPeerConfig{StopAfter: "connect"})
+	defer slow.Conn.Close()
 	start := time.Now()
-	osd, err := f.osd(t, testOSDConfig{osd: 1})
+	osd, err := f.osd(t, OSDPeerConfig{Osd: 1})
 	if err != nil || time.Since(start) > 400*time.Millisecond {
 		t.Fatal("admission waited for a slow peer", err, time.Since(start))
 	}
-	osd.conn.Close()
+	osd.Conn.Close()
 }
 
-func waitListener(t *testing.T, l *Listener, ok func(ListenerState) bool) ListenerState {
+func waitListener(t *testing.T, l *presence.Listener, ok func(presence.ListenerState) bool) presence.ListenerState {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -527,12 +528,12 @@ func waitListener(t *testing.T, l *Listener, ok func(ListenerState) bool) Listen
 }
 
 func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxBufferedMessages: 2})
-	osd, err := f.osd(t, testOSDConfig{osd: 1})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxBufferedMessages: 2})
+	osd, err := f.osd(t, OSDPeerConfig{Osd: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer osd.conn.Close()
+	defer osd.Conn.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	peer, err := f.listener.Accept(ctx)
@@ -540,7 +541,7 @@ func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
 		t.Fatal(err)
 	}
 	for seq := uint64(1); seq <= 3; seq++ {
-		osd.send(t, seq, rawOnlyType, []byte{byte(seq)})
+		osd.Send(t, seq, rawOnlyType, []byte{byte(seq)})
 	}
 	<-peer.Done()
 	for want := byte(1); want <= 2; want++ {
@@ -548,26 +549,26 @@ func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
 			t.Fatal("drained message", m, err)
 		}
 	}
-	if _, err := peer.Next(ctx); !errors.Is(err, ErrPeerOverflow) {
+	if _, err := peer.Next(ctx); !errors.Is(err, presence.ErrPeerOverflow) {
 		t.Fatal("overflow cause", err)
 	}
 }
 
 func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	before := runtime.NumGoroutine()
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, HandshakeTimeout: 10 * time.Second})
-	osd, err := f.osd(t, testOSDConfig{osd: 1})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, HandshakeTimeout: 10 * time.Second})
+	osd, err := f.osd(t, OSDPeerConfig{Osd: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stalled, _ := f.osd(t, testOSDConfig{stopAfter: "connect"})
+	stalled, _ := f.osd(t, OSDPeerConfig{StopAfter: "connect"})
 	ctx := context.Background()
 	peer, err := f.listener.Accept(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending, _ := f.osd(t, testOSDConfig{osd: 2}) // published, never accepted
-	waitListener(t, f.listener, func(s ListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
+	pending, _ := f.osd(t, OSDPeerConfig{Osd: 2}) // published, never accepted
+	waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
 	waits := make(chan error, 2)
 	go func() { _, err := peer.Next(ctx); waits <- err }()
 	go func() {
@@ -593,12 +594,12 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 			t.Fatal("waiter not released by Close")
 		}
 	}
-	for _, c := range []*testOSD{osd, stalled, pending} {
-		c.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		if _, err := io.ReadAll(c.conn); err != nil {
+	for _, c := range []*OSDPeer{osd, stalled, pending} {
+		c.Conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, err := io.ReadAll(c.Conn); err != nil {
 			t.Fatal("peer socket not closed by Close", err)
 		}
-		c.conn.Close()
+		c.Conn.Close()
 	}
 	if _, err := net.Dial("tcp", f.listener.State().Bound.String()); err == nil {
 		t.Fatal("listener socket still accepts")
@@ -614,7 +615,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 }
 
 func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
 	f.daemon.Close()
 	if s := f.listener.State(); !s.Closed {
 		t.Fatal("listener survived its daemon", s)
@@ -623,7 +624,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 		t.Fatal("Accept after daemon Close", err)
 	}
 	bound, _ := net.Listen("tcp", "127.0.0.1:0")
-	if _, err := f.daemon.Listen(ListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
+	if _, err := f.daemon.Listen(presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("Listen on a closed daemon", err)
 	}
 }
@@ -632,9 +633,9 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 // cause of its established MON session (a MonMap of another cluster): the
 // daemon's failure must close its listeners as Close does.
 func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
-	mon := f.mon.next(t)
-	if err := mon.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
+	mon := f.mon.Next(t)
+	if err := mon.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitDaemon(t, f.daemon, func(s MgrDaemonState) bool { return s.Err != nil })
@@ -654,23 +655,25 @@ func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
 }
 
 func TestMgrListenerValidatesItsOptions(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
 	endpoint := netip.MustParseAddrPort("127.0.0.1:1")
-	for name, change := range map[string]func(*ListenerOptions){
-		"no addresses":  func(o *ListenerOptions) { o.Addresses = nil },
-		"msgr1 address": func(o *ListenerOptions) { o.Addresses = []ManagerAddress{{Type: 1, Endpoint: endpoint}} },
-		"no endpoint":   func(o *ListenerOptions) { o.Addresses = []ManagerAddress{{Type: 2}} },
-		"mode":          func(o *ListenerOptions) { o.ConnectionMode = 9 },
-		"handshakes":    func(o *ListenerOptions) { o.MaxHandshakes = 2000 },
-		"pending":       func(o *ListenerOptions) { o.MaxPeers, o.MaxPendingPeers = 2, 3 },
-		"keepalive":     func(o *ListenerOptions) { o.KeepaliveInterval, o.KeepaliveTimeout = time.Second, time.Second },
-		"frame":         func(o *ListenerOptions) { o.MaxFrameSize = 100 },
+	for name, change := range map[string]func(*presence.ListenerOptions){
+		"no addresses": func(o *presence.ListenerOptions) { o.Addresses = nil },
+		"msgr1 address": func(o *presence.ListenerOptions) {
+			o.Addresses = []presence.ManagerAddress{{Type: 1, Endpoint: endpoint}}
+		},
+		"no endpoint": func(o *presence.ListenerOptions) { o.Addresses = []presence.ManagerAddress{{Type: 2}} },
+		"mode":        func(o *presence.ListenerOptions) { o.ConnectionMode = 9 },
+		"handshakes":  func(o *presence.ListenerOptions) { o.MaxHandshakes = 2000 },
+		"pending":     func(o *presence.ListenerOptions) { o.MaxPeers, o.MaxPendingPeers = 2, 3 },
+		"keepalive":   func(o *presence.ListenerOptions) { o.KeepaliveInterval, o.KeepaliveTimeout = time.Second, time.Second },
+		"frame":       func(o *presence.ListenerOptions) { o.MaxFrameSize = 100 },
 	} {
 		bound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		options := ListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: endpoint}}}
+		options := presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Endpoint: endpoint}}}
 		change(&options)
 		if l, err := f.daemon.Listen(options); err == nil {
 			l.Close()
@@ -680,19 +683,19 @@ func TestMgrListenerValidatesItsOptions(t *testing.T) {
 			t.Fatal(name, "left the refused listener open")
 		}
 	}
-	if _, err := f.daemon.Listen(ListenerOptions{}); err == nil {
+	if _, err := f.daemon.Listen(presence.ListenerOptions{}); err == nil {
 		t.Fatal("accepted no listener")
 	}
 }
 
 func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
-	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxPeers: 2, MaxPendingPeers: 1})
-	first, err := f.osd(t, testOSDConfig{osd: 1})
+	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxPeers: 2, MaxPendingPeers: 1})
+	first, err := f.osd(t, OSDPeerConfig{Osd: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer first.conn.Close()
-	if _, err := f.osd(t, testOSDConfig{osd: 2}); err == nil {
+	defer first.Conn.Close()
+	if _, err := f.osd(t, OSDPeerConfig{Osd: 2}); err == nil {
 		t.Fatal("a peer beyond MaxPendingPeers got SERVER_IDENT")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -704,16 +707,16 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	if _, err := f.listener.Accept(ctx); err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.osd(t, testOSDConfig{osd: 2})
+	second, err := f.osd(t, OSDPeerConfig{Osd: 2})
 	if err != nil {
 		t.Fatal("a slot freed by Accept", err)
 	}
-	defer second.conn.Close()
+	defer second.Conn.Close()
 	if _, err := f.listener.Accept(ctx); err != nil {
 		t.Fatal(err)
 	}
 	// Two published sessions fill MaxPeers.
-	if _, err := f.osd(t, testOSDConfig{osd: 3}); err == nil {
+	if _, err := f.osd(t, OSDPeerConfig{Osd: 3}); err == nil {
 		t.Fatal("a peer beyond MaxPeers got SERVER_IDENT")
 	}
 	if s := f.listener.State(); s.Peers != 2 || s.Accepted != 2 || s.Refused != 2 {
@@ -739,9 +742,9 @@ func (r *acceptRecorder) Accept() (net.Conn, error) {
 // listener's accept worker: the worker runs before Close returns, never
 // after.
 func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
-	f := newFakeMgrMon(t)
+	f := NewFakeMon(t)
 	hooks := &daemon.Hooks{}
-	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), f.options())
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +760,7 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	}
 	accepted := make(chan bool, 1)
 	recorder := &acceptRecorder{Listener: bound, first: func() { accepted <- closeReturned.Load() }}
-	l, err := d.Listen(ListenerOptions{Listener: recorder, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}})
+	l, err := d.Listen(presence.ListenerOptions{Listener: recorder, Addresses: []presence.ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -777,80 +780,3 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 // rawOnlyType is a message type the peer delivers raw only (no MGR daemon
 // message has it).
 const rawOnlyType = 0x7f0
-
-// TestMgrListenerCanceledWaitsConsumeNothing calls Accept with a peer
-// queued and Next with a message queued, each with a canceled context.
-func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
-	l := &Listener{changed: make(chan struct{}), options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
-	p := &Peer{listener: l, changed: make(chan struct{})}
-	l.pending = []*Peer{p}
-	if err := p.enqueue(message.Message{Type: rawOnlyType, Front: []byte{1}}); err != nil {
-		t.Fatal(err)
-	}
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := l.Accept(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal("Accept", err)
-	}
-	if _, err := p.Next(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal("Next", err)
-	}
-	if got, err := l.Accept(context.Background()); err != nil || got != p {
-		t.Fatal("the queued peer was consumed", got, err)
-	}
-	if m, err := p.Next(context.Background()); err != nil || m.Type != rawOnlyType {
-		t.Fatal("the queued message was consumed", m, err)
-	}
-}
-
-// TestMgrPeerQueuesNothingAfterItsTerminalCause delivers a message after
-// the session's close callback recorded its cause, as a reader still
-// holding a message when the session fails does: Next must keep returning
-// the cause, with nothing delivered after it.
-func TestMgrPeerQueuesNothingAfterItsTerminalCause(t *testing.T) {
-	l := &Listener{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
-	p := &Peer{listener: l, changed: make(chan struct{})}
-	cause := errors.New("test transport loss")
-	p.closed(cause)
-	if _, err := p.Next(context.Background()); !errors.Is(err, cause) {
-		t.Fatal("Next before the late message", err)
-	}
-	if err := p.enqueue(message.Message{Type: rawOnlyType, Front: []byte{1}}); !errors.Is(err, cause) {
-		t.Fatal("a message was queued after the terminal cause", err)
-	}
-	if _, err := p.Next(context.Background()); !errors.Is(err, cause) {
-		t.Fatal("Next after the late message", err)
-	}
-}
-
-// TestMgrListenerCanceledContendedWaitsConsumeNothing cancels Accept and
-// Next after they sampled a live context but before they acquired their
-// queue lock, and publishes a peer and a message under that lock. Neither
-// existed before cancellation, so each call must return the context error
-// and leave it queued.
-func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
-	l := &Listener{changed: make(chan struct{}), options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
-	p := &Peer{listener: l, changed: make(chan struct{})}
-	err := contendedCancel(t, &l.mu, func(ctx context.Context) error {
-		_, err := l.Accept(ctx)
-		return err
-	}, func() {
-		l.pending = append(l.pending, p)
-		l.signal()
-	})
-	if !errors.Is(err, context.Canceled) || len(l.pending) != 1 {
-		t.Fatal("Accept consumed a peer published after cancellation", err, l.pending)
-	}
-	err = contendedCancel(t, &p.mu, func(ctx context.Context) error {
-		_, err := p.Next(ctx)
-		return err
-	}, func() {
-		p.queue = append(p.queue, InboundMessage{Type: rawOnlyType, Front: []byte{1}})
-		p.sizes = append(p.sizes, 1+64)
-		p.bytes += 1 + 64
-		p.signal()
-	})
-	if !errors.Is(err, context.Canceled) || len(p.queue) != 1 {
-		t.Fatal("Next consumed a message published after cancellation", err, p.queue)
-	}
-}

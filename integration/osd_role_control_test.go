@@ -13,6 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"maps"
@@ -629,8 +630,8 @@ type monitorLog struct {
 	mu      sync.Mutex
 	changed chan struct{}
 	newest  uint32
-	mgr     *cephmsgr.ManagerMap
-	echoes  []cephmsgr.OSDMarkMeDown
+	mgr     *presence.ManagerMap
+	echoes  []presence.OSDMarkMeDown
 	types   map[uint16]int
 }
 
@@ -1064,7 +1065,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return m
 	}
 	monitor := mon()
-	if err := monitor.Subscribe(ctx, []cephmsgr.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
+	if err := monitor.Subscribe(ctx, []presence.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
 		t.Fatal(err)
 	}
 	log.until(t, time.Minute, "an OSDMap and a MgrMap", func() bool { return log.newest >= before.Epoch && log.mgr != nil && log.mgr.Available })
@@ -1400,7 +1401,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			t.Fatal("MGR answer after boot", answer, err)
 		}
 		// No counters: the packed buffer is the empty 1/1 envelope.
-		if err := s.SendReport(ctx, cephmsgr.MgrDaemonReport{DaemonName: strconv.Itoa(id), Packed: []byte{1, 1, 0, 0, 0, 0}}); err != nil && !errors.Is(err, cephmsgr.ErrOSDPeerExpired) {
+		if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: strconv.Itoa(id), Packed: []byte{1, 1, 0, 0, 0, 0}}); err != nil && !errors.Is(err, cephmsgr.ErrOSDPeerExpired) {
 			t.Fatal(err)
 		}
 		select {
@@ -1561,7 +1562,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		_, _, endedBefore[channel] = h.snapshot()
 	}
 	downEpoch := log.epoch()
-	if err := mon().SendMarkMeDown(ctx, cephmsgr.OSDMarkMeDown{PaxosVersion: uint64(downEpoch), FSID: fsid, TargetOSD: int32(id), TargetAddrs: []cephmsgr.OSDAddress{public}, Epoch: downEpoch, RequestAck: true}); err != nil {
+	if err := mon().SendMarkMeDown(ctx, presence.OSDMarkMeDown{PaxosVersion: uint64(downEpoch), FSID: fsid, TargetOSD: int32(id), TargetAddrs: []cephmsgr.OSDAddress{public}, Epoch: downEpoch, RequestAck: true}); err != nil {
 		t.Fatal("mark me down", err)
 	}
 	log.until(t, time.Minute, "the MOSDMarkMeDown acknowledgement", func() bool { return len(log.echoes) > 0 })

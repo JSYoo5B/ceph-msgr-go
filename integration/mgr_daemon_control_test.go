@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -101,7 +102,7 @@ func waitMgrDump(t *testing.T, ctx context.Context, controlDir, label string, ok
 	}
 }
 
-func sameNativeAddresses(native []nativeMgrAddress, advertised []cephmsgr.ManagerAddress) bool {
+func sameNativeAddresses(native []nativeMgrAddress, advertised []presence.ManagerAddress) bool {
 	if len(native) != len(advertised) {
 		return false
 	}
@@ -251,7 +252,7 @@ func nextMgrEvent(t *testing.T, ctx context.Context, daemon *cephmsgr.MgrDaemon,
 	}
 }
 
-func rotatingIDs(keys cephmsgr.RotatingKeys) []uint64 {
+func rotatingIDs(keys presence.RotatingKeys) []uint64 {
 	ids := make([]uint64, 0, len(keys.Keys))
 	for _, key := range keys.Keys {
 		ids = append(ids, key.ID)
@@ -569,7 +570,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	t.Logf("native mgr dump epoch %d: %s/%d is a standby; stock %s/%d active at %v", stock.Epoch, name, identity.GlobalID, stock.ActiveName, stock.ActiveGID, stock.ActiveAddrs.Addrvec)
 
 	// A premature available beacon from a non-active daemon.
-	premature := []cephmsgr.ManagerAddress{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
+	premature := []presence.ManagerAddress{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
 	if err := daemon.SendBeacon(ctx, cephmsgr.MgrBeacon{Available: true, Addresses: premature}); err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +637,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
 	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "active"}})
 	available := nextMgrEvent(t, ctx, daemon, "available", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive && e.Map.Available })
 	if !slices.Equal(available.Map.ActiveAddresses, advertised) {
@@ -755,7 +756,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	// three quarters into their validity, so one arrives within seconds of
 	// admission; the rotation steps above can be observed sooner.
 	final := waitDaemonState(t, ctx, daemon, func(s cephmsgr.MgrDaemonState) bool { return s.Renewals > 0 })
-	mgrTicket := final.Tickets[slices.IndexFunc(final.Tickets, func(t cephmsgr.Ticket) bool { return t.Service == "mgr" })]
+	mgrTicket := final.Tickets[slices.IndexFunc(final.Tickets, func(t presence.Ticket) bool { return t.Service == "mgr" })]
 	t.Logf("%d in-session ticket renewals; MGR service ticket secret ID %d, held rotating IDs %v", final.Renewals, mgrTicket.SecretID, rotatingIDs(final.RotatingKeys))
 
 	// Restore a stock active MGR.

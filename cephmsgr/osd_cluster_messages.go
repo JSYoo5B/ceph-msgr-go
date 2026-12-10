@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -320,7 +321,7 @@ type OSDClusterOutbound struct {
 	ECWriteReply          *OSDECSubOpWriteReply
 	ECRead                *OSDECSubOpRead
 	ECReadReply           *OSDECSubOpReadReply
-	Raw                   *OutboundMessage
+	Raw                   *presence.OutboundMessage
 }
 
 // encode builds the message, refusing anything but exactly one field.
