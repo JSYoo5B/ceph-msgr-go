@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -218,7 +219,7 @@ type OSDCluster struct {
 	failed     uint64
 	recent     []OSDClusterRefusal
 
-	acceptor DaemonAcceptor
+	acceptor Acceptor
 }
 
 // Cluster starts this OSD's cluster messenger: it accepts on
@@ -249,13 +250,13 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		options.HandshakeTimeout = 10 * time.Second
 	}
 	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.options.KeepaliveInterval
+		options.KeepaliveInterval = d.Options().KeepaliveInterval
 	}
 	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.options.KeepaliveTimeout
+		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
 	}
 	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.options.MaxFrameSize
+		options.MaxFrameSize = d.Options().MaxFrameSize
 	}
 	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
 		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
@@ -311,7 +312,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
 	}
-	c.acceptor = DaemonAcceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
+	c.acceptor = Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
 	if !d.Publish(&c.acceptor) {
 		c.cancel()
 		lossless.Close()
@@ -342,13 +343,13 @@ func (c *OSDCluster) record(r OSDClusterRefusal) { // mu held
 	}
 	r.Sequence = c.refused + c.failed
 	c.recent = append(c.recent, r)
-	if len(c.recent) > maxRecentRefusals {
-		c.recent = slices.Delete(c.recent, 0, len(c.recent)-maxRecentRefusals)
+	if len(c.recent) > MaxRecentRefusals {
+		c.recent = slices.Delete(c.recent, 0, len(c.recent)-MaxRecentRefusals)
 	}
 	c.signal()
 }
 
-// start launches the accept worker (DaemonAcceptor; daemon lock held).
+// start launches the accept worker (Acceptor; daemon lock held).
 func (c *OSDCluster) start() {
 	if c.options.Listener != nil {
 		c.wg.Add(1)
@@ -356,7 +357,7 @@ func (c *OSDCluster) start() {
 	}
 }
 
-// shutdown ends the cluster without blocking (DaemonAcceptor).
+// shutdown ends the cluster without blocking (Acceptor).
 func (c *OSDCluster) shutdown(cause error) {
 	c.mu.Lock()
 	if !c.closed {
@@ -409,7 +410,7 @@ func (c *OSDCluster) serve() {
 			return
 		}
 		if c.handshakes >= c.options.MaxHandshakes {
-			c.record(OSDClusterRefusal{Time: time.Now(), Remote: remoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			c.record(OSDClusterRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			c.mu.Unlock()
 			conn.Close()
 			continue
@@ -493,7 +494,7 @@ func (c *OSDCluster) releaseLocked(key ceph.Address) {
 
 func (c *OSDCluster) handshake(conn net.Conn) {
 	defer c.wg.Done()
-	remote := remoteOf(conn)
+	remote := RemoteOf(conn)
 	accept := c.policy
 	reserved := false
 	var key ceph.Address
@@ -677,7 +678,7 @@ func (c *OSDCluster) Accept(ctx context.Context) (*OSDClusterPeer, error) {
 		}
 		done := ctx.Done()
 		c.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			c.mu.Unlock()
 			return nil, ctx.Err()
 		}

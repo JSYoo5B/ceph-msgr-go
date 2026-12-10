@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -250,7 +251,7 @@ type MDSMessenger struct {
 	failed         uint64
 	recent         []MDSMessengerRefusal
 
-	acceptor DaemonAcceptor
+	acceptor Acceptor
 }
 
 // Serve starts the daemon's MDS messenger on options.Listener (see the
@@ -365,7 +366,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
 	n.commands = d.CommandListener(n.ctx, ListenerOptions{
-		Addresses: managerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
+		Addresses: ManagerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -388,7 +389,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		clients.Close()
 		return fail(errors.New("ceph: the MDS daemon already serves a messenger"))
 	}
-	n.acceptor = DaemonAcceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
+	n.acceptor = Acceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
 	if !d.Publish(&n.acceptor) {
 		m.messenger.CompareAndSwap(n, nil)
 		n.cancel()
@@ -443,19 +444,19 @@ func (n *MDSMessenger) record(r MDSMessengerRefusal) { // mu held
 	}
 	r.Sequence = n.refused + n.failed
 	n.recent = append(n.recent, r)
-	if len(n.recent) > maxRecentRefusals {
-		n.recent = slices.Delete(n.recent, 0, len(n.recent)-maxRecentRefusals)
+	if len(n.recent) > MaxRecentRefusals {
+		n.recent = slices.Delete(n.recent, 0, len(n.recent)-MaxRecentRefusals)
 	}
 	n.signal()
 }
 
-// start launches the accept worker (DaemonAcceptor; daemon lock held).
+// start launches the accept worker (Acceptor; daemon lock held).
 func (n *MDSMessenger) start() {
 	n.wg.Add(1)
 	go n.serve()
 }
 
-// shutdown ends the messenger without blocking (DaemonAcceptor).
+// shutdown ends the messenger without blocking (Acceptor).
 func (n *MDSMessenger) shutdown(cause error) {
 	n.mu.Lock()
 	if !n.closed {
@@ -511,7 +512,7 @@ func (n *MDSMessenger) serve() {
 			return
 		}
 		if n.handshakes >= n.options.MaxHandshakes {
-			n.record(MDSMessengerRefusal{Time: time.Now(), Remote: remoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			n.record(MDSMessengerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			n.mu.Unlock()
 			conn.Close()
 			continue
@@ -568,7 +569,7 @@ func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) erro
 
 func (n *MDSMessenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
-	remote := remoteOf(conn)
+	remote := RemoteOf(conn)
 	policy := n.policy
 	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
@@ -623,7 +624,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		defer n.mu.Unlock()
 		n.handshakes--
 		if err != nil {
-			n.record(acceptRefusal(remote, peer, err))
+			n.record(AcceptRefusal(remote, peer, err))
 		} else {
 			n.signal()
 		}
@@ -661,7 +662,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		}
 	}
 	if err != nil {
-		n.record(acceptRefusal(remote, peer, err))
+		n.record(AcceptRefusal(remote, peer, err))
 		return
 	}
 	if !peer.Published {
@@ -763,7 +764,7 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 	if err := checkPeerAddresses(addresses); err != nil {
 		return nil, err
 	}
-	target := wireAddresses(addresses)
+	target := WireAddresses(addresses)
 	key := messenger.LinkKey(target)
 	reserved := false
 	if !n.peerLinks.Live(target) {
@@ -826,7 +827,7 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 // to that vector begins a new session. It reports whether an open session
 // was closed. MGR command sessions are lossy and are not affected.
 func (n *MDSMessenger) MarkDown(addresses []ManagerAddress) bool {
-	target := wireAddresses(addresses)
+	target := WireAddresses(addresses)
 	peer := n.peerLinks.MarkDown(target, ErrMDSMarkedDown)
 	client := n.clients.MarkDown(target, ErrMDSMarkedDown)
 	return peer || client
@@ -870,7 +871,7 @@ func popPending[T any](n *MDSMessenger, ctx context.Context, q *[]T) (T, error) 
 		}
 		done := ctx.Done()
 		n.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			n.mu.Unlock()
 			return zero, ctx.Err()
 		}
@@ -960,7 +961,7 @@ func (n *MDSMessenger) State() MDSMessengerState {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return MDSMessengerState{
-		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: managerAddresses(n.addresses),
+		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: ManagerAddresses(n.addresses),
 		Handshakes: n.handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
 		Clients: len(n.sessions), PendingClients: len(n.pendingClients),
 		CommandPeers: commands.Peers, PendingCommandPeers: commands.Pending,

@@ -82,7 +82,7 @@ func TestMDSConcurrentDialPeersShareOneSlot(t *testing.T) {
 		}
 		go dial()
 		hook.reached(t, "the first DialPeer")
-		if !b.messenger.peerLinks.Live(wireAddresses(aAddresses)) {
+		if !b.messenger.peerLinks.Live(WireAddresses(aAddresses)) {
 			t.Fatal("the link being established is not live")
 		}
 		for range callers {

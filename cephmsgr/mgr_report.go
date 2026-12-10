@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -116,7 +117,9 @@ func (m *MgrMonitorSession) Endpoint() string { return m.endpoint }
 // then.
 func (m *MgrMonitorSession) Done() <-chan struct{} { return m.session.Done() }
 
-func expired(cause error) error { return fmt.Errorf("%w: %w", ErrMgrMonitorExpired, notSent(cause)) }
+func expired(cause error) error {
+	return fmt.Errorf("%w: %w", ErrMgrMonitorExpired, daemon.NotSent(cause))
+}
 
 // SendReport sends one MMonMgrReport with this daemon's global ID on the
 // handle's MON session. The content is checked and encoded before anything

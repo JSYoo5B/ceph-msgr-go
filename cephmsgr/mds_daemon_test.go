@@ -152,7 +152,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) {
 		t.Fatal("HELLO entity type", hello)
 	}
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: MDSRankNone, supported: policy.MDSMonFeatures, required: policy.MDSMonRequiredFeatures}
+	want := fakeClientIdent{addresses: WireAddresses(testMDSAddresses), name: MDSRankNone, supported: policy.MDSMonFeatures, required: policy.MDSMonRequiredFeatures}
 	if len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("CLIENT_IDENT %+v, want %+v", idents, want)
 	}
@@ -204,7 +204,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err := h.SendBeacon(ctx, boot); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Subscribe(ctx, []MonSubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
+	if err := h.Subscribe(ctx, []SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SendLoadTargets(ctx, MDSLoadTargets{GlobalID: 50, Targets: []int32{1, 3}}); err != nil {

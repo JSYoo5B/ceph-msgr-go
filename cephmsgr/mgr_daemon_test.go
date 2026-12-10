@@ -3,10 +3,6 @@ package cephmsgr
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -16,6 +12,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -435,7 +437,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	defer d.Close()
 	c := f.next(t)
 	identity := d.Identity()
-	if identity != (DaemonIdentity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
+	if identity != (Identity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
 		t.Fatal("identity", identity)
 	}
 	f.mu.Lock()
@@ -483,7 +485,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if len(beacons) != 2 || beacons[0].GlobalID != 4242 || beacons[0].Name != "x" || beacons[0].FSID != f.fsid || beacons[0].Available || len(beacons[0].ServerAddresses) != 0 || beacons[0].Metadata["k"] != "v" {
 		t.Fatal("standby beacon", beacons)
 	}
-	if !beacons[1].Available || !reflect.DeepEqual(beacons[1].ServerAddresses, wireAddresses(advertised)) || len(beacons[1].Commands) != 1 || beacons[1].Commands[0].Flags != 8 || beacons[1].Clients[0].Name != "a" || beacons[1].Clients[1].Name != "z" {
+	if !beacons[1].Available || !reflect.DeepEqual(beacons[1].ServerAddresses, WireAddresses(advertised)) || len(beacons[1].Commands) != 1 || beacons[1].Commands[0].Flags != 8 || beacons[1].Clients[0].Name != "a" || beacons[1].Clients[1].Name != "z" {
 		t.Fatal("available beacon", beacons[1])
 	}
 	if got := d.State().Advertised; !reflect.DeepEqual(got, advertised) {
@@ -511,7 +513,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		t.Fatal("null map event", e)
 	}
 	e := nextEvent(t, d)
-	if e.Role != MgrRoleActive || e.Map.Epoch != 4 || !e.Map.Available || !reflect.DeepEqual(e.Map.ActiveAddresses, managerAddresses(active)) {
+	if e.Role != MgrRoleActive || e.Map.Epoch != 4 || !e.Map.Available || !reflect.DeepEqual(e.Map.ActiveAddresses, ManagerAddresses(active)) {
 		t.Fatal("ordinary map after the null map", e)
 	}
 	state = d.State()
@@ -559,12 +561,12 @@ func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
 	f := newFakeMgrMon(t)
 	parked, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	hooks := &daemonHooks{beforeRotatingPublish: func(generation uint64) {
+	hooks := &daemon.Hooks{BeforeRotatingPublish: func(generation uint64) {
 		if generation == 1 {
 			once.Do(func() { close(parked); <-release })
 		}
 	}}
-	ctx := context.WithValue(context.Background(), daemonHooksKey{}, hooks)
+	ctx := daemon.WithHooks(context.Background(), hooks)
 	d, err := DialMgrDaemon(ctx, f.options())
 	if err != nil {
 		t.Fatal(err)
@@ -620,13 +622,13 @@ func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
 	}
 	second.conn.Close()
 	state = waitDaemon(t, d, func(s MgrDaemonState) bool { return s.Err != nil })
-	if !errors.Is(state.Err, ErrDaemonIdentityChanged) {
+	if !errors.Is(state.Err, ErrIdentityChanged) {
 		t.Fatal("a new global ID was not fenced", state.Err)
 	}
-	if _, err := d.NextMgrMap(ctx); !errors.Is(err, ErrDaemonIdentityChanged) {
+	if _, err := d.NextMgrMap(ctx); !errors.Is(err, ErrIdentityChanged) {
 		t.Fatal("waits do not report the fence", err)
 	}
-	if err := d.SendBeacon(ctx, MgrBeacon{}); !errors.Is(err, ErrDaemonIdentityChanged) {
+	if err := d.SendBeacon(ctx, MgrBeacon{}); !errors.Is(err, ErrIdentityChanged) {
 		t.Fatal("beacon under another identity", err)
 	}
 }
@@ -821,14 +823,14 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 }
 
 func isFSIDMismatch(err error) bool {
-	var terminal *daemonTerminal
+	var terminal *TerminalError
 	return errors.As(err, &terminal) && strings.Contains(err.Error(), "FSID mismatch")
 }
 
 func isReleaseRejection(err error) bool { return errors.Is(err, maps.ErrRelease) }
 
 func isTerminalFrame(err error) bool {
-	var terminal *daemonTerminal
+	var terminal *TerminalError
 	return errors.As(err, &terminal) && errors.Is(err, message.ErrFrame)
 }
 
@@ -856,12 +858,12 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 	f := newFakeMgrMon(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	hooks := &daemonHooks{beforeSessionClosed: func(generation uint64) {
+	hooks := &daemon.Hooks{BeforeSessionClosed: func(generation uint64) {
 		if generation == 1 {
 			once.Do(func() { close(entered); <-release })
 		}
 	}}
-	d, err := DialMgrDaemon(context.WithValue(context.Background(), daemonHooksKey{}, hooks), f.options())
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), f.options())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -907,7 +909,7 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 	f := newFakeMgrMon(t)
 	parked, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	hooks := &daemonHooks{beforeRotatingPublish: func(generation uint64) {
+	hooks := &daemon.Hooks{BeforeRotatingPublish: func(generation uint64) {
 		once.Do(func() { close(parked); <-resume })
 	}}
 	options := f.options()
@@ -929,7 +931,7 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 		}
 		return dial(ctx, network, endpoint)
 	}
-	d, err := DialMgrDaemon(context.WithValue(context.Background(), daemonHooksKey{}, hooks), options)
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -942,9 +944,9 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("first rotating reply never arrived")
 	}
-	d.core.mu.Lock()
-	s := d.core.mon
-	d.core.mu.Unlock()
+	d.core.Lock()
+	s, _ := d.core.MonitorLocked()
+	d.core.Unlock()
 	s.Fail(errors.New("test transport loss"))
 	select {
 	case <-redial:
@@ -958,10 +960,22 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 	}
 }
 
+// idleCore is a daemon core that never connects, for the MGR role's
+// waits on state guarded by its lock.
+func idleCore(t *testing.T) *Daemon {
+	t.Helper()
+	d, err := New(context.Background(), Options{}, &cephx.Client{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
 // TestMgrDaemonCanceledWaitConsumesNothing calls NextMgrMap and NextDigest
 // with a canceled context while an event and a digest are queued.
 func TestMgrDaemonCanceledWaitConsumesNothing(t *testing.T) {
-	d := &MgrDaemon{core: &Daemon{changed: make(chan struct{})}, subscribeDigest: true}
+	d := &MgrDaemon{core: idleCore(t), subscribeDigest: true}
 	d.events = []MgrMapEvent{{Null: true}}
 	d.digest = &control.ClusterDigest{MonStatus: []byte("{}")}
 	canceled, cancel := context.WithCancel(context.Background())
@@ -1006,7 +1020,7 @@ func (c *sampledContext) Err() error {
 
 // contendedCancel holds mu while call samples a live ctx, then cancels ctx,
 // publishes under mu and releases it. It returns the call's error.
-func contendedCancel(t *testing.T, mu *sync.Mutex, call func(context.Context) error, publish func()) error {
+func contendedCancel(t *testing.T, mu sync.Locker, call func(context.Context) error, publish func()) error {
 	t.Helper()
 	ctx, cancel := newSampledContext()
 	defer cancel()
@@ -1026,8 +1040,8 @@ func contendedCancel(t *testing.T, mu *sync.Mutex, call func(context.Context) er
 // value existed before cancellation, so each call must return the context
 // error and leave the value queued.
 func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
-	d := &MgrDaemon{core: &Daemon{changed: make(chan struct{})}, subscribeDigest: true}
-	err := contendedCancel(t, &d.core.mu, func(ctx context.Context) error {
+	d := &MgrDaemon{core: idleCore(t), subscribeDigest: true}
+	err := contendedCancel(t, d.core, func(ctx context.Context) error {
 		_, err := d.NextMgrMap(ctx)
 		return err
 	}, func() {
@@ -1037,7 +1051,7 @@ func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || len(d.events) != 1 {
 		t.Fatal("NextMgrMap consumed an event published after cancellation", err, d.events)
 	}
-	err = contendedCancel(t, &d.core.mu, func(ctx context.Context) error {
+	err = contendedCancel(t, d.core, func(ctx context.Context) error {
 		_, err := d.NextDigest(ctx)
 		return err
 	}, func() {

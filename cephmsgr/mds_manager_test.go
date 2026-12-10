@@ -115,7 +115,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	peerMGR.mu.Lock()
 	hello, idents := append([]uint8(nil), peerMGR.hello...), append([]fakeClientIdent(nil), peerMGR.idents...)
 	peerMGR.mu.Unlock()
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 0, supported: policy.MDSMgrFeatures, required: policy.MDSMgrRequiredFeatures}
+	want := fakeClientIdent{addresses: WireAddresses(testMDSAddresses), name: 0, supported: policy.MDSMgrFeatures, required: policy.MDSMgrRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("MGR session identity %v %+v", hello, idents)
 	}

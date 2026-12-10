@@ -315,7 +315,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	}
 	a.init()
 	l.osdAcceptor = a
-	a.acceptor = DaemonAcceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
+	a.acceptor = Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
 	if !d.Publish(&a.acceptor) {
 		a.cancel()
 		return fail(messenger.ErrClosed)

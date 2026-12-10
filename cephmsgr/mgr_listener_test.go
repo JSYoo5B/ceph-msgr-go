@@ -6,20 +6,23 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -695,7 +698,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, errPeerLimit) {
+	if err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: MGR peer or pending-session limit reached") {
 		t.Fatal("pending limit", refusal, err)
 	}
 	if _, err := f.listener.Accept(ctx); err != nil {
@@ -737,14 +740,14 @@ func (r *acceptRecorder) Accept() (net.Conn, error) {
 // after.
 func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	f := newFakeMgrMon(t)
-	hooks := &daemonHooks{}
-	d, err := DialMgrDaemon(context.WithValue(context.Background(), daemonHooksKey{}, hooks), f.options())
+	hooks := &daemon.Hooks{}
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), f.options())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
 	var closeReturned atomic.Bool
-	hooks.afterListenerPublished = func(*Listener) {
+	hooks.AfterListenerPublished = func(any) {
 		d.Close()
 		closeReturned.Store(true)
 	}

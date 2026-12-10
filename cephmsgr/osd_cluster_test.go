@@ -215,7 +215,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal("empty outbound", err)
 	}
 	two := testLease(1)
-	two.Raw = &MonOutboundMessage{Type: 0x99}
+	two.Raw = &OutboundMessage{Type: 0x99}
 	if _, err := client.Send(bounded(t), 1, two); !errors.Is(err, ErrOSDPeerContent) {
 		t.Fatal("two fields", err)
 	}
@@ -224,7 +224,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal("stale generation", err)
 	}
 	// Other types are delivered raw.
-	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{Raw: &MonOutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: []byte{1, 2}}}); err != nil {
+	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{Raw: &OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: []byte{1, 2}}}); err != nil {
 		t.Fatal(err)
 	}
 	in = nextCluster(t, server)
@@ -370,7 +370,7 @@ func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 	if _, err := client.Send(bounded(t), 1, testLease(1)); err != nil {
 		t.Fatal(err)
 	}
-	bad, err := client.Send(bounded(t), 1, OSDClusterOutbound{Raw: &MonOutboundMessage{Type: OSDPGLeaseMessage, Version: 2, CompatVersion: 1, Front: []byte{1}}})
+	bad, err := client.Send(bounded(t), 1, OSDClusterOutbound{Raw: &OutboundMessage{Type: OSDPGLeaseMessage, Version: 2, CompatVersion: 1, Front: []byte{1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -870,7 +870,7 @@ func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	front := bytes.Repeat([]byte{7}, limit-41)
-	if _, err := out.Send(bounded(t), 1, OSDClusterOutbound{Raw: &MonOutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
+	if _, err := out.Send(bounded(t), 1, OSDClusterOutbound{Raw: &OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: front}}); err != nil {
 		t.Fatal(err)
 	}
 	m := nextCluster(t, in)

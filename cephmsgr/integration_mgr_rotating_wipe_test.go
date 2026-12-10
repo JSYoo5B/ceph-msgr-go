@@ -102,11 +102,14 @@ func wipeCommand(t *testing.T, ctx context.Context, admin *control.Client, comma
 // (cephx.Key.Signature). The values are compared in memory and never
 // logged.
 func wipeFingerprints(d *MgrDaemon, probe []byte) map[uint64][]byte {
-	d.core.mu.Lock()
-	defer d.core.mu.Unlock()
-	out := make(map[uint64][]byte, len(d.core.ring.Keys))
-	for _, key := range d.core.ring.Keys {
-		out[key.ID] = key.Key.Signature(probe)
+	d.core.Lock()
+	defer d.core.Unlock()
+	held := d.core.StateLocked().RotatingKeys.Keys
+	out := make(map[uint64][]byte, len(held))
+	for _, held := range held {
+		if key, ok := d.core.RotatingKeyLocked(held.ID); ok {
+			out[held.ID] = key.Signature(probe)
+		}
 	}
 	return out
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -201,7 +202,7 @@ type ListenerState struct {
 	LastAccepted PeerIdentity
 }
 
-const maxRecentRefusals = 32
+const MaxRecentRefusals = 32
 
 // Listener accepts OSD and client sessions for one daemon. The MDS
 // messenger (MDSDaemon.Serve) holds one without a socket of its own for its
@@ -235,7 +236,7 @@ type Listener struct {
 	recent     []ListenerRefusal
 	last       PeerIdentity
 
-	acceptor DaemonAcceptor
+	acceptor Acceptor
 }
 
 // ListenerRole is what a daemon role's listener presents and admits: its
@@ -328,20 +329,20 @@ func (d *Daemon) Listen(options ListenerOptions, role ListenerRole) (*Listener, 
 	l := &Listener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*Peer]struct{}),
 		serverID: role.ServerID}
 	l.policy = messenger.AcceptPolicy{
-		Self: role.Self, Addresses: wireAddresses(options.Addresses),
+		Self: role.Self, Addresses: WireAddresses(options.Addresses),
 		Peers:    role.Peers,
 		Mode:     mode,
 		Verifier: policy.ServiceVerifier(role.Service, d.RotatingKey), CheckIdentity: policy.CheckIdentity(false),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.NextGlobalSeq,
 	}
-	l.acceptor = DaemonAcceptor{Start: l.start, Shutdown: l.shutdown, Close: l.Close}
+	l.acceptor = Acceptor{Start: l.start, Shutdown: l.shutdown, Close: l.Close}
 	if !d.Publish(&l.acceptor) {
 		cancel()
 		return fail(messenger.ErrClosed)
 	}
-	if d.hooks != nil && d.hooks.afterListenerPublished != nil {
-		d.hooks.afterListenerPublished(l)
+	if d.hooks != nil && d.hooks.AfterListenerPublished != nil {
+		d.hooks.AfterListenerPublished(l)
 	}
 	return l, nil
 }
@@ -385,18 +386,18 @@ func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, s
 
 func (l *Listener) identity(peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort) PeerIdentity {
 	t := policy.PeerTicket(peer.Auth)
-	target := managerAddresses([]ceph.Address{peer.Target})
+	target := ManagerAddresses([]ceph.Address{peer.Target})
 	return PeerIdentity{
 		Generation: peer.ServerGlobalSeq, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID,
 		SecretID: t.SecretID, TicketExpires: t.Expires, Caps: PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
-		MgrGlobalID: serverID, Addresses: managerAddresses(peer.Addresses), Target: target[0],
+		MgrGlobalID: serverID, Addresses: ManagerAddresses(peer.Addresses), Target: target[0],
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,
 		PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags, PeerCookie: peer.PeerCookie,
 		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Remote: remote,
 	}
 }
 
-func remoteOf(conn net.Conn) netip.AddrPort {
+func RemoteOf(conn net.Conn) netip.AddrPort {
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
 		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
@@ -412,8 +413,8 @@ func (l *Listener) record(r ListenerRefusal) { // mu held
 	}
 	r.Sequence = l.refused + l.failed
 	l.recent = append(l.recent, r)
-	if len(l.recent) > maxRecentRefusals {
-		l.recent = slices.Delete(l.recent, 0, len(l.recent)-maxRecentRefusals)
+	if len(l.recent) > MaxRecentRefusals {
+		l.recent = slices.Delete(l.recent, 0, len(l.recent)-MaxRecentRefusals)
 	}
 	l.signal()
 }
@@ -439,7 +440,7 @@ func (l *Listener) serve() {
 			return
 		}
 		if l.handshakes >= l.options.MaxHandshakes {
-			l.record(ListenerRefusal{Time: time.Now(), Remote: remoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			l.record(ListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.mu.Unlock()
 			conn.Close()
 			continue
@@ -453,7 +454,7 @@ func (l *Listener) serve() {
 
 func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := remoteOf(conn)
+	remote := RemoteOf(conn)
 	policy := l.policy
 	policy.ServerID = l.serverID()
 	reserved := false
@@ -465,12 +466,12 @@ func (l *Listener) handshake(conn net.Conn) {
 	defer l.mu.Unlock()
 	l.handshakes--
 	if err = l.finishLocked(transport, peer, policy.ServerID, remote, reserved, err); err != nil {
-		l.record(acceptRefusal(remote, peer, err))
+		l.record(AcceptRefusal(remote, peer, err))
 	}
 }
 
-// acceptRefusal is the record of a handshake that ended with err.
-func acceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error) ListenerRefusal {
+// AcceptRefusal is the record of a handshake that ended with err.
+func AcceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error) ListenerRefusal {
 	refusal := ListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
 	var accept *messenger.AcceptError
 	if errors.As(err, &accept) {
@@ -534,7 +535,7 @@ func (l *Listener) Accept(ctx context.Context) (*Peer, error) {
 		}
 		done := ctx.Done()
 		l.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			l.mu.Unlock()
 			return nil, ctx.Err()
 		}
@@ -555,19 +556,6 @@ func (l *Listener) Accept(ctx context.Context) (*Peer, error) {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-	}
-}
-
-// signaled reports, without blocking, whether done is closed. Callers
-// take a context's Done channel before their lock and receive from it
-// under the lock, so a cancellation decision commits with the dequeue or
-// start it guards without calling a context method under the lock.
-func signaled(done <-chan struct{}) bool {
-	select {
-	case <-done:
-		return true
-	default:
-		return false
 	}
 }
 
@@ -741,7 +729,7 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 		}
 		done := ctx.Done()
 		p.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			p.mu.Unlock()
 			return InboundMessage{}, ctx.Err()
 		}

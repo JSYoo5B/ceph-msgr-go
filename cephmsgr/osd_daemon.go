@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -118,7 +119,7 @@ const (
 )
 
 // OSDDaemonOptions configures DialOSDDaemon. Fields mean what they mean on
-// DaemonOptions unless stated otherwise.
+// Options unless stated otherwise.
 type OSDDaemonOptions struct {
 	Monitors []string
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD
@@ -169,7 +170,7 @@ type OSDDaemonState struct {
 		AuthEpoch  uint32
 		Features   uint64 // Negotiated on the current MON session.
 	}
-	Tickets      []DaemonTicket
+	Tickets      []Ticket
 	Renewals     uint64
 	RotatingKeys RotatingKeys // The held rotating OSD service secrets.
 	// StaleRotatingReplies counts verified rotating replies not published.
@@ -242,17 +243,17 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 	if err := checkOSDAddresses(options.PublicAddresses); err != nil {
 		return nil, err
 	}
-	core := DaemonOptions{
+	core := Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize,
 	}
 	core.DialContext = options.DialContext
-	if err := checkDaemonOptions(&core); err != nil {
+	if err := CheckOptions(&core); err != nil {
 		return nil, err
 	}
-	limit, err := inboundLimit(options.MaxInboundBytes, core.MaxFrameSize)
+	limit, err := daemon.Limit(options.MaxInboundBytes, core.MaxFrameSize)
 	if err != nil {
 		return nil, err
 	}
@@ -261,11 +262,11 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 		return nil, err
 	}
 	role := &osdRole{id: id, public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
-	d, err := newDaemon(ctx, core, auth, role)
+	d, err := New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
-	if err := d.start(ctx); err != nil {
+	if err := d.Start(ctx); err != nil {
 		return nil, err
 	}
 	return &OSDDaemon{core: d, role: role, id: id}, nil
@@ -365,7 +366,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
-				mapped := managerMap(mgr)
+				mapped := NewManagerMap(mgr)
 				out.MgrMap = &mapped
 			}
 		}
@@ -423,9 +424,9 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 
 // monitorInbound queues the OSD role's MON session messages; overflow ends
 // the session with ErrOSDInboundOverflow.
-func (r *osdRole) MonitorInbound(admission *MonitorAdmission, _ *messenger.Transport) MonitorDelivery {
-	queue := newInboundQueue[OSDControlMessage](r.maxInboundBytes)
-	return MonitorDelivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
+func (r *osdRole) MonitorInbound(admission *Admission, _ *messenger.Transport) Delivery {
+	queue := daemon.NewQueue[OSDControlMessage](r.maxInboundBytes)
+	return Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
 		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), admission.Generation, admission.MaxFrameSize)
 		if err != nil {
 			return err
@@ -436,8 +437,8 @@ func (r *osdRole) MonitorInbound(admission *MonitorAdmission, _ *messenger.Trans
 
 // pushOSD queues out, the delivered form of m, refusing it with
 // ErrOSDInboundOverflow when the queue would exceed its bound.
-func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m message.Message) error {
-	if !queue.push(out, messageCost(m)) {
+func pushOSD(queue *daemon.Queue[OSDControlMessage], out OSDControlMessage, m message.Message) error {
+	if !queue.Push(out, daemon.Cost(m)) {
 		return ErrOSDInboundOverflow
 	}
 	return nil
@@ -452,14 +453,14 @@ func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m me
 type OSDMonitorSession struct {
 	daemon     *OSDDaemon
 	session    *messenger.Session
-	inbound    *inboundQueue[OSDControlMessage]
+	inbound    *daemon.Queue[OSDControlMessage]
 	generation uint64
 	endpoint   string
 	features   uint64
 }
 
 func osdMonitorExpired(cause error) error {
-	return fmt.Errorf("%w: %w", ErrOSDMonitorExpired, notSent(cause))
+	return fmt.Errorf("%w: %w", ErrOSDMonitorExpired, daemon.NotSent(cause))
 }
 
 // Monitor waits under ctx for an admitted MON session and returns a handle
@@ -469,7 +470,7 @@ func (o *OSDDaemon) Monitor(ctx context.Context) (*OSDMonitorSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &OSDMonitorSession{daemon: o, session: h.Session, inbound: h.Inbound.(*inboundQueue[OSDControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
+	return &OSDMonitorSession{daemon: o, session: h.Session, inbound: h.Inbound.(*daemon.Queue[OSDControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
 }
 
 // Generation is the MON session's local admission count.
@@ -488,7 +489,7 @@ func (m *OSDMonitorSession) Done() <-chan struct{} { return m.session.Done() }
 // session ended and its queue drained it returns ErrOSDMonitorExpired with
 // the session's cause. ctx bounds only this wait.
 func (m *OSDMonitorSession) Next(ctx context.Context) (OSDControlMessage, error) {
-	return m.inbound.next(ctx, m.session, osdMonitorExpired)
+	return m.inbound.Next(ctx, m.session, osdMonitorExpired)
 }
 
 func (m *OSDMonitorSession) send(ctx context.Context, message message.Message, err error) error {
@@ -503,7 +504,7 @@ func (m *OSDMonitorSession) send(ctx context.Context, message message.Message, e
 // the session's other subscriptions. Items the shared encoder refuses
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
 // refused with ErrOSDControlContent before anything is sent.
-func (m *OSDMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
+func (m *OSDMonitorSession) Subscribe(ctx context.Context, items []SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, m.daemon.core.Options().Hostname, m.limit())
 	return m.send(ctx, message, osdContent(err))
 }

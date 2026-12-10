@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -96,7 +97,7 @@ var mdsObjectOperations = map[osd.Opcode]bool{
 type MDSObjectSession struct {
 	daemon     *MDSDaemon
 	session    *messenger.Session
-	inbound    *inboundQueue[MDSControlMessage]
+	inbound    *daemon.Queue[MDSControlMessage]
 	target     osd.Target
 	name       uint64
 	generation uint64
@@ -158,7 +159,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target osd.Target) (*MDSObjectS
 	if err != nil {
 		return nil, err
 	}
-	s := &MDSObjectSession{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), target: target,
+	s := &MDSObjectSession{daemon: m, inbound: daemon.NewQueue[MDSControlMessage](m.role.maxInboundBytes), target: target,
 		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take}
@@ -176,7 +177,7 @@ func (s *MDSObjectSession) receive(m message.Message) error {
 	if err != nil {
 		return err
 	}
-	if !s.inbound.push(out, messageCost(m)) {
+	if !s.inbound.Push(out, daemon.Cost(m)) {
 		return ErrMDSInboundOverflow
 	}
 	return nil
@@ -204,7 +205,7 @@ func (s *MDSObjectSession) Err() error            { return s.session.Err() }
 // and its queue drained it returns ErrMDSPeerExpired with the cause. ctx
 // bounds only this wait.
 func (s *MDSObjectSession) Next(ctx context.Context) (MDSControlMessage, error) {
-	return s.inbound.next(ctx, s.session, mdsPeerExpired)
+	return s.inbound.Next(ctx, s.session, mdsPeerExpired)
 }
 
 // Close ends the session and joins its workers. A request whose frame

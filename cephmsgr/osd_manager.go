@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -48,7 +49,7 @@ type (
 type osdPeer struct {
 	daemon     *OSDDaemon
 	session    *messenger.Session
-	inbound    *inboundQueue[OSDControlMessage]
+	inbound    *daemon.Queue[OSDControlMessage]
 	peer       uint8
 	generation uint64
 	features   uint64
@@ -75,7 +76,7 @@ func (p *osdPeer) receive(m message.Message) error {
 }
 
 func osdPeerExpired(cause error) error {
-	return fmt.Errorf("%w: %w", ErrOSDPeerExpired, notSent(cause))
+	return fmt.Errorf("%w: %w", ErrOSDPeerExpired, daemon.NotSent(cause))
 }
 
 // send delivers message as OSDMonitorSession sends do: nil once the frame
@@ -96,7 +97,7 @@ func (p *osdPeer) send(ctx context.Context, message message.Message, err error) 
 }
 
 func (p *osdPeer) next(ctx context.Context) (OSDControlMessage, error) {
-	return p.inbound.next(ctx, p.session, osdPeerExpired)
+	return p.inbound.Next(ctx, p.session, osdPeerExpired)
 }
 
 func (p *osdPeer) close() error {
@@ -136,7 +137,7 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	p := &osdPeer{daemon: o, inbound: newInboundQueue[OSDControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[OSDControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	if !d.Adopt(p.session) {
@@ -171,7 +172,7 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 	}
 	self := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}
 	var failures []error
-	for _, address := range wireAddresses(addresses) {
+	for _, address := range WireAddresses(addresses) {
 		if address.Type != 2 {
 			continue
 		}

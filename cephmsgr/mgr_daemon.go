@@ -50,7 +50,7 @@ import (
 var ErrMgrMapOverflow = errors.New("ceph: MGR daemon map buffer exceeded")
 
 // MgrDaemonOptions configures DialMgrDaemon. Fields mean what they mean on
-// DaemonOptions unless stated otherwise.
+// Options unless stated otherwise.
 type MgrDaemonOptions struct {
 	Monitors []string
 	// Identity is the programmatic mgr.<id> principal; Key is its secret.
@@ -138,10 +138,10 @@ type MgrMapEvent struct {
 }
 
 // MgrDaemonState is a local point-in-time view. It performs no I/O and holds
-// no secrets. Its DaemonState is the MON control channel's; RotatingKeys
+// no secrets. Its State is the MON control channel's; RotatingKeys
 // are the held rotating MGR service secrets.
 type MgrDaemonState struct {
-	DaemonState
+	State
 	// MgrMapEpoch is the last delivered ordinary epoch. StaleMgrMaps and
 	// NullMgrMaps count maps not delivered as ordinary maps.
 	MgrMapEpoch  uint32
@@ -187,9 +187,9 @@ func (r mgrRole) MonitorSubscribe(hostname string, _ uint32) (message.Message, e
 	return subscribe, nil
 }
 
-func (r mgrRole) MonitorInbound(admission *MonitorAdmission, _ *messenger.Transport) MonitorDelivery {
+func (r mgrRole) MonitorInbound(admission *Admission, _ *messenger.Transport) Delivery {
 	h := &mgrSession{daemon: r.daemon, admission: admission}
-	return MonitorDelivery{Deliver: h.handle, Release: h.release}
+	return Delivery{Deliver: h.handle, Release: h.release}
 }
 
 // DialMgrDaemon authenticates options.Identity to a MON as the MGR entity
@@ -207,7 +207,7 @@ func (r mgrRole) MonitorInbound(admission *MonitorAdmission, _ *messenger.Transp
 // end the daemon instead, whether they arrive while a session is admitted or
 // while it is established, and State reports them: an explicit MON
 // rejection (ceph.AuthenticationError), a different global ID
-// (ErrDaemonIdentityChanged), a MonMap whose minimum release is earlier
+// (ErrIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap or MgrMap that does not decode, and
 // ErrMgrMapOverflow. A cause of a session that was already replaced is
@@ -217,13 +217,13 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	core := DaemonOptions{
+	core := Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize, DialContext: options.DialContext,
 	}
-	if err := checkDaemonOptions(&core); err != nil {
+	if err := CheckOptions(&core); err != nil {
 		return nil, err
 	}
 	if options.MaxBufferedMaps == 0 {
@@ -237,10 +237,10 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 		return nil, err
 	}
 	d := &MgrDaemon{subscribeDigest: options.SubscribeDigest, maxBufferedMaps: options.MaxBufferedMaps}
-	if d.core, err = newDaemon(ctx, core, auth, mgrRole{d}); err != nil {
+	if d.core, err = New(ctx, core, auth, mgrRole{d}); err != nil {
 		return nil, err
 	}
-	if err := d.core.start(ctx); err != nil {
+	if err := d.core.Start(ctx); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -249,7 +249,7 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 // mgrSession is the MGR role's delivery of one MON session.
 type mgrSession struct {
 	daemon    *MgrDaemon
-	admission *MonitorAdmission
+	admission *Admission
 	released  bool // The session was published; guarded by the core's lock.
 	buffered  *maps.Mgr
 }
@@ -274,7 +274,7 @@ func (h *mgrSession) handle(m message.Message) error {
 		}
 		mgr, err := maps.DecodeMgr(m.Front)
 		if err != nil {
-			return &daemonTerminal{fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
+			return &TerminalError{fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
 		}
 		core.Lock()
 		defer core.Unlock()
@@ -315,7 +315,7 @@ func (d *MgrDaemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
 		go d.core.Fail(ErrMgrMapOverflow)
 		return ErrMgrMapOverflow
 	}
-	event := MgrMapEvent{Map: managerMap(m), Null: null, MonitorGeneration: generation}
+	event := MgrMapEvent{Map: NewManagerMap(m), Null: null, MonitorGeneration: generation}
 	gid := d.core.IdentityLocked().GlobalID
 	if !null {
 		d.mgrEpoch = m.Epoch
@@ -337,13 +337,13 @@ func (d *MgrDaemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
 // Identity returns the admitted identity: the principal mgr.<id>, the
 // bare <id> a beacon and the MgrMap carry, and the MON-assigned global ID,
 // the daemon's messenger name MGR(GlobalID).
-func (d *MgrDaemon) Identity() DaemonIdentity { return d.core.Identity() }
+func (d *MgrDaemon) Identity() Identity { return d.core.Identity() }
 
 // State returns a local snapshot without I/O. Its slices are copies.
 func (d *MgrDaemon) State() MgrDaemonState {
 	d.core.Lock()
 	defer d.core.Unlock()
-	state := MgrDaemonState{DaemonState: d.core.StateLocked()}
+	state := MgrDaemonState{State: d.core.StateLocked()}
 	state.MgrMapEpoch, state.Role, state.StaleMgrMaps, state.NullMgrMaps = d.mgrEpoch, d.role, d.staleMaps, d.nullMaps
 	state.Advertised = slices.Clone(d.advertised)
 	return state
@@ -441,7 +441,7 @@ func (d *MgrDaemon) SendBeacon(ctx context.Context, beacon MgrBeacon) error {
 		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
 	}
 	content := maps.MgrBeacon{
-		Available: beacon.Available, ServerAddresses: wireAddresses(beacon.Addresses), Features: beacon.Features,
+		Available: beacon.Available, ServerAddresses: WireAddresses(beacon.Addresses), Features: beacon.Features,
 		Metadata: beacon.Metadata, Services: beacon.Services,
 	}
 	for _, module := range beacon.Modules {
@@ -451,7 +451,7 @@ func (d *MgrDaemon) SendBeacon(ctx context.Context, beacon MgrBeacon) error {
 		content.Commands = append(content.Commands, maps.MgrCommand{Command: command.Command, Help: command.Help, Module: command.Module, Permissions: command.Permissions, Flags: command.Flags})
 	}
 	for _, client := range beacon.Clients {
-		content.Clients = append(content.Clients, maps.MgrClient{Name: client.Name, Addresses: wireAddresses(client.Addresses)})
+		content.Clients = append(content.Clients, maps.MgrClient{Name: client.Name, Addresses: WireAddresses(client.Addresses)})
 	}
 	for {
 		d.core.Lock()

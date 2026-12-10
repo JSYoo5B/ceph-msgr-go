@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -162,7 +163,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remot
 	t := policy.PeerTicket(peer.Auth)
 	return MDSClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
-		Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
+		Caps: identityCaps(t), Addresses: ManagerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
 		Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
@@ -171,7 +172,7 @@ func (n *MDSMessenger) clientIdentity(id messenger.LinkIdentity) MDSClientIdenti
 	t := policy.PeerTicket(id.Auth)
 	return MDSClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(id.Addresses),
+		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: ManagerAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 }
@@ -301,7 +302,7 @@ func (s *MDSClientSession) Next(ctx context.Context) (*MDSClientMessage, error) 
 func (s *MDSClientSession) Send(ctx context.Context, generation uint64, o MDSClientOutbound) (*MDSSend, error) {
 	id := s.link.Identity()
 	if id.Generation != generation {
-		return nil, notSent(ErrStaleGeneration)
+		return nil, daemon.NotSent(ErrStaleGeneration)
 	}
 	return s.send(ctx, generation, id.Features, o)
 }
@@ -310,7 +311,7 @@ func (s *MDSClientSession) send(ctx context.Context, generation, features uint64
 	n := s.messenger
 	data, err := mdsproto.EncodeClientOutbound(o, features, n.options.MaxFrameSize)
 	if err != nil {
-		return nil, notSent(err)
+		return nil, daemon.NotSent(err)
 	}
 	if o.Session == nil || o.Session.Op != mdsproto.SessionOpen {
 		return sendLink(ctx, s.link, generation, data)
@@ -343,7 +344,7 @@ func (s *MDSClientSession) send(ctx context.Context, generation, features uint64
 func (m *MDSClientMessage) Reply(ctx context.Context, o MDSClientOutbound) (*MDSSend, error) {
 	h := m.reply
 	if h == nil {
-		return nil, notSent(errors.New("ceph: not a received client message"))
+		return nil, daemon.NotSent(errors.New("ceph: not a received client message"))
 	}
 	return h.session.send(ctx, h.generation, h.features, o)
 }
@@ -355,11 +356,11 @@ func (m *MDSClientMessage) Reply(ctx context.Context, o MDSClientOutbound) (*MDS
 func (c *MDSClientCommand) Reply(ctx context.Context, result int32, status string, output []byte) (*MDSSend, error) {
 	h := c.reply
 	if h == nil {
-		return nil, notSent(errors.New("ceph: not a received command"))
+		return nil, daemon.NotSent(errors.New("ceph: not a received command"))
 	}
 	m, err := command.CommandReplyFor(ceph.TellCommandMessage, c.transaction, result, status, output, h.session.messenger.options.MaxFrameSize)
 	if err != nil {
-		return nil, notSent(err)
+		return nil, daemon.NotSent(err)
 	}
 	return sendLink(ctx, h.session.link, h.generation, m)
 }

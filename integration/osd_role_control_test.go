@@ -1064,7 +1064,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return m
 	}
 	monitor := mon()
-	if err := monitor.Subscribe(ctx, []cephmsgr.MonSubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
+	if err := monitor.Subscribe(ctx, []cephmsgr.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
 		t.Fatal(err)
 	}
 	log.until(t, time.Minute, "an OSDMap and a MgrMap", func() bool { return log.newest >= before.Epoch && log.mgr != nil && log.mgr.Available })

@@ -401,6 +401,6 @@ func (p *MonPeer) SendMessage(ctx context.Context, generation, transaction uint6
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, err)
 	}
-	return p.Send(ctx, generation, MonOutboundMessage{Transaction: transaction, Type: data.Type, Priority: data.Priority,
+	return p.Send(ctx, generation, OutboundMessage{Transaction: transaction, Type: data.Type, Priority: data.Priority,
 		Version: data.Version, CompatVersion: data.CompatVersion, Front: data.Front, Middle: data.Middle, Data: data.Data})
 }

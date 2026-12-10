@@ -53,7 +53,7 @@ type ManagerMap struct {
 	ForceDisabledModules []string
 }
 
-func wireAddresses(addresses []ManagerAddress) []ceph.Address {
+func WireAddresses(addresses []ManagerAddress) []ceph.Address {
 	if addresses == nil {
 		return nil
 	}
@@ -64,7 +64,7 @@ func wireAddresses(addresses []ManagerAddress) []ceph.Address {
 	return out
 }
 
-func managerAddresses(addresses []ceph.Address) []ManagerAddress {
+func ManagerAddresses(addresses []ceph.Address) []ManagerAddress {
 	if len(addresses) == 0 {
 		return nil
 	}
@@ -90,10 +90,10 @@ func managerModules(modules []maps.ModuleInfo) []control.ManagerModule {
 	return out
 }
 
-func managerMap(m maps.Mgr) ManagerMap {
+func NewManagerMap(m maps.Mgr) ManagerMap {
 	out := ManagerMap{
 		Epoch: m.Epoch, ActiveGlobalID: m.GlobalID, ActiveName: m.Name, Available: m.Available,
-		ActiveAddresses: managerAddresses(m.ActiveAddresses), EnabledModules: slices.Clone(m.EnabledModules),
+		ActiveAddresses: ManagerAddresses(m.ActiveAddresses), EnabledModules: slices.Clone(m.EnabledModules),
 		AvailableModules: managerModules(m.AvailableModules), ActiveChange: m.ActiveChange,
 		ActiveFeatures: m.ActiveFeatures, LastFailureOSDEpoch: m.LastFailureOSDEpoch, Flags: m.Flags,
 		ForceDisabledModules: slices.Clone(m.ForceDisabledModules),
@@ -114,7 +114,7 @@ func managerMap(m maps.Mgr) ManagerMap {
 		out.Standbys = append(out.Standbys, MgrMapStandby{Name: s.Name, GlobalID: s.GlobalID, Modules: managerModules(s.Modules), Features: s.Features})
 	}
 	for _, c := range m.Clients {
-		out.Clients = append(out.Clients, MgrBeaconClient{Name: c.Name, Addresses: managerAddresses(c.Addresses)})
+		out.Clients = append(out.Clients, MgrBeaconClient{Name: c.Name, Addresses: ManagerAddresses(c.Addresses)})
 	}
 	return out
 }

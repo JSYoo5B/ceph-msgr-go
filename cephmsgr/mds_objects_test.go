@@ -123,7 +123,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	fake.mu.Lock()
 	hello, idents := append([]uint8(nil), fake.hello...), append([]fakeClientIdent(nil), fake.idents...)
 	fake.mu.Unlock()
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 1, supported: policy.MDSOSDFeatures, required: policy.MDSOSDRequiredFeatures}
+	want := fakeClientIdent{addresses: WireAddresses(testMDSAddresses), name: 1, supported: policy.MDSOSDFeatures, required: policy.MDSOSDRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("OSD session identity %v %+v", hello, idents)
 	}

@@ -35,7 +35,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *messen
 	}
 	t.Cleanup(func() { ln.Close() })
 	addr := ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
-	target := wireAddresses([]ManagerAddress{addr})[0]
+	target := WireAddresses([]ManagerAddress{addr})[0]
 	out := make(chan *messenger.Transport, 1)
 	go func() {
 		conn, err := ln.Accept()
@@ -135,7 +135,7 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 	if !id.Dialed || !id.Lossless || id.PresentedID != 1 || id.Generation != 0 || id.Entity != "mon." {
 		t.Fatalf("admission identity %+v", id)
 	}
-	if a.endpoint.lossless.Live(wireAddresses([]ManagerAddress{b.addr})) {
+	if a.endpoint.lossless.Live(WireAddresses([]ManagerAddress{b.addr})) {
 		t.Fatal("a refused session was kept")
 	}
 	c := newMonRoleFixture(t, 2, secret, keys, nil)
@@ -249,7 +249,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 			return ctx.Err()
 		}
 	}, func(o *MonEndpointOptions) { o.MaxPendingPeers = 1 })
-	target := wireAddresses([]ManagerAddress{f.addr})[0]
+	target := WireAddresses([]ManagerAddress{f.addr})[0]
 	type result struct {
 		tr  *messenger.Transport
 		err error
@@ -325,8 +325,8 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	b := newMonRoleFixtureWith(t, 1, secret, keys, admitMonPeer, small)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	big := MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 1024-41+1)}
-	fits := MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
+	big := OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 1024-41+1)}
+	fits := OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
 	refused := func(what string, err error) {
 		t.Helper()
 		if !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrLimitExceeded) {
@@ -366,7 +366,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := policy.Handshake(ctx, conn, wireAddresses([]ManagerAddress{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(ctx, conn, WireAddresses([]ManagerAddress{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		target := wireAddresses([]ManagerAddress{f.addr})[0]
+		target := WireAddresses([]ManagerAddress{f.addr})[0]
 		tr, err := policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
@@ -675,7 +675,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	if r.err != nil || r.p == nil {
 		t.Fatalf("the superseded dial ended the crossed session: %v", r.err)
 	}
-	s, err := pb.Send(ctx, pb.Identity().Generation, MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
+	s, err := pb.Send(ctx, pb.Identity().Generation, OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -776,7 +776,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
-	big := MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big := OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()

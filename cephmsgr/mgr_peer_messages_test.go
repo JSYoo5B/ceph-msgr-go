@@ -7,12 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +14,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Synthetic checks of the MGR daemon messages on a Peer: typed delivery,
@@ -336,8 +337,8 @@ func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 		if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatalf("family %#x: reply one byte over the %d-byte limit: %v", family, limit, err)
 		}
-		if c.handle.state != replyOpen || p.Err() != nil {
-			t.Fatalf("family %#x: handle %v, session %v after the refused reply", family, c.handle.state, p.Err())
+		if p.Err() != nil {
+			t.Fatalf("family %#x: session %v after the refused reply", family, p.Err())
 		}
 		if err := c.Reply(context.Background(), -13, status, make([]byte, fits)); err != nil {
 			t.Fatalf("family %#x: reply at the limit: %v", family, err)

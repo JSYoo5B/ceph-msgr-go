@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -46,7 +47,7 @@ var ErrMDSPeerExpired = errors.New("ceph: MDS role peer session ended")
 type mdsPeer struct {
 	daemon     *MDSDaemon
 	session    *messenger.Session
-	inbound    *inboundQueue[MDSControlMessage]
+	inbound    *daemon.Queue[MDSControlMessage]
 	generation uint64
 	features   uint64
 	limit      uint32
@@ -57,14 +58,14 @@ func (p *mdsPeer) receive(m message.Message) error {
 	if err != nil {
 		return err
 	}
-	if !p.inbound.push(out, messageCost(m)) {
+	if !p.inbound.Push(out, daemon.Cost(m)) {
 		return ErrMDSInboundOverflow
 	}
 	return nil
 }
 
 func mdsPeerExpired(cause error) error {
-	return fmt.Errorf("%w: %w", ErrMDSPeerExpired, notSent(cause))
+	return fmt.Errorf("%w: %w", ErrMDSPeerExpired, daemon.NotSent(cause))
 }
 
 // send delivers message as MDSMonitorSession sends do: nil once the frame
@@ -107,7 +108,7 @@ func (m *MDSDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
 	var failures []error
-	for _, address := range wireAddresses(addresses) {
+	for _, address := range WireAddresses(addresses) {
 		if address.Type != 2 {
 			continue
 		}
@@ -155,7 +156,7 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 	if err != nil {
 		return nil, err
 	}
-	p := &mdsPeer{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), generation: m.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	p := &mdsPeer{daemon: m, inbound: daemon.NewQueue[MDSControlMessage](m.role.maxInboundBytes), generation: m.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Inbound: true}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	if !d.Adopt(p.session) {
@@ -186,7 +187,7 @@ func (s *MDSManagerSession) Err() error            { return s.peer.session.Err()
 // the session ended and its queue drained it returns ErrMDSPeerExpired with
 // the cause. ctx bounds only this wait.
 func (s *MDSManagerSession) Next(ctx context.Context) (MDSControlMessage, error) {
-	return s.peer.inbound.next(ctx, s.peer.session, mdsPeerExpired)
+	return s.peer.inbound.Next(ctx, s.peer.session, mdsPeerExpired)
 }
 
 // Close ends the session and joins its workers.

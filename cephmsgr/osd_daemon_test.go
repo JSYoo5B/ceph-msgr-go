@@ -253,7 +253,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(wireAddresses(id.Addresses), testOSDPublic) {
+	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(WireAddresses(id.Addresses), testOSDPublic) {
 		t.Fatal("MGR saw", id)
 	}
 	if err := s.SendOpen(bounded(t), []byte("config"), nil); err != nil {

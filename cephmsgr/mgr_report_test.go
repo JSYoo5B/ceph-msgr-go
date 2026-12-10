@@ -6,11 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -21,6 +16,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
@@ -207,7 +209,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	var h *MgrMonitorSession
 	var early []error
 	var late error
-	hooks := &daemonHooks{closeRecorded: func() {
+	hooks := &daemon.Hooks{CloseRecorded: func() {
 		for range 2 {
 			select {
 			case err := <-results:
@@ -218,7 +220,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 		}
 		late = h.SendReport(context.Background(), MgrMonReport{Digest: nativeTestDigest(t, "digest-empty")})
 	}}
-	d, err := DialMgrDaemon(context.WithValue(context.Background(), daemonHooksKey{}, hooks), f.options())
+	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), f.options())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +243,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 			}
 		}
 	}
-	waitFor(func() bool { d.core.mu.Lock(); defer d.core.mu.Unlock(); return len(d.core.sends) == 2 })
+	waitFor(func() bool { return hooks.PendingSends() == 2 })
 	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
 	d.Close()
 	if len(early) != 2 || !errors.Is(late, ErrMgrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
@@ -261,9 +263,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if withdrawn == 0 {
 		t.Fatal("no queued report was withdrawn")
 	}
-	d.core.mu.Lock()
-	left := len(d.core.sends)
-	d.core.mu.Unlock()
+	left := hooks.PendingSends()
 	if left != 0 {
 		t.Fatal("sends left registered", left)
 	}
@@ -464,7 +464,7 @@ func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 			Commands: []MgrCommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
 			Clients:  []MgrBeaconClient{{Name: "c", Addresses: []ManagerAddress{address}}, {Name: "b"}}},
 	} {
-		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: wireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
+		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
 		for _, m := range b.Modules {
 			content.Modules = append(content.Modules, wireModule(m))
 		}
@@ -472,7 +472,7 @@ func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 			content.Commands = append(content.Commands, maps.MgrCommand{Command: c.Command, Help: c.Help, Module: c.Module, Permissions: c.Permissions, Flags: c.Flags})
 		}
 		for _, c := range b.Clients {
-			content.Clients = append(content.Clients, maps.MgrClient{Name: c.Name, Addresses: wireAddresses(c.Addresses)})
+			content.Clients = append(content.Clients, maps.MgrClient{Name: c.Name, Addresses: WireAddresses(c.Addresses)})
 		}
 		m, err := maps.EncodeMgrBeacon(content, 1<<20)
 		if err != nil {

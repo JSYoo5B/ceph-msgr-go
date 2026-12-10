@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
@@ -319,7 +320,7 @@ type OSDClusterOutbound struct {
 	ECWriteReply          *OSDECSubOpWriteReply
 	ECRead                *OSDECSubOpRead
 	ECReadReply           *OSDECSubOpReadReply
-	Raw                   *MonOutboundMessage
+	Raw                   *OutboundMessage
 }
 
 // encode builds the message, refusing anything but exactly one field.
@@ -430,7 +431,7 @@ func (s *OSDClusterSend) AcknowledgedIn() uint64 { return s.outbound.Acknowledge
 func (p *OSDClusterPeer) Send(ctx context.Context, generation uint64, m OSDClusterOutbound) (*OSDClusterSend, error) {
 	data, err := m.encode(p.cluster.options.MaxFrameSize)
 	if err != nil {
-		return nil, notSent(err)
+		return nil, daemon.NotSent(err)
 	}
 	return p.send(ctx, generation, data)
 }
@@ -451,19 +452,19 @@ func (p *OSDClusterPeer) send(ctx context.Context, generation uint64, data messa
 func (m *OSDClusterMessage) answer(ctx context.Context, family uint16, ok func(*osdClusterRequest) bool, build func(r *osdClusterRequest, limit uint32) (message.Message, error)) (*OSDClusterSend, error) {
 	h := m.reply
 	if h == nil || h.family != family || ok != nil && !ok(&h.request) {
-		return nil, notSent(ErrOSDClusterNotRequest)
+		return nil, daemon.NotSent(ErrOSDClusterNotRequest)
 	}
 	h.mu.Lock()
 	if h.sending || h.answered {
 		h.mu.Unlock()
-		return nil, notSent(ErrOSDClusterReplyDuplicate)
+		return nil, daemon.NotSent(ErrOSDClusterReplyDuplicate)
 	}
 	h.sending = true
 	h.mu.Unlock()
 	s, err := func() (*OSDClusterSend, error) {
 		data, err := build(&h.request, h.peer.cluster.options.MaxFrameSize)
 		if err != nil {
-			return nil, notSent(err)
+			return nil, daemon.NotSent(err)
 		}
 		return h.peer.send(ctx, h.generation, data)
 	}()

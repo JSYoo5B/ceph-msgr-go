@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -417,7 +418,7 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 	e := &MonEndpoint{options: options, mode: mode, peers: make(map[*messenger.Link]*MonPeer), listeners: make(map[*MonListener]struct{}), mgrs: make(map[*MonMgrSession]struct{})}
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
-		Addresses: wireAddresses(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
+		Addresses: WireAddresses(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
 		Mode: mode, HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: e.monPeerAuth, Dial: e.dialAddress, HandshakeTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -477,7 +478,7 @@ func (e *MonEndpoint) peerFor(l *messenger.Link) (*MonPeer, error) {
 // authenticated); a refusal, or no Authorize, closes it and is returned
 // wrapping ErrMonPeerDenied.
 func (e *MonEndpoint) DialMon(ctx context.Context, addresses []ManagerAddress) (*MonPeer, error) {
-	l, err := e.lossless.Dial(ctx, wireAddresses(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
+	l, err := e.lossless.Dial(ctx, WireAddresses(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
 		if e.options.Authorize == nil {
 			return ErrMonPeerDenied
 		}
@@ -557,7 +558,7 @@ func (p *MonPeer) Identity() MonPeerIdentity {
 func linkIdentity(id messenger.LinkIdentity, mode messenger.ConnectionMode) MonPeerIdentity {
 	out := MonPeerIdentity{
 		Generation: id.Generation, EntityType: ceph.EntityTypeMon, Entity: ceph.EntityName{Type: ceph.EntityTypeMon, ID: ""}.String(),
-		PresentedID: id.PeerID, Addresses: managerAddresses(id.Addresses), Features: id.Features,
+		PresentedID: id.PeerID, Addresses: ManagerAddresses(id.Addresses), Features: id.Features,
 		ConnectionMode: mode, Lossless: true, Dialed: id.Dialed,
 	}
 	if !id.Dialed {
@@ -584,7 +585,7 @@ func (p *MonPeer) Next(ctx context.Context) (MonInboundMessage, error) {
 		}
 		done := ctx.Done()
 		p.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			p.mu.Unlock()
 			return MonInboundMessage{}, ctx.Err()
 		}
@@ -613,7 +614,7 @@ func (p *MonPeer) Next(ctx context.Context) (MonInboundMessage, error) {
 // Send queues m for the session of generation (see the package comment).
 // ctx bounds only the decision to queue (a MON peer) or the write's start
 // (a client).
-func (p *MonPeer) Send(ctx context.Context, generation uint64, m MonOutboundMessage) (*MonSend, error) {
+func (p *MonPeer) Send(ctx context.Context, generation uint64, m OutboundMessage) (*MonSend, error) {
 	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	if p.link != nil {
@@ -810,7 +811,7 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &MonListener{endpoint: e, listener: listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), clients: make(map[*MonPeer]struct{})}
 	l.policy = messenger.AcceptPolicy{
-		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: wireAddresses(o.Addresses),
+		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: WireAddresses(o.Addresses),
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
 			uint8(ceph.EntityTypeMon):    {Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures},
 			uint8(ceph.EntityTypeClient): {Supported: policy.MonClientPeerFeatures, Required: policy.MonClientPeerRequiredFeatures},
@@ -862,8 +863,8 @@ func (l *MonListener) record(r MonListenerRefusal) { // mu held
 	}
 	r.Sequence = l.refused + l.failed
 	l.recent = append(l.recent, r)
-	if len(l.recent) > maxRecentRefusals {
-		l.recent = slices.Delete(l.recent, 0, len(l.recent)-maxRecentRefusals)
+	if len(l.recent) > MaxRecentRefusals {
+		l.recent = slices.Delete(l.recent, 0, len(l.recent)-MaxRecentRefusals)
 	}
 	l.signal()
 }
@@ -889,7 +890,7 @@ func (l *MonListener) serve() {
 			return
 		}
 		if l.handshakes >= l.endpoint.options.MaxHandshakes {
-			l.record(MonListenerRefusal{Time: time.Now(), Remote: remoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			l.record(MonListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.mu.Unlock()
 			conn.Close()
 			continue
@@ -906,7 +907,7 @@ func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPor
 	id := MonPeerIdentity{
 		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
 		GlobalID: t.GlobalID, Caps: MonPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}, PresentedID: peer.PeerID,
-		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: connect.Mode(l.endpoint.options.ConnectionMode),
+		Addresses: ManagerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: connect.Mode(l.endpoint.options.ConnectionMode),
 		Lossless: peer.PeerType == uint8(ceph.EntityTypeMon), Remote: remote,
 	}
 	if policy.MonAuthServer(peer) != nil {
@@ -917,7 +918,7 @@ func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPor
 
 func (l *MonListener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := remoteOf(conn)
+	remote := RemoteOf(conn)
 	accept := l.policy
 	// A peer that may publish a new session reserves a pending slot until
 	// it is published or fails. A MON peer with a live session continues
@@ -1025,7 +1026,7 @@ func (l *MonListener) Accept(ctx context.Context) (*MonPeer, error) {
 		}
 		done := ctx.Done()
 		l.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			l.mu.Unlock()
 			return nil, ctx.Err()
 		}
@@ -1183,7 +1184,7 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	if err != nil {
 		return nil, err
 	}
-	target := wireAddresses([]ManagerAddress{dial.Address})[0]
+	target := WireAddresses([]ManagerAddress{dial.Address})[0]
 	conn, err := e.options.Dial(ctx, "tcp", target.Endpoint.String())
 	if err != nil {
 		return nil, err
@@ -1252,7 +1253,7 @@ func (s *MonMgrSession) Next(ctx context.Context) (MonInboundMessage, error) {
 		}
 		done := ctx.Done()
 		s.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			s.mu.Unlock()
 			return MonInboundMessage{}, ctx.Err()
 		}
@@ -1280,7 +1281,7 @@ func (s *MonMgrSession) Next(ctx context.Context) (MonInboundMessage, error) {
 // Send writes m: nil once written (the session is lossy, so delivery stays
 // unconfirmed), an error wrapping messenger.ErrNotSent when never started, or an
 // *messenger.OutcomeUnknownError.
-func (s *MonMgrSession) Send(ctx context.Context, m MonOutboundMessage) error {
+func (s *MonMgrSession) Send(ctx context.Context, m OutboundMessage) error {
 	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	if err := monFrameFits(data, s.maxFrame); err != nil {
@@ -1302,18 +1303,18 @@ func (s *MonMgrSession) Send(ctx context.Context, m MonOutboundMessage) error {
 // Deliver has returned.
 func admitStatelessSend(ctx context.Context, slots chan struct{}, s *messenger.Session) (release func(), err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, notSent(err)
+		return nil, daemon.NotSent(err)
 	}
 	if err := s.Err(); err != nil {
-		return nil, notSent(err)
+		return nil, daemon.NotSent(err)
 	}
 	select {
 	case slots <- struct{}{}:
 		return func() { <-slots }, nil
 	case <-ctx.Done():
-		return nil, notSent(ctx.Err())
+		return nil, daemon.NotSent(ctx.Err())
 	case <-s.Done():
-		return nil, notSent(s.Err())
+		return nil, daemon.NotSent(s.Err())
 	}
 }
 

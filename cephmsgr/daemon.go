@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -28,7 +29,7 @@ import (
 // its role's entity type, keeps the MON-assigned global ID, holds the
 // principal's rotating service secrets and its tickets, reconnects to MON,
 // and registers the role's acceptors and dialed sessions so that its Close
-// and failure end them. The role (DaemonRole) supplies what its MON
+// and failure end them. The role (Role) supplies what its MON
 // sessions present and subscribe to and what they deliver; the role's
 // consumer decides everything else.
 //
@@ -37,20 +38,20 @@ import (
 // daemons' MonClient setup (src/mgr/MgrStandby.cc, src/osd/OSD.cc,
 // src/mds/MDSDaemon.cc).
 
-// ErrDaemonIdentityChanged ends a Daemon whose MON session would carry a
+// ErrIdentityChanged ends a Daemon whose MON session would carry a
 // different global ID than the one it was admitted with: a MON assigned a
 // new ID on reconnection or in a renewal reply. The consumer starts a new
 // lifecycle; work fenced by the old global ID stays fenced.
-var ErrDaemonIdentityChanged = errors.New("ceph: MGR daemon global ID changed")
+var ErrIdentityChanged = errors.New("ceph: MGR daemon global ID changed")
 
-// daemonTerminal marks a MON session cause that ends the daemon because
+// TerminalError marks a MON session cause that ends the daemon because
 // every other MON session would meet it again: a MonMap of another cluster,
 // or a committed MonMap or MgrMap this library cannot decode. A role's
 // delivery returns one for a cause that ends the daemon.
-type daemonTerminal struct{ Err error }
+type TerminalError struct{ Err error }
 
-func (e *daemonTerminal) Error() string { return e.Err.Error() }
-func (e *daemonTerminal) Unwrap() error { return e.Err }
+func (e *TerminalError) Error() string { return e.Err.Error() }
+func (e *TerminalError) Unwrap() error { return e.Err }
 
 // daemonFatal reports whether a MON session cause ends the daemon instead
 // of being retried as MON loss: an explicit refusal, a changed global ID, a
@@ -60,8 +61,8 @@ func (e *daemonTerminal) Unwrap() error { return e.Err }
 // outstanding requests.
 func daemonFatal(err error) bool {
 	var rejection *ceph.AuthenticationError
-	var terminal *daemonTerminal
-	return errors.As(err, &rejection) || errors.As(err, &terminal) || errors.Is(err, ErrDaemonIdentityChanged) ||
+	var terminal *TerminalError
+	return errors.As(err, &rejection) || errors.As(err, &terminal) || errors.Is(err, ErrIdentityChanged) ||
 		errors.Is(err, maps.ErrRelease)
 }
 
@@ -69,10 +70,10 @@ func daemonFatal(err error) bool {
 // unanswered past its deadline (daemonAuthRequest.deadline).
 var errDaemonAuthReplyTimeout = errors.New("ceph: MON did not answer an MGR daemon auth request")
 
-// DaemonOptions configures the MON control channel every daemon role
+// Options configures the MON control channel every daemon role
 // shares. Fields mean what they mean on control.Options unless stated
 // otherwise.
-type DaemonOptions struct {
+type Options struct {
 	Monitors []string
 	// Identity is the programmatic principal of the role (mgr.<id>,
 	// osd.<id>, mds.<name>); Key is its secret. Text keyrings and
@@ -98,10 +99,10 @@ type DaemonOptions struct {
 	DialContext       func(context.Context, string, string) (net.Conn, error)
 }
 
-// DaemonIdentity is the identity a daemon was admitted with. The global ID
+// Identity is the identity a daemon was admitted with. The global ID
 // is the MON's assignment, separate from the configured name, and fixed for
 // the daemon's lifetime.
-type DaemonIdentity struct {
+type Identity struct {
 	Entity   string    // The principal, <type>.<id>.
 	Name     string    // The bare <id>.
 	GlobalID uint64    // MON-assigned.
@@ -130,21 +131,21 @@ type RotatingKeys struct {
 	Received          time.Time
 }
 
-// DaemonTicket is the local schedule and numeric secret ID of one held
+// Ticket is the local schedule and numeric secret ID of one held
 // service ticket, without key or ticket material. Service is "auth",
 // "mon", "osd", "mds" or "mgr".
-type DaemonTicket struct {
+type Ticket struct {
 	Service             string
 	SecretID            uint64
 	Expires, RenewAfter time.Time
 }
 
-// DaemonState is a local point-in-time view. It performs no I/O and holds
+// State is a local point-in-time view. It performs no I/O and holds
 // no secrets.
-type DaemonState struct {
+type State struct {
 	Closed   bool
 	Err      error // Terminal cause, once the daemon has failed or closed.
-	Identity DaemonIdentity
+	Identity Identity
 	Monitor  struct {
 		Ready      bool
 		Endpoint   string // Peer of the held MON connection.
@@ -152,7 +153,7 @@ type DaemonState struct {
 		MapEpoch   uint32
 		AuthEpoch  uint32
 	}
-	Tickets  []DaemonTicket
+	Tickets  []Ticket
 	Renewals uint64 // Accepted in-session ticket renewals.
 	// RotatingKeys are the held rotating secrets of the daemon's service.
 	RotatingKeys RotatingKeys
@@ -176,26 +177,8 @@ type daemonAuthRequest struct {
 	invalidations uint64
 }
 
-// daemonHooks are private test seams, nil by default.
-type daemonHooks struct {
-	// beforeRotatingPublish runs after a rotating reply verified and before
-	// its publication check, outside the daemon lock.
-	beforeRotatingPublish func(generation uint64)
-	// beforeSessionClosed runs in a MON session's close callback, after the
-	// session made Done observable and before sessionClosed.
-	beforeSessionClosed func(generation uint64)
-	// afterListenerPublished runs in Listen once the daemon published the
-	// listener, before Listen returns.
-	afterListenerPublished func(*Listener)
-	// closeRecorded runs in Close once the closed state is recorded, before
-	// any session is failed.
-	closeRecorded func()
-}
-
-type daemonHooksKey struct{}
-
-// DaemonRole is a daemon role on the MON control channel of a Daemon.
-type DaemonRole interface {
+// Role is a daemon role on the MON control channel of a Daemon.
+type Role interface {
 	// MonitorIdentity is the messenger identity the role presents on its
 	// MON sessions; false selects the plain MON handshake of the MGR
 	// role.
@@ -206,37 +189,37 @@ type DaemonRole interface {
 	// MonitorInbound creates the delivery of one MON session the transport
 	// admitted, before the session exists. The admission's Session and
 	// Generation are set before the session starts.
-	MonitorInbound(admission *MonitorAdmission, transport *messenger.Transport) MonitorDelivery
+	MonitorInbound(admission *Admission, transport *messenger.Transport) Delivery
 }
 
-// MonitorAdmission is one MON session as the daemon admits it: the
+// Admission is one MON session as the daemon admits it: the
 // session, its local admission count and the daemon's frame limit.
-type MonitorAdmission struct {
+type Admission struct {
 	Session      *messenger.Session
 	Generation   uint64
 	MaxFrameSize uint32
 }
 
-// MonitorDelivery is a role's part of one MON session. Deliver takes every
+// Delivery is a role's part of one MON session. Deliver takes every
 // message other than MonMap and MAuth replies, in arrival order, on the
-// session's reader; an error ends the session, a *daemonTerminal the
+// session's reader; an error ends the session, a *TerminalError the
 // daemon. Queue is what the session's handles read (Monitor.Inbound).
 // Release, when set, runs under the daemon's lock once the session is
 // admitted. Inbound selects messenger.Config.Inbound for the session.
-type MonitorDelivery struct {
+type Delivery struct {
 	Queue   any
 	Deliver func(message.Message) error
 	Release func()
 	Inbound bool
 }
 
-// DaemonAcceptor is an acceptor whose authorizers a daemon's rotating
+// Acceptor is an acceptor whose authorizers a daemon's rotating
 // secrets verify: the MGR role's Listener (also the MDS role's command
 // acceptor), the OSD role's listeners and the MDS messenger. Start
 // launches its accept worker under the daemon's lock; Shutdown ends it
 // without blocking; Close also joins its workers and removes it
 // (Daemon.Remove).
-type DaemonAcceptor struct {
+type Acceptor struct {
 	Start    func()
 	Shutdown func(error)
 	Close    func() error
@@ -246,11 +229,11 @@ type DaemonAcceptor struct {
 // its acceptors and sessions. Its methods are safe for concurrent use.
 // Close releases its connections and worker.
 type Daemon struct {
-	options DaemonOptions
-	role    DaemonRole
+	options Options
+	role    Role
 	ctx     context.Context
 	cancel  context.CancelFunc
-	hooks   *daemonHooks
+	hooks   *daemon.Hooks
 	wg      sync.WaitGroup
 	wake    chan struct{}
 
@@ -259,7 +242,7 @@ type Daemon struct {
 	closed   bool
 	failure  error
 	auth     *cephx.Client // Published snapshots are immutable.
-	identity DaemonIdentity
+	identity Identity
 	fsid     [16]byte
 	monMap   maps.Mon
 
@@ -280,7 +263,7 @@ type Daemon struct {
 	ringReceived   time.Time
 	staleRotating  uint64
 
-	listeners map[*DaemonAcceptor]struct{}
+	listeners map[*Acceptor]struct{}
 	globalSeq atomic.Uint64
 
 	// sends are the MON sends in flight (MonitorSend), each withdrawn under
@@ -293,9 +276,9 @@ type Daemon struct {
 	monFeatures uint64
 }
 
-// checkDaemonOptions applies the defaults and bounds every daemon role's
+// CheckOptions applies the defaults and bounds every daemon role's
 // MON control channel shares to options.
-func checkDaemonOptions(options *DaemonOptions) error {
+func CheckOptions(options *Options) error {
 	if connect.Mode(options.ConnectionMode) == 0 {
 		return errors.New("ceph: invalid connection mode")
 	}
@@ -342,15 +325,21 @@ func checkDaemonOptions(options *DaemonOptions) error {
 	return nil
 }
 
-// newDaemon prepares the daemon of a principal whose options
-// checkDaemonOptions resolved, for role; start then admits its first MON
+// New prepares the daemon of a principal whose options
+// CheckOptions resolved, for role; start then admits its first MON
 // session. A daemon start refused is closed.
-func newDaemon(ctx context.Context, options DaemonOptions, auth *cephx.Client, role DaemonRole) (*Daemon, error) {
+func New(ctx context.Context, options Options, auth *cephx.Client, role Role) (*Daemon, error) {
 	var err error
 	base, cancel := context.WithCancel(context.Background())
 	d := &Daemon{options: options, role: role, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*messenger.Session]struct{}), sends: make(map[*daemonMonitorSend]struct{})}
-	d.hooks, _ = ctx.Value(daemonHooksKey{}).(*daemonHooks)
-	d.identity = DaemonIdentity{Entity: auth.Name, Name: auth.ID()}
+	if d.hooks = daemon.HooksFrom(ctx); d.hooks != nil {
+		d.hooks.PendingSends = func() int {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			return len(d.sends)
+		}
+	}
+	d.identity = Identity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
 		if d.fsid, err = ceph.ParseFSID(options.ExpectedFSID); err != nil {
 			cancel()
@@ -360,7 +349,7 @@ func newDaemon(ctx context.Context, options DaemonOptions, auth *cephx.Client, r
 	return d, nil
 }
 
-// start admits the first MON session and starts the daemon's worker. On success
+// Start admits the first MON session and starts the daemon's worker. On success
 // the daemon renews tickets in session (MAuth with the handshake's server
 // challenge) when any ticket passes its renewal time, refreshes the
 // rotating secrets by the native rule, and on MON loss reconnects to a seed
@@ -369,12 +358,12 @@ func newDaemon(ctx context.Context, options DaemonOptions, auth *cephx.Client, r
 // causes end the daemon instead, whether they arrive while a session is
 // admitted or while it is established, and State reports them: an explicit
 // MON rejection (ceph.AuthenticationError), a different global ID
-// (ErrDaemonIdentityChanged), a MonMap whose minimum release is earlier
+// (ErrIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap that does not decode, and a terminal cause of
 // the role's delivery. A cause of a session that was already replaced is
 // ignored. ctx bounds setup only.
-func (d *Daemon) start(ctx context.Context) error {
+func (d *Daemon) Start(ctx context.Context) error {
 	if err := d.connect(ctx); err != nil {
 		d.Close()
 		return err
@@ -455,8 +444,8 @@ func (d *Daemon) stop(all []*messenger.Session, err error) {
 	}
 }
 
-func (d *Daemon) listenersLocked() []*DaemonAcceptor {
-	out := make([]*DaemonAcceptor, 0, len(d.listeners))
+func (d *Daemon) listenersLocked() []*Acceptor {
+	out := make([]*Acceptor, 0, len(d.listeners))
 	for l := range d.listeners {
 		out = append(out, l)
 	}
@@ -467,14 +456,14 @@ func (d *Daemon) listenersLocked() []*DaemonAcceptor {
 // lock Close and Fail take to find the daemon's acceptors: one that finds l
 // also waits for that worker (l.Close), and a daemon already closed or
 // failed refuses l.
-func (d *Daemon) Publish(l *DaemonAcceptor) bool {
+func (d *Daemon) Publish(l *Acceptor) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.failure != nil {
 		return false
 	}
 	if d.listeners == nil {
-		d.listeners = make(map[*DaemonAcceptor]struct{})
+		d.listeners = make(map[*Acceptor]struct{})
 	}
 	d.listeners[l] = struct{}{}
 	l.Start()
@@ -482,7 +471,7 @@ func (d *Daemon) Publish(l *DaemonAcceptor) bool {
 }
 
 // Remove unregisters an acceptor its Close has joined.
-func (d *Daemon) Remove(l *DaemonAcceptor) {
+func (d *Daemon) Remove(l *Acceptor) {
 	d.mu.Lock()
 	delete(d.listeners, l)
 	d.mu.Unlock()
@@ -519,7 +508,7 @@ func (d *Daemon) Adopt(s *messenger.Session) bool {
 func (d *Daemon) NextGlobalSeq() uint64 { return d.globalSeq.Add(1) }
 
 // Options returns the resolved options.
-func (d *Daemon) Options() DaemonOptions { return d.options }
+func (d *Daemon) Options() Options { return d.options }
 
 // Context ends when the daemon closes or fails.
 func (d *Daemon) Context() context.Context { return d.ctx }
@@ -608,12 +597,12 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	}
 	if gid != 0 && transport.GlobalID != gid {
 		transport.Conn.Close()
-		return ErrDaemonIdentityChanged
+		return ErrIdentityChanged
 	}
 	admitted := make(chan struct{})
 	var s *messenger.Session
 	var generation uint64
-	admission := &MonitorAdmission{MaxFrameSize: d.options.MaxFrameSize}
+	admission := &Admission{MaxFrameSize: d.options.MaxFrameSize}
 	delivery := d.role.MonitorInbound(admission, transport)
 	handler := &daemonSession{daemon: d, admission: admission, admitted: admitted, deliver: delivery.Deliver}
 	// A daemon role's consumer correlates its MON replies itself (the MDS
@@ -621,8 +610,8 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	// so every message, MON command replies included, reaches handle.
 	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: delivery.Inbound}
 	s = messenger.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
-		if d.hooks != nil && d.hooks.beforeSessionClosed != nil {
-			d.hooks.beforeSessionClosed(admission.Generation)
+		if d.hooks != nil && d.hooks.BeforeSessionClosed != nil {
+			d.hooks.BeforeSessionClosed(admission.Generation)
 		}
 		d.sessionClosed(s, err)
 	})
@@ -861,10 +850,10 @@ func ticketsNeedRenewal(auth *cephx.Client, now time.Time) bool {
 // daemonSession handles one MON session's messages on its reader.
 type daemonSession struct {
 	daemon    *Daemon
-	admission *MonitorAdmission
+	admission *Admission
 	admitted  chan struct{}
 	ready     bool // A MonMap arrived; guarded by daemon.mu.
-	// deliver takes the role's messages (MonitorDelivery.Deliver).
+	// deliver takes the role's messages (Delivery.Deliver).
 	deliver func(message.Message) error
 }
 
@@ -885,7 +874,7 @@ func (h *daemonSession) handle(m message.Message) error {
 		if errors.Is(err, maps.ErrRelease) {
 			return err
 		}
-		return &daemonTerminal{fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}
+		return &TerminalError{fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -893,7 +882,7 @@ func (h *daemonSession) handle(m message.Message) error {
 		return nil
 	}
 	if d.fsid != [16]byte{} && d.fsid != mon.FSID {
-		return &daemonTerminal{errors.New("ceph: monitor FSID mismatch")}
+		return &TerminalError{errors.New("ceph: monitor FSID mismatch")}
 	}
 	d.fsid = mon.FSID
 	d.identity.FSID = mon.FSID
@@ -944,7 +933,7 @@ func (h *daemonSession) authReply(m message.Message) error {
 		return &ceph.AuthenticationError{Method: 2, Code: reply.Result}
 	}
 	if reply.GlobalID != 0 && reply.GlobalID != gid {
-		return ErrDaemonIdentityChanged
+		return ErrIdentityChanged
 	}
 	kind, err := cephx.ResponseType(reply.ResultBL)
 	if err != nil || (kind == 0x0400) != request.rotating {
@@ -967,8 +956,8 @@ func (h *daemonSession) authReply(m message.Message) error {
 	if err != nil {
 		return err
 	}
-	if d.hooks != nil && d.hooks.beforeRotatingPublish != nil {
-		d.hooks.beforeRotatingPublish(request.generation)
+	if d.hooks != nil && d.hooks.BeforeRotatingPublish != nil {
+		d.hooks.BeforeRotatingPublish(request.generation)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -990,8 +979,11 @@ func (h *daemonSession) authReply(m message.Message) error {
 func (d *Daemon) RotatingKey(id uint64) (cephx.Key, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.ring.Lookup(id)
+	return d.RotatingKeyLocked(id)
 }
+
+// RotatingKeyLocked is RotatingKey with the daemon's lock held.
+func (d *Daemon) RotatingKeyLocked(id uint64) (cephx.Key, bool) { return d.ring.Lookup(id) }
 
 // Ticket returns a copy of the held authentication state for building
 // service authorizers.
@@ -1002,14 +994,14 @@ func (d *Daemon) Ticket() *cephx.Client {
 }
 
 // Identity returns the admitted identity.
-func (d *Daemon) Identity() DaemonIdentity {
+func (d *Daemon) Identity() Identity {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.identity
 }
 
 // IdentityLocked is Identity with the lock held.
-func (d *Daemon) IdentityLocked() DaemonIdentity { return d.identity }
+func (d *Daemon) IdentityLocked() Identity { return d.identity }
 
 // FSIDLocked is the cluster FSID: the expected one until the first MonMap,
 // then the authenticated one. Lock held.
@@ -1027,15 +1019,15 @@ func (d *Daemon) MonitorFeatures() uint64 {
 func (d *Daemon) MonitorLocked() (*messenger.Session, bool) { return d.mon, d.monReady }
 
 // State returns a local snapshot without I/O. Its slices are copies.
-func (d *Daemon) State() DaemonState {
+func (d *Daemon) State() State {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.StateLocked()
 }
 
 // StateLocked is State with the lock held.
-func (d *Daemon) StateLocked() DaemonState {
-	var state DaemonState
+func (d *Daemon) StateLocked() State {
+	var state State
 	state.Closed, state.Err, state.Identity = d.closed, d.failure, d.identity
 	state.Monitor.Ready = d.monReady && d.mon != nil && d.mon.Err() == nil
 	if d.mon != nil {
@@ -1047,7 +1039,7 @@ func (d *Daemon) StateLocked() DaemonState {
 	names := map[uint32]string{ceph.EntityTypeAuth: "auth", ceph.EntityTypeMon: "mon", ceph.EntityTypeOSD: "osd", ceph.EntityTypeMDS: "mds", ceph.EntityTypeMgr: "mgr"}
 	for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMon, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMgr} {
 		if ticket, ok := d.auth.Tickets[service]; ok {
-			state.Tickets = append(state.Tickets, DaemonTicket{Service: names[service], SecretID: ticket.SecretID, Expires: ticket.Expires, RenewAfter: ticket.RenewAfter})
+			state.Tickets = append(state.Tickets, Ticket{Service: names[service], SecretID: ticket.SecretID, Expires: ticket.Expires, RenewAfter: ticket.RenewAfter})
 		}
 	}
 	state.Renewals = d.renewals
@@ -1122,8 +1114,8 @@ func (d *Daemon) Close() error {
 	}
 	listeners := d.listenersLocked()
 	d.mu.Unlock()
-	if d.hooks != nil && d.hooks.closeRecorded != nil {
-		d.hooks.closeRecorded()
+	if d.hooks != nil && d.hooks.CloseRecorded != nil {
+		d.hooks.CloseRecorded()
 	}
 	d.cancel()
 	for _, s := range all {
@@ -1136,10 +1128,10 @@ func (d *Daemon) Close() error {
 	return nil
 }
 
-// MonitorHandle is one admitted MON session as Monitor found it: the
-// session, the queue its delivery fills (MonitorDelivery.Queue), its local
+// Monitor is one admitted MON session as Monitor found it: the
+// session, the queue its delivery fills (Delivery.Queue), its local
 // admission count, its negotiated features and its peer address.
-type MonitorHandle struct {
+type Monitor struct {
 	Session    *messenger.Session
 	Inbound    any
 	Generation uint64
@@ -1150,20 +1142,20 @@ type MonitorHandle struct {
 // Monitor waits under ctx for an admitted MON session and returns it. ctx
 // bounds only this wait; a daemon that closed or failed returns its
 // terminal cause.
-func (d *Daemon) Monitor(ctx context.Context) (MonitorHandle, error) {
+func (d *Daemon) Monitor(ctx context.Context) (Monitor, error) {
 	done := ctx.Done()
 	for {
 		d.mu.Lock()
 		if err := d.TerminalLocked(); err != nil {
 			d.mu.Unlock()
-			return MonitorHandle{}, err
+			return Monitor{}, err
 		}
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			d.mu.Unlock()
-			return MonitorHandle{}, ctx.Err()
+			return Monitor{}, ctx.Err()
 		}
 		if s := d.mon; s != nil && d.monReady && s.Err() == nil {
-			h := MonitorHandle{Session: s, Inbound: d.monInbound, Generation: d.monGeneration, Features: d.monFeatures}
+			h := Monitor{Session: s, Inbound: d.monInbound, Generation: d.monGeneration, Features: d.monFeatures}
 			if remote := s.RemoteAddr(); remote != nil {
 				h.Endpoint = remote.String()
 			}
@@ -1175,7 +1167,7 @@ func (d *Daemon) Monitor(ctx context.Context) (MonitorHandle, error) {
 		select {
 		case <-changed:
 		case <-done:
-			return MonitorHandle{}, ctx.Err()
+			return Monitor{}, ctx.Err()
 		}
 	}
 }
@@ -1231,9 +1223,9 @@ func (d *Daemon) MonitorSend(ctx context.Context, s *messenger.Session, message 
 			cause = errors.New("ceph: daemon MON session replaced")
 		}
 		return expire(cause)
-	case signaled(done):
+	case daemon.Signaled(done):
 		d.mu.Unlock()
-		return notSent(ctx.Err())
+		return daemon.NotSent(ctx.Err())
 	}
 	d.sends[entry] = struct{}{}
 	d.mu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -121,12 +122,6 @@ type peerReply struct {
 	state       uint8
 }
 
-const (
-	replyOpen uint8 = iota
-	replySending
-	replyDone
-)
-
 // decode fills the decoded field of in for a MGR daemon message type.
 func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 	limit := p.listener.options.MaxFrameSize
@@ -181,44 +176,42 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 	return true, nil
 }
 
-func notSent(err error) error { return fmt.Errorf("%w: %w", messenger.ErrNotSent, err) }
-
 // answer sends one reply through h, once.
 func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 	p := h.peer
 	done := ctx.Done()
 	p.mu.Lock()
 	switch {
-	case h.state != replyOpen:
+	case h.state != daemon.ReplyOpen:
 		p.mu.Unlock()
 		return ErrReplyDuplicate
 	case p.err != nil:
 		cause := p.err
-		h.state = replyDone
+		h.state = daemon.ReplyDone
 		p.mu.Unlock()
-		return fmt.Errorf("%w: %w", ErrReplyExpired, notSent(cause))
-	case signaled(done):
+		return fmt.Errorf("%w: %w", ErrReplyExpired, daemon.NotSent(cause))
+	case daemon.Signaled(done):
 		p.mu.Unlock()
-		return notSent(ctx.Err())
+		return daemon.NotSent(ctx.Err())
 	}
-	h.state = replySending
+	h.state = daemon.ReplySending
 	p.mu.Unlock()
 	err := p.session.Deliver(ctx, m)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {
 	case err == nil:
-		h.state = replyDone
+		h.state = daemon.ReplyDone
 		return nil
 	case errors.Is(err, messenger.ErrNotSent):
 		if p.err != nil || p.session.Err() != nil {
-			h.state = replyDone
+			h.state = daemon.ReplyDone
 			return fmt.Errorf("%w: %w", ErrReplyExpired, err)
 		}
-		h.state = replyOpen
+		h.state = daemon.ReplyOpen
 		return err
 	default:
-		h.state = replyDone
+		h.state = daemon.ReplyDone
 		return err
 	}
 }
@@ -253,7 +246,7 @@ func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, ou
 	h := c.handle
 	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.listener.options.MaxFrameSize)
 	if err != nil {
-		return notSent(err)
+		return daemon.NotSent(err)
 	}
 	return c.handle.answer(ctx, m)
 }
@@ -280,7 +273,7 @@ func (p *Peer) Configure(ctx context.Context, c MgrConfigure) error {
 	cause := p.err
 	p.mu.Unlock()
 	if cause != nil {
-		return notSent(cause)
+		return daemon.NotSent(cause)
 	}
 	return p.session.Deliver(ctx, m)
 }

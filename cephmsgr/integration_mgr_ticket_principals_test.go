@@ -88,9 +88,7 @@ func (p principalTicket) corrupted(t *testing.T) *cephx.Authorizer {
 // id without revealing it: HMAC-SHA256 keyed by the secret over a per-run
 // probe. Values are compared in memory and never logged.
 func ringFingerprint(d *MgrDaemon, id uint64, probe []byte) ([]byte, bool) {
-	d.core.mu.Lock()
-	defer d.core.mu.Unlock()
-	key, ok := d.core.ring.Lookup(id)
+	key, ok := d.core.RotatingKey(id)
 	if !ok {
 		return nil, false
 	}

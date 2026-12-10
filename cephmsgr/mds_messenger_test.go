@@ -329,7 +329,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal("empty outbound", err)
 	}
 	two := findIno(1, 1)
-	two.Raw = &MonOutboundMessage{Type: 0x99}
+	two.Raw = &OutboundMessage{Type: 0x99}
 	if _, err := client.Send(bounded(t), 1, two); !errors.Is(err, ErrMDSPeerContent) {
 		t.Fatal("two fields", err)
 	}
@@ -338,7 +338,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if _, err := client.Send(bounded(t), 2, findIno(1, 1)); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
-	huge := MDSPeerOutbound{Raw: &MonOutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: make([]byte, 64<<10-41+1)}}
+	huge := MDSPeerOutbound{Raw: &OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: make([]byte, 64<<10-41+1)}}
 	if _, err := client.Send(bounded(t), 1, huge); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("oversized frame", err)
 	}
@@ -568,7 +568,7 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 	front := wire.Encoder{}
 	front.U64(1)
 	front.U64(1)
-	bad, err := client.Send(bounded(t), 1, MDSPeerOutbound{Raw: &MonOutboundMessage{Type: MDSFindInoMessage, Version: 2, CompatVersion: 1, Front: front.Data}})
+	bad, err := client.Send(bounded(t), 1, MDSPeerOutbound{Raw: &OutboundMessage{Type: MDSFindInoMessage, Version: 2, CompatVersion: 1, Front: front.Data}})
 	if err != nil {
 		t.Fatal(err)
 	}

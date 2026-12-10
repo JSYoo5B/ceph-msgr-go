@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -262,20 +263,20 @@ type osdReply struct {
 // written or uncertain one is final.
 func (h *osdReply) answer(ctx context.Context, m message.Message) error {
 	h.mu.Lock()
-	if h.state != replyOpen {
+	if h.state != daemon.ReplyOpen {
 		h.mu.Unlock()
 		return ErrOSDReplyDone
 	}
-	h.state = replySending
+	h.state = daemon.ReplySending
 	h.mu.Unlock()
 	err := h.peer.send(ctx, m, nil)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err != nil && errors.Is(err, messenger.ErrNotSent) {
-		h.state = replyOpen
+		h.state = daemon.ReplyOpen
 		return err
 	}
-	h.state = replyDone
+	h.state = daemon.ReplyDone
 	return err
 }
 
@@ -285,7 +286,7 @@ func (p *osdPeer) hasFeatures(mask uint64) bool { return p.features&mask == mask
 // bytes that cannot fit in limit, before they are converted or copied.
 func boundedElements(limit uint32, n int, each uint64) error {
 	if uint64(n) > uint64(limit)/each {
-		return notSent(fmt.Errorf("%w: %d elements exceed the frame limit", wire.ErrLimit, n))
+		return daemon.NotSent(fmt.Errorf("%w: %d elements exceed the frame limit", wire.ErrLimit, n))
 	}
 	return nil
 }
@@ -295,7 +296,7 @@ func encodeError(err error) error {
 	if err == nil || errors.Is(err, messenger.ErrNotSent) {
 		return err
 	}
-	return notSent(err)
+	return daemon.NotSent(err)
 }
 
 // Reply sends the MOSDOpReply of op on the session it was received on, with
@@ -303,7 +304,7 @@ func encodeError(err error) error {
 // session; at most one reply per received operation is written.
 func (op *OSDClientOp) Reply(ctx context.Context, r OSDClientOpReply) error {
 	if op == nil || op.handle == nil {
-		return notSent(errors.New("ceph: no received OSD operation to reply to"))
+		return daemon.NotSent(errors.New("ceph: no received OSD operation to reply to"))
 	}
 	h := op.handle
 	if !h.peer.hasFeatures(osdOpReplyFeatures) {
@@ -341,7 +342,7 @@ func (op *OSDClientOp) Reply(ctx context.Context, r OSDClientOpReply) error {
 // and the bulk output. At most one reply per received command is written.
 func (c *OSDClientCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
-		return notSent(errors.New("ceph: no received OSD command to reply to"))
+		return daemon.NotSent(errors.New("ceph: no received OSD command to reply to"))
 	}
 	h := c.handle
 	// CommandReplyFor refuses a reply whose whole message (header included)
@@ -355,7 +356,7 @@ func (c *OSDClientCommand) Reply(ctx context.Context, result int32, status strin
 
 func publicSession(s *OSDPeerSession) error {
 	if s.identity.Messenger != OSDMessengerPublic {
-		return notSent(errors.New("ceph: client operation traffic is sent on the public messenger only"))
+		return daemon.NotSent(errors.New("ceph: client operation traffic is sent on the public messenger only"))
 	}
 	return nil
 }
@@ -370,7 +371,7 @@ func (s *OSDPeerSession) SendBackoff(ctx context.Context, b OSDClientBackoff) er
 		return err
 	}
 	if b.Op != osd.BackoffBlock && b.Op != osd.BackoffUnblock {
-		return notSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", osdproto.ErrOperation))
+		return daemon.NotSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", osdproto.ErrOperation))
 	}
 	if !s.peer.hasFeatures(featureRadosBackoff) {
 		return ErrOSDPeerFeature
@@ -394,7 +395,7 @@ func (s *OSDPeerSession) SendWatchNotify(ctx context.Context, n OSDWatchNotifyMe
 	}
 	if err := errors.Join(boundedElements(s.peer.limit, len(n.Replies), osdproto.NotifyReplyWireSize),
 		boundedElements(s.peer.limit, len(n.Missed), osdproto.NotifyIdentityWireSize)); err != nil {
-		return notSent(err)
+		return daemon.NotSent(err)
 	}
 	event := osdproto.WatchNotifyEvent{Opcode: n.Opcode, Cookie: n.Cookie, Version: n.Version, NotifyID: n.NotifyID, Payload: n.Payload,
 		ReturnCode: n.ReturnCode, NotifierGlobalID: n.NotifierGlobalID}
@@ -422,7 +423,7 @@ func (s *OSDPeerSession) SendOSDMap(ctx context.Context, share OSDMapShare) erro
 		return ErrOSDPeerFeature
 	}
 	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
-		return notSent(fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs))
+		return daemon.NotSent(fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs))
 	}
 	message := maps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap}
 	for _, b := range share.IncrementalMaps {

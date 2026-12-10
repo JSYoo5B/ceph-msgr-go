@@ -226,7 +226,7 @@ func (c *mdsRoleConsumer) run(ctx context.Context) {
 		c.handle = h
 		c.sessions = append(c.sessions, h.Generation())
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmsgr.MonSubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
+		if err := h.Subscribe(ctx, []cephmsgr.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {

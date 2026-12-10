@@ -755,7 +755,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	// three quarters into their validity, so one arrives within seconds of
 	// admission; the rotation steps above can be observed sooner.
 	final := waitDaemonState(t, ctx, daemon, func(s cephmsgr.MgrDaemonState) bool { return s.Renewals > 0 })
-	mgrTicket := final.Tickets[slices.IndexFunc(final.Tickets, func(t cephmsgr.DaemonTicket) bool { return t.Service == "mgr" })]
+	mgrTicket := final.Tickets[slices.IndexFunc(final.Tickets, func(t cephmsgr.Ticket) bool { return t.Service == "mgr" })]
 	t.Logf("%d in-session ticket renewals; MGR service ticket secret ID %d, held rotating IDs %v", final.Renewals, mgrTicket.SecretID, rotatingIDs(final.RotatingKeys))
 
 	// Restore a stock active MGR.

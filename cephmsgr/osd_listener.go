@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -127,7 +128,7 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// acceptor registers the listener with its daemon.
-	acceptor DaemonAcceptor
+	acceptor Acceptor
 
 	mu         sync.Mutex
 	changed    chan struct{}
@@ -191,8 +192,8 @@ func (a *osdAcceptor[S, I]) record(r OSDListenerRefusal) { // mu held
 	}
 	r.Sequence = a.refused + a.failed
 	a.recent = append(a.recent, r)
-	if len(a.recent) > maxRecentRefusals {
-		a.recent = slices.Delete(a.recent, 0, len(a.recent)-maxRecentRefusals)
+	if len(a.recent) > MaxRecentRefusals {
+		a.recent = slices.Delete(a.recent, 0, len(a.recent)-MaxRecentRefusals)
 	}
 	a.signal()
 }
@@ -218,7 +219,7 @@ func (a *osdAcceptor[S, I]) serve() {
 			return
 		}
 		if a.handshakes >= a.limits.MaxHandshakes {
-			a.record(OSDListenerRefusal{Time: time.Now(), Remote: remoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			a.record(OSDListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			a.mu.Unlock()
 			conn.Close()
 			continue
@@ -232,7 +233,7 @@ func (a *osdAcceptor[S, I]) serve() {
 
 func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	defer a.wg.Done()
-	remote, local := remoteOf(conn), endpointOf(conn.LocalAddr())
+	remote, local := RemoteOf(conn), endpointOf(conn.LocalAddr())
 	accept := a.policy
 	reserved := false
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
@@ -261,7 +262,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		a.mu.Unlock()
 		return
 	}
-	p := &osdPeer{daemon: a.daemon, inbound: newInboundQueue[OSDControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
+	p := &osdPeer{daemon: a.daemon, inbound: daemon.NewQueue[OSDControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
 	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout, Inbound: true}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	s := a.publish(p, a.identify(peer, local, remote))
@@ -292,7 +293,7 @@ func (a *osdAcceptor[S, I]) accept(ctx context.Context) (S, error) {
 		}
 		done := ctx.Done()
 		a.mu.Lock()
-		if signaled(done) {
+		if daemon.Signaled(done) {
 			a.mu.Unlock()
 			return none, ctx.Err()
 		}

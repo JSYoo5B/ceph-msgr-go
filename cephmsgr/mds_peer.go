@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
@@ -159,7 +160,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 	t := policy.PeerTicket(peer.Auth)
 	return MDSPeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses),
+		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: ManagerAddresses(peer.Addresses),
 		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
@@ -167,7 +168,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 // peerIdentity is a peer's identity from its link.
 func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 	out := MDSPeerIdentity{
-		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: managerAddresses(id.Addresses),
+		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: ManagerAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 	if !id.Dialed {
@@ -314,7 +315,7 @@ type MDSPeerMap struct {
 type MDSPeerOutbound struct {
 	Content *MDSPeerContent
 	MDSMap  *MDSPeerMap
-	Raw     *MonOutboundMessage
+	Raw     *OutboundMessage
 }
 
 func (o MDSPeerOutbound) encode(limit uint32) (message.Message, error) {
@@ -345,7 +346,7 @@ func (o MDSPeerOutbound) encode(limit uint32) (message.Message, error) {
 func (p *MDSPeer) Send(ctx context.Context, generation uint64, m MDSPeerOutbound) (*MDSSend, error) {
 	data, err := m.encode(p.messenger.options.MaxFrameSize)
 	if err != nil {
-		return nil, notSent(err)
+		return nil, daemon.NotSent(err)
 	}
 	return sendLink(ctx, p.link, generation, data)
 }
@@ -356,7 +357,7 @@ func (p *MDSPeer) Send(ctx context.Context, generation uint64, m MDSPeerOutbound
 // message; which ones a message needs is the consumer's.
 func (m *MDSPeerMessage) Reply(ctx context.Context, r MDSPeerOutbound) (*MDSSend, error) {
 	if m.peer == nil {
-		return nil, notSent(errors.New("ceph: not a received MDS-peer message"))
+		return nil, daemon.NotSent(errors.New("ceph: not a received MDS-peer message"))
 	}
 	return m.peer.Send(ctx, m.generation, r)
 }

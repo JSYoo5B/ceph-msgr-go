@@ -153,7 +153,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := wireAddresses([]ManagerAddress{f.addr})[0]
+	target := WireAddresses([]ManagerAddress{f.addr})[0]
 	tr, err := policy.Handshake(context.Background(), conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil || in.Type != ceph.PingMessage || in.Generation != id.Generation || in.Front[0] != 7 {
 		t.Fatalf("inbound %+v %v", in, err)
 	}
-	if _, err := p.Send(ctx, id.Generation+1, MonOutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, ErrStaleGeneration) {
+	if _, err := p.Send(ctx, id.Generation+1, OutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, ErrStaleGeneration) {
 		t.Fatalf("stale send %v", err)
 	}
 	// An in-session request the handshake did not answer: rotating keys
@@ -192,7 +192,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES, 0x31), keys, nil)
 	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
-	target := wireAddresses([]ManagerAddress{f.addr})[0]
+	target := WireAddresses([]ManagerAddress{f.addr})[0]
 	_, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
@@ -234,7 +234,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	}
 	send := func(p *MonPeer, n byte) {
 		t.Helper()
-		s, err := p.Send(ctx, p.Identity().Generation, MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}})
+		s, err := p.Send(ctx, p.Identity().Generation, OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}})
 		if err != nil {
 			t.Fatal(err)
 		}

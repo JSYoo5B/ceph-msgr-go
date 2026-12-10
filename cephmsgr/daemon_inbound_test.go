@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -19,7 +20,7 @@ const daemonInboundRawType = 0x7f1
 // second one behind it.
 func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 4096
-	limit, err := inboundLimit(frame, frame)
+	limit, err := daemon.Limit(frame, frame)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if largest.FrameSize() != frame {
 		t.Fatalf("frame size %d", largest.FrameSize())
 	}
-	monitor := &MonitorAdmission{Generation: 1, MaxFrameSize: frame}
+	monitor := &Admission{Generation: 1, MaxFrameSize: frame}
 	type path struct {
 		receive func(message.Message) error
 		queued  func() int
@@ -35,34 +36,34 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	}
 	paths := map[string]func() path{
 		"osd peer": func() path {
-			q := newInboundQueue[OSDControlMessage](limit)
+			q := daemon.NewQueue[OSDControlMessage](limit)
 			p := &osdPeer{inbound: q, peer: uint8(ceph.EntityTypeMgr), generation: 1, limit: frame}
-			return path{p.receive, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
+			return path{p.receive, func() int { return q.Len() }, ErrOSDInboundOverflow}
 		},
 		"osd public peer": func() path {
-			q := newInboundQueue[OSDControlMessage](limit)
+			q := daemon.NewQueue[OSDControlMessage](limit)
 			p := &osdPeer{inbound: q, peer: uint8(ceph.EntityTypeOSD), generation: 1, limit: frame, public: true}
-			return path{p.receive, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
+			return path{p.receive, func() int { return q.Len() }, ErrOSDInboundOverflow}
 		},
 		"osd monitor": func() path {
 			delivery := (&osdRole{maxInboundBytes: limit}).MonitorInbound(monitor, nil)
-			q := delivery.Queue.(*inboundQueue[OSDControlMessage])
-			return path{delivery.Deliver, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
+			q := delivery.Queue.(*daemon.Queue[OSDControlMessage])
+			return path{delivery.Deliver, func() int { return q.Len() }, ErrOSDInboundOverflow}
 		},
 		"mds peer": func() path {
-			q := newInboundQueue[MDSControlMessage](limit)
+			q := daemon.NewQueue[MDSControlMessage](limit)
 			p := &mdsPeer{inbound: q, generation: 1, limit: frame}
-			return path{p.receive, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
+			return path{p.receive, func() int { return q.Len() }, ErrMDSInboundOverflow}
 		},
 		"mds object session": func() path {
-			q := newInboundQueue[MDSControlMessage](limit)
+			q := daemon.NewQueue[MDSControlMessage](limit)
 			s := &MDSObjectSession{inbound: q, generation: 1, limit: frame}
-			return path{s.receive, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
+			return path{s.receive, func() int { return q.Len() }, ErrMDSInboundOverflow}
 		},
 		"mds monitor": func() path {
 			delivery := (&mdsRole{maxInboundBytes: limit}).MonitorInbound(monitor, &messenger.Transport{GlobalID: 4})
-			q := delivery.Queue.(*inboundQueue[MDSControlMessage])
-			return path{delivery.Deliver, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
+			q := delivery.Queue.(*daemon.Queue[MDSControlMessage])
+			return path{delivery.Deliver, func() int { return q.Len() }, ErrMDSInboundOverflow}
 		},
 	}
 	for name, open := range paths {
@@ -85,20 +86,20 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 // undelivered, and nothing is queued behind it.
 func TestDaemonInboundDefaultBoundQueuesAnAdmittedFrame(t *testing.T) {
 	const largeFrame = 48 << 20
-	limit, err := inboundLimit(0, largeFrame)
+	limit, err := daemon.Limit(0, largeFrame)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// make leaves the pages untouched: no 48 MiB is written.
 	m := message.Message{Type: daemonInboundRawType, Front: make([]byte, largeFrame-41)}
-	q := newInboundQueue[message.Message](limit)
-	if cost := messageCost(m); cost <= limit {
+	q := daemon.NewQueue[message.Message](limit)
+	if cost := daemon.Cost(m); cost <= limit {
 		t.Fatalf("cost %d within the default bound %d", cost, limit)
 	}
-	if !q.push(m, messageCost(m)) {
+	if !q.Push(m, daemon.Cost(m)) {
 		t.Fatal("the default bound refused a maximum frame into an empty queue")
 	}
-	if q.push(message.Message{}, messageCost(message.Message{})) {
+	if q.Push(message.Message{}, daemon.Cost(message.Message{})) {
 		t.Fatal("a message behind one beyond the bound was queued")
 	}
 }
