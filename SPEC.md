@@ -209,6 +209,77 @@ Test-only consumers may construct commands, interpret native output and configur
 disposable clusters to test communication. They must not become exported product
 APIs or runtime dependencies.
 
+## Package structure
+
+The product module is organized into the packages below, at the module root;
+there is no `cephmsgr` directory in the target layout, and no package is named
+`common`, `util` or `base`.
+
+```
+ceph/                 Ceph vocabulary and Ceph-defined constants
+wire/                 Ceph encoding primitives (Encoder, Decoder)
+message/              message envelope
+messenger/            msgr2 engine
+client/control/       Dial, Client, MON/MGR control
+client/mgrservice/    MGR service registration (imports control)
+client/osd/           CLIENT -> OSD (imports control)
+client/mds/           CLIENT -> MDS (imports control)
+daemon/<core>/        daemon-role core
+daemon/mon/ daemon/mgr/ daemon/osd/ daemon/mds/
+internal/transport/   banner, frame, secure, compression
+internal/session/     session state machine
+internal/cephx/       CephX, an authentication plugin of messenger
+internal/policy/      Ceph role feature masks, admission bits, session policies
+internal/client/      client core
+internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/
+```
+
+Code moves into this layout package by package. Code that has not moved yet
+stays at the paths the evidence table above names; until it moves, `cephmsgr`
+holds the public vocabulary, the control API and the daemon roles, and the
+packages already split from it import `cephmsgr` for those names.
+
+Entry points are split into `client` and `daemon`. `client/control` (MON and
+MGR sessions, CephX, maps) is the base that the other `client` packages import;
+the relation is an import, not a parent directory. Targeted OSD and MDS
+commands live with their connection. Daemon roles stand side by side on one
+role-neutral core; no role is another role's core.
+
+### Public and internal
+
+What changes with Ceph releases or enforces a guarantee is internal: typed
+message codecs, the communication layer (transport, session, CephX) and the
+Ceph role policies (advertised feature masks, admission bits, session
+policies). Keeping them internal lets a Ceph upgrade change them without an
+API break and keeps callers from bypassing a guarantee, such as advertising an
+unimplemented feature bit.
+
+What is stable or is an extension point is public: the Ceph vocabulary and
+Ceph-defined constants (`ceph`), the encoding primitives (`wire`), the message
+envelope (`message`), the msgr2 engine (`messenger`) and the entry points
+(`client/*`, `daemon/*`). Entry points copy typed codec values into public
+types and keep the raw fields beside them, so a consumer can read what the
+typed view does not decode.
+
+### Messenger scope
+
+`messenger` is public and supported for Ceph communication only. Its shape is
+protocol-neutral: authentication is a plugin (CephX is one), Ceph role
+policies and feature masks are parameters, and handlers are selected by
+message type. It has no independent oracle of its own, so publishing it
+exposes the internal structure rather than a separately verified protocol
+engine. Its evidence is its unit tests and the Ceph native rows that run
+through it; use outside Ceph is unverified and is not a support claim.
+
+### Dependency direction
+
+Dependencies point one way: `daemon/*` -> `client/*` -> `messenger` ->
+`ceph`, `message`, `wire`. The message codecs in `internal/proto/*` are per
+daemon protocol and use only `wire`, `message` and `ceph`; they never import
+the communication layer (`internal/transport`, `internal/session`,
+`internal/cephx`) or `internal/client`. `ceph`, `wire` and `message` import no
+`internal` package.
+
 ## Communication requirements
 
 Use the pinned Ceph source as the wire authority. go-ceph feature groups may help
