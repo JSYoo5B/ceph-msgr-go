@@ -183,7 +183,7 @@ type Role interface {
 	// MonitorIdentity is the messenger identity the role presents on its
 	// MON sessions; false selects the plain MON handshake of the MGR
 	// role.
-	MonitorIdentity() (policy.DaemonIdentity, bool)
+	MonitorIdentity() (MonitorIdentity, bool)
 	// MonitorSubscribe is the MMonSubscribe a new MON session sends before
 	// its admission. An error ends that session.
 	MonitorSubscribe(hostname string, limit uint32) (message.Message, error)
@@ -191,6 +191,20 @@ type Role interface {
 	// admitted, before the session exists. The admission's Session and
 	// Generation are set before the session starts.
 	MonitorInbound(admission *Admission, transport *messenger.Transport) Delivery
+}
+
+// MonitorIdentity is the identity a daemon role presents in the HELLO and
+// CLIENT_IDENT of its MON sessions: its entity type and numeric name, the
+// addresses it presents, and the features it supports and requires.
+// Instance, when set, supplies the CLIENT_IDENT global sequence: its next
+// value, so the daemon's connections present increasing values as one stock
+// messenger's do. Its nonce is not used; Addresses are presented as given.
+type MonitorIdentity struct {
+	EntityType          uint8
+	ID                  uint64
+	Addresses           []ceph.Address
+	Supported, Required uint64
+	Instance            *messenger.Instance
 }
 
 // Admission is one MON session as the daemon admits it: the
@@ -328,10 +342,20 @@ func CheckOptions(options *Options) error {
 	return nil
 }
 
-// New prepares the daemon of a principal whose options
-// CheckOptions resolved, for role; start then admits its first MON
-// session. A daemon start refused is closed.
-func New(ctx context.Context, options Options, auth *cephx.Client, role Role) (*Daemon, error) {
+func init() {
+	daemon.SetPresence(daemon.Presence[Daemon, Options, Role]{
+		New:               newDaemon,
+		Ticket:            (*Daemon).ticket,
+		RotatingKey:       (*Daemon).rotatingKey,
+		RotatingKeyLocked: (*Daemon).rotatingKeyLocked,
+	})
+}
+
+// newDaemon prepares the daemon of a principal whose options CheckOptions
+// resolved, for role; Start then admits its first MON session. A daemon
+// start refused is closed. The role packages reach it through
+// internal/daemon.PresenceOf, so CephX stays out of this package's API.
+func newDaemon(ctx context.Context, options Options, auth *cephx.Client, role Role) (*Daemon, error) {
 	var err error
 	base, cancel := context.WithCancel(context.Background())
 	d := &Daemon{options: options, role: role, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*messenger.Session]struct{}), sends: make(map[*daemonMonitorSend]struct{})}
@@ -592,7 +616,8 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	}
 	var transport *messenger.Transport
 	if identity, ok := d.role.MonitorIdentity(); ok {
-		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, identity, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		self := policy.DaemonIdentity{EntityType: identity.EntityType, ID: identity.ID, Addresses: identity.Addresses, Supported: identity.Supported, Required: identity.Required, Instance: identity.Instance}
+		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	} else {
 		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	}
@@ -981,20 +1006,20 @@ func (h *daemonSession) authReply(m message.Message) error {
 	return nil
 }
 
-// RotatingKey returns the held rotating secret of exactly id, the lookup an
+// rotatingKey returns the held rotating secret of exactly id, the lookup an
 // acceptor performs before the rest of authorizer verification.
-func (d *Daemon) RotatingKey(id uint64) (cephx.Key, bool) {
+func (d *Daemon) rotatingKey(id uint64) (cephx.Key, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.RotatingKeyLocked(id)
+	return d.rotatingKeyLocked(id)
 }
 
-// RotatingKeyLocked is RotatingKey with the daemon's lock held.
-func (d *Daemon) RotatingKeyLocked(id uint64) (cephx.Key, bool) { return d.ring.Lookup(id) }
+// rotatingKeyLocked is rotatingKey with the daemon's lock held.
+func (d *Daemon) rotatingKeyLocked(id uint64) (cephx.Key, bool) { return d.ring.Lookup(id) }
 
-// Ticket returns a copy of the held authentication state for building
+// ticket returns a copy of the held authentication state for building
 // service authorizers.
-func (d *Daemon) Ticket() *cephx.Client {
+func (d *Daemon) ticket() *cephx.Client {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return connect.CopyAuth(d.auth)
@@ -1347,7 +1372,7 @@ func (d *Daemon) Listen(options ListenerOptions, role ListenerRole) (*Listener, 
 		Self: role.Self, Addresses: WireAddresses(options.Addresses),
 		Peers:    role.Peers,
 		Mode:     mode,
-		Verifier: policy.ServiceVerifier(role.Service, d.RotatingKey), CheckIdentity: policy.CheckIdentity(false),
+		Verifier: policy.ServiceVerifier(role.Service, d.rotatingKey), CheckIdentity: policy.CheckIdentity(false),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.NextGlobalSeq,
 	}

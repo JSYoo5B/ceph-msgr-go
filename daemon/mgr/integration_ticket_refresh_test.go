@@ -595,7 +595,7 @@ func (c *refreshCell) await(phase string, deadline time.Time, done func(fresh, l
 // target's own principal key.
 func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint64, freshKey ceph.Key) {
 	t := c.t
-	rotating, ok := c.fresh.daemon.core.RotatingKey(x)
+	rotating, ok := presenceCore.RotatingKey(c.fresh.daemon.core, x)
 	if !ok {
 		t.Fatalf("%s: inconclusive, fresh no longer holds secret ID %d", phase, x)
 	}

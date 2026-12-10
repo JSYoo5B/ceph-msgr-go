@@ -236,7 +236,7 @@ internal/cephx/       CephX, an authentication plugin of messenger
 internal/policy/      Ceph role feature masks, admission bits, session policies
 internal/client/      client core
 internal/clientconv/  client conversions the daemon roles share, installed by the client packages
-internal/daemon/      bounded delivery queue and test hooks shared by the daemon packages
+internal/daemon/      bounded delivery queue, test hooks and daemon-core accessor shared by the daemon packages
 internal/proto/codec/  structure and bound rules shared by the protocol codecs
 internal/proto/command/  command messages and replies (MMonCommand, MMgrCommand, MCommand)
 internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/

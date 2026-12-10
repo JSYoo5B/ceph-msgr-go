@@ -110,7 +110,7 @@ func wipeFingerprints(d *Daemon, probe []byte) map[uint64][]byte {
 	held := d.core.StateLocked().RotatingKeys.Keys
 	out := make(map[uint64][]byte, len(held))
 	for _, held := range held {
-		if key, ok := d.core.RotatingKeyLocked(held.ID); ok {
+		if key, ok := presenceCore.RotatingKeyLocked(d.core, held.ID); ok {
 			out[held.ID] = key.Signature(probe)
 		}
 	}

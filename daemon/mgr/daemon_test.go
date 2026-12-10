@@ -110,10 +110,10 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if err != nil || len(keys.Keys) != 3 || keys.Keys[0].ID != 5 || keys.Keys[2].ID != 7 || keys.MaxVersion != 7 || keys.Generation != 1 || keys.MonitorGeneration != 1 {
 		t.Fatal("rotating keys", keys, err)
 	}
-	if _, ok := d.core.RotatingKey(6); !ok {
+	if _, ok := presenceCore.RotatingKey(d.core, 6); !ok {
 		t.Fatal("held rotating key 6 not found")
 	}
-	if _, ok := d.core.RotatingKey(8); ok {
+	if _, ok := presenceCore.RotatingKey(d.core, 8); ok {
 		t.Fatal("unknown rotating ID found")
 	}
 	if err := d.SendBeacon(ctx, Beacon{Metadata: map[string]string{"k": "v"}}); err != nil {
@@ -599,7 +599,7 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 // waits on state guarded by its lock.
 func idleCore(t *testing.T) *presence.Daemon {
 	t.Helper()
-	d, err := presence.New(context.Background(), presence.Options{}, &cephx.Client{}, nil)
+	d, err := presenceCore.New(context.Background(), presence.Options{}, &cephx.Client{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

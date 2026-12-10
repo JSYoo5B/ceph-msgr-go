@@ -379,7 +379,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: policy.MDSClientRequiredFeatures},
 			uint8(ceph.EntityTypeMgr):    {Supported: policy.MDSCommandMgrFeatures, Required: policy.MDSCommandMgrRequiredFeatures},
 		},
-		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, d.RotatingKey),
+		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, func(id uint64) (cephx.Key, bool) { return presenceCore.RotatingKey(d, id) }),
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.NextGlobalSeq, CheckIdentity: mdsCheckIdentity,
 		Lossless: peerLinks, MoreLossless: []*messenger.Lossless{clients},

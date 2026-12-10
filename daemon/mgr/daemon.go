@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -22,6 +23,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
+
+// presenceCore reaches the daemon core's constructor and CephX state, which
+// package presence keeps out of its API.
+var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence.Role]()
 
 // MGR daemon-role MON control channel (protocol stage 3, SPEC.md "Protocol
 // stages").
@@ -177,8 +182,8 @@ type Daemon struct {
 // selected), and the MgrMap and MMgrDigest deliveries.
 type presenceRole struct{ daemon *Daemon }
 
-func (r presenceRole) MonitorIdentity() (policy.DaemonIdentity, bool) {
-	return policy.DaemonIdentity{}, false
+func (r presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
+	return presence.MonitorIdentity{}, false
 }
 
 func (r presenceRole) MonitorSubscribe(hostname string, _ uint32) (message.Message, error) {
@@ -239,7 +244,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 		return nil, err
 	}
 	d := &Daemon{subscribeDigest: options.SubscribeDigest, maxBufferedMaps: options.MaxBufferedMaps}
-	if d.core, err = presence.New(ctx, core, auth, presenceRole{d}); err != nil {
+	if d.core, err = presenceCore.New(ctx, core, auth, presenceRole{d}); err != nil {
 		return nil, err
 	}
 	if err := d.core.Start(ctx); err != nil {

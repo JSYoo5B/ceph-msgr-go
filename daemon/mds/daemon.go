@@ -27,6 +27,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// presenceCore reaches the daemon core's constructor and CephX state, which
+// package presence keeps out of its API.
+var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence.Role]()
+
 // MDS daemon role, part 1: MON/MGR control and rank identity (protocol stage
 // 3, SPEC.md "Protocol stages"). internal/mdsrole states the source facts
 // the role rests on; these doc comments are the part's contract. The
@@ -210,8 +214,9 @@ func (r *presenceRole) identity(supported, required uint64) policy.DaemonIdentit
 	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
-func (r *presenceRole) MonitorIdentity() (policy.DaemonIdentity, bool) {
-	return r.identity(policy.MDSMonFeatures, policy.MDSMonRequiredFeatures), true
+func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
+	i := r.identity(policy.MDSMonFeatures, policy.MDSMonRequiredFeatures)
+	return presence.MonitorIdentity{EntityType: i.EntityType, ID: i.ID, Addresses: i.Addresses, Supported: i.Supported, Required: i.Required}, true
 }
 
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
@@ -293,7 +298,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	}
 	role := &presenceRole{addresses: presence.WireAddresses(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: RankNone})
-	d, err := presence.New(ctx, core, auth, role)
+	d, err := presenceCore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +385,7 @@ func (m *Daemon) Close() error { return m.core.Close() }
 // ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (m *Daemon) ticket() *cephx.Client {
-	return m.core.Ticket()
+	return presenceCore.Ticket(m.core)
 }
 
 // RoleMap is a received MMDSMap as this daemon sees it. Update is the map

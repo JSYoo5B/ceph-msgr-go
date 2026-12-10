@@ -29,6 +29,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// presenceCore reaches the daemon core's constructor and CephX state, which
+// package presence keeps out of its API.
+var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence.Role]()
+
 // OSD daemon role, part 1 (internal/osdrole states the source facts it rests
 // on; these doc comments are its contract): an OSD identity's MON control
 // channel, its MGR session (manager.go) and its heartbeat sessions
@@ -185,8 +189,8 @@ type presenceRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *presenceRole) MonitorIdentity() (policy.DaemonIdentity, bool) {
-	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}, true
+func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
+	return presence.MonitorIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}, true
 }
 
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
@@ -263,7 +267,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 		return nil, err
 	}
 	role := &presenceRole{id: id, public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
-	d, err := presence.New(ctx, core, auth, role)
+	d, err := presenceCore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
@@ -305,12 +309,14 @@ func (o *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 func (o *Daemon) Close() error { return o.core.Close() }
 
 // rotatingKey is the exact-ID lookup of a held rotating OSD secret.
-func (o *Daemon) rotatingKey(id uint64) (cephx.Key, bool) { return o.core.RotatingKey(id) }
+func (o *Daemon) rotatingKey(id uint64) (cephx.Key, bool) {
+	return presenceCore.RotatingKey(o.core, id)
+}
 
 // ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (o *Daemon) ticket() *cephx.Client {
-	return o.core.Ticket()
+	return presenceCore.Ticket(o.core)
 }
 
 // ControlMessage is one inbound message of an OSD-role session, in arrival
