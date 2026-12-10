@@ -2,7 +2,7 @@ package policy
 
 import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
-// Feature masks of the MGR acceptor (cephmsgr Listener), per admitted
+// Feature masks of the MGR acceptor (presence.Listener), per admitted
 // peer type.
 
 // MgrOSDPeerFeatures is what a MGR acceptor advertises to an OSD peer in

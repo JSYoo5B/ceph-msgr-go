@@ -631,8 +631,8 @@ func countEvents(events []stockClientEvent, what string, op uint32) int {
 
 // TestCephMDSRoleStockClientIntegration mounts the owned filesystem of
 // mgr-peer-mds with stock ceph-fuse (fixture control mds-role-fuse) while
-// the filesystem's only active MDS is a Go MDS daemon (cephmsgr
-// mds.Dial and Serve) whose consumer, this test, answers the stock
+// the filesystem's only active MDS is a Go MDS daemon
+// (mds.Dial and Serve) whose consumer, this test, answers the stock
 // client's CLIENT sessions; the stock client's observed outcome is the
 // oracle.
 //

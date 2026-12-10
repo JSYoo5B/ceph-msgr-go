@@ -94,7 +94,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 // MonMap member is in quorum (MonmapMonitor::create_initial and
 // apply_mon_features, ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc). A
 // cluster of Tentacle MONs therefore serves 20 to clients; the refusal is
-// covered by TestMinimumReleaseAndPinnedFSID in cephmsgr.
+// covered by TestMinimumReleaseAndPinnedFSID in client/control.
 //
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates and is refused by MonMap admission; changes nothing

@@ -322,7 +322,7 @@ func (r *dupHistoryRun) send(label string, conn *osd.Connection, message osd.Req
 // reopen ends the run's session with the primary and opens a fresh one,
 // which later requests use too. The client holds one session per OSD, so a
 // resubmission goes out only after the session of the original has ended
-// (cephmsgr OSDRequest.Resubmit).
+// (client/osd Request.Resubmit).
 func (r *dupHistoryRun) reopen() *osd.Connection {
 	r.t.Helper()
 	if err := r.conn.Close(); err != nil {

@@ -188,7 +188,7 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 // service or secret ID, a replayed challenge response, a tampered
 // authorizer or signature, a refused feature mask and a partial write.
 // Those are synthetic tests (internal/cephx service tests,
-// messenger accept tests, cephmsgr listener tests), the authorizer
+// messenger accept tests, daemon/presence listener tests), the authorizer
 // cases also against the native verifier's own refusals
 // (internal/cephx/testdata/mgr-acceptor-native-provenance.json). MDS and
 // CLIENT peers, messages sent to the peer, IPv6 and VIP addresses are not

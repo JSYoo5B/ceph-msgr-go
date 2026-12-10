@@ -86,7 +86,7 @@ func TestOversizedReportIsRefusedBeforeCopying(t *testing.T) {
 // and each byte field far more bytes, than its frame bound admits; every
 // row must be refused within 64 KiB of allocation per call, so a field the
 // preflight does not count fails its row. The report encoder's rows are
-// TestOversizedReportIsRefusedBeforeCopying and the cephmsgr table.
+// TestOversizedReportIsRefusedBeforeCopying and the daemon/mgr table.
 func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	big := make([]byte, 8<<20)
 	value := strings.Repeat("v", MaxServiceStringBytes)

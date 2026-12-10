@@ -64,7 +64,7 @@ import (
 // whose objecter shares one messenger and so one address across its OSD
 // sessions (librados/RadosClient.cc connect, msg/Messenger.cc
 // create_client_messenger), each Go client presents one address nonce on all
-// its OSD connections (cephmsgr State.AddressNonce), so a later connection of
+// its OSD connections (control State.AddressNonce), so a later connection of
 // the zombie is refused too; only a new client, such as the breaker, is
 // served. Not covered: forced breaks, blocklist removal or expiry, lost break
 // replies, owners with journaling or snapshots, multi-OSD acting sets, and

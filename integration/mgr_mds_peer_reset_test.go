@@ -221,7 +221,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	if base.ConnectionMode == messenger.CRCMode {
 		resetSpecimen(t, ctx, controlDir, admin, base)
 	} else {
-		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")
+		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is daemon/mgr's TestCephMgrSecureResetSpecimenIntegration")
 	}
 
 	started, err := mgrPeerMDS(ctx, controlDir, "mds-start", "start")

@@ -46,7 +46,7 @@ import (
 //   - OSDMap::is_blocklisted matches the exact address first
 //     (osd/OSDMap.cc); librbd blocklists the lock record's address only.
 //     The Go client presents one address nonce on every OSD connection, as
-//     librados does (cephmsgr State.AddressNonce), so the lock record's
+//     librados does (control State.AddressNonce), so the lock record's
 //     address names all of them; the claims check that it carries the
 //     subject's nonce. The append travels on the lock's connection: on the
 //     replicated pool the header and the journal object share P, and on the
@@ -211,7 +211,7 @@ type rbdJournalFenced struct {
 // rbdJournalFenceControl is a new Go client of the subject's identity, with
 // no OSD connection before the fence, and what it was told about one stat on
 // each route the fenced subject was refused on. A new client is a new
-// messenger instance with an address nonce of its own (cephmsgr
+// messenger instance with an address nonce of its own (control
 // State.AddressNonce), so the entry of the subject's exact address does not
 // name it (osd/OSDMap.cc is_blocklisted at ceph/ceph/blob/v20.2.4/src/).
 type rbdJournalFenceControl struct {

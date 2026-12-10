@@ -727,8 +727,8 @@ func (r *mdsRoleRank) close() {
 	r.daemon.Close()
 }
 
-// TestCephMDSRolePeerIntegration runs a Go MDS daemon (cephmsgr
-// mds.Dial and mds.Daemon.Serve) as rank 1 of the owned filesystem of
+// TestCephMDSRolePeerIntegration runs a Go MDS daemon
+// (mds.Dial and mds.Daemon.Serve) as rank 1 of the owned filesystem of
 // mgr-peer-mds beside its stock MDS at rank 0, the test being the consumer
 // above the library, and drives the stock inter-rank exchanges against it
 // (internal/mdsrole part 2, "Finite fixtures" and "Restart oracle").

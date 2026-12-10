@@ -278,7 +278,7 @@ type rbdJournalLostAppendRecord struct {
 	SubjectGlobalID  uint64
 	ObserverGlobalID uint64
 	// SubjectAddressNonce is the subject's one address nonce, presented on
-	// every OSD connection it opens (cephmsgr State.AddressNonce).
+	// every OSD connection it opens (control State.AddressNonce).
 	SubjectAddressNonce uint32
 	ConnectionMode      string
 	Image, ImageID      string

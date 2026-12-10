@@ -320,8 +320,8 @@ func (c *mdsRoleConsumer) lastSelf() (*mdsclient.MapDaemon, bool) {
 	return m.Self, m.NullEpoch
 }
 
-// TestCephMDSRoleControlIntegration runs a Go MDS daemon (cephmsgr
-// mds.Dial) as a consumer above the library beside the owned
+// TestCephMDSRoleControlIntegration runs a Go MDS daemon
+// (mds.Dial) as a consumer above the library beside the owned
 // filesystem of mgr-peer-mds, whose one stock MDS is active, and observes
 // it through the stock MON, MGR and libcephfs (fixture control mds-role).
 //

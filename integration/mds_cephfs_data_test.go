@@ -132,7 +132,7 @@ func (l cephfsStriping) objectTruncateSize(objectno, size uint64) uint64 {
 // wire is the pair the Go client sends for one object. A never-truncated
 // inode carries truncate_size all ones and truncate_seq 1 (Server.cc
 // 3639-3640), which the native client sends unchanged and the OSD rewrites
-// to (0, 0) before executing (PrimaryLogPG.cc 6088-6093). cephmsgr refuses
+// to (0, 0) before executing (PrimaryLogPG.cc 6088-6093). Package client/osd refuses
 // that pair, so the test sends the rewritten (0, 0) the OSD executes.
 func (c cephfsTrunc) wire(l cephfsStriping, objectno uint64) (uint64, uint32) {
 	if c.Seq == 1 && c.Size == math.MaxUint64 {
@@ -1971,7 +1971,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		copy(truncImage[offset:], payload[:kept])
 		checkTruncFile(t, f)
-		findings = append(findings, fmt.Sprintf("A Go WRITE of %d bytes to %s with the previous truncate_seq %d (object truncate_seq %d) was trimmed by the OSD to %d bytes at the object size %d; cephmsgr returned success (result 0, user version %d) with the shortened Length %d. A caller must compare the reply Length with the request to see the trim.",
+		findings = append(findings, fmt.Sprintf("A Go WRITE of %d bytes to %s with the previous truncate_seq %d (object truncate_seq %d) was trimmed by the OSD to %d bytes at the object size %d; client/osd returned success (result 0, user version %d) with the shortened Length %d. A caller must compare the reply Length with the request to see the trim.",
 			staleBytes, name, seq, trunc.Seq, kept, truncObjectSize, reply.UserVersion, op.Length))
 		closeFile(t, f, cephFileModeRDWR)
 	}) {

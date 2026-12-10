@@ -18,7 +18,7 @@
 // client never sends it again on its own.
 //
 // The Client is also the handle that the lower connection kinds of this
-// module open on: package cephmsgr opens OSD and MDS connections and the MON
+// module open on: packages client/osd and client/mds open OSD and MDS connections and the MON
 // OSD and MDS map watches on a Client, and package mgrservice registers MGR
 // services on one. They keep their state beside the client core, never in
 // fields of Client, and this package imports none of them.

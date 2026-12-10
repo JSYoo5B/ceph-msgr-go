@@ -375,7 +375,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //
 // The secure row runs the stock cells only: this rewrite needs CRC framing,
 // and the secure specimen, which must decrypt the session with the Go
-// daemon's rotating secrets, is cephmsgr's
+// daemon's rotating secrets, is daemon/mgr's
 // TestCephMgrSecureResetSpecimenIntegration.
 // MDS peers of a MGR are TestCephMgrMDSPeerResetIntegration's, on the same
 // fixture with an owned filesystem. Not covered natively: the stock MGR's
@@ -633,7 +633,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	t.Logf("stock MON pair: mon.%s's MGR client %v attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed mon.%s events, none of a resume kind", monName, monEndpoints, len(monLog.kinds("client_ident_sent")), pairEndpoints, monUnnamed, monName)
 
 	if base.ConnectionMode != messenger.CRCMode {
-		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")
+		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is daemon/mgr's TestCephMgrSecureResetSpecimenIntegration")
 		return
 	}
 	resetSpecimen(t, ctx, controlDir, admin, base)

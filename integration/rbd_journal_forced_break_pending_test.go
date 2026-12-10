@@ -50,7 +50,7 @@ import (
 // librados, whose objecter shares one messenger and so one address across
 // its OSD sessions (librados/RadosClient.cc connect, msg/Messenger.cc
 // create_client_messenger at ceph/ceph/blob/v20.2.4/src/), the client
-// presents its one address nonce on the new connection too (cephmsgr
+// presents its one address nonce on the new connection too (control
 // State.AddressNonce), and the lock record's address carries that nonce.
 // On the new connection the subject registers a watch on journal object 0
 // and then appends a new entry 1 of its tag (other bytes than the refused

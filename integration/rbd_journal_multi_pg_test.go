@@ -51,7 +51,7 @@ import (
 // objecter shares one messenger and so one address across all its OSD
 // sessions (librados/RadosClient.cc connect, msg/Messenger.cc
 // create_client_messenger), the subject presents one address nonce on every
-// OSD connection (cephmsgr State.AddressNonce), and the lock record's
+// OSD connection (control State.AddressNonce), and the lock record's
 // address carries it. The entry of that address covers every connection of
 // the subject: A's and B's primaries both refuse its stats with -108 once
 // their PGs have the fenced map. A new Go client of the same identity, with

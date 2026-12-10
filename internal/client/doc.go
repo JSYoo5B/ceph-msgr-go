@@ -13,7 +13,7 @@
 // their kind's state, derive their context from Core.Ctx and attach their
 // sessions with Attach, so Close reaches them without the core naming them.
 //
-// The package imports neither client/control nor cephmsgr. The public
+// The package imports neither client/control nor a daemon package. The public
 // vocabulary it works with (Key, Command, Result and CommandError in package
 // ceph; ConnectionMode, OutcomeUnknownError, ErrClosed and ErrLimitExceeded in
 // package messenger) is imported from those packages, and the owner passes
