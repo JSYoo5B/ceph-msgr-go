@@ -451,10 +451,10 @@ func TestCephMonRoleIntegration(t *testing.T) {
 
 	// Stock client, OSD, MDS and MGR at the Go listener, served by the
 	// test's fake MON.
-	var monPeers []*cephmsgr.MonPeer
+	var monPeers []monSession
 	defer func() {
-		for _, p := range monPeers {
-			p.Close()
+		for _, s := range monPeers {
+			s.peer.Close()
 		}
 	}()
 	monServiceExchanges(t, ctx, control, admin, listener, map[string]string{
@@ -502,7 +502,11 @@ func TestCephMonRoleIntegration(t *testing.T) {
 
 	// MMonJoin last: it changes the stock MonMap until monJoin removes the
 	// member again.
-	monJoin(t, ctx, admin, quorumPeer, listener, fsid, peerID, advertised)
+	stockRanks := map[uint64]string{}
+	for _, mon := range monMap.Mons {
+		stockRanks[mon.Rank] = mon.Name
+	}
+	monJoin(t, ctx, admin, quorumPeer, listener, monPeers, fsid, peerID, advertised, stockRanks)
 
 	authorizedMu.Lock()
 	for _, a := range authorized {
