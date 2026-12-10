@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -195,14 +196,14 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		// Decode prefix values only after the complete compound validates,
 		// including a valid signed error after an earlier checksum output.
 		for i := 0; i < osd.ChecksumCompoundPrefix(decoded); i++ {
-			if op := decoded.Operations[i]; op.Code == osd.Checksum {
+			if op := decoded.Operations[i]; op.Code == ceph.OSDOpChecksum {
 				result.Operations[i].Checksum = publicChecksum(op.Checksum, op.Data)
 			}
 		}
 	}
 	if !redirect && osd.SparseReadCompound(input.Operations) {
 		for i := 0; i < osd.SparseReadCompoundPrefix(decoded); i++ {
-			if op := decoded.Operations[i]; op.Code == osd.SparseRead {
+			if op := decoded.Operations[i]; op.Code == ceph.OSDOpSparseRead {
 				result.Operations[i].SparseRead = publicSparseRead(op.Data)
 			}
 		}

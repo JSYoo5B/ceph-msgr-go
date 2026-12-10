@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -26,14 +27,14 @@ func validateOSDReply(input osd.Request, reply osd.Reply, redirect bool) error {
 	}
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
-		normalizedZero := requested.Code == osd.Zero && op.Code == osd.Truncate
+		normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate
 		length := requested.Length
-		if requested.Code == osd.AssertVersion {
+		if requested.Code == ceph.OSDOpAssertVersion {
 			length = requested.Version
 		}
 		// The OSD trims a WRITE that extends an object past a newer
 		// truncation and echoes the shortened extent (PrimaryLogPG.cc:6768-6777).
-		shortExtent := requested.Code == osd.Read || requested.Code == osd.CompareExtent || requested.Code == osd.Write
+		shortExtent := requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCompareExtent || requested.Code == ceph.OSDOpWrite
 		if op.Code != requested.Code && !normalizedZero || op.Flags&(osd.OpExclusive|osd.OpFailOK) != requested.Flags&(osd.OpExclusive|osd.OpFailOK) || uint64(len(op.Data)) != uint64(op.PayloadLength) {
 			return errors.New("OSD reply operation differs from request or payload metadata")
 		}
@@ -49,68 +50,68 @@ func validateOSDReply(input osd.Request, reply osd.Reply, redirect bool) error {
 		}
 		success := !redirect && reply.Result >= 0 && op.Result >= 0
 		switch requested.Code {
-		case osd.OmapGetKeys, osd.OmapGetValues, osd.OmapGetHeader, osd.OmapGetValuesByKeys, osd.OmapCompare,
-			osd.OmapSetValues, osd.OmapSetHeader, osd.OmapClear, osd.OmapRemoveKeys, osd.OmapRemoveKeyRange:
+		case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
+			ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
 			if err := osd.ValidateOmapReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.GetXattr, osd.GetXattrs, osd.CompareXattr, osd.SetXattr, osd.RemoveXattr:
+		case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
 			if err := osd.ValidateXattrReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.Call:
+		case ceph.OSDOpCall:
 			if err := osd.ValidateClassReply(requested, op); err != nil {
 				return err
 			}
 			continue
-		case osd.SetAllocHint:
+		case ceph.OSDOpSetAllocHint:
 			if err := osd.ValidateAllocHintReply(requested, op); err != nil {
 				return err
 			}
 			continue
-		case osd.Rollback:
+		case ceph.OSDOpRollback:
 			if err := osd.ValidateRollbackReply(requested, op); err != nil {
 				return err
 			}
 			continue
-		case osd.Watch, osd.Notify, osd.NotifyAck:
+		case ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
 			if err := osd.ValidateWatchReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.SparseRead:
+		case ceph.OSDOpSparseRead:
 			if err := osd.ValidateSparseReadReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.MapExt:
+		case ceph.OSDOpMapExt:
 			if err := osd.ValidateMapExtReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.Checksum:
+		case ceph.OSDOpChecksum:
 			if err := osd.ValidateChecksumReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.ListWatchers:
+		case ceph.OSDOpListWatchers:
 			if err := osd.ValidateListWatchersReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
-		case osd.WriteSame:
+		case ceph.OSDOpWriteSame:
 			if err := osd.ValidateWriteSameReply(requested, op); err != nil {
 				return err
 			}
 			continue
-		case osd.CopyFrom, osd.CopyFrom2, osd.SetRedirect:
+		case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
 			if err := osd.ValidateCopyFromReply(requested, op); err != nil {
 				return err
 			}
 			continue
-		case osd.ListSnaps:
+		case ceph.OSDOpListSnaps:
 			if err := osd.ValidateListSnapsReply(requested, op, success); err != nil {
 				return err
 			}
@@ -120,18 +121,18 @@ func validateOSDReply(input osd.Request, reply osd.Reply, redirect bool) error {
 			return errors.New("OSD reply extent differs from request")
 		}
 		switch requested.Code {
-		case osd.Read:
+		case ceph.OSDOpRead:
 			// A local read sets the extent length to the bytes returned; a read
 			// the OSD proxies to a manifest object's redirect target echoes
 			// the requested length instead (observed live, Tentacle 20.2.4).
 			if uint64(op.PayloadLength) > requested.Length || success && uint64(op.PayloadLength) != op.Length && op.Length != requested.Length {
 				return errors.New("OSD read reply exceeds requested length or has inconsistent output")
 			}
-		case osd.Stat:
+		case ceph.OSDOpStat:
 			if op.PayloadLength > 16 || success && op.PayloadLength != 16 {
 				return errors.New("OSD stat reply has invalid size and mtime output")
 			}
-		case osd.Isdirty:
+		case ceph.OSDOpIsdirty:
 			// ISDIRTY encodes one bool (1 byte) into its output; a successful
 			// read returns exactly that, a failed one returns nothing.
 			if op.PayloadLength > 1 || success && op.PayloadLength != 1 {
@@ -175,22 +176,22 @@ func publicOSDReply(r osd.Reply) OSDReply {
 			AllocHint: OSDAllocHint{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: OSDAllocHintFlags(op.AllocHint.Flags)},
 			Watch:     OSDWatchInput{Cookie: op.Watch.Cookie, Version: op.Watch.Version, NotifyID: op.Watch.NotifyID, Generation: op.Watch.Generation, TimeoutSeconds: op.Watch.TimeoutSeconds, ProtocolVersion: op.Watch.ProtocolVersion, Action: op.Watch.Action},
 			Snapshot:  op.Snap, Checksum: OSDChecksumResult{ChunkSize: op.Checksum.ChunkSize, Type: op.Checksum.Type}}
-		if op.Code == osd.SparseRead && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
+		if op.Code == ceph.OSDOpSparseRead && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].SparseRead = publicSparseRead(op.Data)
 		}
-		if op.Code == osd.MapExt && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
+		if op.Code == ceph.OSDOpMapExt && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].Extents = publicMapExt(op.Data)
 		}
-		if op.Code == osd.Checksum && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
+		if op.Code == ceph.OSDOpChecksum && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].Checksum = publicChecksum(op.Checksum, op.Data)
 		}
-		if op.Code == osd.ListWatchers && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
+		if op.Code == ceph.OSDOpListWatchers && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].Watchers = publicWatchers(op.Data)
 		}
-		if op.Code == osd.ListSnaps && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
+		if op.Code == ceph.OSDOpListSnaps && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].Snapshots = publicSnapshotList(op.Data)
 		}
-		if op.Code == osd.Isdirty && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() && len(op.Data) == 1 {
+		if op.Code == ceph.OSDOpIsdirty && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() && len(op.Data) == 1 {
 			result.Operations[i].Dirty = op.Data[0] != 0
 		}
 	}

@@ -14,20 +14,20 @@ import (
 
 func xattrNativeOperations() []Operation {
 	ops := []Operation{
-		{Code: GetXattr, Xattr: XattrInput{Name: "_raw\xff", MaxOutputBytes: 16}},
-		{Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "_raw\xff", MaxOutputBytes: 16}},
+		{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}},
 	}
 	for comparison := uint8(1); comparison <= 6; comparison++ {
-		op := Operation{Code: CompareXattr, Xattr: XattrInput{Name: "_raw\xff", ComparisonOp: comparison, ComparisonMode: 1}, Data: []byte{0, 255, 65, 10}}
+		op := Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "_raw\xff", ComparisonOp: comparison, ComparisonMode: 1}, Data: []byte{0, 255, 65, 10}}
 		if comparison == 6 {
 			op.Flags = OpFailOK
 		}
 		ops = append(ops, op)
 	}
 	return append(ops,
-		Operation{Code: SetXattr, Xattr: XattrInput{Name: "_raw\xff"}, Data: []byte{0, 255, 65, 10}},
-		Operation{Code: SetXattr, Xattr: XattrInput{Name: "empty"}},
-		Operation{Code: RemoveXattr, Xattr: XattrInput{Name: "_remove"}},
+		Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "_raw\xff"}, Data: []byte{0, 255, 65, 10}},
+		Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "empty"}},
+		Operation{Code: ceph.OSDOpRemoveXattr, Xattr: XattrInput{Name: "_remove"}},
 	)
 }
 
@@ -120,7 +120,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 			for i, requested := range tc.ops {
 				op := r.Operations[i]
 				valueLength := uint32(len(requested.Data))
-				if requested.Code == GetXattr {
+				if requested.Code == ceph.OSDOpGetXattr {
 					valueLength = 4
 				}
 				want := XattrResult{NameLength: uint32(len(requested.Xattr.Name)), ValueLength: valueLength, ComparisonOp: requested.Xattr.ComparisonOp, ComparisonMode: requested.Xattr.ComparisonMode}

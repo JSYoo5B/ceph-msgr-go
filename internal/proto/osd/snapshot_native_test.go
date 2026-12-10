@@ -24,10 +24,10 @@ func snapNativeWrite(r Request) Request {
 }
 
 var (
-	snapNativeRead     = []Operation{{Code: Read, Length: 4}, {Code: Stat}}
-	snapNativeFull     = Operation{Code: WriteFull, Length: 2, Data: []byte("v2")}
-	snapNativeRollback = Operation{Code: Rollback, Snap: 4}
-	snapNativeList     = Operation{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 512}}
+	snapNativeRead     = []Operation{{Code: ceph.OSDOpRead, Length: 4}, {Code: ceph.OSDOpStat}}
+	snapNativeFull     = Operation{Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte("v2")}
+	snapNativeRollback = Operation{Code: ceph.OSDOpRollback, Snap: 4}
+	snapNativeList     = Operation{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 512}}
 )
 
 // TestSnapshotRequestsMatchFreshNativeEncoder compares the four requests of the
@@ -130,14 +130,14 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 				}
 			}
 			switch tc.ops[0].Code {
-			case Rollback:
+			case ceph.OSDOpRollback:
 				if r.Operations[0].Snap != 4 || ValidateRollbackReply(snapNativeRollback, r.Operations[0]) != nil {
 					t.Fatal("native ROLLBACK echo rejected", r.Operations[0])
 				}
-				if ValidateRollbackReply(Operation{Code: Rollback, Snap: 3}, r.Operations[0]) == nil {
+				if ValidateRollbackReply(Operation{Code: ceph.OSDOpRollback, Snap: 3}, r.Operations[0]) == nil {
 					t.Fatal("native ROLLBACK echo accepted for another snap id")
 				}
-			case ListSnaps:
+			case ceph.OSDOpListSnaps:
 				if err := ValidateListSnapsReply(snapNativeList, r.Operations[0], true); err != nil {
 					t.Fatal("native listing rejected", err)
 				}
@@ -163,7 +163,7 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 				if ValidateListSnapsReply(small, r.Operations[0], true) == nil {
 					t.Fatal("native listing accepted above the local budget")
 				}
-			case Read:
+			case ceph.OSDOpRead:
 				stat := r.Operations[1].Data
 				if string(r.Operations[0].Data) != "v1v1" || r.Operations[0].Length != 4 || binary.LittleEndian.Uint64(stat) != 4 ||
 					binary.LittleEndian.Uint32(stat[8:]) != 1739990000 || binary.LittleEndian.Uint32(stat[12:]) != 3 {

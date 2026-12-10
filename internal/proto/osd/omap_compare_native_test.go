@@ -13,13 +13,13 @@ import (
 // equality proves Go's canonical byte order rather than a caller order.
 func omapCompareNativeOperations() []Operation {
 	return []Operation{
-		{Code: OmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{
+		{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{
 			{Key: "z", Value: []byte("Z"), Comparison: OmapCompareEqual},
 			{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: OmapCompareGreater},
 			{Key: "", Comparison: OmapCompareEqual},
 			{Key: "\x00", Value: []byte{0x80}, Comparison: OmapCompareLess},
 		}}},
-		{Code: OmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
 	}
 }
 
@@ -46,10 +46,10 @@ func TestOmapCompareRequestMatchesFreshNativeEncoder(t *testing.T) {
 
 func TestDecodeFreshNativeOmapCompareReplies(t *testing.T) {
 	failOK := []Operation{
-		{Code: OmapCompare, Flags: OpFailOK, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: OmapCompareEqual}}}},
-		{Code: OmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+		{Code: ceph.OSDOpOmapCompare, Flags: OpFailOK, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: OmapCompareEqual}}}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
 	}
-	missing := []Operation{{Code: OmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Comparison: OmapCompareEqual}}}}}
+	missing := []Operation{{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Comparison: OmapCompareEqual}}}}}
 	for _, tc := range []struct {
 		name    string
 		ops     []Operation

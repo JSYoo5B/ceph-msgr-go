@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,7 +16,7 @@ var setChunkFeatures = map[uint16]uint64{6: 3026423347916342070, 8: 338671131918
 
 func setChunkUnitRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "set-chunk-codec", Hash: 0x11223344,
-		Operations: []Operation{{Code: SetChunk, Flags: OpWithReference, SetChunk: SetChunkInput{SourceLength: 8, Target: Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}}}}
+		Operations: []Operation{{Code: ceph.OSDOpSetChunk, Flags: OpWithReference, SetChunk: SetChunkInput{SourceLength: 8, Target: Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}}}}
 }
 
 func setChunkEncode(r Request, version uint16, shard int8) error {
@@ -53,7 +54,7 @@ func TestSetChunkEncodesReadWithReferenceAndIndata(t *testing.T) {
 		!bytes.HasSuffix(want, append(binary.LittleEndian.AppendUint32(nil, 16), "set-chunk-target\x00\x00\x00\x00\x00\x00\x00\x00"...)) {
 		t.Fatalf("SET_CHUNK indata layout differs: %x", want)
 	}
-	packed := binary.LittleEndian.AppendUint16(nil, SetChunk)
+	packed := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpSetChunk)
 	packed = binary.LittleEndian.AppendUint32(packed, OpWithReference)
 	packed = append(packed, make([]byte, 28)...)
 	packed = binary.LittleEndian.AppendUint32(packed, uint32(len(want)))
@@ -91,8 +92,8 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 		"data":            func(r *Request) { op(r).Data = []byte{1} },
 		"version":         func(r *Request) { op(r).Version = 1 },
 		"copy-from input": func(r *Request) { op(r).CopyFrom.Object = "x" },
-		"compound":        func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
-		"leading stat":    func(r *Request) { r.Operations = append([]Operation{{Code: Stat}}, r.Operations...) },
+		"compound":        func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
+		"leading stat":    func(r *Request) { r.Operations = append([]Operation{{Code: ceph.OSDOpStat}}, r.Operations...) },
 		"mtime":           func(r *Request) { r.MTimeSeconds = 1 },
 		"snapshot read":   func(r *Request) { r.ReadSnap = 1 },
 		"snap context":    func(r *Request) { r.SnapSeq = 1 },
@@ -129,7 +130,7 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 		t.Fatal("SET_CHUNK encoded for an erasure-code shard", err)
 	}
 	// WITH_REFERENCE and the chunk input belong to SET_CHUNK alone.
-	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: Read, Length: 1, Flags: OpWithReference}}}
+	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1, Flags: OpWithReference}}}
 	if _, err := EncodeRequest(read, setChunkFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrOperation) {
 		t.Fatal("WITH_REFERENCE admitted outside SET_CHUNK", err)
 	}
@@ -168,7 +169,7 @@ func TestSetChunkRequiresOnDiskDespiteReadMode(t *testing.T) {
 	if err != nil || mode != FlagRead || !RequiresOnDisk(r.Operations, mode) {
 		t.Fatal("SET_CHUNK must keep READ mode and require ONDISK", mode, err)
 	}
-	if RequiresOnDisk([]Operation{{Code: Read, Length: 1}}, FlagRead) || !RequiresOnDisk([]Operation{{Code: Delete}}, FlagWrite) {
+	if RequiresOnDisk([]Operation{{Code: ceph.OSDOpRead, Length: 1}}, FlagRead) || !RequiresOnDisk([]Operation{{Code: ceph.OSDOpDelete}}, FlagWrite) {
 		t.Fatal("completion rule changed for ordinary reads or writes")
 	}
 }

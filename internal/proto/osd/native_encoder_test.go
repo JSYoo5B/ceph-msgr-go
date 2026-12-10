@@ -16,15 +16,15 @@ import (
 // objects, not native decoder re-export or a Go encode/decode round trip.
 func nativeEncoderOperations() []Operation {
 	return []Operation{
-		{Code: Create, Flags: OpExclusive},
-		{Code: Write, Offset: 2, Length: 4, Data: []byte{0, 255, 65, 10}},
-		{Code: WriteFull, Length: 3, Data: []byte("new")},
-		{Code: Append, Length: 2, Data: []byte{128, 33}},
-		{Code: Truncate, Offset: 7},
-		{Code: Zero, Offset: 1, Length: 2},
-		{Code: AssertVersion, Version: 19},
-		{Code: CompareExtent, Flags: OpFailOK, Offset: 1, Length: 2, Data: []byte{0, 255}},
-		{Code: Delete},
+		{Code: ceph.OSDOpCreate, Flags: OpExclusive},
+		{Code: ceph.OSDOpWrite, Offset: 2, Length: 4, Data: []byte{0, 255, 65, 10}},
+		{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("new")},
+		{Code: ceph.OSDOpAppend, Length: 2, Data: []byte{128, 33}},
+		{Code: ceph.OSDOpTruncate, Offset: 7},
+		{Code: ceph.OSDOpZero, Offset: 1, Length: 2},
+		{Code: ceph.OSDOpAssertVersion, Version: 19},
+		{Code: ceph.OSDOpCompareExtent, Flags: OpFailOK, Offset: 1, Length: 2, Data: []byte{0, 255}},
+		{Code: ceph.OSDOpDelete},
 	}
 }
 
@@ -85,9 +85,9 @@ func TestDecodeFreshNativeEncoderMutationReplies(t *testing.T) {
 		ops  []Operation
 	}{
 		{"mutation-native-reply-v6-all-success", 0, nativeEncoderOperations()},
-		{"mutation-native-reply-v6-exclusive-eexist", -17, []Operation{{Code: Create, Flags: OpExclusive}}},
-		{"mutation-native-reply-v6-cmpext-mismatch", -4097, []Operation{{Code: CompareExtent, Offset: 1, Length: 2}}},
-		{"mutation-native-reply-v6-truncate", 0, []Operation{{Code: Truncate, Offset: 1}}},
+		{"mutation-native-reply-v6-exclusive-eexist", -17, []Operation{{Code: ceph.OSDOpCreate, Flags: OpExclusive}}},
+		{"mutation-native-reply-v6-cmpext-mismatch", -4097, []Operation{{Code: ceph.OSDOpCompareExtent, Offset: 1, Length: 2}}},
+		{"mutation-native-reply-v6-truncate", 0, []Operation{{Code: ceph.OSDOpTruncate, Offset: 1}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := nativeEncoderMessage(t, tc.name)
@@ -111,7 +111,7 @@ func TestDecodeFreshNativeEncoderMutationReplies(t *testing.T) {
 			for i, want := range tc.ops {
 				op := r.Operations[i]
 				length := want.Length
-				if want.Code == AssertVersion {
+				if want.Code == ceph.OSDOpAssertVersion {
 					length = want.Version
 				}
 				if op.Code != want.Code || op.Flags != want.Flags || op.Offset != want.Offset ||

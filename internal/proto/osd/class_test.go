@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 )
 
 func callOp(mode uint8, data string) Operation {
-	return Operation{Code: Call, Data: []byte(data), Class: ClassInput{Class: "hello", Method: "say_hello", Mode: mode, MaxOutputBytes: 64}}
+	return Operation{Code: ceph.OSDOpCall, Data: []byte(data), Class: ClassInput{Class: "hello", Method: "say_hello", Mode: mode, MaxOutputBytes: 64}}
 }
 
 // Source-derived literal following pinned rados.h cls union and Objecter.h
@@ -93,7 +94,7 @@ func TestClassCallAdmission(t *testing.T) {
 	if _, _, err := ValidateOperations([]Operation{op}, 4096); err != nil {
 		t.Fatal("255-byte class and method rejected", err)
 	}
-	for _, base := range []Operation{{Code: Stat}, {Code: Write, Length: 1, Data: []byte{1}}, {Code: OmapClear}, {Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}}} {
+	for _, base := range []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}, {Code: ceph.OSDOpOmapClear}, {Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}}} {
 		base.Class = ClassInput{Class: "hello"}
 		if _, _, err := ValidateOperations([]Operation{base}, 1024); !errors.Is(err, ErrRequest) {
 			t.Fatal("non-CALL operation admitted a class variant", base.Code, err)
@@ -104,28 +105,28 @@ func TestClassCallAdmission(t *testing.T) {
 func TestClassCallStagedOrdering(t *testing.T) {
 	call := callOp(ClassWrite, "")
 	readCall := callOp(ClassRead, "")
-	read := Operation{Code: Read, Length: 4}
-	getxattr := Operation{Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}
-	cmpxattr := Operation{Code: CompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}}
-	omapGet := Operation{Code: OmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}
-	failOKSet := Operation{Code: SetXattr, Flags: OpFailOK, Data: []byte("v"), Xattr: XattrInput{Name: "a"}}
+	read := Operation{Code: ceph.OSDOpRead, Length: 4}
+	getxattr := Operation{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}
+	cmpxattr := Operation{Code: ceph.OSDOpCompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}}
+	omapGet := Operation{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}
+	failOKSet := Operation{Code: ceph.OSDOpSetXattr, Flags: OpFailOK, Data: []byte("v"), Xattr: XattrInput{Name: "a"}}
 	for _, ops := range [][]Operation{
-		{{Code: Write, Length: 1, Data: []byte{1}}, call}, {failOKSet, call}, {{Code: Delete}, call},
-		{{Code: OmapSetValues}, call}, {call, read}, {call, {Code: Stat}}, {call, getxattr},
-		{call, cmpxattr}, {call, omapGet}, {call, {Code: AssertVersion, Version: 1}},
-		{{Code: Create, Flags: OpFailOK}, call}, {call, {Code: Write, Length: 1, Data: []byte{1}}, call},
-		{{Code: Create}, {Code: SetXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a"}}, call}, {readCall, call, read},
-		{call, call}, {call, readCall}, {readCall, call, readCall}, {{Code: Create}, call, call},
+		{{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}, call}, {failOKSet, call}, {{Code: ceph.OSDOpDelete}, call},
+		{{Code: ceph.OSDOpOmapSetValues}, call}, {call, read}, {call, {Code: ceph.OSDOpStat}}, {call, getxattr},
+		{call, cmpxattr}, {call, omapGet}, {call, {Code: ceph.OSDOpAssertVersion, Version: 1}},
+		{{Code: ceph.OSDOpCreate, Flags: OpFailOK}, call}, {call, {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}, call},
+		{{Code: ceph.OSDOpCreate}, {Code: ceph.OSDOpSetXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a"}}, call}, {readCall, call, read},
+		{call, call}, {call, readCall}, {readCall, call, readCall}, {{Code: ceph.OSDOpCreate}, call, call},
 	} {
 		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
 			t.Fatal("unsupported CALL ordering admitted", ops[0].Code, ops[1].Code, err)
 		}
 	}
 	for _, ops := range [][]Operation{
-		{read, call}, {cmpxattr, call}, {{Code: Stat}, omapGet, call},
-		{call, {Code: Write, Length: 1, Data: []byte{1}}}, {call, failOKSet}, {call, {Code: OmapClear}},
-		{readCall, call}, {cmpxattr, readCall, readCall, call, {Code: OmapClear}}, {{Code: Create}, call},
-		{{Code: Create, Flags: OpExclusive}, readCall, call}, {readCall, {Code: Create, Flags: OpExclusive}, call},
+		{read, call}, {cmpxattr, call}, {{Code: ceph.OSDOpStat}, omapGet, call},
+		{call, {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}}, {call, failOKSet}, {call, {Code: ceph.OSDOpOmapClear}},
+		{readCall, call}, {cmpxattr, readCall, readCall, call, {Code: ceph.OSDOpOmapClear}}, {{Code: ceph.OSDOpCreate}, call},
+		{{Code: ceph.OSDOpCreate, Flags: OpExclusive}, readCall, call}, {readCall, {Code: ceph.OSDOpCreate, Flags: OpExclusive}, call},
 	} {
 		if _, _, err := ValidateOperations(ops, 1024); err != nil {
 			t.Fatal("guard-before-CALL, CREATE-before-CALL, CALL-after-CALL or write-after-CALL rejected", err)
@@ -136,7 +137,7 @@ func TestClassCallStagedOrdering(t *testing.T) {
 func TestClassCallReplyValidation(t *testing.T) {
 	op := callOp(ClassRead, "Tester")
 	output := []byte("Hello, Tester!")
-	valid := OperationResult{Code: Call, PayloadLength: uint32(len(output)), Data: output,
+	valid := OperationResult{Code: ceph.OSDOpCall, PayloadLength: uint32(len(output)), Data: output,
 		Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: uint64(len(output))}}
 	if err := ValidateClassReply(op, valid); err != nil {
 		t.Fatal("valid CALL reply rejected", err)
@@ -146,11 +147,11 @@ func TestClassCallReplyValidation(t *testing.T) {
 	if err := ValidateClassReply(op, positive); err != nil {
 		t.Fatal("positive method result rejected", err)
 	}
-	overflow := OperationResult{Code: Call, Result: -75, Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 520}}
+	overflow := OperationResult{Code: ceph.OSDOpCall, Result: -75, Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 520}}
 	if err := ValidateClassReply(op, overflow); err != nil {
 		t.Fatal("EOVERFLOW-cleared output rejected", err)
 	}
-	unexecuted := OperationResult{Code: Call, Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6}}
+	unexecuted := OperationResult{Code: ceph.OSDOpCall, Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6}}
 	if err := ValidateClassReply(op, unexecuted); err != nil {
 		t.Fatal("unexecuted CALL union echo rejected", err)
 	}
@@ -160,7 +161,7 @@ func TestClassCallReplyValidation(t *testing.T) {
 		func(r *OperationResult) { r.Class.InputLength = 7 },
 		func(r *OperationResult) { r.Class.OutputLength = 13 },
 		func(r *OperationResult) { r.PayloadLength = 13 },
-		func(r *OperationResult) { r.Code = Read },
+		func(r *OperationResult) { r.Code = ceph.OSDOpRead },
 		func(r *OperationResult) { r.Offset = 1 },
 		func(r *OperationResult) { r.Data, r.PayloadLength, r.Class.OutputLength, r.Result = nil, 0, 520, -22 },
 	} {

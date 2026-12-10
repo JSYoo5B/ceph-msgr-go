@@ -43,7 +43,7 @@ func testRequest(t *testing.T, features uint64, transaction uint64) message.Mess
 	t.Helper()
 	m, err := osd.EncodeRequestV9(osd.V9Request{PG: osd.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osd.Request{
 		ClientInc: 7, MapEpoch: 77, Locator: osd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
-		Operations: []osd.Operation{{Code: osd.Write, Offset: 4096, Length: 5, Data: []byte("hello")}, {Code: osd.Read, Length: 16}},
+		Operations: []osd.Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 5, Data: []byte("hello")}, {Code: ceph.OSDOpRead, Length: 16}},
 	}}, features, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	op := in.ClientOp
 	if op.Transaction != 0x1122 || op.Version != 9 || op.PG != (OSDPG{Pool: 5, Seed: 0x15}) || op.Shard != -1 || op.MapEpoch != 77 ||
 		op.Object != "go-obj" || op.Locator != (OSDLocator{Pool: 5, Namespace: "ns", Hash: -1}) || op.Hash != 0x8c3d2115 ||
-		len(op.Operations) != 2 || string(op.Operations[0].Payload) != "hello" || op.Operations[1].Code != osd.Read ||
+		len(op.Operations) != 2 || string(op.Operations[0].Payload) != "hello" || op.Operations[1].Code != ceph.OSDOpRead ||
 		op.Generation != id.Generation || len(op.OTEL) != 7 {
 		t.Fatalf("decoded operation %+v", op)
 	}
@@ -183,7 +183,7 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	client, server = publicTrafficSession(t, allFeatures&^(1<<58|1<<13|1<<49))
 	v8, err := osd.EncodeRequestV8(osd.V8Request{PG: osd.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osd.Request{
 		ClientInc: 7, MapEpoch: 77, Locator: osd.Locator{Pool: 5, Hash: -1}, Object: "o", Hash: 0x15,
-		Operations: []osd.Operation{{Code: osd.Stat}}}}, allFeatures&^(1<<49), 0)
+		Operations: []osd.Operation{{Code: ceph.OSDOpStat}}}}, allFeatures&^(1<<49), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

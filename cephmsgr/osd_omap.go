@@ -1,18 +1,21 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 const (
-	OSDGetOmapKeys         OSDOpcode = OSDOpcode(osd.OmapGetKeys)
-	OSDGetOmapValues       OSDOpcode = OSDOpcode(osd.OmapGetValues)
-	OSDGetOmapHeader       OSDOpcode = OSDOpcode(osd.OmapGetHeader)
-	OSDGetOmapValuesByKeys OSDOpcode = OSDOpcode(osd.OmapGetValuesByKeys)
-	OSDCompareOmap         OSDOpcode = OSDOpcode(osd.OmapCompare)
-	OSDSetOmapValues       OSDOpcode = OSDOpcode(osd.OmapSetValues)
-	OSDSetOmapHeader       OSDOpcode = OSDOpcode(osd.OmapSetHeader)
-	OSDClearOmap           OSDOpcode = OSDOpcode(osd.OmapClear)
-	OSDRemoveOmapKeys      OSDOpcode = OSDOpcode(osd.OmapRemoveKeys)
-	OSDRemoveOmapKeyRange  OSDOpcode = OSDOpcode(osd.OmapRemoveKeyRange)
+	OSDGetOmapKeys         OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetKeys)
+	OSDGetOmapValues       OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetValues)
+	OSDGetOmapHeader       OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetHeader)
+	OSDGetOmapValuesByKeys OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetValuesByKeys)
+	OSDCompareOmap         OSDOpcode = OSDOpcode(ceph.OSDOpOmapCompare)
+	OSDSetOmapValues       OSDOpcode = OSDOpcode(ceph.OSDOpOmapSetValues)
+	OSDSetOmapHeader       OSDOpcode = OSDOpcode(ceph.OSDOpOmapSetHeader)
+	OSDClearOmap           OSDOpcode = OSDOpcode(ceph.OSDOpOmapClear)
+	OSDRemoveOmapKeys      OSDOpcode = OSDOpcode(ceph.OSDOpOmapRemoveKeys)
+	OSDRemoveOmapKeyRange  OSDOpcode = OSDOpcode(ceph.OSDOpOmapRemoveKeyRange)
 )
 
 // OSDOmapEntry is one SetOmapValues key/value pair. Key holds length-aware

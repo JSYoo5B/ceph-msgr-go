@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 	"testing"
@@ -131,7 +132,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			if binary.LittleEndian.Uint32(sent.Front[offset:]) != want {
 				t.Fatalf("SET_CHUNK request flags %#x, want %#x", binary.LittleEndian.Uint32(sent.Front[offset:]), want)
 			}
-			packed := binary.LittleEndian.AppendUint16(nil, osd.SetChunk)
+			packed := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpSetChunk)
 			packed = binary.LittleEndian.AppendUint32(packed, osd.OpWithReference)
 			if !bytes.Contains(sent.Front, append(packed, make([]byte, 28)...)) || !bytes.Contains(sent.Data, []byte("chunk-target")) || binary.LittleEndian.Uint64(sent.Data[8:]) != 8 {
 				t.Fatal("SET_CHUNK operation or indata not transmitted", sent.Data)

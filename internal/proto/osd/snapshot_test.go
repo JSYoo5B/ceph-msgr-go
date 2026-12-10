@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -44,7 +45,7 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 
 	w := oracleRequest()
 	w.MTimeSeconds = 1
-	w.Operations = []Operation{{Code: WriteFull, Length: 2, Data: []byte("v2")}}
+	w.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte("v2")}}
 	w.SnapSeq, w.Snaps, w.OrderSnap = 7, []uint64{7, 4, 2}, true
 	if m, err = EncodeRequest(w, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
@@ -55,7 +56,7 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 	}
 
 	rb := oracleRequest()
-	rb.Operations = []Operation{{Code: Rollback, Snap: 4}}
+	rb.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4}}
 	rb.SnapSeq, rb.Snaps = 7, []uint64{7, 4, 2}
 	if m, err = EncodeRequest(rb, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 	}
 
 	ls := oracleRequest()
-	ls.Operations = []Operation{{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 512}}}
+	ls.Operations = []Operation{{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 512}}}
 	if m, err = EncodeRequest(ls, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
 	}
@@ -95,12 +96,12 @@ func TestSnapshotRequestRefusalsBeforeEncoding(t *testing.T) {
 	}
 	write := func(edit func(*Request)) Request {
 		r := oracleRequest()
-		r.Operations = []Operation{{Code: Write, Length: 1, Data: []byte{1}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}}
 		edit(&r)
 		return r
 	}
-	rollback := Operation{Code: Rollback, Snap: 4}
-	list := Operation{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}
+	rollback := Operation{Code: ceph.OSDOpRollback, Snap: 4}
+	list := Operation{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}
 	for _, tc := range []struct {
 		name string
 		r    Request
@@ -117,30 +118,30 @@ func TestSnapshotRequestRefusalsBeforeEncoding(t *testing.T) {
 		{"snap above seq", write(func(r *Request) { r.SnapSeq, r.Snaps = 3, []uint64{4} }), ErrRequest},
 		{"trailing zero snap", write(func(r *Request) { r.SnapSeq, r.Snaps = 5, []uint64{5, 0} }), ErrRequest},
 		{"seq above MAXSNAP", write(func(r *Request) { r.SnapSeq = NoSnap }), ErrRequest},
-		{"rollback with another op", write(func(r *Request) { r.Operations = []Operation{{Code: AssertVersion, Version: 1}, rollback} }), ErrOperation},
-		{"rollback to snap 0", write(func(r *Request) { r.Operations = []Operation{{Code: Rollback}} }), ErrRequest},
-		{"rollback above MAXSNAP", write(func(r *Request) { r.Operations = []Operation{{Code: Rollback, Snap: NoSnap}} }), ErrRequest},
-		{"FAILOK rollback", write(func(r *Request) { r.Operations = []Operation{{Code: Rollback, Snap: 4, Flags: OpFailOK}} }), ErrOperation},
-		{"rollback with data", write(func(r *Request) { r.Operations = []Operation{{Code: Rollback, Snap: 4, Data: []byte{1}}} }), ErrRequest},
-		{"rollback with extent", write(func(r *Request) { r.Operations = []Operation{{Code: Rollback, Snap: 4, Offset: 1}} }), ErrRequest},
+		{"rollback with another op", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpAssertVersion, Version: 1}, rollback} }), ErrOperation},
+		{"rollback to snap 0", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback}} }), ErrRequest},
+		{"rollback above MAXSNAP", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: NoSnap}} }), ErrRequest},
+		{"FAILOK rollback", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Flags: OpFailOK}} }), ErrOperation},
+		{"rollback with data", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Data: []byte{1}}} }), ErrRequest},
+		{"rollback with extent", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Offset: 1}} }), ErrRequest},
 		{"rollback with listing budget", write(func(r *Request) {
-			r.Operations = []Operation{{Code: Rollback, Snap: 4, ListSnaps: ListSnapsInput{MaxOutputBytes: 1}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, ListSnaps: ListSnapsInput{MaxOutputBytes: 1}}}
 		}), ErrRequest},
-		{"listing with another op", read(func(r *Request) { r.Operations = []Operation{list, {Code: Stat}} }), ErrOperation},
+		{"listing with another op", read(func(r *Request) { r.Operations = []Operation{list, {Code: ceph.OSDOpStat}} }), ErrOperation},
 		{"listing at a snapshot", read(func(r *Request) { r.Operations = []Operation{list}; r.ReadSnap = 4 }), ErrRequest},
-		{"listing without budget", read(func(r *Request) { r.Operations = []Operation{{Code: ListSnaps}} }), ErrRequest},
+		{"listing without budget", read(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpListSnaps}} }), ErrRequest},
 		{"listing budget above frame", read(func(r *Request) {
-			r.Operations = []Operation{{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 1025}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 1025}}}
 		}), ErrRequest},
 		{"FAILOK listing", read(func(r *Request) {
-			r.Operations = []Operation{{Code: ListSnaps, Flags: OpFailOK, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, Flags: OpFailOK, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}}
 		}), ErrOperation},
 		{"listing with snap id", read(func(r *Request) {
-			r.Operations = []Operation{{Code: ListSnaps, Snap: 1, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, Snap: 1, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}}
 		}), ErrRequest},
-		{"snap id on another opcode", read(func(r *Request) { r.Operations = []Operation{{Code: Stat, Snap: 1}} }), ErrRequest},
+		{"snap id on another opcode", read(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpStat, Snap: 1}} }), ErrRequest},
 		{"listing budget on another opcode", read(func(r *Request) {
-			r.Operations = []Operation{{Code: Stat, ListSnaps: ListSnapsInput{MaxOutputBytes: 1}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpStat, ListSnaps: ListSnapsInput{MaxOutputBytes: 1}}}
 		}), ErrRequest},
 		{"snaps beyond the frame", write(func(r *Request) {
 			r.SnapSeq = 1 << 20
@@ -168,7 +169,7 @@ func TestSnapshotRequestRefusalsBeforeEncoding(t *testing.T) {
 	}
 	classRead := read(func(r *Request) {
 		r.ReadSnap = MaxSnap
-		r.Operations = []Operation{{Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
 	})
 	if _, err := EncodeRequest(classRead, oracleFeatures, 1024); err != nil {
 		t.Fatal("read-mode CALL at a snapshot refused", err)
@@ -236,15 +237,15 @@ func TestDecodeSnapListBoundaries(t *testing.T) {
 }
 
 func TestSnapshotReplyValidation(t *testing.T) {
-	rollback := Operation{Code: Rollback, Snap: 4}
-	if err := ValidateRollbackReply(rollback, OperationResult{Code: Rollback, Snap: 4}); err != nil {
+	rollback := Operation{Code: ceph.OSDOpRollback, Snap: 4}
+	if err := ValidateRollbackReply(rollback, OperationResult{Code: ceph.OSDOpRollback, Snap: 4}); err != nil {
 		t.Fatal("rollback echo rejected", err)
 	}
 	for _, reply := range []OperationResult{
-		{Code: Rollback, Snap: 5},
-		{Code: Rollback, Snap: 4, PayloadLength: 1, Data: []byte{1}},
-		{Code: Rollback, Snap: 4, Length: 1},
-		{Code: Write, Snap: 4},
+		{Code: ceph.OSDOpRollback, Snap: 5},
+		{Code: ceph.OSDOpRollback, Snap: 4, PayloadLength: 1, Data: []byte{1}},
+		{Code: ceph.OSDOpRollback, Snap: 4, Length: 1},
+		{Code: ceph.OSDOpWrite, Snap: 4},
 	} {
 		if ValidateRollbackReply(rollback, reply) == nil {
 			t.Fatal("changed rollback reply accepted", reply)
@@ -255,22 +256,22 @@ func TestSnapshotReplyValidation(t *testing.T) {
 		t.Fatal("nonzero rollback union padding accepted")
 	}
 
-	list := Operation{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}
+	list := Operation{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}
 	data := encodeSnapList(2, 1, []Clone{{ID: NoSnap, Size: 1}}, 0, nil)
-	if err := ValidateListSnapsReply(list, OperationResult{Code: ListSnaps, PayloadLength: uint32(len(data)), Data: data}, true); err != nil {
+	if err := ValidateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps, PayloadLength: uint32(len(data)), Data: data}, true); err != nil {
 		t.Fatal("listing reply rejected", err)
 	}
-	if err := ValidateListSnapsReply(list, OperationResult{Code: ListSnaps}, false); err != nil {
+	if err := ValidateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps}, false); err != nil {
 		t.Fatal("failed listing without output rejected", err)
 	}
 	for name, tc := range map[string]struct {
 		reply   OperationResult
 		success bool
 	}{
-		"over budget":         {OperationResult{Code: ListSnaps, PayloadLength: 65, Data: make([]byte, 65)}, true},
-		"failure with output": {OperationResult{Code: ListSnaps, PayloadLength: uint32(len(data)), Data: data}, false},
-		"empty success":       {OperationResult{Code: ListSnaps}, true},
-		"changed union":       {OperationResult{Code: ListSnaps, Offset: 1, PayloadLength: uint32(len(data)), Data: data}, true},
+		"over budget":         {OperationResult{Code: ceph.OSDOpListSnaps, PayloadLength: 65, Data: make([]byte, 65)}, true},
+		"failure with output": {OperationResult{Code: ceph.OSDOpListSnaps, PayloadLength: uint32(len(data)), Data: data}, false},
+		"empty success":       {OperationResult{Code: ceph.OSDOpListSnaps}, true},
+		"changed union":       {OperationResult{Code: ceph.OSDOpListSnaps, Offset: 1, PayloadLength: uint32(len(data)), Data: data}, true},
 	} {
 		if ValidateListSnapsReply(list, tc.reply, tc.success) == nil {
 			t.Errorf("%s: invalid listing reply accepted", name)

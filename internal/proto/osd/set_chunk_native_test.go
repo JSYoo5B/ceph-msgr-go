@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -127,7 +128,7 @@ func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
 				// both the native data segment and the native decoded fields.
 				input := appendSetChunkData(nil, shape.input)
 				ops := f.Decoded.Operations
-				if len(ops) != 1 || ops[0].Code != SetChunk || ops[0].Flags != shape.flags || ops[0].PayloadLen != uint32(len(input)) ||
+				if len(ops) != 1 || ops[0].Code != ceph.OSDOpSetChunk || ops[0].Flags != shape.flags || ops[0].PayloadLen != uint32(len(input)) ||
 					ops[0].Union != fmt.Sprintf("%056x", 0) || ops[0].Input != hex.EncodeToString(input) || !bytes.Equal(data, input) {
 					t.Fatal("native SET_CHUNK operation or indata differs from the model")
 				}
@@ -136,7 +137,7 @@ func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
 					d.Key != shape.input.Target.Key || d.Namespace != shape.input.Target.Namespace || d.Hash != -1 || d.Object != shape.input.TargetObject || d.Offset != shape.input.TargetOffset {
 					t.Fatalf("native decoded SET_CHUNK fields differ: %+v", d)
 				}
-				packed := binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(nil, 1), SetChunk)
+				packed := binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(nil, 1), ceph.OSDOpSetChunk)
 				packed = binary.LittleEndian.AppendUint32(packed, shape.flags)
 				packed = append(packed, make([]byte, 28)...)
 				packed = binary.LittleEndian.AppendUint32(packed, uint32(len(input)))

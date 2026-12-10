@@ -57,7 +57,7 @@ func TestWatcherDecodeBoundsAndVersioning(t *testing.T) {
 }
 
 func TestWatcherOperationAdmissionAndReplyBudget(t *testing.T) {
-	input := Operation{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}
+	input := Operation{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}
 	mode, n, err := ValidateOperations([]Operation{input}, 1024)
 	if err != nil || mode != FlagRead || n != 0 {
 		t.Fatal(mode, n, err)
@@ -74,14 +74,14 @@ func TestWatcherOperationAdmissionAndReplyBudget(t *testing.T) {
 			t.Fatal("invalid listing admitted", op)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: Stat}, input}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat}, input}, 1024); !errors.Is(err, ErrOperation) {
 		t.Fatal("compound admitted", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: Stat, ListWatchers: input.ListWatchers}}, 1024); err == nil {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, ListWatchers: input.ListWatchers}}, 1024); err == nil {
 		t.Fatal("inactive input admitted")
 	}
 	data := watcherBytes(2, false)
-	reply := OperationResult{Code: ListWatchers, PayloadLength: uint32(len(data)), Data: data}
+	reply := OperationResult{Code: ceph.OSDOpListWatchers, PayloadLength: uint32(len(data)), Data: data}
 	if err := ValidateListWatchersReply(input, reply, true); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestWatcherOperationAdmissionAndReplyBudget(t *testing.T) {
 	if err := ValidateListWatchersReply(input, reply, false); err == nil {
 		t.Fatal("failed listing output accepted")
 	}
-	reply = OperationResult{Code: ListWatchers}
+	reply = OperationResult{Code: ceph.OSDOpListWatchers}
 	if err := ValidateListWatchersReply(input, reply, false); err != nil {
 		t.Fatal("signed refusal rejected", err)
 	}

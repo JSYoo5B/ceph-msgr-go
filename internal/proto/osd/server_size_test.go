@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ func messageBytes(m message.Message) uint32 {
 // message, then again with the limit at exactly its header and segments
 // (accepted) and one byte less (refused with ErrLimit).
 func TestServerEncodersBoundTheWholeMessage(t *testing.T) {
-	op := ReplyOperation{Code: Read, Result: 0, Output: []byte("0123456789abcdef")}
+	op := ReplyOperation{Code: ceph.OSDOpRead, Result: 0, Output: []byte("0123456789abcdef")}
 	redirect := &Redirect{Locator: Locator{Pool: 9, Hash: -1, Namespace: "ns2"}, Object: "other-obj", LegacyInstructions: []byte{1}}
 	cursor := PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snap: NoSnap}
 	for name, encode := range map[string]func(uint32) (message.Message, error){

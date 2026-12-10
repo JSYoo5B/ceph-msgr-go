@@ -95,7 +95,7 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 }
 
 func watchNativeOperation(name string) Operation {
-	op := Operation{Code: Watch, Watch: WatchInput{Cookie: 71, Generation: 7, Action: WatchRegister}}
+	op := Operation{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 71, Generation: 7, Action: WatchRegister}}
 	switch name {
 	case "register":
 		op.Watch.TimeoutSeconds = 37
@@ -107,9 +107,9 @@ func watchNativeOperation(name string) Operation {
 	case "reconnect":
 		op.Watch.Action = WatchReconnect
 	case "notify":
-		op = Operation{Code: Notify, Watch: WatchInput{Cookie: 71, ProtocolVersion: 1, TimeoutSeconds: 3}, Data: []byte{0, 'h', 'e', 'l', 'l', 'o', 255}}
+		op = Operation{Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 71, ProtocolVersion: 1, TimeoutSeconds: 3}, Data: []byte{0, 'h', 'e', 'l', 'l', 'o', 255}}
 	case "ack":
-		op = Operation{Code: NotifyAck, Watch: WatchInput{Cookie: 71, NotifyID: 99}, Data: []byte{0, 'a', 'c', 'k', 255}}
+		op = Operation{Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 71, NotifyID: 99}, Data: []byte{0, 'a', 'c', 'k', 255}}
 	}
 	return op
 }

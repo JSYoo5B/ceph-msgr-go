@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -25,9 +26,9 @@ var tierOpNativeShapes = []struct {
 	flags uint64
 	write bool
 }{
-	{"promote", TierPromote, FlagWrite, true},
-	{"flush", TierFlush, FlagRead | FlagIgnoreCache | FlagIgnoreOverlay, false},
-	{"evict", TierEvict, FlagRead | FlagIgnoreCache | FlagIgnoreOverlay, false},
+	{"promote", ceph.OSDOpTierPromote, FlagWrite, true},
+	{"flush", ceph.OSDOpTierFlush, FlagRead | FlagIgnoreCache | FlagIgnoreOverlay, false},
+	{"evict", ceph.OSDOpTierEvict, FlagRead | FlagIgnoreCache | FlagIgnoreOverlay, false},
 }
 
 type tierOpNativeProof struct {

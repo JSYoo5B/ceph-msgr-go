@@ -10,10 +10,10 @@ import (
 
 func omapNativeOperations() []Operation {
 	return []Operation{
-		{Code: OmapGetKeys, Omap: OmapInput{MaxOutputBytes: 64}},
-		{Code: OmapGetKeys, Omap: OmapInput{StartAfter: "a\x00\xff", MaxEntries: 2, MaxOutputBytes: 64}},
-		{Code: OmapGetValues, Omap: OmapInput{StartAfter: "a\x00\xff", Prefix: "b\x00\x80", MaxEntries: 2, MaxOutputBytes: 64}},
-		{Code: OmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"z", "b\x80", "", "a\x00\xff"}, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{StartAfter: "a\x00\xff", MaxEntries: 2, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{StartAfter: "a\x00\xff", Prefix: "b\x00\x80", MaxEntries: 2, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"z", "b\x80", "", "a\x00\xff"}, MaxOutputBytes: 64}},
 	}
 }
 
@@ -47,9 +47,9 @@ func TestDecodeFreshNativeOmapReplies(t *testing.T) {
 		ops  []Operation
 	}{
 		{"omap-native-reply-v6-read-mixed", omapNativeOperations()},
-		{"omap-native-reply-v6-keys-final", []Operation{{Code: OmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}}},
-		{"omap-native-reply-v6-vals-empty", []Operation{{Code: OmapGetValues, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 64}}}},
-		{"omap-native-reply-v6-bykeys-empty-value", []Operation{{Code: OmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"a\x00\xff"}, MaxOutputBytes: 64}}}},
+		{"omap-native-reply-v6-keys-final", []Operation{{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}}},
+		{"omap-native-reply-v6-vals-empty", []Operation{{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 64}}}},
+		{"omap-native-reply-v6-bykeys-empty-value", []Operation{{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"a\x00\xff"}, MaxOutputBytes: 64}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)

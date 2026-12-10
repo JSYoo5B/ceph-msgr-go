@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -12,7 +13,7 @@ import (
 )
 
 func compoundChecksumOperation() Operation {
-	return Operation{Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}}
+	return Operation{Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}}
 }
 
 func compoundChecksumData(algorithm uint8, values ...uint64) []byte {
@@ -33,14 +34,14 @@ func compoundChecksumReply(ops []Operation) Reply {
 	for i, op := range ops {
 		got := OperationResult{Code: op.Code, Flags: op.Flags, Offset: op.Offset, Length: op.Length, TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence}
 		switch op.Code {
-		case Checksum:
+		case ceph.OSDOpChecksum:
 			got.Checksum = ChecksumResult{Type: op.Checksum.Type, ChunkSize: op.Checksum.ChunkSize}
 			got.Data = compoundChecksumData(op.Checksum.Type, 11, 22)
-		case Stat:
+		case ceph.OSDOpStat:
 			got.Data = make([]byte, 16)
-		case Read:
+		case ceph.OSDOpRead:
 			got.Data = bytes.Repeat([]byte{0x80}, int(op.Length))
-		case AssertVersion:
+		case ceph.OSDOpAssertVersion:
 			got.Length = op.Version
 		}
 		got.PayloadLength = uint32(len(got.Data))
@@ -51,11 +52,11 @@ func compoundChecksumReply(ops []Operation) Reply {
 
 func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 	op := compoundChecksumOperation()
-	ops := []Operation{op, {Code: Stat}, {Code: Read, Length: 4}, {Code: AssertVersion, Version: 7}, {Code: CompareExtent, Length: 4, Data: []byte{0, 255, 128, 1}}}
+	ops := []Operation{op, {Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Length: 4}, {Code: ceph.OSDOpAssertVersion, Version: 7}, {Code: ceph.OSDOpCompareExtent, Length: 4, Data: []byte{0, 255, 128, 1}}}
 	if flags, input, err := ValidateOperations(ops, 1024); err != nil || flags != FlagRead || input != 8 {
 		t.Fatal("closed read-only vector refused", flags, input, err)
 	}
-	for _, extra := range []Operation{{Code: WriteFull, Length: 1, Data: []byte{1}}, {Code: Call, Class: ClassInput{Mode: ClassRead}}, {Code: GetXattrs}, {Code: MapExt}, {Code: SparseRead}, {Code: Watch}, {Code: ListSnaps}} {
+	for _, extra := range []Operation{{Code: ceph.OSDOpWriteFull, Length: 1, Data: []byte{1}}, {Code: ceph.OSDOpCall, Class: ClassInput{Mode: ClassRead}}, {Code: ceph.OSDOpGetXattrs}, {Code: ceph.OSDOpMapExt}, {Code: ceph.OSDOpSparseRead}, {Code: ceph.OSDOpWatch}, {Code: ceph.OSDOpListSnaps}} {
 		for _, vector := range [][]Operation{{op, extra}, {extra, op}} {
 			if _, _, err := ValidateOperations(vector, 1024); !errors.Is(err, ErrOperation) {
 				t.Fatal("unsupported compound member admitted", extra.Code, err)
@@ -63,7 +64,7 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 		}
 	}
 	for _, index := range []int{0, 1} {
-		bad := []Operation{op, {Code: Stat}}
+		bad := []Operation{op, {Code: ceph.OSDOpStat}}
 		bad[index].Flags |= OpFailOK
 		if _, _, err := ValidateOperations(bad, 1024); !errors.Is(err, ErrOperation) {
 			t.Fatal("FAILOK admitted", index, err)
@@ -71,15 +72,15 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 	}
 	long := op
 	long.Length, long.Checksum.ChunkSize = 90, 0
-	if _, _, err := ValidateOperations([]Operation{long, {Code: Read, Length: 10}}, 100); err != nil {
+	if _, _, err := ValidateOperations([]Operation{long, {Code: ceph.OSDOpRead, Length: 10}}, 100); err != nil {
 		t.Fatal("exact logical work bound refused", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{long, {Code: Read, Length: 11}}, 100); !errors.Is(err, wire.ErrLimit) {
+	if _, _, err := ValidateOperations([]Operation{long, {Code: ceph.OSDOpRead, Length: 11}}, 100); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("aggregate logical work bound ignored", err)
 	}
 	many := make([]Operation, 16)
 	for i := range many {
-		many[i] = Operation{Code: Checksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumXXHash64}}
+		many[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumXXHash64}}
 	}
 	if _, _, err := ValidateOperations(many, 127); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("aggregate seed input bound ignored", err)
@@ -92,7 +93,7 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 }
 
 func TestChecksumCompoundRequestScopeAndStandaloneUnchanged(t *testing.T) {
-	base := Request{Operations: []Operation{compoundChecksumOperation(), {Code: Stat}}}
+	base := Request{Operations: []Operation{compoundChecksumOperation(), {Code: ceph.OSDOpStat}}}
 	for _, edit := range []func(*Request){
 		func(r *Request) { r.ReadSnap = 3 }, func(r *Request) { r.BalanceReads = true },
 		func(r *Request) { r.LocalizeReads = true }, func(r *Request) { r.RetryAttempt = 1 },
@@ -115,7 +116,7 @@ func TestChecksumCompoundRequestScopeAndStandaloneUnchanged(t *testing.T) {
 }
 
 func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
-	ops := []Operation{{Code: Checksum, Length: 4, Checksum: ChecksumInput{Type: ChecksumCRC32C, Seed: 0x12345678}}, {Code: CompareExtent, Length: 3, Data: []byte{0, 255, 128}}, {Code: Checksum, Length: 4, Checksum: ChecksumInput{Type: ChecksumXXHash64, Seed: 0xfedcba9876543210}}}
+	ops := []Operation{{Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: ChecksumCRC32C, Seed: 0x12345678}}, {Code: ceph.OSDOpCompareExtent, Length: 3, Data: []byte{0, 255, 128}}, {Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: ChecksumXXHash64, Seed: 0xfedcba9876543210}}}
 	base := Request{MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "object", Operations: ops}
 	v6 := featureObjectLocator | featurePGID64
 	v8 := v6 | featureNewOSDOp | featureResendOnSplitMask
@@ -153,7 +154,7 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 			budget := base
 			budget.Operations = make([]Operation, 16)
 			for i := range budget.Operations {
-				budget.Operations[i] = Operation{Code: Checksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumCRC32C}}
+				budget.Operations[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumCRC32C}}
 			}
 			if _, _, err := ValidateOperations(budget.Operations, 950); err != nil {
 				t.Fatal("reply-only bound failed request validation", err)
@@ -169,7 +170,7 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 }
 
 func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
-	ops := []Operation{compoundChecksumOperation(), {Code: AssertVersion, Version: 9}, {Code: Read, Length: 4}, compoundChecksumOperation()}
+	ops := []Operation{compoundChecksumOperation(), {Code: ceph.OSDOpAssertVersion, Version: 9}, {Code: ceph.OSDOpRead, Length: 4}, compoundChecksumOperation()}
 	valid := compoundChecksumReply(ops)
 	valid.Result, valid.Operations[1].Result = -75, -75
 	for i := 2; i < len(valid.Operations); i++ {
@@ -223,7 +224,7 @@ func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
 func TestChecksumCompoundTrimmedFailureAndFailingReadRawOutput(t *testing.T) {
 	checksum := compoundChecksumOperation()
 	checksum.Checksum.ChunkSize = 8
-	ops := []Operation{{Code: Read, Length: 4}, checksum, {Code: Stat}}
+	ops := []Operation{{Code: ceph.OSDOpRead, Length: 4}, checksum, {Code: ceph.OSDOpStat}}
 	r := compoundChecksumReply(ops)
 	r.Result, r.Operations[1].Result, r.Operations[1].Length = -22, -22, 4
 	r.Operations[1].Data, r.Operations[1].PayloadLength = nil, 0
@@ -231,7 +232,7 @@ func TestChecksumCompoundTrimmedFailureAndFailingReadRawOutput(t *testing.T) {
 	if err := ValidateChecksumCompoundReply(ops, r); err != nil || len(r.Operations[0].Data) != 4 {
 		t.Fatal("unaligned trimmed error lost earlier read", err)
 	}
-	ops = []Operation{compoundChecksumOperation(), {Code: Read, Length: 4}, {Code: Stat}}
+	ops = []Operation{compoundChecksumOperation(), {Code: ceph.OSDOpRead, Length: 4}, {Code: ceph.OSDOpStat}}
 	r = compoundChecksumReply(ops)
 	r.Result, r.Operations[1].Result, r.Operations[1].Length = -5, -5, 0
 	r.Operations[2].Data, r.Operations[2].PayloadLength = nil, 0

@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -34,7 +35,7 @@ func TestScrubListArgumentAndEnvelope(t *testing.T) {
 			t.Fatal("invalid scrub listing admitted", err)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ScrubList}}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpScrubList}}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
 		t.Fatal("SCRUBLS admitted in an object vector", err)
 	}
 }
@@ -55,15 +56,15 @@ func TestScrubListResultDecodingAndReply(t *testing.T) {
 		t.Fatal("value count above MaxReturn admitted", err)
 	}
 	r := ScrubListRequest{MapEpoch: 1, PG: PG{Pool: 7, Seed: 3}, MaxReturn: 2, MaxOutputBytes: 1024}
-	op := OperationResult{Code: ScrubList, PayloadLength: uint32(len(e.Data)), Data: e.Data}
+	op := OperationResult{Code: ceph.OSDOpScrubList, PayloadLength: uint32(len(e.Data)), Data: e.Data}
 	if err := ValidateScrubListReply(r, Reply{PG: r.PG, Operations: []OperationResult{op}}, false); err != nil {
 		t.Fatal(err)
 	}
-	refused := Reply{PG: r.PG, Result: -2, Operations: []OperationResult{{Code: ScrubList}}}
+	refused := Reply{PG: r.PG, Result: -2, Operations: []OperationResult{{Code: ceph.OSDOpScrubList}}}
 	if err := ValidateScrubListReply(r, refused, false); err != nil {
 		t.Fatal("ENOENT refusal", err)
 	}
-	refused.Operations[0].Code = PGNLS
+	refused.Operations[0].Code = ceph.OSDOpPGNLS
 	if err := ValidateScrubListReply(r, refused, false); err == nil {
 		t.Fatal("a foreign opcode was accepted")
 	}

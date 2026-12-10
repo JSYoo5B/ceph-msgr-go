@@ -76,7 +76,7 @@ func TestPGListV8ExplicitPGHashLocatorIncarnationAndRawCursor(t *testing.T) {
 	if loc.Pool != int64(r.PG.Pool) || loc.Hash != int64(r.PG.Seed) || loc.Key != "" || loc.Namespace != r.Namespace {
 		t.Fatal("empty-oid explicit-hash locator variant", loc)
 	}
-	if d.String() != "" || d.U16() != 1 || d.U16() != PGNLS || d.U32() != 0 {
+	if d.String() != "" || d.U16() != 1 || d.U16() != ceph.OSDOpPGNLS || d.U32() != 0 {
 		t.Fatal("not standalone PGNLS")
 	}
 	if d.U64() != r.Count || d.U32() != r.StartEpoch || d.U64() != 0 || d.U64() != 0 || d.U32() != uint32(len(r.Cursor)) {

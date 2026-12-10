@@ -9,35 +9,8 @@ import (
 // messages/MOSDOpReply.h, osd/osd_types.{h,cc}, and include/rados.h.
 // Those sources carry LGPL-2.1 notices; no native implementation is copied.
 const (
-	Read                uint16 = 0x1201
-	Stat                uint16 = 0x1202
-	AssertVersion       uint16 = 0x1208
-	CompareExtent       uint16 = 0x1220
-	OmapGetKeys         uint16 = 0x1211
-	OmapGetValues       uint16 = 0x1212
-	OmapGetHeader       uint16 = 0x1213
-	OmapGetValuesByKeys uint16 = 0x1214
-	OmapCompare         uint16 = 0x1219
-	OmapSetValues       uint16 = 0x2215
-	OmapSetHeader       uint16 = 0x2216
-	OmapClear           uint16 = 0x2217
-	OmapRemoveKeys      uint16 = 0x2218
-	OmapRemoveKeyRange  uint16 = 0x222c
-	GetXattr            uint16 = 0x1301
-	GetXattrs           uint16 = 0x1302
-	CompareXattr        uint16 = 0x1303
-	SetXattr            uint16 = 0x2301
-	RemoveXattr         uint16 = 0x2304
-	Write               uint16 = 0x2201
-	WriteFull           uint16 = 0x2202
-	WriteSame           uint16 = 0x2226
-	Truncate            uint16 = 0x2203
-	Zero                uint16 = 0x2204
-	Delete              uint16 = 0x2205
-	Append              uint16 = 0x2206
-	Create              uint16 = 0x220d
-	OpExclusive         uint32 = 1
-	OpFailOK            uint32 = 2
+	OpExclusive uint32 = 1
+	OpFailOK    uint32 = 2
 	// OpFadvise* are include/rados.h CEPH_OSD_OP_FLAG_FADVISE_* cache hints.
 	// They pass unchanged to the object store on the data paths that take
 	// per-op flags; the OSD may add DONTNEED to a write itself.

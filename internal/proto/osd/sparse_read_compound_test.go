@@ -13,11 +13,11 @@ import (
 )
 
 func compoundSparse(offset, length uint64) Operation {
-	return Operation{Code: SparseRead, Offset: offset, Length: length, SparseRead: SparseReadInput{MaxOutputBytes: 4096}}
+	return Operation{Code: ceph.OSDOpSparseRead, Offset: offset, Length: length, SparseRead: SparseReadInput{MaxOutputBytes: 4096}}
 }
 
 func compoundRead(offset, length uint64) Operation {
-	return Operation{Code: Read, Offset: offset, Length: length}
+	return Operation{Code: ceph.OSDOpRead, Offset: offset, Length: length}
 }
 
 // The admitted inventory mirrors the native request layouts; the encoder
@@ -64,22 +64,22 @@ func TestSparseReadCompoundAdmittedAcrossEncoders(t *testing.T) {
 func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 	sparse := compoundSparse(0, 64)
 	others := map[string]Operation{
-		"stat":          {Code: Stat},
-		"assert":        {Code: AssertVersion, Version: 9},
-		"cmpext":        {Code: CompareExtent, Length: 1, Data: []byte{1}},
-		"getxattr":      {Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
-		"cmpxattr":      {Code: CompareXattr, Data: []byte{1}, Xattr: XattrInput{Name: "a", ComparisonOp: 1, ComparisonMode: 1}},
-		"omap-header":   {Code: OmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
-		"checksum":      {Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
-		"mapext":        {Code: MapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}},
-		"write":         {Code: Write, Length: 1, Data: []byte{1}},
-		"writefull":     {Code: WriteFull, Length: 1, Data: []byte{1}},
-		"zero":          {Code: Zero, Length: 1},
-		"truncate":      {Code: Truncate},
-		"setxattr":      {Code: SetXattr, Data: []byte{1}, Xattr: XattrInput{Name: "a"}},
-		"call-read":     {Code: Call, Class: ClassInput{Class: "lock", Method: "get_info", Mode: ClassRead, MaxOutputBytes: 64}},
-		"isdirty":       {Code: Isdirty},
-		"list-watchers": {Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 64}},
+		"stat":          {Code: ceph.OSDOpStat},
+		"assert":        {Code: ceph.OSDOpAssertVersion, Version: 9},
+		"cmpext":        {Code: ceph.OSDOpCompareExtent, Length: 1, Data: []byte{1}},
+		"getxattr":      {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
+		"cmpxattr":      {Code: ceph.OSDOpCompareXattr, Data: []byte{1}, Xattr: XattrInput{Name: "a", ComparisonOp: 1, ComparisonMode: 1}},
+		"omap-header":   {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
+		"checksum":      {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
+		"mapext":        {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}},
+		"write":         {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}},
+		"writefull":     {Code: ceph.OSDOpWriteFull, Length: 1, Data: []byte{1}},
+		"zero":          {Code: ceph.OSDOpZero, Length: 1},
+		"truncate":      {Code: ceph.OSDOpTruncate},
+		"setxattr":      {Code: ceph.OSDOpSetXattr, Data: []byte{1}, Xattr: XattrInput{Name: "a"}},
+		"call-read":     {Code: ceph.OSDOpCall, Class: ClassInput{Class: "lock", Method: "get_info", Mode: ClassRead, MaxOutputBytes: 64}},
+		"isdirty":       {Code: ceph.OSDOpIsdirty},
+		"list-watchers": {Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 64}},
 	}
 	for name, other := range others {
 		for _, ops := range [][]Operation{{sparse, other}, {other, sparse}, {compoundRead(0, 8), sparse, other}} {
@@ -105,16 +105,16 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 		ops  []Operation
 		want error
 	}{
-		"failok-sparse":   {[]Operation{{Code: SparseRead, Length: 8, Flags: OpFailOK, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrOperation},
-		"failok-read":     {[]Operation{sparse, {Code: Read, Length: 8, Flags: OpFailOK}}, ErrOperation},
-		"unknown-flag":    {[]Operation{sparse, {Code: Read, Length: 8, Flags: 0x80}}, ErrOperation},
-		"exclusive":       {[]Operation{sparse, {Code: Read, Length: 8, Flags: OpExclusive}}, ErrOperation},
-		"read-truncate":   {[]Operation{sparse, {Code: Read, Length: 8, TruncateSize: 4, TruncateSequence: 2}}, ErrRequest},
-		"sparse-truncate": {[]Operation{{Code: SparseRead, Length: 8, TruncateSize: 4, TruncateSequence: 2, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
-		"zero-length":     {[]Operation{{Code: SparseRead, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
-		"small-budget":    {[]Operation{{Code: SparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 7}}, compoundRead(0, 8)}, wire.ErrLimit},
-		"overflow":        {[]Operation{{Code: SparseRead, Offset: math.MaxUint64, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
-		"read-input":      {[]Operation{sparse, {Code: Read, Length: 1, Data: []byte{1}}}, ErrRequest},
+		"failok-sparse":   {[]Operation{{Code: ceph.OSDOpSparseRead, Length: 8, Flags: OpFailOK, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrOperation},
+		"failok-read":     {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpFailOK}}, ErrOperation},
+		"unknown-flag":    {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: 0x80}}, ErrOperation},
+		"exclusive":       {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpExclusive}}, ErrOperation},
+		"read-truncate":   {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, TruncateSize: 4, TruncateSequence: 2}}, ErrRequest},
+		"sparse-truncate": {[]Operation{{Code: ceph.OSDOpSparseRead, Length: 8, TruncateSize: 4, TruncateSequence: 2, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
+		"zero-length":     {[]Operation{{Code: ceph.OSDOpSparseRead, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
+		"small-budget":    {[]Operation{{Code: ceph.OSDOpSparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 7}}, compoundRead(0, 8)}, wire.ErrLimit},
+		"overflow":        {[]Operation{{Code: ceph.OSDOpSparseRead, Offset: math.MaxUint64, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
+		"read-input":      {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 1, Data: []byte{1}}}, ErrRequest},
 		"over-maximum":    {append(make([]Operation, 0, MaxOperations+1), sparseReadCompoundAdmitted()["maximum"]...), ErrRequest},
 	}
 	refused["over-maximum"] = struct {
@@ -134,7 +134,7 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 }
 
 func TestSparseReadCompoundAggregateBudgets(t *testing.T) {
-	ops := []Operation{{Code: SparseRead, Length: 60, SparseRead: SparseReadInput{MaxOutputBytes: 30}}, compoundRead(0, 40)}
+	ops := []Operation{{Code: ceph.OSDOpSparseRead, Length: 60, SparseRead: SparseReadInput{MaxOutputBytes: 30}}, compoundRead(0, 40)}
 	if _, _, err := ValidateOperations(ops, 100); err != nil {
 		t.Fatal("exact logical work bound refused", err)
 	}
@@ -142,7 +142,7 @@ func TestSparseReadCompoundAggregateBudgets(t *testing.T) {
 	if _, _, err := ValidateOperations(ops, 100); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("aggregate logical work bound ignored", err)
 	}
-	ops = []Operation{{Code: SparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 70}}, {Code: SparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 30}}}
+	ops = []Operation{{Code: ceph.OSDOpSparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 70}}, {Code: ceph.OSDOpSparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 30}}}
 	if _, _, err := ValidateOperations(ops, 100); err != nil {
 		t.Fatal("exact output budget refused", err)
 	}
@@ -153,7 +153,7 @@ func TestSparseReadCompoundAggregateBudgets(t *testing.T) {
 	// Each output budget also enters the enclosing reply-frame budget.
 	many := make([]Operation, 16)
 	for i := range many {
-		many[i] = Operation{Code: SparseRead, Length: 1, SparseRead: SparseReadInput{MaxOutputBytes: 56}}
+		many[i] = Operation{Code: ceph.OSDOpSparseRead, Length: 1, SparseRead: SparseReadInput{MaxOutputBytes: 56}}
 	}
 	if _, _, err := ValidateOperations(many, 1000); err != nil {
 		t.Fatal("request-side bound refused", err)
@@ -265,18 +265,18 @@ func TestSparseReadCompoundReplicaReadFlags(t *testing.T) {
 func TestSparseReadCompoundReplicaReadKeepsRefusals(t *testing.T) {
 	sparse := compoundSparse(0, 64)
 	for name, ops := range map[string][]Operation{
-		"mapext":      {{Code: MapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}, compoundRead(0, 8)},
-		"sparse-map":  {sparse, {Code: MapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}},
-		"stat":        {sparse, {Code: Stat}},
-		"checksum":    {sparse, {Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}}},
-		"isdirty":     {sparse, {Code: Isdirty}},
-		"undirty":     {sparse, {Code: Undirty}},
-		"getxattr":    {sparse, {Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
-		"write":       {sparse, {Code: Write, Length: 1, Data: []byte{1}}},
-		"failok":      {{Code: SparseRead, Length: 8, Flags: OpFailOK, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)},
-		"read-trunc":  {sparse, {Code: Read, Length: 8, TruncateSize: 4, TruncateSequence: 2}},
-		"exclusive":   {sparse, {Code: Read, Length: 8, Flags: OpExclusive}},
-		"read-failok": {sparse, {Code: Read, Length: 8, Flags: OpFailOK}},
+		"mapext":      {{Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}, compoundRead(0, 8)},
+		"sparse-map":  {sparse, {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}},
+		"stat":        {sparse, {Code: ceph.OSDOpStat}},
+		"checksum":    {sparse, {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}}},
+		"isdirty":     {sparse, {Code: ceph.OSDOpIsdirty}},
+		"undirty":     {sparse, {Code: ceph.OSDOpUndirty}},
+		"getxattr":    {sparse, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
+		"write":       {sparse, {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}},
+		"failok":      {{Code: ceph.OSDOpSparseRead, Length: 8, Flags: OpFailOK, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)},
+		"read-trunc":  {sparse, {Code: ceph.OSDOpRead, Length: 8, TruncateSize: 4, TruncateSequence: 2}},
+		"exclusive":   {sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpExclusive}},
+		"read-failok": {sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpFailOK}},
 	} {
 		for _, snap := range []uint64{0, 3} {
 			for _, edit := range []func(*Request){
@@ -314,10 +314,10 @@ func sparseReadCompoundReply(ops []Operation) Reply {
 	for i, op := range ops {
 		got := OperationResult{Code: op.Code, Flags: op.Flags, Offset: op.Offset, Length: op.Length}
 		switch op.Code {
-		case SparseRead:
+		case ceph.OSDOpSparseRead:
 			got.Length = 4
 			got.Data = sparseReadCompoundData([]Extent{{Offset: op.Offset, Length: 4}}, []byte{0, 255, 'A', '\n'})
-		case Read:
+		case ceph.OSDOpRead:
 			got.Data = bytes.Repeat([]byte{0x80}, int(op.Length))
 		}
 		got.PayloadLength = uint32(len(got.Data))
@@ -367,7 +367,7 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 		"prefix-failok": func(r *Reply) {
 			r.Operations[0].Flags |= OpFailOK
 		},
-		"code": func(r *Reply) { r.Operations[1].Code = Stat },
+		"code": func(r *Reply) { r.Operations[1].Code = ceph.OSDOpStat },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := copyReply(failed)
@@ -399,8 +399,8 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 	// A failed READ zeroes its length but may keep bounded bytes it read.
 	readFail := sparseReadCompoundReply(ops)
 	readFail.Result, readFail.Operations[1].Result, readFail.Operations[1].Length = -5, -5, 0
-	readFail.Operations[2] = OperationResult{Code: SparseRead, Offset: 128, Length: 64}
-	readFail.Operations[3] = OperationResult{Code: Read, Offset: 0, Length: 4}
+	readFail.Operations[2] = OperationResult{Code: ceph.OSDOpSparseRead, Offset: 128, Length: 64}
+	readFail.Operations[3] = OperationResult{Code: ceph.OSDOpRead, Offset: 0, Length: 4}
 	if err := ValidateSparseReadCompoundReply(ops, readFail); err != nil {
 		t.Fatal("bounded failing-read output rejected", err)
 	}

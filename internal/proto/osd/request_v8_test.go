@@ -16,13 +16,13 @@ func nativeV8Request(kind string) V8Request {
 	r := V8Request{Request: Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "v8-codec", Hash: 0x11223344}, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}
 	switch kind {
 	case "read":
-		r.Operations = []Operation{{Code: Stat}, {Code: Read, Offset: 2, Length: 4}}
+		r.Operations = []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 4}}
 	case "mutation":
-		r.Operations = []Operation{{Code: Create, Flags: OpExclusive}, {Code: Write, Offset: 2, Length: 4, Data: []byte{0, 255, 'A', '\n'}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpCreate, Flags: OpExclusive}, {Code: ceph.OSDOpWrite, Offset: 2, Length: 4, Data: []byte{0, 255, 'A', '\n'}}}
 		r.MTimeSeconds = 1700000000
 		r.MTimeNanoseconds = 123456789
 	case "snapshot":
-		r.Operations = []Operation{{Code: WriteFull, Length: 4, Data: []byte("snap")}}
+		r.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: 4, Data: []byte("snap")}}
 		r.ClientInc = 99
 		r.MTimeSeconds = 1700000000
 		r.MTimeNanoseconds = 123456789
@@ -30,13 +30,13 @@ func nativeV8Request(kind string) V8Request {
 		r.Snaps = []uint64{7, 5, 2}
 		r.OrderSnap = true
 	case "checksum":
-		r.Operations = []Operation{{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, Seed: uint64(^uint32(0)), ChunkSize: 4}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, Seed: uint64(^uint32(0)), ChunkSize: 4}}}
 	case "shard":
 		r.PG.Seed = 0x55
 		r.Hash = 0xabcdef01
 		r.Shard = 3
 		r.ReadSnap = 5
-		r.Operations = []Operation{{Code: Stat}}
+		r.Operations = []Operation{{Code: ceph.OSDOpStat}}
 	default:
 		panic("unknown native v8 case")
 	}
@@ -71,7 +71,7 @@ func TestV8RequestValidatesTargetSnapshotAndWholeFrameBudget(t *testing.T) {
 	if err != nil || 41+len(m.Front) != 311 {
 		t.Fatal("exact v8 request frame budget", len(m.Front), err)
 	}
-	r.Operations = []Operation{{Code: Read, Length: 600}, {Code: Read, Length: 600}}
+	r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 600}, {Code: ceph.OSDOpRead, Length: 600}}
 	if _, err := EncodeRequestV8(r, v8OracleFeatures, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("v8 aggregate reply escaped limit", err)
 	}

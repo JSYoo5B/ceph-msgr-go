@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // ISDIRTY and UNDIRTY operate on the committed object_info dirty flag, which an
 // ordinary WRITE/WRITEFULL/TRUNCATE/OMAP mutation sets and the cache-tier flush
 // path clears. They are independently translated from Ceph v20.2.4, commit
@@ -30,10 +32,6 @@ package osd
 // SET_CHUNK (set_chunk.go) and the TIER_* operations (tier_op.go) are separate
 // manifest contracts, although TIER_FLUSH and TIER_EVICT clear the dirty flag
 // of the object they act on.
-const (
-	Isdirty uint16 = 0x121d
-	Undirty uint16 = 0x221c
-)
 
 // validateDirtyOperation admits a standalone inputless ISDIRTY or UNDIRTY. It
 // mirrors the UNSET_MANIFEST shape: no flags, no extent fields, no data and no
@@ -48,7 +46,7 @@ func validateDirtyOperation(op Operation, total int) (uint64, error) {
 		op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) {
 		return 0, ErrOperation
 	}
-	if op.Code == Isdirty {
+	if op.Code == ceph.OSDOpIsdirty {
 		return FlagRead, nil
 	}
 	return FlagWrite, nil

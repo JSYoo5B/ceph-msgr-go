@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -12,7 +13,6 @@ import (
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h:257,
 // osdc/Objecter.h:516-568,618-621 and osd/PrimaryLogPG.cc:5931-6024.
 // No upstream implementation is copied.
-const SparseRead uint16 = 0x1205
 
 // SparseReadInput bounds the entire encoded extent map and byte buffer. The
 // budget is local and includes the two four-byte counts.
@@ -76,10 +76,10 @@ func DecodeSparseRead(data []byte) (SparseReadResult, error) {
 }
 
 func ValidateSparseReadReply(requested Operation, reply OperationResult, success bool) error {
-	if requested.Code != SparseRead {
+	if requested.Code != ceph.OSDOpSparseRead {
 		return ErrOperation
 	}
-	if reply.Code != SparseRead || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || reply.PayloadLength > requested.SparseRead.MaxOutputBytes {
+	if reply.Code != ceph.OSDOpSparseRead || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || reply.PayloadLength > requested.SparseRead.MaxOutputBytes {
 		return errors.New("OSD sparse read reply differs from submitted extent or budget")
 	}
 	if !success {

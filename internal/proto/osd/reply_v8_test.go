@@ -21,7 +21,7 @@ func syntheticReplyV8(result int32, redirect bool) message.Message {
 	e.U32(8)
 	e.U32(12)
 	e.U32(2)
-	for i, code := range []uint16{Stat, Read} {
+	for i, code := range []uint16{ceph.OSDOpStat, ceph.OSDOpRead} {
 		e.U16(code)
 		e.U32(0)
 		if i == 0 {

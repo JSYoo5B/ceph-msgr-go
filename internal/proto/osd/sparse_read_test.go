@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"reflect"
 	"testing"
@@ -22,7 +23,7 @@ func sparseReadBytes(data []byte, extents ...Extent) []byte {
 }
 
 func TestSparseReadBoundsAndIsolation(t *testing.T) {
-	op := Operation{Code: SparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}
+	op := Operation{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}
 	if flags, n, err := ValidateOperations([]Operation{op}, 1024); err != nil || flags != FlagRead || n != 0 {
 		t.Fatal(flags, n, err)
 	}
@@ -42,10 +43,10 @@ func TestSparseReadBoundsAndIsolation(t *testing.T) {
 			t.Fatal("accepted invalid sparse read", bad)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{op, {Code: Stat}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); !errors.Is(err, ErrOperation) {
 		t.Fatal("compound accepted", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: Stat, SparseRead: op.SparseRead}}, 1024); err == nil {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, SparseRead: op.SparseRead}}, 1024); err == nil {
 		t.Fatal("inactive budget accepted")
 	}
 	r := sparseReadNativeRequest()
@@ -86,7 +87,7 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 		}
 	}
 	requested := sparseReadNativeRequest().Operations[0]
-	reply := OperationResult{Code: SparseRead, Offset: 3, Length: 13, PayloadLength: uint32(len(valid)), Data: valid}
+	reply := OperationResult{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 13, PayloadLength: uint32(len(valid)), Data: valid}
 	if err := ValidateSparseReadReply(requested, reply, true); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 	if err := ValidateSparseReadReply(requested, reply, false); err == nil {
 		t.Fatal("failed output accepted")
 	}
-	empty := OperationResult{Code: SparseRead, Offset: 3, Length: 0, PayloadLength: 8, Data: sparseReadBytes(nil)}
+	empty := OperationResult{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 0, PayloadLength: 8, Data: sparseReadBytes(nil)}
 	if err := ValidateSparseReadReply(requested, empty, true); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 }
 
 func sparseReadNativeRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "sparse-read-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: SparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}}}
+	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "sparse-read-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}}}
 }
 
 func TestSparseReadRequestMatchesFreshNativeEncoder(t *testing.T) {

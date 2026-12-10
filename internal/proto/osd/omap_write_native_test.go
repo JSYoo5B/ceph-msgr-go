@@ -13,14 +13,14 @@ import (
 // byte order rather than a caller-supplied order.
 func omapWriteNativeOperations() []Operation {
 	return []Operation{
-		{Code: OmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
-		{Code: OmapSetValues, Omap: OmapInput{Entries: []OmapEntry{
+		{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{
 			{Key: "z", Value: []byte("Z")}, {Key: "b\x80", Value: []byte("\x00\xffA\n")},
 			{Key: ""}, {Key: "\x00", Value: []byte("\xff\x80")},
 		}}},
-		{Code: OmapSetHeader, Omap: OmapInput{Header: []byte("\x00\xffH\n\x80")}},
-		{Code: OmapRemoveKeys, Omap: OmapInput{Keys: []string{"b", "", "\x00"}}},
-		{Code: OmapClear, Flags: OpFailOK},
+		{Code: ceph.OSDOpOmapSetHeader, Omap: OmapInput{Header: []byte("\x00\xffH\n\x80")}},
+		{Code: ceph.OSDOpOmapRemoveKeys, Omap: OmapInput{Keys: []string{"b", "", "\x00"}}},
+		{Code: ceph.OSDOpOmapClear, Flags: OpFailOK},
 	}
 }
 
@@ -67,13 +67,13 @@ func TestDecodeFreshNativeOmapWriteReplies(t *testing.T) {
 		{name: "omap-write-native-reply-v6-all-success", ops: omapWriteNativeOperations(),
 			flags: FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{0, 0, 0, 0, 0},
 			lengths: []uint64{0, 47, 5, 18, 0}, outputs: [][]byte{[]byte("\x00\xffH\n\x80"), nil, nil, nil, nil}, dataSize: 5},
-		{name: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: OmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
+		{name: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
 			flags: FlagAck | FlagRead | FlagReturnVec, results: []int32{0}, lengths: []uint64{0}, outputs: [][]byte{nil}},
-		{name: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: OmapRemoveKeys, Omap: OmapInput{Keys: []string{"k"}}}},
+		{name: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: ceph.OSDOpOmapRemoveKeys, Omap: OmapInput{Keys: []string{"k"}}}},
 			flags: FlagWrite | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{9}, outputs: [][]byte{nil}},
 		{name: "omap-write-native-reply-v6-failok-clear", ops: []Operation{
-			{Code: OmapClear, Flags: OpFailOK},
-			{Code: OmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+			{Code: ceph.OSDOpOmapClear, Flags: OpFailOK},
+			{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
 		}, flags: FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: [][]byte{nil, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

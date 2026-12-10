@@ -3,6 +3,7 @@ package osd
 import (
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -36,8 +37,8 @@ func TestDirtyOperationsEncodeInputless(t *testing.T) {
 		mode   uint64
 		opcode uint16
 	}{
-		{"isdirty", Isdirty, FlagRead, 0x121d},
-		{"undirty", Undirty, FlagWrite, 0x221c},
+		{"isdirty", ceph.OSDOpIsdirty, FlagRead, 0x121d},
+		{"undirty", ceph.OSDOpUndirty, FlagWrite, 0x221c},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			modes, env, data := dirtyEnvelope(t, Operation{Code: tc.code})
@@ -79,7 +80,7 @@ func TestDirtyOperationsValidationModes(t *testing.T) {
 	for _, tc := range []struct {
 		code uint16
 		mode uint64
-	}{{Isdirty, FlagRead}, {Undirty, FlagWrite}} {
+	}{{ceph.OSDOpIsdirty, FlagRead}, {ceph.OSDOpUndirty, FlagWrite}} {
 		mode, total, err := ValidateOperations([]Operation{{Code: tc.code}}, wire.DefaultLimit)
 		if err != nil || mode != tc.mode || total != 0 {
 			t.Fatalf("standalone %#x: mode=%#x total=%d err=%v", tc.code, mode, total, err)
@@ -89,10 +90,10 @@ func TestDirtyOperationsValidationModes(t *testing.T) {
 
 // Every input-bearing or compounded shape is refused before transmission.
 func TestDirtyOperationsRejectExtras(t *testing.T) {
-	for _, code := range []uint16{Isdirty, Undirty} {
+	for _, code := range []uint16{ceph.OSDOpIsdirty, ceph.OSDOpUndirty} {
 		for name, ops := range map[string][]Operation{
-			"compound-after":  {{Code: code}, {Code: Stat}},
-			"compound-before": {{Code: Stat}, {Code: code}},
+			"compound-after":  {{Code: code}, {Code: ceph.OSDOpStat}},
+			"compound-before": {{Code: ceph.OSDOpStat}, {Code: code}},
 			"flags":           {{Code: code, Flags: OpFailOK}},
 			"excl":            {{Code: code, Flags: OpExclusive}},
 			"offset":          {{Code: code, Offset: 1}},

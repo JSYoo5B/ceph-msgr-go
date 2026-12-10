@@ -2,20 +2,21 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func cacheOpUnitRequest(code uint16) Request {
-	write := code == CachePin || code == CacheUnpin
-	flush := code == CacheFlush
+	write := code == ceph.OSDOpCachePin || code == ceph.OSDOpCacheUnpin
+	flush := code == ceph.OSDOpCacheFlush
 	return cacheOpNativeRequest(code, write, !write, !write, !write && !flush)
 }
 
 func TestCacheOperationNativeFlagSetsAndModes(t *testing.T) {
 	features := ignoreCacheNativeFeatures[6]
-	for _, code := range []uint16{CacheFlush, CacheTryFlush, CacheEvict, CachePin, CacheUnpin} {
+	for _, code := range []uint16{ceph.OSDOpCacheFlush, ceph.OSDOpCacheTryFlush, ceph.OSDOpCacheEvict, ceph.OSDOpCachePin, ceph.OSDOpCacheUnpin} {
 		r := cacheOpUnitRequest(code)
 		if err := ValidateCacheRequest(r, features); err != nil {
 			t.Fatalf("%#x native flag set refused: %v", code, err)
@@ -25,7 +26,7 @@ func TestCacheOperationNativeFlagSetsAndModes(t *testing.T) {
 		}
 		mode, _, err := ValidateOperations(r.Operations, wire.DefaultLimit)
 		want := FlagRead
-		if code == CachePin || code == CacheUnpin {
+		if code == ceph.OSDOpCachePin || code == ceph.OSDOpCacheUnpin {
 			want = FlagWrite
 		}
 		if err != nil || mode != want {
@@ -33,7 +34,7 @@ func TestCacheOperationNativeFlagSetsAndModes(t *testing.T) {
 		}
 	}
 	// Pin and unpin accept IgnoreCache, which the plain native form omits.
-	for _, code := range []uint16{CachePin, CacheUnpin} {
+	for _, code := range []uint16{ceph.OSDOpCachePin, ceph.OSDOpCacheUnpin} {
 		r := cacheOpUnitRequest(code)
 		r.IgnoreCache = true
 		if err := ValidateCacheRequest(r, features); err != nil {
@@ -45,15 +46,15 @@ func TestCacheOperationNativeFlagSetsAndModes(t *testing.T) {
 func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 	features := ignoreCacheNativeFeatures[6]
 	edits := map[string]func(*Request){
-		"flush without overlay":     func(r *Request) { r.Operations[0].Code = CacheFlush; r.IgnoreOverlay = false },
-		"flush without ignorecache": func(r *Request) { r.Operations[0].Code = CacheFlush; r.IgnoreCache = false },
-		"flush with skiplocks":      func(r *Request) { r.Operations[0].Code = CacheFlush; r.SkipRWLocks = true },
+		"flush without overlay":     func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.IgnoreOverlay = false },
+		"flush without ignorecache": func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.IgnoreCache = false },
+		"flush with skiplocks":      func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheFlush; r.SkipRWLocks = true },
 		"try-flush without locks":   func(r *Request) { r.SkipRWLocks = false },
-		"evict without locks":       func(r *Request) { r.Operations[0].Code = CacheEvict; r.SkipRWLocks = false },
-		"pin with overlay":          func(r *Request) { *r = cacheOpUnitRequest(CachePin); r.IgnoreOverlay = true },
-		"pin with skiplocks":        func(r *Request) { *r = cacheOpUnitRequest(CachePin); r.SkipRWLocks = true },
-		"compound":                  func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
-		"second cache op":           func(r *Request) { r.Operations = append(r.Operations, Operation{Code: CacheEvict}) },
+		"evict without locks":       func(r *Request) { r.Operations[0].Code = ceph.OSDOpCacheEvict; r.SkipRWLocks = false },
+		"pin with overlay":          func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCachePin); r.IgnoreOverlay = true },
+		"pin with skiplocks":        func(r *Request) { *r = cacheOpUnitRequest(ceph.OSDOpCachePin); r.SkipRWLocks = true },
+		"compound":                  func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
+		"second cache op":           func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpCacheEvict}) },
 		"per-op flags":              func(r *Request) { r.Operations[0].Flags = OpFailOK },
 		"extent":                    func(r *Request) { r.Operations[0].Length = 1 },
 		"input":                     func(r *Request) { r.Operations[0].Data = []byte{1} },
@@ -70,7 +71,7 @@ func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 	}
 	for name, edit := range edits {
 		t.Run(name, func(t *testing.T) {
-			r := cacheOpUnitRequest(CacheTryFlush)
+			r := cacheOpUnitRequest(ceph.OSDOpCacheTryFlush)
 			edit(&r)
 			if _, err := EncodeRequest(r, features, wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, ErrOperation) {
 				t.Fatal("invalid cache request encoded", err)
@@ -80,11 +81,11 @@ func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 			}
 		})
 	}
-	if _, err := EncodeRequest(cacheOpUnitRequest(CacheFlush), features&^FeatureCachePool, wire.DefaultLimit); !errors.Is(err, ErrFeatures) {
+	if _, err := EncodeRequest(cacheOpUnitRequest(ceph.OSDOpCacheFlush), features&^FeatureCachePool, wire.DefaultLimit); !errors.Is(err, ErrFeatures) {
 		t.Fatal("cache operation encoded without the cache-pool capability", err)
 	}
 	// IgnoreOverlay belongs only to the native flush/try-flush/evict requests.
-	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}
+	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
 	if _, err := EncodeRequest(read, features, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted outside a cache operation", err)
 	}

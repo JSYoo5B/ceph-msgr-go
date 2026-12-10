@@ -14,11 +14,6 @@ import (
 // Independently implemented from pinned Ceph v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964),
 // include/rados.h, messages/MOSDOp.h, common/hobject.{h,cc}, osdc/Objecter.h
 // and osd/PrimaryLogPG.cc:1261-1445. LGPL-2.1; no implementation copied.
-const PGNLS uint16 = 0x1505
-
-// PGNLSFilter is PGNLS with an OSD-side filter (Objecter add_pgls_filter;
-// PrimaryLogPG::do_pg_op and get_pgls_filter).
-const PGNLSFilter uint16 = 0x1506
 
 // MaxPGListFilterName bounds a filter name: "plain" or "<class>.<filter>".
 const MaxPGListFilterName = 256
@@ -99,10 +94,10 @@ func pgListPayload(r PGListRequest, cursor []byte) (uint16, []byte, error) {
 		if r.Filter != nil || r.Count != 0 || r.StartEpoch != 0 || len(r.Cursor) != 0 {
 			return 0, nil, ErrRequest
 		}
-		return ScrubList, r.scrub, nil
+		return ceph.OSDOpScrubList, r.scrub, nil
 	}
 	if r.Filter == nil {
-		return PGNLS, cursor, nil
+		return ceph.OSDOpPGNLS, cursor, nil
 	}
 	if r.Filter.Name == "" || len(r.Filter.Name) > MaxPGListFilterName || strings.IndexByte(r.Filter.Name, 0) >= 0 {
 		return 0, nil, ErrRequest
@@ -113,7 +108,7 @@ func pgListPayload(r PGListRequest, cursor []byte) (uint16, []byte, error) {
 	e.String(r.Filter.Name)
 	e.Raw(r.Filter.Input)
 	e.Raw(cursor)
-	return PGNLSFilter, e.Data, nil
+	return ceph.OSDOpPGNLSFilter, e.Data, nil
 }
 
 func initialPGCursor() []byte {
@@ -266,9 +261,9 @@ func ValidatePGListReply(r PGListRequest, reply Reply, redirect bool) error {
 	if reply.Object != "" || reply.PG != r.PG || reply.RetryAttempt != 0 || len(reply.Operations) != 1 {
 		return errors.New("OSD PG listing reply identity differs from request")
 	}
-	want := PGNLS
+	want := ceph.OSDOpPGNLS
 	if r.Filter != nil {
-		want = PGNLSFilter
+		want = ceph.OSDOpPGNLSFilter
 	}
 	op := reply.Operations[0]
 	if op.Code != want || op.Flags != 0 || op.Offset != r.Count || op.Length != uint64(r.StartEpoch) || op.TruncateSize != 0 || op.TruncateSequence != 0 || uint64(len(op.Data)) != uint64(op.PayloadLength) || op.PayloadLength > r.MaxOutputBytes {

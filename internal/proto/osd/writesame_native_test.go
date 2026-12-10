@@ -2,12 +2,13 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
 )
 
 func writeSameNativeOperations() []Operation {
-	return []Operation{{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}, {Code: WriteSame, Offset: 7, Data: []byte{0xaa}}, {Code: Append, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}}}
+	return []Operation{{Code: ceph.OSDOpWriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}, {Code: ceph.OSDOpWriteSame, Offset: 7, Data: []byte{0xaa}}, {Code: ceph.OSDOpAppend, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}}}
 }
 
 func TestWriteSameMatchesFreshNativeVectors(t *testing.T) {
@@ -45,7 +46,7 @@ func TestWriteSameMatchesFreshNativeVectors(t *testing.T) {
 		}
 		for i, op := range ops {
 			result := reply.Operations[i]
-			if op.Code == WriteSame {
+			if op.Code == ceph.OSDOpWriteSame {
 				if err := ValidateWriteSameReply(op, result); err != nil {
 					t.Fatal(kind, i, err)
 				}

@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // RequiresOnDisk reports the minimum completion bit for a successful reply.
 // Besides write-mode operations, SET_CHUNK, the cache flush/evict family and
 // the manifest TIER_FLUSH/TIER_EVICT request native ONDISK while retaining
@@ -14,7 +16,7 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 	}
 	for _, op := range ops {
 		switch op.Code {
-		case SetChunk, CacheFlush, CacheTryFlush, CacheEvict, TierFlush, TierEvict:
+		case ceph.OSDOpSetChunk, ceph.OSDOpCacheFlush, ceph.OSDOpCacheTryFlush, ceph.OSDOpCacheEvict, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict:
 			return true
 		}
 	}

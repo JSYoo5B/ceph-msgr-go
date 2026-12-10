@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // Manifest tier operations, independently translated from Ceph v20.2.4,
 // commit 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h (opcode
 // values and modes), osdc/Objecter.h (the inputless builders tier_promote,
@@ -36,16 +38,11 @@ package osd
 // commits, so it proves neither the new manifest on disk nor persistence.
 // Erasure-coded placement is refused because the dedup flush cannot read an
 // erasure-coded object and no native caller targets a shard.
-const (
-	TierPromote uint16 = 0x2229
-	TierFlush   uint16 = 0x822b
-	TierEvict   uint16 = 0x822c
-)
 
 // IsTierOperation reports a manifest tier promote, flush or evict opcode.
 func IsTierOperation(code uint16) bool {
 	switch code {
-	case TierPromote, TierFlush, TierEvict:
+	case ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict:
 		return true
 	}
 	return false
@@ -73,7 +70,7 @@ func validateTierOperation(op Operation, total int) (uint64, error) {
 		op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) || op.SetChunk != (SetChunkInput{}) {
 		return 0, ErrOperation
 	}
-	if op.Code == TierPromote {
+	if op.Code == ceph.OSDOpTierPromote {
 		return FlagWrite, nil
 	}
 	return FlagRead, nil
@@ -100,11 +97,11 @@ func ValidateTierRequest(r Request) error {
 		return ErrRequest
 	}
 	switch r.Operations[0].Code {
-	case TierPromote:
+	case ceph.OSDOpTierPromote:
 		if !r.IgnoreCache && !r.IgnoreOverlay && r.MTimeNanoseconds < 1_000_000_000 {
 			return nil
 		}
-	case TierFlush, TierEvict:
+	case ceph.OSDOpTierFlush, ceph.OSDOpTierEvict:
 		if r.IgnoreCache && r.IgnoreOverlay && r.MTimeSeconds == 0 && r.MTimeNanoseconds == 0 {
 			return nil
 		}
@@ -124,5 +121,5 @@ const tierFlushDeferred int32 = -11
 // retained -EAGAIN. Any other negative per-op result in a successful reply
 // stays contradictory.
 func TierFlushDeferredSuccess(ops []Operation, aggregate, perOp int32) bool {
-	return len(ops) == 1 && ops[0].Code == TierFlush && aggregate == 0 && perOp == tierFlushDeferred
+	return len(ops) == 1 && ops[0].Code == ceph.OSDOpTierFlush && aggregate == 0 && perOp == tierFlushDeferred
 }

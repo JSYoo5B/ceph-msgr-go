@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -9,7 +10,7 @@ import (
 // OSDListWatchers observes the committed head object's watcher registrations.
 // It must be the only operation, without flags, ReadSnapshot or SnapContext.
 // This observation neither registers a watch nor establishes its liveness.
-const OSDListWatchers OSDOpcode = OSDOpcode(osd.ListWatchers)
+const OSDListWatchers OSDOpcode = OSDOpcode(ceph.OSDOpListWatchers)
 
 // OSDListWatchersInput bounds accepted output (at least 10 bytes for an empty
 // listing). This is a local budget; the server receives no size restriction.

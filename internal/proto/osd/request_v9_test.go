@@ -70,7 +70,7 @@ func TestV9RequestRequiresFullFeaturesAndDoesNotRelaxEarlierProfiles(t *testing.
 	if _, err := EncodePGListRequest(pg, v9UnitFeatures, 4096); !errors.Is(err, ErrFeatures) {
 		t.Fatal("v6 PGNLS selected another encoding", err)
 	}
-	for _, edit := range []func(*V9Request){func(r *V9Request) { r.Shard = 0 }, func(r *V9Request) { r.Shard = -2 }, func(r *V9Request) { r.PG.Pool++ }, func(r *V9Request) { r.MapEpoch = 0 }, func(r *V9Request) { r.Locator.Hash = 0 }, func(r *V9Request) { r.Object = "" }, func(r *V9Request) { r.ReadSnap = SnapDir }, func(r *V9Request) { r.MTimeNanoseconds = 1_000_000_000 }, func(r *V9Request) { r.Operations = []Operation{{Code: Write, Length: 2, Data: []byte{1}}} }} {
+	for _, edit := range []func(*V9Request){func(r *V9Request) { r.Shard = 0 }, func(r *V9Request) { r.Shard = -2 }, func(r *V9Request) { r.PG.Pool++ }, func(r *V9Request) { r.MapEpoch = 0 }, func(r *V9Request) { r.Locator.Hash = 0 }, func(r *V9Request) { r.Object = "" }, func(r *V9Request) { r.ReadSnap = SnapDir }, func(r *V9Request) { r.MTimeNanoseconds = 1_000_000_000 }, func(r *V9Request) { r.Operations = []Operation{{Code: ceph.OSDOpWrite, Length: 2, Data: []byte{1}}} }} {
 		bad := r
 		edit(&bad)
 		if _, err := EncodeRequestV9(bad, v9UnitFeatures, 4096); err == nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -43,9 +44,9 @@ func expectedCopyFromData(in CopyFromInput) []byte {
 }
 
 func TestCopyFromV6V8UnionAndIndata(t *testing.T) {
-	for _, code := range []uint16{CopyFrom, CopyFrom2} {
+	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
 		for _, truncate := range []bool{false, true} {
-			if truncate && code == CopyFrom {
+			if truncate && code == ceph.OSDOpCopyFrom {
 				continue
 			}
 			// The admitted source-read flags occupy the same byte and add no indata.
@@ -100,7 +101,7 @@ func TestCopyFromV6V8UnionAndIndata(t *testing.T) {
 }
 
 func TestCopyFromValidationBounds(t *testing.T) {
-	base := copyFromOperation(CopyFrom2)
+	base := copyFromOperation(ceph.OSDOpCopyFrom2)
 	trunc := func(o *Operation) {
 		o.CopyFrom.Flags, o.CopyFrom.TruncateSequence, o.CopyFrom.TruncateSize = CopyFromTruncateSequence, 2, 1
 	}
@@ -129,9 +130,9 @@ func TestCopyFromValidationBounds(t *testing.T) {
 		"class":              func(o *Operation) { o.Class.Class = "c" },
 		"exclusive":          func(o *Operation) { o.Flags = OpExclusive },
 		"failok":             func(o *Operation) { o.Flags = OpFailOK },
-		"copy-from truncate": func(o *Operation) { o.Code = CopyFrom; trunc(o) },
-		"copy-from flush":    func(o *Operation) { o.Code = CopyFrom; o.CopyFrom.Flags = copyFromFlush },
-		"copy-from unknown":  func(o *Operation) { o.Code = CopyFrom; o.CopyFrom.Flags = 128 },
+		"copy-from truncate": func(o *Operation) { o.Code = ceph.OSDOpCopyFrom; trunc(o) },
+		"copy-from flush":    func(o *Operation) { o.Code = ceph.OSDOpCopyFrom; o.CopyFrom.Flags = copyFromFlush },
+		"copy-from unknown":  func(o *Operation) { o.Code = ceph.OSDOpCopyFrom; o.CopyFrom.Flags = 128 },
 	}
 	for name, edit := range bad {
 		op := base
@@ -140,7 +141,7 @@ func TestCopyFromValidationBounds(t *testing.T) {
 			t.Fatal("accepted", name)
 		}
 	}
-	for _, op := range []Operation{base, func() Operation { o := base; trunc(&o); return o }(), func() Operation { o := base; o.Code = CopyFrom; return o }()} {
+	for _, op := range []Operation{base, func() Operation { o := base; trunc(&o); return o }(), func() Operation { o := base; o.Code = ceph.OSDOpCopyFrom; return o }()} {
 		flags, n, err := ValidateOperations([]Operation{op}, 4096)
 		if err != nil || flags != FlagWrite || n != copyFromDataBytes(op) || n != uint64(len(expectedCopyFromData(op.CopyFrom))) {
 			t.Fatal("valid copy", flags, n, err)
@@ -148,11 +149,11 @@ func TestCopyFromValidationBounds(t *testing.T) {
 	}
 	// Other opcodes may not carry the union. Prefixes, non-xattr suffixes
 	// and multiple copies remain refused; the narrow xattr exception is separate.
-	other := Operation{Code: Stat, CopyFrom: base.CopyFrom}
+	other := Operation{Code: ceph.OSDOpStat, CopyFrom: base.CopyFrom}
 	if _, _, err := ValidateOperations([]Operation{other}, 4096); !errors.Is(err, ErrRequest) {
 		t.Fatal("stat carried copy input", err)
 	}
-	for _, ops := range [][]Operation{{{Code: Create}, base}, {base, {Code: Stat}}, {base, base}} {
+	for _, ops := range [][]Operation{{{Code: ceph.OSDOpCreate}, base}, {base, {Code: ceph.OSDOpStat}}, {base, base}} {
 		if _, _, err := ValidateOperations(ops, 4096); !errors.Is(err, ErrOperation) {
 			t.Fatal("copy composed", err)
 		}
@@ -192,7 +193,7 @@ func copyFromReply(t *testing.T, version int, code uint16, union []byte, payload
 }
 
 func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
-	op := copyFromOperation(CopyFrom2)
+	op := copyFromOperation(ceph.OSDOpCopyFrom2)
 	op.CopyFrom.Flags, op.CopyFrom.TruncateSequence, op.CopyFrom.TruncateSize = CopyFromTruncateSequence, 3, 4
 	snapOp := op
 	snapOp.CopyFrom.Snap = 9
@@ -213,7 +214,7 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 			return DecodeReplyV8(m, 1024)
 		}
 		for _, result := range []int32{0, -34, -22} {
-			r, err := decode(copyFromReply(t, version, CopyFrom2, union(NoSnap), 0, result))
+			r, err := decode(copyFromReply(t, version, ceph.OSDOpCopyFrom2, union(NoSnap), 0, result))
 			if err != nil {
 				t.Fatal(version, err)
 			}
@@ -228,7 +229,7 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 				t.Fatal("head echo accepted for a snapshot source")
 			}
 			for name, edit := range map[string]func(*OperationResult){
-				"code":    func(o *OperationResult) { o.Code = CopyFrom },
+				"code":    func(o *OperationResult) { o.Code = ceph.OSDOpCopyFrom },
 				"snap":    func(o *OperationResult) { o.CopyFrom.Snap = 3 },
 				"version": func(o *OperationResult) { o.CopyFrom.Version++ },
 				"flags":   func(o *OperationResult) { o.CopyFrom.Flags = 0 },
@@ -243,13 +244,13 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 				}
 			}
 		}
-		pad := copyFromReply(t, version, CopyFrom2, union(NoSnap), 0, 0)
+		pad := copyFromReply(t, version, ceph.OSDOpCopyFrom2, union(NoSnap), 0, 0)
 		pad.Front[62+6+8+8+1+4] = 1
 		if _, err := decode(pad); !errors.Is(err, message.ErrFrame) {
 			t.Fatal("nonzero union padding", version, err)
 		}
 	}
-	if err := ValidateCopyFromReply(Operation{Code: Stat}, OperationResult{}); !errors.Is(err, ErrOperation) {
+	if err := ValidateCopyFromReply(Operation{Code: ceph.OSDOpStat}, OperationResult{}); !errors.Is(err, ErrOperation) {
 		t.Fatal(err)
 	}
 }

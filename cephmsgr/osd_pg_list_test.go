@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func pgListData() []byte {
 }
 func pgListSyntheticReply(t *testing.T, r OSDPGListRequest, data []byte, code int32) message.Message {
 	t.Helper()
-	op := OSDOperation{Code: OSDOpcode(osd.PGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}
+	op := OSDOperation{Code: OSDOpcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}
 	result := int32(0)
 	if code < 0 {
 		result = code

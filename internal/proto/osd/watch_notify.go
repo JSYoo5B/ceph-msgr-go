@@ -12,16 +12,13 @@ import (
 // include/rados.h, osdc/Objecter.h, messages/MWatchNotify.h and osd/Watch.cc.
 // Upstream sources are LGPL-2.1; no implementation is copied.
 const (
-	Watch                uint16 = 0x220f
-	Notify               uint16 = 0x1206
-	NotifyAck            uint16 = 0x1207
-	WatchUnwatch         uint8  = 0
-	WatchRegister        uint8  = 3
-	WatchReconnect       uint8  = 5
-	WatchPing            uint8  = 7
-	WatchEventNotify     uint8  = 1
-	WatchEventComplete   uint8  = 2
-	WatchEventDisconnect uint8  = 3
+	WatchUnwatch         uint8 = 0
+	WatchRegister        uint8 = 3
+	WatchReconnect       uint8 = 5
+	WatchPing            uint8 = 7
+	WatchEventNotify     uint8 = 1
+	WatchEventComplete   uint8 = 2
+	WatchEventDisconnect uint8 = 3
 )
 
 // Data carries the notification or ACK blob; this structure holds wire metadata.
@@ -42,7 +39,9 @@ type WatchInput struct {
 	Action                                      uint8
 }
 
-func IsWatchOperation(code uint16) bool { return code == Watch || code == Notify || code == NotifyAck }
+func IsWatchOperation(code uint16) bool {
+	return code == ceph.OSDOpWatch || code == ceph.OSDOpNotify || code == ceph.OSDOpNotifyAck
+}
 
 func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) {
 	if !IsWatchOperation(op.Code) {
@@ -58,7 +57,7 @@ func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	var size uint64
 	mode := uint64(FlagRead)
 	switch op.Code {
-	case Watch:
+	case ceph.OSDOpWatch:
 		if w.NotifyID != 0 || w.ProtocolVersion != 0 || w.Version != 0 || len(op.Data) != 0 {
 			return 0, 0, ErrRequest
 		}
@@ -68,12 +67,12 @@ func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 			return 0, 0, ErrOperation
 		}
 		mode = FlagWrite
-	case Notify:
+	case ceph.OSDOpNotify:
 		if w.Action != 0 || w.Generation != 0 || w.NotifyID != 0 || w.Version != 0 || w.ProtocolVersion != 1 {
 			return 0, 0, ErrRequest
 		}
 		size = 12 + uint64(len(op.Data))
-	case NotifyAck:
+	case ceph.OSDOpNotifyAck:
 		if w.Action != 0 || w.Generation != 0 || w.TimeoutSeconds != 0 || w.ProtocolVersion != 0 || w.Version != 0 || w.NotifyID == 0 {
 			return 0, 0, ErrRequest
 		}
@@ -88,17 +87,17 @@ func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 func EncodeWatchUnion(e *wire.Encoder, op Operation) {
 	w := op.Watch
 	switch op.Code {
-	case Watch:
+	case ceph.OSDOpWatch:
 		e.U64(w.Cookie)
 		e.U64(w.Version)
 		e.U8(w.Action)
 		e.U32(w.Generation)
 		e.U32(w.TimeoutSeconds)
 		e.Raw(make([]byte, 3))
-	case Notify:
+	case ceph.OSDOpNotify:
 		e.U64(w.Cookie)
 		e.Raw(make([]byte, 20))
-	case NotifyAck:
+	case ceph.OSDOpNotifyAck:
 		e.Raw(make([]byte, 28))
 	}
 }
@@ -106,7 +105,7 @@ func EncodeWatchUnion(e *wire.Encoder, op Operation) {
 func DecodeWatchUnion(d *wire.Decoder, code uint16) WatchInput {
 	var w WatchInput
 	n := uint32(28)
-	if code == Watch {
+	if code == ceph.OSDOpWatch {
 		w.Cookie = d.U64()
 		w.Version = d.U64()
 		w.Action = d.U8()
@@ -114,7 +113,7 @@ func DecodeWatchUnion(d *wire.Decoder, code uint16) WatchInput {
 		w.TimeoutSeconds = d.U32()
 		n = 3
 	}
-	if code == Notify {
+	if code == ceph.OSDOpNotify {
 		w.Cookie = d.U64()
 		n = 20
 	}
@@ -129,11 +128,11 @@ func DecodeWatchUnion(d *wire.Decoder, code uint16) WatchInput {
 func AppendWatchData(dst []byte, op Operation) []byte {
 	e := wire.Encoder{Data: dst}
 	switch op.Code {
-	case Notify:
+	case ceph.OSDOpNotify:
 		e.U32(op.Watch.ProtocolVersion)
 		e.U32(op.Watch.TimeoutSeconds)
 		e.Bytes(op.Data)
-	case NotifyAck:
+	case ceph.OSDOpNotifyAck:
 		e.U64(op.Watch.NotifyID)
 		e.U64(op.Watch.Cookie)
 		e.Bytes(op.Data)
@@ -143,9 +142,9 @@ func AppendWatchData(dst []byte, op Operation) []byte {
 
 func WatchDataBytes(op Operation) uint64 {
 	switch op.Code {
-	case Notify:
+	case ceph.OSDOpNotify:
 		return 12 + uint64(len(op.Data))
-	case NotifyAck:
+	case ceph.OSDOpNotifyAck:
 		return 20 + uint64(len(op.Data))
 	}
 	return 0
@@ -153,17 +152,17 @@ func WatchDataBytes(op Operation) uint64 {
 
 func ValidateWatchReply(requested Operation, reply OperationResult, success bool) error {
 	w := requested.Watch
-	if requested.Code == Notify {
+	if requested.Code == ceph.OSDOpNotify {
 		w = WatchInput{Cookie: w.Cookie}
 	}
-	if requested.Code == NotifyAck {
+	if requested.Code == ceph.OSDOpNotifyAck {
 		w = WatchInput{}
 	}
 	if reply.Code != requested.Code || reply.Watch != w || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 {
 		return errors.New("OSD watch operation reply differs from request")
 	}
 	want := uint32(0)
-	if requested.Code == Notify && success {
+	if requested.Code == ceph.OSDOpNotify && success {
 		want = 8
 	}
 	if reply.PayloadLength != want || len(reply.Data) != int(want) {

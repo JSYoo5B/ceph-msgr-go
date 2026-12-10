@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
@@ -34,7 +35,7 @@ func cachePoolInput(op Operation) V8Request {
 
 func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 	for _, version := range []int{6, 8, 9} {
-		for _, op := range []Operation{{Code: Stat}, {Code: Read, Length: 2}, {Code: WriteFull, Length: 2, Data: []byte{0, 255}}, {Code: Delete}} {
+		for _, op := range []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Length: 2}, {Code: ceph.OSDOpWriteFull, Length: 2, Data: []byte{0, 255}}, {Code: ceph.OSDOpDelete}} {
 			t.Run(fmt.Sprintf("v%d/op%x", version, op.Code), func(t *testing.T) {
 				r := cachePoolInput(op)
 				if _, err := cachePoolEncode(version, r, false); !errors.Is(err, ErrFeatures) {
@@ -74,8 +75,8 @@ func TestCachePoolFlagsRequireCapabilityAndKeepWireProfile(t *testing.T) {
 
 func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 	edits := map[string]func(*V8Request){
-		"compound": func(r *V8Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
-		"opcode":   func(r *V8Request) { r.Operations[0].Code = Append },
+		"compound": func(r *V8Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
+		"opcode":   func(r *V8Request) { r.Operations[0].Code = ceph.OSDOpAppend },
 		"snapshot": func(r *V8Request) { r.ReadSnap = 1 }, "snap-seq": func(r *V8Request) { r.SnapSeq = 1 },
 		"snap-context": func(r *V8Request) { r.Snaps = []uint64{1} }, "order-snap": func(r *V8Request) { r.OrderSnap = true },
 		"balance": func(r *V8Request) { r.BalanceReads = true }, "localize": func(r *V8Request) { r.LocalizeReads = true },
@@ -88,7 +89,7 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 	for _, version := range []int{6, 8, 9} {
 		for name, edit := range edits {
 			t.Run(fmt.Sprintf("v%d/%s", version, name), func(t *testing.T) {
-				r := cachePoolInput(Operation{Code: Read, Length: 2})
+				r := cachePoolInput(Operation{Code: ceph.OSDOpRead, Length: 2})
 				edit(&r)
 				if _, err := cachePoolEncode(version, r, true); err == nil {
 					t.Fatal("unsupported cache-bypass combination admitted")
@@ -97,14 +98,14 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 		}
 	}
 	for _, version := range []int{8, 9} {
-		r := cachePoolInput(Operation{Code: Stat})
+		r := cachePoolInput(Operation{Code: ceph.OSDOpStat})
 		r.Shard = 0
 		if _, err := cachePoolEncode(version, r, true); !errors.Is(err, ErrRequest) {
 			t.Fatal("cache bypass accepted an EC shard", version, err)
 		}
 	}
 	for _, version := range []int{6, 8, 9} {
-		r := cachePoolInput(Operation{Code: Stat})
+		r := cachePoolInput(Operation{Code: ceph.OSDOpStat})
 		r.ReadSnap = NoSnap
 		if _, err := cachePoolEncode(version, r, true); err != nil {
 			t.Fatal("explicit head refused", version, err)

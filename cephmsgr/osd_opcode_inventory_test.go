@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -30,9 +31,9 @@ func TestImplementedOSDOpcodesHavePublicRoutes(t *testing.T) {
 	// PG operations have no OSDOpcode: ListPG sends PGNLS, or PGNLS_FILTER
 	// with a filter, and ListInconsistent sends SCRUBLS.
 	methods := map[uint16]string{
-		osd.PGNLS:       "ListPG",
-		osd.PGNLSFilter: "ListPG with OSDPGListRequest.Filter",
-		osd.ScrubList:   "ListInconsistent",
+		ceph.OSDOpPGNLS:       "ListPG",
+		ceph.OSDOpPGNLSFilter: "ListPG with OSDPGListRequest.Filter",
+		ceph.OSDOpScrubList:   "ListInconsistent",
 	}
 	routes := map[uint16]string{}
 	for _, code := range exported {

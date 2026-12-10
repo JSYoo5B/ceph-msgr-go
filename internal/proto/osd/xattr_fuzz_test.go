@@ -19,12 +19,12 @@ func FuzzXattrReplyDecode(f *testing.F) {
 		result int32
 		data   []byte
 	}{
-		{GetXattr, "03000000 04000000 0000 000000000000000000000000000000000000", 0, []byte{0, 255, 65, 10}},
-		{GetXattrs, "00000000 00000000 0000 000000000000000000000000000000000000", 0, []byte{0, 0, 0, 0}},
-		{CompareXattr, "03000000 00000000 0101 000000000000000000000000000000000000", 1, nil},
-		{CompareXattr, "06000000 08000000 0302 000000000000000000000000000000000000", 1, nil},
-		{SetXattr, "03000000 04000000 0000 000000000000000000000000000000000000", 0, nil},
-		{RemoveXattr, "03000000 00000000 0000 000000000000000000000000000000000000", 0, nil},
+		{ceph.OSDOpGetXattr, "03000000 04000000 0000 000000000000000000000000000000000000", 0, []byte{0, 255, 65, 10}},
+		{ceph.OSDOpGetXattrs, "00000000 00000000 0000 000000000000000000000000000000000000", 0, []byte{0, 0, 0, 0}},
+		{ceph.OSDOpCompareXattr, "03000000 00000000 0101 000000000000000000000000000000000000", 1, nil},
+		{ceph.OSDOpCompareXattr, "06000000 08000000 0302 000000000000000000000000000000000000", 1, nil},
+		{ceph.OSDOpSetXattr, "03000000 04000000 0000 000000000000000000000000000000000000", 0, nil},
+		{ceph.OSDOpRemoveXattr, "03000000 00000000 0000 000000000000000000000000000000000000", 0, nil},
 	} {
 		m := xattrTestReply(f, seed.code, xattrLiteral(f, seed.union), seed.result, seed.data)
 		f.Add(bytes.Clone(m.Front), bytes.Clone(m.Data))
@@ -61,7 +61,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 				if op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 {
 					t.Fatal("xattr metadata acquired fabricated extents")
 				}
-				if op.Code == CompareXattr {
+				if op.Code == ceph.OSDOpCompareXattr {
 					if (op.Xattr.ComparisonMode != 1 && op.Xattr.ComparisonMode != 2) || op.Xattr.ComparisonOp < 1 || op.Xattr.ComparisonOp > 6 {
 						t.Fatal("unsupported xattr comparison accepted")
 					}

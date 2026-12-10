@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -342,10 +343,10 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 		r := cephmsgr.OSDOpReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union}
 		offset, length := binary.LittleEndian.Uint64(o.Union[0:8]), binary.LittleEndian.Uint64(o.Union[8:16])
 		switch o.Code {
-		case osd.WriteFull:
+		case ceph.OSDOpWriteFull:
 			object = &osdClientObject{data: bytes.Clone(o.Payload), version: versionOf(object), mtime: stamp}
 			wrote = true
-		case osd.Write:
+		case ceph.OSDOpWrite:
 			if object == nil {
 				object = &osdClientObject{}
 			}
@@ -355,13 +356,13 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			copy(object.data[offset:], o.Payload)
 			object.mtime = stamp
 			wrote = true
-		case osd.Read, osd.Stat, osdOpCopyGet:
+		case ceph.OSDOpRead, ceph.OSDOpStat, osdOpCopyGet:
 			if object == nil {
 				r.Result = -2 // ENOENT
 				break
 			}
 			switch o.Code {
-			case osd.Read:
+			case ceph.OSDOpRead:
 				end := uint64(len(object.data))
 				if length != 0 && offset+length < end {
 					end = offset + length
@@ -369,7 +370,7 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 				if offset < end {
 					r.Output = bytes.Clone(object.data[offset:end])
 				}
-			case osd.Stat:
+			case ceph.OSDOpStat:
 				e := wire.Encoder{}
 				e.U64(uint64(len(object.data)))
 				e.U32(object.mtime[0])
@@ -378,13 +379,13 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			default:
 				r.Output = osdCopyGet(object)
 			}
-		case osd.Delete:
+		case ceph.OSDOpDelete:
 			if object == nil {
 				r.Result = -2
 				break
 			}
 			object, wrote = nil, true
-		case osd.Watch:
+		case ceph.OSDOpWatch:
 			cookie, action := binary.LittleEndian.Uint64(o.Union[0:8]), o.Union[16]
 			if object == nil {
 				r.Result = -2
@@ -401,7 +402,7 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			default:
 				r.Result = -22
 			}
-		case osd.Notify:
+		case ceph.OSDOpNotify:
 			if object == nil {
 				r.Result = -2
 				break
@@ -435,7 +436,7 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 				}
 				c.completeNotify(notifyID)
 			})
-		case osd.NotifyAck:
+		case ceph.OSDOpNotifyAck:
 			d := wire.NewDecoder(o.Payload)
 			notifyID, cookie := d.U64(), d.U64()
 			reply := d.Bytes()

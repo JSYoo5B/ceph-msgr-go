@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strings"
 	"testing"
@@ -73,9 +74,9 @@ func TestCopyFromFreshNativeRequests(t *testing.T) {
 			front := decode(fixture.FrontHex, fixture.FrontSHA256)
 			data := decode(fixture.DataHex, fixture.DataSHA256)
 			header := decode(fixture.HeaderHex, fixture.HeaderSHA256)
-			op := Operation{Code: CopyFrom, CopyFrom: CopyFromInput{Object: "src\x01é", Locator: Locator{Pool: 8, Key: "source-key", Namespace: "source-ns", Hash: -1}}}
+			op := Operation{Code: ceph.OSDOpCopyFrom, CopyFrom: CopyFromInput{Object: "src\x01é", Locator: Locator{Pool: 8, Key: "source-key", Namespace: "source-ns", Hash: -1}}}
 			if strings.HasPrefix(shape, "copy2-") {
-				op.Code = CopyFrom2
+				op.Code = ceph.OSDOpCopyFrom2
 			}
 			if strings.HasSuffix(shape, "snapshot") {
 				op.CopyFrom.Snap, op.CopyFrom.Version, op.CopyFrom.SourceFadvise = 6, 0x0102030405060708, OpFadviseSequential
@@ -94,7 +95,7 @@ func TestCopyFromFreshNativeRequests(t *testing.T) {
 			if !bytes.Equal(got.Segments()[0], header) {
 				t.Fatal("native MessageFrame header differs")
 			}
-			if op.Code == CopyFrom2 && op.CopyFrom.Flags == 0 {
+			if op.Code == ceph.OSDOpCopyFrom2 && op.CopyFrom.Flags == 0 {
 				// Native Objecter appends the unused fields unconditionally.
 				// The Go contract deliberately retains the shorter server input.
 				// Assert the entire difference; do not call these bytes identical.

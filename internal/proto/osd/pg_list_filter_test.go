@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
@@ -44,7 +45,7 @@ func TestPGListFilterEncodesObjecterLayout(t *testing.T) {
 		if !bytes.Equal(b.Data, want.Data) || !bytes.Equal(a.Data, initialPGCursor()) {
 			t.Fatalf("%s: indata %x", name, b.Data)
 		}
-		head := binary.LittleEndian.AppendUint16(nil, PGNLS)
+		head := binary.LittleEndian.AppendUint16(nil, ceph.OSDOpPGNLS)
 		head = binary.LittleEndian.AppendUint32(head, 0)
 		head = binary.LittleEndian.AppendUint64(head, plain.Count)
 		at := bytes.Index(a.Front, head)
@@ -52,7 +53,7 @@ func TestPGListFilterEncodesObjecterLayout(t *testing.T) {
 			t.Fatal(name, "operation not found")
 		}
 		expected := bytes.Clone(a.Front)
-		binary.LittleEndian.PutUint16(expected[at:], PGNLSFilter)
+		binary.LittleEndian.PutUint16(expected[at:], ceph.OSDOpPGNLSFilter)
 		binary.LittleEndian.PutUint32(expected[at+34:], uint32(len(want.Data)))
 		if !bytes.Equal(expected, b.Front) {
 			t.Fatalf("%s: front differs beyond opcode and length", name)
@@ -69,16 +70,16 @@ func TestPGListFilterRefusesInvalidNamesAndForeignReplies(t *testing.T) {
 		}
 	}
 	r.Filter = &PGListFilter{Name: "plain"}
-	op := OperationResult{Code: PGNLS, Offset: r.Count, Length: uint64(r.StartEpoch)}
+	op := OperationResult{Code: ceph.OSDOpPGNLS, Offset: r.Count, Length: uint64(r.StartEpoch)}
 	reply := Reply{PG: r.PG, Result: -22, Operations: []OperationResult{op}}
 	if err := ValidatePGListReply(r, reply, false); err == nil {
 		t.Fatal("a PGNLS reply was accepted for a filtered request")
 	}
-	reply.Operations[0].Code = PGNLSFilter
+	reply.Operations[0].Code = ceph.OSDOpPGNLSFilter
 	if err := ValidatePGListReply(r, reply, false); err != nil {
 		t.Fatal("filtered refusal", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: PGNLSFilter}}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLSFilter}}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
 		t.Fatal("PGNLS_FILTER admitted in an object vector", err)
 	}
 }

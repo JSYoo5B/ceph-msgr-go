@@ -95,20 +95,20 @@ func loadChecksumCompoundNativeProof(t *testing.T) checksumCompoundNativeProof {
 
 func checksumCompoundNativeRequest(shape string) Request {
 	c := func(algorithm uint8, offset, length uint64, chunk uint32, seed uint64) Operation {
-		return Operation{Code: Checksum, Offset: offset, Length: length, Checksum: ChecksumInput{Type: algorithm, ChunkSize: chunk, Seed: seed}}
+		return Operation{Code: ceph.OSDOpChecksum, Offset: offset, Length: length, Checksum: ChecksumInput{Type: algorithm, ChunkSize: chunk, Seed: seed}}
 	}
 	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "checksum-compound-codec", Hash: 0x11223344}
 	switch shape {
 	case "mixed":
-		r.Operations = []Operation{c(ChecksumCRC32C, 0, 8, 4, 0x1234), {Code: Stat}, {Code: Read, Offset: 4, Length: 8}, c(ChecksumXXHash64, 0, 16, 0, 0xfedcba9876543210)}
+		r.Operations = []Operation{c(ChecksumCRC32C, 0, 8, 4, 0x1234), {Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 4, Length: 8}, c(ChecksumXXHash64, 0, 16, 0, 0xfedcba9876543210)}
 	case "compare-boundary":
-		r.Operations = []Operation{c(ChecksumXXHash32, 0, 8, 0, 0xffffffff), {Code: CompareExtent, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}, c(ChecksumXXHash64, 8, 8, 4, 0x8000000000000001), {Code: Stat}}
+		r.Operations = []Operation{c(ChecksumXXHash32, 0, 8, 0, 0xffffffff), {Code: ceph.OSDOpCompareExtent, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}, c(ChecksumXXHash64, 8, 8, 4, 0x8000000000000001), {Code: ceph.OSDOpStat}}
 	case "eof-layout":
-		r.Operations = []Operation{c(ChecksumCRC32C, 16, 8, 4, 1), {Code: Read, Length: 8}, {Code: Stat}}
+		r.Operations = []Operation{c(ChecksumCRC32C, 16, 8, 4, 1), {Code: ceph.OSDOpRead, Length: 8}, {Code: ceph.OSDOpStat}}
 	case "assert-boundary":
-		r.Operations = []Operation{c(ChecksumCRC32C, 0, 8, 4, 1), {Code: AssertVersion, Version: 9}, c(ChecksumXXHash64, 0, 8, 0, 2), {Code: Read, Length: 4}}
+		r.Operations = []Operation{c(ChecksumCRC32C, 0, 8, 4, 1), {Code: ceph.OSDOpAssertVersion, Version: 9}, c(ChecksumXXHash64, 0, 8, 0, 2), {Code: ceph.OSDOpRead, Length: 4}}
 	case "checksum-boundary":
-		r.Operations = []Operation{{Code: Read, Length: 4}, c(ChecksumCRC32C, 12, 8, 8, 3), {Code: Stat}, c(ChecksumXXHash32, 0, 8, 0, 4)}
+		r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 4}, c(ChecksumCRC32C, 12, 8, 8, 3), {Code: ceph.OSDOpStat}, c(ChecksumXXHash32, 0, 8, 0, 4)}
 	default:
 		panic("outside closed native compound request inventory")
 	}
@@ -120,7 +120,7 @@ func checksumCompoundNativeRequest(shape string) Request {
 func checksumCompoundNativePacked(op Operation) (union, input []byte) {
 	union = make([]byte, 28)
 	switch op.Code {
-	case Checksum:
+	case ceph.OSDOpChecksum:
 		binary.LittleEndian.PutUint64(union, op.Offset)
 		binary.LittleEndian.PutUint64(union[8:], op.Length)
 		binary.LittleEndian.PutUint32(union[16:], op.Checksum.ChunkSize)
@@ -132,13 +132,13 @@ func checksumCompoundNativePacked(op Operation) (union, input []byte) {
 		} else {
 			binary.LittleEndian.PutUint32(input, uint32(op.Checksum.Seed))
 		}
-	case AssertVersion:
+	case ceph.OSDOpAssertVersion:
 		binary.LittleEndian.PutUint64(union[8:], op.Version)
-	case CompareExtent, Read:
+	case ceph.OSDOpCompareExtent, ceph.OSDOpRead:
 		binary.LittleEndian.PutUint64(union, op.Offset)
 		binary.LittleEndian.PutUint64(union[8:], op.Length)
 		input = bytes.Clone(op.Data)
-	case Stat:
+	case ceph.OSDOpStat:
 	default:
 		panic("outside closed native compound operation inventory")
 	}

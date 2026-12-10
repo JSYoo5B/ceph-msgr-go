@@ -1,6 +1,9 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 // OSDMapExt reads logical allocated extents in Offset/Length. Length must be
 // nonzero and Offset+Length must not overflow. This bounded subset permits a
@@ -8,7 +11,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 // flags or a write SnapContext. It reports the store's logical
 // allocation map; holes, physical locations and bytes require interpretation
 // by the calling layer. Erasure-coded pools are unsupported.
-const OSDMapExt OSDOpcode = OSDOpcode(osd.MapExt)
+const OSDMapExt OSDOpcode = OSDOpcode(ceph.OSDOpMapExt)
 
 // OSDMapExtInput bounds accepted output, including the four-byte extent count.
 // The budget is local; it is not a server-side limit or a pagination size.

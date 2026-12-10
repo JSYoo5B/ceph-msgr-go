@@ -52,7 +52,7 @@ func oracleBytes(t *testing.T, name string) []byte {
 
 func oracleRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "osd-codec", Hash: 0x11223344,
-		Operations: []Operation{{Code: Stat}, {Code: Read, Offset: 2, Length: 4}}}
+		Operations: []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 4}}}
 }
 
 func oracleReply(t *testing.T, name string) message.Message {
@@ -86,11 +86,11 @@ func TestReadVectorReplyBudget(t *testing.T) {
 	if _, err := EncodeRequest(r, oracleFeatures, 303); err != nil {
 		t.Fatal("exact reply budget", err)
 	}
-	r.Operations = []Operation{{Code: Read, Length: 600}, {Code: Read, Length: 600}}
+	r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 600}, {Code: ceph.OSDOpRead, Length: 600}}
 	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("multiple individually bounded reads exceeded aggregate reply limit", err)
 	}
-	r.Operations = []Operation{{Code: Stat}}
+	r.Operations = []Operation{{Code: ceph.OSDOpStat}}
 	r.Object = strings.Repeat("x", 1024)
 	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("request front and metadata exceeded message limit", err)
@@ -145,7 +145,7 @@ func TestDecodeNativeCephReplies(t *testing.T) {
 			if r.Object != "osd-codec" || r.PG != (PG{Pool: 7, Seed: 0}) || r.Flags != FlagRead|FlagOnDisk|FlagReturnVec || !r.OnDisk() || r.MapEpoch != 11 || r.RetryAttempt != 0 || r.LegacyVersion != (Version{Version: 19, Epoch: 11}) || r.ReplayVersion != (Version{Version: 20, Epoch: 11}) || r.UserVersion != 19 || len(r.Operations) != 2 {
 				t.Fatal("lost native reply metadata", r)
 			}
-			if !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) || r.Operations[0].Code != Stat || r.Operations[1].Code != Read || r.Operations[1].Offset != 2 {
+			if !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) || r.Operations[0].Code != ceph.OSDOpStat || r.Operations[1].Code != ceph.OSDOpRead || r.Operations[1].Offset != 2 {
 				t.Fatal("lost native operations or raw message")
 			}
 			if name == "reply-v6-enoent" {
@@ -249,7 +249,7 @@ func FuzzReplyDecode(f *testing.F) {
 			// An aborted vector still carries the submitted operation codes.
 			// Keep all supported guards and mutations in the seed corpus so
 			// expanding the decoder cannot leave a read-only fuzz invariant.
-			for _, code := range []uint16{AssertVersion, CompareExtent, Write, WriteFull, Append, Truncate, Zero, Create, Delete} {
+			for _, code := range []uint16{ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent, ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend, ceph.OSDOpTruncate, ceph.OSDOpZero, ceph.OSDOpCreate, ceph.OSDOpDelete} {
 				front := readHex(".front")
 				binary.LittleEndian.PutUint16(front[62:64], code)
 				f.Add(front, data, uint16(6), uint16(2))

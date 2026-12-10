@@ -117,18 +117,18 @@ func TestOSDSnapshotNativeRepliesRejectContradictoryRequests(t *testing.T) {
 			Locator: osd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, MTimeSeconds: 1739999999, Operations: ops}
 	}
 	rollback := decode("snap-native-reply-v6-rollback")
-	if err := validateOSDReply(request(osd.Operation{Code: osd.Rollback, Snap: 4}), rollback, false); err != nil {
+	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpRollback, Snap: 4}), rollback, false); err != nil {
 		t.Fatal("native ROLLBACK reply rejected for its own request", err)
 	}
-	if err := validateOSDReply(request(osd.Operation{Code: osd.Rollback, Snap: 2}), rollback, false); err == nil {
+	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpRollback, Snap: 2}), rollback, false); err == nil {
 		t.Fatal("native ROLLBACK echo accepted for another snap id")
 	}
 	rollback.Flags &^= osd.FlagOnDisk
-	if err := validateOSDReply(request(osd.Operation{Code: osd.Rollback, Snap: 4}), rollback, false); err == nil {
+	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpRollback, Snap: 4}), rollback, false); err == nil {
 		t.Fatal("ROLLBACK success without ONDISK accepted")
 	}
 	list := decode("snap-native-reply-v6-list")
-	listing := osd.Operation{Code: osd.ListSnaps, ListSnaps: osd.ListSnapsInput{MaxOutputBytes: 180}}
+	listing := osd.Operation{Code: ceph.OSDOpListSnaps, ListSnaps: osd.ListSnapsInput{MaxOutputBytes: 180}}
 	listRequest := request(listing)
 	listRequest.MTimeSeconds = 0
 	if err := validateOSDReply(listRequest, list, false); err != nil {

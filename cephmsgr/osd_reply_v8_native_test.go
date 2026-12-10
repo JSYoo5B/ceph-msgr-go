@@ -83,7 +83,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 				},
 			}
 			request := osd.Request{Object: "reply-v8-codec", Locator: osd.Locator{Pool: 7}, Hash: 0x44,
-				Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Offset: 2, Length: 5}}}
+				Operations: []osd.Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 5}}}
 			if tc.name == "success" {
 				want.Operations[0].PayloadLength = 16
 				want.Operations[0].Data = []byte{7, 0, 0, 0, 0, 0, 0, 0, 0, 241, 83, 101, 21, 205, 91, 7}
@@ -93,7 +93,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 			if tc.mutation {
 				want.Flags = osd.FlagWrite | osd.FlagReturnVec | osd.FlagAck
 				want.Operations = []OSDOperationResult{{Code: OSDWriteFull, Length: 3, Data: []byte{}}}
-				request.Operations = []osd.Operation{{Code: osd.WriteFull, Length: 3, Data: []byte("abc")}}
+				request.Operations = []osd.Operation{{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("abc")}}
 			}
 			if tc.redirect {
 				want.Operations[0].Result = 0

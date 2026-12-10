@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // ErasureReexecutedVector reports a vector that an erasure-coded primary may
 // answer with repeated output: one that combines an extent read the primary
 // completes asynchronously (READ, SPARSE_READ, CHECKSUM, CMPEXT) with an
@@ -35,9 +37,9 @@ func ErasureReexecutedVector(ops []Operation) bool {
 	var async, output bool
 	for _, op := range ops {
 		switch op.Code {
-		case Read, SparseRead, Checksum, CompareExtent:
+		case ceph.OSDOpRead, ceph.OSDOpSparseRead, ceph.OSDOpChecksum, ceph.OSDOpCompareExtent:
 			async = true
-		case Stat, Isdirty, GetXattr, GetXattrs, OmapGetKeys, OmapGetValues, OmapGetHeader, OmapGetValuesByKeys, Call, ListWatchers, ListSnaps, MapExt:
+		case ceph.OSDOpStat, ceph.OSDOpIsdirty, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpCall, ceph.OSDOpListWatchers, ceph.OSDOpListSnaps, ceph.OSDOpMapExt:
 			output = true
 		}
 	}

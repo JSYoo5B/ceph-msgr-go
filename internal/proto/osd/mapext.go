@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -13,7 +14,6 @@ import (
 // osdc/Objecter.h:614-617,3404-3422, osd/PrimaryLogPG.cc:6168-6196,
 // os/memstore/MemStore.cc:335-368 and os/bluestore/BlueStore.cc:13167-13266.
 // LGPL-2.1 sources; no upstream implementation is copied.
-const MapExt uint16 = 0x1203
 
 // MapExtInput is a local output budget of at least four bytes; no budget is
 // sent to the server, which neither pages nor truncates its reply, and output
@@ -69,10 +69,10 @@ func DecodeMapExt(data []byte) ([]Extent, error) {
 // ValidateMapExtReply retains the requested extent union, bounds output and
 // verifies that every returned logical range lies inside the requested range.
 func ValidateMapExtReply(requested Operation, reply OperationResult, success bool) error {
-	if requested.Code != MapExt {
+	if requested.Code != ceph.OSDOpMapExt {
 		return ErrOperation
 	}
-	if reply.Code != MapExt || reply.Offset != requested.Offset || reply.Length != requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Snap != 0 || uint64(len(reply.Data)) != uint64(reply.PayloadLength) || reply.PayloadLength > requested.MapExt.MaxOutputBytes {
+	if reply.Code != ceph.OSDOpMapExt || reply.Offset != requested.Offset || reply.Length != requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Snap != 0 || uint64(len(reply.Data)) != uint64(reply.PayloadLength) || reply.PayloadLength > requested.MapExt.MaxOutputBytes {
 		return errors.New("OSD extent map reply differs from request or budget")
 	}
 	if !success {

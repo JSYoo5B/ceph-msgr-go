@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -38,7 +39,6 @@ import (
 // keeps the writes it staged, which commit with the rest of the vector, so a
 // caller needing all-or-nothing must not set it.
 const (
-	Call uint16 = 0x1401
 
 	// ClassRead and ClassWrite select only the request READ/WRITE flag and
 	// whether a mutation mtime is admitted. The OSD classifies the method by
@@ -121,11 +121,11 @@ func decodeClassUnion(d *wire.Decoder) ClassResult {
 // ValidateClassReply compares the echoed union, the OSD output length and the
 // local output budget. A positive method result is preserved by the caller.
 func ValidateClassReply(requested Operation, reply OperationResult) error {
-	if requested.Code != Call {
+	if requested.Code != ceph.OSDOpCall {
 		return ErrOperation
 	}
 	c := reply.Class
-	if reply.Code != Call || c.ClassLength != uint8(len(requested.Class.Class)) || c.MethodLength != uint8(len(requested.Class.Method)) || c.InputLength != uint32(len(requested.Data)) || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) {
+	if reply.Code != ceph.OSDOpCall || c.ClassLength != uint8(len(requested.Class.Class)) || c.MethodLength != uint8(len(requested.Class.Method)) || c.InputLength != uint32(len(requested.Data)) || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) {
 		return errors.New("OSD CALL reply union differs from submitted operation")
 	}
 	if reply.PayloadLength > requested.Class.MaxOutputBytes {

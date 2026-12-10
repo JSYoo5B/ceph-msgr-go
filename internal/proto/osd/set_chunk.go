@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -36,7 +37,6 @@ import (
 // received. Deleting the source or UNSET_MANIFEST drops its references after
 // commit. Snapshot clone reference arithmetic is not covered.
 const (
-	SetChunk uint16 = 0x8228
 
 	// OpWithReference is CEPH_OSD_OP_FLAG_WITH_REFERENCE. SET_CHUNK requires
 	// it; every other opcode refuses it.
@@ -110,7 +110,7 @@ func hobjectKey(key, name string) string {
 // IsSetChunk reports a vector containing SET_CHUNK.
 func IsSetChunk(ops []Operation) bool {
 	for _, op := range ops {
-		if op.Code == SetChunk {
+		if op.Code == ceph.OSDOpSetChunk {
 			return true
 		}
 	}

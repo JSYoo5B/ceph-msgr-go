@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -12,11 +13,11 @@ func copyFromVectorAllowed(ops []Operation) bool {
 	if len(ops) == 0 || !usesCopyFromUnion(ops[0].Code) {
 		return false
 	}
-	if ops[0].Code == SetRedirect {
+	if ops[0].Code == ceph.OSDOpSetRedirect {
 		return len(ops) == 1
 	}
 	for _, later := range ops[1:] {
-		if later.Code != SetXattr && later.Code != RemoveXattr {
+		if later.Code != ceph.OSDOpSetXattr && later.Code != ceph.OSDOpRemoveXattr {
 			return false
 		}
 	}
@@ -26,7 +27,7 @@ func copyFromVectorAllowed(ops []Operation) bool {
 // referenceFlag is WITH_REFERENCE for SET_CHUNK, which requires it, and zero
 // for every other opcode.
 func referenceFlag(code uint16) uint32 {
-	if code == SetChunk {
+	if code == ceph.OSDOpSetChunk {
 		return OpWithReference
 	}
 	return 0
@@ -36,7 +37,7 @@ func referenceFlag(code uint16) uint32 {
 // writes whose PrimaryLogPG paths pass op.flags to the object store.
 func fadviseFlags(code uint16) uint32 {
 	switch code {
-	case Read, SparseRead, Checksum, CompareExtent, Write, WriteFull, WriteSame, Append:
+	case ceph.OSDOpRead, ceph.OSDOpSparseRead, ceph.OSDOpChecksum, ceph.OSDOpCompareExtent, ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpWriteSame, ceph.OSDOpAppend:
 		return OpFadviseMask
 	}
 	return 0
@@ -44,7 +45,7 @@ func fadviseFlags(code uint16) uint32 {
 
 func SupportedOperation(code uint16) bool {
 	switch code {
-	case Read, Stat, Write, WriteFull, WriteSame, CopyFrom, CopyFrom2, SetRedirect, UnsetManifest, Isdirty, Undirty, Append, Truncate, Zero, Create, Delete, AssertVersion, CompareExtent, GetXattr, GetXattrs, CompareXattr, SetXattr, RemoveXattr, OmapGetKeys, OmapGetValues, OmapGetHeader, OmapGetValuesByKeys, OmapCompare, OmapSetValues, OmapSetHeader, OmapClear, OmapRemoveKeys, OmapRemoveKeyRange, Call, SetAllocHint, Rollback, ListSnaps, ListWatchers, MapExt, Checksum, SparseRead, PGNLS, PGNLSFilter, ScrubList, Watch, Notify, NotifyAck, CacheFlush, CacheEvict, CacheTryFlush, CachePin, CacheUnpin, SetChunk, TierPromote, TierFlush, TierEvict:
+	case ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpWriteSame, ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect, ceph.OSDOpUnsetManifest, ceph.OSDOpIsdirty, ceph.OSDOpUndirty, ceph.OSDOpAppend, ceph.OSDOpTruncate, ceph.OSDOpZero, ceph.OSDOpCreate, ceph.OSDOpDelete, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr, ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare, ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange, ceph.OSDOpCall, ceph.OSDOpSetAllocHint, ceph.OSDOpRollback, ceph.OSDOpListSnaps, ceph.OSDOpListWatchers, ceph.OSDOpMapExt, ceph.OSDOpChecksum, ceph.OSDOpSparseRead, ceph.OSDOpPGNLS, ceph.OSDOpPGNLSFilter, ceph.OSDOpScrubList, ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck, ceph.OSDOpCacheFlush, ceph.OSDOpCacheEvict, ceph.OSDOpCacheTryFlush, ceph.OSDOpCachePin, ceph.OSDOpCacheUnpin, ceph.OSDOpSetChunk, ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict:
 		return true
 	}
 	return false
@@ -69,13 +70,13 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 	// write except a read-mode CALL and a non-FAILOK CREATE.
 	var stagedXattr, stagedOmap, stagedAny, afterCall bool
 	for _, op := range ops {
-		if !SupportedOperation(op.Code) || op.Code == PGNLS || op.Code == PGNLSFilter || op.Code == ScrubList || op.Flags&^(OpExclusive|OpFailOK|fadviseFlags(op.Code)|referenceFlag(op.Code)) != 0 || op.Flags&OpExclusive != 0 && op.Code != Create {
+		if !SupportedOperation(op.Code) || op.Code == ceph.OSDOpPGNLS || op.Code == ceph.OSDOpPGNLSFilter || op.Code == ceph.OSDOpScrubList || op.Flags&^(OpExclusive|OpFailOK|fadviseFlags(op.Code)|referenceFlag(op.Code)) != 0 || op.Flags&OpExclusive != 0 && op.Code != ceph.OSDOpCreate {
 			return 0, 0, ErrOperation
 		}
 		if len(op.Data) > math.MaxUint32 {
 			return 0, 0, wire.ErrLimit
 		}
-		if op.Code != AssertVersion && op.Version != 0 {
+		if op.Code != ceph.OSDOpAssertVersion && op.Version != 0 {
 			return 0, 0, ErrRequest
 		}
 		if err := validateTruncateFields(op); err != nil {
@@ -86,7 +87,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if !usesCopyFromUnion(op.Code) && op.CopyFrom != (CopyFromInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if op.Code != SetChunk && op.SetChunk != (SetChunkInput{}) {
+		if op.Code != ceph.OSDOpSetChunk && op.SetChunk != (SetChunkInput{}) {
 			return 0, 0, ErrRequest
 		}
 		if !IsWatchOperation(op.Code) && op.Watch != (WatchInput{}) {
@@ -107,10 +108,10 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			total += inputBytes
 			continue
 		}
-		if op.Code != SparseRead && op.SparseRead != (SparseReadInput{}) {
+		if op.Code != ceph.OSDOpSparseRead && op.SparseRead != (SparseReadInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if op.Code == SparseRead {
+		if op.Code == ceph.OSDOpSparseRead {
 			// Standalone, or the reviewed SPARSE_READ/READ compound whose
 			// shape and summed budgets validateSparseReadCompoundWork checked.
 			if len(ops) != 1 && !SparseReadCompound(ops) {
@@ -125,17 +126,17 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			flags |= FlagRead
 			continue
 		}
-		if op.Code != MapExt && op.MapExt != (MapExtInput{}) || op.Code != Checksum && op.Checksum != (ChecksumInput{}) {
+		if op.Code != ceph.OSDOpMapExt && op.MapExt != (MapExtInput{}) || op.Code != ceph.OSDOpChecksum && op.Checksum != (ChecksumInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if op.Code == MapExt || op.Code == Checksum {
-			if op.Code == MapExt && len(ops) != 1 {
+		if op.Code == ceph.OSDOpMapExt || op.Code == ceph.OSDOpChecksum {
+			if op.Code == ceph.OSDOpMapExt && len(ops) != 1 {
 				return 0, 0, ErrOperation
 			}
 			if op.ListWatchers != (ListWatchersInput{}) {
 				return 0, 0, ErrRequest
 			}
-			if op.Code == MapExt {
+			if op.Code == ceph.OSDOpMapExt {
 				if err := validateMapExtOperation(op, limit); err != nil {
 					return 0, 0, err
 				}
@@ -148,7 +149,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			flags |= FlagRead
 			continue
 		}
-		if op.Code == ListWatchers {
+		if op.Code == ceph.OSDOpListWatchers {
 			// Observe committed head registrations only; compound ordering and
 			// snapshot watcher semantics are deliberately outside this subset.
 			if len(ops) != 1 {
@@ -163,7 +164,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if op.ListWatchers != (ListWatchersInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if op.Code == Rollback || op.Code == ListSnaps {
+		if op.Code == ceph.OSDOpRollback || op.Code == ceph.OSDOpListSnaps {
 			// ROLLBACK replaces or deletes the head through the committed
 			// snapset, and LIST_SNAPS must be alone at SNAPDIR. Neither
 			// is combined with other operations.
@@ -180,7 +181,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if op.Code == SetChunk {
+		if op.Code == ceph.OSDOpSetChunk {
 			// Standalone, offset-zero SET_CHUNK with WITH_REFERENCE; its
 			// request flags are checked by ValidateSetChunkRequest.
 			mode, inputBytes, err := validateSetChunkOperation(op, len(ops), limit)
@@ -191,7 +192,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			total += inputBytes
 			continue
 		}
-		if op.Code == UnsetManifest {
+		if op.Code == ceph.OSDOpUnsetManifest {
 			// Characterized only as a standalone, inputless operation.
 			if len(ops) != 1 || op.Flags != 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) {
 				return 0, 0, ErrOperation
@@ -219,7 +220,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			flags |= mode
 			continue
 		}
-		if op.Code == Isdirty || op.Code == Undirty {
+		if op.Code == ceph.OSDOpIsdirty || op.Code == ceph.OSDOpUndirty {
 			// Standalone inputless dirty-flag operations: ISDIRTY reads the
 			// committed object_info dirty bit through its signed per-op result,
 			// UNDIRTY clears it. Reachable on a plain replicated pool.
@@ -240,7 +241,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 				return 0, 0, ErrOperation
 			}
 			validate := validateCopyFromOperation
-			if op.Code == SetRedirect {
+			if op.Code == ceph.OSDOpSetRedirect {
 				validate = validateRedirectOperation
 			}
 			mode, inputBytes, err := validate(op, limit)
@@ -254,7 +255,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			total += inputBytes
 			continue
 		}
-		if op.Code == Call {
+		if op.Code == ceph.OSDOpCall {
 			// A class method's helpers run as sub-operations of the same
 			// transaction (pinned objclass.cc:105-339): stat and the read
 			// length see the staged object state, a full-object read is
@@ -290,7 +291,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if op.Class != (ClassInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if op.Code == SetAllocHint {
+		if op.Code == ceph.OSDOpSetAllocHint {
 			if err := validateAllocHintOperation(op); err != nil {
 				return 0, 0, err
 			}
@@ -304,7 +305,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if afterCall && readModeOperation(op.Code) {
 			return 0, 0, ErrOperation
 		}
-		stagedAny = stagedAny || writeOperation(op.Code) && (op.Code != Create || op.Flags&OpFailOK != 0)
+		stagedAny = stagedAny || writeOperation(op.Code) && (op.Code != ceph.OSDOpCreate || op.Flags&OpFailOK != 0)
 		if IsOmapOperation(op.Code) {
 			mode, inputBytes, err := validateOmapOperation(op, limit)
 			if err != nil {
@@ -335,10 +336,10 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// The replicated native getter reads the committed backend rather
 			// than the transaction's staged SET/RM attrs. Keep this ordering
 			// unsupported until independently characterized, including FAILOK.
-			if stagedXattr && (op.Code == GetXattr || op.Code == GetXattrs || op.Code == CompareXattr) {
+			if stagedXattr && (op.Code == ceph.OSDOpGetXattr || op.Code == ceph.OSDOpGetXattrs || op.Code == ceph.OSDOpCompareXattr) {
 				return 0, 0, ErrOperation
 			}
-			if op.Code == SetXattr || op.Code == RemoveXattr {
+			if op.Code == ceph.OSDOpSetXattr || op.Code == ceph.OSDOpRemoveXattr {
 				stagedXattr = true
 			}
 			if inputBytes > uint64(limit)-total {
@@ -356,11 +357,11 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		// APPEND may become a full write when the staged object is empty.
 		// Keep every possible boundary across intervening FAILOK operations:
 		// callers do not supply the original size or remote execution state.
-		if (op.Code == Read || op.Code == CompareExtent) && stagedDigestSize > 0 && op.Offset == 0 && op.Length >= stagedDigestSize {
+		if (op.Code == ceph.OSDOpRead || op.Code == ceph.OSDOpCompareExtent) && stagedDigestSize > 0 && op.Offset == 0 && op.Length >= stagedDigestSize {
 			return 0, 0, ErrOperation
 		}
 		switch op.Code {
-		case Read:
+		case ceph.OSDOpRead:
 			flags |= FlagRead
 			if op.Length > uint64(limit) {
 				return 0, 0, wire.ErrLimit
@@ -368,22 +369,22 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			if op.Length == 0 || len(op.Data) != 0 || op.Offset > math.MaxUint64-op.Length {
 				return 0, 0, ErrRequest
 			}
-		case Stat:
+		case ceph.OSDOpStat:
 			flags |= FlagRead
 			if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 				return 0, 0, ErrRequest
 			}
-		case AssertVersion:
+		case ceph.OSDOpAssertVersion:
 			flags |= FlagRead
 			if op.Offset != 0 || op.Length != 0 || op.Version == 0 || len(op.Data) != 0 {
 				return 0, 0, ErrRequest
 			}
-		case CompareExtent:
+		case ceph.OSDOpCompareExtent:
 			flags |= FlagRead
 			if op.Length == 0 || op.Length != uint64(len(op.Data)) || op.Offset > math.MaxUint64-op.Length {
 				return 0, 0, ErrRequest
 			}
-		case WriteSame:
+		case ceph.OSDOpWriteSame:
 			// The daemon expands the pattern before invoking WRITE. Bound the
 			// cumulative logical work independently of the wire input budget.
 			if len(op.Data) == 0 || op.Length%uint64(len(op.Data)) != 0 || op.Offset > math.MaxUint64-op.Length {
@@ -402,38 +403,38 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 				stagedDigestSize = 1
 			}
 
-		case Write, WriteFull, Append:
+		case ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend:
 			// A newer remote truncate sequence can clip an offset-zero WRITE
 			// below its requested length before setting a full-object digest
 			// (pinned PrimaryLogPG.cc:6774-6782,6836-6840). The caller does not
 			// supply that remote size: any positive prefix read may cover it.
 			// WRITEFULL is not clipped; APPEND copies the current sequence.
 			boundary := op.Length
-			if op.Code == Write && op.Offset == 0 && boundary > 0 {
+			if op.Code == ceph.OSDOpWrite && op.Offset == 0 && boundary > 0 {
 				boundary = 1
 			}
-			if (op.Code == WriteFull || op.Code == Append || op.Code == Write && op.Offset == 0) && boundary > 0 && (stagedDigestSize == 0 || boundary < stagedDigestSize) {
+			if (op.Code == ceph.OSDOpWriteFull || op.Code == ceph.OSDOpAppend || op.Code == ceph.OSDOpWrite && op.Offset == 0) && boundary > 0 && (stagedDigestSize == 0 || boundary < stagedDigestSize) {
 				stagedDigestSize = boundary
 			}
 			flags |= FlagWrite
-			if op.Length != uint64(len(op.Data)) || op.Offset > math.MaxUint64-op.Length || op.Code != Write && op.Offset != 0 {
+			if op.Length != uint64(len(op.Data)) || op.Offset > math.MaxUint64-op.Length || op.Code != ceph.OSDOpWrite && op.Offset != 0 {
 				return 0, 0, ErrRequest
 			}
 			if op.Length > uint64(limit)-logicalWriteBytes {
 				return 0, 0, wire.ErrLimit
 			}
 			logicalWriteBytes += op.Length
-		case Truncate:
+		case ceph.OSDOpTruncate:
 			flags |= FlagWrite
 			if op.Length != 0 || len(op.Data) != 0 {
 				return 0, 0, ErrRequest
 			}
-		case Zero:
+		case ceph.OSDOpZero:
 			flags |= FlagWrite
 			if len(op.Data) != 0 || op.Offset > math.MaxUint64-op.Length {
 				return 0, 0, ErrRequest
 			}
-		case Create, Delete:
+		case ceph.OSDOpCreate, ceph.OSDOpDelete:
 			flags |= FlagWrite
 			if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 				return 0, 0, ErrRequest
@@ -442,7 +443,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		// DELETE resets object state in the transaction, but a later metadata
 		// read can still consult committed xattrs/OMAP (new_object keeps the
 		// OMAP flag). Treat it as a staged write of both metadata kinds.
-		if op.Code == Delete {
+		if op.Code == ceph.OSDOpDelete {
 			stagedOmap, stagedXattr = true, true
 		}
 		if uint64(len(op.Data)) > uint64(limit)-total {
@@ -455,7 +456,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 
 func writeOperation(code uint16) bool {
 	switch code {
-	case Write, WriteFull, WriteSame, CopyFrom, CopyFrom2, SetRedirect, UnsetManifest, Undirty, Truncate, Zero, Delete, Append, Create, SetXattr, RemoveXattr, SetAllocHint, Rollback, CachePin, CacheUnpin, TierPromote:
+	case ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpWriteSame, ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect, ceph.OSDOpUnsetManifest, ceph.OSDOpUndirty, ceph.OSDOpTruncate, ceph.OSDOpZero, ceph.OSDOpDelete, ceph.OSDOpAppend, ceph.OSDOpCreate, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr, ceph.OSDOpSetAllocHint, ceph.OSDOpRollback, ceph.OSDOpCachePin, ceph.OSDOpCacheUnpin, ceph.OSDOpTierPromote:
 		return true
 	}
 	return isOmapMutation(code)
@@ -463,7 +464,7 @@ func writeOperation(code uint16) bool {
 
 func readModeOperation(code uint16) bool {
 	switch code {
-	case Read, Stat, AssertVersion, CompareExtent, GetXattr, GetXattrs, CompareXattr, OmapCompare, Call, ListSnaps, ListWatchers, MapExt, Checksum, SparseRead, Isdirty, PGNLS, PGNLSFilter, ScrubList, Watch, Notify, NotifyAck:
+	case ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpOmapCompare, ceph.OSDOpCall, ceph.OSDOpListSnaps, ceph.OSDOpListWatchers, ceph.OSDOpMapExt, ceph.OSDOpChecksum, ceph.OSDOpSparseRead, ceph.OSDOpIsdirty, ceph.OSDOpPGNLS, ceph.OSDOpPGNLSFilter, ceph.OSDOpScrubList, ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
 		return true
 	}
 	return IsOmapOperation(code) && !isOmapMutation(code)
@@ -480,14 +481,14 @@ func validateTruncateFields(op Operation) error {
 		return nil
 	}
 	switch op.Code {
-	case Read, Write, Truncate:
+	case ceph.OSDOpRead, ceph.OSDOpWrite, ceph.OSDOpTruncate:
 	default:
 		return ErrRequest
 	}
 	if op.TruncateSequence == 0 || op.TruncateSequence == 1 && op.TruncateSize == math.MaxUint64 {
 		return ErrRequest
 	}
-	if op.Code == Truncate && op.Offset != op.TruncateSize {
+	if op.Code == ceph.OSDOpTruncate && op.Offset != op.TruncateSize {
 		return ErrRequest
 	}
 	return nil

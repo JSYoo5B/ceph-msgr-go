@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -40,7 +41,7 @@ func TestPGListBoundsAndMalformedCursor(t *testing.T) {
 			t.Fatal("accepted invalid PG list", bad)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: PGNLS}}, 1024); err == nil {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLS}}, 1024); err == nil {
 		t.Fatal("object request admitted PG opcode without PGOP")
 	}
 	cursor := initialPGCursor()
@@ -86,7 +87,7 @@ func TestPGListPageMalformedAndReplyIdentity(t *testing.T) {
 		t.Fatal("server exceeded requested count")
 	}
 	r := pgListNativeRequest()
-	reply := Reply{PG: r.PG, Result: 1, Operations: []OperationResult{{Code: PGNLS, Offset: r.Count, Length: uint64(r.StartEpoch), PayloadLength: uint32(len(data)), Data: data}}}
+	reply := Reply{PG: r.PG, Result: 1, Operations: []OperationResult{{Code: ceph.OSDOpPGNLS, Offset: r.Count, Length: uint64(r.StartEpoch), PayloadLength: uint32(len(data)), Data: data}}}
 	if err := ValidatePGListReply(r, reply, false); err != nil {
 		t.Fatal(err)
 	}

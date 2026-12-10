@@ -1,13 +1,16 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 const (
-	OSDGetXattr     OSDOpcode = OSDOpcode(osd.GetXattr)
-	OSDGetXattrs    OSDOpcode = OSDOpcode(osd.GetXattrs)
-	OSDCompareXattr OSDOpcode = OSDOpcode(osd.CompareXattr)
-	OSDSetXattr     OSDOpcode = OSDOpcode(osd.SetXattr)
-	OSDRemoveXattr  OSDOpcode = OSDOpcode(osd.RemoveXattr)
+	OSDGetXattr     OSDOpcode = OSDOpcode(ceph.OSDOpGetXattr)
+	OSDGetXattrs    OSDOpcode = OSDOpcode(ceph.OSDOpGetXattrs)
+	OSDCompareXattr OSDOpcode = OSDOpcode(ceph.OSDOpCompareXattr)
+	OSDSetXattr     OSDOpcode = OSDOpcode(ceph.OSDOpSetXattr)
+	OSDRemoveXattr  OSDOpcode = OSDOpcode(ceph.OSDOpRemoveXattr)
 )
 
 // OSDXattrComparison compares the caller's operand on the left against the

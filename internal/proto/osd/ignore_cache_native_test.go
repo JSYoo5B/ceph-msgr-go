@@ -131,13 +131,13 @@ func ignoreCacheNativeRequest(kind string, ignore bool) Request {
 	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "cache-codec", Hash: 0x11223344, IgnoreCache: ignore}
 	switch kind {
 	case "stat":
-		r.Operations = []Operation{{Code: Stat}}
+		r.Operations = []Operation{{Code: ceph.OSDOpStat}}
 	case "read":
-		r.Operations = []Operation{{Code: Read, Offset: 2, Length: 4}}
+		r.Operations = []Operation{{Code: ceph.OSDOpRead, Offset: 2, Length: 4}}
 	case "writefull":
-		r.Operations = []Operation{{Code: WriteFull, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}}
 	case "delete":
-		r.Operations = []Operation{{Code: Delete}}
+		r.Operations = []Operation{{Code: ceph.OSDOpDelete}}
 	default:
 		panic("outside closed IgnoreCache native operations")
 	}

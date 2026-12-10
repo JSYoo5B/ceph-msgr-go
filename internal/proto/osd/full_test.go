@@ -3,6 +3,7 @@ package osd
 import (
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 )
 
@@ -87,10 +88,10 @@ func TestReplicaReadFlagsEncodeAndRefuseUnsafeVectors(t *testing.T) {
 			}
 		}
 		for name, ops := range map[string][]Operation{
-			"write":   {{Code: Write, Length: 1, Data: []byte{1}}},
-			"call":    {{Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}},
-			"snaps":   {{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 8}}},
-			"watcher": {{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 8}}},
+			"write":   {{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}},
+			"call":    {{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}},
+			"snaps":   {{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 8}}},
+			"watcher": {{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 8}}},
 		} {
 			r := nativeV8Request("mutation")
 			r.Operations, r.BalanceReads = ops, true

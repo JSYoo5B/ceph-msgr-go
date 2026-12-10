@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 func u64XattrOperation(value uint64) Operation {
 	data := make([]byte, 8)
 	binary.LittleEndian.PutUint64(data, value)
-	return Operation{Code: CompareXattr, Xattr: XattrInput{Name: "number", ComparisonOp: XattrCompareGreater, ComparisonMode: XattrCompareU64}, Data: data}
+	return Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "number", ComparisonOp: XattrCompareGreater, ComparisonMode: XattrCompareU64}, Data: data}
 }
 
 // These explicit literals check the pinned packed fields. Independently
@@ -45,7 +46,7 @@ func TestXattrU64BoundedWireAndReply(t *testing.T) {
 	op := u64XattrOperation(^uint64(0))
 	union := xattrLiteral(t, "06000000 08000000 0302 000000000000000000000000000000000000")
 	for _, result := range []int32{1, -125, -22} {
-		m := xattrTestReply(t, CompareXattr, union, result, nil)
+		m := xattrTestReply(t, ceph.OSDOpCompareXattr, union, result, nil)
 		reply, err := DecodeReply(m, 1024)
 		if err != nil {
 			t.Fatal(err)
@@ -61,7 +62,7 @@ func TestXattrU64BoundedWireAndReply(t *testing.T) {
 	for _, length := range []uint32{0, 1, 7, 9, ^uint32(0)} {
 		bad := append([]byte(nil), union...)
 		binary.LittleEndian.PutUint32(bad[4:8], length)
-		if _, err := DecodeReply(xattrTestReply(t, CompareXattr, bad, 1, nil), 1024); !errors.Is(err, message.ErrFrame) {
+		if _, err := DecodeReply(xattrTestReply(t, ceph.OSDOpCompareXattr, bad, 1, nil), 1024); !errors.Is(err, message.ErrFrame) {
 			t.Fatal("non-u64-width echo accepted", length, err)
 		}
 	}
@@ -83,7 +84,7 @@ func TestXattrU64InputLimitsAndOrdering(t *testing.T) {
 	if flags, bytes, err := ValidateOperations([]Operation{op}, 14); err != nil || flags != FlagRead || bytes != 14 {
 		t.Fatal(flags, bytes, err)
 	}
-	for _, code := range []uint16{SetXattr, RemoveXattr} {
+	for _, code := range []uint16{ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr} {
 		first := Operation{Code: code, Xattr: XattrInput{Name: "a"}}
 		if _, _, err := ValidateOperations([]Operation{first, op}, 1024); !errors.Is(err, ErrOperation) {
 			t.Fatal("staged xattr comparison was enabled", code, err)
@@ -93,7 +94,7 @@ func TestXattrU64InputLimitsAndOrdering(t *testing.T) {
 		op := u64XattrOperation(value)
 		for _, flags := range []uint32{0, OpFailOK} {
 			op.Flags = flags
-			if _, _, err := ValidateOperations([]Operation{op, {Code: SetXattr, Xattr: XattrInput{Name: "marker"}, Data: []byte("v")}}, 1024); err != nil {
+			if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "marker"}, Data: []byte("v")}}, 1024); err != nil {
 				t.Fatal("valid guard-before-write rejected", err)
 			}
 		}

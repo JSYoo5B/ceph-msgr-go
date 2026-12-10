@@ -223,9 +223,9 @@ func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	}
 	hint := osd.AllocHintInput{ExpectedObjectSize: 4194304, ExpectedWriteSize: 65536, Flags: 1 | 256}
 	max := osd.AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: osd.AllocHintFlags}
-	writeFull := osd.Operation{Code: osd.WriteFull, Length: 3, Data: []byte("abc")}
+	writeFull := osd.Operation{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("abc")}
 	failok := func(h osd.AllocHintInput) osd.Operation {
-		return osd.Operation{Code: osd.SetAllocHint, Flags: osd.OpFailOK, AllocHint: h}
+		return osd.Operation{Code: ceph.OSDOpSetAllocHint, Flags: osd.OpFailOK, AllocHint: h}
 	}
 	maxReply := decode("alloc-hint-native-reply-v6-max")
 	if err := validateOSDReply(request(failok(max)), maxReply, false); err != nil {
@@ -240,14 +240,14 @@ func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 			t.Fatal("native max echo accepted for a different submitted hint", other)
 		}
 	}
-	if err := validateOSDReply(request(osd.Operation{Code: osd.SetAllocHint, AllocHint: max}), maxReply, false); err == nil {
+	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: max}), maxReply, false); err == nil {
 		t.Fatal("native FAILOK echo accepted for a FAILOK-free request")
 	}
 	refused := decode("alloc-hint-native-reply-v6-failok-refused")
 	if err := validateOSDReply(request(failok(hint), writeFull), refused, false); err != nil {
 		t.Fatal("native FAILOK -95 reply rejected", err)
 	}
-	if err := validateOSDReply(request(osd.Operation{Code: osd.SetAllocHint, AllocHint: hint}, writeFull), refused, false); err == nil {
+	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: hint}, writeFull), refused, false); err == nil {
 		t.Fatal("successful vector with an ordinary failed SETALLOCHINT accepted")
 	}
 	// A committed success without ONDISK is never a durability receipt.

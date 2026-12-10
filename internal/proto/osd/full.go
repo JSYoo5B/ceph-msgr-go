@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // requestFullFlags validates and returns the full-pool request flags.
 // Independently translated from Ceph 20.2.4, commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h:479-480 and
@@ -45,7 +47,7 @@ func requestReplicaFlags(r Request, flags uint64) (uint64, error) {
 	}
 	for _, op := range r.Operations {
 		switch op.Code {
-		case Read, Stat, GetXattr, GetXattrs, OmapGetKeys, OmapGetValues, OmapGetHeader, OmapGetValuesByKeys, MapExt, Checksum, SparseRead:
+		case ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpMapExt, ceph.OSDOpChecksum, ceph.OSDOpSparseRead:
 		default:
 			return 0, ErrOperation
 		}

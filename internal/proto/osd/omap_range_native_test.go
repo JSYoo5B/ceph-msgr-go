@@ -14,9 +14,9 @@ import (
 // with FAILOK, and an empty begin with a single high-byte end.
 func omapRangeNativeOperations() []Operation {
 	return []Operation{
-		{Code: OmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "b\x00", RangeEnd: "c\xff"}},
-		{Code: OmapRemoveKeyRange, Flags: OpFailOK},
-		{Code: OmapRemoveKeyRange, Omap: OmapInput{RangeEnd: "\xff"}},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "b\x00", RangeEnd: "c\xff"}},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Flags: OpFailOK},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeEnd: "\xff"}},
 	}
 }
 
@@ -50,10 +50,10 @@ func TestOmapRemoveKeyRangeRequestMatchesFreshNativeEncoder(t *testing.T) {
 }
 
 func TestDecodeFreshNativeOmapRemoveKeyRangeReplies(t *testing.T) {
-	single := []Operation{{Code: OmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}}}
+	single := []Operation{{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}}}
 	failOK := []Operation{
-		{Code: OmapRemoveKeyRange, Flags: OpFailOK, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}},
-		{Code: OmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Flags: OpFailOK, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
 	}
 	for _, tc := range []struct {
 		name    string

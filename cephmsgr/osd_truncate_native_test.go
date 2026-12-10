@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"os"
 	"testing"
@@ -41,9 +42,9 @@ func TestOSDTruncateFieldNativeRepliesValidate(t *testing.T) {
 		name string
 		op   osd.Operation
 	}{
-		{"truncate-native-reply-v6-read-clipped", osd.Operation{Code: osd.Read, Offset: 4, Length: 12, TruncateSize: 10, TruncateSequence: 3}},
-		{"truncate-native-reply-v6-write-trimmed", osd.Operation{Code: osd.Write, Offset: 8, Length: 8, Data: []byte("truncate"), TruncateSize: 10, TruncateSequence: 2}},
-		{"truncate-native-reply-v6-trunc-noop", osd.Operation{Code: osd.Truncate, Offset: 10, TruncateSize: 10, TruncateSequence: 3}},
+		{"truncate-native-reply-v6-read-clipped", osd.Operation{Code: ceph.OSDOpRead, Offset: 4, Length: 12, TruncateSize: 10, TruncateSequence: 3}},
+		{"truncate-native-reply-v6-write-trimmed", osd.Operation{Code: ceph.OSDOpWrite, Offset: 8, Length: 8, Data: []byte("truncate"), TruncateSize: 10, TruncateSequence: 2}},
+		{"truncate-native-reply-v6-trunc-noop", osd.Operation{Code: ceph.OSDOpTruncate, Offset: 10, TruncateSize: 10, TruncateSequence: 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := nativeTruncateReply(t, tc.name)
@@ -55,7 +56,7 @@ func TestOSDTruncateFieldNativeRepliesValidate(t *testing.T) {
 			if err := validateOSDReply(request(other), r, false); err == nil {
 				t.Fatal("native reply accepted for another truncate sequence")
 			}
-			if tc.op.Code != osd.Truncate {
+			if tc.op.Code != ceph.OSDOpTruncate {
 				plain := tc.op
 				plain.TruncateSize, plain.TruncateSequence = 0, 0
 				if err := validateOSDReply(request(plain), r, false); err == nil {

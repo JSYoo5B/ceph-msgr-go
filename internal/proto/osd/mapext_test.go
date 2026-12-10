@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"reflect"
 	"testing"
@@ -21,7 +22,7 @@ func mapExtBytes(extents ...Extent) []byte {
 }
 
 func TestMapExtBoundsAndIsolation(t *testing.T) {
-	op := Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}
+	op := Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}
 	if flags, n, err := ValidateOperations([]Operation{op}, 1024); err != nil || flags != FlagRead || n != 0 {
 		t.Fatal(flags, n, err)
 	}
@@ -40,10 +41,10 @@ func TestMapExtBoundsAndIsolation(t *testing.T) {
 			t.Fatal("accepted invalid MAPEXT", bad)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{op, {Code: Stat}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); !errors.Is(err, ErrOperation) {
 		t.Fatal("compound accepted", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: Stat, MapExt: op.MapExt}}, 1024); err == nil {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, MapExt: op.MapExt}}, 1024); err == nil {
 		t.Fatal("inactive budget accepted")
 	}
 	r := watchersNativeRequest()
@@ -75,8 +76,8 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 			t.Fatalf("accepted malformed map %x", data)
 		}
 	}
-	requested := Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}
-	reply := OperationResult{Code: MapExt, Offset: 3, Length: 97, PayloadLength: uint32(len(valid)), Data: valid}
+	requested := Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}
+	reply := OperationResult{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, PayloadLength: uint32(len(valid)), Data: valid}
 	if err := ValidateMapExtReply(requested, reply, true); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 }
 
 func mapExtNativeRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "mapext-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}}}
+	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "mapext-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}}}
 }
 
 func TestMapExtRequestMatchesFreshNativeEncoder(t *testing.T) {

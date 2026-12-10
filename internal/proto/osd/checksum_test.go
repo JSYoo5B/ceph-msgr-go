@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func checksumOperation() Operation {
-	return Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{ChunkSize: 4, Type: ChecksumCRC32C, Seed: 0xffffffff}}
+	return Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{ChunkSize: 4, Type: ChecksumCRC32C, Seed: 0xffffffff}}
 }
 
 func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
@@ -36,10 +37,10 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 			t.Fatal("invalid checksum request admitted", bad)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{op, {Code: Stat}}, 1024); err != nil {
+	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); err != nil {
 		t.Fatal("read-only checksum compound refused", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{op, {Code: Stat, Flags: OpFailOK}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat, Flags: OpFailOK}}, 1024); !errors.Is(err, ErrOperation) {
 		t.Fatal("FAILOK checksum compound admitted", err)
 	}
 	bad := op
@@ -80,7 +81,7 @@ func checksumValues(values ...uint32) []byte {
 
 func TestChecksumReplyCountAndEOF(t *testing.T) {
 	op := checksumOperation()
-	valid := OperationResult{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumResult{ChunkSize: 4, Type: 2}, PayloadLength: 12, Data: checksumValues(1, 2)}
+	valid := OperationResult{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumResult{ChunkSize: 4, Type: 2}, PayloadLength: 12, Data: checksumValues(1, 2)}
 	if err := ValidateChecksumReply(op, valid, true); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestChecksumAlgorithmWidthsAndReplyBudgets(t *testing.T) {
 			}
 			// The union payload-length tail is width-specific in both request encoders.
 			e := wire.Encoder{}
-			e.U16(Checksum)
+			e.U16(ceph.OSDOpChecksum)
 			e.U32(0)
 			encodeChecksumUnion(&e, op)
 			e.U32(uint32(tc.width))

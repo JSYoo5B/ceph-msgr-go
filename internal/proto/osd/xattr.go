@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -62,7 +63,7 @@ type XattrResult struct {
 
 func IsXattrOperation(code uint16) bool {
 	switch code {
-	case GetXattr, GetXattrs, CompareXattr, SetXattr, RemoveXattr:
+	case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
 		return true
 	}
 	return false
@@ -79,25 +80,25 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	if inputBytes > math.MaxUint32 || inputBytes > uint64(limit) {
 		return 0, 0, wire.ErrLimit
 	}
-	if op.Code != GetXattrs && (op.Xattr.Name == "" || strings.IndexByte(op.Xattr.Name, 0) >= 0) {
+	if op.Code != ceph.OSDOpGetXattrs && (op.Xattr.Name == "" || strings.IndexByte(op.Xattr.Name, 0) >= 0) {
 		// Empty names alias the server's internal OI_ATTR "_"; BlueStore
 		// uses c_str() for attr names and can truncate an embedded NUL.
 		// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/osd_types.h#L5977
 		return 0, 0, ErrRequest
 	}
-	if op.Code != CompareXattr && (op.Xattr.ComparisonOp != 0 || op.Xattr.ComparisonMode != 0) {
+	if op.Code != ceph.OSDOpCompareXattr && (op.Xattr.ComparisonOp != 0 || op.Xattr.ComparisonMode != 0) {
 		return 0, 0, ErrRequest
 	}
 	switch op.Code {
-	case GetXattr, GetXattrs:
-		if len(op.Data) != 0 || op.Code == GetXattrs && op.Xattr.Name != "" || op.Xattr.MaxOutputBytes == 0 {
+	case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs:
+		if len(op.Data) != 0 || op.Code == ceph.OSDOpGetXattrs && op.Xattr.Name != "" || op.Xattr.MaxOutputBytes == 0 {
 			return 0, 0, ErrRequest
 		}
 		if op.Xattr.MaxOutputBytes > limit {
 			return 0, 0, wire.ErrLimit
 		}
 		return FlagRead, inputBytes, nil
-	case CompareXattr:
+	case ceph.OSDOpCompareXattr:
 		if op.Xattr.MaxOutputBytes != 0 {
 			return 0, 0, ErrRequest
 		}
@@ -108,12 +109,12 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 			return 0, 0, ErrRequest
 		}
 		return FlagRead, inputBytes, nil
-	case SetXattr:
+	case ceph.OSDOpSetXattr:
 		if op.Xattr.MaxOutputBytes != 0 {
 			return 0, 0, ErrRequest
 		}
 		return FlagWrite, inputBytes, nil
-	case RemoveXattr:
+	case ceph.OSDOpRemoveXattr:
 		if len(op.Data) != 0 || op.Xattr.MaxOutputBytes != 0 {
 			return 0, 0, ErrRequest
 		}
@@ -133,14 +134,14 @@ func ValidateXattrReply(requested Operation, reply OperationResult, success bool
 		return errors.New("OSD xattr reply union differs from submitted operation")
 	}
 	switch requested.Code {
-	case GetXattr:
+	case ceph.OSDOpGetXattr:
 		if reply.PayloadLength > requested.Xattr.MaxOutputBytes || reply.Xattr.ValueLength > requested.Xattr.MaxOutputBytes {
 			return wire.ErrLimit
 		}
 		if success && reply.Xattr.ValueLength != reply.PayloadLength {
 			return errors.New("OSD xattr value length differs from successful output")
 		}
-	case GetXattrs:
+	case ceph.OSDOpGetXattrs:
 		if reply.Xattr.ValueLength != 0 {
 			return errors.New("OSD xattr list reply changed its reserved value length")
 		}
@@ -173,7 +174,7 @@ func decodeXattrUnion(d *wire.Decoder, code uint16) XattrResult {
 			d.Fail(message.ErrFrame)
 		}
 	}
-	if code == CompareXattr {
+	if code == ceph.OSDOpCompareXattr {
 		if (x.ComparisonMode != XattrCompareString && x.ComparisonMode != XattrCompareU64) || x.ComparisonOp < XattrCompareEqual || x.ComparisonOp > XattrCompareLessEqual {
 			d.Fail(ErrOperation)
 		}

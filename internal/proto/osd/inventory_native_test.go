@@ -26,13 +26,13 @@ var inventoryNativeShapes = []struct {
 	code  uint16
 	flags uint64
 }{
-	{"isdirty", Isdirty, FlagRead},
-	{"undirty", Undirty, FlagWrite},
-	{"set-redirect", SetRedirect, FlagWrite},
-	{"unset-manifest", UnsetManifest, FlagWrite},
-	{"pgnls-filter", PGNLSFilter, FlagRead | flagPGOp},
-	{"scrubls-objects", ScrubList, FlagRead | flagPGOp},
-	{"scrubls-snapsets", ScrubList, FlagRead | flagPGOp},
+	{"isdirty", ceph.OSDOpIsdirty, FlagRead},
+	{"undirty", ceph.OSDOpUndirty, FlagWrite},
+	{"set-redirect", ceph.OSDOpSetRedirect, FlagWrite},
+	{"unset-manifest", ceph.OSDOpUnsetManifest, FlagWrite},
+	{"pgnls-filter", ceph.OSDOpPGNLSFilter, FlagRead | flagPGOp},
+	{"scrubls-objects", ceph.OSDOpScrubList, FlagRead | flagPGOp},
+	{"scrubls-snapsets", ceph.OSDOpScrubList, FlagRead | flagPGOp},
 }
 
 type inventoryNativeProof struct {
@@ -77,14 +77,14 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 	op := Operation{}
 	switch shape {
 	case "isdirty":
-		op.Code = Isdirty
+		op.Code = ceph.OSDOpIsdirty
 	case "undirty":
-		op.Code = Undirty
+		op.Code = ceph.OSDOpUndirty
 	case "set-redirect":
-		op = Operation{Code: SetRedirect, CopyFrom: CopyFromInput{Object: "redirect-target",
+		op = Operation{Code: ceph.OSDOpSetRedirect, CopyFrom: CopyFromInput{Object: "redirect-target",
 			Locator: Locator{Pool: 7, Key: "redirect-key", Namespace: "tenant", Hash: -1}, Version: 5}}
 	case "unset-manifest":
-		op.Code = UnsetManifest
+		op.Code = ceph.OSDOpUnsetManifest
 	default:
 		t.Fatal("outside the closed inventory shapes")
 	}

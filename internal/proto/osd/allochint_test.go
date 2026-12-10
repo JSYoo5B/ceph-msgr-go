@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,7 +16,7 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 	r := oracleRequest()
 	r.MTimeSeconds = 1
 	hint := AllocHintInput{ExpectedObjectSize: 4 << 20, ExpectedWriteSize: 64 << 10, Flags: 1 | 256}
-	r.Operations = []Operation{{Code: SetAllocHint, Flags: OpFailOK, AllocHint: hint}}
+	r.Operations = []Operation{{Code: ceph.OSDOpSetAllocHint, Flags: OpFailOK, AllocHint: hint}}
 	m, err := EncodeRequest(r, oracleFeatures, 1024)
 	if err != nil {
 		t.Fatal(err)
@@ -25,39 +26,39 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 		t.Fatalf("allocation hint union differs: %x", m.Front[113:151])
 	}
 	for _, op := range []Operation{
-		{Code: SetAllocHint, AllocHint: AllocHintInput{Flags: 1 << 11}},
-		{Code: SetAllocHint, Length: 1},
-		{Code: SetAllocHint, Data: []byte{1}},
-		{Code: SetAllocHint, Version: 1},
-		{Code: SetAllocHint, Xattr: XattrInput{Name: "x"}},
-		{Code: SetAllocHint, Omap: OmapInput{Header: []byte{}}},
-		{Code: SetAllocHint, Class: ClassInput{Class: "hello"}},
-		{Code: Stat, AllocHint: AllocHintInput{ExpectedObjectSize: 1}},
-		{Code: Write, Length: 1, Data: []byte{1}, AllocHint: AllocHintInput{Flags: 1}},
+		{Code: ceph.OSDOpSetAllocHint, AllocHint: AllocHintInput{Flags: 1 << 11}},
+		{Code: ceph.OSDOpSetAllocHint, Length: 1},
+		{Code: ceph.OSDOpSetAllocHint, Data: []byte{1}},
+		{Code: ceph.OSDOpSetAllocHint, Version: 1},
+		{Code: ceph.OSDOpSetAllocHint, Xattr: XattrInput{Name: "x"}},
+		{Code: ceph.OSDOpSetAllocHint, Omap: OmapInput{Header: []byte{}}},
+		{Code: ceph.OSDOpSetAllocHint, Class: ClassInput{Class: "hello"}},
+		{Code: ceph.OSDOpStat, AllocHint: AllocHintInput{ExpectedObjectSize: 1}},
+		{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}, AllocHint: AllocHintInput{Flags: 1}},
 	} {
 		if _, _, err := ValidateOperations([]Operation{op}, 1024); !errors.Is(err, ErrRequest) {
 			t.Fatal("invalid allocation hint variant admitted", op.Code, err)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: SetAllocHint, Flags: OpExclusive}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpSetAllocHint, Flags: OpExclusive}}, 1024); !errors.Is(err, ErrOperation) {
 		t.Fatal("EXCL allocation hint admitted", err)
 	}
-	r.Operations = []Operation{{Code: SetAllocHint, AllocHint: AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags}}, {Code: Read, Length: 1}}
+	r.Operations = []Operation{{Code: ceph.OSDOpSetAllocHint, AllocHint: AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags}}, {Code: ceph.OSDOpRead, Length: 1}}
 	if _, err := EncodeRequest(r, oracleFeatures, 1024); err != nil {
 		t.Fatal("max hint before a read rejected", err)
 	}
-	call := Operation{Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassWrite, MaxOutputBytes: 8}}
-	if _, _, err := ValidateOperations([]Operation{{Code: SetAllocHint}, call}, 1024); !errors.Is(err, ErrOperation) {
+	call := Operation{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassWrite, MaxOutputBytes: 8}}
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpSetAllocHint}, call}, 1024); !errors.Is(err, ErrOperation) {
 		t.Fatal("CALL after a staged allocation hint admitted", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{call, {Code: SetAllocHint}}, 1024); err != nil {
+	if _, _, err := ValidateOperations([]Operation{call, {Code: ceph.OSDOpSetAllocHint}}, 1024); err != nil {
 		t.Fatal("allocation hint after CALL rejected", err)
 	}
 }
 
 func TestAllocHintReplyValidation(t *testing.T) {
-	op := Operation{Code: SetAllocHint, AllocHint: AllocHintInput{ExpectedObjectSize: 4096, ExpectedWriteSize: 512, Flags: 2}}
-	valid := OperationResult{Code: SetAllocHint, AllocHint: op.AllocHint}
+	op := Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: AllocHintInput{ExpectedObjectSize: 4096, ExpectedWriteSize: 512, Flags: 2}}
+	valid := OperationResult{Code: ceph.OSDOpSetAllocHint, AllocHint: op.AllocHint}
 	if err := ValidateAllocHintReply(op, valid); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestAllocHintReplyValidation(t *testing.T) {
 		func(r *OperationResult) { r.AllocHint.ExpectedObjectSize++ },
 		func(r *OperationResult) { r.AllocHint.Flags = 0 },
 		func(r *OperationResult) { r.PayloadLength, r.Data = 1, []byte{0} },
-		func(r *OperationResult) { r.Code = Write },
+		func(r *OperationResult) { r.Code = ceph.OSDOpWrite },
 	} {
 		result := valid
 		edit(&result)

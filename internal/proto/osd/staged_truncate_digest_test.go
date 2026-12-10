@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -27,24 +28,24 @@ func TestClippedWriteRejectsShortPrefixReads(t *testing.T) {
 	}
 	for name, encode := range encoders {
 		t.Run(name, func(t *testing.T) {
-			for _, code := range []uint16{Read, CompareExtent} {
+			for _, code := range []uint16{ceph.OSDOpRead, ceph.OSDOpCompareExtent} {
 				for _, length := range []uint64{1, 6, 11} {
 					read := Operation{Code: code, Length: length}
-					if code == CompareExtent {
+					if code == ceph.OSDOpCompareExtent {
 						read.Data = make([]byte, length)
 					}
 					for _, flags := range []uint32{0, OpFailOK} {
 						for _, seq := range []uint32{0, 1} {
-							write := Operation{Code: Write, Length: 12, Data: make([]byte, 12), Flags: flags}
+							write := Operation{Code: ceph.OSDOpWrite, Length: 12, Data: make([]byte, 12), Flags: flags}
 							write.TruncateSequence = seq
 							if seq != 0 {
 								write.TruncateSize = 12
 							}
 							vectors := [][]Operation{
 								{write, read}, // Existing remote sequence is unknown.
-								{{Code: Truncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2}, write, read},
-								{write, {Code: WriteFull, Flags: OpFailOK, Length: 16, Data: make([]byte, 16)}, read},
-								{write, {Code: Append, Flags: OpFailOK, Length: 16, Data: make([]byte, 16)}, read},
+								{{Code: ceph.OSDOpTruncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2}, write, read},
+								{write, {Code: ceph.OSDOpWriteFull, Flags: OpFailOK, Length: 16, Data: make([]byte, 16)}, read},
+								{write, {Code: ceph.OSDOpAppend, Flags: OpFailOK, Length: 16, Data: make([]byte, 16)}, read},
 							}
 							for _, ops := range vectors {
 								if err := encode(ops); !errors.Is(err, ErrOperation) {
@@ -63,8 +64,8 @@ func TestClippedWriteRejectsShortPrefixReads(t *testing.T) {
 					}
 				}
 			}
-			for _, code := range []uint16{WriteFull, Append} {
-				ops := []Operation{{Code: code, Length: 12, Data: make([]byte, 12)}, {Code: Read, Length: 6}}
+			for _, code := range []uint16{ceph.OSDOpWriteFull, ceph.OSDOpAppend} {
+				ops := []Operation{{Code: code, Length: 12, Data: make([]byte, 12)}, {Code: ceph.OSDOpRead, Length: 6}}
 				if err := encode(ops); err != nil {
 					t.Fatal("unclipped write's shorter prefix read rejected", code, err)
 				}

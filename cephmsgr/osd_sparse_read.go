@@ -1,6 +1,9 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 // OSDSparseRead reads allocated ranges and their bytes from an explicitly
 // targeted replicated-pool object: the head, or at ReadSnapshot the clone (or
@@ -27,7 +30,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 // work nor truncates output: output over budget fails the session. Guards in
 // compounds, MAPEXT, ISDIRTY or UNDIRTY in compounds and EC are not
 // supported.
-const OSDSparseRead OSDOpcode = OSDOpcode(osd.SparseRead)
+const OSDSparseRead OSDOpcode = OSDOpcode(ceph.OSDOpSparseRead)
 
 // OSDSparseReadInput bounds accepted encoded output, including eight bytes of
 // counts and sixteen bytes per extent. It is not sent to the server.

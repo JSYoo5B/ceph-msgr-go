@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -51,9 +52,6 @@ import (
 // unknown outcome (a clone may exist, the head may be restored or deleted)
 // that is never replayed.
 const (
-	ListSnaps uint16 = 0x120a
-	Rollback  uint16 = 0x220e
-
 	SnapDir       uint64 = ^uint64(0)
 	MaxSnap       uint64 = ^uint64(0) - 2
 	FlagOrderSnap uint64 = 0x40
@@ -106,7 +104,7 @@ func validateSnapOperation(op Operation, limit uint32) (uint64, error) {
 	if op.Flags != 0 {
 		return 0, ErrOperation
 	}
-	if op.Code == Rollback {
+	if op.Code == ceph.OSDOpRollback {
 		// Snap 0 never names a clone, so the OSD would delete the head.
 		if op.Snap == 0 || op.Snap > MaxSnap || op.ListSnaps != (ListSnapsInput{}) {
 			return 0, ErrRequest
@@ -140,7 +138,7 @@ func ValidateEnforceSnapContext(r Request, limit uint32) error {
 		if IsWatchOperation(op.Code) {
 			return ErrRequest
 		}
-		if writeOperation(op.Code) || op.Code == Call && op.Class.Mode == ClassWrite {
+		if writeOperation(op.Code) || op.Code == ceph.OSDOpCall && op.Class.Mode == ClassWrite {
 			mode |= FlagWrite
 		}
 	}
@@ -158,13 +156,13 @@ func requestSnapshot(r Request, flags uint64) (uint64, error) {
 	if snap == SnapDir {
 		return 0, ErrRequest
 	}
-	if r.Operations[0].Code == ListWatchers && snap != NoSnap {
+	if r.Operations[0].Code == ceph.OSDOpListWatchers && snap != NoSnap {
 		return 0, ErrRequest
 	}
 	if IsWatchOperation(r.Operations[0].Code) && (snap != NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext) {
 		return 0, ErrRequest
 	}
-	if r.Operations[0].Code == ListSnaps {
+	if r.Operations[0].Code == ceph.OSDOpListSnaps {
 		if snap != NoSnap {
 			return 0, ErrRequest
 		}
@@ -209,10 +207,10 @@ func decodeRollbackUnion(d *wire.Decoder) uint64 {
 
 // ValidateRollbackReply requires the echoed snap id and no output.
 func ValidateRollbackReply(requested Operation, reply OperationResult) error {
-	if requested.Code != Rollback {
+	if requested.Code != ceph.OSDOpRollback {
 		return ErrOperation
 	}
-	if reply.Code != Rollback || reply.Snap != requested.Snap || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
+	if reply.Code != ceph.OSDOpRollback || reply.Snap != requested.Snap || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
 		return errors.New("OSD rollback reply differs from submitted operation")
 	}
 	return nil
@@ -221,10 +219,10 @@ func ValidateRollbackReply(requested Operation, reply OperationResult) error {
 // ValidateListSnapsReply requires an unchanged zero union, output within the
 // local budget and, on success, exactly one well-formed listing.
 func ValidateListSnapsReply(requested Operation, reply OperationResult, success bool) error {
-	if requested.Code != ListSnaps {
+	if requested.Code != ceph.OSDOpListSnaps {
 		return ErrOperation
 	}
-	if reply.Code != ListSnaps || reply.Snap != 0 || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength > requested.ListSnaps.MaxOutputBytes {
+	if reply.Code != ceph.OSDOpListSnaps || reply.Snap != 0 || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength > requested.ListSnaps.MaxOutputBytes {
 		return errors.New("OSD snapshot listing reply differs from submitted operation or budget")
 	}
 	if !success {

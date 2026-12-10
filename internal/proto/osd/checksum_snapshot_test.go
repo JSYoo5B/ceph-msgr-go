@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
@@ -17,10 +18,10 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 		name string
 		op   Operation
 	}{
-		{"crc32c", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0xffffffff}}},
-		{"xxhash32", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0xffffffff}}},
-		{"xxhash64", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0xfedcba9876543210}}},
-		{"mapext", Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}},
+		{"crc32c", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0xffffffff}}},
+		{"xxhash32", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0xffffffff}}},
+		{"xxhash64", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0xfedcba9876543210}}},
+		{"mapext", Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}},
 	} {
 		for _, version := range []int{6, 8} {
 			t.Run(fmt.Sprintf("%s/v%d", operation.name, version), func(t *testing.T) {
@@ -84,7 +85,7 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 						t.Fatal(tc.name, err)
 					}
 				}
-				for _, op := range []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 64}}} {
+				for _, op := range []Operation{{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 64}}} {
 					bad := r
 					bad.ReadSnap, bad.Operations = 4, []Operation{op}
 					if _, err := encode(bad); !errors.Is(err, ErrRequest) {
@@ -92,12 +93,12 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 					}
 				}
 				compoundError := ErrOperation
-				if r.Operations[0].Code == Checksum {
+				if r.Operations[0].Code == ceph.OSDOpChecksum {
 					// Head CHECKSUM compounds are supported; selecting a snapshot
 					// still violates their request scope. MAPEXT remains standalone.
 					compoundError = ErrRequest
 				}
-				if _, err := encode(V8Request{Request: Request{MapEpoch: 11, Locator: r.Locator, Object: r.Object, Hash: r.Hash, ReadSnap: 4, Operations: []Operation{r.Operations[0], {Code: Stat}}}, PG: r.PG, Shard: -1}); !errors.Is(err, compoundError) {
+				if _, err := encode(V8Request{Request: Request{MapEpoch: 11, Locator: r.Locator, Object: r.Object, Hash: r.Hash, ReadSnap: 4, Operations: []Operation{r.Operations[0], {Code: ceph.OSDOpStat}}}, PG: r.PG, Shard: -1}); !errors.Is(err, compoundError) {
 					t.Fatal("snapshot metadata compound admitted", err)
 				}
 			})

@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -13,13 +14,13 @@ import (
 // shard without a flag, encode. The v9 request codec admits no shard at all.
 func TestErasureShardRefusesReplicaDirectedReads(t *testing.T) {
 	vectors := map[string][]Operation{
-		"read":        {{Code: Read, Length: 8}},
-		"stat":        {{Code: Stat}},
-		"getxattr":    {{Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
-		"getxattrs":   {{Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}},
-		"omap-keys":   {{Code: OmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}},
-		"omap-header": {{Code: OmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
-		"read-read":   {{Code: Read, Length: 8}, {Code: Read, Offset: 8, Length: 8}},
+		"read":        {{Code: ceph.OSDOpRead, Length: 8}},
+		"stat":        {{Code: ceph.OSDOpStat}},
+		"getxattr":    {{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
+		"getxattrs":   {{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}},
+		"omap-keys":   {{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}},
+		"omap-header": {{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
+		"read-read":   {{Code: ceph.OSDOpRead, Length: 8}, {Code: ceph.OSDOpRead, Offset: 8, Length: 8}},
 	}
 	flags := map[string]func(*Request){
 		"balance":  func(r *Request) { r.BalanceReads = true },

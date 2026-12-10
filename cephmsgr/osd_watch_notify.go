@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -12,9 +13,9 @@ import (
 )
 
 const (
-	OSDWatchOperation     OSDOpcode = OSDOpcode(osd.Watch)
-	OSDNotifyOperation    OSDOpcode = OSDOpcode(osd.Notify)
-	OSDNotifyAckOperation OSDOpcode = OSDOpcode(osd.NotifyAck)
+	OSDWatchOperation     OSDOpcode = OSDOpcode(ceph.OSDOpWatch)
+	OSDNotifyOperation    OSDOpcode = OSDOpcode(ceph.OSDOpNotify)
+	OSDNotifyAckOperation OSDOpcode = OSDOpcode(ceph.OSDOpNotifyAck)
 	OSDWatchUnwatch       uint8     = osd.WatchUnwatch
 	OSDWatchRegister      uint8     = osd.WatchRegister
 	OSDWatchReconnect     uint8     = osd.WatchReconnect

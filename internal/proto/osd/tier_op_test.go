@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -13,7 +14,7 @@ import (
 func tierOpUnitRequest(code uint16) Request {
 	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "tier-op-codec", Hash: 0x11223344,
 		Operations: []Operation{{Code: code}}}
-	if code == TierPromote {
+	if code == ceph.OSDOpTierPromote {
 		r.MTimeSeconds, r.MTimeNanoseconds = 1700000000, 123456789
 	} else {
 		r.IgnoreCache, r.IgnoreOverlay = true, true
@@ -26,7 +27,7 @@ func tierOpUnitRequest(code uint16) Request {
 var tierOpFeatures = map[uint16]uint64{6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
 
 func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
-	for _, code := range []uint16{TierPromote, TierFlush, TierEvict} {
+	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
 		r := tierOpUnitRequest(code)
 		if err := ValidateTierRequest(r); err != nil {
 			t.Fatalf("%#x native flag set refused: %v", code, err)
@@ -50,7 +51,7 @@ func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
 		}
 		mode, input, err := ValidateOperations(r.Operations, wire.DefaultLimit)
 		want := FlagRead
-		if code == TierPromote {
+		if code == ceph.OSDOpTierPromote {
 			want = FlagWrite
 		}
 		if err != nil || mode != want || input != 0 {
@@ -61,12 +62,12 @@ func TestTierOperationNativeFlagSetsAndModes(t *testing.T) {
 		}
 	}
 	// A promote may omit the mtime, like any other write.
-	r := tierOpUnitRequest(TierPromote)
+	r := tierOpUnitRequest(ceph.OSDOpTierPromote)
 	r.MTimeSeconds, r.MTimeNanoseconds = 0, 0
 	if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); err != nil {
 		t.Fatal("promote without an mtime refused", err)
 	}
-	if IsTierOperation(CacheFlush) || IsTierOperation(SetChunk) || IsTierRequest([]Operation{{Code: Read}}) {
+	if IsTierOperation(ceph.OSDOpCacheFlush) || IsTierOperation(ceph.OSDOpSetChunk) || IsTierRequest([]Operation{{Code: ceph.OSDOpRead}}) {
 		t.Fatal("non-tier opcode classified as a tier operation")
 	}
 }
@@ -77,17 +78,17 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		"flush without ignorecache":   func(r *Request) { r.IgnoreCache = false },
 		"flush with skiplocks":        func(r *Request) { r.SkipRWLocks = true },
 		"flush with mtime":            func(r *Request) { r.MTimeSeconds = 1 },
-		"evict without overlay":       func(r *Request) { r.Operations[0].Code = TierEvict; r.IgnoreOverlay = false },
-		"evict without ignorecache":   func(r *Request) { r.Operations[0].Code = TierEvict; r.IgnoreCache = false },
-		"evict with skiplocks":        func(r *Request) { r.Operations[0].Code = TierEvict; r.SkipRWLocks = true },
-		"promote with ignorecache":    func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.IgnoreCache = true },
-		"promote with overlay":        func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.IgnoreOverlay = true },
-		"promote with skiplocks":      func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.SkipRWLocks = true },
-		"promote with full force":     func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.FullForce = true },
-		"promote with snap context":   func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.SnapSeq, r.Snaps = 2, []uint64{2} },
-		"compound":                    func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
-		"second tier op":              func(r *Request) { r.Operations = append(r.Operations, Operation{Code: TierEvict}) },
-		"with cache op":               func(r *Request) { r.Operations = append(r.Operations, Operation{Code: CacheEvict}) },
+		"evict without overlay":       func(r *Request) { r.Operations[0].Code = ceph.OSDOpTierEvict; r.IgnoreOverlay = false },
+		"evict without ignorecache":   func(r *Request) { r.Operations[0].Code = ceph.OSDOpTierEvict; r.IgnoreCache = false },
+		"evict with skiplocks":        func(r *Request) { r.Operations[0].Code = ceph.OSDOpTierEvict; r.SkipRWLocks = true },
+		"promote with ignorecache":    func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.IgnoreCache = true },
+		"promote with overlay":        func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.IgnoreOverlay = true },
+		"promote with skiplocks":      func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.SkipRWLocks = true },
+		"promote with full force":     func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.FullForce = true },
+		"promote with snap context":   func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.SnapSeq, r.Snaps = 2, []uint64{2} },
+		"compound":                    func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpStat}) },
+		"second tier op":              func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpTierEvict}) },
+		"with cache op":               func(r *Request) { r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpCacheEvict}) },
 		"per-op flags":                func(r *Request) { r.Operations[0].Flags = OpFailOK },
 		"with reference flag":         func(r *Request) { r.Operations[0].Flags = OpWithReference },
 		"extent":                      func(r *Request) { r.Operations[0].Length = 1 },
@@ -104,14 +105,14 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		"rw ordered":                  func(r *Request) { r.OrderReadsWrites = true },
 		"full try":                    func(r *Request) { r.FullTry = true },
 		"retry":                       func(r *Request) { r.RetryAttempt = 1 },
-		"promote retry":               func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.RetryAttempt = 1 },
-		"promote ignore redirect":     func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.IgnoreRedirect = true },
-		"promote with per-op failok":  func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.Operations[0].Flags = OpFailOK },
-		"promote with exclusive flag": func(r *Request) { *r = tierOpUnitRequest(TierPromote); r.Operations[0].Flags = OpExclusive },
+		"promote retry":               func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.RetryAttempt = 1 },
+		"promote ignore redirect":     func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.IgnoreRedirect = true },
+		"promote with per-op failok":  func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.Operations[0].Flags = OpFailOK },
+		"promote with exclusive flag": func(r *Request) { *r = tierOpUnitRequest(ceph.OSDOpTierPromote); r.Operations[0].Flags = OpExclusive },
 	}
 	for name, edit := range edits {
 		t.Run(name, func(t *testing.T) {
-			r := tierOpUnitRequest(TierFlush)
+			r := tierOpUnitRequest(ceph.OSDOpTierFlush)
 			edit(&r)
 			if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, ErrOperation) {
 				t.Fatal("invalid tier request encoded", err)
@@ -122,7 +123,7 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		})
 	}
 	// An erasure-coded shard is never targeted.
-	for _, code := range []uint16{TierPromote, TierFlush, TierEvict} {
+	for _, code := range []uint16{ceph.OSDOpTierPromote, ceph.OSDOpTierFlush, ceph.OSDOpTierEvict} {
 		if _, err := EncodeRequestV8(V8Request{Request: tierOpUnitRequest(code), PG: PG{Pool: 7, Seed: 0x44}, Shard: 1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 			t.Fatalf("%#x encoded for an erasure-coded shard: %v", code, err)
 		}
@@ -130,7 +131,7 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 	// The tier contract neither widens IgnoreOverlay nor IgnoreCache for
 	// other requests: a READ still refuses the first and still needs the
 	// cache-pool capability for the second.
-	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}
+	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
 	if _, err := EncodeRequest(read, tierOpFeatures[6]|FeatureCachePool, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted outside a cache or tier operation", err)
 	}
@@ -141,7 +142,7 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 }
 
 func TestTierFlushDeferredSuccessIsNarrow(t *testing.T) {
-	flush := []Operation{{Code: TierFlush}}
+	flush := []Operation{{Code: ceph.OSDOpTierFlush}}
 	if !TierFlushDeferredSuccess(flush, 0, -11) {
 		t.Fatal("observed dedup flush success refused")
 	}
@@ -149,13 +150,13 @@ func TestTierFlushDeferredSuccessIsNarrow(t *testing.T) {
 		ops              []Operation
 		aggregate, perOp int32
 	}{
-		"evict":           {[]Operation{{Code: TierEvict}}, 0, -11},
-		"promote":         {[]Operation{{Code: TierPromote}}, 0, -11},
-		"cache flush":     {[]Operation{{Code: CacheFlush}}, 0, -11},
+		"evict":           {[]Operation{{Code: ceph.OSDOpTierEvict}}, 0, -11},
+		"promote":         {[]Operation{{Code: ceph.OSDOpTierPromote}}, 0, -11},
+		"cache flush":     {[]Operation{{Code: ceph.OSDOpCacheFlush}}, 0, -11},
 		"other per-op":    {flush, 0, -16},
 		"positive":        {flush, 1, -11},
 		"refusal":         {flush, -22, -11},
-		"compound":        {[]Operation{{Code: TierFlush}, {Code: Stat}}, 0, -11},
+		"compound":        {[]Operation{{Code: ceph.OSDOpTierFlush}, {Code: ceph.OSDOpStat}}, 0, -11},
 		"zero per-op":     {flush, 0, 0},
 		"no operation":    {nil, 0, -11},
 		"in-progress hit": {flush, 0, -115},

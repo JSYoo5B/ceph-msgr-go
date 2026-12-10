@@ -76,7 +76,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 						t.Fatal("native vector identity differs")
 					}
 					r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "enforce-snapc-codec", Hash: 0x11223344,
-						MTimeSeconds: 1700000000, MTimeNanoseconds: 5, OrderSnap: true, EnforceSnapContext: enforce, Operations: []Operation{{Code: WriteFull, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}}}
+						MTimeSeconds: 1700000000, MTimeNanoseconds: 5, OrderSnap: true, EnforceSnapContext: enforce, Operations: []Operation{{Code: ceph.OSDOpWriteFull, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}}}
 					if context == "nonempty" {
 						r.SnapSeq, r.Snaps = 7, []uint64{7, 5}
 					}
@@ -119,7 +119,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 					}
 					packed := make([]byte, 28)
 					binary.LittleEndian.PutUint64(packed[8:16], 4)
-					if d.Operation.Code != WriteFull || d.Operation.Flags != 0 || d.Operation.Offset != 0 || d.Operation.Length != 4 || d.Operation.PayloadLen != 4 || d.Operation.Union != hex.EncodeToString(packed) || d.Operation.Data != "00ff410a" {
+					if d.Operation.Code != ceph.OSDOpWriteFull || d.Operation.Flags != 0 || d.Operation.Offset != 0 || d.Operation.Length != 4 || d.Operation.PayloadLen != 4 || d.Operation.Union != hex.EncodeToString(packed) || d.Operation.Data != "00ff410a" {
 						t.Fatal("native packed WRITEFULL receipt differs")
 					}
 					offset := 32

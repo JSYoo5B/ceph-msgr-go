@@ -14,7 +14,7 @@ func backoffUnitRequest(t *testing.T, object osd.PGCursor, pg osd.PG, shard int8
 	m, err := osd.EncodeRequestV8(osd.V8Request{PG: pg, Shard: shard, Request: osd.Request{
 		MapEpoch: epoch, Object: object.Object, Hash: object.Hash, ReadSnap: snap,
 		Locator:    osd.Locator{Pool: object.Pool, Key: object.Key, Namespace: object.Namespace, Hash: -1},
-		Operations: []osd.Operation{{Code: osd.Stat}},
+		Operations: []osd.Operation{{Code: ceph.OSDOpStat}},
 	}}, (1<<8)|(1<<9)|(1<<21)|(1<<30)|(1<<56)|(1<<57), 4096)
 	if err != nil {
 		t.Fatal(err)

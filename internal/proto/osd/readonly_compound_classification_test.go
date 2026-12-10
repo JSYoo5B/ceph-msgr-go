@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -16,17 +17,17 @@ import (
 // and v9; alone it still encodes.
 func TestStandaloneReadOnlyOpcodesStayOutOfCompounds(t *testing.T) {
 	standalone := map[string]Operation{
-		"mapext":  {Code: MapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}},
-		"isdirty": {Code: Isdirty},
-		"undirty": {Code: Undirty},
+		"mapext":  {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}},
+		"isdirty": {Code: ceph.OSDOpIsdirty},
+		"undirty": {Code: ceph.OSDOpUndirty},
 	}
 	companions := map[string]Operation{
-		"read":        {Code: Read, Length: 8},
-		"stat":        {Code: Stat},
-		"sparse-read": {Code: SparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 64}},
-		"checksum":    {Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
-		"assert":      {Code: AssertVersion, Version: 9},
-		"getxattr":    {Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
+		"read":        {Code: ceph.OSDOpRead, Length: 8},
+		"stat":        {Code: ceph.OSDOpStat},
+		"sparse-read": {Code: ceph.OSDOpSparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 64}},
+		"checksum":    {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
+		"assert":      {Code: ceph.OSDOpAssertVersion, Version: 9},
+		"getxattr":    {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
 	}
 	for name, op := range standalone {
 		pairs := map[string]Operation{}

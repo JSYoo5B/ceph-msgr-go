@@ -1,6 +1,9 @@
 package osd
 
-import "github.com/JSYoo5B/ceph-msgr-go/wire"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
 
 // The ceph_osd_op vector, its per-operation input data and the per-operation
 // reply metadata have one layout in every admitted MOSDOp version (v6, v8, v9)
@@ -20,7 +23,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 		e.U16(op.Code)
 		e.U32(op.Flags)
 		payloadBytes := uint64(len(op.Data))
-		if op.Code == Checksum {
+		if op.Code == ceph.OSDOpChecksum {
 			payloadBytes = checksumWidth(op.Checksum.Type)
 		}
 		if IsWatchOperation(op.Code) {
@@ -29,7 +32,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 		if IsOmapOperation(op.Code) {
 			payloadBytes, _ = omapInputBytes(op, limit)
 		}
-		if op.Code == SetChunk {
+		if op.Code == ceph.OSDOpSetChunk {
 			// The union stays zero; the indata carries the chunk.
 			payloadBytes = setChunkDataBytes(op.SetChunk)
 		}
@@ -38,25 +41,25 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 		} else if IsXattrOperation(op.Code) {
 			encodeXattrUnion(e, op)
 			payloadBytes += uint64(len(op.Xattr.Name))
-		} else if op.Code == Call {
+		} else if op.Code == ceph.OSDOpCall {
 			encodeClassUnion(e, op)
 			payloadBytes += uint64(len(op.Class.Class)) + uint64(len(op.Class.Method))
-		} else if op.Code == SetAllocHint {
+		} else if op.Code == ceph.OSDOpSetAllocHint {
 			encodeAllocHintUnion(e, op.AllocHint)
-		} else if op.Code == Checksum {
+		} else if op.Code == ceph.OSDOpChecksum {
 			encodeChecksumUnion(e, op)
-		} else if op.Code == WriteSame {
+		} else if op.Code == ceph.OSDOpWriteSame {
 			encodeWriteSameUnion(e, op)
 		} else if usesCopyFromUnion(op.Code) {
 			encodeCopyFromUnion(e, op)
 			payloadBytes += copyFromDataBytes(op)
-		} else if op.Code == Rollback {
+		} else if op.Code == ceph.OSDOpRollback {
 			encodeRollbackUnion(e, op)
 		} else {
 			e.U64(op.Offset)
 			if IsOmapOperation(op.Code) {
 				e.U64(payloadBytes)
-			} else if op.Code == AssertVersion {
+			} else if op.Code == ceph.OSDOpAssertVersion {
 				e.U64(op.Version)
 			} else {
 				e.U64(op.Length)
@@ -77,7 +80,7 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 			data = AppendWatchData(data, op)
 			continue
 		}
-		if op.Code == Checksum {
+		if op.Code == ceph.OSDOpChecksum {
 			data = append(data, encodeChecksumData(op.Checksum)...)
 			continue
 		}
@@ -85,14 +88,14 @@ func appendOperationData(data []byte, ops []Operation) []byte {
 			data = appendOmapInput(data, op)
 			continue
 		}
-		if op.Code == SetChunk {
+		if op.Code == ceph.OSDOpSetChunk {
 			data = appendSetChunkData(data, op.SetChunk)
 			continue
 		}
 		if IsXattrOperation(op.Code) {
 			data = append(data, op.Xattr.Name...)
 		}
-		if op.Code == Call {
+		if op.Code == ceph.OSDOpCall {
 			data = append(append(data, op.Class.Class...), op.Class.Method...)
 		}
 		if usesCopyFromUnion(op.Code) {
@@ -109,30 +112,30 @@ func operationReplyBudget(limit uint32, budget uint64, ops []Operation) (uint64,
 	for _, op := range ops {
 		var outputBytes uint64
 		switch op.Code {
-		case Read:
+		case ceph.OSDOpRead:
 			outputBytes = op.Length
-		case Stat:
+		case ceph.OSDOpStat:
 			outputBytes = 16
-		case GetXattr, GetXattrs:
+		case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs:
 			outputBytes = uint64(op.Xattr.MaxOutputBytes)
-		case OmapGetKeys, OmapGetValues, OmapGetHeader, OmapGetValuesByKeys:
+		case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys:
 			outputBytes = uint64(op.Omap.MaxOutputBytes)
-		case Call:
+		case ceph.OSDOpCall:
 			outputBytes = uint64(op.Class.MaxOutputBytes)
-		case Notify:
+		case ceph.OSDOpNotify:
 			outputBytes = 8
-		case Isdirty:
+		case ceph.OSDOpIsdirty:
 			// ISDIRTY returns one encoded bool (dirty state) as output.
 			outputBytes = 1
-		case SparseRead:
+		case ceph.OSDOpSparseRead:
 			outputBytes = uint64(op.SparseRead.MaxOutputBytes)
-		case MapExt:
+		case ceph.OSDOpMapExt:
 			outputBytes = uint64(op.MapExt.MaxOutputBytes)
-		case Checksum:
+		case ceph.OSDOpChecksum:
 			outputBytes = checksumReplyBytes(op)
-		case ListWatchers:
+		case ceph.OSDOpListWatchers:
 			outputBytes = uint64(op.ListWatchers.MaxOutputBytes)
-		case ListSnaps:
+		case ceph.OSDOpListSnaps:
 			outputBytes = uint64(op.ListSnaps.MaxOutputBytes)
 		}
 		var err error
@@ -161,17 +164,17 @@ func decodeOperations(d *wire.Decoder) []OperationResult {
 			op.Watch = DecodeWatchUnion(d, op.Code)
 		} else if IsXattrOperation(op.Code) {
 			op.Xattr = decodeXattrUnion(d, op.Code)
-		} else if op.Code == Call {
+		} else if op.Code == ceph.OSDOpCall {
 			op.Class = decodeClassUnion(d)
-		} else if op.Code == SetAllocHint {
+		} else if op.Code == ceph.OSDOpSetAllocHint {
 			op.AllocHint = decodeAllocHintUnion(d)
-		} else if op.Code == Checksum {
+		} else if op.Code == ceph.OSDOpChecksum {
 			op.Offset, op.Length, op.Checksum = decodeChecksumUnion(d)
 		} else if usesCopyFromUnion(op.Code) {
 			op.CopyFrom = decodeCopyFromUnion(d)
-		} else if op.Code == WriteSame {
+		} else if op.Code == ceph.OSDOpWriteSame {
 			op.Offset, op.Length, op.WriteSamePatternLength = decodeWriteSameUnion(d)
-		} else if op.Code == Rollback {
+		} else if op.Code == ceph.OSDOpRollback {
 			op.Snap = decodeRollbackUnion(d)
 		} else {
 			op.Offset, op.Length = d.U64(), d.U64()

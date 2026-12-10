@@ -37,15 +37,15 @@ var copyFromAdmittedShapes = []struct {
 	shard  int8
 	legacy bool
 }{
-	{name: "copy-head", code: CopyFrom, shard: -1},
-	{name: "copy2-head", code: CopyFrom2, shard: -1},
-	{name: "copy2-truncate", code: CopyFrom2, input: CopyFromInput{Flags: CopyFromTruncateSequence, TruncateSequence: 9, TruncateSize: 0xfedcba98}, shard: -1},
-	{name: "copy-snapshot", code: CopyFrom, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, SourceFadvise: OpFadviseSequential}, shard: -1},
-	{name: "copy2-snapshot", code: CopyFrom2, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, SourceFadvise: OpFadviseSequential}, shard: -1},
-	{name: "copy-read-flags", code: CopyFrom, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, Flags: copyFromReadFlags, SourceFadvise: OpFadviseSequential}, shard: -1, legacy: true},
-	{name: "copy2-read-flags-truncate", code: CopyFrom2, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, Flags: copyFromReadFlags | CopyFromTruncateSequence, TruncateSequence: 9, TruncateSize: 0xfedcba98, SourceFadvise: OpFadviseSequential}, shard: -1, legacy: true},
-	{name: "copy2-truncate-xattrs", code: CopyFrom2, input: CopyFromInput{Flags: CopyFromTruncateSequence, TruncateSequence: 9, TruncateSize: 0xfedcba98}, xattrs: true, shard: -1, legacy: true},
-	{name: "copy-shard", code: CopyFrom, shard: 2},
+	{name: "copy-head", code: ceph.OSDOpCopyFrom, shard: -1},
+	{name: "copy2-head", code: ceph.OSDOpCopyFrom2, shard: -1},
+	{name: "copy2-truncate", code: ceph.OSDOpCopyFrom2, input: CopyFromInput{Flags: CopyFromTruncateSequence, TruncateSequence: 9, TruncateSize: 0xfedcba98}, shard: -1},
+	{name: "copy-snapshot", code: ceph.OSDOpCopyFrom, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, SourceFadvise: OpFadviseSequential}, shard: -1},
+	{name: "copy2-snapshot", code: ceph.OSDOpCopyFrom2, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, SourceFadvise: OpFadviseSequential}, shard: -1},
+	{name: "copy-read-flags", code: ceph.OSDOpCopyFrom, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, Flags: copyFromReadFlags, SourceFadvise: OpFadviseSequential}, shard: -1, legacy: true},
+	{name: "copy2-read-flags-truncate", code: ceph.OSDOpCopyFrom2, input: CopyFromInput{Snap: 6, Version: 0x0102030405060708, Flags: copyFromReadFlags | CopyFromTruncateSequence, TruncateSequence: 9, TruncateSize: 0xfedcba98, SourceFadvise: OpFadviseSequential}, shard: -1, legacy: true},
+	{name: "copy2-truncate-xattrs", code: ceph.OSDOpCopyFrom2, input: CopyFromInput{Flags: CopyFromTruncateSequence, TruncateSequence: 9, TruncateSize: 0xfedcba98}, xattrs: true, shard: -1, legacy: true},
+	{name: "copy-shard", code: ceph.OSDOpCopyFrom, shard: 2},
 }
 
 type copyFromAdmittedFixture struct {
@@ -100,8 +100,8 @@ func copyFromAdmittedRequest(i int) Request {
 	if shape.xattrs {
 		r.SnapSeq, r.Snaps = 7, []uint64{7, 5, 2}
 		r.Operations = append(r.Operations,
-			Operation{Code: SetXattr, Xattr: XattrInput{Name: "user.copy"}, Data: []byte("v\x00\xff")},
-			Operation{Code: RemoveXattr, Xattr: XattrInput{Name: "user.old"}})
+			Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "user.copy"}, Data: []byte("v\x00\xff")},
+			Operation{Code: ceph.OSDOpRemoveXattr, Xattr: XattrInput{Name: "user.old"}})
 	}
 	return r
 }
@@ -215,7 +215,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-				if shape.code != CopyFrom2 || in.Flags&CopyFromTruncateSequence != 0 {
+				if shape.code != ceph.OSDOpCopyFrom2 || in.Flags&CopyFromTruncateSequence != 0 {
 					if !bytes.Equal(got.Segments()[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
 						t.Fatal("Go header/front/middle/data differ from the canonical fresh native request")
 					}

@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -12,7 +13,6 @@ import (
 // 651-655, osdc/Objecter.h:303-310 and 1631-1641, osd/PrimaryLogPG.cc:6717-6730.
 // Those sources carry LGPL-2.1 notices; no native implementation is copied.
 const (
-	SetAllocHint uint16 = 0x2223
 
 	// AllocHintFlags is the union of the pinned CEPH_OSD_ALLOC_HINT_FLAG_*
 	// bits (SEQUENTIAL_WRITE through LOG).
@@ -61,10 +61,10 @@ func decodeAllocHintUnion(d *wire.Decoder) AllocHintInput {
 
 // ValidateAllocHintReply requires the echoed union and no output.
 func ValidateAllocHintReply(requested Operation, reply OperationResult) error {
-	if requested.Code != SetAllocHint {
+	if requested.Code != ceph.OSDOpSetAllocHint {
 		return ErrOperation
 	}
-	if reply.Code != SetAllocHint || reply.AllocHint != requested.AllocHint || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
+	if reply.Code != ceph.OSDOpSetAllocHint || reply.AllocHint != requested.AllocHint || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
 		return errors.New("OSD allocation hint reply differs from submitted operation")
 	}
 	return nil

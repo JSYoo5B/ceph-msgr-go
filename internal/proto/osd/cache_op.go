@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // Cache-tier operations, independently translated from Ceph v20.2.4, commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h (opcode and flag
 // values), osdc/Objecter.h (the inputless builders cache_flush,
@@ -25,11 +27,6 @@ package osd
 // does not identify a state transition. A lost reply leaves an unknown outcome
 // that is never replayed.
 const (
-	CacheFlush    uint16 = 0x821f
-	CacheEvict    uint16 = 0x8220
-	CacheTryFlush uint16 = 0x8221
-	CachePin      uint16 = 0x2224
-	CacheUnpin    uint16 = 0x2225
 
 	// FlagIgnoreOverlay is CEPH_OSD_FLAG_IGNORE_OVERLAY.
 	FlagIgnoreOverlay uint64 = 0x20000
@@ -38,7 +35,7 @@ const (
 // IsCacheOperation reports a cache-tier flush, evict, pin or unpin opcode.
 func IsCacheOperation(code uint16) bool {
 	switch code {
-	case CacheFlush, CacheEvict, CacheTryFlush, CachePin, CacheUnpin:
+	case ceph.OSDOpCacheFlush, ceph.OSDOpCacheEvict, ceph.OSDOpCacheTryFlush, ceph.OSDOpCachePin, ceph.OSDOpCacheUnpin:
 		return true
 	}
 	return false
@@ -57,7 +54,7 @@ func validateCacheOperation(op Operation, total int) (uint64, error) {
 		op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) {
 		return 0, ErrOperation
 	}
-	if op.Code == CachePin || op.Code == CacheUnpin {
+	if op.Code == ceph.OSDOpCachePin || op.Code == ceph.OSDOpCacheUnpin {
 		return FlagWrite, nil
 	}
 	return FlagRead, nil
@@ -92,15 +89,15 @@ func ValidateCacheRequest(r Request, features uint64) error {
 		return ErrRequest
 	}
 	switch r.Operations[0].Code {
-	case CacheFlush:
+	case ceph.OSDOpCacheFlush:
 		if r.IgnoreCache && r.IgnoreOverlay && !r.SkipRWLocks {
 			return nil
 		}
-	case CacheTryFlush, CacheEvict:
+	case ceph.OSDOpCacheTryFlush, ceph.OSDOpCacheEvict:
 		if r.IgnoreCache && r.IgnoreOverlay && r.SkipRWLocks {
 			return nil
 		}
-	case CachePin, CacheUnpin:
+	case ceph.OSDOpCachePin, ceph.OSDOpCacheUnpin:
 		if !r.IgnoreOverlay && !r.SkipRWLocks {
 			return nil
 		}

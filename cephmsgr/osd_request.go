@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -10,35 +11,35 @@ import (
 type OSDOpcode uint16
 
 const (
-	OSDRead      OSDOpcode = OSDOpcode(osd.Read)
-	OSDStat      OSDOpcode = OSDOpcode(osd.Stat)
-	OSDWrite     OSDOpcode = OSDOpcode(osd.Write)
-	OSDWriteFull OSDOpcode = OSDOpcode(osd.WriteFull)
-	OSDWriteSame OSDOpcode = OSDOpcode(osd.WriteSame)
-	OSDCopyFrom  OSDOpcode = OSDOpcode(osd.CopyFrom)
-	OSDCopyFrom2 OSDOpcode = OSDOpcode(osd.CopyFrom2)
+	OSDRead      OSDOpcode = OSDOpcode(ceph.OSDOpRead)
+	OSDStat      OSDOpcode = OSDOpcode(ceph.OSDOpStat)
+	OSDWrite     OSDOpcode = OSDOpcode(ceph.OSDOpWrite)
+	OSDWriteFull OSDOpcode = OSDOpcode(ceph.OSDOpWriteFull)
+	OSDWriteSame OSDOpcode = OSDOpcode(ceph.OSDOpWriteSame)
+	OSDCopyFrom  OSDOpcode = OSDOpcode(ceph.OSDOpCopyFrom)
+	OSDCopyFrom2 OSDOpcode = OSDOpcode(ceph.OSDOpCopyFrom2)
 	// OSDSetRedirect turns the targeted object into a manifest redirect to the
 	// head of Redirect's target (librados set_redirect without
 	// WITH_REFERENCE): its data is truncated, later reads are served from
 	// the target, and its user version becomes TargetVersion. OSDUnsetManifest
 	// removes the manifest again. Both are standalone and flagless.
-	OSDSetRedirect   OSDOpcode = OSDOpcode(osd.SetRedirect)
-	OSDUnsetManifest OSDOpcode = OSDOpcode(osd.UnsetManifest)
+	OSDSetRedirect   OSDOpcode = OSDOpcode(ceph.OSDOpSetRedirect)
+	OSDUnsetManifest OSDOpcode = OSDOpcode(ceph.OSDOpUnsetManifest)
 	// OSDIsdirty reports the targeted head object's committed object_info dirty
 	// flag as the result's Dirty bool (its per-op result is always 0); an
 	// ordinary write sets that flag. OSDUndirty clears it and commits (per-op
 	// result always 0, no output). Both are inputless, standalone and flagless,
 	// and reach the handler on a plain replicated pool without a cache-tier
 	// overlay.
-	OSDIsdirty       OSDOpcode = OSDOpcode(osd.Isdirty)
-	OSDUndirty       OSDOpcode = OSDOpcode(osd.Undirty)
-	OSDAppend        OSDOpcode = OSDOpcode(osd.Append)
-	OSDTruncate      OSDOpcode = OSDOpcode(osd.Truncate)
-	OSDZero          OSDOpcode = OSDOpcode(osd.Zero)
-	OSDCreate        OSDOpcode = OSDOpcode(osd.Create)
-	OSDDelete        OSDOpcode = OSDOpcode(osd.Delete)
-	OSDAssertVersion OSDOpcode = OSDOpcode(osd.AssertVersion)
-	OSDCompareExtent OSDOpcode = OSDOpcode(osd.CompareExtent)
+	OSDIsdirty       OSDOpcode = OSDOpcode(ceph.OSDOpIsdirty)
+	OSDUndirty       OSDOpcode = OSDOpcode(ceph.OSDOpUndirty)
+	OSDAppend        OSDOpcode = OSDOpcode(ceph.OSDOpAppend)
+	OSDTruncate      OSDOpcode = OSDOpcode(ceph.OSDOpTruncate)
+	OSDZero          OSDOpcode = OSDOpcode(ceph.OSDOpZero)
+	OSDCreate        OSDOpcode = OSDOpcode(ceph.OSDOpCreate)
+	OSDDelete        OSDOpcode = OSDOpcode(ceph.OSDOpDelete)
+	OSDAssertVersion OSDOpcode = OSDOpcode(ceph.OSDOpAssertVersion)
+	OSDCompareExtent OSDOpcode = OSDOpcode(ceph.OSDOpCompareExtent)
 	// OSDCacheFlush, OSDCacheTryFlush and OSDCacheEvict write back or evict
 	// the targeted cache-tier head; OSDCachePin and OSDCacheUnpin set or clear
 	// its pin flag. Each is inputless, standalone and flagless, requires
@@ -48,11 +49,11 @@ const (
 	// targets the tier pool itself. Results are the OSD's signed codes (for
 	// example EBUSY for a dirty evict, EPERM for a pinned object), and a lost
 	// reply after transmission remains an unknown outcome.
-	OSDCacheFlush    OSDOpcode = OSDOpcode(osd.CacheFlush)
-	OSDCacheTryFlush OSDOpcode = OSDOpcode(osd.CacheTryFlush)
-	OSDCacheEvict    OSDOpcode = OSDOpcode(osd.CacheEvict)
-	OSDCachePin      OSDOpcode = OSDOpcode(osd.CachePin)
-	OSDCacheUnpin    OSDOpcode = OSDOpcode(osd.CacheUnpin)
+	OSDCacheFlush    OSDOpcode = OSDOpcode(ceph.OSDOpCacheFlush)
+	OSDCacheTryFlush OSDOpcode = OSDOpcode(ceph.OSDOpCacheTryFlush)
+	OSDCacheEvict    OSDOpcode = OSDOpcode(ceph.OSDOpCacheEvict)
+	OSDCachePin      OSDOpcode = OSDOpcode(ceph.OSDOpCachePin)
+	OSDCacheUnpin    OSDOpcode = OSDOpcode(ceph.OSDOpCacheUnpin)
 	// OSDSetChunk records Chunk's source extent in the targeted object's
 	// chunked manifest after the OSD has its own client take a cls_cas
 	// reference on the chunk target (librados set_chunk, as `rados
@@ -65,7 +66,7 @@ const (
 	// absent source or target, ERANGE beyond the source size, EOPNOTSUPP for
 	// an overlapping chunk), and a lost reply after transmission remains an
 	// unknown outcome that is never resent.
-	OSDSetChunk OSDOpcode = OSDOpcode(osd.SetChunk)
+	OSDSetChunk OSDOpcode = OSDOpcode(ceph.OSDOpSetChunk)
 	// OSDTierPromote, OSDTierFlush and OSDTierEvict act on the targeted
 	// manifest object of a pool that is not a cache tier (librados
 	// tier_promote, tier_flush and tier_evict). Each is inputless, standalone
@@ -87,9 +88,9 @@ const (
 	// a lost reply after transmission remains an unknown outcome that is never
 	// resent. Choosing objects, chunking and dedup pools stays
 	// with the caller.
-	OSDTierPromote OSDOpcode = OSDOpcode(osd.TierPromote)
-	OSDTierFlush   OSDOpcode = OSDOpcode(osd.TierFlush)
-	OSDTierEvict   OSDOpcode = OSDOpcode(osd.TierEvict)
+	OSDTierPromote OSDOpcode = OSDOpcode(ceph.OSDOpTierPromote)
+	OSDTierFlush   OSDOpcode = OSDOpcode(ceph.OSDOpTierFlush)
+	OSDTierEvict   OSDOpcode = OSDOpcode(ceph.OSDOpTierEvict)
 )
 
 // OSD reply completion flags are native OSD flags, not Messenger ACKs.

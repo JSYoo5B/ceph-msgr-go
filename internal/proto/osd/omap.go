@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"sort"
 	"strings"
@@ -82,20 +83,20 @@ type OmapInput struct {
 
 func IsOmapOperation(code uint16) bool {
 	switch code {
-	case OmapGetKeys, OmapGetValues, OmapGetHeader, OmapGetValuesByKeys, OmapCompare,
-		OmapSetValues, OmapSetHeader, OmapClear, OmapRemoveKeys, OmapRemoveKeyRange:
+	case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
+		ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
 		return true
 	}
 	return false
 }
 
 func isOmapMutation(code uint16) bool {
-	return code == OmapSetValues || code == OmapSetHeader || code == OmapClear || code == OmapRemoveKeys || code == OmapRemoveKeyRange
+	return code == ceph.OSDOpOmapSetValues || code == ceph.OSDOpOmapSetHeader || code == ceph.OSDOpOmapClear || code == ceph.OSDOpOmapRemoveKeys || code == ceph.OSDOpOmapRemoveKeyRange
 }
 
 // Mutations and comparisons return no output, so they take no receipt budget.
 func omapWithoutOutput(code uint16) bool {
-	return isOmapMutation(code) || code == OmapCompare
+	return isOmapMutation(code) || code == ceph.OSDOpOmapCompare
 }
 
 func omapInputEmpty(input OmapInput) bool {
@@ -117,9 +118,9 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 		// budget. Pages need count plus more; BYKEYS needs only a count.
 		minimum := uint32(5)
 		switch op.Code {
-		case OmapGetValuesByKeys:
+		case ceph.OSDOpOmapGetValuesByKeys:
 			minimum = 4
-		case OmapGetHeader:
+		case ceph.OSDOpOmapGetHeader:
 			minimum = 1
 		}
 		if input.MaxOutputBytes < minimum {
@@ -129,23 +130,23 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 			return 0, wire.ErrLimit
 		}
 	}
-	page := op.Code == OmapGetKeys || op.Code == OmapGetValues
-	keySet := op.Code == OmapGetValuesByKeys || op.Code == OmapRemoveKeys
-	if !page && (input.StartAfter != "" || input.Prefix != "" || input.MaxEntries != 0) || op.Code == OmapGetKeys && input.Prefix != "" ||
-		!keySet && input.Keys != nil || op.Code != OmapSetValues && input.Entries != nil || op.Code != OmapSetHeader && input.Header != nil ||
-		op.Code != OmapCompare && input.Assertions != nil || op.Code != OmapRemoveKeyRange && (input.RangeBegin != "" || input.RangeEnd != "") {
+	page := op.Code == ceph.OSDOpOmapGetKeys || op.Code == ceph.OSDOpOmapGetValues
+	keySet := op.Code == ceph.OSDOpOmapGetValuesByKeys || op.Code == ceph.OSDOpOmapRemoveKeys
+	if !page && (input.StartAfter != "" || input.Prefix != "" || input.MaxEntries != 0) || op.Code == ceph.OSDOpOmapGetKeys && input.Prefix != "" ||
+		!keySet && input.Keys != nil || op.Code != ceph.OSDOpOmapSetValues && input.Entries != nil || op.Code != ceph.OSDOpOmapSetHeader && input.Header != nil ||
+		op.Code != ceph.OSDOpOmapCompare && input.Assertions != nil || op.Code != ceph.OSDOpOmapRemoveKeyRange && (input.RangeBegin != "" || input.RangeEnd != "") {
 		return 0, ErrRequest
 	}
 	switch op.Code {
-	case OmapGetKeys, OmapGetValues:
+	case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues:
 		if uint64(len(input.StartAfter)) > math.MaxUint32 || uint64(len(input.Prefix)) > math.MaxUint32 {
 			return 0, wire.ErrLimit
 		}
-		if op.Code == OmapGetKeys {
+		if op.Code == ceph.OSDOpOmapGetKeys {
 			return boundedBytes(limit, 12, uint64(len(input.StartAfter)))
 		}
 		return boundedBytes(limit, 16, uint64(len(input.StartAfter)), uint64(len(input.Prefix)))
-	case OmapGetValuesByKeys, OmapRemoveKeys:
+	case ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapRemoveKeys:
 		if uint64(len(input.Keys)) > math.MaxUint32 {
 			return 0, wire.ErrLimit
 		}
@@ -162,7 +163,7 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 			}
 		}
 		return total, nil
-	case OmapSetValues:
+	case ceph.OSDOpOmapSetValues:
 		if uint64(len(input.Entries)) > math.MaxUint32 {
 			return 0, wire.ErrLimit
 		}
@@ -179,7 +180,7 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 			}
 		}
 		return total, nil
-	case OmapCompare:
+	case ceph.OSDOpOmapCompare:
 		if uint64(len(input.Assertions)) > math.MaxUint32 {
 			return 0, wire.ErrLimit
 		}
@@ -197,17 +198,17 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 			}
 		}
 		return total, nil
-	case OmapSetHeader:
+	case ceph.OSDOpOmapSetHeader:
 		if uint64(len(input.Header)) > math.MaxUint32 {
 			return 0, wire.ErrLimit
 		}
 		return boundedBytes(limit, uint64(len(input.Header)))
-	case OmapRemoveKeyRange:
+	case ceph.OSDOpOmapRemoveKeyRange:
 		if uint64(len(input.RangeBegin)) > math.MaxUint32 || uint64(len(input.RangeEnd)) > math.MaxUint32 {
 			return 0, wire.ErrLimit
 		}
 		return boundedBytes(limit, 8, uint64(len(input.RangeBegin)), uint64(len(input.RangeEnd)))
-	case OmapGetHeader, OmapClear:
+	case ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapClear:
 		return 0, nil
 	}
 	return 0, ErrOperation
@@ -256,22 +257,22 @@ func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
 		return 0, 0, err
 	}
 	switch op.Code {
-	case OmapGetValuesByKeys, OmapRemoveKeys:
+	case ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapRemoveKeys:
 		if _, err := canonicalOmapKeys(op.Omap.Keys); err != nil {
 			return 0, 0, err
 		}
-	case OmapSetValues:
+	case ceph.OSDOpOmapSetValues:
 		if _, err := canonicalOmapEntries(op.Omap.Entries); err != nil {
 			return 0, 0, err
 		}
-	case OmapRemoveKeyRange:
+	case ceph.OSDOpOmapRemoveKeyRange:
 		// Small backends iterate [begin, end) and treat a reversed range as
 		// empty, but past rocksdb_delete_range_threshold keys the pinned
 		// RocksDBStore passes it to DeleteRange unchanged. Refuse it locally.
 		if op.Omap.RangeBegin > op.Omap.RangeEnd {
 			return 0, 0, ErrRequest
 		}
-	case OmapCompare:
+	case ceph.OSDOpOmapCompare:
 		for _, assertion := range op.Omap.Assertions {
 			switch assertion.Comparison {
 			case OmapCompareEqual, OmapCompareGreater, OmapCompareLess:
@@ -295,20 +296,20 @@ func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
 func appendOmapInput(data []byte, op Operation) []byte {
 	e := wire.Encoder{Data: data}
 	switch op.Code {
-	case OmapGetValuesByKeys, OmapRemoveKeys:
+	case ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapRemoveKeys:
 		keys, _ := canonicalOmapKeys(op.Omap.Keys) // already admitted before allocation
 		e.U32(uint32(len(keys)))
 		for _, key := range keys {
 			e.String(key)
 		}
-	case OmapSetValues:
+	case ceph.OSDOpOmapSetValues:
 		entries, _ := canonicalOmapEntries(op.Omap.Entries) // already admitted
 		e.U32(uint32(len(entries)))
 		for _, entry := range entries {
 			e.String(entry.Key)
 			e.Bytes(entry.Value)
 		}
-	case OmapCompare:
+	case ceph.OSDOpOmapCompare:
 		assertions, _ := canonicalOmapAssertions(op.Omap.Assertions) // already admitted
 		e.U32(uint32(len(assertions)))
 		for _, assertion := range assertions {
@@ -316,15 +317,15 @@ func appendOmapInput(data []byte, op Operation) []byte {
 			e.Bytes(assertion.Value)
 			e.U32(uint32(assertion.Comparison))
 		}
-	case OmapSetHeader:
+	case ceph.OSDOpOmapSetHeader:
 		e.Raw(op.Omap.Header)
-	case OmapRemoveKeyRange:
+	case ceph.OSDOpOmapRemoveKeyRange:
 		e.String(op.Omap.RangeBegin)
 		e.String(op.Omap.RangeEnd)
-	case OmapGetKeys, OmapGetValues:
+	case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues:
 		e.String(op.Omap.StartAfter)
 		e.U64(op.Omap.MaxEntries)
-		if op.Code == OmapGetValues {
+		if op.Code == ceph.OSDOpOmapGetValues {
 			e.String(op.Omap.Prefix)
 		}
 	}
@@ -358,20 +359,20 @@ func ValidateOmapReply(requested Operation, reply OperationResult, success bool)
 	if uint64(len(reply.Data)) != uint64(reply.PayloadLength) {
 		return errors.New("OSD OMAP output length differs from reply payload")
 	}
-	if !success || requested.Code == OmapGetHeader {
+	if !success || requested.Code == ceph.OSDOpOmapGetHeader {
 		return nil // A header is raw bytes, including an empty buffer.
 	}
 	minimum, itemMinimum := uint32(5), uint32(4)
 	maxCount := requested.Omap.MaxEntries
 	var keys []string
-	if requested.Code == OmapGetValuesByKeys {
+	if requested.Code == ceph.OSDOpOmapGetValuesByKeys {
 		minimum, itemMinimum = 4, 8
 		keys, err = canonicalOmapKeys(requested.Omap.Keys)
 		if err != nil {
 			return err
 		}
 		maxCount = uint64(len(keys))
-	} else if requested.Code == OmapGetValues {
+	} else if requested.Code == ceph.OSDOpOmapGetValues {
 		itemMinimum = 8
 	}
 	if reply.PayloadLength < minimum {
@@ -388,20 +389,20 @@ func ValidateOmapReply(requested Operation, reply OperationResult, success bool)
 		if i > 0 && key <= previous {
 			d.Fail(errors.New("OSD OMAP output keys are not strictly ordered"))
 		}
-		if requested.Code == OmapGetValuesByKeys {
+		if requested.Code == ceph.OSDOpOmapGetValuesByKeys {
 			index := sort.SearchStrings(keys, key)
 			if index == len(keys) || keys[index] != key {
 				d.Fail(errors.New("OSD OMAP output contains an unrequested key"))
 			}
-		} else if key <= requested.Omap.StartAfter || requested.Code == OmapGetValues && !strings.HasPrefix(key, requested.Omap.Prefix) {
+		} else if key <= requested.Omap.StartAfter || requested.Code == ceph.OSDOpOmapGetValues && !strings.HasPrefix(key, requested.Omap.Prefix) {
 			d.Fail(errors.New("OSD OMAP output differs from submitted cursor/prefix"))
 		}
 		previous = key
-		if requested.Code != OmapGetKeys {
+		if requested.Code != ceph.OSDOpOmapGetKeys {
 			_ = d.Bytes()
 		}
 	}
-	if requested.Code != OmapGetValuesByKeys {
+	if requested.Code != ceph.OSDOpOmapGetValuesByKeys {
 		_ = d.Bool()
 	}
 	return d.Done()

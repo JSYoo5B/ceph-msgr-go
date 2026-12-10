@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -23,7 +24,7 @@ func ChecksumCompound(ops []Operation) bool {
 		return false
 	}
 	for _, op := range ops {
-		if op.Code == Checksum {
+		if op.Code == ceph.OSDOpChecksum {
 			return true
 		}
 	}
@@ -33,7 +34,7 @@ func ChecksumCompound(ops []Operation) bool {
 func validateChecksumCompoundShape(ops []Operation) error {
 	for _, op := range ops {
 		switch op.Code {
-		case Checksum, Read, Stat, AssertVersion, CompareExtent:
+		case ceph.OSDOpChecksum, ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent:
 		default:
 			return ErrOperation
 		}
@@ -57,11 +58,11 @@ func validateChecksumCompoundWork(ops []Operation, limit uint32) error {
 	for _, op := range ops {
 		var read, bytes uint64
 		switch op.Code {
-		case Checksum:
+		case ceph.OSDOpChecksum:
 			read, bytes = op.Length, checksumWidth(op.Checksum.Type)
-		case Read:
+		case ceph.OSDOpRead:
 			read = op.Length
-		case CompareExtent:
+		case ceph.OSDOpCompareExtent:
 			read, bytes = op.Length, uint64(len(op.Data))
 		}
 		if read > uint64(limit)-work || bytes > uint64(limit)-input {
@@ -104,13 +105,13 @@ func ChecksumCompoundPrefix(r Reply) int {
 }
 
 func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool {
-	if requested.Code == Checksum {
+	if requested.Code == ceph.OSDOpChecksum {
 		return op.Offset == requested.Offset && op.Length == requested.Length &&
 			op.Checksum == (ChecksumResult{ChunkSize: requested.Checksum.ChunkSize, Type: requested.Checksum.Type}) &&
 			op.TruncateSize == 0 && op.TruncateSequence == 0
 	}
 	length := requested.Length
-	if requested.Code == AssertVersion {
+	if requested.Code == ceph.OSDOpAssertVersion {
 		length = requested.Version
 	}
 	return op.Offset == requested.Offset && op.Length == length &&
@@ -153,26 +154,26 @@ func ValidateChecksumCompoundReply(requested []Operation, reply Reply) error {
 			continue
 		}
 		success := terminal < 0 || i < terminal
-		if requested.Code == Checksum {
+		if requested.Code == ceph.OSDOpChecksum {
 			if err := ValidateChecksumReply(requested, op, success); err != nil {
 				return err
 			}
 			continue
 		}
 		length := requested.Length
-		if requested.Code == AssertVersion {
+		if requested.Code == ceph.OSDOpAssertVersion {
 			length = requested.Version
 		}
-		short := requested.Code == Read || requested.Code == CompareExtent
+		short := requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCompareExtent
 		if op.Offset != requested.Offset || op.Length > length || !short && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (XattrResult{}) {
 			return errors.New("OSD checksum compound extent differs from request")
 		}
 		switch requested.Code {
-		case Read:
+		case ceph.OSDOpRead:
 			if uint64(op.PayloadLength) > requested.Length || success && uint64(op.PayloadLength) != op.Length && op.Length != requested.Length {
 				return errors.New("OSD checksum compound read has inconsistent output")
 			}
-		case Stat:
+		case ceph.OSDOpStat:
 			if op.PayloadLength > 16 || success && op.PayloadLength != 16 {
 				return errors.New("OSD checksum compound stat has invalid output")
 			}

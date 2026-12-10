@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
 )
@@ -13,7 +14,7 @@ import (
 // undefined bits 64 and 128 are refused alone and in every mix. Exercise every
 // byte at a clone snap id, and MAP_SNAP_CLONE again at the head.
 func TestCopyFromFlagClassification(t *testing.T) {
-	for _, code := range []uint16{CopyFrom, CopyFrom2} {
+	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
 		for flag := 0; flag < 256; flag++ {
 			for _, snap := range []uint64{5, 0, NoSnap} {
 				if snap != 5 && flag&int(CopyFromMapSnapClone) == 0 {
@@ -35,13 +36,13 @@ func copyFromFlagCell(t *testing.T, code uint16, flag int, snap uint64) {
 			op.CopyFrom.TruncateSequence = 2
 		}
 		readFlags := flag &^ 32
-		admitted := readFlags&^0x0e == 0 && (flag&32 == 0 || code == CopyFrom2) && (flag&8 == 0 || snap == 5)
+		admitted := readFlags&^0x0e == 0 && (flag&32 == 0 || code == ceph.OSDOpCopyFrom2) && (flag&8 == 0 || snap == 5)
 		r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
 		for name, encode := range inactiveCopyFromEncoders() {
 			m, err := encode(r)
 			// A clone id at the head is a refused input, not a refused flag.
 			want := ErrOperation
-			if readFlags&^0x0e == 0 && (flag&32 == 0 || code == CopyFrom2) {
+			if readFlags&^0x0e == 0 && (flag&32 == 0 || code == ceph.OSDOpCopyFrom2) {
 				want = ErrRequest
 			}
 			if admitted {
@@ -62,7 +63,7 @@ func copyFromFlagCell(t *testing.T, code uint16, flag int, snap uint64) {
 // Numeric validity is independent of whether a snapshot/version exists on an
 // OSD. These are encoder boundaries, not daemon acceptance of extreme values.
 func TestCopyFromSnapshotVersionClassification(t *testing.T) {
-	for _, code := range []uint16{CopyFrom, CopyFrom2} {
+	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
 		for _, snap := range []uint64{0, 1, MaxSnap, NoSnap, SnapDir} {
 			for _, version := range []uint64{0, 1, ^uint64(0)} {
 				op := copyFromOperation(code)
@@ -113,14 +114,14 @@ func TestCopyFromSelfSourceClassification(t *testing.T) {
 		{"other-namespace", edit(5, func(in *CopyFromInput) { in.Locator.Namespace = "" }), "", false},
 		{"other-name", edit(5, func(in *CopyFromInput) { in.Object = "destination2" }), "", false},
 	}
-	for _, code := range []uint16{CopyFrom, CopyFrom2} {
+	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("%x/%s", code, tc.name), func(t *testing.T) {
 				r := dst
 				r.Locator.Key = tc.dstKey
 				op := copyFromOperation(code)
 				op.CopyFrom = tc.in
-				r.Operations = []Operation{op, {Code: SetXattr, Xattr: XattrInput{Name: "a"}, Data: []byte("b")}}
+				r.Operations = []Operation{op, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "a"}, Data: []byte("b")}}
 				for name, encode := range inactiveCopyFromEncoders() {
 					m, err := encode(r)
 					if tc.refused {
@@ -139,7 +140,7 @@ func TestCopyFromSelfSourceClassification(t *testing.T) {
 	}
 	// SET_REDIRECT has its own server-side self check and is not affected.
 	redirect := dst
-	redirect.Operations = []Operation{{Code: SetRedirect, CopyFrom: self(5)}}
+	redirect.Operations = []Operation{{Code: ceph.OSDOpSetRedirect, CopyFrom: self(5)}}
 	if err := ValidateCopyFromRequest(redirect); err != nil {
 		t.Fatal("redirect classified as a copy", err)
 	}

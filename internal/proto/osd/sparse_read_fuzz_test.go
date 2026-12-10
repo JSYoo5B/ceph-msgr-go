@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"testing"
 )
@@ -52,8 +53,8 @@ func FuzzSparseReadDecodeAndReply(f *testing.F) {
 				t.Fatal("extent bytes not accounted exactly once")
 			}
 		}
-		requested := Operation{Code: SparseRead, Offset: requestedOffset, Length: requestedLength, SparseRead: SparseReadInput{MaxOutputBytes: budget}}
-		reply := OperationResult{Code: SparseRead, Offset: replyOffset, Length: replyLength, PayloadLength: uint32(len(data)), Data: data}
+		requested := Operation{Code: ceph.OSDOpSparseRead, Offset: requestedOffset, Length: requestedLength, SparseRead: SparseReadInput{MaxOutputBytes: budget}}
+		reply := OperationResult{Code: ceph.OSDOpSparseRead, Offset: replyOffset, Length: replyLength, PayloadLength: uint32(len(data)), Data: data}
 		if ValidateSparseReadReply(requested, reply, success) != nil {
 			return
 		}

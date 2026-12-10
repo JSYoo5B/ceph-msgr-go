@@ -2,6 +2,7 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -16,7 +17,7 @@ func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 		name := "u64-xattr-native-request-v6-read"
 		if write {
 			name = "u64-xattr-native-request-v6-write"
-			r.Operations = append(r.Operations, Operation{Code: SetXattr, Xattr: XattrInput{Name: "marker"}, Data: []byte("v")})
+			r.Operations = append(r.Operations, Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "marker"}, Data: []byte("v")})
 			r.MTimeSeconds, r.MTimeNanoseconds = 1700000000, 123456789
 		}
 		m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
@@ -45,7 +46,7 @@ func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 			t.Fatal("native signed result or raw bytes lost", reply)
 		}
 		op := reply.Operations[0]
-		if op.Code != CompareXattr || op.Xattr.NameLength != 6 || op.Xattr.ValueLength != 8 || op.Xattr.ComparisonMode != 2 || op.Xattr.ComparisonOp != 3 || op.PayloadLength != 0 {
+		if op.Code != ceph.OSDOpCompareXattr || op.Xattr.NameLength != 6 || op.Xattr.ValueLength != 8 || op.Xattr.ComparisonMode != 2 || op.Xattr.ComparisonOp != 3 || op.PayloadLength != 0 {
 			t.Fatal("native U64 union differs", op)
 		}
 		if err := ValidateXattrReply(u64XattrOperation(0xfedcba9876543210), op, tc.code >= 0); err != nil {

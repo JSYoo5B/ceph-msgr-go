@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -15,8 +16,6 @@ import (
 // osd/PrimaryLogPG.cc:8106-8197. Those sources carry LGPL-2.1 notices; no
 // native implementation is copied.
 const (
-	CopyFrom  uint16 = 0x221a
-	CopyFrom2 uint16 = 0x222d
 
 	// CopyFromTruncateSequence tells a COPY_FROM2 destination to use the
 	// supplied truncate sequence and size instead of the source's (rados.h
@@ -177,13 +176,9 @@ type CopyFromResult struct {
 // redirected object must exist (-ENOENT) and must not target itself
 // (-EINVAL); UNSET_MANIFEST on a plain object is -EOPNOTSUPP. Both are
 // standalone and flagless.
-const (
-	SetRedirect   uint16 = 0x2227
-	UnsetManifest uint16 = 0x222a
-)
 
 func usesCopyFromUnion(code uint16) bool {
-	return code == CopyFrom || code == CopyFrom2 || code == SetRedirect
+	return code == ceph.OSDOpCopyFrom || code == ceph.OSDOpCopyFrom2 || code == ceph.OSDOpSetRedirect
 }
 
 // validateRedirectOperation admits a flagless head redirect: the target
@@ -193,7 +188,7 @@ func validateRedirectOperation(op Operation, limit uint32) (uint64, uint64, erro
 		return 0, 0, ErrOperation
 	}
 	redirect := op
-	redirect.Code = CopyFrom
+	redirect.Code = ceph.OSDOpCopyFrom
 	return validateCopyFromOperation(redirect, limit)
 }
 
@@ -212,7 +207,7 @@ func validateRedirectOperation(op Operation, limit uint32) (uint64, uint64, erro
 // request whose hash disagrees with its name is misrouted anyway.
 func ValidateCopyFromRequest(r Request) error {
 	for _, op := range r.Operations {
-		if op.Code != CopyFrom && op.Code != CopyFrom2 {
+		if op.Code != ceph.OSDOpCopyFrom && op.Code != ceph.OSDOpCopyFrom2 {
 			continue
 		}
 		in := op.CopyFrom
@@ -247,7 +242,7 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	switch {
 	case input.Flags&^(CopyFromTruncateSequence|copyFromReadFlags) != 0:
 		return 0, 0, ErrOperation
-	case copyFromTruncates(input) && op.Code != CopyFrom2:
+	case copyFromTruncates(input) && op.Code != ceph.OSDOpCopyFrom2:
 		return 0, 0, ErrOperation
 	case !copyFromTruncates(input) && (input.TruncateSequence != 0 || input.TruncateSize != 0):
 		return 0, 0, ErrRequest

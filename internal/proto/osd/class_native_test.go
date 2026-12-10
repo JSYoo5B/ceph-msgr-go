@@ -16,8 +16,8 @@ func callNativeRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "call-codec",
 		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: []Operation{
-			{Code: CompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}},
-			{Code: Call, Data: []byte("T\x00\xff"), Class: ClassInput{Class: "hello", Method: "write_return_data", Mode: ClassWrite, MaxOutputBytes: 64}},
+			{Code: ceph.OSDOpCompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}},
+			{Code: ceph.OSDOpCall, Data: []byte("T\x00\xff"), Class: ClassInput{Class: "hello", Method: "write_return_data", Mode: ClassWrite, MaxOutputBytes: 64}},
 		}}
 }
 
@@ -60,7 +60,7 @@ func TestClassCallRequestMatchesFreshNativeEncoder(t *testing.T) {
 
 func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 	call := func(method, input string, mode uint8) Operation {
-		return Operation{Code: Call, Data: []byte(input), Class: ClassInput{Class: "hello", Method: method, Mode: mode, MaxOutputBytes: 64}}
+		return Operation{Code: ceph.OSDOpCall, Data: []byte(input), Class: ClassInput{Class: "hello", Method: method, Mode: mode, MaxOutputBytes: 64}}
 	}
 	for _, tc := range []struct {
 		name          string
@@ -111,7 +111,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 			}
 			op := r.Operations[0]
 			t.Logf("op code=%#x flags=%d result=%d class=%+v payload=%d", op.Code, op.Flags, op.Result, op.Class, op.PayloadLength)
-			if op.Code != Call || op.Flags != 0 || op.Result != tc.result || op.Class != tc.class || op.Offset != 0 || op.Length != 0 ||
+			if op.Code != ceph.OSDOpCall || op.Flags != 0 || op.Result != tc.result || op.Class != tc.class || op.Offset != 0 || op.Length != 0 ||
 				op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (XattrResult{}) || op.PayloadLength != uint32(len(tc.output)) || string(op.Data) != tc.output {
 				t.Fatal("native CALL reply changed per-op union, result or output", op)
 			}

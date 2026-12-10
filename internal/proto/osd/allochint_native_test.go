@@ -15,10 +15,10 @@ import (
 var allocHintNativeHint = AllocHintInput{ExpectedObjectSize: 4194304, ExpectedWriteSize: 65536, Flags: 1 | 256}
 
 func allocHintNativeOperation(hint AllocHintInput) Operation {
-	return Operation{Code: SetAllocHint, Flags: OpFailOK, AllocHint: hint}
+	return Operation{Code: ceph.OSDOpSetAllocHint, Flags: OpFailOK, AllocHint: hint}
 }
 
-var allocHintNativeWriteFull = Operation{Code: WriteFull, Length: 3, Data: []byte("abc")}
+var allocHintNativeWriteFull = Operation{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("abc")}
 
 func allocHintNativeRequest(ops ...Operation) Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "alloc-hint-codec",
@@ -59,7 +59,7 @@ func TestAllocHintRequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatalf("native WRITEFULL op or data changed: %x %q", native.Front, native.Data)
 	}
 	// Without the builder FAILOK the Go request is a different wire request.
-	plain := allocHintNativeRequest(Operation{Code: SetAllocHint, AllocHint: allocHintNativeHint}, allocHintNativeWriteFull, allocHintNativeOperation(AllocHintInput{}))
+	plain := allocHintNativeRequest(Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: allocHintNativeHint}, allocHintNativeWriteFull, allocHintNativeOperation(AllocHintInput{}))
 	if changed, err := EncodeRequest(plain, oracleFeatures, wire.DefaultLimit); err != nil || bytes.Equal(changed.Front, native.Front) {
 		t.Fatal("FAILOK-free allocation hint encoded like the native builder", err)
 	}
@@ -119,7 +119,7 @@ func TestDecodeFreshNativeAllocHintReplies(t *testing.T) {
 				if op.Code != requested.Code || op.Flags != requested.Flags || op.Result != tc.results[i] || op.PayloadLength != 0 || len(op.Data) != 0 || op.Xattr != (XattrResult{}) || op.Class != (ClassResult{}) {
 					t.Fatal("native reply changed per-op code, flags, result or output", op)
 				}
-				if requested.Code == SetAllocHint {
+				if requested.Code == ceph.OSDOpSetAllocHint {
 					if op.AllocHint != requested.AllocHint {
 						t.Fatal("native union echo differs from the submitted hint", op.AllocHint)
 					}

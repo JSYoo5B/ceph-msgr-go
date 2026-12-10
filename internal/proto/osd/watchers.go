@@ -13,7 +13,6 @@ import (
 // osdc/Objecter.h (list_watchers), osd/osd_types.h (watch_item_t and
 // obj_list_watch_response_t), and osd/PrimaryLogPG.cc:6544-6569.
 // LGPL-2.1 sources; no upstream implementation is copied.
-const ListWatchers uint16 = 0x1209
 
 // ListWatchersInput is a local output budget of at least ten bytes, the size
 // of an empty listing; it has no wire field. LIST_WATCHERS is a standalone
@@ -78,10 +77,10 @@ func DecodeWatchers(data []byte) ([]Watcher, error) {
 }
 
 func ValidateListWatchersReply(requested Operation, reply OperationResult, success bool) error {
-	if requested.Code != ListWatchers {
+	if requested.Code != ceph.OSDOpListWatchers {
 		return ErrOperation
 	}
-	if reply.Code != ListWatchers || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength > requested.ListWatchers.MaxOutputBytes {
+	if reply.Code != ceph.OSDOpListWatchers || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength > requested.ListWatchers.MaxOutputBytes {
 		return errors.New("OSD watcher listing reply differs from request or budget")
 	}
 	if !success {

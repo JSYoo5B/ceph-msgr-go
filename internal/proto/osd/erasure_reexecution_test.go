@@ -14,9 +14,9 @@ import (
 // guards without output, other extent reads and vectors without an extent
 // read are not.
 func TestErasureReexecutedVectorClassifiesEachPair(t *testing.T) {
-	async := []uint16{Read, SparseRead, Checksum, CompareExtent}
-	output := []uint16{Stat, Isdirty, GetXattr, GetXattrs, OmapGetKeys, OmapGetValues, OmapGetHeader, OmapGetValuesByKeys, Call, ListWatchers, ListSnaps, MapExt}
-	quiet := []uint16{AssertVersion, CompareXattr, OmapCompare}
+	async := []uint16{ceph.OSDOpRead, ceph.OSDOpSparseRead, ceph.OSDOpChecksum, ceph.OSDOpCompareExtent}
+	output := []uint16{ceph.OSDOpStat, ceph.OSDOpIsdirty, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpCall, ceph.OSDOpListWatchers, ceph.OSDOpListSnaps, ceph.OSDOpMapExt}
+	quiet := []uint16{ceph.OSDOpAssertVersion, ceph.OSDOpCompareXattr, ceph.OSDOpOmapCompare}
 	ops := func(codes ...uint16) []Operation {
 		result := make([]Operation, len(codes))
 		for i, code := range codes {
@@ -26,7 +26,7 @@ func TestErasureReexecutedVectorClassifiesEachPair(t *testing.T) {
 	}
 	for _, a := range async {
 		for _, o := range output {
-			for _, vector := range [][]uint16{{a, o}, {o, a}, {AssertVersion, o, CompareXattr, a}, {a, a, o}} {
+			for _, vector := range [][]uint16{{a, o}, {o, a}, {ceph.OSDOpAssertVersion, o, ceph.OSDOpCompareXattr, a}, {a, a, o}} {
 				if !ErasureReexecutedVector(ops(vector...)) {
 					t.Fatalf("%#x beside %#x not classified: %#x", a, o, vector)
 				}
@@ -42,7 +42,7 @@ func TestErasureReexecutedVectorClassifiesEachPair(t *testing.T) {
 		}
 	}
 	for _, o := range output {
-		if ErasureReexecutedVector(ops(o)) || ErasureReexecutedVector(ops(o, AssertVersion, o)) {
+		if ErasureReexecutedVector(ops(o)) || ErasureReexecutedVector(ops(o, ceph.OSDOpAssertVersion, o)) {
 			t.Fatalf("a vector without an extent read classified: %#x", o)
 		}
 	}
@@ -52,19 +52,19 @@ func TestErasureReexecutedVectorClassifiesEachPair(t *testing.T) {
 // a message, and still encodes it for NO_SHARD and an admitted EC vector on a
 // shard. The v9 encoder refuses every EC shard already.
 func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
-	read := Operation{Code: Read, Length: 8}
+	read := Operation{Code: ceph.OSDOpRead, Length: 8}
 	refused := map[string][]Operation{
-		"read-stat":           {read, {Code: Stat}},
-		"stat-read":           {{Code: Stat}, read},
-		"getxattrs-read":      {{Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}, read},
-		"cmpext-getxattr":     {{Code: CompareExtent, Length: 1, Data: []byte{1}}, {Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
-		"read-omap-values":    {read, {Code: OmapGetValues, Omap: OmapInput{MaxEntries: 4, MaxOutputBytes: 64}}},
-		"read-read-mode-call": {read, {Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
+		"read-stat":           {read, {Code: ceph.OSDOpStat}},
+		"stat-read":           {{Code: ceph.OSDOpStat}, read},
+		"getxattrs-read":      {{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}, read},
+		"cmpext-getxattr":     {{Code: ceph.OSDOpCompareExtent, Length: 1, Data: []byte{1}}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
+		"read-omap-values":    {read, {Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{MaxEntries: 4, MaxOutputBytes: 64}}},
+		"read-read-mode-call": {read, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
 	}
 	admitted := map[string][]Operation{
-		"read-cmpxattr": {read, {Code: CompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}}},
-		"assert-read":   {{Code: AssertVersion, Version: 9}, read},
-		"stat-call":     {{Code: Stat}, {Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
+		"read-cmpxattr": {read, {Code: ceph.OSDOpCompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}}},
+		"assert-read":   {{Code: ceph.OSDOpAssertVersion, Version: 9}, read},
+		"stat-call":     {{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
 	}
 	encoders := map[string]func(Request, int8) (message.Message, error){
 		"v8": func(r Request, shard int8) (message.Message, error) {

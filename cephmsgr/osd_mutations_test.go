@@ -3,14 +3,15 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
-	input := osd.Request{MapEpoch: 5, Locator: osd.Locator{Pool: 1}, Object: "object", Operations: []osd.Operation{{Code: osd.Append, Length: 1, Data: []byte{1}}}}
-	reply := osd.Reply{Object: "object", PG: osd.PG{Pool: 1}, Operations: []osd.OperationResult{{Code: osd.Append, Length: 1}}}
+	input := osd.Request{MapEpoch: 5, Locator: osd.Locator{Pool: 1}, Object: "object", Operations: []osd.Operation{{Code: ceph.OSDOpAppend, Length: 1, Data: []byte{1}}}}
+	reply := osd.Reply{Object: "object", PG: osd.PG{Pool: 1}, Operations: []osd.OperationResult{{Code: ceph.OSDOpAppend, Length: 1}}}
 	for _, flags := range []uint64{0, osd.FlagAck, osd.FlagOnNVRAM, osd.FlagAck | osd.FlagOnNVRAM} {
 		reply.Flags = flags
 		if err := validateOSDReply(input, reply, false); err == nil {
@@ -25,13 +26,13 @@ func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 	if err := validateOSDReply(input, reply, false); err != nil {
 		t.Fatal("known server refusal must not require durability", err)
 	}
-	input.Operations = []osd.Operation{{Code: osd.Zero, Offset: 2, Length: 9}}
+	input.Operations = []osd.Operation{{Code: ceph.OSDOpZero, Offset: 2, Length: 9}}
 	reply.Result, reply.Flags = 0, osd.FlagOnDisk
-	reply.Operations = []osd.OperationResult{{Code: osd.Truncate, Offset: 2, Length: 9}}
+	reply.Operations = []osd.OperationResult{{Code: ceph.OSDOpTruncate, Offset: 2, Length: 9}}
 	if err := validateOSDReply(input, reply, false); err != nil {
 		t.Fatal("native zero-to-truncate normalization", err)
 	}
-	reply.Operations[0].Code = osd.Delete
+	reply.Operations[0].Code = ceph.OSDOpDelete
 	if err := validateOSDReply(input, reply, false); err == nil {
 		t.Fatal("unrelated opcode accepted")
 	}
@@ -121,8 +122,8 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 }
 
 func TestOSDCompareExtentReplyMayShortenAtEOF(t *testing.T) {
-	input := osd.Request{Locator: osd.Locator{Pool: 1}, Object: "object", Operations: []osd.Operation{{Code: osd.CompareExtent, Offset: 8, Length: 4, Data: []byte{128, 10, 0, 0}}}}
-	reply := osd.Reply{Object: "object", PG: osd.PG{Pool: 1}, Operations: []osd.OperationResult{{Code: osd.CompareExtent, Offset: 8}}}
+	input := osd.Request{Locator: osd.Locator{Pool: 1}, Object: "object", Operations: []osd.Operation{{Code: ceph.OSDOpCompareExtent, Offset: 8, Length: 4, Data: []byte{128, 10, 0, 0}}}}
+	reply := osd.Reply{Object: "object", PG: osd.PG{Pool: 1}, Operations: []osd.OperationResult{{Code: ceph.OSDOpCompareExtent, Offset: 8}}}
 	for _, length := range []uint64{0, 2, 4} {
 		reply.Operations[0].Length = length
 		for _, code := range []int32{0, -4097} {

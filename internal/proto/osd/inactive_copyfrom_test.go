@@ -12,20 +12,20 @@ import (
 
 func inactiveCopyFromOperations() map[string]Operation {
 	return map[string]Operation{
-		"watch register":  {Code: Watch, Watch: WatchInput{Cookie: 1, Action: WatchRegister}},
-		"watch reconnect": {Code: Watch, Watch: WatchInput{Cookie: 1, Action: WatchReconnect}},
-		"watch ping":      {Code: Watch, Watch: WatchInput{Cookie: 1, Action: WatchPing}},
-		"unwatch":         {Code: Watch, Watch: WatchInput{Cookie: 1, Action: WatchUnwatch}},
-		"notify":          {Code: Notify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}},
-		"notify ack":      {Code: NotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 1}},
-		"sparse read":     {Code: SparseRead, Length: 1, SparseRead: SparseReadInput{MaxOutputBytes: 32}},
-		"mapext":          {Code: MapExt, Length: 1, MapExt: MapExtInput{MaxOutputBytes: 32}},
-		"checksum":        {Code: Checksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
-		"list watchers":   {Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 32}},
-		"rollback":        {Code: Rollback, Snap: 1},
-		"list snapshots":  {Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 32}},
-		"unset manifest":  {Code: UnsetManifest},
-		"stat":            {Code: Stat},
+		"watch register":  {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchRegister}},
+		"watch reconnect": {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchReconnect}},
+		"watch ping":      {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchPing}},
+		"unwatch":         {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchUnwatch}},
+		"notify":          {Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}},
+		"notify ack":      {Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 1}},
+		"sparse read":     {Code: ceph.OSDOpSparseRead, Length: 1, SparseRead: SparseReadInput{MaxOutputBytes: 32}},
+		"mapext":          {Code: ceph.OSDOpMapExt, Length: 1, MapExt: MapExtInput{MaxOutputBytes: 32}},
+		"checksum":        {Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
+		"list watchers":   {Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 32}},
+		"rollback":        {Code: ceph.OSDOpRollback, Snap: 1},
+		"list snapshots":  {Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 32}},
+		"unset manifest":  {Code: ceph.OSDOpUnsetManifest},
+		"stat":            {Code: ceph.OSDOpStat},
 	}
 }
 
@@ -92,15 +92,15 @@ func TestInactiveCopyFromRejectedBeforeStandaloneBranches(t *testing.T) {
 }
 
 func TestActiveCopyFromAndRedirectStillEncode(t *testing.T) {
-	copyOp := copyFromOperation(CopyFrom2)
+	copyOp := copyFromOperation(ceph.OSDOpCopyFrom2)
 	copyOp.CopyFrom.Flags = CopyFromTruncateSequence
 	copyOp.CopyFrom.TruncateSequence, copyOp.CopyFrom.TruncateSize = 2, 3
 	copyOp.CopyFrom.SourceFadvise = OpFadviseSequential
-	redirect := copyFromOperation(SetRedirect)
+	redirect := copyFromOperation(ceph.OSDOpSetRedirect)
 	for name, ops := range map[string][]Operation{
-		"copy from":       {copyFromOperation(CopyFrom)},
+		"copy from":       {copyFromOperation(ceph.OSDOpCopyFrom)},
 		"copy from2":      {copyOp},
-		"copy then xattr": {copyOp, {Code: SetXattr, Xattr: XattrInput{Name: "key"}, Data: []byte("value")}},
+		"copy then xattr": {copyOp, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "key"}, Data: []byte("value")}},
 		"redirect":        {redirect},
 	} {
 		t.Run(name, func(t *testing.T) {

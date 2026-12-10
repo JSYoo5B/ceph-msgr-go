@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 func TestMutationVectorWireAndOwnership(t *testing.T) {
 	r := oracleRequest()
 	r.MTimeSeconds, r.MTimeNanoseconds = 1700000001, 123456789
-	r.Operations = []Operation{{Code: AssertVersion, Version: 19}, {Code: CompareExtent, Offset: 2, Length: 2, Data: []byte{0, 255}}, {Code: WriteFull, Length: 3, Data: []byte{128, 0, 10}}, {Code: Append, Length: 1, Data: []byte{254}}}
+	r.Operations = []Operation{{Code: ceph.OSDOpAssertVersion, Version: 19}, {Code: ceph.OSDOpCompareExtent, Offset: 2, Length: 2, Data: []byte{0, 255}}, {Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte{128, 0, 10}}, {Code: ceph.OSDOpAppend, Length: 1, Data: []byte{254}}}
 	m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -48,15 +49,15 @@ func TestMutationVectorWireAndOwnership(t *testing.T) {
 
 func TestMutationInputBoundsAndUnsupportedFields(t *testing.T) {
 	for _, op := range []Operation{
-		{Code: Write, Length: 2, Data: []byte{1}},
-		{Code: Write, Offset: math.MaxUint64, Length: 1, Data: []byte{1}},
-		{Code: WriteFull, Offset: 1}, {Code: Append, Offset: 1},
-		{Code: Truncate, Length: 1}, {Code: Zero, Data: []byte{1}},
-		{Code: Create, Offset: 1}, {Code: Delete, Data: []byte{1}},
-		{Code: AssertVersion}, {Code: AssertVersion, Version: 1, Length: 1},
-		{Code: CompareExtent, Length: 1}, {Code: Write, Version: 1},
-		{Code: Write, Flags: OpExclusive}, {Code: Create, Flags: 4},
-		{Code: SetXattr}, // Empty xattr names must not alias internal OI_ATTR.
+		{Code: ceph.OSDOpWrite, Length: 2, Data: []byte{1}},
+		{Code: ceph.OSDOpWrite, Offset: math.MaxUint64, Length: 1, Data: []byte{1}},
+		{Code: ceph.OSDOpWriteFull, Offset: 1}, {Code: ceph.OSDOpAppend, Offset: 1},
+		{Code: ceph.OSDOpTruncate, Length: 1}, {Code: ceph.OSDOpZero, Data: []byte{1}},
+		{Code: ceph.OSDOpCreate, Offset: 1}, {Code: ceph.OSDOpDelete, Data: []byte{1}},
+		{Code: ceph.OSDOpAssertVersion}, {Code: ceph.OSDOpAssertVersion, Version: 1, Length: 1},
+		{Code: ceph.OSDOpCompareExtent, Length: 1}, {Code: ceph.OSDOpWrite, Version: 1},
+		{Code: ceph.OSDOpWrite, Flags: OpExclusive}, {Code: ceph.OSDOpCreate, Flags: 4},
+		{Code: ceph.OSDOpSetXattr}, // Empty xattr names must not alias internal OI_ATTR.
 	} {
 		r := oracleRequest()
 		r.Operations = []Operation{op}
@@ -65,15 +66,15 @@ func TestMutationInputBoundsAndUnsupportedFields(t *testing.T) {
 		}
 	}
 	r := oracleRequest()
-	r.Operations = []Operation{{Code: Read, Length: math.MaxUint64}}
+	r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: math.MaxUint64}}
 	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("read reply budget overflow", err)
 	}
-	r.Operations = []Operation{{Code: WriteFull, Length: 500, Data: make([]byte, 500)}, {Code: Append, Length: 500, Data: make([]byte, 500)}}
+	r.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: 500, Data: make([]byte, 500)}, {Code: ceph.OSDOpAppend, Length: 500, Data: make([]byte, 500)}}
 	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("front plus aggregate data exceeded limit", err)
 	}
-	r.Operations = []Operation{{Code: WriteFull}}
+	r.Operations = []Operation{{Code: ceph.OSDOpWriteFull}}
 	r.MTimeNanoseconds = 1e9
 	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, ErrRequest) {
 		t.Fatal("invalid nanosecond field", err)
@@ -86,9 +87,9 @@ func TestMutationInputBoundsAndUnsupportedFields(t *testing.T) {
 }
 
 func TestRejectFullReadAfterStagedWrite(t *testing.T) {
-	for _, code := range []uint16{Write, WriteFull, Append} {
+	for _, code := range []uint16{ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend} {
 		r := oracleRequest()
-		r.Operations = []Operation{{Code: code, Length: 3, Data: []byte{99, 0, 254}}, {Code: Read, Length: 20}}
+		r.Operations = []Operation{{Code: code, Length: 3, Data: []byte{99, 0, 254}}, {Code: ceph.OSDOpRead, Length: 20}}
 		if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
 			t.Fatal("unsafe native staged digest combination was sent", code, err)
 		}
@@ -96,16 +97,16 @@ func TestRejectFullReadAfterStagedWrite(t *testing.T) {
 		if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); err != nil {
 			t.Fatal("partial read after staged replacement", code, err)
 		}
-		r.Operations = []Operation{{Code: Read, Length: 20}, {Code: code, Length: 3, Data: []byte{99, 0, 254}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 20}, {Code: code, Length: 3, Data: []byte{99, 0, 254}}}
 		if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); err != nil {
 			t.Fatal("read before replacement is safe", code, err)
 		}
 	}
 	r := oracleRequest()
 	r.Operations = []Operation{
-		{Code: WriteFull, Length: 3, Data: []byte{99, 0, 254}},
-		{Code: WriteFull, Flags: OpFailOK, Length: 10, Data: make([]byte, 10)},
-		{Code: Read, Length: 3},
+		{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte{99, 0, 254}},
+		{Code: ceph.OSDOpWriteFull, Flags: OpFailOK, Length: 10, Data: make([]byte, 10)},
+		{Code: ceph.OSDOpRead, Length: 3},
 	}
 	if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
 		t.Fatal("later FAILOK write erased an earlier dangerous digest boundary", err)

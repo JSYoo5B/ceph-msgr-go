@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -95,28 +96,28 @@ func TestEnforceSnapContextFalseKeepsRetainedNativeBytes(t *testing.T) {
 
 func TestEnforceSnapContextRejectsIgnoredOrInvalidSnapshotInputs(t *testing.T) {
 	cases := map[string]func(*V8Request){
-		"read": func(r *V8Request) { r.Operations = []Operation{{Code: Read, Length: 1}} },
-		"stat": func(r *V8Request) { r.Operations = []Operation{{Code: Stat}} },
+		"read": func(r *V8Request) { r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 1}} },
+		"stat": func(r *V8Request) { r.Operations = []Operation{{Code: ceph.OSDOpStat}} },
 		"metadata-read": func(r *V8Request) {
-			r.Operations = []Operation{{Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}}}
 		},
 		"list-snaps": func(r *V8Request) {
-			r.Operations = []Operation{{Code: ListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 128}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 128}}}
 		},
 		"list-watchers": func(r *V8Request) {
-			r.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 128}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 128}}}
 		},
 		"read-call": func(r *V8Request) {
-			r.Operations = []Operation{{Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
 		},
 		"watch": func(r *V8Request) {
-			r.Operations = []Operation{{Code: Watch, Watch: WatchInput{Cookie: 1, Action: WatchRegister}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchRegister}}}
 		},
 		"notify": func(r *V8Request) {
-			r.Operations = []Operation{{Code: Notify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}}}
 		},
 		"notify-ack": func(r *V8Request) {
-			r.Operations = []Operation{{Code: NotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 2}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 2}}}
 		},
 		"write-snapshot": func(r *V8Request) { r.ReadSnap = 3 },
 		"ascending":      func(r *V8Request) { r.SnapSeq, r.Snaps = 7, []uint64{5, 7} },
@@ -137,7 +138,7 @@ func TestEnforceSnapContextRejectsIgnoredOrInvalidSnapshotInputs(t *testing.T) {
 		}
 	}
 	for _, version := range []int{6, 8, 9} {
-		r := cachePoolInput(Operation{Code: WriteFull, Length: 1, Data: []byte{1}})
+		r := cachePoolInput(Operation{Code: ceph.OSDOpWriteFull, Length: 1, Data: []byte{1}})
 		r.EnforceSnapContext = true
 		if _, err := cachePoolEncode(version, r, true); !errors.Is(err, ErrRequest) {
 			t.Fatal("cache combination accepted", version, err)

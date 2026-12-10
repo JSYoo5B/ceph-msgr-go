@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // Pinned Ceph 20.2.4 include/ceph_features.h OSD_CACHEPOOL (incarnation 1)
 // and include/rados.h CEPH_OSD_FLAG_IGNORE_CACHE. These are independent of
 // request/reply encoding versions and of object-store fadvise hints.
@@ -44,7 +46,7 @@ func ValidateIgnoreCache(r Request, features uint64) error {
 		return ErrRequest
 	}
 	switch op.Code {
-	case Stat, Read, WriteFull, Delete:
+	case ceph.OSDOpStat, ceph.OSDOpRead, ceph.OSDOpWriteFull, ceph.OSDOpDelete:
 		return nil
 	default:
 		return ErrOperation

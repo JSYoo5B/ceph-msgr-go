@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -13,10 +14,9 @@ import (
 // osdc/Objecter.h:623-650 and osd/PrimaryLogPG.cc:5533-5711. These sources
 // carry LGPL-2.1 notices; no upstream implementation is copied.
 const (
-	Checksum         uint16 = 0x121f
-	ChecksumXXHash32 uint8  = 0
-	ChecksumXXHash64 uint8  = 1
-	ChecksumCRC32C   uint8  = 2
+	ChecksumXXHash32 uint8 = 0
+	ChecksumXXHash64 uint8 = 1
+	ChecksumCRC32C   uint8 = 2
 )
 
 // ChecksumInput selects a bounded checksum read. Seed is encoded little-endian
@@ -143,10 +143,10 @@ func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
 }
 
 func ValidateChecksumReply(requested Operation, reply OperationResult, success bool) error {
-	if requested.Code != Checksum || checksumWidth(requested.Checksum.Type) == 0 {
+	if requested.Code != ceph.OSDOpChecksum || checksumWidth(requested.Checksum.Type) == 0 {
 		return ErrOperation
 	}
-	if reply.Code != Checksum || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.Checksum.ChunkSize != requested.Checksum.ChunkSize || reply.Checksum.Type != requested.Checksum.Type || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || uint64(reply.PayloadLength) > checksumReplyBytes(requested) {
+	if reply.Code != ceph.OSDOpChecksum || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.Checksum.ChunkSize != requested.Checksum.ChunkSize || reply.Checksum.Type != requested.Checksum.Type || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || uint64(reply.PayloadLength) > checksumReplyBytes(requested) {
 		return errors.New("OSD checksum reply differs from submitted extent or budget")
 	}
 	if !success {

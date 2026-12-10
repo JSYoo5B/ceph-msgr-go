@@ -1,10 +1,13 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 // OSDCall invokes a RADOS object class method. The class name, method name and
 // input bytes are raw caller inputs; this layer adds no class-specific schema.
-const OSDCall OSDOpcode = OSDOpcode(osd.Call)
+const OSDCall OSDOpcode = OSDOpcode(ceph.OSDOpCall)
 
 // OSDCallMode selects only the request READ or WRITE flag and whether a
 // mutation ModificationTime is admitted. The Tentacle OSD classifies the

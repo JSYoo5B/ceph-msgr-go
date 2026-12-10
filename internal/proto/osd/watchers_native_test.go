@@ -2,6 +2,7 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"testing"
 
@@ -9,7 +10,7 @@ import (
 )
 
 func watchersNativeRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "watchers-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}}
+	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "watchers-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}}
 }
 
 func TestWatchersRequestMatchesFreshNativeEncoder(t *testing.T) {

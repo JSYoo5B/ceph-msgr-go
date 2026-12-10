@@ -135,9 +135,9 @@ func TestServerRequestDecodesNative(t *testing.T) {
 			r.SnapID != NoSnap || r.SnapSeq != 3 || len(r.Snaps) != 2 || r.Snaps[0] != 3 || r.Snaps[1] != 2 || r.RetryAttempt != 0 {
 			t.Fatalf("%s: %+v", name, r)
 		}
-		if r.Features&(1<<12) == 0 || len(r.Operations) != 3 || r.Operations[0].Code != Write || r.Operations[0].Union != extentUnion(4096, 5) ||
-			string(r.Operations[0].Payload) != "hello" || r.Operations[1].Code != Read || r.Operations[1].Union != extentUnion(0, 16) ||
-			r.Operations[2].Code != Stat || len(r.Operations[2].Payload) != 0 {
+		if r.Features&(1<<12) == 0 || len(r.Operations) != 3 || r.Operations[0].Code != ceph.OSDOpWrite || r.Operations[0].Union != extentUnion(4096, 5) ||
+			string(r.Operations[0].Payload) != "hello" || r.Operations[1].Code != ceph.OSDOpRead || r.Operations[1].Union != extentUnion(0, 16) ||
+			r.Operations[2].Code != ceph.OSDOpStat || len(r.Operations[2].Payload) != 0 {
 			t.Fatalf("%s operations: %+v", name, r.Operations)
 		}
 		if name == "op-v9" && !bytes.Equal(r.OTEL, []byte{1, 1, 1, 0, 0, 0, 0}) || name == "op-v8" && r.OTEL != nil {
@@ -171,8 +171,8 @@ func TestServerRequestDecodesNative(t *testing.T) {
 func TestServerEncodersMatchNative(t *testing.T) {
 	vectors := peerVectors(t)
 	replyOps := func(read, stat []byte) []ReplyOperation {
-		return []ReplyOperation{{Code: Write, Union: extentUnion(4096, 5)}, {Code: Read, Union: extentUnion(0, 16), Output: read},
-			{Code: Stat, Output: stat}}
+		return []ReplyOperation{{Code: ceph.OSDOpWrite, Union: extentUnion(4096, 5)}, {Code: ceph.OSDOpRead, Union: extentUnion(0, 16), Output: read},
+			{Code: ceph.OSDOpStat, Output: stat}}
 	}
 	at := Version{Epoch: 78, Version: 1234}
 	begin := PGCursor{Object: "a", Hash: 0x15, Pool: 5, Namespace: "ns", Snap: NoSnap}

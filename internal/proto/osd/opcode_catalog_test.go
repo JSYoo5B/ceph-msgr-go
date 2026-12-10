@@ -1,6 +1,14 @@
 package osd
 
-import "testing"
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // opcodeStatus says whether this repository emits an operation, and for an
 // operation it does not emit, why. Unsupported means only that this client
@@ -135,7 +143,8 @@ var tentacleOpcodes = []struct {
 
 // TestOpcodeCatalogMatchesTheEncoder binds every pinned opcode's status to
 // the encoder: SupportedOperation admits exactly the implemented entries, and
-// no code outside the pinned enum.
+// no code outside the pinned enum. Every OSD opcode constant of package ceph
+// is an implemented entry, so a code declared there is classified here.
 func TestOpcodeCatalogMatchesTheEncoder(t *testing.T) {
 	status := map[uint16]opcodeStatus{}
 	names := map[string]bool{}
@@ -148,10 +157,63 @@ func TestOpcodeCatalogMatchesTheEncoder(t *testing.T) {
 		}
 		names[op.name], status[op.code] = true, op.status
 	}
+	declared := cephOpcodes(t)
+	for name, code := range declared {
+		if status[code] != implemented {
+			t.Errorf("ceph.%s (%#x) is not an implemented catalog entry", name, code)
+		}
+	}
 	for code := 0; code <= 0xffff; code++ {
 		want := status[uint16(code)] == implemented
 		if got := SupportedOperation(uint16(code)); got != want {
 			t.Errorf("SupportedOperation(%#x) = %v, catalog implemented = %v", code, got, want)
 		}
 	}
+}
+
+// cephOpcodes reads the OSDOp* operation code constants of package ceph from
+// its source, so that the catalog covers them without a second list.
+func cephOpcodes(t *testing.T) map[string]uint16 {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "ceph", "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatal("ceph source inventory unavailable", err)
+	}
+	codes := map[string]uint16{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			group, ok := decl.(*ast.GenDecl)
+			if !ok || group.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range group.Specs {
+				value := spec.(*ast.ValueSpec)
+				for i, name := range value.Names {
+					if !strings.HasPrefix(name.Name, "OSDOp") || strings.HasSuffix(name.Name, "Message") {
+						continue
+					}
+					literal, ok := value.Values[i].(*ast.BasicLit)
+					if !ok || literal.Kind != token.INT {
+						t.Fatalf("ceph.%s needs a literal operation code", name.Name)
+					}
+					code, err := strconv.ParseUint(literal.Value, 0, 16)
+					if err != nil {
+						t.Fatal(err)
+					}
+					codes[name.Name] = uint16(code)
+				}
+			}
+		}
+	}
+	if len(codes) == 0 {
+		t.Fatal("no OSD opcode constants discovered in package ceph")
+	}
+	return codes
 }

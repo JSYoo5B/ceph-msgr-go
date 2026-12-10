@@ -1,6 +1,9 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 const (
 	// OSDRollback restores the head from the clone that covers
@@ -10,11 +13,11 @@ const (
 	// object's snapset sequence only advances the version. It must be the
 	// only operation in its request; the request's SnapContext still applies,
 	// so a newer context first clones the pre-rollback head.
-	OSDRollback OSDOpcode = OSDOpcode(osd.Rollback)
+	OSDRollback OSDOpcode = OSDOpcode(ceph.OSDOpRollback)
 	// OSDListSnapshots returns the object's clones and snapset sequence. It
 	// must be the only operation, with a zero ReadSnapshot and no
 	// SnapContext; the client sends CEPH_SNAPDIR itself.
-	OSDListSnapshots OSDOpcode = OSDOpcode(osd.ListSnaps)
+	OSDListSnapshots OSDOpcode = OSDOpcode(ceph.OSDOpListSnaps)
 
 	// OSDHeadSnapshot is CEPH_NOSNAP: the head entry ID in a listing.
 	OSDHeadSnapshot uint64 = osd.NoSnap

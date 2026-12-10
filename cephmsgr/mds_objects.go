@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"sync/atomic"
@@ -80,11 +81,11 @@ import (
 
 // mdsObjectOperations is the part-3 operation subset.
 var mdsObjectOperations = map[OSDOpcode]bool{
-	OSDOpcode(osd.Read): true, OSDOpcode(osd.Write): true, OSDOpcode(osd.WriteFull): true, OSDOpcode(osd.Zero): true,
-	OSDOpcode(osd.Truncate): true, OSDOpcode(osd.Stat): true, OSDOpcode(osd.Create): true, OSDOpcode(osd.Delete): true,
-	OSDOpcode(osd.OmapGetValues): true, OSDOpcode(osd.OmapGetValuesByKeys): true, OSDOpcode(osd.OmapGetHeader): true,
-	OSDOpcode(osd.OmapSetValues): true, OSDOpcode(osd.OmapSetHeader): true, OSDOpcode(osd.OmapRemoveKeys): true,
-	OSDOpcode(osd.OmapClear): true, OSDOpcode(osd.GetXattr): true, OSDOpcode(osd.SetXattr): true, OSDOpcode(osd.Call): true,
+	OSDOpcode(ceph.OSDOpRead): true, OSDOpcode(ceph.OSDOpWrite): true, OSDOpcode(ceph.OSDOpWriteFull): true, OSDOpcode(ceph.OSDOpZero): true,
+	OSDOpcode(ceph.OSDOpTruncate): true, OSDOpcode(ceph.OSDOpStat): true, OSDOpcode(ceph.OSDOpCreate): true, OSDOpcode(ceph.OSDOpDelete): true,
+	OSDOpcode(ceph.OSDOpOmapGetValues): true, OSDOpcode(ceph.OSDOpOmapGetValuesByKeys): true, OSDOpcode(ceph.OSDOpOmapGetHeader): true,
+	OSDOpcode(ceph.OSDOpOmapSetValues): true, OSDOpcode(ceph.OSDOpOmapSetHeader): true, OSDOpcode(ceph.OSDOpOmapRemoveKeys): true,
+	OSDOpcode(ceph.OSDOpOmapClear): true, OSDOpcode(ceph.OSDOpGetXattr): true, OSDOpcode(ceph.OSDOpSetXattr): true, OSDOpcode(ceph.OSDOpCall): true,
 }
 
 // entityOSDPeer is CEPH_ENTITY_TYPE_OSD.

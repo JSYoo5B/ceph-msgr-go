@@ -1,12 +1,15 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+)
 
 // OSDChecksum reads CRC32C, xxHash32, or xxHash64 checksums from an explicitly
 // targeted object at ReadSnapshot (zero selects the head). It must be the sole
 // operation, without flags or a write SnapContext. Length must be positive and
 // bounded; implicit whole-object reads are unsupported.
-const OSDChecksum OSDOpcode = OSDOpcode(osd.Checksum)
+const OSDChecksum OSDOpcode = OSDOpcode(ceph.OSDOpChecksum)
 
 const (
 	OSDChecksumXXHash32 uint8 = osd.ChecksumXXHash32

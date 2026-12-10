@@ -87,7 +87,7 @@ func TestReplyV8CapabilityDoesNotRelaxEncoderContracts(t *testing.T) {
 		t.Fatal("reply bit bypassed malformed caller time", err)
 	}
 	r = nativeV8Request("read")
-	r.Operations = []Operation{{Code: Watch, Watch: WatchInput{Cookie: 9, Action: WatchRegister, Version: 1}}}
+	r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 9, Action: WatchRegister, Version: 1}}}
 	if _, err := EncodeRequestV8(r, features, 4096); err == nil {
 		t.Fatal("reply bit bypassed inactive WATCH union validation")
 	}
@@ -118,7 +118,7 @@ func TestReplyV8MixedUnionSignedPerOperationResultsAndPadding(t *testing.T) {
 	e.U32(4)
 	e.U32(9)
 	e.U32(2)
-	e.U16(Watch)
+	e.U16(ceph.OSDOpWatch)
 	e.U32(0)
 	e.U64(0x1020304050607080)
 	e.U64(0)
@@ -128,7 +128,7 @@ func TestReplyV8MixedUnionSignedPerOperationResultsAndPadding(t *testing.T) {
 	padding := len(e.Data)
 	e.Raw(make([]byte, 3))
 	e.U32(0)
-	e.U16(Checksum)
+	e.U16(ceph.OSDOpChecksum)
 	e.U32(OpFailOK)
 	e.U64(2)
 	e.U64(8)

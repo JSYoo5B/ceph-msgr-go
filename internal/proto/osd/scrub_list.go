@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -14,7 +15,6 @@ import (
 // Ceph 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964): include/rados.h,
 // common/scrub_types.{h,cc} scrub_ls_arg_t/scrub_ls_result_t, osdc/Objecter.h
 // scrub_ls and osd/PrimaryLogPG.cc do_scrub_ls. LGPL-2.1; no code copied.
-const ScrubList uint16 = 0x1507
 
 // ScrubListRequest is one SCRUBLS page, sent in the PGNLS PG-op envelope of
 // the selected profile with a scrub_ls_arg_t v1 as input. The OSD requires
@@ -136,7 +136,7 @@ func ValidateScrubListReply(r ScrubListRequest, reply Reply, redirect bool) erro
 		return errors.New("OSD scrub listing reply identity differs from request")
 	}
 	op := reply.Operations[0]
-	if op.Code != ScrubList || op.Flags != 0 || op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 || uint64(len(op.Data)) != uint64(op.PayloadLength) || op.PayloadLength > r.MaxOutputBytes {
+	if op.Code != ceph.OSDOpScrubList || op.Flags != 0 || op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 || uint64(len(op.Data)) != uint64(op.PayloadLength) || op.PayloadLength > r.MaxOutputBytes {
 		return errors.New("OSD scrub listing reply union or budget differs from request")
 	}
 	if redirect || reply.Result < 0 {

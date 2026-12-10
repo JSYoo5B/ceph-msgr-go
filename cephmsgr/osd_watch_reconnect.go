@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -113,7 +114,7 @@ func (o *OSDConnection) preflightWatchReconnect(request OSDRequest, cookie uint6
 		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
 		Locator:    osd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: []osd.Operation{{Code: osd.Watch, Watch: osd.WatchInput{Cookie: cookie, Action: OSDWatchReconnect}}},
+		Operations: []osd.Operation{{Code: ceph.OSDOpWatch, Watch: osd.WatchInput{Cookie: cookie, Action: OSDWatchReconnect}}},
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
 	}
 	var err error

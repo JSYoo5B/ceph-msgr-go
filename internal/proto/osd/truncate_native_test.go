@@ -19,9 +19,9 @@ func truncateNativeRequest(ops ...Operation) Request {
 }
 
 var (
-	truncateNativeRead  = Operation{Code: Read, Offset: 4, Length: 12, TruncateSize: 10, TruncateSequence: 3}
-	truncateNativeWrite = Operation{Code: Write, Offset: 8, Length: 8, Data: []byte("truncate"), TruncateSize: 10, TruncateSequence: 2}
-	truncateNativeTrunc = Operation{Code: Truncate, Offset: 10, TruncateSize: 10, TruncateSequence: 3}
+	truncateNativeRead  = Operation{Code: ceph.OSDOpRead, Offset: 4, Length: 12, TruncateSize: 10, TruncateSequence: 3}
+	truncateNativeWrite = Operation{Code: ceph.OSDOpWrite, Offset: 8, Length: 8, Data: []byte("truncate"), TruncateSize: 10, TruncateSequence: 2}
+	truncateNativeTrunc = Operation{Code: ceph.OSDOpTruncate, Offset: 10, TruncateSize: 10, TruncateSequence: 3}
 )
 
 func truncateNativeRequests() map[string]Request {
@@ -56,9 +56,9 @@ func TestTruncateFieldRequestsMatchFreshNativeEncoder(t *testing.T) {
 		union  string
 		opcode uint16
 	}{
-		{"truncate-native-request-v6-read", FlagRead, "", "0400000000000000 0c00000000000000 0a00000000000000 03000000", Read},
-		{"truncate-native-request-v6-write", FlagWrite, "truncate", "0800000000000000 0800000000000000 0a00000000000000 02000000", Write},
-		{"truncate-native-request-v6-trunc", FlagWrite, "", "0a00000000000000 0000000000000000 0a00000000000000 03000000", Truncate},
+		{"truncate-native-request-v6-read", FlagRead, "", "0400000000000000 0c00000000000000 0a00000000000000 03000000", ceph.OSDOpRead},
+		{"truncate-native-request-v6-write", FlagWrite, "truncate", "0800000000000000 0800000000000000 0a00000000000000 02000000", ceph.OSDOpWrite},
+		{"truncate-native-request-v6-trunc", FlagWrite, "", "0a00000000000000 0000000000000000 0a00000000000000 03000000", ceph.OSDOpTruncate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := requests[tc.name]

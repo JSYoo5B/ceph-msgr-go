@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -16,7 +17,7 @@ func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
 	for _, version := range []int{6, 8} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			r := nativeV8Request("mutation")
-			r.Operations = []Operation{{Code: WriteSame, Offset: 0xfedcba9876543200, Length: 12, Data: []byte{0, 255, 'x'}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpWriteSame, Offset: 0xfedcba9876543200, Length: 12, Data: []byte{0, 255, 'x'}}}
 			r.SnapSeq, r.Snaps, r.OrderSnap = 7, []uint64{7, 5}, true
 			encode := func(r V8Request) (message.Message, error) {
 				if version == 6 {
@@ -58,7 +59,7 @@ func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
 }
 
 func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
-	base := Operation{Code: WriteSame, Length: 12, Data: []byte{0, 1, 2}}
+	base := Operation{Code: ceph.OSDOpWriteSame, Length: 12, Data: []byte{0, 1, 2}}
 	for _, edit := range []func(*Operation){func(o *Operation) { o.Data = nil }, func(o *Operation) { o.Data = nil; o.Length = 0 }, func(o *Operation) { o.Length = 11 }, func(o *Operation) { o.Length = 2 }, func(o *Operation) { o.Offset = math.MaxUint64 - 10 }, func(o *Operation) { o.TruncateSequence = 2 }, func(o *Operation) { o.Version = 1 }, func(o *Operation) { o.Flags = OpExclusive }, func(o *Operation) { o.Xattr.Name = "mixed" }} {
 		op := base
 		edit(&op)
@@ -74,13 +75,13 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 		}
 	}
 	// Two one-byte patterns must not bypass the sum of expanded logical work.
-	for _, ops := range [][]Operation{{{Code: WriteSame, Length: 1025, Data: []byte{1}}}, {{Code: WriteSame, Length: 600, Data: []byte{1}}, {Code: WriteSame, Flags: OpFailOK, Length: 425, Data: []byte{2}}}, {{Code: WriteSame, Length: math.MaxUint64, Data: []byte{1}}}} {
+	for _, ops := range [][]Operation{{{Code: ceph.OSDOpWriteSame, Length: 1025, Data: []byte{1}}}, {{Code: ceph.OSDOpWriteSame, Length: 600, Data: []byte{1}}, {Code: ceph.OSDOpWriteSame, Flags: OpFailOK, Length: 425, Data: []byte{2}}}, {{Code: ceph.OSDOpWriteSame, Length: math.MaxUint64, Data: []byte{1}}}} {
 		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, wire.ErrLimit) {
 			t.Fatal("logical expansion escaped budget", err)
 		}
 	}
-	for _, code := range []uint16{Write, WriteFull, Append} {
-		ops := []Operation{{Code: WriteSame, Length: 1024, Data: []byte{1}}, {Code: code, Length: 1, Data: []byte{2}}}
+	for _, code := range []uint16{ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend} {
+		ops := []Operation{{Code: ceph.OSDOpWriteSame, Length: 1024, Data: []byte{1}}, {Code: code, Length: 1, Data: []byte{2}}}
 		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, wire.ErrLimit) {
 			t.Fatal("mixed literal/expanded work escaped total", code, err)
 		}
@@ -89,21 +90,21 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 			t.Fatal("reverse mixed logical budget", code, err)
 		}
 	}
-	if _, n, err := ValidateOperations([]Operation{{Code: WriteSame, Length: 600, Data: []byte{1}}, {Code: WriteSame, Length: 424, Data: []byte{2}}}, 1024); err != nil || n != 2 {
+	if _, n, err := ValidateOperations([]Operation{{Code: ceph.OSDOpWriteSame, Length: 600, Data: []byte{1}}, {Code: ceph.OSDOpWriteSame, Length: 424, Data: []byte{2}}}, 1024); err != nil || n != 2 {
 		t.Fatal("exact logical sum", n, err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: WriteSame, Data: make([]byte, 1025)}}, 1024); !errors.Is(err, wire.ErrLimit) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpWriteSame, Data: make([]byte, 1025)}}, 1024); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("zero logical work escaped actual input budget", err)
 	}
-	for _, read := range []uint16{Read, CompareExtent} {
+	for _, read := range []uint16{ceph.OSDOpRead, ceph.OSDOpCompareExtent} {
 		tail := Operation{Code: read, Length: 6}
-		if read == CompareExtent {
+		if read == ceph.OSDOpCompareExtent {
 			tail.Data = make([]byte, 6)
 		}
-		ops := []Operation{base, {Code: WriteSame, Flags: OpFailOK, Length: 30, Data: []byte{1}}, tail}
+		ops := []Operation{base, {Code: ceph.OSDOpWriteSame, Flags: OpFailOK, Length: 30, Data: []byte{1}}, tail}
 		tail.Length = 12
 		ops[2] = tail
-		if read == CompareExtent {
+		if read == ceph.OSDOpCompareExtent {
 			ops[2].Data = make([]byte, 12)
 		}
 		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
@@ -114,18 +115,18 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 			t.Fatal("partial read disallowed", err)
 		}
 	}
-	for _, code := range []uint16{Read, CompareExtent} {
+	for _, code := range []uint16{ceph.OSDOpRead, ceph.OSDOpCompareExtent} {
 		for _, stagedTruncate := range []bool{false, true} {
 			for _, flags := range []uint32{0, OpFailOK} {
 				ops := []Operation{}
 				if stagedTruncate {
-					ops = append(ops, Operation{Code: Truncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2})
+					ops = append(ops, Operation{Code: ceph.OSDOpTruncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2})
 				}
 				ws := base
 				ws.Flags = flags
-				ops = append(ops, ws, Operation{Code: WriteSame, Offset: 1, Length: 18, Data: []byte{1}, Flags: OpFailOK})
+				ops = append(ops, ws, Operation{Code: ceph.OSDOpWriteSame, Offset: 1, Length: 18, Data: []byte{1}, Flags: OpFailOK})
 				read := Operation{Code: code, Length: 6}
-				if code == CompareExtent {
+				if code == ceph.OSDOpCompareExtent {
 					read.Data = make([]byte, 6)
 				}
 				ops = append(ops, read)
@@ -139,7 +140,7 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 			}
 		}
 	}
-	unsafe := [][]Operation{{base, {Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}, {base, {Code: SetXattr, Xattr: XattrInput{Name: "a"}}, {Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}}, {base, {Code: OmapClear}, {Code: OmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}}}
+	unsafe := [][]Operation{{base, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "a"}}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpOmapClear}, {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}}}
 	for _, ops := range unsafe {
 		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
 			t.Fatal("existing staged class/metadata refusal lost", err)
@@ -152,7 +153,7 @@ func TestWriteSameReplyUnionIsIndependentOfExtentTruncate(t *testing.T) {
 		m := oracleReply(t, "reply-v6-success")
 		e := wire.Encoder{Data: bytes.Clone(m.Front[:62])}
 		binary.LittleEndian.PutUint32(e.Data[58:], 1)
-		e.U16(WriteSame)
+		e.U16(ceph.OSDOpWriteSame)
 		e.U32(OpFailOK)
 		e.U64(17)
 		e.U64(12)
@@ -181,7 +182,7 @@ func TestWriteSameReplyUnionIsIndependentOfExtentTruncate(t *testing.T) {
 		if op.WriteSamePatternLength != 3 || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Result != -27 || op.Length != 12 || op.Offset != 17 {
 			t.Fatal("pattern aliased extent union", op)
 		}
-		if err := ValidateWriteSameReply(Operation{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{1, 2, 3}}, op); err != nil {
+		if err := ValidateWriteSameReply(Operation{Code: ceph.OSDOpWriteSame, Offset: 17, Length: 12, Data: []byte{1, 2, 3}}, op); err != nil {
 			t.Fatal(err)
 		}
 		bad := m

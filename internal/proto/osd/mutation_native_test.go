@@ -25,15 +25,15 @@ func TestMutationRequestMatchesIndependentNativeDecoderInput(t *testing.T) {
 	r.Object = "mutation-codec"
 	r.MTimeSeconds, r.MTimeNanoseconds = 1700000000, 123456789
 	r.Operations = []Operation{
-		{Code: Create, Flags: OpExclusive},
-		{Code: Write, Offset: 2, Length: 4, Data: []byte{0, 255, 65, 10}},
-		{Code: WriteFull, Length: 3, Data: []byte("new")},
-		{Code: Append, Length: 2, Data: []byte{128, 33}},
-		{Code: Truncate, Offset: 7},
-		{Code: Zero, Offset: 1, Length: 2},
-		{Code: AssertVersion, Version: 19},
-		{Code: CompareExtent, Flags: OpFailOK, Offset: 1, Length: 2, Data: []byte{0, 255}},
-		{Code: Delete},
+		{Code: ceph.OSDOpCreate, Flags: OpExclusive},
+		{Code: ceph.OSDOpWrite, Offset: 2, Length: 4, Data: []byte{0, 255, 65, 10}},
+		{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("new")},
+		{Code: ceph.OSDOpAppend, Length: 2, Data: []byte{128, 33}},
+		{Code: ceph.OSDOpTruncate, Offset: 7},
+		{Code: ceph.OSDOpZero, Offset: 1, Length: 2},
+		{Code: ceph.OSDOpAssertVersion, Version: 19},
+		{Code: ceph.OSDOpCompareExtent, Flags: OpFailOK, Offset: 1, Length: 2, Data: []byte{0, 255}},
+		{Code: ceph.OSDOpDelete},
 	}
 	m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 	if err != nil {
@@ -50,10 +50,10 @@ func TestDecodeIndependentNativeMutationReplyInputs(t *testing.T) {
 		code int32
 		ops  []uint16
 	}{
-		{"mutation-reply-v6-all-success", 0, []uint16{Create, Write, WriteFull, Append, Truncate, Zero, AssertVersion, CompareExtent, Delete}},
-		{"mutation-reply-v6-exclusive-eexist", -17, []uint16{Create}},
-		{"mutation-reply-v6-cmpext-mismatch", -4097, []uint16{CompareExtent}},
-		{"mutation-reply-v6-zero-as-truncate", 0, []uint16{Truncate}},
+		{"mutation-reply-v6-all-success", 0, []uint16{ceph.OSDOpCreate, ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend, ceph.OSDOpTruncate, ceph.OSDOpZero, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent, ceph.OSDOpDelete}},
+		{"mutation-reply-v6-exclusive-eexist", -17, []uint16{ceph.OSDOpCreate}},
+		{"mutation-reply-v6-cmpext-mismatch", -4097, []uint16{ceph.OSDOpCompareExtent}},
+		{"mutation-reply-v6-zero-as-truncate", 0, []uint16{ceph.OSDOpTruncate}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
