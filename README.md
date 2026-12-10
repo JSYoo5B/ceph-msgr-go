@@ -78,8 +78,10 @@ go get github.com/JSYoo5B/ceph-msgr-go/client/control
 
 The control API (`Dial`, `Client`, `Options`, MON and MGR commands and
 subscriptions) is package `control` at
-`github.com/JSYoo5B/ceph-msgr-go/client/control`. Targeted OSD and MDS
-connections and the daemon roles are package `cephmsgr` at
+`github.com/JSYoo5B/ceph-msgr-go/client/control`. Targeted OSD connections
+and the MON OSD map watch are package `osd` at
+`github.com/JSYoo5B/ceph-msgr-go/client/osd`; targeted MDS connections and
+the daemon roles are package `cephmsgr` at
 `github.com/JSYoo5B/ceph-msgr-go/cephmsgr`, and MGR service registration is
 package `mgrservice` at `github.com/JSYoo5B/ceph-msgr-go/client/mgrservice`;
 they open their connections on a `control.Client`. The Ceph vocabulary
@@ -142,9 +144,9 @@ service rows are refused unless their option was set at `Dial`.
 | --- | --- | --- |
 | Run a MON or MGR command | `MonCommand`, `MgrCommand`, `MonTell`, `MgrTell`, `MonTellTo`, `MgrTellTo` | none |
 | Follow cluster state | `Snapshot`, `WaitMonMap`, `WaitMgrMap`, `WatchLogs`, `WatchConfig`, `WatchDigest` | none |
-| Receive raw OSDMaps from MON | `cephmsgr.RequestOSDMaps`, `cephmsgr.WatchOSDMaps` | none |
-| Send an object request to one OSD | `cephmsgr.OpenOSD`, then `OSDConnection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
-| Send a raw OSD or PG command | `cephmsgr.OpenOSD`, then `OSDConnection.Command` or `OSDConnection.PGCommand` | `EnableOSD` |
+| Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | none |
+| Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
+| Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
 | Receive MDS maps | `cephmsgr.WatchFSMapUser`, `cephmsgr.WatchMDSMaps` | `EnableMDSMaps` |
 | Send a raw MDS command | `cephmsgr.OpenMDS`, then `MDSConnection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `MDSConnection.OpenSession`, `MDSSession.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
@@ -154,7 +156,8 @@ service rows are refused unless their option was set at `Dial`.
 
 The Go documentation of each name states its exact inputs, bounds, outcomes
 and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`
-and `go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
+`go doc github.com/JSYoo5B/ceph-msgr-go/client/osd` and
+`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
 
 ## Limitations
 
@@ -208,7 +211,7 @@ and `go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
   another.
 - **Maps and streams.** `Snapshot` copies MonMap, MgrMap and service state
   without network I/O, and `WaitMonMap`/`WaitMgrMap` wait for a strictly newer
-  authenticated map. `RequestOSDMaps` and `WatchOSDMaps` deliver raw OSDMap
+  authenticated map. `osd.RequestMaps` and `osd.WatchMaps` deliver raw OSDMap
   batches from MON. `WatchLogs`, `WatchFSMapUser`, `WatchMDSMaps` and
   `WatchServiceMap` are bounded watches whose overflow ends only that watch;
   `WatchConfig` and `WatchDigest` keep only the newest unread value. Map
