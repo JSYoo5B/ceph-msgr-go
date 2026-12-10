@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
@@ -375,7 +376,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: messenger.MDSClientRequiredFeatures},
 			uint8(ceph.EntityTypeMgr):    {Supported: messenger.MDSCommandMgrFeatures, Required: messenger.MDSCommandMgrRequiredFeatures},
 		},
-		Mode: mode, Service: ceph.EntityTypeMDS, Keys: d.rotatingKey,
+		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, d.rotatingKey),
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.nextGlobalSeq, CheckIdentity: mdsCheckIdentity,
 		Lossless: peerLinks, MoreLossless: []*messenger.Lossless{clients},
@@ -403,15 +404,15 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 // carries no numeric name (its Target is unset); the CLIENT registry's
 // SameEntity check binds it to the session it resumes.
 func mdsCheckIdentity(p messenger.AcceptedPeer) error {
-	if p.Ticket.EntityType != uint32(p.PeerType) {
-		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", messenger.ErrPeerIdentity, p.Ticket.EntityType, p.PeerType)
+	if policy.PeerTicket(p.Auth).EntityType != uint32(p.PeerType) {
+		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", messenger.ErrPeerIdentity, policy.PeerTicket(p.Auth).EntityType, p.PeerType)
 	}
 	switch p.PeerType {
 	case uint8(ceph.EntityTypeMDS):
 		return nil
 	case uint8(ceph.EntityTypeClient), uint8(ceph.EntityTypeMgr):
-		if p.Target.Endpoint.IsValid() && p.PeerID != p.Ticket.GlobalID {
-			return fmt.Errorf("%w: ticket global ID %d, identification %d", messenger.ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
+		if p.Target.Endpoint.IsValid() && p.PeerID != policy.PeerTicket(p.Auth).GlobalID {
+			return fmt.Errorf("%w: ticket global ID %d, identification %d", messenger.ErrPeerIdentity, policy.PeerTicket(p.Auth).GlobalID, p.PeerID)
 		}
 		return nil
 	}

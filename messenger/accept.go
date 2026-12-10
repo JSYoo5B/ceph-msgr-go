@@ -11,10 +11,8 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -34,8 +32,9 @@ import (
 // Frame order on the accepting side: banner out, peer banner in, HELLO out
 // (this entity type and the peer's socket address, type msgr2, nonce 0),
 // peer HELLO in, AUTH_REQUEST in, AUTH_REPLY_MORE out and AUTH_REQUEST_MORE
-// in (the CephX challenge), AUTH_DONE out (the ticket's global ID, the
-// selected mode, the authorizer reply), the secure frame mode installed in
+// in (the verifier's rounds, a challenge for CephX), AUTH_DONE out (the
+// authenticated global ID, the selected mode, the verifier's reply), the
+// secure frame mode installed in
 // the accepting direction (read nonce from bytes 28..40 of the connection
 // secret, write nonce from 16..28), AUTH_SIGNATURE out over the received
 // transcript and in over the sent one, COMPRESSION_REQUEST in and
@@ -43,10 +42,10 @@ import (
 // CLIENT_IDENT in and SERVER_IDENT out. Every byte from the banners through
 // AUTH_DONE is recorded, within 1 MiB per direction, for the signatures.
 //
-// Refusals: a method other than CephX or a peer offering no mode this
-// acceptor allows gets AUTH_BAD_METHOD with -EOPNOTSUPP, a refused
-// authorizer AUTH_BAD_METHOD with -EACCES (both with allowed method CephX
-// and the one allowed mode), a CLIENT_IDENT lacking a required feature
+// Refusals: a method other than the verifier's or a peer offering no mode
+// this acceptor allows gets AUTH_BAD_METHOD with -EOPNOTSUPP, a verifier's
+// refusal (AuthRefusal) AUTH_BAD_METHOD with its code (both with the
+// verifier's method and the one allowed mode allowed), a CLIENT_IDENT lacking a required feature
 // IDENT_MISSING_FEATURES with the missing mask, and SESSION_RECONNECT, which
 // a lossy server never resumes, SESSION_RESET with full reset. Native code
 // writes each of these and returns to reading; so does Accept, which then
@@ -57,10 +56,9 @@ import (
 // always declines, which is also the stock daemon default.
 //
 // Stricter than native, for identity binding: the peer's HELLO entity type
-// must be an admitted peer type, the authenticated ticket must name that
-// entity type, an OSD's ticket ID must be the decimal of its CLIENT_IDENT
-// numeric ID (unless the policy reports that binding instead) and a client's
-// or a MGR's CLIENT_IDENT numeric ID must be its ticket's global ID, and a
+// must be an admitted peer type, the policy's CheckIdentity decides what the
+// HELLO type, the authenticated entity and the CLIENT_IDENT numeric ID must
+// agree on (internal/policy binds them for the Ceph roles), and a
 // CLIENT_IDENT requiring a feature this acceptor does not
 // support is refused without a frame (native ignores the peer's required
 // mask). The caller's authorization runs last, before SERVER_IDENT; a denial
@@ -81,44 +79,26 @@ type AcceptPolicy struct {
 	// lie within its supported mask.
 	Peers map[uint8]AcceptPeerFeatures
 	Mode  ConnectionMode
-	// Service and Keys verify the authorizer: the accepting service and its
-	// exact-ID rotating secret lookup.
-	Service uint32
-	Keys    cephx.ServiceKeyLookup
+	// Verifier returns the authentication plugin of one connection from an
+	// admitted peer type, in the acceptor's mode. Its Method is the one
+	// method allowed; its refusals are answered with AUTH_BAD_METHOD
+	// (AuthRefusal).
+	Verifier func(peerType uint8, mode ConnectionMode) Verifier
 	// HandshakeLimit bounds every frame before publication; MessageLimit
 	// replaces it on the published transport.
 	HandshakeLimit, MessageLimit uint32
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
 	// admitted; it identifies the published connection.
 	GlobalSeq func() uint64
-	// ReportOSDIdentity admits an OSD peer whose CLIENT_IDENT numeric ID is
-	// not the ID of its ticket's osd.<id>, publishing the disagreement in
-	// AcceptedPeer.IdentityBound instead of refusing the peer. The HELLO type
-	// and the ticket's entity type must still agree. A stock OSD takes a
-	// heartbeat peer's ID from the unauthenticated CLIENT_IDENT ID
-	// (OSD::handle_osd_ping); an OSD-role consumer decides what a mismatch
-	// means.
-	ReportOSDIdentity bool
 	// Authorize is the caller's admission decision on the authenticated and
 	// identified peer. It runs on the handshake goroutine without locks; a
 	// non-nil error refuses the peer. ctx ends with the handshake.
 	Authorize func(context.Context, AcceptedPeer) error
-	// MON-role authentication, for an acceptor whose Self is MON: when
-	// MonKeys is set, a MON peer's authorizer is verified against MonSecret
-	// under the all-ones secret ID (cephx.NewMonPeerVerifier) and every
-	// other admitted peer type runs the AUTH_MODE_MON exchange against
-	// MonKeys (cephx.NewMonAuthServer, InsecureReclaim being native
-	// auth_allow_insecure_global_id_reclaim); Service and Keys are then
-	// unused. A refused exchange is answered with AUTH_BAD_METHOD carrying
-	// the native code: -EACCES for an authorizer, the MonAuthError code
-	// (-EACCES, -EOPNOTSUPP, -EBUSY and the request codes) otherwise.
-	MonSecret       cephx.MonSecretLookup
-	MonKeys         cephx.MonKeyServer
-	InsecureReclaim bool
-	// CheckIdentity, when set, replaces the default identity binding
-	// (checkIdentity) after CLIENT_IDENT: it decides what the peer's HELLO,
-	// ticket and CLIENT_IDENT must agree on. A non-nil error refuses the
-	// peer without a frame.
+	// CheckIdentity decides, after CLIENT_IDENT and before Authorize, what
+	// the peer's HELLO type, authentication (AcceptedPeer.Auth) and
+	// CLIENT_IDENT must agree on; it also runs on a SESSION_RECONNECT to a
+	// lossless registry, whose Target and PeerID are then unset. A non-nil
+	// error refuses the peer without a frame.
 	CheckIdentity func(AcceptedPeer) error
 	// Lossless, when set, holds the sessions of its peer type (lossless.go):
 	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
@@ -129,15 +109,6 @@ type AcceptPolicy struct {
 	// (an MDS serves MDS peers and CLIENTs under two policies).
 	Lossless     *Lossless
 	MoreLossless []*Lossless
-	// newVerifier replaces cephx.NewServiceVerifier in tests.
-	newVerifier func(service uint32, keys cephx.ServiceKeyLookup, secure bool) serviceVerifier
-}
-
-type serviceVerifier interface {
-	Verify([]byte) ([]byte, bool, error)
-	Ticket() (cephx.PeerTicket, bool)
-	SessionKey() cephx.Key
-	ConnectionSecret() []byte
 }
 
 // AcceptPeerFeatures are the SERVER_IDENT supported and required masks sent
@@ -150,7 +121,8 @@ type AcceptedPeer struct {
 	// SeenAs is this endpoint's address as the peer's HELLO reported it.
 	SeenAs ceph.Address
 	Mode   ConnectionMode
-	Ticket cephx.PeerTicket
+	// Auth is what the Verifier authenticated.
+	Auth PeerAuth
 	// Addresses, Target, PeerID, PeerGlobalSeq, PeerSupported,
 	// PeerRequired, PeerFlags and PeerCookie are the CLIENT_IDENT fields.
 	Addresses                   []ceph.Address
@@ -162,18 +134,13 @@ type AcceptedPeer struct {
 	// negotiated intersection of PeerSupported and the policy's Supported.
 	ServerGlobalSeq uint64
 	Features        uint64
-	// MonAuth is the AUTH_MODE_MON server that authenticated the peer
-	// (AcceptPolicy.MonKeys), kept for the session's in-session CephX
-	// requests; nil for an authorizer.
-	MonAuth *cephx.MonAuthServer
+	// Verifier is the plugin that authenticated the peer, kept for a
+	// session that continues its exchange (a MON's in-session CephX).
+	Verifier Verifier
 	// Link is the lossless session (AcceptPolicy.Lossless) the connection
 	// was handed to; Published reports that the connection created it.
 	Link      *Link
 	Published bool
-	// IdentityBound reports that PeerID names the ticket's entity: an OSD's
-	// ID is its ticket's osd.<id>, a client's or a MGR's its ticket's global
-	// ID. It is false only for an OSD peer admitted under ReportOSDIdentity.
-	IdentityBound bool
 }
 
 // AcceptStage names the handshake step an accepted connection stopped in.
@@ -208,16 +175,15 @@ func (e *AcceptError) Error() string {
 }
 func (e *AcceptError) Unwrap() error { return e.Err }
 
-// ErrPeerIdentity refuses a peer whose HELLO, ticket and CLIENT_IDENT do not
-// name the same admitted entity.
+// ErrPeerIdentity refuses a peer whose HELLO, authentication and
+// CLIENT_IDENT do not name the same admitted entity.
 var ErrPeerIdentity = errors.New("ceph messenger: peer identity does not match its authentication")
 
 // ErrModeRefused refuses a peer offering no connection mode this endpoint
-// allows, or another authentication method than CephX.
+// allows, or another authentication method than its Verifier's.
 var ErrModeRefused = errors.New("ceph messenger: no acceptable authentication method or connection mode")
 
 const (
-	errnoEACCES     int32 = -13
 	errnoEOPNOTSUPP int32 = -95
 	maxAcceptFrames       = 8
 )
@@ -261,7 +227,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 			return nil, AcceptedPeer{}, errors.New("ceph messenger: invalid accept policy feature mask")
 		}
 	}
-	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || (policy.Keys == nil && policy.MonKeys == nil) || (policy.MonKeys != nil && policy.MonSecret == nil) || policy.GlobalSeq == nil || policy.Authorize == nil {
+	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || policy.Verifier == nil || policy.CheckIdentity == nil || policy.GlobalSeq == nil || policy.Authorize == nil {
 		return nil, AcceptedPeer{}, errors.New("ceph messenger: incomplete accept policy")
 	}
 	deadline := time.Now().Add(timeout)
@@ -298,7 +264,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	}
 	a.r.SetLimit(policy.MessageLimit)
 	a.w.SetLimit(policy.MessageLimit)
-	t := &Transport{Conn: conn, Reader: a.r, Writer: a.w, GlobalID: a.peer.Ticket.GlobalID, Features: a.peer.Features}
+	t := &Transport{Conn: conn, Reader: a.r, Writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features}
 	if a.claim != nil {
 		claim := a.claim
 		a.claim = nil
@@ -323,7 +289,7 @@ type acceptor struct {
 	socketPeer ceph.Address
 	peer       AcceptedPeer
 	compress   bool
-	verifier   serviceVerifier
+	verifier   Verifier
 	// claim is the lossless session this connection is establishing or
 	// resuming, held from the decision until it is completed or aborted.
 	claim *linkClaim
@@ -492,13 +458,13 @@ func (a *acceptor) serverIdentPayload() []byte {
 	return e.Data
 }
 
-// badMethodPayload allows CephX and the one allowed mode.
+// badMethodPayload allows the verifier's method and the one allowed mode.
 func (a *acceptor) badMethodPayload(method uint32, code int32) []byte {
 	e := wire.Encoder{}
 	e.U32(method)
 	e.U32(uint32(code))
 	e.U32(1)
-	e.U32(2)
+	e.U32(a.verifier.Method())
 	e.U32(1)
 	e.U32(uint32(a.policy.Mode))
 	return e.Data
@@ -534,24 +500,11 @@ func (a *acceptor) badMethod(method uint32, code int32) error {
 	return a.write(transport.AuthBadMethod, a.badMethodPayload(method, code))
 }
 
-// authenticate runs the CephX authorizer exchange through AUTH_DONE.
+// authenticate runs the verifier's exchange through AUTH_DONE.
 func (a *acceptor) authenticate(refused *bool) error {
-	newVerifier := a.policy.newVerifier
-	if newVerifier == nil {
-		newVerifier = func(service uint32, keys cephx.ServiceKeyLookup, secure bool) serviceVerifier {
-			return cephx.NewServiceVerifier(service, keys, secure)
-		}
-	}
-	secure := a.policy.Mode == SecureMode
-	switch {
-	case a.policy.MonKeys != nil && a.peer.PeerType == uint8(ceph.EntityTypeMon):
-		a.verifier = cephx.NewMonPeerVerifier(a.policy.MonSecret, secure)
-	case a.policy.MonKeys != nil:
-		server := cephx.NewMonAuthServer(a.policy.MonKeys, secure, a.policy.InsecureReclaim)
-		a.peer.MonAuth = server
-		a.verifier = server
-	default:
-		a.verifier = newVerifier(a.policy.Service, a.policy.Keys, secure)
+	a.verifier = a.policy.Verifier(a.peer.PeerType, a.policy.Mode)
+	if a.verifier == nil {
+		return errors.New("ceph messenger: no verifier for the peer type")
 	}
 	for round := 0; round < 2; round++ {
 		f, err := a.read()
@@ -572,7 +525,7 @@ func (a *acceptor) authenticate(refused *bool) error {
 			if err := d.Done(); err != nil {
 				return fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
-			if method != 2 || !slices.Contains(modes, uint32(a.policy.Mode)) {
+			if method != a.verifier.Method() || !slices.Contains(modes, uint32(a.policy.Mode)) {
 				*refused = true
 				if err := a.badMethod(method, errnoEOPNOTSUPP); err != nil {
 					return err
@@ -589,21 +542,15 @@ func (a *acceptor) authenticate(refused *bool) error {
 		}
 		reply, done, err := a.verifier.Verify(payload)
 		if err != nil {
-			code := errnoEACCES
-			var refusal *cephx.AuthorizerError
-			var monRefusal *cephx.MonAuthError
-			switch {
-			case errors.As(err, &refusal):
-			case errors.As(err, &monRefusal):
-				code = monRefusal.Code
-			default:
+			var refusal *AuthRefusal
+			if !errors.As(err, &refusal) {
 				return err
 			}
 			*refused = true
-			if err := a.badMethod(2, code); err != nil {
+			if err := a.badMethod(a.verifier.Method(), refusal.Code); err != nil {
 				return err
 			}
-			return a.awaitClose(err)
+			return a.awaitClose(refusal.Err)
 		}
 		if !done {
 			if err := a.write(transport.AuthReplyMore, authReplyMorePayload(reply)); err != nil {
@@ -611,11 +558,11 @@ func (a *acceptor) authenticate(refused *bool) error {
 			}
 			continue
 		}
-		ticket, _ := a.verifier.Ticket()
-		if err := a.write(transport.AuthDone, authDonePayload(ticket.GlobalID, a.policy.Mode, reply)); err != nil {
+		peer := a.verifier.Peer()
+		if err := a.write(transport.AuthDone, authDonePayload(peer.GlobalID, a.policy.Mode, reply)); err != nil {
 			return err
 		}
-		a.peer.Ticket = ticket
+		a.peer.Auth, a.peer.Verifier = peer, a.verifier
 		return nil
 	}
 	return fmt.Errorf("%w: authentication did not complete", message.ErrFrame)
@@ -625,6 +572,9 @@ func (a *acceptor) authenticate(refused *bool) error {
 // and exchanges AUTH_SIGNATURE.
 func (a *acceptor) verifyTranscripts() error {
 	key := a.verifier.SessionKey()
+	if key == nil {
+		return errors.New("ceph messenger: incomplete authentication")
+	}
 	if a.policy.Mode == SecureMode {
 		secret := a.verifier.ConnectionSecret()
 		if len(secret) < 40 {
@@ -744,11 +694,7 @@ func (a *acceptor) identify(refused *bool) error {
 			*refused = true
 			return fmt.Errorf("%w: peer requires unsupported 0x%016x", transport.ErrFeatures, unsupported)
 		}
-		check := a.checkIdentity
-		if a.policy.CheckIdentity != nil {
-			check = func() error { return a.policy.CheckIdentity(*p) }
-		}
-		if err := check(); err != nil {
+		if err := a.policy.CheckIdentity(*p); err != nil {
 			*refused = true
 			return err
 		}
@@ -759,38 +705,6 @@ func (a *acceptor) identify(refused *bool) error {
 		return refusal
 	}
 	return fmt.Errorf("%w: identification did not complete", message.ErrFrame)
-}
-
-// checkIdentity binds the HELLO entity type, the authenticated ticket and
-// the CLIENT_IDENT numeric name to one entity: an OSD's numeric name is its
-// ID (the ticket's osd.<id>), a client's or a MGR's its global ID (a native
-// client names itself client.<global ID> once authenticated, and a native
-// MGR's messenger MGR(<global ID>), MgrStandby::init). Under
-// ReportOSDIdentity an OSD's numeric name is reported, not bound.
-func (a *acceptor) checkIdentity() error {
-	p := &a.peer
-	if p.Ticket.EntityType != uint32(p.PeerType) {
-		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", ErrPeerIdentity, p.Ticket.EntityType, p.PeerType)
-	}
-	switch p.PeerType {
-	case uint8(ceph.EntityTypeOSD):
-		id, err := strconv.ParseUint(p.Ticket.EntityID, 10, 32)
-		if err != nil || strconv.FormatUint(id, 10) != p.Ticket.EntityID {
-			return fmt.Errorf("%w: ticket osd.%s is not an OSD ID", ErrPeerIdentity, p.Ticket.EntityID)
-		}
-		if id != p.PeerID && !a.policy.ReportOSDIdentity {
-			return fmt.Errorf("%w: ticket osd.%s, identification %d", ErrPeerIdentity, p.Ticket.EntityID, p.PeerID)
-		}
-		p.IdentityBound = id == p.PeerID
-	case uint8(ceph.EntityTypeClient), uint8(ceph.EntityTypeMgr):
-		if p.PeerID != p.Ticket.GlobalID {
-			return fmt.Errorf("%w: ticket global ID %d, identification %d", ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
-		}
-		p.IdentityBound = true
-	default:
-		return fmt.Errorf("%w: entity type %d has no identity binding", ErrPeerIdentity, p.PeerType)
-	}
-	return nil
 }
 
 // MgrOSDPeerFeatures is what a MGR acceptor advertises to an OSD peer in

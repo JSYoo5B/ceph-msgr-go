@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -44,13 +45,13 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *messen
 		}
 		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
-			Peers: map[uint8]messenger.AcceptPeerFeatures{1: {Supported: messenger.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
-			Mode:  messenger.SecureMode, Service: ceph.EntityTypeMgr,
-			Keys:           func(id uint64) (cephx.Key, bool) { return cephx.FromKey(secret), id == 12 },
+			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: messenger.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
+			Mode:           messenger.SecureMode,
+			Verifier:       policy.ServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return cephx.FromKey(secret), id == 12 }),
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
 			Authorize: func(context.Context, messenger.AcceptedPeer) error { return nil },
 			CheckIdentity: func(p messenger.AcceptedPeer) error {
-				if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
+				if t := policy.PeerTicket(p.Auth); t.EntityType != uint32(ceph.EntityTypeMon) || t.EntityID != "" || t.GlobalID != 0 {
 					return messenger.ErrPeerIdentity
 				}
 				return nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
@@ -229,12 +230,12 @@ func (a *osdAcceptor[S, I]) serve() {
 func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	defer a.wg.Done()
 	remote, local := remoteOf(conn), endpointOf(conn.LocalAddr())
-	policy := a.policy
+	accept := a.policy
 	reserved := false
-	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
+	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		return a.authorizePeer(ctx, peer, local, remote, &reserved)
 	}
-	transport, peer, err := messenger.Accept(a.ctx, conn, policy, a.limits.HandshakeTimeout)
+	transport, peer, err := messenger.Accept(a.ctx, conn, accept, a.limits.HandshakeTimeout)
 	a.mu.Lock()
 	a.handshakes--
 	if reserved {
@@ -250,8 +251,8 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		if errors.As(err, &accept) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
-		if peer.Ticket.EntityID != "" {
-			refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
+		if policy.PeerTicket(peer.Auth).EntityID != "" {
+			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
 		}
 		a.record(refusal)
 		a.mu.Unlock()

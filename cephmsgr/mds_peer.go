@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"time"
@@ -153,7 +154,7 @@ type MDSPeerIdentity struct {
 }
 
 func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) MDSPeerIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	return MDSPeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses),
@@ -168,7 +169,7 @@ func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: n.options.ConnectionMode,
 	}
 	if !id.Dialed {
-		t := id.Ticket
+		t := policy.PeerTicket(id.Auth)
 		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires, out.Caps = ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), t.GlobalID, t.SecretID, t.Expires, identityCaps(t)
 	}
 	return out

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -335,9 +336,9 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 		serverID: role.serverID}
 	l.policy = messenger.AcceptPolicy{
 		Self: role.self, Addresses: wireAddresses(options.Addresses),
-		Peers:   role.peers,
-		Mode:    mode,
-		Service: role.service, Keys: d.rotatingKey,
+		Peers:    role.peers,
+		Mode:     mode,
+		Verifier: policy.ServiceVerifier(role.service, d.rotatingKey), CheckIdentity: policy.CheckIdentity(false),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.nextGlobalSeq,
 	}
@@ -389,7 +390,7 @@ func (l *MgrListener) authorize(ctx context.Context, peer messenger.AcceptedPeer
 }
 
 func (l *MgrListener) identity(peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort) MgrPeerIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	target := managerAddresses([]ceph.Address{peer.Target})
 	return MgrPeerIdentity{
 		Generation: peer.ServerGlobalSeq, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID,
@@ -481,8 +482,8 @@ func acceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error
 	if errors.As(err, &accept) {
 		refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 	}
-	if peer.Ticket.EntityID != "" {
-		refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
+	if policy.PeerTicket(peer.Auth).EntityID != "" {
+		refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
 	}
 	return refusal
 }

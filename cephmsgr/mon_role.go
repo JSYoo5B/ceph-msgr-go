@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -571,7 +572,7 @@ func linkIdentity(id messenger.LinkIdentity, mode ConnectionMode) MonPeerIdentit
 		ConnectionMode: mode, Lossless: true, Dialed: id.Dialed,
 	}
 	if !id.Dialed {
-		out.Caps = MonPeerCaps{AllowAll: id.Ticket.AllowAll, Text: id.Ticket.Caps}
+		out.Caps = MonPeerCaps{AllowAll: policy.PeerTicket(id.Auth).AllowAll, Text: policy.PeerTicket(id.Auth).Caps}
 	}
 	return out
 }
@@ -828,7 +829,7 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 			uint8(ceph.EntityTypeMDS):    {Supported: messenger.MonMDSPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
 			uint8(ceph.EntityTypeMgr):    {Supported: messenger.MonMgrPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
 		},
-		Mode: e.mode, MonSecret: e.monSecret, MonKeys: monKeys{o.KeyServer}, InsecureReclaim: o.InsecureGlobalIDReclaim,
+		Mode: e.mode, Verifier: policy.MonVerifier(e.monSecret, monKeys{o.KeyServer}, o.InsecureGlobalIDReclaim),
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
 		GlobalSeq: e.lossless.NextGlobalSeq, CheckIdentity: monCheckIdentity, Lossless: e.lossless,
 	}
@@ -855,7 +856,7 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 // service session of that type under the ticket's name. The presented
 // numeric name is reported, not bound.
 func monCheckIdentity(p messenger.AcceptedPeer) error {
-	t := p.Ticket
+	t := policy.PeerTicket(p.Auth)
 	if p.PeerType == uint8(ceph.EntityTypeMon) && (t.EntityType != ceph.EntityTypeMon || t.EntityID != "" || t.GlobalID != 0) {
 		return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", messenger.ErrPeerIdentity)
 	}
@@ -912,15 +913,15 @@ func (l *MonListener) serve() {
 }
 
 func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) MonPeerIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	id := MonPeerIdentity{
 		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
 		GlobalID: t.GlobalID, Caps: MonPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}, PresentedID: peer.PeerID,
 		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: l.endpoint.options.ConnectionMode,
 		Lossless: peer.PeerType == uint8(ceph.EntityTypeMon), Remote: remote,
 	}
-	if peer.MonAuth != nil {
-		id.GlobalIDStatus = peer.MonAuth.GlobalIDStatus().String()
+	if policy.MonAuthServer(peer) != nil {
+		id.GlobalIDStatus = policy.MonAuthServer(peer).GlobalIDStatus().String()
 	}
 	return id
 }
@@ -928,13 +929,13 @@ func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPor
 func (l *MonListener) handshake(conn net.Conn) {
 	defer l.wg.Done()
 	remote := remoteOf(conn)
-	policy := l.policy
+	accept := l.policy
 	// A peer that may publish a new session reserves a pending slot until
 	// it is published or fails. A MON peer with a live session continues
 	// it without one (it publishes nothing); should that session close
 	// before the claim, publication rechecks the bound.
 	reserved := false
-	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
+	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		if peer.PeerType != uint8(ceph.EntityTypeMon) || !l.endpoint.lossless.Live(peer.Addresses) {
 			l.mu.Lock()
 			if len(l.pending)+l.reserved < l.endpoint.options.MaxPendingPeers {
@@ -956,7 +957,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	transport, peer, err := messenger.Accept(l.ctx, conn, policy, l.endpoint.options.HandshakeTimeout)
+	transport, peer, err := messenger.Accept(l.ctx, conn, accept, l.endpoint.options.HandshakeTimeout)
 	var published *MonPeer
 	if err == nil && peer.Link != nil {
 		if !peer.Published {
@@ -997,14 +998,14 @@ func (l *MonListener) handshake(conn net.Conn) {
 		if errors.As(err, &accept) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
-		if peer.Ticket.EntityType != 0 {
-			refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
+		if policy.PeerTicket(peer.Auth).EntityType != 0 {
+			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
 		}
 		l.record(refusal)
 		return
 	}
 	if published == nil {
-		p := &MonPeer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: peer.MonAuth, sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
+		p := &MonPeer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
 		o := l.endpoint.options
 		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, Inbound: true}
 		p.session = messenger.New(transport, config, p.enqueue, p.closed)

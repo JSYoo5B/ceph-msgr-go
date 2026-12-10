@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -274,7 +275,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 // under its ticket's name.
 func TestMonCheckIdentity(t *testing.T) {
 	peer := func(hello uint8, kind uint32, id string, gid uint64) messenger.AcceptedPeer {
-		return messenger.AcceptedPeer{PeerType: hello, Ticket: cephx.PeerTicket{EntityType: kind, EntityID: id, GlobalID: gid}}
+		return messenger.AcceptedPeer{PeerType: hello, Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: kind, EntityID: id, GlobalID: gid})}
 	}
 	for _, c := range []struct {
 		peer messenger.AcceptedPeer
@@ -290,7 +291,7 @@ func TestMonCheckIdentity(t *testing.T) {
 		{peer(uint8(ceph.EntityTypeMgr), ceph.EntityTypeClient, "admin", 7), nil},
 	} {
 		if err := monCheckIdentity(c.peer); !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
-			t.Errorf("%+v: %v, want %v", c.peer.Ticket, err, c.want)
+			t.Errorf("%+v: %v, want %v", policy.PeerTicket(c.peer.Auth), err, c.want)
 		}
 	}
 }

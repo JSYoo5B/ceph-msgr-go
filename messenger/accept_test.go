@@ -3,10 +3,10 @@ package messenger
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -25,111 +25,25 @@ import (
 // order, refusals and identity binding of accept.go, not interoperability
 // with a stock daemon, which the native MGR acceptor test covers.
 
-func encodedTestKey(kind uint16, fill byte) []byte {
-	n := 16
-	if kind == cephx.AES256K {
-		n = 32
-	}
-	e := wire.Encoder{}
-	e.U16(kind)
-	e.U32(0)
-	e.U32(0)
-	e.U16(uint16(n))
-	e.Raw(bytes.Repeat([]byte{fill}, n))
-	return e.Data
-}
-
-func acceptTestKey(kind uint16, fill byte) cephx.Key {
-	key, err := cephx.ParseKey(base64.StdEncoding.EncodeToString(encodedTestKey(kind, fill)))
-	if err != nil {
-		panic(err)
-	}
-	return key
-}
-
-// osdTicketBlob seals a source-shaped CephXServiceTicketInfo for the
-// entity, with the session key of sessionFill.
-func osdTicketBlob(t testing.TB, service cephx.Key, kind uint16, sessionFill byte, entity uint32, id string, globalID uint64) []byte {
-	t.Helper()
-	e := wire.Encoder{}
-	e.U8(1)
-	e.U8(2)
-	e.U32(entity)
-	e.String(id)
-	e.U64(globalID)
-	e.U64(^uint64(0))
-	e.U32(1700000000)
-	e.U32(0)
-	e.U32(1700003600)
-	e.U32(0)
-	e.U8(1)
-	e.U8(0)
-	caps := wire.Encoder{}
-	caps.String("allow profile osd")
-	e.Bytes(caps.Data)
-	e.U32(0)
-	e.Raw(encodedTestKey(kind, sessionFill))
-	blob, err := service.Seal(0x30, e.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return blob
-}
-
 type acceptFixture struct {
-	t        *testing.T
-	kind     uint16
-	service  cephx.Key
-	session  cephx.Key
-	secretID uint64
-	address  ceph.Address
-	policy   AcceptPolicy
-	osdID    string
-	globalID uint64
-	// peerType is the HELLO and ticket entity type of osdPeer (zero: OSD).
-	peerType uint8
-	seq      uint64
-	mu       sync.Mutex
+	messengertest.ServiceTicket
+	t       *testing.T
+	address ceph.Address
+	policy  AcceptPolicy
+	seq     uint64
+	mu      sync.Mutex
 }
 
 func newAcceptFixture(t *testing.T, kind uint16, mode ConnectionMode) *acceptFixture {
-	f := &acceptFixture{t: t, kind: kind, service: acceptTestKey(kind, 0x31), session: acceptTestKey(kind, 0x52), secretID: 7, osdID: "3", globalID: 4242}
+	f := &acceptFixture{ServiceTicket: messengertest.NewServiceTicket(t, kind), t: t}
 	f.address = ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
 	f.policy = AcceptPolicy{
 		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Peers: map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, MgrOSDPeerRequiredFeatures}}, Mode: mode,
-		Service: ceph.EntityTypeMgr, Keys: f.lookup, HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
+		Verifier: serviceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: bindTicket, HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
 		Authorize: func(context.Context, AcceptedPeer) error { return nil },
 	}
 	return f
-}
-
-func (f *acceptFixture) lookup(id uint64) (cephx.Key, bool) {
-	if id == f.secretID {
-		return f.service, true
-	}
-	return cephx.Key{}, false
-}
-
-func (f *acceptFixture) authorizer() *cephx.Authorizer {
-	c, err := cephx.NewClient("client.peer", acceptTestKey(f.kind, 0x11), 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	c.GlobalID = f.globalID
-	c.Tickets[ceph.EntityTypeMgr] = cephx.Ticket{Key: f.session, SecretID: f.secretID, Blob: osdTicketBlob(f.t, f.service, f.kind, 0x52, uint32(f.entity()), f.osdID, f.globalID), Expires: time.Now().Add(time.Hour)}
-	a, err := c.Authorizer(ceph.EntityTypeMgr)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return a
-}
-
-func (f *acceptFixture) entity() uint8 {
-	if f.peerType == 0 {
-		return 4
-	}
-	return f.peerType
 }
 
 // osdPeerAuth presents the fixture's peer entity type (an OSD unless set)
@@ -154,7 +68,7 @@ type osdIdent struct {
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, transport.Frame, error) {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
-	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.authorizer()}, f.entity()}, mode, 1<<20, 0)
+	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.Authorizer()}, f.Entity()}, mode, 1<<20, 0)
 	if err != nil {
 		return nil, transport.Frame{}, err
 	}
@@ -201,29 +115,6 @@ func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIde
 	return channel, reply, err
 }
 
-func tcpPair(t *testing.T) (client, server net.Conn) {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	accepted := make(chan net.Conn, 1)
-	go func() {
-		c, _ := l.Accept()
-		accepted <- c
-	}()
-	client, err = net.Dial("tcp", l.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	server = <-accepted
-	if server == nil {
-		t.Fatal("no accepted connection")
-	}
-	return client, server
-}
-
 type acceptResult struct {
 	transport *Transport
 	peer      AcceptedPeer
@@ -243,7 +134,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 	for _, kind := range []uint16{cephx.AES, cephx.AES256K} {
 		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 			f := newAcceptFixture(t, kind, mode)
-			client, server := tcpPair(t)
+			client, server := messengertest.TCPPair(t)
 			done := f.accept(server)
 			channel, reply, err := f.osdPeer(client, mode, osdIdent{id: 3, supported: MgrOSDPeerFeatures | 1<<40})
 			if err != nil || reply.Tag != transport.ServerIdent {
@@ -261,7 +152,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 				t.Fatalf("server ident %v %d %d %#x %#x %d %d", addresses, gid, gseq, supported, required, flags, cookie)
 			}
 			p := result.peer
-			if p.PeerType != 4 || p.Ticket.EntityID != "3" || p.Ticket.GlobalID != 4242 || p.Ticket.SecretID != 7 ||
+			if p.PeerType != 4 || ticketOf(p.Auth).EntityID != "3" || ticketOf(p.Auth).GlobalID != 4242 || ticketOf(p.Auth).SecretID != 7 ||
 				p.PeerID != 3 || p.PeerGlobalSeq != 11 || p.ServerGlobalSeq != 1 || p.Features != MgrOSDPeerFeatures ||
 				p.Mode != mode || p.Target != f.address || result.transport.GlobalID != 4242 || result.transport.Features != MgrOSDPeerFeatures {
 				t.Fatalf("accepted peer %+v", p)
@@ -308,7 +199,7 @@ func acceptRefusal(t *testing.T, result acceptResult, stage AcceptStage, refused
 func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 	// The peer offers only CRC; the acceptor allows only secure.
 	f := newAcceptFixture(t, cephx.AES256K, SecureMode)
-	client, server := tcpPair(t)
+	client, server := messengertest.TCPPair(t)
 	done := f.accept(server)
 	_, _, err := f.osdPeer(client, CRCMode, osdIdent{id: 3})
 	var rejection *ceph.AuthenticationError
@@ -322,16 +213,16 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 	// with AUTH_BAD_METHOD -EACCES and the verifier's reason.
 	for name, setup := range map[string]func(*acceptFixture){
 		"unknown secret": func(f *acceptFixture) {
-			f.secretID = 8
-			f.policy.Keys = func(id uint64) (cephx.Key, bool) { return f.service, id == 7 }
+			f.SecretID = 8
+			f.policy.Verifier = serviceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return f.Service, id == 7 })
 		},
 		"wrong key": func(f *acceptFixture) {
-			f.policy.Keys = func(uint64) (cephx.Key, bool) { return acceptTestKey(f.kind, 0x99), true }
+			f.policy.Verifier = serviceVerifier(ceph.EntityTypeMgr, func(uint64) (cephx.Key, bool) { return messengertest.Key(f.Kind, 0x99), true })
 		},
 	} {
 		f := newAcceptFixture(t, cephx.AES256K, SecureMode)
 		setup(f)
-		client, server := tcpPair(t)
+		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
 		_, _, err := f.osdPeer(client, SecureMode, osdIdent{id: 3})
 		if !errors.As(err, &rejection) || rejection.Code != -13 {
@@ -368,8 +259,8 @@ func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
 		{"requires CRUSH_MSR", osdIdent{id: 3, required: RequiredFeatures | 1<<38}, "3", AcceptIdentification, true, transport.ErrFeatures, 0},
 	} {
 		f := newAcceptFixture(t, cephx.AES, CRCMode)
-		f.osdID = c.osdID
-		client, server := tcpPair(t)
+		f.EntityID = c.osdID
+		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
 		_, reply, err := f.osdPeer(client, CRCMode, c.ident)
 		if c.frame != 0 {
@@ -398,13 +289,13 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES256K, SecureMode)
 	var seen AcceptedPeer
 	f.policy.Authorize = func(_ context.Context, p AcceptedPeer) error { seen = p; return nil }
-	client, server := tcpPair(t)
+	client, server := messengertest.TCPPair(t)
 	done := f.accept(server)
 	if _, reply, err := f.osdPeer(client, SecureMode, osdIdent{id: 3, reconnectFirst: true}); err != nil || reply.Tag != transport.ServerIdent {
 		t.Fatal("after reset", reply.Tag, err)
 	}
 	result := <-done
-	if result.err != nil || seen.PeerID != 3 || seen.Ticket.EntityID != "3" || seen.ServerGlobalSeq != 0 {
+	if result.err != nil || seen.PeerID != 3 || ticketOf(seen.Auth).EntityID != "3" || seen.ServerGlobalSeq != 0 {
 		t.Fatal("authorization input", seen, result.err)
 	}
 	result.transport.Conn.Close()
@@ -412,7 +303,7 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 
 	denied := errors.New("not this OSD")
 	f.policy.Authorize = func(context.Context, AcceptedPeer) error { return denied }
-	client, server = tcpPair(t)
+	client, server = messengertest.TCPPair(t)
 	done = f.accept(server)
 	if _, _, err := f.osdPeer(client, SecureMode, osdIdent{id: 3}); err == nil {
 		t.Fatal("denied peer got SERVER_IDENT")
@@ -446,10 +337,10 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	// different address for the acceptor than the one it signs.
 	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
-		f.policy.newVerifier = func(service uint32, keys cephx.ServiceKeyLookup, secure bool) serviceVerifier {
-			return &signatureSkew{cephx.NewServiceVerifier(service, keys, secure)}
+		f.policy.Verifier = func(_ uint8, mode ConnectionMode) Verifier {
+			return testVerifier{&signatureSkew{cephx.NewServiceVerifier(ceph.EntityTypeMgr, f.Lookup, mode == SecureMode)}}
 		}
-		client, server := tcpPair(t)
+		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
 		f.osdPeer(client, mode, osdIdent{id: 3})
 		client.Close()
@@ -459,7 +350,7 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	// secure mode, CRC in CRC mode. Neither publishes a session.
 	for mode, cause := range map[ConnectionMode]error{SecureMode: transport.ErrAuthentication, CRCMode: transport.ErrCRC} {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
-		client, server := tcpPair(t)
+		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
 		f.osdPeer(&tamperingWriter{Conn: client, at: 5}, mode, osdIdent{id: 3})
 		client.Close()
@@ -468,14 +359,14 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	// A stalled peer ends at the handshake deadline, and a context end
 	// interrupts a handshake waiting on the peer.
 	f := newAcceptFixture(t, cephx.AES, CRCMode)
-	client, server := tcpPair(t)
+	client, server := messengertest.TCPPair(t)
 	start := time.Now()
 	_, _, err := Accept(context.Background(), server, f.policy, 200*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) && !isTimeout(err) || time.Since(start) > 2*time.Second {
 		t.Fatal("stalled handshake", err)
 	}
 	client.Close()
-	client, server = tcpPair(t)
+	client, server = messengertest.TCPPair(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
 	if _, _, err := Accept(ctx, server, f.policy, time.Minute); !errors.Is(err, context.Canceled) {
@@ -484,7 +375,7 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	client.Close()
 	// A partial write of the acceptor's frame ends the handshake; nothing is
 	// published from a connection whose framing broke.
-	client, server = tcpPair(t)
+	client, server = messengertest.TCPPair(t)
 	done := f.accept(&tamperingWriter{Conn: server, at: 2})
 	f.osdPeer(client, CRCMode, osdIdent{id: 3})
 	client.Close()
@@ -503,7 +394,7 @@ func isTimeout(err error) bool {
 type signatureSkew struct{ *cephx.ServiceVerifier }
 
 func (s *signatureSkew) SessionKey() cephx.Key {
-	return acceptTestKey(cephx.AES256K, 0x77)
+	return messengertest.Key(cephx.AES256K, 0x77)
 }
 
 func TestAcceptPolicyIsComplete(t *testing.T) {
@@ -511,7 +402,7 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 	for name, change := range map[string]func(*AcceptPolicy){
 		"mode":      func(p *AcceptPolicy) { p.Mode = 3 },
 		"addresses": func(p *AcceptPolicy) { p.Addresses = nil },
-		"keys":      func(p *AcceptPolicy) { p.Keys = nil },
+		"verifier":  func(p *AcceptPolicy) { p.Verifier = nil },
 		"authorize": func(p *AcceptPolicy) { p.Authorize = nil },
 		"required":  func(p *AcceptPolicy) { p.Peers = map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, 1 << 21}} },
 		"peers":     func(p *AcceptPolicy) { p.Peers = nil },
@@ -521,46 +412,12 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 	} {
 		policy := f.policy
 		change(&policy)
-		client, server := tcpPair(t)
+		client, server := messengertest.TCPPair(t)
 		if _, _, err := Accept(context.Background(), server, policy, time.Second); err == nil {
 			t.Fatal(name, "accepted an incomplete policy")
 		}
 		if _, err := server.Write([]byte{0}); err == nil {
 			t.Fatal(name, "left the connection open")
-		}
-		client.Close()
-	}
-}
-
-// TestAcceptBindsAMgrPeerToItsTicketGlobalID checks that a MGR peer (a
-// stock MGR's tell connection to a daemon) is admitted only when its
-// CLIENT_IDENT numeric name is its ticket's global ID, as for a client.
-func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		id   uint64
-		ok   bool
-	}{{"ticket global ID", 4242, true}, {"other ID", 4243, false}} {
-		f := newAcceptFixture(t, cephx.AES, CRCMode)
-		f.peerType, f.osdID = uint8(ceph.EntityTypeMgr), "x"
-		f.policy.Peers = map[uint8]AcceptPeerFeatures{uint8(ceph.EntityTypeMgr): {MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}}
-		client, server := tcpPair(t)
-		done := f.accept(server)
-		_, reply, err := f.osdPeer(client, CRCMode, osdIdent{id: c.id, required: RequiredFeatures})
-		if c.ok {
-			if err != nil || reply.Tag != transport.ServerIdent {
-				t.Fatalf("%s: reply %v %v", c.name, reply.Tag, err)
-			}
-			result := <-done
-			if result.err != nil || result.peer.PeerType != uint8(ceph.EntityTypeMgr) || result.peer.PeerID != 4242 {
-				t.Fatalf("%s: %+v %v", c.name, result.peer, result.err)
-			}
-			result.transport.Conn.Close()
-		} else {
-			if err == nil {
-				t.Fatalf("%s: got frame %d instead of a close", c.name, reply.Tag)
-			}
-			acceptRefusal(t, <-done, AcceptIdentification, true, ErrPeerIdentity)
 		}
 		client.Close()
 	}

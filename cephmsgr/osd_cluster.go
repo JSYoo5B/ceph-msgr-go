@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
@@ -304,9 +305,9 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	c.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
 		Peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDClusterFeatures, Required: messenger.OSDClusterRequiredFeatures}},
-		Mode:  mode, Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
+		Mode:  mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: lossless.NextGlobalSeq, ReportOSDIdentity: true, Lossless: lossless,
+		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
 	}
 	if !d.publishListener(c) {
 		c.cancel()
@@ -418,9 +419,9 @@ func (c *OSDCluster) serve() {
 }
 
 func (c *OSDCluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) OSDClusterIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	return OSDClusterIdentity{
-		PeerID: peer.PeerID, IdentityBound: peer.IdentityBound,
+		PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps:      MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
@@ -436,7 +437,7 @@ func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity 
 		PeerRestarted: id.PeerRestarted, ConnectionMode: c.options.ConnectionMode,
 	}
 	if !id.Dialed {
-		t := id.Ticket
+		t := policy.PeerTicket(id.Auth)
 		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires = ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), t.GlobalID, t.SecretID, t.Expires
 		out.Caps = MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
 		out.IdentityBound = t.EntityType == ceph.EntityTypeOSD && id.PeerID <= 1<<31-1 && t.EntityID == strconv.FormatUint(id.PeerID, 10)
@@ -490,10 +491,10 @@ func (c *OSDCluster) releaseLocked(key ceph.Address) {
 func (c *OSDCluster) handshake(conn net.Conn) {
 	defer c.wg.Done()
 	remote := remoteOf(conn)
-	policy := c.policy
+	accept := c.policy
 	reserved := false
 	var key ceph.Address
-	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
+	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		if err := checkOSDPeerID(peer); err != nil {
 			return err
 		}
@@ -515,7 +516,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	_, peer, err := messenger.Accept(c.ctx, conn, policy, c.options.HandshakeTimeout)
+	_, peer, err := messenger.Accept(c.ctx, conn, accept, c.options.HandshakeTimeout)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.handshakes--
@@ -551,8 +552,8 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 		if errors.As(err, &accept) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
-		if peer.Ticket.EntityID != "" {
-			refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
+		if policy.PeerTicket(peer.Auth).EntityID != "" {
+			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
 		}
 		c.record(refusal)
 		return

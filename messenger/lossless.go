@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -215,7 +214,7 @@ type LosslessConfig struct {
 	ServerOnly bool
 	// SameEntity refuses, without a frame, an accepted connection that
 	// would continue a link whose current session was accepted when its
-	// ticket names another entity or global ID (ErrPeerIdentity).
+	// authentication names another entity or global ID (ErrPeerIdentity).
 	SameEntity bool
 }
 
@@ -403,10 +402,11 @@ type LinkIdentity struct {
 	// Generation numbers the link's sessions from 1.
 	Generation uint64
 	// Dialed reports that this side identified the session (CLIENT_IDENT);
-	// Ticket is then empty (the peer proved the service secret by its
-	// authorizer reply). Otherwise Ticket is the peer's verified ticket.
+	// Auth is then empty (the peer proved itself by its reply to this
+	// side's authenticator). Otherwise Auth is what the acceptor's Verifier
+	// authenticated.
 	Dialed bool
-	Ticket cephx.PeerTicket
+	Auth   PeerAuth
 	// PeerID is the peer's presented numeric name (CLIENT_IDENT or
 	// SERVER_IDENT gid), not covered by authentication; Addresses its
 	// presented address vector.
@@ -1210,13 +1210,11 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 	}
 	a.peer.Addresses = rc.addresses
 	a.peer.PeerGlobalSeq, a.peer.PeerCookie = rc.globalSeq, rc.clientCookie
-	if a.policy.CheckIdentity != nil {
-		if err := a.policy.CheckIdentity(a.peer); err != nil {
-			*refused = true
-			return false, err
-		}
+	if err := a.policy.CheckIdentity(a.peer); err != nil {
+		*refused = true
+		return false, err
 	}
-	claim, answer, err := a.registry().reconnect(rc, a.peer.Ticket)
+	claim, answer, err := a.registry().reconnect(rc, a.peer.Auth)
 	if err != nil {
 		return false, err
 	}
@@ -1237,9 +1235,9 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 	return false, nil
 }
 
-// reconnect is native handle_reconnect; ticket is the connection's verified
-// ticket (SameEntity).
-func (r *Lossless) reconnect(rc reconnectRequest, ticket cephx.PeerTicket) (*linkClaim, answerFrame, error) {
+// reconnect is native handle_reconnect; auth is the connection's verified
+// authentication (SameEntity).
+func (r *Lossless) reconnect(rc reconnectRequest, auth PeerAuth) (*linkClaim, answerFrame, error) {
 	key := msgr2Of(rc.addresses)
 	r.mu.Lock()
 	if r.closed {
@@ -1255,7 +1253,7 @@ func (r *Lossless) reconnect(rc reconnectRequest, ticket cephx.PeerTicket) (*lin
 	r.mu.Unlock()
 	defer l.mu.Unlock()
 	if l.state != linkClosed {
-		if err := r.sameEntityLocked(l, ticket); err != nil {
+		if err := r.sameEntityLocked(l, auth); err != nil {
 			return nil, answerFrame{}, err
 		}
 	}
@@ -1325,7 +1323,7 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	defer l.mu.Unlock()
 	restarted := false
 	if !fresh {
-		if err := r.sameEntityLocked(l, peer.Ticket); err != nil {
+		if err := r.sameEntityLocked(l, peer.Auth); err != nil {
 			return nil, answerFrame{}, err
 		}
 		live := l.state == linkReady || l.state == linkStandby
@@ -1367,12 +1365,12 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 
 // sameEntityLocked is the SameEntity check of an accepted connection
 // continuing l (l.mu held).
-func (r *Lossless) sameEntityLocked(l *Link, ticket cephx.PeerTicket) error {
+func (r *Lossless) sameEntityLocked(l *Link, auth PeerAuth) error {
 	if !r.config.SameEntity || l.identity.Dialed || l.identity.Generation == 0 {
 		return nil
 	}
-	held := l.identity.Ticket
-	if held.EntityType != ticket.EntityType || held.EntityID != ticket.EntityID || held.GlobalID != ticket.GlobalID {
+	held := l.identity.Auth
+	if held.Entity != auth.Entity || held.GlobalID != auth.GlobalID {
 		return fmt.Errorf("%w: the session at that address belongs to another entity", ErrPeerIdentity)
 	}
 	return nil
@@ -1407,7 +1405,7 @@ func (c *linkClaim) complete(t *Transport, peer AcceptedPeer, name, epoch uint64
 		l.resumes++
 	} else {
 		l.identity = LinkIdentity{
-			Generation: l.identity.Generation, Ticket: peer.Ticket, PeerID: peer.PeerID,
+			Generation: l.identity.Generation, Auth: peer.Auth, PeerID: peer.PeerID,
 			Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
 			Name: name, NameEpoch: epoch, PeerRestarted: c.restarted,
 		}

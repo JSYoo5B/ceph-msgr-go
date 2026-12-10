@@ -2,6 +2,11 @@ package ceph
 
 import "fmt"
 
+// AuthMethodCephX is CEPH_AUTH_CEPHX
+// (ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h), the authentication method
+// of a msgr2 AUTH_REQUEST and of an MAuth protocol field.
+const AuthMethodCephX uint32 = 2
+
 // AuthenticationError is an explicit server rejection of authentication or
 // renewal: AUTH_BAD_METHOD, or a nonzero CephX reply status. It preserves the
 // method and the server's result code for errors.As; Code is the wire result,

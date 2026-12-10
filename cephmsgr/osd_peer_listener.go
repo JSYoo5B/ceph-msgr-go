@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
@@ -225,9 +226,9 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
 			Peers: peers, Mode: mode,
-			Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
+			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.nextGlobalSeq, ReportOSDIdentity: true,
+			GlobalSeq: d.nextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
 		},
 		identify: l.identity,
 		admit:    checkOSDPeerID,
@@ -251,10 +252,10 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 }
 
 func (l *OSDPeerListener) identity(peer messenger.AcceptedPeer, local, remote netip.AddrPort) OSDPeerIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	return OSDPeerIdentity{
 		Messenger: l.options.Messenger, Generation: peer.ServerGlobalSeq,
-		PeerType: peer.PeerType, PeerID: peer.PeerID, IdentityBound: peer.IdentityBound,
+		PeerType: peer.PeerType, PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,

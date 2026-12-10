@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"testing"
@@ -18,19 +19,19 @@ import (
 // carries its rank, flags 0, a nonzero cookie and MonMgrcFeatures, and only
 // a LOSSY SERVER_IDENT is admitted.
 func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
-	mgrSecret := acceptTestKey(cephx.AES256K, 0x51)
+	mgrSecret := messengertest.Key(cephx.AES256K, 0x51)
 	for _, lossy := range []bool{true, false} {
-		client, server := tcpPair(t)
+		client, server := messengertest.TCPPair(t)
 		target := ceph.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}
 		policy := AcceptPolicy{
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
-			Peers: map[uint8]AcceptPeerFeatures{1: {MgrClientPeerFeatures, RequiredFeatures | 1 | 1<<9}},
-			Mode:  SecureMode, Service: ceph.EntityTypeMgr,
-			Keys:           func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 },
+			Peers:          map[uint8]AcceptPeerFeatures{1: {MgrClientPeerFeatures, RequiredFeatures | 1 | 1<<9}},
+			Mode:           SecureMode,
+			Verifier:       serviceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 }),
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
 			Authorize: func(context.Context, AcceptedPeer) error { return nil },
 			CheckIdentity: func(p AcceptedPeer) error {
-				if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
+				if ticketOf(p.Auth).EntityType != uint32(ceph.EntityTypeMon) || ticketOf(p.Auth).EntityID != "" || ticketOf(p.Auth).GlobalID != 0 {
 					return ErrPeerIdentity
 				}
 				return nil
@@ -47,7 +48,6 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 			}
 			defer lossless.Close()
 			policy.Lossless = lossless
-			policy.Keys = func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 }
 		}
 		done := make(chan acceptResult, 1)
 		go func() {
@@ -74,7 +74,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 			t.Fatalf("mon-mgrc: %v / %v", err, result.err)
 		}
 		p := result.peer
-		if p.PeerID != 2 || p.PeerFlags != 0 || p.PeerCookie == 0 || p.PeerSupported != MonMgrcFeatures || p.Ticket.Caps != "allow *" {
+		if p.PeerID != 2 || p.PeerFlags != 0 || p.PeerCookie == 0 || p.PeerSupported != MonMgrcFeatures || ticketOf(p.Auth).Caps != "allow *" {
 			t.Fatalf("CLIENT_IDENT %+v", p)
 		}
 		if tr.Features != MonMgrcFeatures&MgrClientPeerFeatures {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
@@ -156,7 +157,7 @@ func (id MDSClientIdentity) clone() MDSClientIdentity {
 }
 
 func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) MDSClientIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	return MDSClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
@@ -165,7 +166,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remot
 }
 
 func (n *MDSMessenger) clientIdentity(id messenger.LinkIdentity) MDSClientIdentity {
-	t := id.Ticket
+	t := policy.PeerTicket(id.Auth)
 	return MDSClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(id.Addresses),

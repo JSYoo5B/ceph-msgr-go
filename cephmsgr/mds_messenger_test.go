@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -909,15 +910,15 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 // ticket's global ID; a SESSION_RECONNECT (no target) and an MDS peer's
 // name are not bound.
 func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
-	if err := mdsCheckIdentity(messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS))}}); !errors.Is(err, messenger.ErrPeerIdentity) {
+	if err := mdsCheckIdentity(messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS))})}); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("ticket of another entity type", err)
 	}
-	bound := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), PeerID: 9, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42},
+	bound := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), PeerID: 9, Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42}),
 		Target: ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
 	if err := mdsCheckIdentity(bound); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("CLIENT_IDENT name other than the ticket's global ID", err)
 	}
-	bound.PeerType, bound.Ticket.EntityType = uint8(ceph.EntityTypeMgr), uint32(uint8(ceph.EntityTypeMgr))
+	bound.PeerType, bound.Auth = uint8(ceph.EntityTypeMgr), policy.TicketAuth(cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMgr)), GlobalID: 42})
 	if err := mdsCheckIdentity(bound); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("MGR CLIENT_IDENT name other than the ticket's global ID", err)
 	}
@@ -925,15 +926,15 @@ func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
 	if err := mdsCheckIdentity(bound); err != nil {
 		t.Fatal(err)
 	}
-	reconnect := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42}}
+	reconnect := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42})}
 	if err := mdsCheckIdentity(reconnect); err != nil {
 		t.Fatal("reconnect", err)
 	}
-	peer := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeMDS), PeerID: 1, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS)), GlobalID: 51}, Target: bound.Target}
+	peer := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeMDS), PeerID: 1, Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS)), GlobalID: 51}), Target: bound.Target}
 	if err := mdsCheckIdentity(peer); err != nil {
 		t.Fatal("MDS peer", err)
 	}
-	osd := messenger.AcceptedPeer{PeerType: 4, Ticket: cephx.PeerTicket{EntityType: 4}}
+	osd := messenger.AcceptedPeer{PeerType: 4, Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: 4})}
 	if err := mdsCheckIdentity(osd); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("OSD peer", err)
 	}

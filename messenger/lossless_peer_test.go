@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -50,7 +51,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// A reconnect presenting another client cookie.
 		r := reg()
 		link(r, linkReady, 5)
-		_, answer, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 3, globalSeq: 6, connectSeq: 2}, cephx.PeerTicket{})
+		_, answer, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 3, globalSeq: 6, connectSeq: 2}, PeerAuth{})
 		want := []byte{1}
 		if noReset {
 			want = []byte{0}
@@ -91,7 +92,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 // osdPeerPair is two harness endpoints under lossless_peer; b's dials fail
 // while down is set, so its queued messages wait for a's next CLIENT_IDENT.
 func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool) {
-	key := acceptTestKey(cephx.AES256K, seed)
+	key := messengertest.Key(cephx.AES256K, seed)
 	down = new(atomic.Bool)
 	a = newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NoResetCheck = true })
 	b = newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
@@ -225,7 +226,7 @@ func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 			return fmt.Sprint(m.Front[0]), nil
 		}
 	}
-	a, b := newMonEndpoint(t, 0, acceptTestKey(cephx.AES, 0x53), nil), newMonEndpoint(t, 1, acceptTestKey(cephx.AES, 0x53), decode)
+	a, b := newMonEndpoint(t, 0, messengertest.Key(cephx.AES, 0x53), nil), newMonEndpoint(t, 1, messengertest.Key(cephx.AES, 0x53), decode)
 	la := a.dial(t, b)
 	lb := b.published(t)
 	sendAcked(t, la, ping(7))

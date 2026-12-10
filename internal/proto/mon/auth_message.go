@@ -20,9 +20,6 @@ import (
 // The MON answers MAuth messages of one session in order and gives the reply
 // no transaction ID; matching a reply to its request is the caller's.
 
-// cephxProtocol is CEPH_AUTH_CEPHX.
-const cephxProtocol uint32 = 2
-
 // prioDefault is CEPH_MSG_PRIO_DEFAULT.
 const prioDefault uint16 = 127
 
@@ -30,7 +27,7 @@ const prioDefault uint16 = 127
 func AuthMessageRequest(payload []byte, monMapEpoch uint32) message.Message {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
-	e.U32(cephxProtocol)
+	e.U32(ceph.AuthMethodCephX)
 	e.Bytes(payload)
 	e.U32(monMapEpoch)
 	return message.Message{Type: ceph.AuthMessage, Version: 1, CompatVersion: 1, Priority: prioDefault, Front: e.Data}
@@ -68,7 +65,7 @@ func DecodeAuthReply(m message.Message, limit uint32) (AuthReply, error) {
 	if err := d.Done(); err != nil {
 		return AuthReply{}, fmt.Errorf("%w: invalid auth reply: %w", message.ErrFrame, err)
 	}
-	if r.Protocol != cephxProtocol {
+	if r.Protocol != ceph.AuthMethodCephX {
 		return AuthReply{}, fmt.Errorf("%w: auth reply protocol %d", message.ErrFrame, r.Protocol)
 	}
 	return r, nil

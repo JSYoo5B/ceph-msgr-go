@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -25,29 +26,9 @@ import (
 // send outcomes, bounds), not interoperability with a stock MON, which the
 // native MON-role tests cover.
 
-// noMonKeys is a MonKeyServer holding nothing: MON-peer tests never reach
-// AUTH_MODE_MON.
-type noMonKeys struct{}
-
-func (noMonKeys) StartSession(ceph.EntityName, uint64) (uint64, error) {
-	return 0, cephx.ErrMonAuthBusy
-}
-func (noMonKeys) Entity(ceph.EntityName) (cephx.MonEntitySecrets, bool) {
-	return cephx.MonEntitySecrets{}, false
-}
-func (noMonKeys) UsedPendingKey(ceph.EntityName) {}
-func (noMonKeys) ServiceSecret(uint32) (cephx.MonServiceSecret, bool) {
-	return cephx.MonServiceSecret{}, false
-}
-func (noMonKeys) ServiceSecretByID(uint32, uint64) (cephx.Key, bool) { return cephx.Key{}, false }
-func (noMonKeys) Caps(ceph.EntityName, uint32) (bool, string, bool)  { return false, "", false }
-func (noMonKeys) Rotating(ceph.EntityName) (cephx.RotatingSecrets, bool) {
-	return cephx.RotatingSecrets{}, false
-}
-
 // monPeerIdentity is the MON-peer identity check of the MON role.
 func monPeerIdentity(p AcceptedPeer) error {
-	if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
+	if ticketOf(p.Auth).EntityType != uint32(ceph.EntityTypeMon) || ticketOf(p.Auth).EntityID != "" || ticketOf(p.Auth).GlobalID != 0 {
 		return ErrPeerIdentity
 	}
 	return nil
@@ -134,7 +115,7 @@ func (e *monEndpoint) serve() {
 			policy := AcceptPolicy{
 				Self: 1, ServerID: e.rank, Addresses: []ceph.Address{e.addr},
 				Peers: map[uint8]AcceptPeerFeatures{1: {MonPeerFeatures, MonPeerRequiredFeatures}},
-				Mode:  CRCMode, MonSecret: func() (cephx.Key, bool) { return e.key, true }, MonKeys: noMonKeys{},
+				Mode:  CRCMode, Verifier: monPeerVerifier(func() (cephx.Key, bool) { return e.key, true }),
 				HandshakeLimit: 64 << 10, MessageLimit: 1 << 20, GlobalSeq: reg.NextGlobalSeq,
 				Authorize:     func(context.Context, AcceptedPeer) error { return nil },
 				CheckIdentity: monPeerIdentity, Lossless: reg,
@@ -211,7 +192,7 @@ func next(t *testing.T, l *Link) LinkMessage {
 }
 
 func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
-	key := acceptTestKey(cephx.AES256K, 0x41)
+	key := messengertest.Key(cephx.AES256K, 0x41)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	lb := b.published(t)
@@ -219,7 +200,7 @@ func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
 	if ia.Generation != 1 || ib.Generation != 1 || !ia.Dialed || ib.Dialed || ia.PeerID != 1 || ib.PeerID != 0 {
 		t.Fatalf("identities %+v %+v", ia, ib)
 	}
-	if ib.Ticket.EntityType != uint32(ceph.EntityTypeMon) || ib.Ticket.GlobalID != 0 || ia.Features != MonPeerFeatures || ib.Features != MonPeerFeatures {
+	if ticketOf(ib.Auth).EntityType != uint32(ceph.EntityTypeMon) || ticketOf(ib.Auth).GlobalID != 0 || ia.Features != MonPeerFeatures || ib.Features != MonPeerFeatures {
 		t.Fatalf("accepted identity %+v", ib)
 	}
 	sendAcked(t, la, ping(1))
@@ -253,7 +234,7 @@ func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
 }
 
 func TestLosslessFullResetFromARestartedAcceptor(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x42)
+	key := messengertest.Key(cephx.AES, 0x42)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	b.published(t)
@@ -285,7 +266,7 @@ func TestLosslessFullResetFromARestartedAcceptor(t *testing.T) {
 }
 
 func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
-	key := acceptTestKey(cephx.AES256K, 0x43)
+	key := messengertest.Key(cephx.AES256K, 0x43)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	a.dial(t, b)
 	lb := b.published(t)
@@ -326,7 +307,7 @@ func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
 // delivered under the default byte bound when nothing else is undelivered;
 // a second one behind it still overflows that bound.
 func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x45)
+	key := messengertest.Key(cephx.AES, 0x45)
 	a := newMonEndpoint(t, 0, key, nil)
 	b := newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
@@ -368,7 +349,7 @@ func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 // frame limit). The receiver here is the dialing side, as the Go
 // MON peer was.
 func TestLosslessOversizedInboundFrameEndsTheLink(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x46)
+	key := messengertest.Key(cephx.AES, 0x46)
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.MessageLimit = 128 << 10 })
 	b := newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
@@ -396,7 +377,7 @@ func TestLosslessOversizedInboundFrameEndsTheLink(t *testing.T) {
 }
 
 func TestLosslessBoundsAndClose(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x44)
+	key := messengertest.Key(cephx.AES, 0x44)
 	a := newMonEndpoint(t, 0, key, nil)
 	b := newMonEndpoint(t, 1, key, func(c *LosslessConfig) { c.MaxInboundMessages = 1 })
 	la := a.dial(t, b)
@@ -426,7 +407,7 @@ func TestLosslessBoundsAndClose(t *testing.T) {
 }
 
 func TestLosslessClosedLinkFinishesQueuedAsNotSent(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x45)
+	key := messengertest.Key(cephx.AES, 0x45)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	b.published(t)
@@ -501,7 +482,7 @@ func TestLosslessDecisions(t *testing.T) {
 		l := link(r, c.peer, c.state, c.cc, c.sc, c.cs, c.pgs)
 		l.replacing = c.replacing
 		c.rc.addresses = []ceph.Address{c.peer}
-		claim, answer, err := r.reconnect(c.rc, cephx.PeerTicket{})
+		claim, answer, err := r.reconnect(c.rc, PeerAuth{})
 		if err != nil || (claim != nil) != c.claimed || answer.tag != c.tag || string(answer.payload) != string(c.payload) {
 			t.Errorf("%s: claim %v answer %+v err %v", c.name, claim != nil, answer, err)
 		}
@@ -555,7 +536,7 @@ func allocatedBytes(f func()) uint64 {
 // copied only after admission), and the slot it was refused for is free
 // again once the queue drains.
 func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x46)
+	key := messengertest.Key(cephx.AES, 0x46)
 	var unreachable atomic.Bool
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) {
 		c.MaxQueued = 1
@@ -615,7 +596,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 // nothing, and the written message is requeued by the fault and delivered
 // once after the reconnect.
 func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
-	key := acceptTestKey(cephx.AES, 0x47)
+	key := messengertest.Key(cephx.AES, 0x47)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	lb := b.published(t)
@@ -703,7 +684,7 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	l.outSeq, l.queue = 2, []*Outbound{requeued}
 	l.mu.Unlock()
 	rc := reconnectRequest{addresses: []ceph.Address{peer}, clientCookie: 1, globalSeq: 6, connectSeq: 2, messageSeq: 4}
-	if claim, _, err := r.reconnect(rc, cephx.PeerTicket{}); claim != nil || !errors.Is(err, message.ErrFrame) {
+	if claim, _, err := r.reconnect(rc, PeerAuth{}); claim != nil || !errors.Is(err, message.ErrFrame) {
 		t.Fatalf("reconnect acknowledging 4: claim %v, %v", claim != nil, err)
 	}
 	l.mu.Lock()

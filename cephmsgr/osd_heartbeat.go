@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"net"
 	"net/netip"
@@ -290,11 +291,11 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 		daemon: o, limits: limits, listener: options.Listener, what: "heartbeat",
 		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers:   map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
-			Mode:    mode,
-			Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
+			Peers:          map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
+			Mode:           mode,
+			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.nextGlobalSeq, ReportOSDIdentity: true,
+			GlobalSeq: d.nextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
 		},
 		identify: l.identity,
 		admit:    checkOSDPeerID,
@@ -328,10 +329,10 @@ func checkOSDPeerID(peer messenger.AcceptedPeer) error {
 }
 
 func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remote netip.AddrPort) OSDHeartbeatIdentity {
-	t := peer.Ticket
+	t := policy.PeerTicket(peer.Auth)
 	return OSDHeartbeatIdentity{
 		Channel: l.options.Channel, Accepted: true, Generation: peer.ServerGlobalSeq,
-		PeerID: int32(peer.PeerID), IdentityBound: peer.IdentityBound,
+		PeerID: int32(peer.PeerID), IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,

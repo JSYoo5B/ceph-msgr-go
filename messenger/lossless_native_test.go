@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 // TestLosslessFramesMatchNativeAssembly compares the frames of a lossless
@@ -92,7 +90,7 @@ func TestLosslessFramesMatchNativeAssembly(t *testing.T) {
 		link.state, link.clientCookie, link.serverCookie, link.connectSeq, link.peerGlobalSeq = c.state, c.cc, c.sc, c.cs, c.pgs
 		link.identity.Generation, link.established, link.inSeq = 1, true, 41
 		c.rc.addresses = []ceph.Address{high}
-		claim, answer, err := reg.reconnect(c.rc, cephx.PeerTicket{})
+		claim, answer, err := reg.reconnect(c.rc, PeerAuth{})
 		if err != nil {
 			t.Fatal(name, err)
 		}

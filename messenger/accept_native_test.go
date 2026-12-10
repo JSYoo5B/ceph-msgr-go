@@ -27,6 +27,7 @@ func TestAcceptFramesMatchNativeAssembly(t *testing.T) {
 		socketPeer: ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.20:51234")},
 		peer:       AcceptedPeer{ServerGlobalSeq: 1},
 		masks:      AcceptPeerFeatures{MgrOSDPeerFeatures, MgrOSDPeerRequiredFeatures},
+		verifier:   testVerifier{},
 	}
 	payload := []byte{1, 2, 3}
 	for name, frame := range map[string]transport.Frame{
