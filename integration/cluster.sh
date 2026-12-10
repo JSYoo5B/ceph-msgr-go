@@ -88,9 +88,11 @@ for path in sys.argv[1:]:
 PY
     log_sentinel=$(python3 -c 'import uuid; print("ceph-msgr-log-oracle-" + uuid.uuid4().hex)')
     printf '%s\n' "$log_sentinel" > /out/log-oracle-sentinel.txt
-    timeout 5 ceph -c "$root/ceph.conf" -n client.test -k "$keyring" -m "$tell_monitors" log "$log_sentinel"
-    timeout 3 ceph -c "$root/ceph.conf" -n client.test -k "$keyring" -m "$tell_monitors" log last 20 --format json > "$root/log-oracle-tail.json"
-    python3 /out/log_oracle.py /out "$root/log-oracle-tail.json"
+    # One librados session appends and reads at one MON (tools/log_oracle.py):
+    # separate CLI processes each hunt their own MON, and a peon that has not
+    # yet applied the confirmed commit answers `log last` without the entry.
+    # Python mon_command ignores its timeout argument; this one bounds both.
+    timeout 10 python3 /out/log_oracle.py /out "$root"
     timeout 15 python3 /out/command_oracle.py "$root" /out 0 initial
 fi
 if test "$osd_fixture" = 1; then

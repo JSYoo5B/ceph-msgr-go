@@ -9,7 +9,7 @@ SENTINEL = "ceph-msgr-log-oracle-" + "a" * 32
 
 
 def native_entry():
-    # Independently specified pinned LogEntry.dump fields. A native CLI
+    # Independently specified pinned LogEntry.dump fields. A native client
     # source can retain unknown rank (-1), rendered as client.?.
     return {"name": "client.test", "rank": "client.?",
             "addrs": {"addrvec": [{"type": "any", "addr": "[::1]:0", "nonce": 29}]},
@@ -87,6 +87,73 @@ class NativeLogOracleTests(unittest.TestCase):
                 self.check([native_entry()], sentinel)
             self.assertNotIn("secret-key-sentinel", str(error.exception))
 
+
+class LaggingMonitors:
+    """MONs where only the MON that confirmed an append has applied it yet.
+
+    A Session is one client's MON session; a read at any other MON misses the
+    entry, which is the startup race of two separately hunting clients."""
+
+    def __init__(self, entry):
+        self.entry = entry
+        self.applied = set()
+
+
+class Session:
+    def __init__(self, monitors, mon):
+        self.monitors, self.mon, self.calls = monitors, mon, []
+
+    def mon_command(self, command, inbuf, timeout=0, target=None):
+        request = json.loads(command)
+        self.calls.append((request, inbuf, target))
+        if target is not None:
+            # Pinned librados sends a named target as a Tell to the MON's
+            # admin socket, which has no log command.
+            return -22, b"", "invalid command"
+        if request["prefix"] == "log":
+            self.monitors.applied.add(self.mon)
+            return 0, b"", ""
+        entries = [self.monitors.entry] if self.mon in self.monitors.applied else []
+        return 0, json.dumps(entries).encode(), ""
+
+
+class NativeTailTests(unittest.TestCase):
+    def test_append_and_tail_use_one_session(self):
+        session = Session(LaggingMonitors(native_entry()), "b")
+        data = log_oracle.native_tail(session, SENTINEL)
+        self.assertEqual(log_oracle.select_entry(data, SENTINEL)["entry"], native_entry())
+        self.assertEqual(session.calls, [
+            ({"prefix": "log", "logtext": [SENTINEL]}, b"", None),
+            ({"prefix": "log last", "num": 20, "channel": "cluster", "format": "json"}, b"", None),
+        ])
+
+    def test_read_from_another_mon_is_what_the_oracle_rejects(self):
+        # The startup failure: the append confirmed through one client's MON,
+        # the tail read by another client at a MON that has not applied it.
+        monitors = LaggingMonitors(native_entry())
+        Session(monitors, "b").mon_command(json.dumps({"prefix": "log", "logtext": [SENTINEL]}), b"")
+        _, data, _ = Session(monitors, "c").mon_command(json.dumps({"prefix": "log last"}), b"")
+        with self.assertRaisesRegex(ValueError, "exactly one sentinel entry"):
+            log_oracle.select_entry(data, SENTINEL)
+
+    def test_command_errors_and_invalid_sentinel_send_nothing_further(self):
+        for failing in ("log", "log last"):
+            with self.subTest(failing=failing):
+                session = Session(LaggingMonitors(native_entry()), "a")
+                answer = session.mon_command
+
+                def refuse(command, inbuf, timeout=0, target=None):
+                    code, data, status = answer(command, inbuf, timeout, target)
+                    return (-22 if json.loads(command)["prefix"] == failing else code), data, status
+
+                session.mon_command = refuse
+                with self.assertRaises(ValueError):
+                    log_oracle.native_tail(session, SENTINEL)
+                self.assertEqual(len(session.calls), 1 if failing == "log" else 2)
+        session = Session(LaggingMonitors(native_entry()), "a")
+        with self.assertRaises(ValueError):
+            log_oracle.native_tail(session, "secret-key-sentinel")
+        self.assertEqual(session.calls, [])
 
 if __name__ == "__main__":
     unittest.main()

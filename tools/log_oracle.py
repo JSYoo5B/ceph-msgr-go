@@ -1,8 +1,32 @@
 #!/usr/bin/env python3
-"""Select one independently generated native Ceph cluster-log entry.
+"""Append and select one independently generated native Ceph cluster-log entry.
 
 Development-only: retain no other cluster logs or credentials in diagnostics.
 The schema comes from pinned LogEntry.dump, not this project's wire decoder.
+
+One librados handle sends the ``log`` append and then the ``log last`` read
+over its one MON session, so the MON that confirmed the append answers the
+read. Pinned Ceph v20.2.4 serves ``log last`` from whichever MON receives it
+(LogMonitor::preprocess_command, src/mon/LogMonitor.cc), and a client
+command carries version 0, so PaxosService::dispatch (src/mon/PaxosService.cc)
+does not hold it until that MON has applied a newer LogMonitor commit. A
+separate client hunts its own MON (MonClient::_add_conns,
+src/mon/MonClient.cc) and can reach a peon that has not yet applied the
+commit the ``log`` reply already confirmed. The MON of the session has
+applied that commit before the reply leaves it: as leader, Paxos::commit_finish
+(src/mon/Paxos.cc) refreshes the services, which sends the reply and applies
+the new entries, in one dispatch under the monitor lock that no later request
+can enter; as a peon, the leader sends the commit and then the routed reply
+over the one leader connection, and the peon applies the commit
+(Paxos::handle_commit) before it relays the reply. Only a session fault
+between the commands moves the read to another MON (MonClient resends on its
+new session); the exactly-one check still refuses a missing or repeated
+entry. A named-target ``mon_command`` is no
+alternative: it is a Tell (MCommand) that the MON hands to its admin socket,
+which has no ``log`` command.
+
+Run under an external timeout: pinned Python mon_command ignores its timeout
+argument.
 """
 
 import json
@@ -12,13 +36,31 @@ import sys
 
 
 LIMIT = 1024 * 1024
+TAIL = 20
+
+
+def check_sentinel(sentinel):
+    if not re.fullmatch(r"ceph-msgr-log-oracle-[0-9a-f]{32}", sentinel):
+        raise ValueError("invalid native log oracle sentinel")
+
+
+def native_tail(client, sentinel):
+    """Append the sentinel and read the cluster-channel tail on one session."""
+    check_sentinel(sentinel)
+    code, _, _ = client.mon_command(json.dumps({"prefix": "log", "logtext": [sentinel]}), b"")
+    if code != 0:
+        raise ValueError("native log oracle append returned code " + str(code))
+    code, data, _ = client.mon_command(
+        json.dumps({"prefix": "log last", "num": TAIL, "channel": "cluster", "format": "json"}), b"")
+    if code != 0:
+        raise ValueError("native log oracle tail returned code " + str(code))
+    return data
 
 
 def select_entry(data, sentinel):
     if len(data) > LIMIT:
         raise ValueError("native log oracle exceeds its metadata limit")
-    if not re.fullmatch(r"ceph-msgr-log-oracle-[0-9a-f]{32}", sentinel):
-        raise ValueError("invalid native log oracle sentinel")
+    check_sentinel(sentinel)
     try:
         entries = json.loads(data)
     except (ValueError, UnicodeError):
@@ -53,12 +95,16 @@ def select_entry(data, sentinel):
 
 
 def main():
-    root = pathlib.Path(sys.argv[1])
-    sentinel = (root / "log-oracle-sentinel.txt").read_text().strip()
-    with pathlib.Path(sys.argv[2]).open("rb") as source:
-        data = source.read(LIMIT + 1)
+    output = pathlib.Path(sys.argv[1])
+    fixture_root = pathlib.Path(sys.argv[2])
+    sentinel = (output / "log-oracle-sentinel.txt").read_text().strip()
+    import rados
+
+    with rados.Rados(name="client.test", conffile=str(fixture_root / "ceph.conf"),
+                     conf={"keyring": str(fixture_root / "keyring")}) as client:
+        data = native_tail(client, sentinel)
     oracle = select_entry(data, sentinel)
-    (root / "log-oracle.json").write_text(json.dumps(oracle, indent=2) + "\n")
+    (output / "log-oracle.json").write_text(json.dumps(oracle, indent=2) + "\n")
 
 
 if __name__ == "__main__":
