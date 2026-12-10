@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
@@ -113,7 +114,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 				t.Fatal("reply identity or raw output was discarded", got.reply)
 			}
 			if tc.invalid {
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.Is(got.err, ErrOSDRedirect) {
 					t.Fatal("invalid reply accepted as completed result", got.err)
 				}

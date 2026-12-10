@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sort"
 	"testing"
 	"time"
@@ -147,7 +148,7 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	} {
 		_, err := list(route, &tc.filter)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
 			t.Fatal(name, "expected a known refusal", tc.code, err)
 		}

@@ -72,8 +72,8 @@ import (
 // Outcomes. As for OSDConnection.Request: an OSD result code below zero is
 // an OSDError with the reply (OSDBlocklisted, -108, once the MON
 // blocklisted the daemon's address vector, as MDSMonitor::fail_mds_gid
-// does), a failure before the request's frame was written wraps ErrNotSent,
-// and a loss after its write started is an OutcomeUnknownError: the OSD
+// does), a failure before the request's frame was written wraps messenger.ErrNotSent,
+// and a loss after its write started is an messenger.OutcomeUnknownError: the OSD
 // may have executed it. Inbound messages that answer no request (MOSDMap
 // the OSD shares, MOSDBackoff) are delivered raw in arrival order through
 // Next, bounded by MaxInboundBytes; overflow ends the session with
@@ -153,7 +153,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	}
 	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -163,9 +163,9 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 		KeepaliveTimeout: d.options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take}
 	s.session = messenger.New(transport, config, s.receive, func(error) {})
 	if !d.adopt(s.session) {
-		s.session.Fail(ErrClosed)
+		s.session.Fail(messenger.ErrClosed)
 		s.session.Wait()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	return s, nil
 }
@@ -207,16 +207,16 @@ func (s *MDSObjectSession) Next(ctx context.Context) (MDSControlMessage, error) 
 }
 
 // Close ends the session and joins its workers. A request whose frame
-// write had started ends with an OutcomeUnknownError.
+// write had started ends with an messenger.OutcomeUnknownError.
 func (s *MDSObjectSession) Close() error {
-	s.session.Fail(ErrClosed)
+	s.session.Fail(messenger.ErrClosed)
 	s.session.Wait()
 	return nil
 }
 
 // Request sends one object operation vector of the part-3 subset (see the
 // section above) and returns the OSD's reply. ctx governs the local wait;
-// its cancellation after the write started yields an OutcomeUnknownError,
+// its cancellation after the write started yields an messenger.OutcomeUnknownError,
 // never a remote cancellation.
 func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSDReply, error) {
 	var result OSDReply
@@ -275,7 +275,7 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	reply, err := s.session.Call(ctx, m)
 	result.Submission = OSDSubmission{Transaction: reply.Transaction, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
 	if err != nil {
-		if cause := s.session.Err(); errors.Is(err, ErrNotSent) && ctx.Err() == nil && cause != nil {
+		if cause := s.session.Err(); errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && cause != nil {
 			return result, mdsPeerExpired(cause)
 		}
 		return result, err
@@ -292,7 +292,7 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
 		s.session.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
 		return result, ErrOSDRedirect

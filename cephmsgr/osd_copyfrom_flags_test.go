@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -57,7 +58,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			tc.edit(&input.Operations[0].CopyFrom)
 			if tc.refusal != nil {
 				r, err := o.Request(ctx, input)
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, tc.refusal) || errors.As(err, &unknown) || r.Transaction != 0 || r.Submission != (OSDSubmission{}) {
 					t.Fatal("refused copy flag was submitted", r, err)
 				}
@@ -98,7 +99,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if tc.badEcho {
 				if !errors.As(got.e, &unknown) {
 					t.Fatal("a changed flag echo was accepted", got.e)

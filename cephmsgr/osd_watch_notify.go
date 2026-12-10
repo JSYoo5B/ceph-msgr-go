@@ -127,7 +127,7 @@ func (o *OSDConnection) newWatchStream(request OSDRequest, options OSDWatchOptio
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
 	if c.core.Closed || o.closed || o.session == nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if err := o.session.Err(); err != nil {
 		return nil, err
@@ -255,13 +255,13 @@ func (w *OSDWatch) Ping(ctx context.Context, epoch uint32) (OSDReply, error) {
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
-// successful server reply, which confirms the removal. An OutcomeUnknownError
+// successful server reply, which confirms the removal. An messenger.OutcomeUnknownError
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
 func (w *OSDWatch) Unwatch(ctx context.Context, epoch uint32) (OSDReply, error) {
 	r, err := w.perform(ctx, epoch, OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: w.cookie, Action: OSDWatchUnwatch}})
 	if err == nil {
-		w.finish(ErrClosed)
+		w.finish(messenger.ErrClosed)
 	}
 	return r, err
 }
@@ -294,11 +294,11 @@ func (w *OSDWatchStream) finish(err error) {
 }
 
 // Close ends local delivery for this cookie. Accepted events still drain;
-// ErrClosed then becomes the terminal cause only when no earlier cause, such
+// messenger.ErrClosed then becomes the terminal cause only when no earlier cause, such
 // as ErrOSDWatchOverflow or a session failure, was recorded. Close sends no
 // remote UNWATCH or ACK and says nothing about the watch on the OSD: only a
 // successful OSDWatch.Unwatch confirms its removal. It always returns nil.
-func (w *OSDWatchStream) Close() error { w.finish(ErrClosed); return nil }
+func (w *OSDWatchStream) Close() error { w.finish(messenger.ErrClosed); return nil }
 
 // Next consumes one event at most once, including with concurrent waiters.
 // Canceling the local wait consumes nothing and sends no remote operation.

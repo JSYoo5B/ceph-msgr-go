@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"math"
 	"os"
@@ -376,7 +377,7 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 			native := nativeOmapRead(t, ctx, base, "observe", input)
 			reply, err := connection.Request(ctx, request)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if tc.missing {
 				if native.Vector.Aggregate != -2 || !errors.As(err, &server) || server.Code != -2 || errors.As(err, &unknown) {
 					t.Fatal("missing object native-known refusal differs", native.Vector.Aggregate, err)

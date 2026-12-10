@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	zeroBudget, frameBudget := header, header
 	zeroBudget.Omap.MaxOutputBytes, frameBudget.Omap.MaxOutputBytes = 0, c.options.MaxFrameSize+1
 	check("header zero budget", osd.ErrRequest, zeroBudget)
-	check("header frame budget", ErrLimitExceeded, frameBudget)
+	check("header frame budget", messenger.ErrLimitExceeded, frameBudget)
 	for _, edit := range []func(*OSDOperation){
 		func(op *OSDOperation) { op.Omap.StartAfter = "a" },
 		func(op *OSDOperation) { op.Omap.Keys = []string{} },
@@ -87,8 +88,8 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	check("clear header variant", osd.ErrRequest, OSDOperation{Code: OSDClearOmap, Omap: OSDOmapInput{Header: []byte{}}})
 	check("non-OMAP entries variant", osd.ErrRequest, OSDOperation{Code: OSDStat, Omap: OSDOmapInput{Entries: []OSDOmapEntry{}}})
 	check("non-OMAP header variant", osd.ErrRequest, OSDOperation{Code: OSDStat, Omap: OSDOmapInput{Header: []byte{}}})
-	check("large header", ErrLimitExceeded, OSDOperation{Code: OSDSetOmapHeader, Omap: OSDOmapInput{Header: make([]byte, c.options.MaxFrameSize)}})
-	check("large value", ErrLimitExceeded, OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k", Value: make([]byte, c.options.MaxFrameSize)}}}})
+	check("large header", messenger.ErrLimitExceeded, OSDOperation{Code: OSDSetOmapHeader, Omap: OSDOmapInput{Header: make([]byte, c.options.MaxFrameSize)}})
+	check("large value", messenger.ErrLimitExceeded, OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k", Value: make([]byte, c.options.MaxFrameSize)}}}})
 	failOK := clear
 	failOK.Flags = OSDFailOK
 	for _, ops := range [][]OSDOperation{{set, header}, {setHeader, header}, {failOK, osdOmapOp(OSDGetOmapKeys)}, {remove, {Code: OSDStat}, osdOmapOp(OSDGetOmapValuesByKeys)}} {
@@ -104,11 +105,11 @@ func TestOSDOmapEntryPreBoundRejectsImpossibleMaps(t *testing.T) {
 	if err := osdOmapEntryBound([]OSDOperation{{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: entries[:8]}}}, 64); err != nil {
 		t.Fatal("encodable entry count rejected by the pre-bound", err)
 	}
-	if err := osdOmapEntryBound([]OSDOperation{{Code: OSDStat}, {Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: entries}}}, 64); !errors.Is(err, ErrLimitExceeded) {
+	if err := osdOmapEntryBound([]OSDOperation{{Code: OSDStat}, {Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: entries}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("impossible entry count was copied before encoding", err)
 	}
 	shared := OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: entries[:5]}}
-	if err := osdOmapEntryBound([]OSDOperation{shared, shared}, 64); !errors.Is(err, ErrLimitExceeded) {
+	if err := osdOmapEntryBound([]OSDOperation{shared, shared}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("per-operation bound let a vector copy an impossible request-wide entry count", err)
 	}
 }
@@ -221,7 +222,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
 				t.Fatal("OMAP mutation identity or raw partial reply lost", got.reply, got.err)
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			switch {
 			case tc.invalid:
@@ -302,7 +303,7 @@ func TestOSDOmapMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 		m := peer.next(t)
 		cancel()
 		got := <-finished
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != m.Transaction || got.reply.Submission.ClientIncarnation != 13 || got.reply.Transaction != 0 || len(got.reply.RawFront) != 0 {
 			t.Fatalf("OMAP mutation submission/reply distinction lost: %+v %v", got.reply, got.err)
 		}

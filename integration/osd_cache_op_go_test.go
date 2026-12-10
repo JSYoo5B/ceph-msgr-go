@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -212,7 +213,7 @@ func cacheOpGoCallerAccounting(a cacheOpGoLostFlushAccount) error {
 // flush: an OutcomeUnknownError caused by cancellation, the original
 // submission identity, and no fabricated terminal reply.
 func cacheOpGoLostFlushUnknown(reply cephmsgr.OSDReply, err error, globalID uint64, epoch uint32) error {
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("withheld flush ended with %v, want OutcomeUnknownError from cancellation", err)
 	}
@@ -339,7 +340,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		}
 		reply, err := o.Request(ctx, request)
 		entry := cacheOpGoRecord{Label: label, Route: r, Request: request, Reply: reply}
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		entry.Unknown = errors.As(err, &unknown)
 		if err != nil {
 			entry.Error = err.Error()
@@ -574,7 +575,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			}
 			cancelCall()
 			got := <-finished
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			lostReceipt["submission"], lostReceipt["error"], lostReceipt["unknown_outcome"] = got.reply.Submission, fmt.Sprint(got.err), errors.As(got.err, &unknown)
 			if err := cacheOpGoLostFlushUnknown(got.reply, got.err, globalID, r.Epoch); err != nil {
 				t.Fatal(err)
@@ -751,7 +752,7 @@ func TestCacheOpGoLostFlushClaims(t *testing.T) {
 	}
 
 	identity := cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{Transaction: 7, GlobalID: 42, MapEpoch: 28}}
-	canceled := &cephmsgr.OutcomeUnknownError{Cause: context.Canceled}
+	canceled := &messenger.OutcomeUnknownError{Cause: context.Canceled}
 	if err := cacheOpGoLostFlushUnknown(identity, canceled, 42, 28); err != nil {
 		t.Fatal("withheld flush outcome refused", err)
 	}
@@ -764,7 +765,7 @@ func TestCacheOpGoLostFlushClaims(t *testing.T) {
 		err   error
 	}{
 		"plain cancellation":        {identity, context.Canceled},
-		"keepalive cause":           {identity, &cephmsgr.OutcomeUnknownError{Cause: cephmsgr.ErrKeepaliveTimeout}},
+		"keepalive cause":           {identity, &messenger.OutcomeUnknownError{Cause: messenger.ErrKeepaliveTimeout}},
 		"nil error":                 {identity, nil},
 		"fabricated terminal reply": {fabricated, canceled},
 		"lost transaction":          {lostTID, canceled},

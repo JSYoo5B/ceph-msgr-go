@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -92,7 +93,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 	var observations []namedMgrGoObservation
 	record := func(action, target string, result ceph.Result, err error, s cephmsgr.State) {
 		item := namedMgrGoObservation{Action: action, Target: target, Result: result, ClientID: s.GlobalID, FSID: s.FSID.String(), Manager: namedMgrNativeMap{s.Manager.MapEpoch, s.Manager.Name, s.Manager.GlobalID, s.Manager.Available}, Endpoint: s.Manager.Endpoint, AuthExpires: s.AuthTicket.Expires, MgrExpires: s.MgrTicket.Expires, Closed: s.Closed}
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		item.Unknown = errors.As(err, &unknown)
 		if err != nil {
 			item.Error = err.Error()
@@ -133,7 +134,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		for _, n := range []string{"__missing_named_mgr__", "mgr." + name, "*", "0"} {
 			result, err := c.MgrTellTo(ctx, n, version)
 			record("nonactive-name-refusal", n, result, err, c.Snapshot())
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, cephmsgr.ErrManagerNotFound) || errors.As(err, &unknown) {
 				t.Fatal(n, err)
 			}
@@ -171,7 +172,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		result, err = readonly.MgrTellTo(ctx, name, version)
 		record("readonly-command-denial", name, result, err, readonly.Snapshot())
 		var auth *ceph.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if result.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || server.Message != result.Message {
 			t.Fatal(result, err)
 		}
@@ -414,7 +415,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		})
 		_, err = c.MgrTellTo(ctx, name, version)
 		record("old-name-after-failover", name, ceph.Result{}, err, c.Snapshot())
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if (!errors.Is(err, cephmsgr.ErrManagerNotFound) && !errors.Is(err, cephmsgr.ErrManagerNotActive)) || errors.As(err, &unknown) {
 			t.Fatal("old named target substituted replacement", err)
 		}
@@ -453,7 +454,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		record("client-closed", name, ceph.Result{}, nil, c.Snapshot())
-		if _, err := c.MgrTellTo(ctx, name, version); !errors.Is(err, cephmsgr.ErrClosed) {
+		if _, err := c.MgrTellTo(ctx, name, version); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal(err)
 		}
 	})

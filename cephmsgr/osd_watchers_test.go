@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -114,7 +115,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 					t.Fatal(got.err)
 				}
 			default:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("invalid listing completed", got.err)
 				}
@@ -216,7 +217,7 @@ func TestOSDWatcherPendingCancellationAndCloseDoNotReplay(t *testing.T) {
 			}
 			select {
 			case got := <-done:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != sent.Transaction {
 					t.Fatal("pending listing lost identity/cause", got.err)
 				}

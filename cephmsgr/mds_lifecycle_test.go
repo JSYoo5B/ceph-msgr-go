@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"net"
 	"net/netip"
@@ -60,7 +61,7 @@ func mdsCheckSubmission(t *testing.T, m *MDSConnection, sent message.Message, re
 }
 
 func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
-	c, peers, ctx, dials := mdsTestClient(t, SecureMode)
+	c, peers, ctx, dials := mdsTestClient(t, messenger.SecureMode)
 	if c.core.Auth.Services() != ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS || c.options.EnableOSD || c.options.EnableMDSMaps || c.Snapshot().MDSTicket.Expires.IsZero() {
 		t.Fatal("MDS opt-in copied unrelated services or lost ticket metadata")
 	}
@@ -161,12 +162,12 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := mdsAwaitOutcome(t, ctx, first)
-	var unknown *OutcomeUnknownError
-	if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrClosed) {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(got.err, &unknown) || !errors.Is(got.err, messenger.ErrClosed) {
 		t.Fatal("Close lost sent outcome", got.err)
 	}
 	mdsCheckSubmission(t, m, sent, got.result)
-	if r, e := m.Command(ctx, ceph.Command{Input: make([]byte, 1024)}); !errors.Is(e, ErrClosed) || r.Submission != (MDSCommandSubmission{}) {
+	if r, e := m.Command(ctx, ceph.Command{Input: make([]byte, 1024)}); !errors.Is(e, messenger.ErrClosed) || r.Submission != (MDSCommandSubmission{}) {
 		t.Fatal("closed MDS command processed input", r, e)
 	}
 	if dials.Load() != 1 {
@@ -186,7 +187,7 @@ func TestMDSCommandCancellationConsumesOnlyLocalWait(t *testing.T) {
 	sent := peer.next(t)
 	cancel()
 	got := mdsAwaitOutcome(t, ctx, first)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) {
 		t.Fatal(got.err)
 	}
@@ -208,7 +209,7 @@ func TestMDSTerminalLossNeverReconnectsOrReplays(t *testing.T) {
 	sent := peer.next(t)
 	peer.conn.Close()
 	got := mdsAwaitOutcome(t, ctx, done)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) {
 		t.Fatal(got.err)
 	}
@@ -242,8 +243,8 @@ func TestMDSClientCloseJoinsPendingCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := mdsAwaitOutcome(t, ctx, pending)
-	var unknown *OutcomeUnknownError
-	if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrClosed) {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(got.err, &unknown) || !errors.Is(got.err, messenger.ErrClosed) {
 		t.Fatal(got.err)
 	}
 	mdsCheckSubmission(t, m, sent, got.result)
@@ -252,7 +253,7 @@ func TestMDSClientCloseJoinsPendingCommand(t *testing.T) {
 	default:
 		t.Fatal("Client.Close returned before MDS terminal")
 	}
-	if _, err := c.OpenMDS(ctx, MDSTarget{}); !errors.Is(err, ErrClosed) {
+	if _, err := c.OpenMDS(ctx, MDSTarget{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal(err)
 	}
 }
@@ -319,7 +320,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			}
 			if changedID {
 				got := mdsAwaitOutcome(t, ctx, pending)
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrMDSIdentityChanged) {
 					t.Fatal(got.err)
 				}
@@ -354,7 +355,7 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 			t.Fatal(limit)
 		}
 	}
-	c, peers, ctx, dials := mdsTestClient(t, SecureMode)
+	c, peers, ctx, dials := mdsTestClient(t, messenger.SecureMode)
 	c.core.Mu.Lock()
 	c.mdsConns().conns.Generation = math.MaxUint64
 	c.core.Mu.Unlock()
@@ -371,7 +372,7 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 	peer := mdsNextPeer(t, ctx, peers)
 	c.mdsConns().next.Store(math.MaxUint64)
 	result, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) || result.Submission.Transaction != 0 {
 		t.Fatal("TID exhaustion not a known unsent outcome", result, err)
 	}
@@ -392,7 +393,7 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 	for _, closing := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancel-setup", true: "client-close"}[closing], func(t *testing.T) {
-			c, _, ctx, _ := mdsTestClient(t, SecureMode)
+			c, _, ctx, _ := mdsTestClient(t, messenger.SecureMode)
 			started := make(chan struct{})
 			c.core.Config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				close(started)
@@ -426,7 +427,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 			case err := <-first:
 				want := context.Canceled
 				if closing {
-					want = ErrClosed
+					want = messenger.ErrClosed
 				}
 				if !errors.Is(err, want) {
 					t.Fatal(err, want)
@@ -442,7 +443,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 			}
 		})
 	}
-	c, peers, ctx, _ := mdsTestClient(t, SecureMode)
+	c, peers, ctx, _ := mdsTestClient(t, messenger.SecureMode)
 	setup, cancel := context.WithCancel(ctx)
 	m, err := c.OpenMDS(setup, MDSTarget{7, 0, "192.0.2.1:6805/0"})
 	if err != nil {
@@ -461,7 +462,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 	for _, kind := range []string{"rank", "nonce", "lossy", "authentication-global-id"} {
 		t.Run(kind, func(t *testing.T) {
-			c, _, ctx, _ := mdsTestClient(t, SecureMode)
+			c, _, ctx, _ := mdsTestClient(t, messenger.SecureMode)
 			var attempts int
 			c.core.Config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				if err := ctx.Err(); err != nil {

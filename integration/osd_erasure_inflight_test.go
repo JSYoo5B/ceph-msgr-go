@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
 	"net/netip"
@@ -366,7 +367,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 			cancelCall()
 			lost = <-finished
 		}
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		var server *cephmsgr.OSDError
 		sub := lost.reply.Submission
 		t.Logf("first attempt ended by %s: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",

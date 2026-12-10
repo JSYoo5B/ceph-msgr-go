@@ -84,9 +84,9 @@ func publicServiceMap(m mgr.ServiceMap) ServiceMap {
 // whose raw size plus 512 bytes exceeds MaxBufferedBytes ends only this watch
 // with ErrServiceMapOverflow; the MON session stays admitted. A frame above
 // Options.MaxFrameSize (front plus 41 header bytes) fails the MON session with
-// ErrLimitExceeded. A map with more than 65536 services, daemons per service,
+// messenger.ErrLimitExceeded. A map with more than 65536 services, daemons per service,
 // or metadata or task-status entries per daemon fails the MON session with
-// ErrLimitExceeded and ErrMalformedMessage. Native Ceph has no such count cap:
+// messenger.ErrLimitExceeded and ErrMalformedMessage. Native Ceph has no such count cap:
 // v20.2.4 DaemonServer::handle_open copies a client's metadata unchecked and
 // ServiceMap::encode writes 32-bit counts (ceph/ceph/blob/v20.2.4/src/mgr/ServiceMap.cc).
 // After a session failure the watch reports that error, the client reconnects
@@ -124,7 +124,7 @@ func (c *Client) WatchServiceMap(ctx context.Context, options ServiceMapOptions)
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	limit := options.MaxBufferedBytes
 	if limit == 0 {
@@ -139,7 +139,7 @@ func (c *Client) WatchServiceMap(ctx context.Context, options ServiceMapOptions)
 	if c.core.Closed {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if c.monWatches().serviceMap != nil {
 		c.core.Mu.Unlock()

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -113,7 +114,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	gate.unblock()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("unsent held read lost its known cancellation", err)
 		}
@@ -214,7 +215,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || !restricted.Snapshot().Monitor.Ready || restricted.Snapshot().AuthRejection != nil || restricted.Snapshot().Manager.Ready {
 			t.Fatal("restricted account was not independently denied a general MON read command", result.Code, err)
 		}
@@ -315,7 +316,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	}
 	for accepted := 0; ; accepted++ {
 		_, err := stream.Next(ctx)
-		if errors.Is(err, cephmsgr.ErrClosed) {
+		if errors.Is(err, messenger.ErrClosed) {
 			break
 		}
 		if err != nil || accepted >= 1 {
@@ -324,14 +325,14 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	}
 	stream.Close()
 	for range 2 {
-		if _, err := stream.Next(ctx); !errors.Is(err, cephmsgr.ErrClosed) {
+		if _, err := stream.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("Client.Close config cause was overwritten", err)
 		}
 		if _, err := overflow.Next(ctx); !errors.Is(err, cephmsgr.ErrConfigOverflow) {
 			t.Fatal("Client.Close overwrote prior config overflow", err)
 		}
 	}
-	if _, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{}); !errors.Is(err, cephmsgr.ErrClosed) {
+	if _, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client admitted another config watch", err)
 	}
 	checkIdentity(c.Snapshot())

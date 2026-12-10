@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net/netip"
 	"os"
@@ -350,7 +351,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 	}
 	submit := func(t *testing.T, call context.Context, stage string, o *cephmsgr.OSDConnection, route osdFixtureOracle, request cephmsgr.OSDRequest) cephmsgr.OSDReply {
 		r, e := o.Request(call, request)
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		proof := upmapGoEvidence{Stage: stage, Route: route, Target: cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}, Request: request, Reply: r, Unknown: errors.As(e, &unknown)}
 		if e != nil {
 			proof.Error = e.Error()

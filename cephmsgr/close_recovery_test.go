@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"sync"
@@ -29,7 +30,7 @@ func (c *countingDoneContext) Done() <-chan struct{} {
 // while background recovery of a lost MON session is held in its dial or in
 // its handshake and a command waits for that recovery. Close must end the held
 // setup through the client's own lifetime, join the recovery worker, release
-// the waiting command with a known ErrClosed (nothing was sent) and leave no
+// the waiting command with a known messenger.ErrClosed (nothing was sent) and leave no
 // session or admission slot behind. ConnectTimeout is longer than the test's
 // bound, so only Close can end the held setup in time.
 func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
@@ -110,8 +111,8 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 			}
 			select {
 			case err := <-result:
-				var unknown *OutcomeUnknownError
-				if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+				var unknown *messenger.OutcomeUnknownError
+				if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 					t.Fatal("the waiting command lost its known closed outcome", err)
 				}
 			case <-ctx.Done():

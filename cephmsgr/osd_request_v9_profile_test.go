@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -141,10 +142,10 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 				cancel()
 			}
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			want := error(context.Canceled)
 			if closeConnection {
-				want = ErrClosed
+				want = messenger.ErrClosed
 			}
 			if !errors.As(got.err, &unknown) || !errors.Is(got.err, want) || got.reply.Submission.Transaction != sent.Transaction || got.reply.Submission.GlobalID != o.globalID || got.reply.Submission.ClientIncarnation != input.ClientIncarnation || got.reply.Submission.MapEpoch != input.MapEpoch || got.reply.Transaction != 0 || len(got.reply.RawFront) != 0 {
 				t.Fatal("started outcome/identity lost", got)

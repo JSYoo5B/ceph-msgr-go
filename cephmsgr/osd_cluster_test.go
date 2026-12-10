@@ -170,7 +170,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if got, _ := s.WrittenIn(); !slices.Equal(got, []uint64{1}) || s.AcknowledgedIn() != 1 || s.Generation() != 1 {
 		t.Fatal("lease outcome", got, s.AcknowledgedIn())
 	}
-	if _, err := in.ReplyRepOp(bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{}); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, ErrNotSent) {
+	if _, err := in.ReplyRepOp(bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, OSDFlagOnDisk, EVersion{}); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a lease answered as a repop", err)
 	}
 	ack, err := in.AckLease(bounded(t), 13, -1, PGLeaseAck{ReadableUntilUB: PGSpan{Seconds: 10}})
@@ -210,7 +210,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 
 	// Exactly one field.
-	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{}); !errors.Is(err, ErrOSDPeerContent) || !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 1, OSDClusterOutbound{}); !errors.Is(err, ErrOSDPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
 	two := testLease(1)
@@ -219,7 +219,7 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal("two fields", err)
 	}
 	// A stale generation is refused before any write.
-	if _, err := client.Send(bounded(t), 2, testLease(1)); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 2, testLease(1)); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
 	// Other types are delivered raw.
@@ -289,7 +289,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 	}
 	nextCluster(t, server)
 	p.clientCluster.Close()
-	if _, err := client.Send(bounded(t), 1, testLease(2)); !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 1, testLease(2)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send on a closed cluster", err)
 	}
 	// osd.3 queues for osd.7 while it is down; its reconnects fail.
@@ -380,7 +380,7 @@ func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 	if !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, ErrOSDPeerVersion) {
 		t.Fatal("refused message", err)
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := bad.Result(bounded(t)); !errors.As(err, &unknown) {
 		t.Fatal("refused message outcome", err)
 	}
@@ -564,7 +564,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 		in := nextCluster(t, server)
 		c.edit(in)
 		in.Generation, in.Transaction = 2, 1234
-		if err := c.wrong(in); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, ErrNotSent) {
+		if err := c.wrong(in); !errors.Is(err, ErrOSDClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatal(c.name, "answered by another family's helper", err)
 		}
 		copied := *in
@@ -610,7 +610,7 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 		t.Fatalf("identity after the restart %+v", id)
 	}
 	old.Generation = 2
-	if _, err := old.AckLease(bounded(t), 2, -1, PGLeaseAck{}); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, ErrNotSent) {
+	if _, err := old.AckLease(bounded(t), 2, -1, PGLeaseAck{}); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an old request answered in a later generation", err)
 	}
 	if _, err := server.Send(bounded(t), 2, testLease(6)); err != nil {

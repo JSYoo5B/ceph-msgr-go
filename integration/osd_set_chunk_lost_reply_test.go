@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -49,7 +50,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer stop()
 	opts := integrationOptions(t)
-	if opts.ConnectionMode != cephmsgr.CRCMode {
+	if opts.ConnectionMode != messenger.CRCMode {
 		t.Fatal("exact transaction observation requires the CRC fixture")
 	}
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -146,7 +147,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 		t.Fatal("set-chunk caller did not return after cancellation")
 	}
 	s := got.reply.Submission
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	record["submission"], record["outcome_unknown"], record["canceled"] = s, errors.As(got.err, &unknown), errors.Is(got.err, context.Canceled)
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || s.Transaction == 0 ||
 		s.GlobalID == 0 || s.GlobalID != client.Snapshot().GlobalID || s.ClientIncarnation != request.ClientIncarnation ||

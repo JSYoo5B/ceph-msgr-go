@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -165,7 +166,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 			text = err.Error()
 		}
 		record("Go WRITEFULL "+name, map[string]any{"request": request, "reply": reply, "error": text, "route": route})
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		expectedSeed := route.Hash
 		if request.Placement != nil {
 			expectedSeed = request.Placement.PG.Seed

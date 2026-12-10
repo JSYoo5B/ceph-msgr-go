@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -158,7 +159,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 		}
 	}
 	options := integrationOptions(t)
-	options.ConnectionMode = cephmsgr.CRCMode
+	options.ConnectionMode = messenger.CRCMode
 	observer := &crcOfferObserver{}
 	dial := options.DialContext
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -189,7 +190,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 		}
 		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_crc_command__"}`)})
 		var server *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 			t.Fatal(target.name, "CRC raw server rejection", result.Code, err)
 		}
@@ -246,7 +247,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	}
 	// Secure remains the default and cannot fall back against these listeners.
 	secure := integrationOptions(t)
-	secure.ConnectionMode = cephmsgr.SecureMode
+	secure.ConnectionMode = messenger.SecureMode
 	rejected, err := cephmsgr.Dial(ctx, secure)
 	if rejected != nil {
 		rejected.Close()

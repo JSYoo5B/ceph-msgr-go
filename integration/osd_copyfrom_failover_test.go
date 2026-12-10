@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -229,7 +230,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 		t.Fatal("expected SIGKILL evidence", err)
 	}
 	result := <-done
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(result.err, &unknown) {
 		t.Fatal("a copy whose destination primary died must be an unknown outcome", result.reply.Code, result.err)
 	}

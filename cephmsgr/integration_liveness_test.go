@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -105,7 +106,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 		t.Fatal("receive stall lost the canceled command's uncertain outcome", err)
 	}
@@ -115,7 +116,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 		t.Fatal("MGR receive stall affected MON command", err)
 	}
 	_, err = c.MgrCommand(ctx, command)
-	if !errors.Is(err, ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
+	if !errors.Is(err, messenger.ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
 		t.Fatal("silent established session did not preserve its liveness cause", err)
 	}
 	result, err = c.MgrCommand(ctx, command)
@@ -125,7 +126,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	c.core.Mu.Lock()
 	fresh := c.core.Mgr
 	c.core.Mu.Unlock()
-	if fresh == old || !errors.Is(old.Err(), ErrKeepaliveTimeout) {
+	if fresh == old || !errors.Is(old.Err(), messenger.ErrKeepaliveTimeout) {
 		t.Fatal("stalled MGR was reused", old.Err())
 	}
 	c.Close()
@@ -253,7 +254,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
 	_, err = c.MonCommand(short, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	stop()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
 		t.Fatal("untransmitted queued request was marked uncertain", err)
 	}

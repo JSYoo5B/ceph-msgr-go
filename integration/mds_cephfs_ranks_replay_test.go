@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
 	"path/filepath"
@@ -946,7 +947,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		for _, p := range held {
 			_, err := p.call.WaitSafe(probe)
 			takeover.InflightOutcome = append(takeover.InflightOutcome, describeRecoveryError(err))
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) {
 				t.Fatal("paused request did not end with an unknown outcome", p.name, err)
 			}

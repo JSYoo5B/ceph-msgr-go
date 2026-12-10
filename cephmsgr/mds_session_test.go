@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"sync/atomic"
@@ -264,7 +265,7 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	peer.next(t)
 	cancel()
 	got := <-pending
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if got.session == nil || !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.session.Status().State != MDSSessionOpening {
 		t.Fatal("canceled open must return the opening handle", got)
 	}

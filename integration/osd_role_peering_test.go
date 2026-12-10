@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -160,7 +161,7 @@ func (r *peeringReplica) peer(p *cephmsgr.OSDClusterPeer) {
 	for {
 		m, err := p.Next(r.ctx)
 		if err != nil {
-			if r.ctx.Err() == nil && !errors.Is(err, cephmsgr.ErrClosed) {
+			if r.ctx.Err() == nil && !errors.Is(err, messenger.ErrClosed) {
 				r.fail("cluster peer ended: %v", err)
 			}
 			return

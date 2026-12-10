@@ -184,7 +184,7 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 			p.send(t, ctx, msg)
 			select {
 			case err := <-result:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, message.ErrFrame) {
 					t.Fatal("malformed current MON log hid started command uncertainty/provenance", err)
 				}
@@ -238,14 +238,14 @@ func TestLogWatchClientCloseJoinsWorkerAndReleasesNext(t *testing.T) {
 	}
 	select {
 	case err := <-waiting:
-		if !errors.Is(err, ErrClosed) {
+		if !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("Client.Close lost the log terminal cause", err)
 		}
 	case <-ctx.Done():
 		t.Fatal("Client.Close left Next waiting", ctx.Err())
 	}
-	logTestTerminal(t, ctx, stream, ErrClosed)
-	if _, err := c.WatchLogs(ctx, LogOptions{}); !errors.Is(err, ErrClosed) {
+	logTestTerminal(t, ctx, stream, messenger.ErrClosed)
+	if _, err := c.WatchLogs(ctx, LogOptions{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client admitted another log watch", err)
 	}
 	if err := stream.Close(); err != nil {
@@ -296,7 +296,7 @@ func TestLogWatchClosedClientPrecedesOptionValidation(t *testing.T) {
 		{}, {Level: LogLevel(255)}, {MaxBufferedBytes: 1},
 		{MaxBufferedBytes: (1 << 30) + 1}, {StartVersion: math.MaxUint64},
 	} {
-		if stream, err := c.WatchLogs(ctx, options); stream != nil || !errors.Is(err, ErrClosed) {
+		if stream, err := c.WatchLogs(ctx, options); stream != nil || !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("closed client validated options before its lifetime", options, stream, err)
 		}
 		if stream, err := c.WatchLogs(canceled, options); stream != nil || !errors.Is(err, context.Canceled) {
@@ -475,7 +475,7 @@ func TestLogWatchRegistrationDoesNotUseCommandSlot(t *testing.T) {
 	cancel()
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) {
 			t.Fatal("log registration changed the held mutation's outcome", err)
 		}

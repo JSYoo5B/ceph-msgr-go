@@ -91,7 +91,7 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableMDS {
 		return nil, ErrMDSDisabled
@@ -104,7 +104,7 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if c.mdsConns().unresolved[address] {
 		c.core.Mu.Unlock()
@@ -136,7 +136,7 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-c.core.Ctx.Done():
-			return nil, ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		c.core.Mu.Lock()
 		defer c.core.Mu.Unlock()
@@ -144,7 +144,7 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 			return nil, held.setupErr
 		}
 		if c.core.Closed || held.closed {
-			return nil, ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		if err := held.session.Err(); err != nil {
 			return nil, err
@@ -172,7 +172,7 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 	err = m.open(operation)
 	c.core.Mu.Lock()
 	if err == nil && (c.core.Closed || m.closed) {
-		err = ErrClosed
+		err = messenger.ErrClosed
 	}
 	m.setupErr = err
 	s := m.session
@@ -249,9 +249,9 @@ func (m *MDSConnection) open(ctx context.Context) error {
 		}
 		c.core.Mu.Unlock()
 		if stale {
-			s.Fail(ErrClosed)
+			s.Fail(messenger.ErrClosed)
 			s.Wait()
-			return ErrClosed
+			return messenger.ErrClosed
 		}
 		return nil
 	}
@@ -275,9 +275,9 @@ func (c *Client) nextMDSTransaction() (uint64, error) {
 // terminal fault does. Done never reopens.
 func (m *MDSConnection) Done() <-chan struct{} { return m.session.Done() }
 
-// Close ends this handle, fails its session with ErrClosed and waits for setup
+// Close ends this handle, fails its session with messenger.ErrClosed and waits for setup
 // and transport cleanup. A request whose transmission had started returns an
-// OutcomeUnknownError. It is idempotent and always returns nil.
+// messenger.OutcomeUnknownError. It is idempotent and always returns nil.
 func (m *MDSConnection) Close() error {
 	m.closeOnce.Do(func() {
 		c := m.client
@@ -290,7 +290,7 @@ func (m *MDSConnection) Close() error {
 		s := m.session
 		c.core.Mu.Unlock()
 		if s != nil {
-			s.Fail(ErrClosed)
+			s.Fail(messenger.ErrClosed)
 			s.Wait()
 		}
 		c.core.Mu.Lock()
@@ -302,14 +302,14 @@ func (m *MDSConnection) Close() error {
 }
 
 func (m *MDSConnection) operationError(err error) error {
-	if m.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrClosed) {
+	if m.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
 		return err
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
-		return &OutcomeUnknownError{Cause: errors.Join(unknown.Cause, ErrClosed)}
+		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
 	}
-	return errors.Join(err, ErrClosed)
+	return errors.Join(err, messenger.ErrClosed)
 }
 
 // resumeTransport authenticates a new connection to the same MDS address and
@@ -322,7 +322,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state messenger.Res
 		auth, changed, closed := c.core.Auth, c.core.Changed, c.core.Closed || m.closed
 		c.core.Mu.Unlock()
 		if closed {
-			return nil, ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		if auth.GlobalID != state.GlobalID {
 			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, ErrMDSIdentityChanged)

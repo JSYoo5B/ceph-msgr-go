@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sort"
@@ -160,7 +161,7 @@ func (r *soakReceipts) mutation(reply cephmsgr.OSDReply, err error) {
 	key := fmt.Sprintf("%d/%d/%d", s.GlobalID, s.ClientIncarnation, s.Transaction)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
 		if _, exists := r.unresolved[key]; !exists {
 			r.unresolved[key] = s
@@ -203,8 +204,8 @@ func TestOSDSoakImmutableReceipts(t *testing.T) {
 	}
 	r := &soakReceipts{unresolved: map[string]cephmsgr.OSDSubmission{}}
 	reply := cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{GlobalID: 10, Transaction: 20, MapEpoch: 30}}
-	r.mutation(reply, &cephmsgr.OutcomeUnknownError{})
-	r.mutation(reply, &cephmsgr.OutcomeUnknownError{})
+	r.mutation(reply, &messenger.OutcomeUnknownError{})
+	r.mutation(reply, &messenger.OutcomeUnknownError{})
 	if len(r.unresolved) != 1 {
 		t.Fatal("same unknown submission was counted twice")
 	}

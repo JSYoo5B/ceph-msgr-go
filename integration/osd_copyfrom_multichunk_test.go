@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -249,7 +250,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	replied := time.Now()
 	receipt.Reply = reply
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	receipt.ServerError = errors.As(err, &server) && server.Code == -5 && !errors.As(err, &unknown)
 	if !receipt.ServerError || reply.Code != -5 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction ||
 		reply.GlobalID == 0 || reply.Submission.GlobalID != reply.GlobalID || reply.Object != dst || reply.MapEpoch < target.Epoch || reply.RetryAttempt != 0 ||

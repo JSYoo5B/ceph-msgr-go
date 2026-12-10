@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -112,7 +113,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		t.Fatal("kill primary", err)
 	}
 	lost := <-done
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) {
 		t.Fatal("the held write must end as an unknown outcome when its primary dies", lost.reply.Code, lost.err)
 	}

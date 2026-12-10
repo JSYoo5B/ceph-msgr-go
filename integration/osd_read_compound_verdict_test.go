@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"runtime"
 	"testing"
 
@@ -147,7 +148,7 @@ func TestReadCompoundVerdictRefusesEachDifference(t *testing.T) {
 	}{
 		"go-aggregate":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Code = -34 }, "aggregate"},
 		"native-aggregate":     {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Aggregate = 0 }, "aggregate"},
-		"unknown-outcome":      {rcVerdictGuarded, func(c *rcVerdictCase) { c.err = &cephmsgr.OutcomeUnknownError{Cause: errors.New("lost")} }, "known server code"},
+		"unknown-outcome":      {rcVerdictGuarded, func(c *rcVerdictCase) { c.err = &messenger.OutcomeUnknownError{Cause: errors.New("lost")} }, "known server code"},
 		"no-error":             {rcVerdictGuarded, func(c *rcVerdictCase) { c.err = nil }, "known server code"},
 		"other-object":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Object = "p" }, "identity"},
 		"resent":               {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.RetryAttempt = 1 }, "attempt"},

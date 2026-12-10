@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -15,7 +16,7 @@ import (
 // An explicit REJECT returns *MDSSessionRejectedError and a server CLOSE
 // returns ErrMDSSessionClosed; both leave no session. When ctx ends after the
 // request was queued, OpenSession returns the still-opening session with an
-// OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
+// messenger.OutcomeUnknownError: the MDS may open it later. Keep waiting with WaitOpen
 // or end it with Close; an abandoned open session is eventually evicted.
 func (m *MDSConnection) OpenSession(ctx context.Context, options MDSSessionOptions) (*MDSSession, error) {
 	if err := ctx.Err(); err != nil {
@@ -26,11 +27,11 @@ func (m *MDSConnection) OpenSession(ctx context.Context, options MDSSessionOptio
 		return nil, err
 	}
 	if uint32(len(options.Metadata)) > mds.MaxSessionMetadata {
-		return nil, fmt.Errorf("ceph: MDS session metadata entry count: %w", ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: MDS session metadata entry count: %w", messenger.ErrLimitExceeded)
 	}
 	request := mds.EncodeRequestOpen(options.Metadata, c.mdsClientFeatures())
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
-		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	return m.beginSession(ctx, options, []message.Message{request}, 0, nil)
 }
@@ -55,7 +56,7 @@ func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOpti
 	c.core.Mu.Lock()
 	if c.core.Closed || m.closed || m.ctx.Err() != nil {
 		c.core.Mu.Unlock()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	s := m.session
 	if err := s.Err(); err != nil {
@@ -93,7 +94,7 @@ func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOpti
 			session.finish(MDSSessionLost, err, queued)
 			close(session.stopped)
 			if queued {
-				return nil, &OutcomeUnknownError{Cause: err}
+				return nil, &messenger.OutcomeUnknownError{Cause: err}
 			}
 			return nil, err
 		}
@@ -117,7 +118,7 @@ func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOpti
 		session.finish(MDSSessionLost, err, queued)
 		close(session.stopped)
 		if queued {
-			return nil, &OutcomeUnknownError{Cause: err}
+			return nil, &messenger.OutcomeUnknownError{Cause: err}
 		}
 		if s.Err() != nil {
 			return nil, err
@@ -127,7 +128,7 @@ func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOpti
 	go session.renewLoop()
 	if _, err := session.WaitOpen(ctx); err != nil {
 		if session.Status().State == MDSSessionOpening && ctx.Err() != nil {
-			return session, &OutcomeUnknownError{Cause: err}
+			return session, &messenger.OutcomeUnknownError{Cause: err}
 		}
 		return nil, err
 	}

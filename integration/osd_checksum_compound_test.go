@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -209,7 +210,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 				text = err.Error()
 			}
 			entry["request"], entry["reply"], entry["error"], entry["route"] = request, reply, text, route
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var remote *cephmsgr.OSDError
 			if errors.As(err, &unknown) || reply.Code != tc.code || len(reply.Operations) != len(tc.ops) || tc.code < 0 && (!errors.As(err, &remote) || remote.Code != tc.code) || tc.code >= 0 && err != nil {
 				t.Fatal("known Go compound result differs", reply.Code, err)

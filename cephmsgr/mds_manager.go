@@ -37,7 +37,7 @@ import (
 // MDS-peer sessions, is MDSDaemon.Serve (mds_messenger.go).
 
 // ErrMDSPeerExpired refuses a send through an MDS-role MGR or OSD session
-// that has ended, wrapping ErrNotSent and the session's cause; Next of an
+// that has ended, wrapping messenger.ErrNotSent and the session's cause; Next of an
 // ended MDS peer or CLIENT session (mds_messenger.go) returns it wrapping
 // the cause.
 var ErrMDSPeerExpired = errors.New("ceph: MDS role peer session ended")
@@ -69,7 +69,7 @@ func mdsPeerExpired(cause error) error {
 
 // send delivers message as MDSMonitorSession sends do: nil once the frame
 // was written, ErrMDSPeerExpired when the session had ended before the
-// write started, an OutcomeUnknownError when it started and then failed.
+// write started, an messenger.OutcomeUnknownError when it started and then failed.
 func (p *mdsPeer) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func (p *mdsPeer) send(ctx context.Context, message message.Message, err error) 
 		return mdsPeerExpired(cause)
 	}
 	err = p.session.Deliver(ctx, message)
-	if errors.Is(err, ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
+	if errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
 		return mdsPeerExpired(p.session.Err())
 	}
 	return err
@@ -115,7 +115,7 @@ func (m *MDSDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 		if err == nil {
 			return &MDSManagerSession{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
 		}
-		if ctx.Err() != nil || errors.Is(err, ErrClosed) || errors.Is(err, cephx.ErrTicket) {
+		if ctx.Err() != nil || errors.Is(err, messenger.ErrClosed) || errors.Is(err, cephx.ErrTicket) {
 			return nil, err
 		}
 		failures = append(failures, err)
@@ -152,7 +152,7 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 		return nil, err
 	}
 	self := m.role.identity(policy.MDSMgrFeatures, policy.MDSMgrRequiredFeatures)
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +160,9 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: true}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	if !d.adopt(p.session) {
-		p.session.Fail(ErrClosed)
+		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	return p, nil
 }
@@ -192,7 +192,7 @@ func (s *MDSManagerSession) Next(ctx context.Context) (MDSControlMessage, error)
 
 // Close ends the session and joins its workers.
 func (s *MDSManagerSession) Close() error {
-	s.peer.session.Fail(ErrClosed)
+	s.peer.session.Fail(messenger.ErrClosed)
 	s.peer.session.Wait()
 	return nil
 }
@@ -221,7 +221,7 @@ func (s *MDSManagerSession) SendOpen(ctx context.Context, config, configDefaults
 // and nothing is sent. A report the encoder refuses (a frame over the
 // limit, an invalid metric payload) is refused the same way. The session's
 // declarations advance only when the report's frame was written (nil) or
-// its write started and failed (an OutcomeUnknownError, after which the
+// its write started and failed (an messenger.OutcomeUnknownError, after which the
 // MGR may hold them); on every other error nothing reached the MGR and
 // they stay as they were.
 func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) error {
@@ -236,7 +236,7 @@ func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 		return err
 	}
 	err = s.peer.send(ctx, message, nil)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) {
 		s.counters = next
 	}

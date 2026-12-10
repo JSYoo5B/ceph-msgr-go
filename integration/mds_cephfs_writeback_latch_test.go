@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -236,7 +237,7 @@ func TestCephFSRevokeWritebackLatchClassifiesAndCarriesOutcomes(t *testing.T) {
 		extents []string
 	}{
 		{errors.New("osd write failed"), cephfsWriteUncertain, nil},
-		{fmt.Errorf("write: %w", &cephmsgr.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain, nil},
+		{fmt.Errorf("write: %w", &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain, nil},
 		{&cephfsWritebackStopped{}, cephfsWriteUncertain, nil},
 		{&cephfsWritebackStopped{Outcomes: []string{cephfsWriteCompleted}}, cephfsWriteUncertain, []string{cephfsWriteCompleted}},
 		{&cephfsWritebackStopped{Outcomes: []string{cephfsWriteRefused}}, cephfsLatchKnownUnapplied, []string{cephfsWriteRefused}},

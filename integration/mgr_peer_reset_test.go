@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -628,7 +629,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	monUnnamed := monLog.absent(t, "stock MON pair", resumeKinds...)
 	t.Logf("stock MON pair: mon.%s's MGR client %v attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed mon.%s events, none of a resume kind", monName, monEndpoints, len(monLog.kinds("client_ident_sent")), pairEndpoints, monUnnamed, monName)
 
-	if base.ConnectionMode != cephmsgr.CRCMode {
+	if base.ConnectionMode != messenger.CRCMode {
 		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")
 		return
 	}

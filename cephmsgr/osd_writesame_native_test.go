@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 )
@@ -54,14 +55,14 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			got := <-done
 			if aggregate < 0 {
 				var server *OSDError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &server) || server.Code != aggregate || errors.As(got.e, &unknown) {
 					t.Fatal("native signed refusal lost", got.e)
 				}
 			} else {
 				// These logical native reply inputs explicitly supply ACK only;
 				// they prove wire encoding, never daemon commit or durability.
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &unknown) || !errors.Is(got.e, message.ErrFrame) {
 					t.Fatal("native ACK-only mutation established completion", got.e)
 				}

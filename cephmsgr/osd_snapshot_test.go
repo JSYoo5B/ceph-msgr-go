@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -158,7 +159,7 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			reply.Transaction = m.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			switch {
 			case tc.invalid:

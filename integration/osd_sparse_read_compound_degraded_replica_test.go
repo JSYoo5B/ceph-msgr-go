@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"reflect"
 	"strconv"
@@ -238,7 +239,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		t.Helper()
 		reply, err := send(r, configure, librbd...)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || reply.RetryAttempt != 0 || len(reply.RawData) != 0 ||
 			len(reply.Operations) != len(librbd) || reply.Submission.Transaction == 0 || reply.Transaction != reply.Submission.Transaction || reply.Object != subject {
 			t.Fatalf("osd.%d %s: expected a known attempt-0 -EAGAIN reply to the request's transaction ID, got code %d: %v", r.ID, why, reply.Code, err)

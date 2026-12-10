@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -54,7 +55,7 @@ func TestCephMonPoolOpFilesystemPoolIntegration(t *testing.T) {
 	before := info()
 	var refused *cephmsgr.PoolOpError
 	code := func(result cephmsgr.PoolOpResult, err error) int32 {
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) {
 			t.Fatal("pool op ended unknown", err)
 		}

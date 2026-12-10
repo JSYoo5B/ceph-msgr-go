@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -263,7 +264,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	blockedRequest.ClientIncarnation = 73
 	blockedRequest.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000950, Nanoseconds: 24680}
 	blockedReply, err = o.Request(ctx, blockedRequest)
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, cephmsgr.ErrOSDBackoff) || errors.As(err, &unknown) || blockedReply.Submission.Transaction == 0 || blockedReply.Submission.ClientIncarnation != 73 || blockedReply.Submission.MapEpoch != route.Epoch || !reflect.DeepEqual(blockedReply.Submission.Placement, blockedRequest.Placement) || blockedReply.Transaction != 0 || len(blockedReply.RawFront) != 0 || len(blockedReply.RawData) != 0 {
 		t.Fatal("backoff refusal was not a known local unsent outcome", blockedReply, err)
 	}

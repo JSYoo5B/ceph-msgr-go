@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -390,15 +391,15 @@ func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, er
 // MPoolOpReply, MGetPoolStatsReply, MAuthReply), zero otherwise. A value of
 // another type is refused with ErrMonMessageType and an encoding the
 // session's features do not select with ErrMonMessageFeature, both
-// wrapped with ErrNotSent before anything is queued.
+// wrapped with messenger.ErrNotSent before anything is queued.
 func (p *MonPeer) SendMessage(ctx context.Context, generation, transaction uint64, m any) (*MonSend, error) {
 	id := p.Identity()
 	if generation != id.Generation {
-		return nil, fmt.Errorf("%w: %w", ErrNotSent, ErrStaleGeneration)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, ErrStaleGeneration)
 	}
 	data, err := encodeMonMessage(m, id.Features, p.endpoint.options.MaxFrameSize)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotSent, err)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, err)
 	}
 	return p.Send(ctx, generation, MonOutboundMessage{Transaction: transaction, Type: data.Type, Priority: data.Priority,
 		Version: data.Version, CompatVersion: data.CompatVersion, Front: data.Front, Middle: data.Middle, Data: data.Data})

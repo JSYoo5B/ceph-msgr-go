@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -132,7 +133,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	reply, err := o.Request(call, requestFor(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
 	stopCall()
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -108 || reply.Code != -108 {
 		t.Fatal("a blocklisted client's STAT must be a known -108 (ESHUTDOWN)", reply.Code, err)
 	}

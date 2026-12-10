@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -221,7 +222,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 					reply, err := o.Request(call, r)
 					receipts.mutation(reply, err)
 					done()
-					var unknown *cephmsgr.OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					var server *cephmsgr.OSDError
 					switch {
 					case err == nil:

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -89,7 +90,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 						!bytes.Equal(got.reply.RawFront, response.Front) || len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != perOp || dials.Load() != 1 {
 						t.Fatal("cache completion lost raw fields or original submission", got.reply.Submission, got.err)
 					}
-					var unknown *OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					var server *OSDError
 					switch {
 					case !tc.complete:

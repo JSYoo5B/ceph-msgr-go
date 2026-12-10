@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"sync"
@@ -74,7 +75,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 			break
 		}
 		var server *ceph.CommandError
-		var uncertain *cephmsgr.OutcomeUnknownError
+		var uncertain *messenger.OutcomeUnknownError
 		var connection *net.OpError
 		missing := errors.As(err, &server) && server.Code == -2
 		transient := errors.As(err, &uncertain) || errors.As(err, &connection) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)
@@ -94,7 +95,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 	cancel()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 			t.Fatal("lost response did not preserve uncertain mutation", err)
 		}

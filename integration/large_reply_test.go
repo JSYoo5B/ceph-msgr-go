@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -52,7 +53,7 @@ func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 	query := []byte(`{"prefix":"status","format":"json"}`)
 	checkStatus := func(result ceph.Result, err error) {
 		t.Helper()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) {
 			t.Fatal("MON status did not return a known execution outcome", err)
 		}

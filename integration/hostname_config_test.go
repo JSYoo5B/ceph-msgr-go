@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -178,7 +179,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	gate.unblock()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("held unsent command lost cancellation", err)
 		}

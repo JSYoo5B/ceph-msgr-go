@@ -102,7 +102,7 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 			p.send(t, ctx, message)
 			select {
 			case err := <-finished:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
 					t.Fatal("malformed config hid started call uncertainty/provenance", err)
 				}
@@ -221,12 +221,12 @@ func TestConfigWatchConcurrentNextTransfersMapOnceAndCloseReleasesWaiters(t *tes
 	for range 7 {
 		select {
 		case got := <-results:
-			if got.config != nil || !errors.Is(got.err, ErrClosed) {
+			if got.config != nil || !errors.Is(got.err, messenger.ErrClosed) {
 				t.Fatal("map returned more than once or close failed to release waiter", got)
 			}
 		case <-ctx.Done():
 			t.Fatal("Client.Close left concurrent Next waiting", ctx.Err())
 		}
 	}
-	configTestTerminal(t, ctx, stream, ErrClosed)
+	configTestTerminal(t, ctx, stream, messenger.ErrClosed)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -309,9 +310,9 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("released named Tell did not end", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(got.err, cephmsgr.ErrMonitorTargetChanged) || errors.As(got.err, &unknown) || !knownUnsent(got.result, got.err) ||
-		errors.Is(got.err, cephmsgr.ErrMonitorNotFound) || errors.Is(got.err, cephmsgr.ErrClosed) {
+		errors.Is(got.err, cephmsgr.ErrMonitorNotFound) || errors.Is(got.err, messenger.ErrClosed) {
 		t.Fatal("live MON target change was not a known-unsent ErrMonitorTargetChanged", got.result.Code, got.err)
 	}
 	if !slices.Equal(dialed(), []string{address, address}) {

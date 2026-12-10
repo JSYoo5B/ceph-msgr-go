@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -160,7 +161,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 		t.Fatal("late-ACK sent STAT cancellation did not return", ctx.Err())
 	}
 	pendingReply = original.reply
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(original.err, &unknown) || !errors.Is(original.err, context.Canceled) || pendingReply.Submission.Transaction == 0 || pendingReply.Submission.ClientIncarnation != 83 || !reflect.DeepEqual(pendingReply.Submission.Placement, request.Placement) || pendingReply.Transaction != 0 || len(pendingReply.RawFront) != 0 {
 		t.Fatal("late-ACK sent STAT lost unknown outcome", pendingReply, original.err)
 	}

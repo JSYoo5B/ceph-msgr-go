@@ -213,7 +213,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Fatal("frame-limited watch delivered the oversized map", m.Epoch, len(m.Raw))
 		}
 	}
-	if _, err := framedWatch.Next(ctx); !errors.Is(limit, ErrLimitExceeded) || errors.Is(limit, ErrServiceMapOverflow) || err != limit {
+	if _, err := framedWatch.Next(ctx); !errors.Is(limit, messenger.ErrLimitExceeded) || errors.Is(limit, ErrServiceMapOverflow) || err != limit {
 		t.Fatal("frame limit was not the stable session cause", limit, err)
 	}
 	requireServiceMapLargeClient(t, ctx, framed, identities[framed], "after the frame limit")
@@ -286,7 +286,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Fatal("watch delivered a map above the collection cap", m.Epoch, len(m.Raw))
 		}
 	}
-	if _, err := admittedWatch.Next(ctx); !errors.Is(capped, ErrLimitExceeded) || !errors.Is(capped, ErrMalformedMessage) || errors.Is(capped, ErrServiceMapOverflow) || err != capped {
+	if _, err := admittedWatch.Next(ctx); !errors.Is(capped, messenger.ErrLimitExceeded) || !errors.Is(capped, ErrMalformedMessage) || errors.Is(capped, ErrServiceMapOverflow) || err != capped {
 		t.Fatal("collection cap was not the stable session cause", capped, err)
 	}
 	settleServiceMapLargeSession(admitted)

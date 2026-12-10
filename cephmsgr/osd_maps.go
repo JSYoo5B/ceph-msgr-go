@@ -79,7 +79,7 @@ func (o *OSDConnection) NextMap(ctx context.Context) (OSDMapBatch, error) {
 			}
 		}
 		if s == nil && o.ctx.Err() != nil {
-			o.stopMaps(ErrClosed)
+			o.stopMaps(messenger.ErrClosed)
 			continue
 		}
 		var done <-chan struct{}
@@ -87,7 +87,7 @@ func (o *OSDConnection) NextMap(ctx context.Context) (OSDMapBatch, error) {
 		if s != nil {
 			done = s.Done()
 			// Close owns session failure. Wait for its arbitration rather
-			// than fixing ErrClosed before a concurrent network failure.
+			// than fixing messenger.ErrClosed before a concurrent network failure.
 			baseDone = nil
 		}
 		select {

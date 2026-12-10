@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -449,12 +450,12 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("submitted wait not released", ctx.Err())
 			}
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			sub := outcome.reply.Submission
 			if !errors.As(outcome.err, &unknown) || sub.Transaction == 0 || sub.GlobalID != subject.Snapshot().GlobalID || sub.ClientIncarnation != 63 || sub.MapEpoch != route.Epoch || sub.Attempt != 0 || !reflect.DeepEqual(sub.Placement, request.Placement) || outcome.reply.Transaction != 0 || len(outcome.reply.RawData) != 0 || len(outcome.reply.Operations) != 0 {
 				t.Fatal("unknown outcome lost explicit placement/submission", outcome.reply, outcome.err)
 			}
-			if closeHandle && !errors.Is(outcome.err, cephmsgr.ErrClosed) || !closeHandle && !errors.Is(outcome.err, context.Canceled) {
+			if closeHandle && !errors.Is(outcome.err, messenger.ErrClosed) || !closeHandle && !errors.Is(outcome.err, context.Canceled) {
 				t.Fatal("local ending reason lost", outcome.err)
 			}
 			if osdDials.Load() != 1 {

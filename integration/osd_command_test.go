@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -348,7 +349,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		// above and below, which are completed replies.
 		elsewhere := pg
 		elsewhere.Primary = primary + 1
-		var unsent *cephmsgr.OutcomeUnknownError
+		var unsent *messenger.OutcomeUnknownError
 		if result, err := o.PGCommand(ctx, elsewhere, ceph.Command{JSON: []byte(query)}); !errors.Is(err, cephmsgr.ErrOSDCommandTarget) || errors.As(err, &unsent) ||
 			result.Submission != (cephmsgr.OSDCommandSubmission{}) || result.Code != 0 || result.Data != nil {
 			t.Fatalf("PG command naming another primary was not refused before transmission: %+v %v", result.Submission, err)
@@ -469,7 +470,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 						t.Fatal("the caller ended while every received byte was withheld", got.err)
 					default:
 					}
-					want := cephmsgr.ErrClosed
+					want := messenger.ErrClosed
 					switch ending {
 					case "cancel":
 						want = context.Canceled
@@ -498,12 +499,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					// deliver nothing; its owner ends it. The closed handle then
 					// refuses both forms before anything is submitted.
 					handle.Close()
-					if result, err := call(ctx, handle, 0); !errors.Is(err, cephmsgr.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (cephmsgr.OSDCommandSubmission{}) {
+					if result, err := call(ctx, handle, 0); !errors.Is(err, messenger.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (cephmsgr.OSDCommandSubmission{}) {
 						t.Fatalf("%s on the closed handle was not a known-unsent refusal: %+v %v", form, result.Submission, err)
 					}
 					redials := 1
 					if ending == "Client.Close" {
-						if _, err := subject.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); !errors.Is(err, cephmsgr.ErrClosed) {
+						if _, err := subject.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); !errors.Is(err, messenger.ErrClosed) {
 							t.Fatal("the closed client opened an OSD connection", err)
 						}
 					} else {
@@ -554,7 +555,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		wait, stop := context.WithTimeout(ctx, 1500*time.Millisecond)
 		result, err := o.Command(wait, ceph.Command{JSON: []byte(`{"prefix":"version"}` + padding)})
 		stop()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || result.Submission.Transaction == 0 || result.Code != 0 || result.Data != nil || observed.awaitReturned(ctx, 1) != 1 {
 			t.Fatalf("cancelled command to a paused OSD lost uncertainty or was not written once: %+v %v", result.Submission, err)
 		}
@@ -587,7 +588,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		_ = o.Close()
 		select {
 		case err := <-done:
-			if !errors.As(err, &unknown) || !errors.Is(err, cephmsgr.ErrClosed) {
+			if !errors.As(err, &unknown) || !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal("Close during a sent OSD command lost uncertainty or the Close cause", err)
 			}
 		case <-ctx.Done():
@@ -603,7 +604,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 				return o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 			},
 		} {
-			if result, err := call(); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, new(*cephmsgr.OutcomeUnknownError)) ||
+			if result, err := call(); !errors.Is(err, messenger.ErrClosed) || errors.As(err, new(*messenger.OutcomeUnknownError)) ||
 				result.Submission != (cephmsgr.OSDCommandSubmission{}) {
 				t.Fatalf("%s on the closed OSD handle was not a known-unsent refusal: %+v %v", name, result.Submission, err)
 			}

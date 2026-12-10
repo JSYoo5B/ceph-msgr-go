@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -266,7 +267,7 @@ func endedWithSessionCause(err error, transportLoss []error) bool {
 // knownUnsent reports a command failure that is neither an unknown outcome
 // nor a completed daemon reply.
 func knownUnsent(result ceph.Result, err error) bool {
-	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*ceph.CommandError)) &&
+	return err != nil && !errors.As(err, new(*messenger.OutcomeUnknownError)) && !errors.As(err, new(*ceph.CommandError)) &&
 		result.Code == 0 && result.Message == "" && len(result.Data) == 0
 }
 
@@ -290,12 +291,12 @@ func otherIncarnation(t *testing.T, address string) string {
 // answered and that carries no uncertainty: neither an unknown outcome, a
 // server reply nor the caller's own Close.
 func refusedBeforeSubmission(err error) bool {
-	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*ceph.CommandError)) && !errors.Is(err, cephmsgr.ErrClosed)
+	return err != nil && !errors.As(err, new(*messenger.OutcomeUnknownError)) && !errors.As(err, new(*ceph.CommandError)) && !errors.Is(err, messenger.ErrClosed)
 }
 
 // unknownOutcome reports an unknown outcome without any server result.
 func unknownOutcome(result ceph.Result, err error) bool {
-	return errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && result.Code == 0 && result.Message == "" && len(result.Data) == 0
+	return errors.As(err, new(*messenger.OutcomeUnknownError)) && result.Code == 0 && result.Message == "" && len(result.Data) == 0
 }
 
 // The hold parks received bytes and the end of the peer alike, binds only to
@@ -488,14 +489,14 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		}{
 			"the observed end of the peer":           {io.EOF, []error{io.EOF}, true},
 			"the observed error wrapped":             {fmt.Errorf("session: %w", reset), []error{reset}, true},
-			"keepalive without a transport error":    {fmt.Errorf("ended: %w", cephmsgr.ErrKeepaliveTimeout), nil, false},
+			"keepalive without a transport error":    {fmt.Errorf("ended: %w", messenger.ErrKeepaliveTimeout), nil, false},
 			"another transport error":                {io.ErrUnexpectedEOF, []error{io.EOF}, false},
 			"an equal message from another error":    {errors.New("EOF"), []error{io.EOF}, false},
 			"a target refusal":                       {cephmsgr.ErrOSDCommandTarget, []error{io.EOF}, false},
 			"an argument refusal":                    {errors.New("invalid command"), []error{io.EOF}, false},
-			"keepalive although a loss was observed": {cephmsgr.ErrKeepaliveTimeout, []error{io.EOF}, false},
+			"keepalive although a loss was observed": {messenger.ErrKeepaliveTimeout, []error{io.EOF}, false},
 			"a target refusal without a loss":        {cephmsgr.ErrOSDCommandTarget, nil, false},
-			"a closed handle without a loss":         {cephmsgr.ErrClosed, nil, false},
+			"a closed handle without a loss":         {messenger.ErrClosed, nil, false},
 			"no error":                               {nil, []error{io.EOF}, false},
 			"the second of two observed errors":      {reset, []error{io.EOF, reset}, true},
 			"neither of two observed errors":         {io.ErrUnexpectedEOF, []error{io.EOF, reset}, false},
@@ -543,7 +544,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		}
 	})
 	t.Run("classification helpers", func(t *testing.T) {
-		unknown := &cephmsgr.OutcomeUnknownError{Cause: io.EOF}
+		unknown := &messenger.OutcomeUnknownError{Cause: io.EOF}
 		refused := &ceph.CommandError{Code: -13}
 		if !knownUnsent(ceph.Result{}, io.EOF) || knownUnsent(ceph.Result{}, nil) || knownUnsent(ceph.Result{}, unknown) ||
 			knownUnsent(ceph.Result{Code: -13}, refused) || knownUnsent(ceph.Result{Data: []byte("x")}, io.EOF) {

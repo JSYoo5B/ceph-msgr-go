@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
@@ -73,7 +74,7 @@ func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
 	canceled, stop := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer stop()
 	_, err = c.MgrCommand(canceled, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
-	var uncertain *OutcomeUnknownError
+	var uncertain *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &uncertain) {
 		t.Fatal("untransmitted ticket wait did not respect context", err)
 	}

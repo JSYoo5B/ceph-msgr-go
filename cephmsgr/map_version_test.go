@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestMapVersionRoundTripAndRefusals(t *testing.T) {
 	}
 	waitCtx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if _, err := c.MapVersion(waitCtx, FSMapKind); !errors.As(err, &unknown) {
 		t.Fatal("an unanswered request is not an unknown outcome", err)
 	}

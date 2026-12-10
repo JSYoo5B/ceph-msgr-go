@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 )
 
@@ -78,7 +79,7 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 				go f.config.Close()
 				go f.logs.Close()
 			case "client close":
-				configCause, logCause = ErrClosed, ErrClosed
+				configCause, logCause = messenger.ErrClosed, messenger.ErrClosed
 				clientClosed = make(chan error, 1)
 				go func() { clientClosed <- f.client.Close() }()
 				awaitCleanup(t, f.ctx, f.held.Closing)

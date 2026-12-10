@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 	waitCtx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	_, err = c.PoolOp(waitCtx, PoolOpRequest{Pool: 1, Op: PoolSnapshotCreate, Name: "block"})
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) {
 		t.Fatal("unanswered pool op is not an unknown outcome", err)
 	}

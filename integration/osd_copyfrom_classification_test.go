@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"os"
 	"path/filepath"
@@ -145,7 +146,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 				edit(&r)
 				reply, err := o.Request(ctx, r)
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 					t.Fatal("local refusal was submitted", reply, err)
 				}
@@ -207,7 +208,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 						after := observe(dst)
 						receipt.Cells = append(receipt.Cells, cell{Name: fmt.Sprintf("%x/%s/%s", code, source.name, version.name), Input: op.CopyFrom, Reply: reply, SeedReply: seedReply, Before: before, After: after})
 						var server *cephmsgr.OSDError
-						var unknown *cephmsgr.OutcomeUnknownError
+						var unknown *messenger.OutcomeUnknownError
 						if version.code == 0 && err != nil || version.code != 0 && (!errors.As(err, &server) || server.Code != version.code || errors.As(err, &unknown)) {
 							t.Fatal("copy result", reply, err)
 						}

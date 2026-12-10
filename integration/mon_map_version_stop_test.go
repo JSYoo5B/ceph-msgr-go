@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -39,7 +40,7 @@ func TestCephMonMapVersionConnectedStopIntegration(t *testing.T) {
 // orderly Stop, "kill" is SIGKILL with a non-OOM exit 137 receipt.
 func runMapVersionConnectedLoss(t *testing.T, action string) {
 	options := integrationOptions(t)
-	if options.ConnectionMode != cephmsgr.CRCMode {
+	if options.ConnectionMode != messenger.CRCMode {
 		t.Skip("the request-specific map-version relay requires the CRC fixture")
 	}
 	admin, _, _, _ := osdFixture(t)
@@ -137,7 +138,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	case <-ctx.Done():
 		t.Fatal("pending request did not end after MON stop", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (cephmsgr.MapVersionResult{}) {
 		t.Fatal("connected "+action+" did not preserve an uncertain peer loss and empty result", lost)
 	}

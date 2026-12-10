@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -398,7 +399,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		}
 		reply, err := o.Request(ctx, r)
 		entry := cachePoolGoRecord{Case: which, Route: route, Request: r, Reply: reply}
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		entry.Unknown = errors.As(err, &unknown)
 		if err != nil {
 			entry.Error = err.Error()

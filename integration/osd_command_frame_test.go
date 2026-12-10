@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -71,8 +72,8 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused, err := o.Command(ctx, show)
-	var unknown *cephmsgr.OutcomeUnknownError
-	if !errors.As(err, &unknown) || !errors.Is(err, cephmsgr.ErrLimitExceeded) || refused.Code != 0 || len(refused.Data) != 0 || refused.Submission.Transaction == 0 {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(err, &unknown) || !errors.Is(err, messenger.ErrLimitExceeded) || refused.Code != 0 || len(refused.Data) != 0 || refused.Submission.Transaction == 0 {
 		t.Fatalf("an oversized reply must be an unknown outcome from the frame limit without output: code %d, %d bytes: %v", refused.Code, len(refused.Data), err)
 	}
 	t.Logf("config help output %d bytes: MaxFrameSize %d answered, %d failed: %v", size, size+1024, size-1024, err)

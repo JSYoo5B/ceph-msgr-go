@@ -88,7 +88,7 @@ import (
 var ErrMDSInboundOverflow = errors.New("ceph: MDS role inbound queue exceeded its bound")
 
 // ErrMDSMonitorExpired refuses a send through an MDSMonitorSession whose MON
-// session has ended. It wraps ErrNotSent and the session's cause.
+// session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMDSMonitorExpired = errors.New("ceph: MDS daemon MON session handle expired")
 
 // ErrMDSBeaconIdentity refuses a beacon whose global_id differs from the
@@ -138,7 +138,7 @@ type MDSDaemonOptions struct {
 	// starting with a digit, as ceph_mds requires); Key is its secret.
 	Identity       string
 	Key            ceph.Key
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	ExpectedFSID   string
 	Hostname       string
 	// Addresses is the address vector of the consumer's MDS messenger
@@ -500,7 +500,7 @@ func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *messenger.Trans
 // MDSDaemon. Sends through it follow MgrMonitorSession.SendReport: refused
 // with ErrMDSMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: a beacon reply, if any, arrives
-// through Next), an OutcomeUnknownError when the write started and then
+// through Next), an messenger.OutcomeUnknownError when the write started and then
 // failed. Nothing is resent on a replacement session.
 type MDSMonitorSession struct {
 	daemon     *MDSDaemon

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +63,7 @@ func TestCephTellIntegration(t *testing.T) {
 		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
 			t.Fatal("unknown daemon-local command lost server result", target.role, result.Code, err)
 		}
@@ -125,7 +126,7 @@ func TestCephTellIntegration(t *testing.T) {
 		result, err := call(ctx, versionCommand)
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
 			t.Fatal("tell capability denial lost authenticated command result", result.Code, err)
 		}
@@ -143,8 +144,8 @@ func TestCephTellIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
-		var unknown *cephmsgr.OutcomeUnknownError
-		if _, err := call(ctx, versionCommand); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if _, err := call(ctx, versionCommand); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("tell after Close lost known non-execution", err)
 		}
 	}

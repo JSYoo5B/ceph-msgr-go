@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
@@ -72,7 +73,7 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 	}
 	t.Run("plain write is never answered", func(t *testing.T) {
 		_, err := send(5*time.Second, "full-plain", nil, write("plain"))
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("a write to a full pool must end as an unknown outcome, not a reply", err)
 		}
@@ -83,7 +84,7 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 	t.Run("FULL_TRY gets the quota refusal", func(t *testing.T) {
 		_, err := send(20*time.Second, "full-try", func(r *cephmsgr.OSDRequest) { r.FullTry = true }, write("try"))
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -122 {
 			t.Fatal("expected a known -EDQUOT", err)
 		}
@@ -238,7 +239,7 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 	}
 
 	_, err := send(5*time.Second, "ratio-plain", nil, write("plain"))
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) {
 		t.Fatal("a write to a full cluster must end as an unknown outcome, not a reply", err)
 	}

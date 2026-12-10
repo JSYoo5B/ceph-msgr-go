@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"reflect"
@@ -160,7 +161,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		}
 		stop()
 		got := <-lost
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.e, &unknown) || got.r.Submission.Transaction == 0 {
 			t.Fatal("expected an unknown outcome with identity", got.e)
 		}

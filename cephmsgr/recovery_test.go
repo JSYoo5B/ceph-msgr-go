@@ -42,7 +42,7 @@ func TestMonitorFailoverDoesNotReplayUncertainCommand(t *testing.T) {
 	}
 	defer c.Close()
 	_, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) {
 		t.Fatal("lost command outcome should be unknown", err)
 	}
@@ -93,7 +93,7 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	c.core.RetireMonitor(old)
 	select {
 	case err := <-done:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, messenger.ErrRetired) {
 			t.Fatal("transmitted retirement was treated as safe admission rejection", err)
 		}

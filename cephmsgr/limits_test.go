@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -51,7 +52,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	second, stopSecond := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer stopSecond()
 	_, err = c.MonCommand(second, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || sent.Load() != 1 {
 		t.Fatal("command waiting for a slot was sent", err, sent.Load())
 	}

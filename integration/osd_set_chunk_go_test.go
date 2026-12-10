@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/bits"
 	"os"
 	"path/filepath"
@@ -231,7 +232,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 		}
 		reply, err := connections[route.ID].Request(ctx, request)
 		entry := setChunkGoRecord{Label: label, Request: request, Reply: reply}
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		entry.Unknown = errors.As(err, &unknown)
 		if err != nil {
 			entry.Error = err.Error()

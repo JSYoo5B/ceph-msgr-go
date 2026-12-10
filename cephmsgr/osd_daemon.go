@@ -70,7 +70,7 @@ import (
 var ErrOSDInboundOverflow = errors.New("ceph: OSD role inbound queue exceeded its bound")
 
 // ErrOSDMonitorExpired refuses a send through an OSDMonitorSession whose MON
-// session has ended. It wraps ErrNotSent and the session's cause.
+// session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrOSDMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired")
 
 // ErrOSDControlContent refuses consumer content the pinned encoder could not
@@ -131,7 +131,7 @@ type OSDDaemonOptions struct {
 	// ID; Key is its secret.
 	Identity       string
 	Key            ceph.Key
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	ExpectedFSID   string
 	Hostname       string
 	// PublicAddresses is the address vector of the consumer's public
@@ -458,7 +458,7 @@ func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m me
 // OSDDaemon. Sends through it follow MgrMonitorSession.SendReport: refused
 // with ErrOSDMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: most OSD control messages have no
-// reply), an OutcomeUnknownError when the write started and then failed.
+// reply), an messenger.OutcomeUnknownError when the write started and then failed.
 // Nothing is resent on a replacement session.
 type OSDMonitorSession struct {
 	daemon     *OSDDaemon

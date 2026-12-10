@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"reflect"
@@ -201,7 +202,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	if _, err := m.Next(bounded(t)); !errors.Is(err, ErrOSDMonitorExpired) {
 		t.Fatal("after malformed MOSDScrub2", err)
 	}
-	if err := m.SendFull(bounded(t), OSDFull{}); !errors.Is(err, ErrOSDMonitorExpired) || !errors.Is(err, ErrNotSent) {
+	if err := m.SendFull(bounded(t), OSDFull{}); !errors.Is(err, ErrOSDMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send through an ended session", err)
 	}
 	// The daemon reconnects with the same identity and sends nothing on
@@ -298,7 +299,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, ErrNotSent) {
+	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
 	if err := s.SendReport(bounded(t), MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, ErrOSDControlContent) {
@@ -329,7 +330,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if _, err := s.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) {
 		t.Fatal("after Close", err)
 	}
-	if err := s.SendOpen(bounded(t), nil, nil); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, ErrNotSent) {
+	if err := s.SendOpen(bounded(t), nil, nil); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }
@@ -423,7 +424,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	}
 	// The server daemon's Close ends its listener.
 	p.server.Close()
-	if _, err := p.listener.Accept(bounded(t)); !errors.Is(err, ErrClosed) {
+	if _, err := p.listener.Accept(bounded(t)); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("accept after the daemon's Close", err)
 	}
 	if !p.listener.State().Closed {

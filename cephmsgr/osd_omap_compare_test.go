@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -67,7 +68,7 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	set := OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k"}}}}
 	check("comparison after staged OMAP write", ErrUnsupportedOSDOperation, set, compare)
 	check("comparison after staged DELETE", ErrUnsupportedOSDOperation, OSDOperation{Code: OSDDelete}, compare)
-	if err := osdOmapEntryBound([]OSDOperation{{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: make([]OSDOmapAssertion, 6)}}}, 64); !errors.Is(err, ErrLimitExceeded) {
+	if err := osdOmapEntryBound([]OSDOperation{{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: make([]OSDOmapAssertion, 6)}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("impossible assertion count was copied before encoding", err)
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
@@ -165,7 +166,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if got.reply.Submission != want || !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
 				t.Fatal("OMAP comparison identity or raw reply lost", got.reply, got.err)
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			switch {
 			case tc.invalid:

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -261,7 +262,7 @@ func osdOmapEntryBound(ops []OSDOperation, limit uint32) error {
 	for _, op := range ops {
 		minimum += uint64(len(op.Omap.Entries))*8 + uint64(len(op.Omap.Assertions))*12
 		if minimum > uint64(limit) {
-			return ErrLimitExceeded
+			return messenger.ErrLimitExceeded
 		}
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -147,12 +148,12 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Close did not release mixed metadata mutation", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	submission := result.reply.Submission
-	if ctx.Err() != nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, cephmsgr.ErrClosed) || submission.Transaction == 0 || submission.GlobalID != c.Snapshot().GlobalID || submission.ClientIncarnation != 47 || submission.MapEpoch != oracle.Epoch || submission.Attempt != 0 || result.reply.Transaction != 0 || result.reply.GlobalID != 0 || result.reply.Code != 0 || result.reply.Flags != 0 || len(result.reply.Operations) != 0 || len(result.reply.RawFront) != 0 || len(result.reply.RawData) != 0 {
+	if ctx.Err() != nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, messenger.ErrClosed) || submission.Transaction == 0 || submission.GlobalID != c.Snapshot().GlobalID || submission.ClientIncarnation != 47 || submission.MapEpoch != oracle.Epoch || submission.Attempt != 0 || result.reply.Transaction != 0 || result.reply.GlobalID != 0 || result.reply.Code != 0 || result.reply.Flags != 0 || len(result.reply.Operations) != 0 || len(result.reply.RawFront) != 0 || len(result.reply.RawData) != 0 {
 		t.Fatalf("absent mixed reply lost unknown outcome/local submission: %+v err=%v caller=%v", result.reply, result.err, ctx.Err())
 	}
-	if reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1})); !errors.Is(err, cephmsgr.ErrClosed) || reply.Submission != (cephmsgr.OSDSubmission{}) {
+	if reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1})); !errors.Is(err, messenger.ErrClosed) || reply.Submission != (cephmsgr.OSDSubmission{}) {
 		t.Fatal("closed metadata handle admitted another request", reply, err)
 	}
 	armed.Store(false)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
 	"testing"
 	"time"
@@ -98,7 +99,7 @@ func TestMDSReclaimRefusalsAndUnknownOutcomes(t *testing.T) {
 	go func() { _, err := s.Reclaim(waitCtx, "victim"); failed <- err }()
 	peer.next(t)
 	cancel()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-failed; !errors.As(err, &unknown) {
 		t.Fatal("cancelled reclaim wait is not an unknown outcome", err)
 	}
@@ -129,7 +130,7 @@ func TestMDSReclaimMalformedReplyEndsTheSession(t *testing.T) {
 	go func() { _, err := s.Reclaim(ctx, "victim"); waiting <- err }()
 	peer.next(t)
 	peer.send(t, bad)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-waiting; !errors.As(err, &unknown) {
 		t.Fatal("malformed reply did not end the reclaim as unknown", err)
 	}

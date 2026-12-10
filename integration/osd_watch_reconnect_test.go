@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -343,7 +344,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	}
 	checkReply(unwatch, route)
 	watchMayExist, unwatched = false, true
-	if _, err := currentWatch.Next(ctx); !errors.Is(err, cephmsgr.ErrClosed) {
+	if _, err := currentWatch.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("explicit UNWATCH did not end the new handle", err)
 	}
 	currentWatch = nil

@@ -145,7 +145,7 @@ type MDSClientIdentity struct {
 	// client cookie different from the session it replaced (a restarted
 	// client instance at the same address vector).
 	PeerRestarted  bool
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Remote is the socket peer of an accepted connection in
 	// AuthorizeClient.
 	Remote netip.AddrPort
@@ -161,7 +161,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remot
 	return MDSClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
-		Features: peer.Features, ConnectionMode: n.options.ConnectionMode, Remote: remote,
+		Features: peer.Features, ConnectionMode: wireMode(n.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -170,7 +170,7 @@ func (n *MDSMessenger) clientIdentity(id messenger.LinkIdentity) MDSClientIdenti
 	return MDSClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(id.Addresses),
-		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: n.options.ConnectionMode,
+		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: wireMode(n.options.ConnectionMode),
 	}
 }
 
@@ -291,9 +291,9 @@ func (s *MDSClientSession) Next(ctx context.Context) (*MDSClientMessage, error) 
 // Send encodes o for the session of generation, with that session's
 // features, and queues it. Content the pinned encoder would not write for
 // those features (ErrMDSServerContent, ErrMDSServerVersion), a frame over
-// MaxFrameSize with its 41-byte header (ErrLimitExceeded), a stale
+// MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
 // generation (ErrStaleGeneration), a full queue or a closed session refuse
-// it before any write, wrapping ErrNotSent. An MClientSession OPEN records
+// it before any write, wrapping messenger.ErrNotSent. An MClientSession OPEN records
 // its supported_features as the session's reconnect selector (see above).
 // ctx bounds only that decision.
 func (s *MDSClientSession) Send(ctx context.Context, generation uint64, o MDSClientOutbound) (*MDSSend, error) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"testing"
 	"time"
@@ -73,7 +74,7 @@ func TestOSDCallPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("cancelled CALL wait did not return")
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != request.Transaction || got.reply.Submission.GlobalID != 42 || got.reply.Transaction != 0 {
 		t.Fatal("sent CALL lost its uncertain outcome or submission identity", got.reply, got.err)
 	}
@@ -151,7 +152,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("fresh native payload left public CALL pending", ctx.Err())
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			if tc.code < 0 {
 				// A known server refusal is not an uncertain outcome.

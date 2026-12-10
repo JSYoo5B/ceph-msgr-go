@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -28,7 +29,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if err := o.validatePlacement(request); err != nil {
 		return result, err
@@ -76,7 +77,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-o.ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
@@ -91,7 +92,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
 	c.core.Mu.Unlock()
 	if closed {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if globalID != o.globalID {
 		return result, errors.New("ceph: OSD connection belongs to an earlier client identity")
@@ -190,7 +191,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if !redirect && osd.ChecksumCompound(input.Operations) {
 		// Decode prefix values only after the complete compound validates,

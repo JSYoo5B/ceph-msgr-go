@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
@@ -124,7 +125,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	}
 	cancel()
 	lost := <-finished
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("expected an unknown outcome with its identity", lost.err)
 	}

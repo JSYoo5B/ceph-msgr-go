@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync"
 	"testing"
@@ -108,8 +109,8 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	awaitCleanup(t, ctx, held.cleaned)
 	select {
 	case result := <-opened:
-		var unknown *OutcomeUnknownError
-		if result.handle != nil || !errors.Is(result.err, ErrClosed) || errors.As(result.err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if result.handle != nil || !errors.Is(result.err, messenger.ErrClosed) || errors.As(result.err, &unknown) {
 			t.Fatal("unsubmitted OSD setup lost its known closed outcome", result.err)
 		}
 	case <-ctx.Done():

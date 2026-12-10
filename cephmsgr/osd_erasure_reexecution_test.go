@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 )
@@ -44,7 +45,7 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			got, err := o.Request(ctx, request(ops, true))
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("an EC re-executed vector consumed shared admission or identity", got, err)
 			}

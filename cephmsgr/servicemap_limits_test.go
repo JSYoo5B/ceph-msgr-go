@@ -170,7 +170,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("inadmissible map did not end its MON session", ctx.Err())
 			}
-			if err := source.Err(); !errors.Is(err, ErrLimitExceeded) {
+			if err := source.Err(); !errors.Is(err, messenger.ErrLimitExceeded) {
 				t.Fatal("session did not fail with the limit error", err)
 			}
 			got, err := watch.Next(ctx)
@@ -180,7 +180,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 			var first error
 			for range 2 {
 				m, err := watch.Next(ctx)
-				if !errors.Is(err, ErrLimitExceeded) || errors.Is(err, ErrServiceMapOverflow) || m.Raw != nil || first != nil && err != first {
+				if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrServiceMapOverflow) || m.Raw != nil || first != nil && err != first {
 					t.Fatal("session limit was not the stable terminal cause", m.Epoch, err, first)
 				}
 				first = err

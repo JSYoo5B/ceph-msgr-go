@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 			reply.Transaction = m.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if tc.invalid {
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("contradictory truncate reply completed", got.err)

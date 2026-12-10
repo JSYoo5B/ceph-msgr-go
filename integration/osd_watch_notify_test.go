@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
@@ -228,7 +229,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		replies = append(replies, reply)
-		if _, err := w.Next(ctx); !errors.Is(err, cephmsgr.ErrClosed) {
+		if _, err := w.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal(err)
 		}
 		w = nil

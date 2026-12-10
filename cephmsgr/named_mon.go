@@ -29,7 +29,7 @@ var ErrMonitorNotFound = errors.New("ceph: named monitor not found")
 // ErrMonitorTargetChanged means the independently received MON map no longer
 // associates the requested name with the address selected for this operation.
 // During admission no command has been sent. A later change can be the cause
-// of an OutcomeUnknownError for a command whose transmission already started.
+// of an messenger.OutcomeUnknownError for a command whose transmission already started.
 var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 
 // MonTellTo sends a daemon-local command to one named MON through a separately
@@ -42,7 +42,7 @@ var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 // ctx governs this whole operation. ConnectTimeout bounds each endpoint's
 // setup, not the subsequent command wait. An unavailable named MON is never
 // replaced with another MON. After transmission starts, cancellation or loss
-// leaves an OutcomeUnknownError and the command is never automatically replayed.
+// leaves an messenger.OutcomeUnknownError and the command is never automatically replayed.
 // The daemon requires MON read, write and execute capabilities for Tell.
 func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Command) (ceph.Result, error) {
 	var result ceph.Result
@@ -50,10 +50,10 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if uint64(len(request.JSON))+uint64(len(request.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", ErrLimitExceeded)
+		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -61,13 +61,13 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	var object struct {
 		Prefix string `json:"prefix"`
@@ -84,7 +84,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	c.core.WG.Add(1)
 	c.core.Mu.Unlock()
@@ -117,7 +117,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		}
 		// This connection serves one command. Its lifetime extends through
 		// cleanup, including a started write or a pending reply on cancellation.
-		defer func() { s.Fail(ErrClosed); s.Wait() }()
+		defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 		reply, err := s.Call(operation, command.TellCommand(fsid, []string{jsonCommand}, input))
 		if err != nil {
 			return result, c.namedMonitorError(err)
@@ -127,7 +127,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 			result.Data = append([]byte(nil), reply.Data...)
 			cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
 			s.Fail(cause)
-			return result, &OutcomeUnknownError{Cause: cause}
+			return result, &messenger.OutcomeUnknownError{Cause: cause}
 		}
 		result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 		if code < 0 {
@@ -142,17 +142,17 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 }
 
 func (c *Client) namedMonitorError(err error) error {
-	// Client cancellation can win the race with the session's ErrClosed result.
+	// Client cancellation can win the race with the session's messenger.ErrClosed result.
 	// Preserve every original cause and any transmission uncertainty while
 	// identifying shutdown to callers; do not turn a prior refusal into cancel.
-	if c.core.Ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrClosed) {
+	if c.core.Ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
 		return err
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
-		return &OutcomeUnknownError{Cause: errors.Join(unknown.Cause, ErrClosed)}
+		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
 	}
-	return errors.Join(err, ErrClosed)
+	return errors.Join(err, messenger.ErrClosed)
 }
 
 func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []ceph.Address, error) {
@@ -164,7 +164,7 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 		c.core.Mu.Lock()
 		if c.core.Closed {
 			c.core.Mu.Unlock()
-			return [16]byte{}, nil, ErrClosed
+			return [16]byte{}, nil, messenger.ErrClosed
 		}
 		if c.core.AuthErr != nil {
 			err = c.core.AuthErr
@@ -249,7 +249,7 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	attached := c.core.Attach(s)
 	c.core.Mu.Unlock()
 	if !attached {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if err = s.Send(setup, mon.GetMonMap()); err == nil {
 		err = client.WaitMonitorAdmission(setup, s, ready)

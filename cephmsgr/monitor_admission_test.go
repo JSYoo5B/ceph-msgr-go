@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -217,7 +218,7 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 				t.Fatal("accepted MGR was unusable after candidate rejection", err)
 			}
 			cancel()
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err := admissionResult(t, ctx, finished); !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) || mutations.Load() != 1 {
 				t.Fatal("existing mutation lost local cancellation or was replayed", err, mutations.Load())
 			}
@@ -275,7 +276,7 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	if state.Manager.GlobalID != 108 || state.Manager.MapEpoch != 9 || state.Manager.Ready {
 		t.Fatal("candidate did not publish its highest buffered MGR epoch", state.Manager)
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, ctx, mutation); !errors.Is(err, ErrManagerChanged) || !errors.As(err, &unknown) || mutations.Load() != 1 {
 		t.Fatal("admitted MGR change lost uncertainty or replayed a mutation", err, mutations.Load())
 	}

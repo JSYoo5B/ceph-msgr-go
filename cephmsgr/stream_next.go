@@ -1,6 +1,9 @@
 package cephmsgr
 
-import "context"
+import (
+	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // nextStreamItem owns only the common local-wait policy. pollLocked transfers
 // an accepted item or snapshots the terminal cause and notification under c.mu;
@@ -29,7 +32,7 @@ func nextStreamItem[T any](ctx context.Context, c *Client, watch context.Context
 		case <-watch.Done():
 			stop(watch.Err())
 		case <-c.core.Ctx.Done():
-			stop(ErrClosed)
+			stop(messenger.ErrClosed)
 		}
 	}
 }

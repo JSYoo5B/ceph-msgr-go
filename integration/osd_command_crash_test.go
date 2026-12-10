@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strconv"
 	"strings"
@@ -139,7 +140,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	for round := 0; round < 2; round++ {
 		for _, form := range forms {
 			result, err := call(ctx, ended.handle, form)
-			if !knownUnsent(result.Result, err) || errors.Is(err, cephmsgr.ErrClosed) || result.Submission.Transaction != 0 {
+			if !knownUnsent(result.Result, err) || errors.Is(err, messenger.ErrClosed) || result.Submission.Transaction != 0 {
 				t.Fatalf("%s after its session had ended was not a known-unsent refusal: %+v %v", form, result.Submission, err)
 			}
 			if !endedWithSessionCause(err, loss) {
@@ -188,7 +189,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		}
 		submission := got.result.Submission
 		_, large, _ := hold.counts()
-		if !unknownOutcome(got.result.Result, got.err) || errors.Is(got.err, cephmsgr.ErrClosed) || submission.Transaction == 0 ||
+		if !unknownOutcome(got.result.Result, got.err) || errors.Is(got.err, messenger.ErrClosed) || submission.Transaction == 0 ||
 			(form == "PGCommand") != (submission.PG != nil) || large != 1 {
 			t.Fatalf("%s admitted on a session unaware of the kill was not an unknown outcome with its transaction: %+v %v", form, submission, got.err)
 		}
@@ -308,7 +309,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 			}
 		}()
 		r := <-done
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		var refused *ceph.CommandError
 		switch {
 		case errors.As(r.err, &unknown) && r.result.Code == 0 && len(r.result.Data) == 0 && r.result.Submission.Transaction != 0:

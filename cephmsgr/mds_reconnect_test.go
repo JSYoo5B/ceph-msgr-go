@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"strings"
 	"testing"
@@ -118,7 +119,7 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	for _, limit := range []uint32{1023, 4097} {
 		invalid := state
 		invalid.MaxMessageSize = limit
-		if opened, calls, err := m.ReconnectSession(ctx, lost, invalid, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrLimitExceeded) || opened != nil || len(calls) != 0 {
+		if opened, calls, err := m.ReconnectSession(ctx, lost, invalid, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) || opened != nil || len(calls) != 0 {
 			t.Fatal("invalid fragment limit admitted", limit, err)
 		}
 		c.core.Mu.Lock()
@@ -161,7 +162,7 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	}
 	huge := MDSReconnectState{MaxMessageSize: 1024}
 	huge.Caps = []MDSCapReconnect{{Ino: 1, Path: strings.Repeat("x", 2048)}}
-	if _, _, err := m.ReconnectSession(ctx, lost, huge, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrLimitExceeded) {
+	if _, _, err := m.ReconnectSession(ctx, lost, huge, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("oversized capability admitted", err)
 	}
 	_ = message.ErrFrame
@@ -308,7 +309,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 
 func TestCephFSReconnectRejectsDuplicateInodesAcrossFragments(t *testing.T) {
 	state := MDSReconnectState{MaxMessageSize: 1024, Caps: []MDSCapReconnect{{Ino: 1, CapID: 1, Path: strings.Repeat("a", 600)}, {Ino: 1, CapID: 2, Path: strings.Repeat("b", 600)}}}
-	if _, err := reconnectMessages(state, 4096); !errors.Is(err, ErrLimitExceeded) {
+	if _, err := reconnectMessages(state, 4096); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("duplicate inode across fragment boundary admitted", err)
 	}
 }
@@ -321,13 +322,13 @@ func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 		for i := range state.Caps {
 			state.Caps[i].Ino = uint64(i + 1)
 		}
-		if messages, err := reconnectMessages(state, 4096); !errors.Is(err, ErrLimitExceeded) || len(messages) != 0 {
+		if messages, err := reconnectMessages(state, 4096); !errors.Is(err, messenger.ErrLimitExceeded) || len(messages) != 0 {
 			t.Fatal("oversized total cap collection admitted", len(messages), err)
 		}
 	})
 	t.Run("realms", func(t *testing.T) {
 		state := MDSReconnectState{MaxMessageSize: 1024, Realms: make([]MDSRealmReconnect, mds.MaxReconnectRealms+1)}
-		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, ErrLimitExceeded) || len(messages) != 0 {
+		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, messenger.ErrLimitExceeded) || len(messages) != 0 {
 			t.Fatal("oversized total realm collection admitted", len(messages), err)
 		}
 	})

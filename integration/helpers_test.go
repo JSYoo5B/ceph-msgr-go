@@ -32,19 +32,19 @@ func integrationOptions(t *testing.T) cephmsgr.Options {
 	return cephmsgr.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
 }
 
-func integrationConnectionMode(t *testing.T) cephmsgr.ConnectionMode {
+func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {
 	t.Helper()
 	switch os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") {
 	case "", "secure":
-		return cephmsgr.SecureMode
+		return messenger.SecureMode
 	case "crc":
 		if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
 			t.Fatal("CRC mode cannot use the secure-client mode-rejection fixture")
 		}
-		return cephmsgr.CRCMode
+		return messenger.CRCMode
 	default:
 		t.Fatal("CEPH_MSGR_TEST_CONNECTION_MODE must be secure or crc")
-		return cephmsgr.SecureMode
+		return messenger.SecureMode
 	}
 }
 
@@ -94,7 +94,7 @@ func fixtureRecoveryRead(ctx context.Context, c *cephmsgr.Client, mgr bool) erro
 			}
 			return nil
 		}
-		if !testcluster.IsRecoveryError(err, cephmsgr.ErrManagerChanged, cephmsgr.ErrKeepaliveTimeout, messenger.ErrRetired) {
+		if !testcluster.IsRecoveryError(err, cephmsgr.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 			return err
 		}
 		// This is a read-only oracle. Mutations are never retried by this

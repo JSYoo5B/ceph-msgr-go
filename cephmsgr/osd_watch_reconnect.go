@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -48,7 +49,7 @@ func (r *osdWatchRegistration) acquire(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-r.client.core.Ctx.Done():
-		return ErrClosed
+		return messenger.ErrClosed
 	case <-r.gate:
 	}
 	if err := ctx.Err(); err != nil {
@@ -94,7 +95,7 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 		if err == nil {
 			r.removed = true
 		} else {
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if errors.As(err, &unknown) {
 				r.removalUnknown = true
 			}
@@ -190,7 +191,7 @@ func (o *OSDConnection) ReconnectWatch(ctx context.Context, previous *OSDWatch, 
 	}
 	if c.core.Closed || o.closed || o.session == nil || c.osdConns().conns.Get(o.target.ID) != o {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, ErrClosed
+		return nil, OSDReply{}, messenger.ErrClosed
 	}
 	if c.core.Auth.GlobalID != r.globalID || o.globalID != r.globalID {
 		c.core.Mu.Unlock()

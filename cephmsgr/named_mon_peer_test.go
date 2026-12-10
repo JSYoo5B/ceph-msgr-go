@@ -342,7 +342,7 @@ func namedTestAddressB() ceph.Address {
 
 func namedTestKnown(t *testing.T, err error) {
 	t.Helper()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) {
 		t.Fatal("unsubmitted tell did not retain a known local outcome", err)
 	}

@@ -49,7 +49,7 @@ func TestOSDBackoffQueueOwnershipCancellationAndTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.stop(io.EOF)
-	b.stop(ErrClosed)
+	b.stop(messenger.ErrClosed)
 	event, err := o.NextBackoff(context.Background())
 	if err != nil || event.Op != OSDBackoffBlock || event.ID != 1 || event.MapEpoch != 15 || event.SessionGeneration != 11 || event.GlobalID != 7 || event.Source != o.target || !bytes.Equal(event.RawFront, first.RawFront) {
 		t.Fatal(event, err)

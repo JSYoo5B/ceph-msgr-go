@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -217,7 +218,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	time.Sleep(3 * time.Second)
 
 	// The observer's positive control runs before any MDS exists.
-	if base.ConnectionMode == cephmsgr.CRCMode {
+	if base.ConnectionMode == messenger.CRCMode {
 		resetSpecimen(t, ctx, control, admin, base)
 	} else {
 		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")

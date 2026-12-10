@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -974,7 +975,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	defer observer.Close()
 	// The subject: every OSD connection it dials goes through the gate.
 	mode := "secure"
-	if options.ConnectionMode == cephmsgr.CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		mode = "crc"
 	}
 	gate := testcluster.NewOSDReplyGate(mode == "crc", rbdJournalLostAppendThreshold)
@@ -1660,7 +1661,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	cancelCall()
 	got := <-finished
 	keep("journal_append", targetRoute, appendRequest, got.reply, got.err)
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	outcomeClass, detail := rbdMutationOutcome(got.reply, got.err)
 	record.Outcome = &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: invocations, Class: outcomeClass, UnknownOutcome: errors.As(got.err, &unknown),
 		Canceled: errors.Is(got.err, context.Canceled), Error: detail, Submission: got.reply.Submission, ReplyTransaction: got.reply.Transaction, ReplyCode: got.reply.Code,

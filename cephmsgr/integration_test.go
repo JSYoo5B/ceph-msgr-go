@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,14 +33,14 @@ func integrationOptions(t *testing.T) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mode := SecureMode
+	mode := messenger.SecureMode
 	switch os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") {
 	case "", "secure":
 	case "crc":
 		if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
 			t.Fatal("CRC mode cannot use the secure-client mode-rejection fixture")
 		}
-		mode = CRCMode
+		mode = messenger.CRCMode
 	default:
 		t.Fatal("CEPH_MSGR_TEST_CONNECTION_MODE must be secure or crc")
 	}

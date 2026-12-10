@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -211,7 +212,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		}
 		reply, err := o.Request(ctx, request)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || server.Code != -125 || errors.As(err, &unknown) || reply.Code != -125 {
 			t.Fatal("v8 signed aggregate refusal became unknown or changed", replyV8Summary(reply), err)
 		}

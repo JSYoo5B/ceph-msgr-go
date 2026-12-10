@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -258,7 +259,7 @@ func TestManagerCurrentSetupFailureIsNotRetried(t *testing.T) {
 	}
 	defer c.Close()
 	_, err = c.MgrCommand(context.Background(), ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, rejection) || errors.As(err, &unknown) || attempts.Load() != 1 {
 		t.Fatal("current authentication rejection was retried or lost its known outcome", err, attempts.Load())
 	}
@@ -308,14 +309,14 @@ func TestManagerSetupCancellationAndCloseRemainKnown(t *testing.T) {
 		}
 		want := error(context.Canceled)
 		if closing {
-			want = ErrClosed
+			want = messenger.ErrClosed
 			c.Close()
 		} else {
 			stop()
 		}
 		select {
 		case err := <-finished:
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, want) || errors.As(err, &unknown) || attempts.Load() != 1 {
 				t.Errorf("canceled setup started another attempt or lost its known outcome: closing=%v attempts=%d err=%v", closing, attempts.Load(), err)
 			}

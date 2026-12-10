@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"sync/atomic"
@@ -188,7 +189,7 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	other, _ := s.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
 	peer.next(t)
 	peer.conn.Close()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if _, err := pending.WaitSafe(ctx); !errors.As(err, &unknown) {
 		t.Fatal("safe outcome after loss", err)
 	}
@@ -311,7 +312,7 @@ func TestCephFSProtocolViolationsAndFeatureGates(t *testing.T) {
 				peer.send(t, message)
 			}
 			<-m.Done()
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if _, err := call.WaitSafe(ctx); !errors.As(err, &unknown) {
 				t.Fatal(err)
 			}
@@ -621,7 +622,7 @@ func TestCephFSCompletedCreateConversion(t *testing.T) {
 	}
 	peer.next(t)
 	peer.send(t, cephfsReply(MDSOpLookup, fresh.Transaction(), 0, true, nil))
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if _, err := fresh.WaitSafe(ctx); !errors.As(err, &unknown) {
 		t.Fatal("first-attempt MKDIR answered as LOOKUP accepted", err)
 	}

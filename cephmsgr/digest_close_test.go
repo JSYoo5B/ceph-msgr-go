@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 )
 
@@ -104,7 +105,7 @@ func TestDigestWatchConcurrentNextTransfersPairOnceAndCloseReleasesWaiters(t *te
 	for range 3 {
 		select {
 		case got := <-results:
-			if len(got.digest.MonStatus) != 0 || len(got.digest.Health) != 0 || got.err != ErrClosed {
+			if len(got.digest.MonStatus) != 0 || len(got.digest.Health) != 0 || got.err != messenger.ErrClosed {
 				t.Fatal("pair was delivered twice or Close did not release a waiter", got)
 			}
 		case <-ctx.Done():

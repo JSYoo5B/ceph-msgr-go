@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
@@ -67,7 +68,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 	pg := cephmsgr.OSDCommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
 	result, err := o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 	var commandErr *ceph.CommandError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &commandErr) || errors.As(err, &unknown) || commandErr.Code >= 0 || result.Code != commandErr.Code || len(result.Data) != 0 {
 		t.Fatalf("PG %s at osd.%d outside its acting set %v: expected a known refusal: code %d %q: %v", pgid, outside, place.Acting, result.Code, result.Message, err)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -113,7 +114,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	}
 	cancelCall()
 	lost := <-finished
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("the withheld snapshotted write must end as an unknown outcome", lost.err)
 	}

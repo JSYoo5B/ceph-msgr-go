@@ -37,7 +37,7 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 		conn, err := options.DialContext(probe, "tcp", endpoint)
 		if err == nil {
 			var transport *messenger.Transport
-			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, 3*time.Second)
+			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, wireMode(options.ConnectionMode), options.MaxFrameSize, 3*time.Second)
 			if transport != nil {
 				transport.Conn.Close()
 			}
@@ -211,7 +211,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		_, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		var rejection *ceph.AuthenticationError
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {
 			t.Fatal("discarded proof did not block command admission with the server rejection", err)
 		}

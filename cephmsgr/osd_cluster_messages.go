@@ -405,8 +405,8 @@ func (s *OSDClusterSend) State() (OSDClusterSendState, error) {
 // Done is closed once the outcome is final.
 func (s *OSDClusterSend) Done() <-chan struct{} { return s.outbound.Done() }
 
-// Result returns nil once acknowledged, an error wrapping ErrNotSent when
-// discarded before any write, or an *OutcomeUnknownError when written and
+// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
+// discarded before any write, or an *messenger.OutcomeUnknownError when written and
 // then discarded. ctx bounds only this wait.
 func (s *OSDClusterSend) Result(ctx context.Context) error { return s.outbound.Result(ctx) }
 
@@ -424,9 +424,9 @@ func (s *OSDClusterSend) AcknowledgedIn() uint64 { return s.outbound.Acknowledge
 
 // Send encodes m and queues it for the session of generation. Content the
 // pinned encoder would not write (ErrOSDPeerContent), a frame over
-// MaxFrameSize (ErrLimitExceeded), a stale generation (ErrStaleGeneration),
+// MaxFrameSize (messenger.ErrLimitExceeded), a stale generation (ErrStaleGeneration),
 // a full queue or a closed peer refuse it before any write, wrapping
-// ErrNotSent. ctx bounds only that decision.
+// messenger.ErrNotSent. ctx bounds only that decision.
 func (p *OSDClusterPeer) Send(ctx context.Context, generation uint64, m OSDClusterOutbound) (*OSDClusterSend, error) {
 	data, err := m.encode(p.cluster.options.MaxFrameSize)
 	if err != nil {

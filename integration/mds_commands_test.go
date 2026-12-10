@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -321,7 +322,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		data, _ := hex.DecodeString(native.DataHex)
 		status, _ := hex.DecodeString(native.StatusUTF8Hex)
 		var server *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		var rejection *ceph.AuthenticationError
 		if result.Code != native.Code || !bytes.Equal(result.Data, data) || !bytes.Equal([]byte(result.Message), status) || result.Submission.Transaction == 0 || result.Submission.GlobalID != gid || result.Submission.ConnectionGeneration == 0 || result.Submission.Target != target || errors.As(callErr, &unknown) || errors.As(callErr, &rejection) || native.Code >= 0 && callErr != nil || native.Code < 0 && (!errors.As(callErr, &server) || server.Code != native.Code || server.Message != result.Message) {
 			t.Fatalf("MDS raw result/identity differs from native: code=%d bytes=%d tid=%d error=%v", result.Code, len(result.Data), result.Submission.Transaction, callErr)
@@ -509,7 +510,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		call, stop := context.WithCancel(ctx)
 		stop()
 		r, e := connection.Command(call, version)
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(e, context.Canceled) || errors.As(e, &unknown) || r.Submission != (cephmsgr.MDSCommandSubmission{}) || relay.WriteChunks.Load() != writes {
 			t.Fatal("pre-cancel consumed identity or sent bytes", e)
 		}
@@ -615,10 +616,10 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("uncertain call did not finish", ctx.Err())
 			}
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			want := error(context.Canceled)
 			if closeHandle {
-				want = cephmsgr.ErrClosed
+				want = messenger.ErrClosed
 			}
 			s := got.reply.Submission
 			if !errors.As(got.err, &unknown) || !errors.Is(got.err, want) || s.Transaction <= baseline.Submission.Transaction || s.GlobalID != fullID || s.ConnectionGeneration != baseline.Submission.ConnectionGeneration || s.Target != target || len(got.reply.Data) != 0 || fullDials.MDS.Load() != dials {
@@ -656,8 +657,8 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	}
 	if !t.Run("closed_local_refusal_and_explicit_new_connection", func(t *testing.T) {
 		r, e := connection.Command(ctx, version)
-		var unknown *cephmsgr.OutcomeUnknownError
-		if !errors.Is(e, cephmsgr.ErrClosed) || errors.As(e, &unknown) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.Is(e, messenger.ErrClosed) || errors.As(e, &unknown) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
 			t.Fatal("closed handle submitted another command", e)
 		}
 		connection, e = full.OpenMDS(ctx, target)
@@ -740,7 +741,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		t.Logf("the ended session's connection to the stopped MDS was lost with: %v", loss)
 		for round := 0; round < 2; round++ {
 			r, e := ended.Command(ctx, version)
-			if !knownUnsent(r.Result, e) || errors.Is(e, cephmsgr.ErrClosed) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
+			if !knownUnsent(r.Result, e) || errors.Is(e, messenger.ErrClosed) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
 				t.Fatalf("a command after its session had ended was not a known-unsent refusal: %+v %v", r.Submission, e)
 			}
 			if !endedWithSessionCause(e, loss) {
@@ -782,7 +783,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			}
 		}
 		submission := got.result.Submission
-		if _, large, _ := unawareHold.counts(); !unknownOutcome(got.result.Result, got.err) || errors.Is(got.err, cephmsgr.ErrClosed) ||
+		if _, large, _ := unawareHold.counts(); !unknownOutcome(got.result.Result, got.err) || errors.Is(got.err, messenger.ErrClosed) ||
 			submission.Transaction == 0 || submission.Target != target || large != 1 {
 			t.Fatalf("a command admitted on a session unaware of the stop was not an unknown outcome with its transaction: %+v %v", submission, got.err)
 		}

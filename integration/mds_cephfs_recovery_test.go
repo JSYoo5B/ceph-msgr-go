@@ -504,7 +504,7 @@ func describeRecoveryError(err error) recoveryErrorChain {
 	if err == nil {
 		return recoveryErrorChain{}
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	return recoveryErrorChain{Error: err.Error(), SessionReset: errors.Is(err, messenger.ErrSessionReset), EOF: errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF),
 		ConnectionRefused: errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(err.Error(), "connection refused"), ResumeDeadline: errors.Is(err, context.DeadlineExceeded),
 		OutcomeUnknown: errors.As(err, &unknown), MDSSessionClosed: errors.Is(err, cephmsgr.ErrMDSSessionClosed), MDSSessionReconnectDenied: errors.Is(err, cephmsgr.ErrMDSSessionReconnectDenied)}

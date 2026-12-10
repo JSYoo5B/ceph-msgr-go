@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -148,14 +149,14 @@ func validateOSDReply(input osd.Request, reply osd.Reply, redirect bool) error {
 }
 
 func (o *OSDConnection) operationError(err error) error {
-	if o.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrClosed) {
+	if o.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
 		return err
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
-		return &OutcomeUnknownError{Cause: errors.Join(unknown.Cause, ErrClosed)}
+		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
 	}
-	return errors.Join(err, ErrClosed)
+	return errors.Join(err, messenger.ErrClosed)
 }
 
 func publicOSDReply(r osd.Reply) OSDReply {

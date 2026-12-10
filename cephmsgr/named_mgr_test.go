@@ -53,7 +53,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 		{"mgr.a", ErrManagerNotFound}, {"*", ErrManagerNotFound}, {"0", ErrManagerNotFound}, {" a", ErrManagerNotFound},
 	} {
 		_, err := c.MgrTellTo(ctx, tc.name, namedMgrVersion)
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, tc.want) || errors.As(err, &unknown) || f.mgrDial.Load() != 0 || f.calls.Load() != 0 {
 			t.Fatal("non-active exact name was sent or rerouted", tc.name, err)
 		}
@@ -187,7 +187,7 @@ func TestNamedMgrNameOnlyMapSwitchRetiresStartedCallsWithoutReplay(t *testing.T)
 	}()
 	nextTellRequest(t, ctx, f) // The server has observed the command; its reply is withheld.
 	namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "renamed" })
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, ctx, started); !errors.Is(err, ErrManagerTargetChanged) || !errors.As(err, &unknown) {
 		t.Fatal("started name-bound tell lost its unknown result", err)
 	}
@@ -288,7 +288,7 @@ func TestNamedMgrWriterQueueMapSwitchSeparatesUnstartedAndUnknown(t *testing.T) 
 		t.Fatal(ctx.Err())
 	}
 	namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "replacement" })
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, ctx, second); !errors.Is(err, ErrManagerTargetChanged) || errors.As(err, &unknown) {
 		t.Fatal("queued command became uncertain or rerouted", err)
 	}
@@ -348,7 +348,7 @@ func TestNamedMgrBeforeWriteRefusesQueuedCallAfterMONAdmissionLoss(t *testing.T)
 	if err := admissionResult(t, ctx, first); err != nil {
 		t.Fatal("already started call lost valid reply", err)
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, ctx, second); !errors.Is(err, messenger.ErrRetired) || errors.As(err, &unknown) {
 		t.Fatal("unadmitted MON allowed queued named tell", err)
 	}
@@ -408,7 +408,7 @@ func TestNamedMgrSetupSwitchNeverDialsReplacement(t *testing.T) {
 			namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "replacement" })
 			once.Do(func() { close(release) })
 			err = admissionResult(t, ctx, finished)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, ErrManagerTargetChanged) || errors.As(err, &unknown) || attempts.Load() != 1 || f.calls.Load() != 0 {
 				t.Fatal("obsolete setup sent, retried or became uncertain", err, attempts.Load(), f.calls.Load())
 			}
@@ -445,7 +445,7 @@ func TestNamedMgrCancellationCloseAndUnavailableAreKnownBeforeSend(t *testing.T)
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MgrTellTo(ctx, "", ceph.Command{}); !errors.Is(err, ErrClosed) {
+	if _, err := c.MgrTellTo(ctx, "", ceph.Command{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal(err)
 	}
 }
@@ -470,7 +470,7 @@ func TestNamedMgrStartedCancellationAndCloseDoNotReplay(t *testing.T) {
 	queued, stopQueued := context.WithCancel(ctx)
 	stopQueued()
 	_, err = c.MgrTellTo(queued, "a", namedMgrVersion)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) || f.calls.Load() != 1 {
 		t.Fatal("queued canceled tell was sent", err)
 	}
@@ -491,7 +491,7 @@ func TestNamedMgrStartedCancellationAndCloseDoNotReplay(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := admissionResult(t, ctx, closing); !errors.Is(err, ErrClosed) || !errors.As(err, &unknown) || f.calls.Load() != 3 {
+	if err := admissionResult(t, ctx, closing); !errors.Is(err, messenger.ErrClosed) || !errors.As(err, &unknown) || f.calls.Load() != 3 {
 		t.Fatal("started Close replayed or lost uncertainty", err, f.calls.Load())
 	}
 }

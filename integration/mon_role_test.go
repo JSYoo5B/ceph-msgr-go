@@ -162,7 +162,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 // returns the MGR service secret the MON's KeyServer currently seals MGR
 // tickets with: the second-oldest of the rotating set
 // (KeyServerData::get_service_secret).
-func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession cephmsgr.ManagerAddress, entity, encoded string, mode cephmsgr.ConnectionMode) cephx.RotatingKey {
+func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession cephmsgr.ManagerAddress, entity, encoded string, mode messenger.ConnectionMode) cephx.RotatingKey {
 	t.Helper()
 	key, err := cephx.ParseKey(encoded)
 	if err != nil {
@@ -177,7 +177,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 		t.Fatal(err)
 	}
 	sessionMode := messenger.SecureMode
-	if mode == cephmsgr.CRCMode {
+	if mode == messenger.CRCMode {
 		sessionMode = messenger.CRCMode
 	}
 	tr, err := policy.Handshake(ctx, conn, ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint}, 1, 0, policy.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)

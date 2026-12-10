@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"os"
 	"path/filepath"
@@ -235,7 +236,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		t.Helper()
 		reply := entry.Reply
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if aggregate == 0 && (err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0) ||
 			aggregate != 0 && (!errors.As(err, &server) || server.Code != aggregate || errors.As(err, &unknown)) {
 			t.Fatalf("%s: copy result %+v %v", what, reply, err)
@@ -379,7 +380,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 				in.SourcePool = base.Pool
 				reply, err := sourceConn.Request(ctx, request(srcRoute, cephmsgr.OSDOperation{Code: code, CopyFrom: in}))
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 					t.Fatal("local refusal was submitted", refusal.name, reply, err)
 				}

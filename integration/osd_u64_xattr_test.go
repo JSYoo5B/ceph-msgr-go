@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
@@ -214,7 +215,7 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			receipts = append(receipts, evidence{Name: tc.name, Input: input, Native: native, Go: reply, GoError: goError})
 			if tc.code < 0 {
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
 					t.Fatal("known numeric refusal differs", err)
 				}

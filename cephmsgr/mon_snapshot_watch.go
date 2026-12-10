@@ -204,7 +204,7 @@ func (w *monSnapshotWatch[S]) run() {
 			return
 		}
 		if closed {
-			w.stop(ErrClosed)
+			w.stop(messenger.ErrClosed)
 			return
 		}
 		if authErr != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 )
@@ -52,7 +53,7 @@ func TestOSDXattrU64PublicFreshNativeReplies(t *testing.T) {
 			got := <-done
 			if tc.code < 0 {
 				var server *OSDError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &server) || server.Code != tc.code || errors.As(got.err, &unknown) {
 					t.Fatal(got.err)
 				}

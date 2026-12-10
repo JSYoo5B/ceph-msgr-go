@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
 	"net/netip"
@@ -961,7 +962,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		peer.Commands[1].Code != -7 || peer.Commands[1].Status != fmt.Sprintf("tell tid %d", tell.Transaction) || !bytes.Equal(peer.Commands[1].Output, []byte{0, 0xff, 0, 0xff}) {
 		t.Fatalf("MCommand %+v, native reply %+v", tell, peer.Commands[1])
 	}
-	if held != seen.held || !errors.Is(seen.expired, cephmsgr.ErrMgrReplyExpired) || !errors.Is(seen.expired, cephmsgr.ErrNotSent) ||
+	if held != seen.held || !errors.Is(seen.expired, cephmsgr.ErrMgrReplyExpired) || !errors.Is(seen.expired, messenger.ErrNotSent) ||
 		resent.Transaction != held.Transaction || resent.Family != held.Family || resent.Generation == held.Generation ||
 		peer.Commands[2].Code != -17 || peer.Commands[2].Status != fmt.Sprintf("replaced tid %d", resent.Transaction) || string(peer.Commands[2].Output) != "r" {
 		t.Fatalf("held %+v expired %v resent %+v, native reply %+v", held, seen.expired, resent, peer.Commands[2])
@@ -1137,11 +1138,11 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		t.Fatalf("per-call wait %+v, canceled at %v", h.canceled, h.canceledAt)
 	}
 	for label, w := range map[string]mgrWaitReceipt{"held": h.heldClose, "answered": h.replyClose, "accept": acceptEnd} {
-		if !errors.Is(w.Err, cephmsgr.ErrClosed) || label != "accept" && !errors.Is(w.PeerErr, cephmsgr.ErrClosed) || !released(w, shut.started) {
+		if !errors.Is(w.Err, messenger.ErrClosed) || label != "accept" && !errors.Is(w.PeerErr, messenger.ErrClosed) || !released(w, shut.started) {
 			t.Fatalf("%s call across Close %+v (Close started %v)", label, w, shut.started)
 		}
 	}
-	if !errors.Is(h.expired, cephmsgr.ErrMgrReplyExpired) || !errors.Is(h.expired, cephmsgr.ErrNotSent) {
+	if !errors.Is(h.expired, cephmsgr.ErrMgrReplyExpired) || !errors.Is(h.expired, messenger.ErrNotSent) {
 		t.Fatal("reply to the held command after Close", h.expired)
 	}
 	// Close joined the listener's own workers (accept loop, handshakes and

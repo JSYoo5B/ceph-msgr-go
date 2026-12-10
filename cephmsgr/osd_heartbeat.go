@@ -119,7 +119,7 @@ type OSDHeartbeatIdentity struct {
 	// Features are the negotiated features. Local and Remote are the
 	// socket endpoints.
 	Features       uint64
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	Local, Remote  netip.AddrPort
 }
 
@@ -197,7 +197,7 @@ func (o *OSDDaemon) DialHeartbeat(ctx context.Context, channel OSDHeartbeatChann
 	conn := p.session
 	h := &OSDHeartbeatSession{peer: p, identity: OSDHeartbeatIdentity{
 		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features,
-		ConnectionMode: o.core.options.ConnectionMode, Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
+		ConnectionMode: wireMode(o.core.options.ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
 		Target: address,
 	}}
 	return h, nil
@@ -212,7 +212,7 @@ type OSDHeartbeatListenerOptions struct {
 	// hb_back_addrs or hb_front_addrs of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
 	Addresses      []OSDAddress
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each authenticated OSD peer (deny by
 	// default). A stock OSD refuses a ticket with empty or unparsable caps
 	// (OSD::ms_handle_fast_authentication); the caps grammar is the
@@ -272,7 +272,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	if options.Channel != OSDHeartbeatBack && options.Channel != OSDHeartbeatFront {
 		return fail(errors.New("ceph: unknown heartbeat channel"))
 	}
-	mode := options.ConnectionMode.sessionMode()
+	mode := wireMode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -314,7 +314,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	l.osdAcceptor = a
 	if !d.publishListener(l) {
 		a.cancel()
-		return fail(ErrClosed)
+		return fail(messenger.ErrClosed)
 	}
 	return l, nil
 }
@@ -337,7 +337,7 @@ func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remo
 		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
-		Features: peer.Features, ConnectionMode: l.options.ConnectionMode, Local: local, Remote: remote,
+		Features: peer.Features, ConnectionMode: wireMode(l.options.ConnectionMode), Local: local, Remote: remote,
 	}
 }
 

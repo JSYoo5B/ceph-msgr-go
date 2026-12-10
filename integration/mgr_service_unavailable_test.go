@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -206,7 +207,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	if err := closing.Close(); err != nil {
 		t.Fatal(err)
 	}
-	receipt.KnownClientClose = known(closed, cephmsgr.ErrClosed)
+	receipt.KnownClientClose = known(closed, messenger.ErrClosed)
 	waitCtx, cancelWait := context.WithCancel(ctx)
 	defer cancelWait()
 	waiting := start(client, waitCtx, "waiting")

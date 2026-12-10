@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -89,26 +88,6 @@ func InvalidateAuthTickets(auth *cephx.Client) *cephx.Client {
 		invalidated.Tickets[id] = ticket
 	}
 	return invalidated
-}
-
-// Connection mode values of cephmsgr.ConnectionMode. SessionMode maps them to
-// the session transport modes.
-const (
-	SecureMode uint8 = iota
-	CRCMode
-)
-
-// SessionMode maps a cephmsgr.ConnectionMode value to its session transport
-// mode. An unknown value returns zero.
-func SessionMode(mode uint8) messenger.ConnectionMode {
-	switch mode {
-	case SecureMode:
-		return messenger.SecureMode
-	case CRCMode:
-		return messenger.CRCMode
-	default:
-		return 0
-	}
 }
 
 // ValidateMapMessageHeader checks the message header version of MMonMap and

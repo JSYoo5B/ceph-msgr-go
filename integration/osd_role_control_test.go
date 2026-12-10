@@ -1701,7 +1701,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal("reach osd.0's front heartbeat address", err)
 	}
 	mode := messenger.SecureMode
-	if base.ConnectionMode == cephmsgr.CRCMode {
+	if base.ConnectionMode == messenger.CRCMode {
 		mode = messenger.CRCMode
 	}
 	_, err = policy.HandshakeDaemon(ctx, raw, stockTargets[cephmsgr.OSDHeartbeatFront], 4, 0, emptyAuthorizer{},

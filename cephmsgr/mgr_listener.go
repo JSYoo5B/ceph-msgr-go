@@ -74,7 +74,7 @@ type MgrListenerOptions struct {
 	Addresses []ManagerAddress
 	// ConnectionMode is the one mode accepted; a peer offering only the
 	// other one is refused with AUTH_BAD_METHOD.
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Authorize admits an authenticated, identified peer before
 	// SERVER_IDENT is sent. A nil hook refuses every peer. It runs on that
 	// peer's handshake goroutine with a context ending with the handshake
@@ -145,7 +145,7 @@ type MgrPeerIdentity struct {
 	PeerCookie    uint64
 	// Features is the negotiated set; Remote the socket peer.
 	Features       uint64
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	Remote         netip.AddrPort
 }
 
@@ -239,7 +239,7 @@ type MgrListener struct {
 // be admitted only once WaitRotatingKeys has returned a set holding its
 // ticket's secret ID. Closing the daemon closes the listener and waits for
 // its workers: a Listen racing the daemon's Close or failure either returns
-// ErrClosed or a listener that the daemon has closed, never one whose
+// messenger.ErrClosed or a listener that the daemon has closed, never one whose
 // worker outlives the daemon's Close.
 func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 	gid := d.Identity().GlobalID
@@ -271,7 +271,7 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 		options.Listener.Close()
 		return nil, err
 	}
-	mode := options.ConnectionMode.sessionMode()
+	mode := wireMode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -344,7 +344,7 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 	}
 	if !d.publishListener(l) {
 		cancel()
-		return fail(ErrClosed)
+		return fail(messenger.ErrClosed)
 	}
 	if d.hooks != nil && d.hooks.afterListenerPublished != nil {
 		d.hooks.afterListenerPublished(l)
@@ -369,7 +369,7 @@ func (l *MgrListener) authorize(ctx context.Context, peer messenger.AcceptedPeer
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	if len(l.peers)+l.reserved >= l.options.MaxPeers || len(l.pending)+l.reserved >= l.options.MaxPendingPeers {
 		l.mu.Unlock()
@@ -398,7 +398,7 @@ func (l *MgrListener) identity(peer messenger.AcceptedPeer, serverID uint64, rem
 		MgrGlobalID: serverID, Addresses: managerAddresses(peer.Addresses), Target: target[0],
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,
 		PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags, PeerCookie: peer.PeerCookie,
-		Features: peer.Features, ConnectionMode: l.options.ConnectionMode, Remote: remote,
+		Features: peer.Features, ConnectionMode: wireMode(l.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -498,7 +498,7 @@ func (l *MgrListener) finishLocked(transport *messenger.Transport, peer messenge
 	}
 	if err == nil && l.closed {
 		transport.Conn.Close()
-		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
 		return err
@@ -582,7 +582,7 @@ func (l *MgrListener) terminalLocked() error {
 		return l.failure
 	}
 	if l.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	return nil
 }
@@ -633,7 +633,7 @@ func (l *MgrListener) shutdown(cause error) {
 	l.mu.Lock()
 	if !l.closed {
 		l.closed = true
-		if l.failure == nil && cause != nil && !errors.Is(cause, ErrClosed) {
+		if l.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
 			l.failure = cause
 		}
 	}
@@ -648,7 +648,7 @@ func (l *MgrListener) shutdown(cause error) {
 		l.listener.Close()
 	}
 	for _, p := range peers {
-		p.session.Fail(ErrClosed)
+		p.session.Fail(messenger.ErrClosed)
 	}
 }
 
@@ -656,7 +656,7 @@ func (l *MgrListener) shutdown(cause error) {
 // published session, accepted or not, and waits for their workers and any
 // Authorize call in progress.
 func (l *MgrListener) Close() error {
-	l.shutdown(ErrClosed)
+	l.shutdown(messenger.ErrClosed)
 	l.wg.Wait()
 	l.daemon.removeListener(l)
 	return nil
@@ -774,14 +774,14 @@ func (p *MgrPeer) Next(ctx context.Context) (MgrInboundMessage, error) {
 }
 
 // Done is closed when the session has ended; Err is then its terminal
-// cause (ErrClosed after Close).
+// cause (messenger.ErrClosed after Close).
 func (p *MgrPeer) Done() <-chan struct{} { return p.session.Done() }
 func (p *MgrPeer) Err() error            { return p.session.Err() }
 
 // Close ends the session and waits for its workers. The stock peer sees a
 // connection reset and reconnects as a new session.
 func (p *MgrPeer) Close() error {
-	p.session.Fail(ErrClosed)
+	p.session.Fail(messenger.ErrClosed)
 	p.session.Wait()
 	return nil
 }

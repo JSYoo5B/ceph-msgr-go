@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestDigestWatchIndependentOfConfigLogsAndCommandCapacity(t *testing.T) {
 	cancel()
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 			t.Fatal("digest changed an already started command's cancellation", err)
 		}
@@ -211,7 +212,7 @@ func TestDigestWatchLifetimeAndClientClosePreserveAcceptedPair(t *testing.T) {
 			if mode == "lifetime" {
 				cancel()
 			} else {
-				cause = ErrClosed
+				cause = messenger.ErrClosed
 				c.Close()
 			}
 			awaitCleanup(t, ctx, stream.watch.done)
@@ -254,7 +255,7 @@ func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
 	}
 	stop()
 	c.Close()
-	if stream, err := c.WatchDigest(ctx, DigestOptions{MaxBufferedBytes: 1}); stream != nil || !errors.Is(err, ErrClosed) {
+	if stream, err := c.WatchDigest(ctx, DigestOptions{MaxBufferedBytes: 1}); stream != nil || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client validated options before lifetime", err)
 	}
 }

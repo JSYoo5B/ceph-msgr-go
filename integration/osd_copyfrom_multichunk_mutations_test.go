@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -146,7 +147,7 @@ func (r *copyPrimaryChangeRun) awaitHeld(h *copyChunkHold, receipt *copyChunkMut
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, receipt.Reply.Replay, got.err)
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if got.reply.Code == 0 && got.err != nil || got.reply.Code != 0 && (!errors.As(got.err, &server) || server.Code != got.reply.Code || errors.As(got.err, &unknown)) {
 		t.Fatalf("the held copy ended with %v (code %d)", got.err, got.reply.Code)
 	}

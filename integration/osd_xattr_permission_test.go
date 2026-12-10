@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -164,7 +165,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 			request.ModificationTime = cephmsgr.OSDTime{Seconds: input.Seconds, Nanoseconds: input.Nanos}
 			reply, err := o.Request(ctx, request)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) || reply.Code != -1 || len(reply.Operations) != 1 || reply.Transaction <= initialRead.Transaction || reply.Submission != (cephmsgr.OSDSubmission{Transaction: reply.Transaction, GlobalID: reader.Snapshot().GlobalID, ClientIncarnation: 53, MapEpoch: oracle.Epoch}) || len(reply.RawFront) == 0 || len(reply.RawData) != 0 {
 				t.Fatal("known permission refusal lost raw result/local submission or became unknown", reply, err)
 			}

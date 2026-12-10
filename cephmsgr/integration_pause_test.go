@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"slices"
@@ -56,11 +57,11 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 	// SIGSTOP leaves the daemon's kernel TCP socket open, but no Messenger
 	// reply or keepalive acknowledgment can be produced by the process.
 	_, err = c.MgrCommand(ctx, command)
-	var unknown *OutcomeUnknownError
-	if !errors.Is(err, ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.Is(err, messenger.ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
 		t.Fatal("paused daemon lost its uncertain liveness result", err)
 	}
-	if !errors.Is(old.Err(), ErrKeepaliveTimeout) {
+	if !errors.Is(old.Err(), messenger.ErrKeepaliveTimeout) {
 		t.Fatal("old MGR was not terminated for silence", old.Err())
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
@@ -155,8 +156,8 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
-	var unknown *OutcomeUnknownError
-	if !errors.Is(err, ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.Is(err, messenger.ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
 		t.Fatal("paused MON lost its uncertain liveness result", err)
 	}
 	state := c.Snapshot()

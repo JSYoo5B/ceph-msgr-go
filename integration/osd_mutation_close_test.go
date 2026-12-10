@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
@@ -108,12 +109,12 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Close did not release the pending mutation", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	submission := result.reply.Submission
-	if ctx.Err() != nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, cephmsgr.ErrClosed) || submission.Transaction == 0 || submission.GlobalID != c.Snapshot().GlobalID || submission.ClientIncarnation != 31 || submission.MapEpoch != request.MapEpoch || submission.Attempt != 0 || result.reply.Transaction != 0 || result.reply.GlobalID != 0 || result.reply.Flags != 0 || len(result.reply.Operations) != 0 || len(result.reply.RawFront) != 0 || len(result.reply.RawData) != 0 {
+	if ctx.Err() != nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, messenger.ErrClosed) || submission.Transaction == 0 || submission.GlobalID != c.Snapshot().GlobalID || submission.ClientIncarnation != 31 || submission.MapEpoch != request.MapEpoch || submission.Attempt != 0 || result.reply.Transaction != 0 || result.reply.GlobalID != 0 || result.reply.Flags != 0 || len(result.reply.Operations) != 0 || len(result.reply.RawFront) != 0 || len(result.reply.RawData) != 0 {
 		t.Fatalf("Close lost unknown outcome/local identity: tid=%d gid=%d epoch=%d attempt=%d error=%v caller=%v", submission.Transaction, submission.GlobalID, submission.MapEpoch, submission.Attempt, result.err, ctx.Err())
 	}
-	if reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1})); !errors.Is(err, cephmsgr.ErrClosed) || reply.Submission.Transaction != 0 {
+	if reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1})); !errors.Is(err, messenger.ErrClosed) || reply.Submission.Transaction != 0 {
 		t.Fatal("closed handle admitted another request", err)
 	}
 	armed.Store(false)

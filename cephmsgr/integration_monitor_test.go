@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -42,7 +43,7 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 				callCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 				result, err := c.MonCommand(callCtx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 				stop()
-				var uncertain *OutcomeUnknownError
+				var uncertain *messenger.OutcomeUnknownError
 				if errors.As(err, &uncertain) {
 					unknown.Add(1)
 				} else if err == nil {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"os"
 	"reflect"
@@ -231,7 +232,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
 				t.Fatal("OMAP local identity or raw partial reply lost", got.reply, got.err)
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			switch {
 			case tc.invalid:

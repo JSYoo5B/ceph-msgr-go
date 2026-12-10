@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -427,7 +428,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 			}
 			reply, err := connection.Request(ctx, request)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
 					t.Fatal("known OMAP server refusal differs", err)

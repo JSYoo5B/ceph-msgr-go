@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
@@ -258,7 +259,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			}
 			if aggregate < 0 {
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &server) || server.Code != aggregate || errors.As(err, &unknown) {
 					t.Fatal("known signed refusal", err)
 				}

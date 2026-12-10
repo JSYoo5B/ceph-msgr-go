@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"net/netip"
 	"os"
@@ -298,10 +299,10 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("malformed beacon reply did not end the session")
 	}
-	if _, err := h.Next(ctx); !errors.Is(err, ErrMDSMonitorExpired) || !errors.Is(err, ErrNotSent) {
+	if _, err := h.Next(ctx); !errors.Is(err, ErrMDSMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("expired handle", err)
 	}
-	if err := h.SendBeacon(ctx, testMDSBeacon(50, MDSStateStandby)); !errors.Is(err, ErrMDSMonitorExpired) || !errors.Is(err, ErrNotSent) {
+	if err := h.SendBeacon(ctx, testMDSBeacon(50, MDSStateStandby)); !errors.Is(err, ErrMDSMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send through an expired handle", err)
 	}
 	// The daemon reconnects; the new session needs a new handle.

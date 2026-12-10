@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -867,7 +868,7 @@ func rbdLockOwnerLossClaims(r *rbdLockOwnerLossRecord, stage string) []string {
 // once: what its caller was told.
 func rbdLockOwnerLossOutcome(label string, reply cephmsgr.OSDReply, err error) rbdLockOwnerLossAttempt {
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	a := rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Code: reply.Code, UnknownOutcome: errors.As(err, &unknown), Canceled: errors.Is(err, context.Canceled),
 		Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyMapEpoch: reply.MapEpoch}
 	a.Class, a.Error = rbdMutationOutcome(reply, err)
@@ -1141,7 +1142,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	defer cancel()
 	started := time.Now()
 	mode := "secure"
-	if options.ConnectionMode == cephmsgr.CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		mode = "crc"
 	}
 

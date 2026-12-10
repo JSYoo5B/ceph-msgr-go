@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"reflect"
 	"slices"
@@ -277,7 +278,7 @@ func (h heldCall) end(t *testing.T, gid uint64, incarnation uint32, route osdFix
 	t.Helper()
 	h.cancel()
 	lost := <-h.finished
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	sub := lost.reply.Submission
 	if !errors.As(lost.err, &unknown) || !errors.Is(lost.err, context.Canceled) || sub.Transaction == 0 || sub.GlobalID != gid || sub.ClientIncarnation != incarnation ||
 		sub.MapEpoch != route.Epoch || sub.Placement == nil || sub.Placement.Primary != route.ID || int8(sub.Placement.Shard) != route.Shard {
@@ -291,7 +292,7 @@ func (h heldCall) end(t *testing.T, gid uint64, incarnation uint32, route osdFix
 func refusedLocally(t *testing.T, ctx context.Context, o *cephmsgr.OSDConnection, label string, request cephmsgr.OSDRequest) {
 	t.Helper()
 	reply, err := o.Request(ctx, request)
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, cephmsgr.ErrOSDBackoff) || errors.As(err, &unknown) || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
 		reply.Submission.Transaction == 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) {
 		t.Fatal(label, "was not refused locally as an unsent request", reply.Transaction, reply.Submission, err)
@@ -472,7 +473,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	staleCtx, stopStale := context.WithTimeout(r.ctx, 20*time.Second)
 	dropped, err := o.Request(staleCtx, stale)
 	stopStale()
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, context.DeadlineExceeded) || dropped.Submission.Transaction == 0 {
 		t.Fatal("a STAT for the PG on the connection whose ACK was lost was answered or not sent", dropped.Code, dropped.Submission, err)
 	}

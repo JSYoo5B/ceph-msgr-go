@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"strings"
@@ -162,12 +163,12 @@ func TestHostnameRequestLimitBeforeDial(t *testing.T) {
 				if extra == 0 {
 					// This proves exact-bound validation passes, not that a 1 KiB
 					// limit can bootstrap every possible CephX exchange.
-					if calls != 1 || !errors.Is(err, dialCause) || errors.Is(err, ErrLimitExceeded) {
+					if calls != 1 || !errors.Is(err, dialCause) || errors.Is(err, messenger.ErrLimitExceeded) {
 						t.Fatal("exact request limit failed before the fixture dial", calls, err)
 					}
 				} else {
-					var unknown *OutcomeUnknownError
-					if calls != 0 || !errors.Is(err, ErrLimitExceeded) || errors.Is(err, ErrMalformedMessage) || errors.As(err, &unknown) {
+					var unknown *messenger.OutcomeUnknownError
+					if calls != 0 || !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrMalformedMessage) || errors.As(err, &unknown) {
 						t.Fatal("oversize hostname was dialed or misclassified", calls, err)
 					}
 				}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -165,7 +166,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	options := integrationOptions(t)
 	options.EnableOSD = true
 	options.OSDProfile = cephmsgr.OSDProfileReplicatedPGRequestV9ReplyV8
-	if options.ConnectionMode == cephmsgr.CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		reason = "CRC observation pending validation; transferred object frames are retained on failure"
 		dial := options.DialContext
 		options.DialContext = func(call context.Context, network, endpoint string) (net.Conn, error) {
@@ -191,7 +192,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	t.Cleanup(func() { _ = subject.Close() })
 	o := replicatedPGConnection(t, subject, ctx, route)
 	t.Cleanup(func() { _ = o.Close() })
-	if options.ConnectionMode == cephmsgr.CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		tapsMu.Lock()
 		if len(taps) != 1 {
 			tapsMu.Unlock()
@@ -220,7 +221,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	writeEvidence := v9RuntimeExpected{Name: "append-once", Reply: appended, Route: route, Incarnation: 163}
 	if err != nil {
 		writeEvidence.Error = err.Error()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		writeEvidence.Unknown = errors.As(err, &unknown)
 	}
 	expected = append(expected, writeEvidence)
@@ -255,7 +256,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	if observed := replicatedPGNative(t, ctx, route.Name).Actual; !reflect.DeepEqual(observed, after) {
 		t.Fatal("v9 read/PG enumeration altered the native head")
 	}
-	if options.ConnectionMode == cephmsgr.CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		tapsMu.Lock()
 		local := append([]*testcluster.CRCMessageTapConn(nil), taps...)
 		tapsMu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
@@ -270,7 +271,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		receipt.Reply = newCopyChunkReply(reply)
 		t.Logf("answered: code=%d ops=%v tid=%d attempt=%d err=%v", reply.Code, receipt.Reply.OpResults, reply.Transaction, reply.RetryAttempt, err)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || server.Code != reply.Code || errors.As(err, &unknown) {
 			t.Fatalf("the single-chunk copy ended with %v (code %d)", err, reply.Code)
 		}

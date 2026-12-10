@@ -148,10 +148,10 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	}
 	// The listener's Close ends every published session and the listener.
 	f.listener.Close()
-	if _, err := osd.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, ErrClosed) {
+	if _, err := osd.Next(bounded(t)); !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("session after the listener's Close", err)
 	}
-	if _, err := f.listener.Accept(bounded(t)); !errors.Is(err, ErrClosed) {
+	if _, err := f.listener.Accept(bounded(t)); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("accept after Close", err)
 	}
 	if s := f.listener.State(); !s.Closed || s.Accepted != 2 || s.Peers != 0 || s.Messenger != OSDMessengerPublic {

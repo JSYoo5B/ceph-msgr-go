@@ -43,12 +43,12 @@ import (
 // after its end was recorded. The report is never moved to the replacement
 // session; the consumer obtains a new handle (Monitor) and decides what to
 // send there. Outcomes are those of the other daemon-role sends: nil once
-// the frame was written to the socket; an error wrapping ErrNotSent when it
-// never started; an OutcomeUnknownError when the write started and then
+// the frame was written to the socket; an error wrapping messenger.ErrNotSent when it
+// never started; an messenger.OutcomeUnknownError when the write started and then
 // failed or was abandoned.
 
 // ErrMgrMonitorExpired refuses a send through a MgrMonitorSession whose MON
-// session has ended. It wraps ErrNotSent and the session's cause.
+// session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMgrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired")
 
 // ErrMgrReportContent refuses report content the MON could not decode or a
@@ -163,11 +163,11 @@ func expired(cause error) error { return fmt.Errorf("%w: %w", ErrMgrMonitorExpir
 
 // SendReport sends one MMonMgrReport with this daemon's global ID on the
 // handle's MON session. The content is checked and encoded before anything
-// else (ErrMgrReportContent, or ErrLimitExceeded when the frame exceeds
+// else (ErrMgrReportContent, or messenger.ErrLimitExceeded when the frame exceeds
 // MaxFrameSize, which is decided from the content's lengths before any of
 // it is copied). Then, under the daemon lock, a handle whose session has
 // ended is refused with ErrMgrMonitorExpired and a ctx that has ended with
-// an error wrapping ErrNotSent. Otherwise the report waits for the session's
+// an error wrapping messenger.ErrNotSent. Otherwise the report waits for the session's
 // ordered writer; see the package-level outcomes above. Nothing is retried,
 // and a report is never sent on another session.
 func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport) error {
@@ -225,16 +225,16 @@ func (d *MgrDaemon) monitorSend(ctx context.Context, s *messenger.Session, messa
 	if ctx.Err() == nil && send.Err() != nil {
 		withdrawn = context.Cause(send)
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	switch {
 	case errors.As(err, &unknown):
 		if withdrawn != nil {
-			return &OutcomeUnknownError{Cause: withdrawn}
+			return &messenger.OutcomeUnknownError{Cause: withdrawn}
 		}
 		return err
-	case errors.Is(err, ErrNotSent) && withdrawn != nil:
+	case errors.Is(err, messenger.ErrNotSent) && withdrawn != nil:
 		return expire(withdrawn)
-	case errors.Is(err, ErrNotSent) && ctx.Err() == nil && s.Err() != nil:
+	case errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && s.Err() != nil:
 		return expire(s.Err())
 	}
 	return err

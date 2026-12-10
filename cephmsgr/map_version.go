@@ -32,12 +32,12 @@ type MapVersionResult struct {
 // MMonGetVersion, as librados wait_for_latest_osdmap does before waiting for
 // that epoch. It fetches no map. The MON answers once it is in quorum and the
 // service is readable; ctx bounds the wait, which ends as an
-// OutcomeUnknownError after transmission (the request is read-only).
+// messenger.OutcomeUnknownError after transmission (the request is read-only).
 //
 // The MON copies the request's TID and handle into the reply and both are
 // checked; a reply with another handle, or an oldest version above the newest,
 // fails the session. A request pending when its connection is lost ends as an
-// OutcomeUnknownError and is not retransmitted; the next call may use another
+// messenger.OutcomeUnknownError and is not retransmitted; the next call may use another
 // admitted MON and takes the next client-wide handle, while TIDs are
 // per-connection. Native evidence covers a lost reply under orderly MON stop
 // and SIGKILL of a MON that answered or had parked the request out of quorum,
@@ -57,7 +57,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -65,13 +65,13 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	handle := c.versionHandle.Add(1)
 	msg := mon.MonGetVersion(handle, string(kind))
@@ -83,7 +83,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 			return result, err
 		}
 		reply, err = s.Call(ctx, msg)
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			continue
 		}
@@ -99,7 +99,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid map version reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	return MapVersionResult{Newest: decoded.Newest, Oldest: decoded.Oldest}, nil
 }

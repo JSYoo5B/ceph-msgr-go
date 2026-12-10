@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"runtime"
@@ -63,7 +64,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 					if err != nil {
 						var network *net.OpError
 						closing := c.core.Ctx.Err() != nil
-						if !errors.Is(err, ErrClosed) && !(closing && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, net.ErrClosed) || errors.As(err, &network))) {
+						if !errors.Is(err, messenger.ErrClosed) && !(closing && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, net.ErrClosed) || errors.As(err, &network))) {
 							t.Errorf("shutdown request: %v", err)
 						}
 						return

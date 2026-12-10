@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -740,7 +741,7 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 	case <-time.After(60 * time.Second):
 		t.Fatal("the blocker's wait did not end after the primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyHeldBlockerIncarnation {
 		t.Fatalf("the blocker did not end as an unknown outcome: %+v %v", lost.reply, lost.err)
 	}

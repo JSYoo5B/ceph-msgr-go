@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"math/bits"
 	"os"
@@ -1082,7 +1083,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	}
 	// Refused locally, never sent: the same object, and the same object
 	// addressed as primary-first numbering would name another shard.
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	refused := func(label string, request cephmsgr.OSDRequest) {
 		t.Helper()
 		reply, err := o.Request(r.ctx, request)

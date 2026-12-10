@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -108,7 +109,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 				result, err := operation.call(ctx, ceph.Command{JSON: operation.json, Input: input})
 				var commandError *ceph.CommandError
 				var auth *ceph.AuthenticationError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if result.Code != operation.code || result.Message != "status text" || !bytes.Equal(result.Data, input) || errors.As(err, &auth) || errors.As(err, &unknown) {
 					t.Fatal("tell/normal call lost its raw server result", result, err)
 				}
@@ -174,7 +175,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				tell, normal, _, _ := tellCalls(c, mgr)
 				input := []byte{0, 255, 1, 0}
 				result, err := tell(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				var server *ceph.CommandError
 				cause := error(io.ErrUnexpectedEOF)
 				if malformed == "compatibility" {
@@ -249,7 +250,7 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 				t.Fatal("second tell did not reach the occupied admission slot", ctx.Err())
 			}
 			stopWaiting()
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err := admissionResult(t, ctx, queued); !errors.Is(err, context.Canceled) || errors.As(err, &unknown) || f.calls.Load() != 1 {
 				t.Fatal("canceled queued tell was submitted or marked uncertain", err, f.calls.Load())
 			}
@@ -267,10 +268,10 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			if err := c.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if err := admissionResult(t, ctx, closing); !errors.Is(err, ErrClosed) || !errors.As(err, &unknown) || f.calls.Load() != 3 {
+			if err := admissionResult(t, ctx, closing); !errors.Is(err, messenger.ErrClosed) || !errors.As(err, &unknown) || f.calls.Load() != 3 {
 				t.Fatal("Close lost the started tell outcome or replayed it", err, f.calls.Load())
 			}
-			if _, err := tell(ctx, ceph.Command{}); !errors.Is(err, ErrClosed) {
+			if _, err := tell(ctx, ceph.Command{}); !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal("closed tell validated input before known local rejection", err)
 			}
 			state := c.Snapshot()
@@ -297,7 +298,7 @@ func TestTellRejectsZeroFSIDBeforeDialOrWireAdmission(t *testing.T) {
 	c.core.Mu.Unlock()
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
 		result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		var server *ceph.CommandError
 		var auth *ceph.AuthenticationError
 		if err == nil || !strings.Contains(err.Error(), "authenticated cluster FSID") || errors.As(err, &unknown) || errors.As(err, &server) || errors.As(err, &auth) || len(result.Data) != 0 || f.calls.Load() != 0 || f.monDial.Load() != 1 || f.mgrDial.Load() != 0 {

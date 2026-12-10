@@ -116,7 +116,7 @@ func (c *Client) WatchMDSMaps(ctx context.Context, filesystemID int32, options M
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if filesystemID < 0 {
 		return nil, errors.New("ceph: invalid filesystem ID")
@@ -133,7 +133,7 @@ func (c *Client) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableMDSMaps {
 		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", ErrUnsupportedFeatures)
@@ -150,7 +150,7 @@ func (c *Client) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch
 	var err error
 	switch {
 	case c.core.Closed || c.core.Ctx.Err() != nil:
-		err = ErrClosed
+		err = messenger.ErrClosed
 	case c.core.AuthErr != nil:
 		err = c.core.AuthErr
 	case isMDS && c.mdsMaps().mdsMap != nil:
@@ -277,7 +277,7 @@ func (s *monMDSMapWatch) next(ctx context.Context) (queuedMONMDSMap, error) {
 		case <-s.ctx.Done():
 			s.stop(s.ctx.Err())
 		case <-s.client.core.Ctx.Done():
-			s.stop(ErrClosed)
+			s.stop(messenger.ErrClosed)
 		}
 	}
 }
@@ -348,7 +348,7 @@ func (s *monMDSMapWatch) run() {
 			return
 		}
 		if closed {
-			s.stop(ErrClosed)
+			s.stop(messenger.ErrClosed)
 			return
 		}
 		if authErr != nil {

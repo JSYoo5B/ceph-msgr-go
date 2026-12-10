@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -103,7 +104,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	canceled, stop := context.WithCancel(context.Background())
 	stop()
-	if err := h.SendReport(canceled, report); !errors.Is(err, ErrNotSent) || errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, context.Canceled) {
+	if err := h.SendReport(canceled, report); !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled report", err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -139,7 +140,7 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	}
 	waitDaemon(t, d, func(s MgrDaemonState) bool { return s.Monitor.Ready && s.Monitor.Generation == 2 })
 	report := MgrMonReport{Digest: nativeTestDigest(t, "digest-empty")}
-	if err := old.SendReport(ctx, report); !errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, ErrNotSent) {
+	if err := old.SendReport(ctx, report); !errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("report through the replaced session's handle", err)
 	}
 	current, err := d.Monitor(ctx)
@@ -155,10 +156,10 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	d.Close()
-	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, ErrClosed) {
+	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("report after Close", err)
 	}
-	if _, err := d.Monitor(ctx); !errors.Is(err, ErrClosed) {
+	if _, err := d.Monitor(ctx); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("Monitor after Close", err)
 	}
 }
@@ -193,8 +194,8 @@ func (c stallConn) Read(p []byte) (int, error) {
 // one of two large reports waits unstarted. Close records the end under the
 // daemon lock and withdraws it there: while Close is held after that record
 // and before any session fails, the unstarted report has already returned
-// ErrMgrMonitorExpired wrapping ErrNotSent and ErrClosed, and a new report
-// is refused. A started one ends as an OutcomeUnknownError, never nil, and
+// ErrMgrMonitorExpired wrapping messenger.ErrNotSent and messenger.ErrClosed, and a new report
+// is refused. A started one ends as an messenger.OutcomeUnknownError, never nil, and
 // the MON receives neither.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	f := newFakeMgrMon(t)
@@ -242,16 +243,16 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	waitFor(func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.sends) == 2 })
 	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
 	d.Close()
-	if len(early) != 2 || !errors.Is(late, ErrMgrMonitorExpired) || !errors.Is(late, ErrNotSent) || !errors.Is(late, ErrClosed) {
+	if len(early) != 2 || !errors.Is(late, ErrMgrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
 		t.Fatal("Close hook", early, late)
 	}
 	withdrawn := 0
 	for _, err := range early {
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		switch {
-		case errors.Is(err, ErrMgrMonitorExpired) && errors.Is(err, ErrNotSent) && errors.Is(err, ErrClosed):
+		case errors.Is(err, ErrMgrMonitorExpired) && errors.Is(err, messenger.ErrNotSent) && errors.Is(err, messenger.ErrClosed):
 			withdrawn++
-		case errors.As(err, &unknown) && !errors.Is(err, ErrNotSent) && errors.Is(err, ErrClosed):
+		case errors.As(err, &unknown) && !errors.Is(err, messenger.ErrNotSent) && errors.Is(err, messenger.ErrClosed):
 		default:
 			t.Fatal("report outcome across Close", err)
 		}
@@ -304,7 +305,7 @@ func allocatedPerCall(f func()) uint64 {
 // MON send paths (SendBeacon and SendReport; see mgrBeaconLowerBound and
 // mgr.MonMgrReportFrameSize) under a 64 KiB frame limit. Each collection
 // gets 65,536 minimal elements and each byte field 8 MiB; every row must be
-// refused as ErrLimitExceeded within its allocation bound, measured as heap
+// refused as messenger.ErrLimitExceeded within its allocation bound, measured as heap
 // bytes per call, so a collection the preflight does not count fails its
 // row. A deduplicated option set is bounded by its distinct entries: 65,536
 // or 1,048,576 distinct tags are refused within a bound set by the frame
@@ -401,7 +402,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	for _, r := range rows {
 		var err error
 		bytes := allocatedPerCall(func() { err = r.send() })
-		if !errors.Is(err, ErrLimitExceeded) || errors.Is(err, ErrNotSent) {
+		if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, messenger.ErrNotSent) {
 			t.Errorf("%s: %v", r.field, err)
 		}
 		if bytes > r.maxBytes {

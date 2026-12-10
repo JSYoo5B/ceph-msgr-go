@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -59,20 +60,20 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 	}{
 		{"explicit", rejection(), true},
 		{"wrapped", fmt.Errorf("authentication: %w", rejection()), true},
-		{"inflight endpoint rejection", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), rejection(), rejection())}, true},
-		{"nested inflight endpoint rejection", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), fmt.Errorf("next endpoint: %w", rejection()))}), true},
+		{"inflight endpoint rejection", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), rejection(), rejection())}, true},
+		{"nested inflight endpoint rejection", fmt.Errorf("MON read: %w", &messenger.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), fmt.Errorf("next endpoint: %w", rejection()))}), true},
 		{"endpoint EOF and explicit rejection", errors.Join(io.EOF, rejection()), true},
 		{"endpoint deadline and explicit rejection", errors.Join(context.DeadlineExceeded, rejection()), true},
-		{"nested inflight auth and transport", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), errors.Join(io.EOF, resetErr, context.DeadlineExceeded))}), true},
+		{"nested inflight auth and transport", fmt.Errorf("MON read: %w", &messenger.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), errors.Join(io.EOF, resetErr, context.DeadlineExceeded))}), true},
 		{"nil", nil, false},
 		{"no auth rejection", io.EOF, false},
 		{"transport only", errors.Join(io.EOF, resetErr, context.DeadlineExceeded), false},
-		{"missing cause", &cephmsgr.OutcomeUnknownError{}, false},
+		{"missing cause", &messenger.OutcomeUnknownError{}, false},
 		{"different code", errors.Join(rejection(), &ceph.AuthenticationError{Method: 2, Code: -1}), false},
 		{"different method", errors.Join(rejection(), &ceph.AuthenticationError{Method: 1, Code: -13}), false},
-		{"joined protocol failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), cephmsgr.ErrMalformedMessage)}, false},
-		{"joined crypto failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
-		{"joined unknown failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
+		{"joined protocol failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), cephmsgr.ErrMalformedMessage)}, false},
+		{"joined crypto failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
+		{"joined unknown failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
 		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, cephmsgr.ErrMalformedMessage), false},
 		{"net operation wraps unknown", errors.Join(rejection(), &net.OpError{Err: errors.New("unrecognized failure")}), false},
 		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: transport.ErrAuthentication}), false},
@@ -159,7 +160,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 			if !matchesAuthenticationRejection(err, server.Method, server.Code) {
 				t.Fatalf("renewal rejection changed the server result: %q", fmt.Sprint(err))
 			}
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) {
 				break // A subsequent call observes rejection before admission.
 			}
@@ -175,7 +176,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	}
 	t.Logf("renewal rejection: %d in-flight reads; subsequent MON admission rejected", inflightRejections)
 	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !matchesAuthenticationRejection(err, server.Method, server.Code) || errors.As(err, &unknown) {
 		t.Fatalf("new MGR call lost the MON authentication rejection: %q", fmt.Sprint(err))
 	}
@@ -184,7 +185,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		t.Fatal("public state did not preserve genuine renewal rejection", rejectedState)
 	}
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if err := wait(ctx); !matchesAuthenticationRejection(err, server.Method, server.Code) || errors.As(err, &unknown) {
 			t.Fatalf("preparation lost the actual authentication rejection: %q", fmt.Sprint(err))
 		}

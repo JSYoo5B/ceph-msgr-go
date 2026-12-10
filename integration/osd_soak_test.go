@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/rand"
 	"os"
 	"runtime"
@@ -213,7 +214,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 					reply, err := o.Request(short, r)
 					receipts.mutation(reply, err)
 					cancelShort()
-					var unknown *cephmsgr.OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					switch {
 					case err == nil:
 						expected = append(expected, b...)

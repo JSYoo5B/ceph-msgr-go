@@ -34,7 +34,7 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnect
 	var state MDSReconnectState
 	for i := range count {
 		state.Resubmit = append(state.Resubmit, &MDSRequestCall{session: lost, transaction: uint64(7 + i), op: MDSOpGetattr, resolved: true,
-			err: &OutcomeUnknownError{Cause: errors.New("old session lost")}, request: MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}}})
+			err: &messenger.OutcomeUnknownError{Cause: errors.New("old session lost")}, request: MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}}})
 	}
 	return c, m, lost, state
 }
@@ -47,7 +47,7 @@ func TestCephFSReconnectPrePrepareRefusalReturnsSlots(t *testing.T) {
 		want error
 	}{
 		{"existing-session", func(_ *Client, m *MDSConnection) { m.cephfs = &MDSSession{} }, ErrMDSSessionExists},
-		{"closed-connection", func(_ *Client, m *MDSConnection) { m.closed = true }, ErrClosed},
+		{"closed-connection", func(_ *Client, m *MDSConnection) { m.closed = true }, messenger.ErrClosed},
 		{"changed-identity", func(c *Client, _ *MDSConnection) { c.core.Auth = &cephx.Client{GlobalID: 21} }, ErrMDSIdentityChanged},
 		{"failed-transport", func(_ *Client, m *MDSConnection) { m.session.Fail(transportFailure) }, transportFailure},
 	} {
@@ -57,7 +57,7 @@ func TestCephFSReconnectPrePrepareRefusalReturnsSlots(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			s, calls, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if s != nil || calls != nil || !errors.Is(err, test.want) || errors.As(err, &unknown) {
 				t.Fatal("pre-prepare refusal changed its known outcome", s, calls, err)
 			}
@@ -143,7 +143,7 @@ func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
 			cancel()
 			select {
 			case err := <-result:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) || len(c.core.Calls) != 0 {
 					t.Fatal("partial admission lost uncertainty or released reservations incorrectly", err, len(c.core.Calls))
 				}

@@ -244,7 +244,7 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 				continue
 			}
 		} else if o.ctx.Err() != nil {
-			b.stop(ErrClosed)
+			b.stop(messenger.ErrClosed)
 			continue
 		}
 		var done <-chan struct{}

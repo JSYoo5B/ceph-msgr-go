@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -172,7 +173,7 @@ func TestCloseWaitsForMalformedReplyConnectionCleanup(t *testing.T) {
 			awaitCleanup(t, ctx, held.Cleaned)
 			select {
 			case result := <-called:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(result.err, &unknown) || !errors.Is(result.err, ErrMalformedMessage) || !errors.Is(result.err, io.ErrUnexpectedEOF) || !bytes.Equal(result.result.Data, input) || commands.Load() != 1 {
 					t.Fatal("malformed mutation lost its output or uncertain outcome, or was replayed", result.result, result.err, commands.Load())
 				}

@@ -157,7 +157,7 @@ func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer messenger.Ac
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	if len(a.peers)+a.reserved >= a.limits.MaxPeers || len(a.pending)+a.reserved >= a.limits.MaxPendingPeers {
 		a.mu.Unlock()
@@ -243,7 +243,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	}
 	if err == nil && a.closed {
 		transport.Conn.Close()
-		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
 		refusal := OSDListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
@@ -318,7 +318,7 @@ func (a *osdAcceptor[S, I]) terminalLocked() error {
 		return a.failure
 	}
 	if a.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	return nil
 }
@@ -368,7 +368,7 @@ func (a *osdAcceptor[S, I]) shutdown(cause error) {
 	a.mu.Lock()
 	if !a.closed {
 		a.closed = true
-		if a.failure == nil && cause != nil && !errors.Is(cause, ErrClosed) {
+		if a.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
 			a.failure = cause
 		}
 	}
@@ -381,14 +381,14 @@ func (a *osdAcceptor[S, I]) shutdown(cause error) {
 	a.cancel()
 	a.listener.Close()
 	for _, s := range peers {
-		s.osdPeerOf().session.Fail(ErrClosed)
+		s.osdPeerOf().session.Fail(messenger.ErrClosed)
 	}
 }
 
 // close ends the listener, every handshake and every published session,
 // accepted or not, joins their workers and unregisters self.
 func (a *osdAcceptor[S, I]) close(self daemonListener) error {
-	a.shutdown(ErrClosed)
+	a.shutdown(messenger.ErrClosed)
 	a.wg.Wait()
 	a.daemon.core.removeListener(self)
 	return nil

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strings"
@@ -111,7 +112,7 @@ func TestCephAppliedCurrentManagerTellIsNotReplayedIntegration(t *testing.T) {
 func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	options := integrationOptions(t)
 	observer, ctx := fixtureClient(t, 3*time.Minute)
-	decoded := options.ConnectionMode == CRCMode
+	decoded := options.ConnectionMode == messenger.CRCMode
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	// Both owned managers must be registered, one active and one standby, so
 	// the bystander daemon and the standby-name refusal are part of every run.
@@ -388,7 +389,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	}
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("applied Tell mutation lost its unknown outcome when its connection ended", err)
 		}
@@ -400,7 +401,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		}
 		identity.OutcomeUnknown = true
 		writeIdentity()
-		t.Log("original caller retained OutcomeUnknownError; later observations do not acknowledge it:", err)
+		t.Log("original caller retained messenger.OutcomeUnknownError; later observations do not acknowledge it:", err)
 	case <-ctx.Done():
 		t.Fatal("ending the subject connection did not release the pending Tell", ctx.Err())
 	}

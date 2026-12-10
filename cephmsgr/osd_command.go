@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 )
 
@@ -48,7 +49,7 @@ var ErrOSDCommandTarget = errors.New("ceph: OSD command target differs from its 
 // the client's allow-all OSD capability; a refusal is a CommandError with code
 // -13. A JSON object containing "pgid" must use PGCommand. ctx governs the
 // local wait including MaxInFlight admission; cancellation after transmission
-// starts returns OutcomeUnknownError. Commands are never retried or resent
+// starts returns messenger.OutcomeUnknownError. Commands are never retried or resent
 // after reconnection, an EAGAIN reply or a map change.
 func (o *OSDConnection) Command(ctx context.Context, command ceph.Command) (OSDCommandResult, error) {
 	return o.command(ctx, command, nil)
@@ -70,10 +71,10 @@ func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSD
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: OSD command exceeds frame limit: %w", ErrLimitExceeded)
+		return result, fmt.Errorf("ceph: OSD command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -81,7 +82,7 @@ func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSD
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-o.ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
@@ -111,7 +112,7 @@ func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSD
 	s, closed, globalID, fsid := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID, c.core.FSID
 	c.core.Mu.Unlock()
 	if closed {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if globalID != o.globalID {
 		return result, errors.New("ceph: OSD connection belongs to an earlier client identity")
@@ -136,7 +137,7 @@ func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSD
 		result.Data = append([]byte(nil), reply.Data...)
 		cause := fmt.Errorf("%w: invalid OSD command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	result.Result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 	if code < 0 {

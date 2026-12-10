@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -135,7 +136,7 @@ func checkSplitState(t *testing.T, s nativeSplitState, route osdFixtureOracle, c
 }
 func checkSplitUnknown(t *testing.T, reply cephmsgr.OSDReply, err error, request cephmsgr.OSDRequest, cause error) {
 	t.Helper()
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, cause) || reply.Submission.Transaction == 0 || reply.Submission.GlobalID == 0 || reply.Submission.ClientIncarnation != request.ClientIncarnation || reply.Submission.MapEpoch != request.MapEpoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) || reply.Transaction != 0 || len(reply.RawFront) != 0 || len(reply.RawData) != 0 {
 		t.Fatal("sent split request lost original unknown identity", reply, err)
 	}

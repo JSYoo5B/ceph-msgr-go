@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"time"
 
@@ -225,13 +226,13 @@ func (call *MDSRequestCall) Transaction() uint64 { return call.transaction }
 
 // Wait returns the first reply (unsafe or safe). A forward returns
 // *MDSRequestForwardedError; a session that ends first returns its cause
-// wrapped in OutcomeUnknownError. ctx bounds only this local wait.
+// wrapped in messenger.OutcomeUnknownError. ctx bounds only this local wait.
 func (call *MDSRequestCall) Wait(ctx context.Context) (MDSReply, error) {
 	return call.wait(ctx, false)
 }
 
 // WaitSafe returns the safe reply. If the session ends after an unsafe reply
-// the journaled outcome is unknown and an OutcomeUnknownError is returned.
+// the journaled outcome is unknown and an messenger.OutcomeUnknownError is returned.
 func (call *MDSRequestCall) WaitSafe(ctx context.Context) (MDSReply, error) {
 	return call.wait(ctx, true)
 }
@@ -330,7 +331,7 @@ func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []
 	release := func() { <-c.core.Calls }
 	if uint32(len(request.Releases)) > mds.MaxRequestReleases || uint32(len(request.GIDs)) > mds.MaxRequestGIDs {
 		release()
-		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", messenger.ErrLimitExceeded)
 	}
 	call := &MDSRequestCall{session: s, transaction: transaction, op: request.Op, submitted: time.Now()}
 	if request.Stamp == (MDSTime{}) {
@@ -381,7 +382,7 @@ func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
 	msg, err := mds.EncodeClientRequest(wire, features)
 	if err == nil && uint64(len(msg.Front))+uint64(len(msg.Data))+41 > uint64(c.options.MaxFrameSize) {
-		err = fmt.Errorf("ceph: MDS request exceeds frame limit: %w", ErrLimitExceeded)
+		err = fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	if err == nil {
 		msg.Transaction = transaction
@@ -491,7 +492,7 @@ func (s *MDSSession) resolveLocked(call *MDSRequestCall, err error) {
 // queued requests may have reached the MDS, so the outcome is unknown.
 func (s *MDSSession) failRequestsLocked(cause error) {
 	for _, call := range s.requests {
-		s.resolveLocked(call, &OutcomeUnknownError{Cause: cause})
+		s.resolveLocked(call, &messenger.OutcomeUnknownError{Cause: cause})
 	}
 }
 

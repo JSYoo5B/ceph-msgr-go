@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -361,7 +362,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		receipt.Cells = append(receipt.Cells, entry)
 		if key == "" {
 			var remote *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if native.Code != -2 || errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(vector) || reply.Submission.Transaction == 0 {
 				t.Fatalf("%s %s@%d: compound differs from the expected native -ENOENT (native %d): code %d err %v", phase, object, snap, native.Code, reply.Code, err)
 			}
@@ -486,7 +487,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			} {
 				reply, err := send(shared, tc.configure, tc.ops...)
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 					t.Fatal("unreviewed self-managed snapshot shape was transmitted", name, reply.Submission, err)
 				}

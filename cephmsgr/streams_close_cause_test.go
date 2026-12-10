@@ -220,7 +220,7 @@ func TestClientCloseIgnoresAlreadyReplacedStreamSourceCause(t *testing.T) {
 	case <-f.ctx.Done():
 		t.Fatal("Close failed to join replaced source", f.ctx.Err())
 	}
-	f.drain(t, ErrClosed)
+	f.drain(t, messenger.ErrClosed)
 	if !errors.Is(f.source.Err(), ErrMalformedMessage) {
 		t.Fatal("stale source's own error was lost")
 	}

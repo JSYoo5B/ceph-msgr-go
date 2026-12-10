@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func mdsCommandWire(t *testing.T, m message.Message) string {
 }
 
 func TestMDSCommandPublicRawWireAndSignedResults(t *testing.T) {
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		t.Run(fmt.Sprintf("mode%d", mode), func(t *testing.T) {
 			_, m, peer, ctx, dials := mdsTestOpenMode(t, mode)
 			for _, code := range []int32{0, 7, -13, -22, -12345} {
@@ -75,7 +76,7 @@ func TestMDSCommandPublicRawWireAndSignedResults(t *testing.T) {
 					t.Fatal("MDS raw result or local submission identity lost", got.result, got.err)
 				}
 				var commandErr *ceph.CommandError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if code < 0 {
 					if !errors.As(got.err, &commandErr) || commandErr.Code != code || commandErr.Message != text || errors.As(got.err, &unknown) {
 						t.Fatal("signed MDS server refusal lost its known outcome", got.err)
@@ -191,7 +192,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 			tc.change(&reply)
 			peer.send(t, reply)
 			got := mdsCommandReceive(t, ctx, done)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *ceph.CommandError
 			if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.ConnectionGeneration == 0 || tc.raw && !bytes.Equal(got.result.Data, reply.Data) {
 				t.Fatal("invalid MDS response became a known result or lost raw output/identity", got)
@@ -225,7 +226,7 @@ func TestMDSCommandSentDisconnectIsUnknownAndTerminal(t *testing.T) {
 	request := peer.next(t)
 	peer.conn.Close()
 	got := mdsCommandReceive(t, ctx, done)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Code != 0 || got.result.Data != nil {
 		t.Fatal("sent MDS disconnect lost its uncertain outcome", got)
 	}

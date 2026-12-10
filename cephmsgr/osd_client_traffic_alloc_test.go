@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -36,7 +37,7 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 		if n := allocatedBytes(func() { err = send() }); n > 64<<10 {
 			t.Fatalf("%s: %d bytes allocated before the refusal", name, n)
 		}
-		if !errors.Is(err, ErrNotSent) {
+		if !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatal(name, err)
 		}
 		if name != "map share entries" && !errors.Is(err, wire.ErrLimit) {
@@ -80,7 +81,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	if err == nil {
 		t.Fatalf("reply of %d bytes over limit %d was sent", limit+1, limit)
 	}
-	if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrNotSent) {
+	if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("oversized reply", err)
 	}
 	if in.Command.handle.state != replyOpen {

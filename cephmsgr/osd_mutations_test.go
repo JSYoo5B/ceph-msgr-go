@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -58,7 +59,7 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	m := peer.next(t)
 	cancel()
 	got := <-finished
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != m.Transaction || got.reply.Submission.GlobalID != 42 || got.reply.Submission.ClientIncarnation != 9 || got.reply.Submission.MapEpoch != 5 || got.reply.Submission.Attempt != 0 || got.reply.Transaction != 0 || len(got.reply.RawFront) != 0 {
 		t.Fatalf("submission identity/reply distinction lost: %+v %v", got.reply, got.err)
 	}
@@ -107,7 +108,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 				}
 				r.Operations = append(r.Operations, OSDOperation{Code: OSDWrite, Flags: flags, Length: 12, Data: make([]byte, 12)}, op)
 				reply, err := o.Request(context.Background(), r)
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || reply.Submission.Transaction != 0 || reply.Transaction != 0 || len(reply.RawFront) != 0 {
 					t.Fatal("possible clipped prefix read reached submission", reply, err)
 				}

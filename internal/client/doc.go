@@ -18,7 +18,7 @@
 // ErrClosed, ErrLimitExceeded and the other exported errors) has its one home
 // in cephmsgr; see the cephmsgr package documentation. The core works with
 // the internal values those names denote: it returns session.ErrClosed, the
-// value of cephmsgr.ErrClosed, and the owner passes the public sentinels it
+// value of messenger.ErrClosed, and the owner passes the public sentinels it
 // must return, such as cephmsgr.ErrManagerChanged, in Config.
 //
 // Packages of this module obtain the core of a *cephmsgr.Client through Of;

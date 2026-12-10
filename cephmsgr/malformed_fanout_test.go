@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -130,7 +131,7 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 			releaseReply()
 			assertCause := func(err error, uncertain bool) {
 				t.Helper()
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &unknown) != uncertain || testcluster.IsRecoveryError(err) {
 					t.Fatalf("malformed reply lost cause or transmission outcome (uncertain=%v): %v", uncertain, err)
 				}

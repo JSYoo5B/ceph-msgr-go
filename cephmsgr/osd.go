@@ -48,7 +48,7 @@ func (o *OSDConnection) Compression() string {
 // Close by any holder ends it for all of them. A different address for an
 // open OSD ID fails with ErrOSDTargetChanged until the old handle is closed.
 // Close releases the MaxOSDConnections slot and waits for cleanup; a request
-// whose transmission had started then returns an OutcomeUnknownError.
+// whose transmission had started then returns an messenger.OutcomeUnknownError.
 // Client.Close also ends the handle. A failed handle stays failed and is never
 // reconnected, and its requests are never replayed: Close it and call OpenOSD
 // again for a fresh connection.
@@ -92,7 +92,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableOSD {
 		return nil, ErrOSDDisabled
@@ -107,7 +107,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if held := c.osdConns().conns.Get(target.ID); held != nil {
 		if held.address != address {
@@ -120,7 +120,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-c.core.Ctx.Done():
-			return nil, ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		c.core.Mu.Lock()
 		defer c.core.Mu.Unlock()
@@ -128,7 +128,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 			return nil, held.setupErr
 		}
 		if c.core.Closed || held.closed {
-			return nil, ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		if err := held.session.Err(); err != nil {
 			return nil, err
@@ -156,7 +156,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 	err = o.open(operation)
 	c.core.Mu.Lock()
 	if err == nil && (c.core.Closed || o.closed) {
-		err = ErrClosed
+		err = messenger.ErrClosed
 	}
 	o.setupErr = err
 	if err != nil {
@@ -244,9 +244,9 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		}
 		c.core.Mu.Unlock()
 		if stale {
-			s.Fail(ErrClosed)
+			s.Fail(messenger.ErrClosed)
 			s.Wait()
-			return ErrClosed
+			return messenger.ErrClosed
 		}
 		return nil
 	}
@@ -265,7 +265,7 @@ func (c *Client) nextOSDTransaction() (uint64, error) {
 }
 
 // Close ends this shared handle for every holder, fails its session with
-// ErrClosed and waits for setup and transport cleanup. It is idempotent and
+// messenger.ErrClosed and waits for setup and transport cleanup. It is idempotent and
 // always returns nil.
 func (o *OSDConnection) Close() error {
 	o.closeOnce.Do(func() {
@@ -279,7 +279,7 @@ func (o *OSDConnection) Close() error {
 		s := o.session
 		c.core.Mu.Unlock()
 		if s != nil {
-			s.Fail(ErrClosed)
+			s.Fail(messenger.ErrClosed)
 			s.Wait()
 		}
 		c.core.Mu.Lock()

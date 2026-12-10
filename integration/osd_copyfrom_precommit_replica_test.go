@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -189,7 +190,7 @@ func awaitPrecommitUnknown(t *testing.T, ctx context.Context, done <-chan copyCh
 	case <-ctx.Done():
 		t.Fatal("caller wait did not end within the stall budget", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	s := got.reply.Submission
 	if !errors.As(got.err, &unknown) || got.reply.Transaction != 0 || s.Transaction == 0 || s.Transaction != tid || s.GlobalID != gid || s.ClientIncarnation != incarnation || s.MapEpoch != epoch || s.Attempt != 0 {
 		t.Fatalf("unknown submission identity mismatch: %+v %v (want gid %d inc %d tid %d epoch %d)", got.reply, got.err, gid, incarnation, tid, epoch)

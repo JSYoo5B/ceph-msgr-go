@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
@@ -196,7 +197,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		} {
 			reply, err := o.Request(ctx, replicatedPGRequest(route, tc.ops...))
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 				t.Fatal("a client-refused EC compound was transmitted", name, reply.Submission, err)
 			}

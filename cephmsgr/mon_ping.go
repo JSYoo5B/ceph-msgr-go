@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 )
 
@@ -20,7 +21,7 @@ import (
 // and sends one ping. Parallel invocations share MaxInFlight with commands.
 // ctx governs admission, setup, transmission and the reply wait; Client.Close
 // joins cleanup. After queue admission, loss or cancellation without a valid
-// reply returns OutcomeUnknownError, even though this operation is read-only.
+// reply returns messenger.OutcomeUnknownError, even though this operation is read-only.
 // No endpoint fallback, automatic retry or remote cancellation is performed.
 //
 // It is the Messenger primitive behind go-ceph rados.Conn.PingMonitor, not a
@@ -39,7 +40,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -47,7 +48,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -55,7 +56,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	c.core.WG.Add(1)
 	c.core.Mu.Unlock()
@@ -97,7 +98,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, c.namedMonitorError(err)
 	}
-	defer func() { s.Fail(ErrClosed); s.Wait() }()
+	defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 	armed.Store(true)
 	if err := s.Send(operation, mon.Ping()); err != nil {
 		return nil, c.namedMonitorError(err)
@@ -118,5 +119,5 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	if cause == nil || !fatalLogSessionError(cause) && operation.Err() != nil {
 		cause = operation.Err()
 	}
-	return nil, &OutcomeUnknownError{Cause: c.namedMonitorError(cause)}
+	return nil, &messenger.OutcomeUnknownError{Cause: c.namedMonitorError(cause)}
 }

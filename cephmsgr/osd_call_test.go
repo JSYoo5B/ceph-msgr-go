@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	check("CALL after a write-mode CALL", ErrUnsupportedOSDOperation, true, writeCall, valid)
 	big := valid
 	big.Data = make([]byte, c.options.MaxFrameSize)
-	check("oversized CALL input", ErrLimitExceeded, false, big)
+	check("oversized CALL input", messenger.ErrLimitExceeded, false, big)
 	if o.session.Err() != nil || dials.Load() != 1 {
 		t.Fatal("local CALL rejection failed/reconnected the session")
 	}
@@ -143,7 +144,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 			reply.Transaction = m.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			switch {
 			case tc.invalid:

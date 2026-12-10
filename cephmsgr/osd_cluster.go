@@ -66,7 +66,7 @@ import (
 //
 // Send outcomes (Decision (send outcomes)). Send and every reply name the
 // generation they are for and are refused before any write, wrapping
-// ErrNotSent, when it is no longer current, when the frame (the 41-byte
+// messenger.ErrNotSent, when it is no longer current, when the frame (the 41-byte
 // header and every segment) exceeds MaxFrameSize, when MaxQueuedMessages
 // are queued or unacknowledged, or once the peer is closed. A queued message
 // is never withdrawn. Its OSDClusterSend is acknowledged when a peer's msgr2
@@ -74,7 +74,7 @@ import (
 // session received it, not that its PG processed or persisted it. A
 // resumption writes it again (deduplicated by sequence); a full reset
 // finishes a never-written message as not sent and a written one as
-// uncertain (OutcomeUnknownError); a partial reset or peer restart carries
+// uncertain (messenger.OutcomeUnknownError); a partial reset or peer restart carries
 // it under the same handle into the next generation, and a write in an
 // earlier generation stays uncertain even when a later one is
 // acknowledged: WrittenIn lists every generation it was written in and
@@ -86,7 +86,7 @@ import (
 // decoded identity (osd_cluster_messages.go). Every frame is bounded by
 // MaxFrameSize before allocation and the undelivered messages of a peer by
 // MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
-// error wrapping ErrLimitExceeded. A part-2 message whose decoder refuses it
+// error wrapping messenger.ErrLimitExceeded. A part-2 message whose decoder refuses it
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
 // ErrMalformedMessage. Other types (map shares, and the recovery and scrub
@@ -110,7 +110,7 @@ type OSDClusterOptions struct {
 	// CLIENT_IDENT target must belong to it, and its msgr2 entry decides
 	// connection races. It needs a msgr2 entry.
 	Addresses      []OSDAddress
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each session that begins on a new peer
 	// address, dialed or accepted, and each CLIENT_IDENT that continues one
 	// (deny by default). A stock OSD refuses a ticket with empty or
@@ -163,7 +163,7 @@ type OSDClusterIdentity struct {
 	// PeerRestarted: the accepted CLIENT_IDENT that began this generation
 	// carried a client cookie different from the session it replaced.
 	PeerRestarted  bool
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Remote is the socket peer of an accepted connection in Authorize.
 	Remote netip.AddrPort
 }
@@ -231,7 +231,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		}
 		return nil, err
 	}
-	mode := options.ConnectionMode.sessionMode()
+	mode := wireMode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -312,7 +312,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	if !d.publishListener(c) {
 		c.cancel()
 		lossless.Close()
-		return fail(ErrClosed)
+		return fail(messenger.ErrClosed)
 	}
 	return c, nil
 }
@@ -358,7 +358,7 @@ func (c *OSDCluster) shutdown(cause error) {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
-		if c.failure == nil && cause != nil && !errors.Is(cause, ErrClosed) {
+		if c.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
 			c.failure = cause
 		}
 	}
@@ -368,7 +368,7 @@ func (c *OSDCluster) shutdown(cause error) {
 	if c.options.Listener != nil {
 		c.options.Listener.Close()
 	}
-	// Lossless.Close joins its workers; its links end with ErrClosed.
+	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
@@ -380,7 +380,7 @@ func (c *OSDCluster) shutdown(cause error) {
 // peer (their queued messages finish as not sent, written ones as
 // uncertain) and joins their workers.
 func (c *OSDCluster) Close() error {
-	c.shutdown(ErrClosed)
+	c.shutdown(messenger.ErrClosed)
 	c.wg.Wait()
 	c.daemon.core.removeListener(c)
 	return nil
@@ -425,7 +425,7 @@ func (c *OSDCluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps:      MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
-		ConnectionMode: c.options.ConnectionMode, Remote: remote,
+		ConnectionMode: wireMode(c.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -434,7 +434,7 @@ func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity 
 	out := OSDClusterIdentity{
 		Generation: id.Generation, Dialed: id.Dialed, PeerID: id.PeerID,
 		Addresses: slices.Clone(id.Addresses), PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features,
-		PeerRestarted: id.PeerRestarted, ConnectionMode: c.options.ConnectionMode,
+		PeerRestarted: id.PeerRestarted, ConnectionMode: wireMode(c.options.ConnectionMode),
 	}
 	if !id.Dialed {
 		t := policy.PeerTicket(id.Auth)
@@ -451,7 +451,7 @@ func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity 
 // slot, shared by every caller that converges on its one link.
 func (c *OSDCluster) capacityLocked(pending bool, key ceph.Address) error {
 	if c.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	others := len(c.reserved)
 	if c.reserved[key] > 0 {
@@ -528,7 +528,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	}
 	if err == nil && peer.Published && c.closed {
 		peer.Link.Close()
-		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	// A concurrent Dial for this peer may have adopted the link this
 	// handshake installed before it got here: that peer is this link,
@@ -649,7 +649,7 @@ func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClus
 	}
 	if c.closed {
 		l.Close()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if p := c.peers[l]; p != nil {
 		return p, nil
@@ -704,7 +704,7 @@ func (c *OSDCluster) terminalLocked() error {
 		return c.failure
 	}
 	if c.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	return nil
 }

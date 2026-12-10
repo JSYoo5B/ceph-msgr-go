@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -204,7 +205,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 				bad := request(route, ops...)
 				bad.ModificationTime = r.ModificationTime
 				badReply, err := o.Request(ctx, bad)
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, cephmsgr.ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || badReply.Submission != (cephmsgr.OSDSubmission{}) || badReply.Transaction != 0 || len(badReply.RawFront)+len(badReply.RawData) != 0 {
 					t.Fatal("unsupported compound was not known-unsent", err)
 				}

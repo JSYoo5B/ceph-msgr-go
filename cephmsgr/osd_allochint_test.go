@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		reply.Transaction = m.Transaction
 		_ = osdMapsWrite(peer, reply)
 		got := <-done
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if tc.invalid {
 			if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 				t.Fatal(tc.name, "contradictory allocation hint reply completed", got.err)

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -184,7 +185,7 @@ func TestCephOSDMapExtIntegration(t *testing.T) {
 		defer limited.Close()
 		op := cephmsgr.OSDOperation{Code: cephmsgr.OSDMapExt, Length: ^uint64(0), MapExt: cephmsgr.OSDMapExtInput{MaxOutputBytes: 4}}
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], op))
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 4 {
 			t.Fatal("MAPEXT budget did not preserve submitted reply", reply, err)
 		}

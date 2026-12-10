@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync"
 	"testing"
 	"time"
@@ -142,7 +143,7 @@ func TestStreamNextLifetimeStopRunsOutsideClientLock(t *testing.T) {
 				s := makeStream(c, watch, func() { c.Snapshot(); cancelWatch() })
 				want := error(context.Canceled)
 				if clientStop {
-					want = ErrClosed
+					want = messenger.ErrClosed
 					cancelClient()
 				} else {
 					cancelWatch()

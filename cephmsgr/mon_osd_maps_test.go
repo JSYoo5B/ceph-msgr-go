@@ -495,7 +495,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			}
 			p.send(t, ctx, bad)
 			err = osdMapsAwaitResult(t, ctx, result)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
 				t.Fatal("malformed MON map lost started-command uncertainty", err)
 			}
@@ -592,7 +592,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 				want = context.Canceled
 			case "client":
 				c.Close()
-				want = ErrClosed
+				want = messenger.ErrClosed
 			}
 			select {
 			case <-stream.done:
@@ -792,7 +792,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 			}
 			want := context.Canceled
 			if closer == "client" {
-				want = ErrClosed
+				want = messenger.ErrClosed
 			}
 			if err := osdMapsAwaitResult(t, ctx, result); !errors.Is(err, want) {
 				t.Fatal("pending private map request lost its cancellation cause", err, want)
@@ -1005,7 +1005,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				release := make(chan struct{})
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, nil)
-				t.Cleanup(func() { close(release); source.Fail(ErrClosed); source.Wait(); peer.Close() })
+				t.Cleanup(func() { close(release); source.Fail(messenger.ErrClosed); source.Wait(); peer.Close() })
 				var cause error
 				switch failure {
 				case "transport":
@@ -1033,7 +1033,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				} else {
 					want := context.Canceled
 					if closer == "client" {
-						want = ErrClosed
+						want = messenger.ErrClosed
 					}
 					if !errors.Is(err, want) {
 						t.Fatal("nonfatal source replaced normal cancellation/shutdown", err, want)

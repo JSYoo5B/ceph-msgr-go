@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -70,7 +71,7 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			got := <-done
 			if aggregate < 0 {
 				var server *OSDError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &server) || server.Code != aggregate || errors.As(got.err, &unknown) {
 					t.Fatal("known comparison error lost", got.err)
 				}

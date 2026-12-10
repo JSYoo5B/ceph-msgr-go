@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -514,7 +515,7 @@ samePGPair:
 	reply, err := o.Request(ctx, blockedStat)
 	evidence.Replies["same-session-blocked-object-stat"] = reply
 	evidence.Errors["same-session-blocked-object-stat"] = fmt.Sprint(err)
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, cephmsgr.ErrOSDBackoff) || errors.As(err, &unknown) || reply.Submission.Transaction <= readY.Transaction ||
 		reply.Submission.GlobalID != block.GlobalID || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
 		reply.Submission.ClientIncarnation != blockedStat.ClientIncarnation || reply.Submission.MapEpoch != blockedStat.MapEpoch ||

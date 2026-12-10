@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func TestCephReadinessIntegration(t *testing.T) {
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if err := wait(canceled); !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("canceled preparation claimed uncertain execution", err)
 		}
@@ -86,8 +87,8 @@ func TestCephReadinessIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *cephmsgr.OutcomeUnknownError
-		if err := wait(ctx); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if err := wait(ctx); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("closed preparation lost known non-execution", err)
 		}
 	}

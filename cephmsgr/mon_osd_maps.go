@@ -64,7 +64,7 @@ func (c *Client) WatchOSDMaps(ctx context.Context, options OSDMapOptions) (*OSDM
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	limit := options.MaxBufferedBytes
 	if limit == 0 {
@@ -79,7 +79,7 @@ func (c *Client) WatchOSDMaps(ctx context.Context, options OSDMapOptions) (*OSDM
 	if c.core.Closed {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if c.osdMaps().watch != nil {
 		c.core.Mu.Unlock()
@@ -218,7 +218,7 @@ func (s *OSDMapStream) run() {
 			return
 		}
 		if closed {
-			s.stop(ErrClosed)
+			s.stop(messenger.ErrClosed)
 			return
 		}
 		if authErr != nil {

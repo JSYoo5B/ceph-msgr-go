@@ -95,7 +95,7 @@ type OSDPeerIdentity struct {
 	// Features are the negotiated features. Local and Remote are the
 	// socket endpoints.
 	Features       uint64
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	Local, Remote  netip.AddrPort
 }
 
@@ -143,7 +143,7 @@ type OSDPeerListenerOptions struct {
 	// public addresses of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
 	Addresses      []OSDAddress
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each authenticated and identified peer
 	// (deny by default). A stock OSD refuses a ticket with empty or
 	// unparsable caps (OSD::ms_handle_fast_authentication); the caps
@@ -205,7 +205,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	default:
 		return fail(errors.New("ceph: unknown OSD messenger"))
 	}
-	mode := options.ConnectionMode.sessionMode()
+	mode := wireMode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -246,7 +246,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	l.osdAcceptor = a
 	if !d.publishListener(l) {
 		a.cancel()
-		return fail(ErrClosed)
+		return fail(messenger.ErrClosed)
 	}
 	return l, nil
 }

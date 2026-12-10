@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -511,7 +512,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		}
 		reply, err := request(rs, "go.400.00000002", cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 1, Data: []byte{1}})
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) {
 			t.Fatal("write with osd allow r", err, reply.Code)
 		}
@@ -546,7 +547,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		if errors.As(err, &server) && server.Code == cephmsgr.OSDBlocklisted {
 			break
 		}
-		if attempt < 10 && errors.Is(err, cephmsgr.ErrMDSPeerExpired) && errors.Is(err, cephmsgr.ErrNotSent) {
+		if attempt < 10 && errors.Is(err, cephmsgr.ErrMDSPeerExpired) && errors.Is(err, messenger.ErrNotSent) {
 			// The session ended under the blocklist; the request was not
 			// sent. Nothing is reopened automatically: the test opens a new
 			// session, as a consumer would.
@@ -594,7 +595,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the OSD kept two sessions of one address vector")
 	}
-	if _, err := request(s, "go.400.00000003", cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}); !errors.Is(err, cephmsgr.ErrNotSent) || !errors.Is(err, cephmsgr.ErrMDSPeerExpired) {
+	if _, err := request(s, "go.400.00000003", cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, cephmsgr.ErrMDSPeerExpired) {
 		t.Fatal("request on the replaced session", err)
 	}
 	t.Logf("OSD session generation %d replaced by generation %d: %v", s.Generation(), lossy.Generation(), s.Err())
@@ -603,7 +604,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	big := bytes.Repeat([]byte{0x3c}, 8192)
 	armed.Store(true)
 	reply, err := request(lossy, "go.400.00000004", cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(big)), Data: big})
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 {
 		t.Fatal("write lost after its frame was sent", err, reply.Submission)
 	}

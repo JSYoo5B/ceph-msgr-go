@@ -1,6 +1,9 @@
 package cephmsgr
 
-import "context"
+import (
+	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // WaitMonReady waits for an authenticated MON session and verified MonMap.
 // It submits no management command. An explicit authentication rejection is
@@ -29,7 +32,7 @@ func (c *Client) waitReady(ctx context.Context, mgr bool) error {
 			return err
 		}
 		if c.core.Ctx.Err() != nil {
-			return ErrClosed
+			return messenger.ErrClosed
 		}
 		s, err := resolve(ctx)
 		if err != nil {
@@ -50,7 +53,7 @@ func (c *Client) waitReady(ctx context.Context, mgr bool) error {
 			return err
 		}
 		if closed {
-			return ErrClosed
+			return messenger.ErrClosed
 		}
 		if authErr != nil {
 			return authErr

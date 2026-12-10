@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -214,7 +215,7 @@ func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close()
-	if _, err := o.Request(context.Background(), osdTestRequest()); !errors.Is(err, ErrClosed) {
+	if _, err := o.Request(context.Background(), osdTestRequest()); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("parent close", err)
 	}
 }
@@ -232,7 +233,7 @@ func TestOSDCancelSentRequestAndConsumeLateReply(t *testing.T) {
 	first := peer.next(t)
 	cancel()
 	err = <-result
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) {
 		t.Fatal("sent cancellation lost uncertainty", err)
 	}

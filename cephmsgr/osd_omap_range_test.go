@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -85,7 +86,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		reply.Transaction = m.Transaction
 		_ = osdMapsWrite(peer, reply)
 		got := <-done
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		var server *OSDError
 		switch {
 		case tc.invalid:

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -191,7 +192,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	if err := closing.Close(); err != nil {
 		t.Fatal(err)
 	}
-	receipt.KnownClose = known(closed, cephmsgr.ErrClosed)
+	receipt.KnownClose = known(closed, messenger.ErrClosed)
 	waiting := start(client, ctx, "waiting")
 	receipt.TicketBefore = client.Snapshot().AuthTicket.Expires
 	if receipt.TicketBefore.IsZero() {

@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync"
 	"testing"
@@ -217,7 +218,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	go func() { _, err := second.Request(ctx, osdTestRequest()); pending <- err }()
 	peer2.next(t)
 	second.Close()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-pending; !errors.As(err, &unknown) {
 		t.Fatal("a sent request cut off by Close lost its unknown outcome", err)
 	}

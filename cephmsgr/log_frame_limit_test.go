@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
@@ -68,7 +69,7 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 			if !errors.Is(source.Err(), wire.ErrLimit) {
 				t.Fatal("secure Reader lost its frame-limit refusal", source.Err())
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err := admissionResult(t, ctx, finished); !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) {
 				t.Fatal("received mutation lost its raw refusal or unknown outcome", err)
 			}

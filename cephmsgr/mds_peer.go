@@ -148,7 +148,7 @@ type MDSPeerIdentity struct {
 	// PeerRestarted: the accepted CLIENT_IDENT that began this generation
 	// carried a client cookie different from the session it replaced.
 	PeerRestarted  bool
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Remote is the socket peer of an accepted connection in AuthorizePeer.
 	Remote netip.AddrPort
 }
@@ -158,7 +158,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 	return MDSPeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses),
-		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: n.options.ConnectionMode, Remote: remote,
+		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: wireMode(n.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -166,7 +166,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 	out := MDSPeerIdentity{
 		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: managerAddresses(id.Addresses),
-		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: n.options.ConnectionMode,
+		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: wireMode(n.options.ConnectionMode),
 	}
 	if !id.Dialed {
 		t := policy.PeerTicket(id.Auth)
@@ -337,9 +337,9 @@ func (o MDSPeerOutbound) encode(limit uint32) (message.Message, error) {
 
 // Send encodes m and queues it for the session of generation. Content the
 // pinned encoder would not write (ErrMDSPeerContent), a frame over
-// MaxFrameSize with its 41-byte header (ErrLimitExceeded), a stale
+// MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
 // generation (ErrStaleGeneration), a full queue or a closed peer refuse it
-// before any write, wrapping ErrNotSent. ctx bounds only that decision.
+// before any write, wrapping messenger.ErrNotSent. ctx bounds only that decision.
 func (p *MDSPeer) Send(ctx context.Context, generation uint64, m MDSPeerOutbound) (*MDSSend, error) {
 	data, err := m.encode(p.messenger.options.MaxFrameSize)
 	if err != nil {

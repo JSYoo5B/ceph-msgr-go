@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"testing"
 	"time"
@@ -98,7 +99,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("fresh native payload left public request pending", ctx.Err())
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			if tc.code < 0 {
 				if !errors.As(got.err, &server) || server.Code != tc.code || errors.As(got.err, &unknown) {

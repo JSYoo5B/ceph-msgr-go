@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -222,7 +223,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			receipt.Cells = append(receipt.Cells, entry)
 			t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Name, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if tc.aggregate == 0 && (err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0) ||
 				tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate || errors.As(err, &unknown)) {
 				t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)
@@ -285,7 +286,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				in := cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: snap, SourceCloneID: true}
 				reply, err := o.Request(ctx, request(route, cephmsgr.OSDOperation{Code: code, CopyFrom: in}))
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 					t.Fatal("local refusal was submitted", snap, reply, err)
 				}

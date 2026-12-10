@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -114,7 +115,7 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	}
 	cancel()
 	got := <-finished
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction == 0 || got.reply.Submission.GlobalID == 0 || got.reply.Submission.MapEpoch != target.Epoch || got.reply.Transaction != 0 {
 		t.Fatalf("lost response metadata: %+v %v", got.reply, got.err)
 	}

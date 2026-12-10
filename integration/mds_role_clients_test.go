@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -200,11 +201,11 @@ func (c *stockClientConsumer) fail(err error) {
 	c.failures = append(c.failures, err)
 }
 
-func (c *stockClientConsumer) serve(ctx context.Context, messenger *cephmsgr.MDSMessenger) {
+func (c *stockClientConsumer) serve(ctx context.Context, mds *cephmsgr.MDSMessenger) {
 	for {
-		s, err := messenger.AcceptClient(ctx)
+		s, err := mds.AcceptClient(ctx)
 		if err != nil {
-			if ctx.Err() == nil && !errors.Is(err, cephmsgr.ErrClosed) {
+			if ctx.Err() == nil && !errors.Is(err, messenger.ErrClosed) {
 				c.fail(fmt.Errorf("accept client: %w", err))
 			}
 			return
@@ -426,7 +427,7 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 func (c *mdsRankConsumer) fail(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, cephmsgr.ErrClosed) {
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, messenger.ErrClosed) {
 		c.errors = append(c.errors, err)
 	}
 }

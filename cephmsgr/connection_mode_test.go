@@ -10,13 +10,13 @@ import (
 )
 
 func TestConnectionModeDefaultAndWireSelection(t *testing.T) {
-	if (Options{}).ConnectionMode != SecureMode || SecureMode.sessionMode() != messenger.SecureMode || CRCMode.sessionMode() != messenger.CRCMode {
+	if wireMode((Options{}).ConnectionMode) != messenger.SecureMode || wireMode(messenger.SecureMode) != messenger.SecureMode || wireMode(messenger.CRCMode) != messenger.CRCMode {
 		t.Fatal("connection mode defaults or wire selections changed")
 	}
 }
 
 func TestDialRejectsInvalidConnectionModeBeforeDialing(t *testing.T) {
-	for _, mode := range []ConnectionMode{2, 255} {
+	for _, mode := range []messenger.ConnectionMode{3, 255} {
 		called := false
 		options := Options{Monitors: []string{"192.0.2.1:3300"}, ConnectionMode: mode, DialContext: func(context.Context, string, string) (net.Conn, error) {
 			called = true

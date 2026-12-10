@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
@@ -112,7 +113,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	}()
 	for range 3 {
 		r := <-results
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(r.err, &unknown) || ctx.Err() != nil {
 			t.Fatalf("%s to a frozen MON must end as an unknown outcome: %v", r.label, r.err)
 		}
@@ -280,7 +281,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	}
 	for range 3 {
 		r := <-results
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(r.err, &unknown) || ctx.Err() != nil {
 			t.Fatalf("%s held by a stopped MON must end as an unknown outcome: %v", r.label, r.err)
 		}

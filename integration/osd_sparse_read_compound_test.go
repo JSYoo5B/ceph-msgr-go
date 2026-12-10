@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -195,7 +196,7 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 		ops := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
 		reply, err := connections[absent].Request(ctx, request(absent, ops...))
 		var remote *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(ops) {
 			t.Fatal("missing-object compound differs from native ENOENT", reply.Code, err)
 		}
@@ -217,7 +218,7 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 			"write":  {sr(0, 8), {Code: cephmsgr.OSDWrite, Length: 1, Data: []byte{1}}},
 		} {
 			reply, err := connections[dense].Request(ctx, request(dense, ops...))
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || errors.As(err, &unknown) || reply.Submission.Transaction != 0 {
 				t.Fatal("unreviewed compound was transmitted", name, reply.Submission, err)
 			}
@@ -241,7 +242,7 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 		small := sr(8190, 10)
 		small.SparseRead.MaxOutputBytes = 8
 		reply, err := limited.Request(ctx, request(sparse, rd(0, 4), small))
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 12 {
 			t.Fatal("compound output budget did not preserve the submitted reply", reply, err)
 		}

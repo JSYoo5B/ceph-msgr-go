@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -76,11 +77,11 @@ func TestWaitMapCloseReleasesBothRoles(t *testing.T) {
 	}
 	for _, result := range []<-chan mapWaitTestResult{mon, mgr} {
 		got := mapWaitTestReceive(t, f, result)
-		if !errors.Is(got.err, ErrClosed) || !reflect.DeepEqual(got.mon, MonitorState{}) || !reflect.DeepEqual(got.mgr, ManagerState{}) {
+		if !errors.Is(got.err, messenger.ErrClosed) || !reflect.DeepEqual(got.mon, MonitorState{}) || !reflect.DeepEqual(got.mgr, ManagerState{}) {
 			t.Fatal("Close did not release an unsatisfied map wait", got)
 		}
 	}
-	if _, err := f.c.WaitMonMap(f.ctx, 0); !errors.Is(err, ErrClosed) {
+	if _, err := f.c.WaitMonMap(f.ctx, 0); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client returned retained MON map as success", err)
 	}
 	mapWaitTestLocalOnly(t, f, 0)

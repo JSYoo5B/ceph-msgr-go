@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"sync"
@@ -24,7 +25,7 @@ import (
 // (ceph/ceph/blob/v20.2.4/src/mon/KVMonitor.cc), and an independent native
 // librados read sees A while the caller is pending. A second Go caller writes
 // B, the original MON is restarted, and the original caller must end with
-// OutcomeUnknownError while a fresh read on another MON and the native read
+// messenger.OutcomeUnknownError while a fresh read on another MON and the native read
 // both keep B: A was written locally once and not replayed. The key is a
 // random token proven absent before it is claimed. Local writes are not
 // server execution counts; exactly-once execution is not claimed.
@@ -95,7 +96,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	probe.enabled.Store(options.ConnectionMode == CRCMode)
+	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
 	originalGlobalID := c.core.SnapshotAuth().GlobalID
 	c.core.Mu.Lock()
 	old := c.core.Mon
@@ -131,7 +132,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	var submitted monOutcomeWrite
 	var identity monOutcomeIdentity
-	if options.ConnectionMode == CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		submitted = requireMonOutcomeWrite(t, probe, mutationFront, input)
 		if submitted.Peer != role || originalGlobalID == 0 {
 			t.Fatal("original CRC command lacks its authenticated MON binding")
@@ -159,15 +160,15 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	stalled.Close()
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("applied MON mutation lost its unknown outcome on connection replacement", err)
 		}
 		if originalResult.Code != 0 || originalResult.Message != "" || len(originalResult.Data) != 0 {
 			t.Fatal("unanswered mutation unexpectedly gained an acknowledged server result", originalResult)
 		}
-		t.Log("original caller retained OutcomeUnknownError; later native observations do not acknowledge it")
-		if options.ConnectionMode == CRCMode {
+		t.Log("original caller retained messenger.OutcomeUnknownError; later native observations do not acknowledge it")
+		if options.ConnectionMode == messenger.CRCMode {
 			identity.OutcomeUnknown = true
 			writeMonOutcomeIdentity(t, control, identity)
 		}
@@ -186,7 +187,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	recovered := requireNativeMonValue(t, ctx, control, token, "recovered", overwrite.Input, nil)
 	t.Log(monOutcomeResultSummary(recovered))
-	if options.ConnectionMode == CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		if after := requireMonOutcomeWrite(t, probe, mutationFront, input); after != submitted {
 			t.Fatal("original mutation identity changed after recovery")
 		}

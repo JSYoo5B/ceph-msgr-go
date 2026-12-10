@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sort"
@@ -172,7 +173,7 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 		limited := mutationConnection(t, independent, ctx, routes[main])
 		defer limited.Close()
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 10}}))
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 10 {
 			t.Fatal("populated listing escaped local budget", err)
 		}

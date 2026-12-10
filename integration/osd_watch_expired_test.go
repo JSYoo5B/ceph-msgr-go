@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -97,7 +98,7 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 	defer o.Close()
 	again, reply, err := o.ReconnectWatch(ctx, watch, requestFor(route))
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	// A handle returned with an operation error only owns the receipt.
 	if again != nil {
 		defer again.Close()

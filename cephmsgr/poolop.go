@@ -72,7 +72,7 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 // command, notably self-managed snapshot id allocation for RBD). The paxos
 // version is zero, so the MON does not wait for a newer map first. ctx bounds
 // only the local wait: after transmission a cancelled wait or lost session
-// returns an OutcomeUnknownError, because the MON may have allocated the id
+// returns an messenger.OutcomeUnknownError, because the MON may have allocated the id
 // or changed the snapshot; the operation is never replayed. Allocating twice
 // allocates two ids. The MON requires its pool-op capabilities for the
 // identity (MON "osd" write, or the unmanaged-snapshot rule for self-managed
@@ -111,7 +111,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if request.Pool > math.MaxInt32 {
 		return result, osd.ErrRequest
@@ -122,13 +122,13 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
@@ -142,7 +142,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 			return result, err
 		}
 		reply, err = s.Call(ctx, msg)
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			continue
 		}
@@ -155,7 +155,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid pool op reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	result = PoolOpResult{Code: decoded.Code, Epoch: decoded.Epoch, Data: decoded.Data}
 	if result.Code < 0 {

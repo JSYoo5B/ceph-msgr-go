@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"reflect"
@@ -123,7 +124,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				t.Fatal("payload mutation failed", fixtureErr)
 			default:
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if errors.As(err, &unknown) {
 				t.Fatal("pre-command authentication refusal became an unknown outcome", err)
 			}

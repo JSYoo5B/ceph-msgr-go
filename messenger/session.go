@@ -15,12 +15,58 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// ErrClosed reports that the owner closed the session, or the client or
+// connection that holds it, and so ended the operation. A command or request
+// whose transmission had already started reports it as the Cause of an
+// OutcomeUnknownError instead.
 var ErrClosed = errors.New("ceph: client closed")
 var ErrRetired = errors.New("ceph: session retired")
+
+// ErrKeepaliveTimeout means an established connection received no complete
+// Messenger frame within its keepalive timeout. Started commands remain
+// uncertain.
 var ErrKeepaliveTimeout = errors.New("ceph messenger: keepalive timeout")
 
-// OutcomeUnknownError means a request may have reached the daemon. It is not
-// safe to infer that a mutation failed or to re-execute it automatically.
+// ErrLimitExceeded identifies a command or control message rejected by its
+// size preflight, or wire data rejected by a frame, byte-length,
+// collection-count or authentication transcript bound; it is wire.ErrLimit.
+// Some bounds are fixed rather than configurable through a frame size limit.
+// Check message.ErrFrame independently: a valid frame can exceed a local
+// limit, while an invalid encoded length or count can identify both errors.
+// Started commands still have an OutcomeUnknownError and are never replayed.
+// Watch buffer overflow, waiting for an in-flight slot and invalid option
+// values have separate errors.
+var ErrLimitExceeded = wire.ErrLimit
+
+// OutcomeUnknownError reports that a command or request was being written to
+// the daemon, or had been written, when its call failed. The daemon may have
+// received and executed it, may still execute it, or may never see it; the
+// client cannot tell which. Cause holds the local failure, for example
+// context.Canceled or context.DeadlineExceeded from the call's context,
+// ErrClosed, ErrKeepaliveTimeout, a connection error, or a message.ErrFrame
+// reply that arrived but could not be decoded. errors.Is sees through it to
+// that cause, so check for it with errors.As first:
+//
+//	var unknown *messenger.OutcomeUnknownError
+//	if errors.As(err, &unknown) {
+//		// The mutation may have been applied. Do not resend it blindly.
+//	}
+//
+// A local timeout or cancellation after transmission ends only the local
+// wait; it neither cancels nor rolls back remote execution, so it is no
+// evidence that a mutation failed and no justification for sending it again.
+// Nothing in this module re-executes such a command or request, including
+// after MON or MGR failover, ticket renewal or reconnection. Before acting
+// again, read the resulting cluster state independently, or rely on an
+// operation whose repetition is harmless by its own definition. Failures that
+// occur before transmission starts return their cause without this wrapper.
+//
+// Transmission starts when the session's writer takes the command, before
+// its first byte leaves, so a failure such as setting the write deadline is
+// already uncertain; this errs toward uncertainty, never toward a false "not
+// sent". A call issued after the session recorded the loss of its connection,
+// or admitted but not yet taken by the writer, gets the session's cause
+// without this wrapper.
 type OutcomeUnknownError struct{ Cause error }
 
 func (e *OutcomeUnknownError) Error() string {

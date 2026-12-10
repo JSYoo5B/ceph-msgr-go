@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,7 +96,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		waitCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()
 		_, err := c.Statfs(waitCtx, &absent)
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("a request the MON ignores must end as an unknown outcome", err)
 		}
@@ -128,7 +129,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 			waitCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 			_, err := restricted.Statfs(waitCtx, pool)
 			stop()
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) {
 				t.Fatal("a capability-denied statfs must end as an unknown outcome", pool, err)
 			}

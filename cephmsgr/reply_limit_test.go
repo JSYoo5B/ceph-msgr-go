@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"sync/atomic"
 	"testing"
@@ -41,9 +42,9 @@ func publicLimitCorruptReply(reply *message.Message, mode string, limit uint32) 
 
 func publicLimitUnknown(t *testing.T, result ceph.Result, err error, mode string, input []byte) {
 	t.Helper()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var server *ceph.CommandError
-	if !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, wire.ErrLimit) || !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) || errors.As(err, &server) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) {
+	if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, wire.ErrLimit) || !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) || errors.As(err, &server) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("received limit failure lost its public/raw cause or execution uncertainty", err)
 	}
 	if errors.Is(err, ErrMalformedMessage) != (mode != "frame") {
@@ -100,7 +101,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 				input := []byte{0, 255, 1, 0}
 				result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 				publicLimitUnknown(t, result, err, mode, input)
-				if !errors.Is(source.Err(), ErrLimitExceeded) || !errors.Is(source.Err(), wire.ErrLimit) || errors.Is(source.Err(), ErrMalformedMessage) != (mode != "frame") {
+				if !errors.Is(source.Err(), messenger.ErrLimitExceeded) || !errors.Is(source.Err(), wire.ErrLimit) || errors.Is(source.Err(), ErrMalformedMessage) != (mode != "frame") {
 					t.Fatal("failed secure source did not retain the reply's original classes", source.Err())
 				}
 				request := nextTellRequest(t, ctx, f)

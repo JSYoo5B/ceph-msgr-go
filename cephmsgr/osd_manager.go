@@ -30,7 +30,7 @@ import (
 // MaxInboundBytes as on the MON session.
 
 // ErrOSDPeerExpired refuses a send through an OSD-role MGR or heartbeat
-// session that has ended. It wraps ErrNotSent and the session's cause.
+// session that has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrOSDPeerExpired = errors.New("ceph: OSD role peer session ended")
 
 // MGR statistics an OSD reports (MPGStats). The raw structures are the
@@ -80,7 +80,7 @@ func osdPeerExpired(cause error) error {
 
 // send delivers message as OSDMonitorSession sends do: nil once the frame
 // was written, ErrOSDPeerExpired when the session had ended before the
-// write started, an OutcomeUnknownError when it started and then failed.
+// write started, an messenger.OutcomeUnknownError when it started and then failed.
 func (p *osdPeer) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
@@ -89,7 +89,7 @@ func (p *osdPeer) send(ctx context.Context, message message.Message, err error) 
 		return osdPeerExpired(cause)
 	}
 	err = p.session.Deliver(ctx, message)
-	if errors.Is(err, ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
+	if errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && p.session.Err() != nil {
 		return osdPeerExpired(p.session.Err())
 	}
 	return err
@@ -100,7 +100,7 @@ func (p *osdPeer) next(ctx context.Context) (OSDControlMessage, error) {
 }
 
 func (p *osdPeer) close() error {
-	p.session.Fail(ErrClosed)
+	p.session.Fail(messenger.ErrClosed)
 	p.session.Wait()
 	return nil
 }
@@ -133,7 +133,7 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -141,9 +141,9 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	if !d.adopt(p.session) {
-		p.session.Fail(ErrClosed)
+		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	return p, nil
 }
@@ -180,7 +180,7 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 		if err == nil {
 			return &OSDManagerSession{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
 		}
-		if ctx.Err() != nil || errors.Is(err, ErrClosed) || errors.Is(err, cephx.ErrTicket) {
+		if ctx.Err() != nil || errors.Is(err, messenger.ErrClosed) || errors.Is(err, cephx.ErrTicket) {
 			return nil, err
 		}
 		failures = append(failures, err)
@@ -239,7 +239,7 @@ func (m *OSDManagerSession) SendOpen(ctx context.Context, config, configDefaults
 // report that fails there, an empty Packed included, aborts the MGR; such a
 // report is refused here with ErrOSDControlContent and nothing is sent.
 // The session's declarations advance only when the report's frame was
-// written (nil) or its write started and failed (an OutcomeUnknownError,
+// written (nil) or its write started and failed (an messenger.OutcomeUnknownError,
 // after which the MGR may hold them); on every other error, an encoding
 // refusal included, nothing reached the MGR and they stay as they were.
 // A stock MGR keeps the first type declared for a path by any daemon; a
@@ -256,7 +256,7 @@ func (m *OSDManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 		return err
 	}
 	err = m.peer.send(ctx, message, nil)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) {
 		m.counters = next
 	}

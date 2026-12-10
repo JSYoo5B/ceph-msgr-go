@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net/netip"
 	"reflect"
@@ -181,7 +182,7 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 	// until that slot is released; changing caller bytes here is synchronized.
 	copy(input, "after!")
 	cancelHeld()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, f.ctx, first); !errors.As(err, &unknown) {
 		t.Fatal("held mutation lost unknown outcome", err)
 	}
@@ -209,7 +210,7 @@ func TestNamedMonitorMalformedRepliesPreserveRawOutputWithoutReplay(t *testing.T
 			})
 			input := []byte{0, 255, '\r', '\n'}
 			result, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			cause := error(io.ErrUnexpectedEOF)
 			if mode == "compatibility" {
 				cause = wire.ErrVersion
@@ -253,7 +254,7 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 			p.next(t, f.ctx, 97)
 			want := error(context.Canceled)
 			if mode == "Close" {
-				want = ErrClosed
+				want = messenger.ErrClosed
 				if err := f.c.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -262,7 +263,7 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 			} else {
 				want = io.EOF
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err := admissionResult(t, f.ctx, finished); !(errors.Is(err, want) || mode == "disconnect" && errors.Is(err, io.ErrClosedPipe)) || !errors.As(err, &unknown) {
 				t.Fatal("started named mutation lost cancellation/shutdown uncertainty", err)
 			}
@@ -277,7 +278,7 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 			if mode != "Close" {
 				namedTestPrimaryHealthy(t, f)
 			} else {
-				if _, err := f.c.MonTellTo(f.ctx, "unknown", ceph.Command{JSON: []byte("invalid")}); !errors.Is(err, ErrClosed) {
+				if _, err := f.c.MonTellTo(f.ctx, "unknown", ceph.Command{JSON: []byte("invalid")}); !errors.Is(err, messenger.ErrClosed) {
 					t.Fatal("closed named tell validated input/name first", err)
 				}
 			}
@@ -398,7 +399,7 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	default:
 		t.Fatal("private handshake connection cleanup outlived Close")
 	}
-	if err := admissionResult(t, f.ctx, finished); !errors.Is(err, ErrClosed) {
+	if err := admissionResult(t, f.ctx, finished); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("unsubmitted directed command lost Close cause", err)
 	} else {
 		namedTestKnown(t, err)

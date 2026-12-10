@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -41,7 +42,7 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	c.core.Mu.Unlock()
 	rejecting.Store(true)
 	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, rejection) || errors.As(err, &unknown) {
 		t.Fatal("waiting call lost explicit renewal rejection", err)
 	}
@@ -109,7 +110,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 	c.core.WakeMonitor()
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, rejection) {
 			t.Fatal("started mutation lost uncertainty or authentication cause", err)
 		}
@@ -181,7 +182,7 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 	release <- struct{}{}
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, rejection) || errors.As(err, &unknown) {
 			t.Fatal("late MGR handshake admitted a command after rejection", err)
 		}

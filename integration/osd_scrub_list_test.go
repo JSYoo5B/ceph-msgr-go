@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
@@ -58,7 +59,7 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 	}
 	native := func() poolReceipt { return nativePool(t, ctx, "inconsistent", map[string]any{"pgid": route.PGID}) }
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if _, err := list(0, false); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -2 {
 		t.Fatal("an unscrubbed PG must be a known -ENOENT", err)
 	}

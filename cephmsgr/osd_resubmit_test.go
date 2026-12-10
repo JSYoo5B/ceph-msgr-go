@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 	if err := osdMapsWrite(peer, resubmitReply(t, third, 0, third2.Transaction)); err != nil {
 		t.Fatal(err)
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if e := (<-thirdDone).e; !errors.As(e, &unknown) {
 		t.Fatal("mismatched retry echo was accepted", e)
 	}

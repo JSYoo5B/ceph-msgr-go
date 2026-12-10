@@ -144,10 +144,10 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 						return
 					}
 					checks.calls[role].Add(1)
-				} else if errors.Is(err, cephmsgr.ErrClosed) && closing.Load() && testcluster.IsRecoveryError(err, cephmsgr.ErrClosed) {
+				} else if errors.Is(err, messenger.ErrClosed) && closing.Load() && testcluster.IsRecoveryError(err, messenger.ErrClosed) {
 					closedCalls[role].Add(1)
 					return
-				} else if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, cephmsgr.ErrManagerChanged, cephmsgr.ErrKeepaliveTimeout, messenger.ErrRetired) {
+				} else if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, cephmsgr.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 					// Uncertainty alone never accepts an authentication, command,
 					// protocol or crypto failure, including mixed joined causes.
 					t.Errorf("unexpected reentrant-context recovery error: role=%d error=%v", role, err)
@@ -185,7 +185,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 		callback := &recoverySnapshotContext{Context: operation, checks: checks, role: role}
 		err := wait(callback)
 		cancel()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
 			t.Fatal("reentrant unavailable readiness wait lost known cancellation", role, err)
 		}
@@ -229,8 +229,8 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	for role, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		callback := &recoverySnapshotContext{Context: ctx, checks: checks, role: role}
 		_, err := call(callback, queries[role])
-		var unknown *cephmsgr.OutcomeUnknownError
-		if !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) || closedCalls[role].Load() != 2 || checks.calls[role].Load() < 10 {
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) || closedCalls[role].Load() != 2 || checks.calls[role].Load() < 10 {
 			t.Fatal("reentrant shutdown lost completed work or known rejection", role, err, closedCalls[role].Load(), checks.calls[role].Load())
 		}
 	}

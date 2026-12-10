@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 )
@@ -86,7 +87,7 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.Code != tc.aggregate || len(got.reply.Operations) != 2 || got.reply.Operations[0].Result != tc.guard || got.reply.Operations[1].Result != 0 || len(got.reply.RawFront) == 0 {
 				t.Fatal("wire results or local submission identity lost", got.reply, got.err)
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var serverError *OSDError
 			switch {
 			case tc.invalid:

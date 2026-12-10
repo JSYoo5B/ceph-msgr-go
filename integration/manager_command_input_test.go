@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
@@ -167,7 +168,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		}
 		result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`), Input: []byte("unexpected input")})
 		var server *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || !strings.Contains(result.Message, "not supported") {
 			t.Fatal("a module command without input did not refuse the input", result.Code, result.Message, err)
 		}

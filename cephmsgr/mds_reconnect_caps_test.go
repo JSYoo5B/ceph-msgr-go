@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -43,13 +44,13 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	if actual != size {
 		t.Fatal("variable cap fields were omitted from the frame budget", actual, size)
 	}
-	if result, err := reconnectCapFlushMessages(chosen, uint32(size-1)); !errors.Is(err, ErrLimitExceeded) || result != nil {
+	if result, err := reconnectCapFlushMessages(chosen, uint32(size-1)); !errors.Is(err, messenger.ErrLimitExceeded) || result != nil {
 		t.Fatal("aggregate frame budget ignored", result, err)
 	}
 	// The first frame itself fits, but an overlong later entry must prevent
 	// the entire list from being emitted.
 	chosen[1].Caps.InlineData = make([]byte, size)
-	if result, err := reconnectCapFlushMessages(chosen, uint32(size)); !errors.Is(err, ErrLimitExceeded) || result != nil {
+	if result, err := reconnectCapFlushMessages(chosen, uint32(size)); !errors.Is(err, messenger.ErrLimitExceeded) || result != nil {
 		t.Fatal("late oversized cap flush admitted", result, err)
 	}
 	chosen[1].Caps.InlineData = nil
@@ -67,7 +68,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	}
 	// The ordinary public cap path uses the same bound before cloning xattrs.
 	_, err = encodeMDSCaps(reconnectTestCapFlushes()[0].Caps, 19, uint32(mdsCapsFrameBytes(reconnectTestCapFlushes()[0].Caps)-1))
-	if !errors.Is(err, ErrLimitExceeded) {
+	if !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("ordinary cap encoder missed the same frame bound", err)
 	}
 }
@@ -106,7 +107,7 @@ func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 			if err == nil || s != nil {
 				t.Fatal("invalid pending cap flush admitted", s, err)
 			}
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if errors.As(err, &unknown) {
 				t.Fatal("local validation reported an uncertain remote operation", err)
 			}
@@ -145,7 +146,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 	}
 	stop()
 	result := <-done
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if result.session == nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, context.Canceled) || result.session.Status().State != MDSSessionOpening {
 		t.Fatal(result.session, result.err)
 	}
@@ -193,7 +194,7 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 	}
 	peer.conn.Close()
 	result := <-done
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(result.err, &unknown) {
 		t.Fatal("transport loss after dirty flush admission looked definitely unexecuted", result.err)
 	}
@@ -223,7 +224,7 @@ func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *tes
 			}
 			peer.send(t, mdsSessionV7(op, 0, map[string]string{"error_string": "caller rejected"}, 0, false))
 			result := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if result.session != nil || !errors.As(result.err, &unknown) {
 				t.Fatal("reconnect refusal implied admitted cap flushes were rolled back", result.session, result.err)
 			}

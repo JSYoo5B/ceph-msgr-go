@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -226,7 +227,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			before := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: tc.object, InventoryKeys: inventory}).State
 			reply, err := connection.Request(ctx, request)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
 					t.Fatal("known OMAP comparison refusal differs", err)

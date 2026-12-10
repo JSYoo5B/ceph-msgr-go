@@ -304,7 +304,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if r := out.Content; r == nil || r.FindInoReply == nil || r.FindInoReply.RequestTID != 7 || r.FindInoReply.Path.Path != "dir/file" {
 		t.Fatalf("find ino reply %+v", out)
 	}
-	if _, err := (&MDSPeerMessage{}).Reply(bounded(t), reply); !errors.Is(err, ErrNotSent) {
+	if _, err := (&MDSPeerMessage{}).Reply(bounded(t), reply); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply to a message never received", err)
 	}
 
@@ -322,7 +322,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 
 	// Exactly one field.
-	if _, err := client.Send(bounded(t), 1, MDSPeerOutbound{}); !errors.Is(err, ErrMDSPeerContent) || !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 1, MDSPeerOutbound{}); !errors.Is(err, ErrMDSPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
 	two := findIno(1, 1)
@@ -332,16 +332,16 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 	// A stale generation, an oversized frame (with its 41-byte header) and
 	// a canceled call are refused before any write.
-	if _, err := client.Send(bounded(t), 2, findIno(1, 1)); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 2, findIno(1, 1)); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
 	huge := MDSPeerOutbound{Raw: &MonOutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: make([]byte, 64<<10-41+1)}}
-	if _, err := client.Send(bounded(t), 1, huge); !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 1, huge); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("oversized frame", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := client.Send(canceled, 1, findIno(1, 1)); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(canceled, 1, findIno(1, 1)); !errors.Is(err, context.Canceled) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
 	// The largest frame is admitted; other types are delivered raw.
@@ -415,10 +415,10 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	}
 	nextPeer(t, server)
 	p.b.messenger.Close()
-	if _, err := client.Send(bounded(t), 1, findIno(2, 2)); !errors.Is(err, ErrNotSent) {
+	if _, err := client.Send(bounded(t), 1, findIno(2, 2)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send on a closed messenger", err)
 	}
-	if _, err := client.Next(bounded(t)); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrClosed) {
+	if _, err := client.Next(bounded(t)); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("next on a closed messenger", err)
 	}
 	// mds.a queues for mds.b while it is down; its reconnects fail.
@@ -576,7 +576,7 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 	if !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, ErrMDSPeerVersion) {
 		t.Fatal("refused message", err)
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := bad.Result(bounded(t)); !errors.As(err, &unknown) {
 		t.Fatal("refused message outcome", err)
 	}
@@ -601,7 +601,7 @@ func TestMDSPeerMarkDown(t *testing.T) {
 	if _, err := server.Next(bounded(t)); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrMDSMarkedDown) {
 		t.Fatal("next after MarkDown", err)
 	}
-	if _, err := server.Send(bounded(t), 1, findIno(1, 1)); !errors.Is(err, ErrNotSent) {
+	if _, err := server.Send(bounded(t), 1, findIno(1, 1)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after MarkDown", err)
 	}
 	if p.a.messenger.MarkDown(p.bAddresses) {
@@ -661,7 +661,7 @@ func TestMDSPeerQueueIsBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := server.Send(bounded(t), 1, findIno(3, 3)); !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, ErrNotSent) {
+	if _, err := server.Send(bounded(t), 1, findIno(3, 3)); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send beyond the queue bound", err)
 	}
 }
@@ -811,17 +811,17 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 
 	// Outbound content is checked against the session's features before
 	// any write.
-	if _, err := s.Send(ctx, 1, MDSClientOutbound{}); !errors.Is(err, ErrMDSServerContent) || !errors.Is(err, ErrNotSent) {
+	if _, err := s.Send(ctx, 1, MDSClientOutbound{}); !errors.Is(err, ErrMDSServerContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
-	if _, err := s.Send(ctx, 2, open); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, ErrNotSent) {
+	if _, err := s.Send(ctx, 2, open); !errors.Is(err, ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
 
 	// Closing the session resets it: the client's resumption is answered
 	// with a full SESSION_RESET and its handle ends.
 	s.Close()
-	if _, err := s.Next(ctx); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrClosed) {
+	if _, err := s.Next(ctx); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("next after Close", err)
 	}
 	select {
@@ -887,7 +887,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	without := MDSClientOutbound{Session: &MDSSessionMessage{Op: mds.SessionOpen, SupportedFeatures: []byte{0xff, 0x0f, 0, 0, 0, 0, 0, 0}, OldestClientTID: mds.NoOldestClientTID}}
-	if _, err := s.Send(canceled, 1, without); !errors.Is(err, ErrNotSent) {
+	if _, err := s.Send(canceled, 1, without); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled OPEN", err)
 	}
 	if err := check(v3, 1); !errors.Is(err, ErrMDSServerVersion) {
@@ -948,7 +948,7 @@ func TestMDSMessengerValidatesItsOptions(t *testing.T) {
 	if _, err := n.messenger.DialPeer(bounded(t), addresses); err == nil {
 		t.Fatal("DialPeer on a closed messenger")
 	}
-	if _, err := n.messenger.AcceptClient(bounded(t)); !errors.Is(err, ErrClosed) {
+	if _, err := n.messenger.AcceptClient(bounded(t)); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("AcceptClient on a closed messenger", err)
 	}
 	for name, options := range map[string]MDSMessengerOptions{

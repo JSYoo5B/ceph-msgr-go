@@ -22,7 +22,7 @@ type StatfsResult struct {
 // librados cluster_stat) or for one pool's usage (as libcephfs statfs of a data
 // pool). The MON has no error field: with insufficient "pg" read capability, an
 // FSID mismatch or a removed pool it ignores the request and sends nothing, so
-// the call then ends only when ctx does, as an OutcomeUnknownError (the request
+// the call then ends only when ctx does, as an messenger.OutcomeUnknownError (the request
 // was sent but read-only, so nothing changed). Nothing is retried.
 //
 // The figures are returned unscaled (replication and CephFS rounding stay with
@@ -41,7 +41,7 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -49,13 +49,13 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
@@ -69,7 +69,7 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 			return result, err
 		}
 		reply, err = s.Call(ctx, msg)
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			continue
 		}
@@ -85,7 +85,7 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 		}
 		cause := fmt.Errorf("%w: invalid statfs reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	return StatfsResult{Version: decoded.Version, KB: decoded.KB, KBUsed: decoded.KBUsed, KBAvail: decoded.KBAvail, Objects: decoded.Objects}, nil
 }

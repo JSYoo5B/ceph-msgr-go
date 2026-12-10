@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func TestCephContextAdmissionIntegration(t *testing.T) {
 					result, err := call(callback, tc.command)
 					if tc.name == "server-error" {
 						var server *ceph.CommandError
-						var unknown *cephmsgr.OutcomeUnknownError
+						var unknown *messenger.OutcomeUnknownError
 						if !errors.As(err, &server) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" || errors.As(err, &unknown) {
 							t.Fatal("reentrant context lost the server rejection", result.Code, err)
 						}

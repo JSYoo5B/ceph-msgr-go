@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"strings"
 	"testing"
@@ -96,7 +97,7 @@ func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
 	cancel()
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 			t.Fatal("config/log delivery changed uncertain mutation cancellation", err)
 		}
@@ -169,7 +170,7 @@ func TestConfigWatchLifetimeCancellationAndClientCloseJoin(t *testing.T) {
 			if mode == "lifetime" {
 				cancel()
 			} else {
-				cause = ErrClosed
+				cause = messenger.ErrClosed
 				if err := c.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -227,9 +228,9 @@ func TestConfigWatchRejectsOptionsAndDoesNotManufactureDeliveryFromAck(t *testin
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	configTestTerminal(t, ctx, stream, ErrClosed)
+	configTestTerminal(t, ctx, stream, messenger.ErrClosed)
 	for _, options := range []ConfigOptions{{}, {MaxBufferedBytes: 1}} {
-		if stream, err := c.WatchConfig(ctx, options); stream != nil || !errors.Is(err, ErrClosed) {
+		if stream, err := c.WatchConfig(ctx, options); stream != nil || !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("closed client validated options before lifetime", options, err)
 		}
 		if stream, err := c.WatchConfig(canceled, options); stream != nil || !errors.Is(err, context.Canceled) {

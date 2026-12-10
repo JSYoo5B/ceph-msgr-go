@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -108,7 +109,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		failed = reply
 		t.Logf("Go %s; native aggregate %d", rcSummary(ops, reply), native.Native.Aggregate)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -5 || reply.Code != -5 || native.Native.Aggregate != -5 {
 			t.Fatalf("want a known aggregate -EIO in Go and natively, got Go %d (%v), native %d", reply.Code, err, native.Native.Aggregate)
 		}

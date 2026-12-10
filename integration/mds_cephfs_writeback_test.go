@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -35,7 +36,7 @@ const cephEBLOCKLISTED = -108
 
 // cephfsWriteOutcome classifies one object write.
 func cephfsWriteOutcome(e cephfsDataObjectIO, err error) string {
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	switch {
 	case err == nil && e.Code == 0 && e.ReplyFlags&cephmsgr.OSDReplyOnDisk != 0:
 		return cephfsWriteCompleted
@@ -495,7 +496,7 @@ func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
 		{ondisk, nil, cephfsWriteCompleted},
 		// A success without ONDISK is not a completed mutation.
 		{cephfsDataObjectIO{}, nil, cephfsWriteRefused},
-		{cephfsDataObjectIO{}, fmt.Errorf("write: %w", &cephmsgr.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain},
+		{cephfsDataObjectIO{}, fmt.Errorf("write: %w", &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain},
 		{cephfsDataObjectIO{OSDError: cephEBLOCKLISTED}, &cephmsgr.OSDError{Code: cephEBLOCKLISTED}, cephfsWriteFenced},
 		{cephfsDataObjectIO{OSDError: -28}, &cephmsgr.OSDError{Code: -28}, cephfsWriteRefused},
 		{cephfsDataObjectIO{}, errors.New("placement failed before transmission"), cephfsWriteRefused},

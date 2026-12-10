@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	attempt := func(client *cephmsgr.Client) int32 {
 		result, err := client.MonCommand(ctx, write)
 		var refused *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		switch {
 		case err == nil:
 			return result.Code

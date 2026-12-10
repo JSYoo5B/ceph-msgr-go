@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -131,7 +132,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 					t.Fatal(got.e)
 				}
 			default:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &unknown) || !errors.Is(got.e, message.ErrFrame) {
 					t.Fatal("bad listing completed", got.e)
 				}
@@ -173,7 +174,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 				cancel()
 			}
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction || got.r.Submission.MapEpoch != 11 {
 				t.Fatal("submitted listing outcome lost", got.r, got.e)
 			}
@@ -181,7 +182,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 			if placement == nil || placement.PG != (OSDPG{Pool: 7, Seed: 0}) || placement.Primary != 0 {
 				t.Fatal("submitted listing lost explicit PG selection", got.r.Submission)
 			}
-			if closeConnection && !errors.Is(got.e, ErrClosed) {
+			if closeConnection && !errors.Is(got.e, messenger.ErrClosed) {
 				t.Fatal("Close identity lost", got.e)
 			}
 			if dials.Load() != 1 {

@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -175,7 +176,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	defer cancel()
 	assertRejection := func(err error) {
 		t.Helper()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || !matchesAuthenticationRejection(err, 2, unsupportedConnectionModeCode) {
 			t.Fatal("CRC-only listener rejection lost its known server method/code", err)
 		}

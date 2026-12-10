@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -122,7 +123,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			cancel() // The peer has already consumed the complete command frame.
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			select {
 			case err := <-pending:
 				if !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) {
@@ -147,7 +148,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 			go func() { closed <- c.Close() }()
 			select {
 			case err := <-pending:
-				if !errors.Is(err, ErrClosed) || !errors.As(err, &unknown) {
+				if !errors.Is(err, messenger.ErrClosed) || !errors.As(err, &unknown) {
 					t.Fatal("Close did not release a transmitted TCP command", err)
 				}
 			case <-ctx.Done():
@@ -174,7 +175,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 			if state := c.Snapshot(); !state.Closed || state.Monitor.Ready || state.Manager.Ready {
 				t.Fatal("closed TCP client retained readiness", state)
 			}
-			if _, err := c.MonCommand(ctx, command); !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+			if _, err := c.MonCommand(ctx, command); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 				t.Fatal("closed TCP client admitted another command", err)
 			}
 		})

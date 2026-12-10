@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -199,7 +200,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 		before := len(peers)
 		mu.Unlock()
 		_, err := c.PingMonitor(context.WithValue(ctx, monPingProbe{}, "fail"), "b")
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		mu.Lock()
 		attempted := append([]string(nil), peers[before:]...)
 		mu.Unlock()

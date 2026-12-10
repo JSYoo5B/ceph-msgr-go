@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"net"
 	"sync/atomic"
@@ -356,7 +357,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 	}
 	stop()
 	got := <-done
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if got.watch == nil || !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != sent.Transaction {
 		t.Fatal("unknown reconnect lost identity/owner", got.err)
 	}
@@ -370,7 +371,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 	if _, err := watch.Next(ctx); err != nil {
 		t.Fatal("old accepted event lost", err)
 	}
-	if _, err := watch.Next(ctx); !errors.Is(err, ErrClosed) {
+	if _, err := watch.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("handoff overwrote old first cause", err)
 	}
 	if _, err := watch.Unwatch(ctx, 11); !errors.Is(err, ErrOSDWatchSuperseded) {
@@ -426,7 +427,7 @@ func TestOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 		t.Fatal("canceled gate fenced old watch")
 	}
 	stopUnwatch()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-unwatched; !errors.As(err, &unknown) {
 		t.Fatal("unwatch did not preserve uncertainty", err)
 	}
@@ -475,7 +476,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				p.next(t)
 				stop()
 				got := <-done
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if got.watch == nil || !errors.As(got.err, &unknown) {
 					t.Fatal("initial WATCH did not retain its uncertain handle", got.err)
 				}

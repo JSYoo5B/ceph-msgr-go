@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -133,7 +134,7 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 			t.Fatal("local label refusal consumed an unrelated slot reservation")
 		}
 	}
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if resent != nil || !errors.Is(err, ErrMDSTargetChanged) || errors.As(err, &unknown) || remaining != cap(c.core.Calls) {
 		t.Fatal("wrong filesystem label was not refused as known-unsent", resent, err)
 	}

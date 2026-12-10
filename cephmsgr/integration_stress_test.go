@@ -79,7 +79,7 @@ func TestCephStressIntegration(t *testing.T) {
 				if err != nil {
 					// Check every cause before honoring workload shutdown. A
 					// coincident deadline must not hide a protocol/auth failure.
-					if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, ErrManagerChanged, ErrKeepaliveTimeout, messenger.ErrRetired) {
+					if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 						t.Errorf("unexpected %s error under load: %v", prefix, err)
 						cancel()
 						return
@@ -87,7 +87,7 @@ func TestCephStressIntegration(t *testing.T) {
 					if ctx.Err() != nil {
 						return
 					}
-					var unknown *OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					var connection *net.OpError
 					cause := ""
 					switch {
@@ -95,7 +95,7 @@ func TestCephStressIntegration(t *testing.T) {
 						cause = "MGR-changed"
 					case errors.Is(err, messenger.ErrRetired):
 						cause = "MON-retired"
-					case errors.Is(err, ErrKeepaliveTimeout):
+					case errors.Is(err, messenger.ErrKeepaliveTimeout):
 						cause = "keepalive-timeout"
 					case errors.Is(err, context.DeadlineExceeded):
 						cause = "deadline"

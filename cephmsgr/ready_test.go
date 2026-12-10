@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
@@ -73,7 +74,7 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 		t.Fatal("readiness sent a probe command or replaced a ready session", commands.Load(), managers.Load())
 	}
 	stop()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-finished; !errors.As(err, &unknown) {
 		t.Fatal("the actual canceled command lost uncertainty", err)
 	}
@@ -110,7 +111,7 @@ func TestReadinessCancellationDoesNotCancelClient(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	stop()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-finished; !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 		t.Fatal("canceled connection readiness claimed uncertain execution", err)
 	}
@@ -128,7 +129,7 @@ func TestReadinessCancellationDoesNotCancelClient(t *testing.T) {
 	}
 	c.Close()
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		if err := wait(ctx); !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+		if err := wait(ctx); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("closed readiness wait lost its known outcome", err)
 		}
 		if err := wait(call); !errors.Is(err, context.Canceled) {
@@ -169,8 +170,8 @@ func TestCloseReleasesManagerReadinessWaiters(t *testing.T) {
 	for i := 0; i < cap(finished); i++ {
 		select {
 		case err := <-finished:
-			var unknown *OutcomeUnknownError
-			if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 				t.Fatal("Close lost the known readiness outcome", err)
 			}
 		case <-ctx.Done():
@@ -200,7 +201,7 @@ func TestReadinessPreservesAuthenticationRejection(t *testing.T) {
 	rejecting.Store(true)
 	c.core.RejectAuthentication(rejection)
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if err := wait(ctx); !errors.Is(err, rejection) || errors.As(err, &unknown) {
 			t.Fatal("readiness lost the explicit server rejection", err)
 		}

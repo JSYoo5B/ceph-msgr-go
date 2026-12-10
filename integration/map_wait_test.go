@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"slices"
@@ -191,7 +192,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	gate.unblock()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("held unsent command", err)
 		}
@@ -205,7 +206,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	}
 	select {
 	case err := <-closedWait:
-		if !errors.Is(err, cephmsgr.ErrClosed) {
+		if !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("Close did not release wait", err)
 		}
 	case <-ctx.Done():

@@ -86,7 +86,7 @@ func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) cephmsgr.MgrIn
 
 // acceptOSD waits for the next published session and checks what does not
 // change between sessions of the stock osd.0.
-func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener, label string, gid uint64, advertised cephmsgr.ManagerAddress, mode cephmsgr.ConnectionMode, native []nativeMgrAddress) (*cephmsgr.MgrPeer, *peerLog) {
+func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener, label string, gid uint64, advertised cephmsgr.ManagerAddress, mode messenger.ConnectionMode, native []nativeMgrAddress) (*cephmsgr.MgrPeer, *peerLog) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -447,7 +447,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 
 	// 4. A refused connection mode, then a retry in the accepted mode.
 	other := "crc"
-	if mode == cephmsgr.CRCMode {
+	if mode == messenger.CRCMode {
 		other = "secure"
 	}
 	setOSD("ms_mon_cluster_mode", other)
@@ -503,7 +503,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("session survived its listener")
 	}
-	if !errors.Is(peer.Err(), cephmsgr.ErrClosed) {
+	if !errors.Is(peer.Err(), messenger.ErrClosed) {
 		t.Fatal("session cause after listener Close", peer.Err())
 	}
 	var again net.Listener

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -251,7 +252,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		records = append(records, entry)
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Cell, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0) ||
 			tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate) {
 			t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)

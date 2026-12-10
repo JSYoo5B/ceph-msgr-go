@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -156,7 +157,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	}
 
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	for name, tc := range map[string]struct {
 		object string
 		op     cephmsgr.OSDOperation

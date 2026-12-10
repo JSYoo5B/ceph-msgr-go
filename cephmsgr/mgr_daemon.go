@@ -90,7 +90,7 @@ type MgrDaemonOptions struct {
 	// Text keyrings and configuration files stay with the consumer.
 	Identity       string
 	Key            ceph.Key
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	ExpectedFSID   string
 	// Hostname is sent with subscriptions, as on Options.
 	Hostname string
@@ -419,7 +419,7 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 // checkDaemonOptions applies the defaults and bounds DialMgrDaemon documents
 // on options, which every daemon role's MON control channel shares.
 func checkDaemonOptions(options *MgrDaemonOptions) error {
-	if options.ConnectionMode.sessionMode() == 0 {
+	if wireMode(options.ConnectionMode) == 0 {
 		return errors.New("ceph: invalid connection mode")
 	}
 	if len(options.Monitors) == 0 {
@@ -665,7 +665,7 @@ func (d *MgrDaemon) connect(ctx context.Context) error {
 	var failures []error
 	for _, target := range d.targets() {
 		if err := d.ctx.Err(); err != nil {
-			return ErrClosed
+			return messenger.ErrClosed
 		}
 		err := d.attempt(ctx, target)
 		if err == nil {
@@ -707,9 +707,9 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	}
 	var transport *messenger.Transport
 	if d.daemonRole != nil {
-		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	} else {
-		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	}
 	if err != nil {
 		return err
@@ -740,7 +740,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	if d.closed || d.failure != nil {
 		d.mu.Unlock()
 		transport.Conn.Close()
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	d.monGeneration++
 	generation = d.monGeneration
@@ -1236,7 +1236,7 @@ func (d *MgrDaemon) terminalLocked() error {
 		return d.failure
 	}
 	if d.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	return nil
 }
@@ -1340,7 +1340,7 @@ func (d *MgrDaemon) NextDigest(ctx context.Context) (ClusterDigest, error) {
 // nil, canceling ctx no longer discards the beacon, which the session writer
 // sends in order unless the session fails first. Success is not MON
 // acceptance: MON never acknowledges a beacon, and an unchanged beacon need
-// not change the map. A frame-size violation is ErrLimitExceeded.
+// not change the map. A frame-size violation is messenger.ErrLimitExceeded.
 func (d *MgrDaemon) SendBeacon(ctx context.Context, beacon MgrBeacon) error {
 	d.mu.Lock()
 	nameBytes := len(d.identity.Name)
@@ -1500,7 +1500,7 @@ func (d *MgrDaemon) Close() error {
 		d.closed = true
 		d.signal()
 	}
-	d.expireSendsLocked(nil, ErrClosed)
+	d.expireSendsLocked(nil, messenger.ErrClosed)
 	all := make([]*messenger.Session, 0, len(d.sessions))
 	for s := range d.sessions {
 		all = append(all, s)
@@ -1512,7 +1512,7 @@ func (d *MgrDaemon) Close() error {
 	}
 	d.cancel()
 	for _, s := range all {
-		s.Fail(ErrClosed)
+		s.Fail(messenger.ErrClosed)
 	}
 	for _, l := range listeners {
 		l.Close()

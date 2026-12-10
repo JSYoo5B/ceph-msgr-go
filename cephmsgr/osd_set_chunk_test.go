@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -152,7 +153,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			}
 			got := <-done
 			var server *OSDError
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(got.e, &server) || server.Code != -2 || errors.As(got.e, &unknown) || got.r.Operations[0].Result != -115 || got.r.Submission.Transaction != sent.Transaction {
 				t.Fatal("signed SET_CHUNK refusal lost", got.r, got.e)
 			}
@@ -228,7 +229,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("SET_CHUNK reply did not complete locally")
 				}
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
 					if got.e != nil || got.r.Code != 0 || got.r.Flags&OSDReplyOnDisk == 0 {
 						t.Fatal("ONDISK SET_CHUNK success refused", got.r.Flags, got.e)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -221,7 +222,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			op := copyOp(cephmsgr.OSDCopyFrom2, src, func(in *cephmsgr.OSDCopyFromInput) { in.SourceVersion = version })
 			reply, err := send(dst, op)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code >= 0 {
 				t.Fatal("mismatched source version was not a known server refusal", delta, err)
 			}
@@ -255,7 +256,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		} {
 			reply, err := send(tc.object, tc.op)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.want {
 				t.Fatal(tc.name, "expected signed refusal", tc.want, err)
 			}

@@ -123,7 +123,7 @@ func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 	cancelSubmit()
 	select {
 	case err := <-submitResult:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Error("known-unsent request cancellation changed", err)
 		}
@@ -224,7 +224,7 @@ func TestMDSCloseGateWaitDoesNotBlockSessionLoss(t *testing.T) {
 	s.mu.Lock()
 	cause, remaining := tracked.err, len(s.requests)
 	s.mu.Unlock()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(cause, &unknown) || !errors.Is(cause, loss) || remaining != 0 || len(c.core.Calls) != 0 {
 		t.Fatal("admission cleanup changed the first unknown cause or slot ownership", cause, remaining, len(c.core.Calls))
 	}

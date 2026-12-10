@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -282,7 +283,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile OSDProfile) {
 				t.Fatal("request identity/placement lost", got.reply, got.err)
 			}
 			invalid := kind == "mutation-ack-only" || kind == "failed-guard" || kind == "wrong-pg" || kind == "wrong-version" || kind == "wrong-compat" || kind == "disconnect"
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			switch {
 			case invalid:
@@ -365,7 +366,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile OSDProfile) {
 			got := <-done
 			switch kind {
 			case "v6-forbidden":
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, wire.ErrVersion) {
 					t.Fatal(got.err)
 				}
@@ -409,7 +410,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	input := backoffTransportRequest()
 	input.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
 	blocked, err := o.Request(ctx, input)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || blocked.Submission.Transaction == 0 {
 		t.Fatal(blocked, err)
 	}

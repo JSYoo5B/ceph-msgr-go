@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
@@ -22,7 +23,7 @@ var ErrManagerNotActive = errors.New("ceph: named manager is not active")
 
 // ErrManagerTargetChanged means the active daemon binding selected for a named
 // tell changed before completion. A started command also returns an
-// OutcomeUnknownError; the library never substitutes another active daemon.
+// messenger.OutcomeUnknownError; the library never substitutes another active daemon.
 var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w", ErrManagerChanged)
 
 // MgrTellTo sends a daemon-local command to the exact bare name of the current
@@ -34,7 +35,7 @@ var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w
 // The operation binds the selected name, daemon GID, exact map address vector
 // and authenticated client identity. A changed binding never selects another
 // active daemon. ctx governs setup and the local reply wait; after transmission
-// starts cancellation or loss leaves an OutcomeUnknownError. No uncertain
+// starts cancellation or loss leaves an messenger.OutcomeUnknownError. No uncertain
 // command is replayed. The server requires allow-all MGR capabilities for tell.
 //
 // The binding is fixed after command-slot admission, before MGR setup, and is
@@ -44,7 +45,7 @@ var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w
 // Epoch-only updates, standby changes and ticket renewal with the same
 // GlobalID keep it. Discarded v1 addresses are outside the binding. Loss of
 // the MGR connection while the same daemon stays active is not a target
-// change: a started call returns an OutcomeUnknownError caused by the
+// change: a started call returns an messenger.OutcomeUnknownError caused by the
 // connection error and is not sent again on the next session.
 //
 // The wire form is TellCommand (MCommand with the nonzero cluster FSID, which
@@ -61,7 +62,7 @@ func (c *Client) MgrTellTo(ctx context.Context, name string, command ceph.Comman
 		return ceph.Result{}, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return ceph.Result{}, ErrClosed
+		return ceph.Result{}, messenger.ErrClosed
 	}
 	if name == "" {
 		return ceph.Result{}, errors.New("ceph: named manager requires an exact nonempty name")
@@ -78,7 +79,7 @@ func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.
 		c.core.Mu.Lock()
 		if c.core.Closed {
 			c.core.Mu.Unlock()
-			return nil, ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		if c.core.AuthErr != nil {
 			err = c.core.AuthErr
@@ -98,7 +99,7 @@ func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-c.core.Ctx.Done():
-				return nil, ErrClosed
+				return nil, messenger.ErrClosed
 			}
 		}
 		if m.Name == name && m.Available {

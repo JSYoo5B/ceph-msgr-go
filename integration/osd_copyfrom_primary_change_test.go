@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -891,7 +892,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 			}
 			cancel()
 			lost := <-done
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(lost.err, &unknown) || !errors.Is(lost.err, context.Canceled) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction == 0 ||
 				lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != r.dstRoute.Epoch {
 				t.Fatalf("lost reply metadata: %+v %v", lost.reply, lost.err)
@@ -1033,7 +1034,7 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 			}
 			cancel()
 			lost := <-done
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(lost.err, &unknown) || !errors.Is(lost.err, context.Canceled) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != held.TID ||
 				lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != route.Epoch {
 				t.Fatalf("held copy metadata (barrier tid %d): %+v %v", held.TID, lost.reply, lost.err)

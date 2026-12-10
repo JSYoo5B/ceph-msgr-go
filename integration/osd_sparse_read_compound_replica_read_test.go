@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"reflect"
 	"testing"
@@ -297,7 +298,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		t.Helper()
 		reply, err := send(route, func(r *cephmsgr.OSDRequest) { flag(r); r.ReadSnapshot = tc.snap }, tc.ops...)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || reply.RetryAttempt != 0 || len(reply.RawData) != 0 || len(reply.Operations) != len(tc.ops) || reply.Submission.Transaction == 0 {
 			t.Fatalf("osd.%d %s: expected a known -EAGAIN reply at attempt 0, got code %d: %v", route.ID, tc.name, reply.Code, err)
 		}
@@ -348,7 +349,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 				route := routes[created][id]
 				reply, err := send(route, func(r *cephmsgr.OSDRequest) { flag.set(r); r.ReadSnapshot = snap.SnapID }, ops...)
 				var remote *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(ops) {
 					t.Fatal("snapshot-absent replica compound differs from native ENOENT", id, flag.name, reply.Code, err)
 				}
@@ -429,7 +430,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		defer stop()
 		reply, err := separate.Request(callCtx, r)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if isReplicatedPGFixtureProfile() {
 			// The placement names another primary: refused before submission.
 			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) {
@@ -469,7 +470,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		} {
 			reply, err := send(replica, tc.configure, tc.ops...)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 				t.Fatal("unreviewed replica compound was transmitted", name, reply.Submission, err)
 			}

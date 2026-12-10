@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -94,7 +95,7 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				case <-ctx.Done():
 					t.Fatal("unsupported control left mutation pending", ctx.Err())
 				}
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				var serverError *OSDError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrUnsupportedFeatures) || errors.As(got.err, &serverError) {
 					t.Fatal("control became a completion or lost unsupported/unknown cause", got.err)

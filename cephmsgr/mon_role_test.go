@@ -108,7 +108,7 @@ func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys MonK
 	}
 	addr := ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
 	options := MonEndpointOptions{
-		Rank: rank, Addresses: []ManagerAddress{addr}, ConnectionMode: SecureMode,
+		Rank: rank, Addresses: []ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
 		MonSecret: func() (ceph.Key, bool) { return secret, true }, MonPeerCaps: MonPeerCaps{AllowAll: true},
 		KeyServer: keys, Authorize: authorize, HandshakeTimeout: 5 * time.Second,
 	}
@@ -174,7 +174,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil || in.Type != ceph.PingMessage || in.Generation != id.Generation || in.Front[0] != 7 {
 		t.Fatalf("inbound %+v %v", in, err)
 	}
-	if _, err := p.Send(ctx, id.Generation+1, MonOutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrStaleGeneration) {
+	if _, err := p.Send(ctx, id.Generation+1, MonOutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, ErrStaleGeneration) {
 		t.Fatalf("stale send %v", err)
 	}
 	// An in-session request the handshake did not answer: rotating keys

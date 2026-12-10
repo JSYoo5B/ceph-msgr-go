@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -205,7 +206,7 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 		defer limited.Close()
 		op := cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Length: 32, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: 8}}
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], op))
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 8 {
 			t.Fatal("SPARSE_READ budget did not preserve submitted reply", reply, err)
 		}

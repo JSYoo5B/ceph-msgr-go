@@ -25,7 +25,7 @@ import (
 // does. Those declarations are retained for the connection's life within
 // mgr.MaxMgrCounterSchemaTypes paths and mgr.MaxMgrCounterSchemaPathBytes
 // path bytes; a report that would pass either ends the session with an
-// error wrapping ErrLimitExceeded, its declarations uncommitted (native
+// error wrapping messenger.ErrLimitExceeded, its declarations uncommitted (native
 // keeps them without a bound). Nothing is interpreted beyond the wire: a
 // non-service OSD's open, the metric payloads, the PG statistics, a close
 // and a command mean what the consumer decides.
@@ -44,18 +44,15 @@ import (
 // lock before anything is queued, so an answer after the connection's
 // terminal cause never reaches the writer. Sending outcomes are distinct:
 // nil means the frame was written to the socket (not that the peer
-// processed it); an error wrapping ErrNotSent means nothing was sent, and
+// processed it); an error wrapping messenger.ErrNotSent means nothing was sent, and
 // the handle stays usable when the connection is still live (its ctx ended
-// first); an OutcomeUnknownError means the write started and then failed,
+// first); an messenger.OutcomeUnknownError means the write started and then failed,
 // and the handle is spent. Nothing is ever resent on another connection: a
 // stock client resends its own pending commands, with the same TID, on its
 // new connection, which delivers them as new commands with new handles.
 
-// ErrNotSent reports a send that is known not to have started on the wire.
-var ErrNotSent = messenger.ErrNotSent
-
 // ErrMgrReplyExpired refuses an answer whose connection has ended. It also
-// wraps ErrNotSent.
+// wraps messenger.ErrNotSent.
 var ErrMgrReplyExpired = errors.New("ceph: MGR reply handle expired with its connection")
 
 // ErrMgrReplyDuplicate refuses a second answer through one handle.
@@ -184,7 +181,7 @@ func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error)
 	return true, nil
 }
 
-func notSent(err error) error { return fmt.Errorf("%w: %w", ErrNotSent, err) }
+func notSent(err error) error { return fmt.Errorf("%w: %w", messenger.ErrNotSent, err) }
 
 // answer sends one reply through h, once.
 func (h *mgrReply) answer(ctx context.Context, m message.Message) error {
@@ -213,7 +210,7 @@ func (h *mgrReply) answer(ctx context.Context, m message.Message) error {
 	case err == nil:
 		h.state = replyDone
 		return nil
-	case errors.Is(err, ErrNotSent):
+	case errors.Is(err, messenger.ErrNotSent):
 		if p.err != nil || p.session.Err() != nil {
 			h.state = replyDone
 			return fmt.Errorf("%w: %w", ErrMgrReplyExpired, err)
@@ -247,7 +244,7 @@ func (c *MgrPeerClose) Acknowledge(ctx context.Context) error {
 // received ones, captured by the handle; the Family and Transaction fields
 // are not read. A reply whose whole message (the 41-byte message header
 // included) exceeds MaxFrameSize is refused with an error wrapping
-// ErrNotSent and ErrLimitExceeded before anything is sent, and the handle
+// messenger.ErrNotSent and messenger.ErrLimitExceeded before anything is sent, and the handle
 // stays usable. Nothing is retried; see the outcomes above.
 func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
@@ -267,8 +264,8 @@ func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string,
 // again when its configuration changes). An MDS metric configuration goes
 // as absent to a peer without SERVER_PACIFIC, as native should_encode
 // decides; this acceptor never negotiates it. The outcomes are those of a
-// reply: nil once written to the socket, ErrNotSent, or an
-// OutcomeUnknownError. A MGR command peer of the MDS messenger
+// reply: nil once written to the socket, messenger.ErrNotSent, or an
+// messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
 // (MDSMessenger.AcceptCommand) is refused before anything is sent: a stock
 // MDS sends its command peers no MMgrConfigure.
 func (p *MgrPeer) Configure(ctx context.Context, c MgrConfigure) error {

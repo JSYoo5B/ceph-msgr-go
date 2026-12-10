@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
 	"slices"
@@ -138,7 +139,7 @@ func sameNativeHead(a, b nativeXattrSnapshot) bool {
 // first failing operation and records its result on it).
 func judgeRefusedVector(ops []ecOp, failing int, code int32, reply cephmsgr.OSDReply, err error) error {
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
 		return fmt.Errorf("the outcome is unknown, not a signed refusal: %v", err)
 	}
@@ -414,7 +415,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 			r.BalanceReads, r.LocalizeReads = tc.balance, tc.localize
 			reply, err := tc.on.Request(ctx, r)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, cephmsgr.ErrUnsupportedOSDOperation) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 				t.Fatalf("%s: an erasure-coded replica-directed read was transmitted: submission %+v, error %v", tc.name, reply.Submission, err)
 			}

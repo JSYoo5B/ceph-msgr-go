@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,7 +146,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	if _, err := p.Next(ctx); !errors.Is(err, mgr.ErrMgrCounterSchema) {
 		t.Fatal("cause", err)
 	}
-	if err := p.Configure(context.Background(), MgrConfigure{StatsPeriod: 1}); !errors.Is(err, ErrNotSent) {
+	if err := p.Configure(context.Background(), MgrConfigure{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("Configure after the terminal cause", err)
 	}
 }
@@ -154,7 +155,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 // that each declare and withdraw one long counter path: withdrawn types stay
 // retained, so the ninth report would take the connection's path bytes past
 // mgr.MaxMgrCounterSchemaPathBytes. The eight before it are delivered; the
-// ninth ends the session with ErrLimitExceeded, and nothing is sent after.
+// ninth ends the session with messenger.ErrLimitExceeded, and nothing is sent after.
 func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
@@ -181,10 +182,10 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	o.message(t, report(9, "i"))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, mgr.ErrMgrCounterSchemaLimit) {
+	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, mgr.ErrMgrCounterSchemaLimit) {
 		t.Fatal("cause", err)
 	}
-	if err := p.Configure(context.Background(), MgrConfigure{StatsPeriod: 1}); !errors.Is(err, ErrNotSent) {
+	if err := p.Configure(context.Background(), MgrConfigure{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("Configure after the terminal cause", err)
 	}
 }
@@ -239,7 +240,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	// A canceled reply sends nothing and keeps the handle.
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := mgr.Reply(canceled, -22, "x", nil); !errors.Is(err, ErrNotSent) {
+	if err := mgr.Reply(canceled, -22, "x", nil); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled reply", err)
 	}
 	if err := mgr.Reply(context.Background(), -22, "bad input", []byte{9, 8}); err != nil {
@@ -276,7 +277,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	o2, p2 := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9001})
 	o2.message(t, commandMessage(1, 7, ceph.MgrCommandMessage, nil))
 	resent := nextMessage(t, p2).Command
-	if err := held.Reply(context.Background(), 0, "late", nil); !errors.Is(err, ErrMgrReplyExpired) || !errors.Is(err, ErrNotSent) {
+	if err := held.Reply(context.Background(), 0, "late", nil); !errors.Is(err, ErrMgrReplyExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply on an ended connection", err)
 	}
 	if resent.Transaction != 7 || resent.Generation == held.Generation {
@@ -315,7 +316,7 @@ func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 // TestMgrPeerCommandReplyCountsTheMessageHeader answers a command of each
 // family with a reply whose segments fit MaxFrameSize but which, with the
 // 41-byte message header, is one byte over it: the reply must be refused
-// with ErrLimitExceeded and ErrNotSent before anything is written, leaving
+// with messenger.ErrLimitExceeded and messenger.ErrNotSent before anything is written, leaving
 // the handle open and the session live, and a reply at exactly the limit
 // is then the next message the client receives.
 func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
@@ -332,7 +333,7 @@ func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 			t.Fatal("command", family)
 		}
 		err := c.Reply(context.Background(), -13, status, make([]byte, fits+1))
-		if !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, ErrNotSent) {
+		if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, messenger.ErrNotSent) {
 			t.Fatalf("family %#x: reply one byte over the %d-byte limit: %v", family, limit, err)
 		}
 		if c.handle.state != replyOpen || p.Err() != nil {

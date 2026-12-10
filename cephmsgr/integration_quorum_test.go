@@ -58,7 +58,7 @@ func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 			}
 			return nil
 		}
-		if !testcluster.IsRecoveryError(err, ErrManagerChanged, ErrKeepaliveTimeout, messenger.ErrRetired) {
+		if !testcluster.IsRecoveryError(err, ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 			return err
 		}
 		// This is a read-only oracle. Mutations are never retried by this
@@ -139,7 +139,7 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 			short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 			result, err := api.call(short)
 			cancel()
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 				t.Fatal("untransmitted outage wait has incorrect result", api.name, err)
 			}

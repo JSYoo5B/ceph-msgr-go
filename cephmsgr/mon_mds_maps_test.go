@@ -761,10 +761,10 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 			}
 			monMDSMapsTestBarrier(t, ctx, c)
 			c.Close()
-			if _, err := c.WatchFSMapUser(ctx, FSMapUserOptions{MaxBufferedBytes: 1}); !errors.Is(err, ErrClosed) {
+			if _, err := c.WatchFSMapUser(ctx, FSMapUserOptions{MaxBufferedBytes: 1}); !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal(err)
 			}
-			if _, err := c.WatchMDSMaps(ctx, -1, MDSMapOptions{MaxBufferedBytes: 1}); !errors.Is(err, ErrClosed) {
+			if _, err := c.WatchMDSMaps(ctx, -1, MDSMapOptions{MaxBufferedBytes: 1}); !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal(err)
 			}
 		})

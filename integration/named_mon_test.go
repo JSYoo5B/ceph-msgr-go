@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -124,7 +125,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	}
 	for _, name := range []string{"absent", "mon.b", "1", "*", "B"} {
 		_, err := c.MonTellTo(probe, name, command)
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.As(err, &unknown) {
 			t.Fatal("unknown name lost known non-execution", name, err)
 		}
@@ -137,10 +138,10 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	blockB = true
 	mu.Unlock()
 	refused, err := c.MonTellTo(probe, "b", command)
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var dialFailure *net.OpError
 	if !knownUnsent(refused, err) || !errors.Is(err, errDialRefused) || !errors.As(err, &dialFailure) || dialFailure.Op != "dial" ||
-		errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.Is(err, cephmsgr.ErrMonitorTargetChanged) || errors.Is(err, cephmsgr.ErrClosed) {
+		errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.Is(err, cephmsgr.ErrMonitorTargetChanged) || errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("unavailable named TCP target lost known non-execution or the dialer's own cause", err)
 	}
 	mu.Lock()
@@ -232,7 +233,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MonTellTo(ctx, "b", command); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+	if _, err := c.MonTellTo(ctx, "b", command); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 		t.Fatal("named Tell after Close lost known non-execution", err)
 	}
 	t.Log("native mon.b status oracle, exact named a/b/c targets, concurrent named/primary commands, local TCP target refusal without fallback, daemon errors, read-only permission denial, preserved primary MON/MGR/logs and Close passed")

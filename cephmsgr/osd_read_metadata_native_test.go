@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 )
@@ -79,7 +80,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 				_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 				got := <-done
 				if tc.code < 0 {
-					var unknown *OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					if errors.As(got.e, &unknown) {
 						t.Fatal("known metadata refusal became unknown", got.e)
 					}

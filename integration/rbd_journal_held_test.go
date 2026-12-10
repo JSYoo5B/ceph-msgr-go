@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -657,7 +658,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 	outcome := func(t *testing.T, got result) {
 		t.Helper()
 		s.keep("journal_append", targetRoute, appendRequest, got.reply, got.err)
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		class, detail := rbdMutationOutcome(got.reply, got.err)
 		r.Outcome = &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(got.err, &unknown),
 			Canceled: errors.Is(got.err, context.Canceled), Error: detail, Submission: got.reply.Submission, ReplyTransaction: got.reply.Transaction, ReplyCode: got.reply.Code,

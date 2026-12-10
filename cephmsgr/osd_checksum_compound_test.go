@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			got, err := o.Request(ctx, r)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("invalid compound consumed shared admission/identity", got, err)
 			}
@@ -159,7 +160,7 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 				}
 				got, err := call(r, outputs, codes, aggregate)
 				var server *OSDError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &server) || server.Code != aggregate || errors.As(err, &unknown) || !bytes.Equal(got.RawData, outputs[0]) || len(got.RawFront) == 0 {
 					t.Fatal("valid negative aggregate became unknown or lost raw prefix", got, err)
 				}
@@ -223,7 +224,7 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 			_ = osdMapsWrite(peer, m)
 			select {
 			case got := <-done:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("malformed compound accepted as signed server error", got.err)
 				}
@@ -262,7 +263,7 @@ func TestOSDChecksumCompoundSentCancellationPreservesSubmission(t *testing.T) {
 	cancel()
 	select {
 	case got := <-done:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != sent.Transaction || got.reply.Submission.MapEpoch != r.MapEpoch || !reflect.DeepEqual(got.reply.Submission.Placement, r.Placement) || got.reply.Transaction != 0 {
 			t.Fatal("sent cancellation lost original uncertain identity", got)
 		}
@@ -292,7 +293,7 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	_ = osdMapsWrite(peer, m)
 	select {
 	case got := <-done:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(got.err, ErrOSDRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" || got.reply.Submission.Transaction != sent.Transaction || len(got.reply.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
 			t.Fatal("redirect was reinterpreted or followed", got)
 		}

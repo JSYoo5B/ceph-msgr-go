@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -108,7 +109,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	stop()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) {
 			t.Fatal("partial-write cancellation lost uncertainty", err)
 		}
@@ -118,7 +119,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	_, err = call(short, query)
 	cancel()
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
 		t.Fatal("queued untransmitted call lost its known outcome", err)
 	}

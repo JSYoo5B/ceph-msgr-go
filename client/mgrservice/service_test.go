@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
@@ -232,7 +233,7 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 				want = context.Canceled
 				cancel()
 			case "client-close":
-				want = cephmsgr.ErrClosed
+				want = messenger.ErrClosed
 				if err := c.Close(); err != nil {
 					t.Fatal(err)
 				}

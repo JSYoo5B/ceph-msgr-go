@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"syscall"
@@ -26,7 +27,7 @@ func countFSIDMismatches(err error) (mismatches, others int) {
 	var walk func(error)
 	walk = func(err error) {
 		var rejected *ceph.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &rejected) || errors.As(err, &unknown) {
 			others++
 			return

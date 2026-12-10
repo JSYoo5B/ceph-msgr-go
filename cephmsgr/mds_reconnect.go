@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -91,7 +92,7 @@ type MDSReconnectState struct {
 // *MDSSessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
 // OpenSession: after the first message is queued its expiry returns the
-// still-opening session with an OutcomeUnknownError. When selected cap
+// still-opening session with an messenger.OutcomeUnknownError. When selected cap
 // flushes entered the writer, a reconnect failure (including CLOSE/REJECT)
 // also preserves their unknown outcome and wraps the original typed cause.
 func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSession, state MDSReconnectState, options MDSSessionOptions) (*MDSSession, []*MDSRequestCall, error) {
@@ -156,7 +157,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 		case <-ctx.Done():
 			err = ctx.Err()
 		case <-c.core.Ctx.Done():
-			err = ErrClosed
+			err = messenger.ErrClosed
 		}
 		for range acquired {
 			<-c.core.Calls
@@ -191,7 +192,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 				<-c.core.Calls
 			}
 		}
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		// A failure while waiting for OPEN can otherwise return its raw
 		// cause even though a chosen dirty flush entered the writer. Even
 		// CLOSE/REJECT describes the reconnect refusal, not rollback of an
@@ -201,7 +202,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 			queued := opening.queued
 			opening.mu.Unlock()
 			if queued {
-				err = &OutcomeUnknownError{Cause: err}
+				err = &messenger.OutcomeUnknownError{Cause: err}
 			}
 		}
 		if session != nil && errors.As(err, &unknown) {
@@ -219,7 +220,7 @@ func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]m
 	// The minimum encoded frame also bounds the number of entries before
 	// allocating the duplicate-TID table or any message-owned buffers.
 	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(MDSCaps{}) {
-		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 	}
 	seen := make(map[uint64]bool, len(chosen))
 	var total uint64
@@ -236,7 +237,7 @@ func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]m
 		seen[flush.FlushTID] = true
 		total += mdsCapsFrameBytes(caps)
 		if total > uint64(limit) {
-			return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", ErrLimitExceeded)
+			return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 		}
 	}
 	// Encode only after every entry and the aggregate budget passed. Front
@@ -269,7 +270,7 @@ func resubmissions(previous *MDSSession, chosen []*MDSRequestCall) ([]resubmissi
 		first, safe, resolved, cause := call.first, call.safe, call.resolved, call.err
 		request := call.request
 		previous.mu.Unlock()
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !resolved || safe != nil || !errors.As(cause, &unknown) || seen[call.transaction] {
 			return nil, errors.New("ceph: only distinct calls with an unknown outcome can be resubmitted")
 		}
@@ -299,11 +300,11 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 	// These are exchange-wide collection bounds, not per-fragment allowances.
 	// Refuse before cloning, sorting or materializing any encoded message.
 	if len(state.Caps) > mds.MaxReconnectCaps || len(state.Realms) > mds.MaxReconnectRealms {
-		return nil, fmt.Errorf("ceph: MDS reconnect state exceeds collection limits: %w", ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: MDS reconnect state exceeds collection limits: %w", messenger.ErrLimitExceeded)
 	}
 	if state.MaxMessageSize != 0 {
 		if state.MaxMessageSize < 1024 || state.MaxMessageSize > limit {
-			return nil, fmt.Errorf("ceph: MDS reconnect message limit must be between 1 KiB and MaxFrameSize: %w", ErrLimitExceeded)
+			return nil, fmt.Errorf("ceph: MDS reconnect message limit must be between 1 KiB and MaxFrameSize: %w", messenger.ErrLimitExceeded)
 		}
 		limit = state.MaxMessageSize
 	}
@@ -311,11 +312,11 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 	capSize := func(c MDSCapReconnect) uint64 { return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8 }
 	realms := uint64(len(state.Realms)) * (6 + 24)
 	if envelope+realms > uint64(limit) {
-		return nil, fmt.Errorf("ceph: MDS reconnect realms exceed the message limit: %w", ErrLimitExceeded)
+		return nil, fmt.Errorf("ceph: MDS reconnect realms exceed the message limit: %w", messenger.ErrLimitExceeded)
 	}
 	for _, c := range state.Caps {
 		if envelope+capSize(c) > uint64(limit) {
-			return nil, fmt.Errorf("ceph: MDS reconnect capability exceeds the message limit: %w", ErrLimitExceeded)
+			return nil, fmt.Errorf("ceph: MDS reconnect capability exceeds the message limit: %w", messenger.ErrLimitExceeded)
 		}
 	}
 	caps := slices.Clone(state.Caps)
@@ -324,14 +325,14 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 	// Per-message codec checks cannot catch duplicates split across chunks.
 	for i := 1; i < len(caps); i++ {
 		if caps[i-1].Ino == caps[i].Ino {
-			return nil, fmt.Errorf("ceph: duplicate MDS reconnect inode: %w", errors.Join(ErrLimitExceeded, mds.ErrRequest))
+			return nil, fmt.Errorf("ceph: duplicate MDS reconnect inode: %w", errors.Join(messenger.ErrLimitExceeded, mds.ErrRequest))
 		}
 	}
 	var messages []message.Message
 	emit := func(chunk []MDSCapReconnect, realms []MDSRealmReconnect, more bool) error {
 		message, err := mds.EncodeReconnect(chunk, realms, more)
 		if err != nil {
-			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(ErrLimitExceeded, err))
+			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))
 		}
 		messages = append(messages, message)
 		return nil

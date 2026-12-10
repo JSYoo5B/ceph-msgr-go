@@ -77,7 +77,7 @@ func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*Confi
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	limit := options.MaxBufferedBytes
 	if limit == 0 {
@@ -92,7 +92,7 @@ func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*Confi
 	if c.core.Closed {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if c.monWatches().config != nil {
 		c.core.Mu.Unlock()

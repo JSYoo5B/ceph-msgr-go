@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -31,7 +32,7 @@ type MDSCommandResult struct {
 // Command sends one raw MCommand to the explicitly targeted MDS. It sends no
 // CephFS session OPEN, follows no redirect and never replays an uncertain send.
 // ctx bounds slot admission and this local wait; cancellation after transmission
-// starts preserves OutcomeUnknownError. A closed CephFS application session
+// starts preserves messenger.OutcomeUnknownError. A closed CephFS application session
 // does not prevent native MDS command dispatch. Native allow_all command checks
 // can ignore an fsname restriction when UID/path are unrestricted, so the local
 // target and capability text do not establish filesystem permission isolation
@@ -46,10 +47,10 @@ func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCom
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil || m.ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: MDS command exceeds frame limit: %w", ErrLimitExceeded)
+		return result, fmt.Errorf("ceph: MDS command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -57,7 +58,7 @@ func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCom
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-m.ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(m.ctx, cancel)
@@ -84,7 +85,7 @@ func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCom
 	closed, globalID, fsid := c.core.Closed || m.closed, c.core.Auth.GlobalID, c.core.FSID
 	c.core.Mu.Unlock()
 	if closed {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if globalID != m.globalID {
 		return result, ErrMDSIdentityChanged
@@ -117,7 +118,7 @@ func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCom
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid MDS command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	result.Code, result.Message = code, msg
 	if code < 0 {

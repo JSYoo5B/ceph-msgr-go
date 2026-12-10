@@ -28,12 +28,20 @@ const RequiredFeatures uint64 = 1 << 59
 
 const sessionFlagLossy uint64 = 1 // CEPH_MSG_CONNECT_LOSSY
 
-// ConnectionMode is the selected msgr2 wire mode. Only one mode is offered;
-// authentication may not substitute a different mode.
+// ConnectionMode is the msgr2 connection mode, as AUTH_REQUEST offers and
+// AUTH_DONE selects it. Only one mode is offered; authentication may not
+// substitute a different mode. Zero is no mode: a configuration of this
+// package refuses it, while an options field of a client or daemon package
+// documents zero as SecureMode.
 type ConnectionMode uint32
 
 const (
-	CRCMode    ConnectionMode = 1
+	// CRCMode uses unencrypted frames protected by CRC32C after
+	// authentication and transcript verification. CRC32C detects
+	// corruption; it does not provide cryptographic integrity for subsequent
+	// traffic.
+	CRCMode ConnectionMode = 1
+	// SecureMode encrypts and authenticates frames with AES-GCM.
 	SecureMode ConnectionMode = 2
 )
 

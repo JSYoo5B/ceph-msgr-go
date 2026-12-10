@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -231,7 +232,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal("private MON lost cache-pool capability", err)
 			}
-			private.Fail(ErrClosed)
+			private.Fail(messenger.ErrClosed)
 			private.Wait()
 			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
@@ -275,7 +276,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			peer.conn.Close()
 			select {
 			case got := <-done:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != mutation.Transaction || mutation.Transaction == sent.Transaction || osdDials.Load() != 1 {
 					t.Fatal("uncertain cache-bypass mutation lost identity or retried", got.reply.Submission, got.err, osdDials.Load())
 				}
@@ -303,7 +304,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			peer.conn.Close()
 			select {
 			case got := <-done:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != cached.Transaction || cached.Transaction == mutation.Transaction || osdDials.Load() != 2 {
 					t.Fatal("uncertain cache flush lost identity or retried", got.reply.Submission, got.err, osdDials.Load())
 				}

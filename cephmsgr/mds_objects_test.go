@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"slices"
@@ -197,12 +198,12 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	// unknown and nothing is repeated.
 	peer2.conn.Close()
 	got = <-finished
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != 2 {
 		t.Fatal("lost request outcome", got.err, got.reply.Submission)
 	}
 	<-s2.Done()
-	if _, err := s2.Request(ctx, mdsObjectCallRequest()); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrMDSPeerExpired) {
+	if _, err := s2.Request(ctx, mdsObjectCallRequest()); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, ErrMDSPeerExpired) {
 		t.Fatal("request on an ended session", err)
 	}
 	if _, err := s2.Next(ctx); !errors.Is(err, ErrMDSPeerExpired) {
@@ -334,7 +335,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	fourth := start(ctx)
 	notSent()
 	stopSecond()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if got := <-second; !errors.As(got.err, &unknown) {
 		t.Fatal("cancelled sent request", got.err)
 	}
@@ -352,7 +353,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 			t.Fatal("outstanding request at close", got.err)
 		}
 	}
-	if got := <-fifth; !errors.Is(got.err, ErrMDSPeerExpired) || !errors.Is(got.err, ErrNotSent) {
+	if got := <-fifth; !errors.Is(got.err, ErrMDSPeerExpired) || !errors.Is(got.err, messenger.ErrNotSent) {
 		t.Fatal("request queued at close", got.err)
 	}
 	if n := len(d.objectCalls); n != 0 {

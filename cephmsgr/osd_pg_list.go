@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -149,7 +150,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		return result, osd.Reply{}, err
 	}
 	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
-		return result, osd.Reply{}, ErrClosed
+		return result, osd.Reply{}, messenger.ErrClosed
 	}
 	if target.Primary != o.target.ID {
 		return result, osd.Reply{}, ErrOSDPGListTarget
@@ -163,7 +164,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	case <-ctx.Done():
 		return result, osd.Reply{}, ctx.Err()
 	case <-o.ctx.Done():
-		return result, osd.Reply{}, ErrClosed
+		return result, osd.Reply{}, messenger.ErrClosed
 	}
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
@@ -185,7 +186,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
 	c.core.Mu.Unlock()
 	if closed {
-		return result, osd.Reply{}, ErrClosed
+		return result, osd.Reply{}, messenger.ErrClosed
 	}
 	if globalID != o.globalID {
 		return result, osd.Reply{}, errors.New("ceph: OSD connection belongs to an earlier client identity")
@@ -208,7 +209,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD %s reply: %w", message.ErrFrame, label, err)
 		s.Fail(cause)
-		return result, decoded, &OutcomeUnknownError{Cause: cause}
+		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
 		return result, decoded, ErrOSDRedirect

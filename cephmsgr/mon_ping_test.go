@@ -347,7 +347,7 @@ func TestMonPingRejectsMalformedReply(t *testing.T) {
 				}
 			})
 			_, err := f.c.PingMonitor(f.ctx, "b")
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || f.namedDials.Load() != 1 {
 				t.Fatal("invalid ping reply was accepted or retried", err, f.namedDials.Load())
 			}
@@ -387,7 +387,7 @@ func TestMonPingSharedAdmissionAndCanceledWait(t *testing.T) {
 	blocked, stop := context.WithTimeout(f.ctx, 30*time.Millisecond)
 	defer stop()
 	_, err := f.c.PingMonitor(blocked, "b")
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || f.namedDials.Load() != 1 {
 		t.Fatal("waiting ping bypassed MaxInFlight or became uncertain", err, f.namedDials.Load())
 	}
@@ -437,7 +437,7 @@ func TestMonPingConcurrentConnectionsAndSourceLoss(t *testing.T) {
 	}
 	p.conn.Close()
 	result = monPingResultFrom(t, f.ctx, first)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(result.err, &unknown) || f.namedDials.Load() != 2 {
 		t.Fatal("source loss was successful or automatically retried", result.err, f.namedDials.Load())
 	}
@@ -459,8 +459,8 @@ func TestMonPingCloseJoinsSetupAndPendingReply(t *testing.T) {
 			go func() { f.c.Close(); close(closed) }()
 			monPingWaitDone(t, f.ctx, closed)
 			result := monPingResultFrom(t, f.ctx, done)
-			var unknown *OutcomeUnknownError
-			if !errors.Is(result.err, ErrClosed) || errors.As(result.err, &unknown) == setup {
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.Is(result.err, messenger.ErrClosed) || errors.As(result.err, &unknown) == setup {
 				t.Fatal("Close lost setup/send classification", result.err)
 			}
 			monPingWaitDone(t, f.ctx, p.done)
@@ -482,7 +482,7 @@ func TestMonPingRefusesMissingOrChangedTargetBeforeSend(t *testing.T) {
 				name = "b"
 			}
 			_, err := f.c.PingMonitor(f.ctx, name)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || errors.As(err, &unknown) || changed && !errors.Is(err, transport.ErrAuthentication) || !changed && !errors.Is(err, ErrMonitorNotFound) {
 				t.Fatal("ping accepted an unadmitted target", err)
 			}

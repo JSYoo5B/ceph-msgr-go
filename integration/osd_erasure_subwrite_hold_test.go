@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
 	"path/filepath"
@@ -901,7 +902,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 	if !ended {
 		t.Fatal("the session did not end the held write within 30 s after the primary's OSD was killed;", late)
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var server *cephmsgr.OSDError
 	sub := gone.reply.Submission
 	t.Logf("held write ended by the session: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",

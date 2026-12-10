@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -202,7 +203,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				}
 				got := <-done
 				var server *OSDError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &server) || server.Code != tc.refusal || errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 					t.Fatal("signed tier refusal lost", got.r, got.e)
 				}
@@ -277,7 +278,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 					case <-time.After(5 * time.Second):
 						t.Fatal("tier reply did not complete locally")
 					}
-					var unknown *OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					var server *OSDError
 					switch {
 					case tc.ok && tc.code < 0:
@@ -344,7 +345,7 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("tier reply did not complete locally")
 				}
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
 					if got.e != nil || got.r.Code != 0 || len(got.r.Operations) != 1 || got.r.Operations[0].Result != tc.perOp {
 						t.Fatal("deferred dedup flush success refused or lost its per-op result", got.r.Operations, got.e)

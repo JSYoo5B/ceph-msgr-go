@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -23,7 +24,7 @@ import (
 // reconnection.
 func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
-	options.ConnectionMode = CRCMode
+	options.ConnectionMode = messenger.CRCMode
 	var mu sync.Mutex
 	dials := map[uint8]int{}
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {

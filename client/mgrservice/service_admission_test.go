@@ -3,6 +3,7 @@ package mgrservice
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
@@ -42,7 +43,7 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := startServiceWorkers(client.Of(c), svc)
-	if !errors.Is(err, cephmsgr.ErrClosed) || errors.Is(err, ErrOutcomeUnknown) {
+	if !errors.Is(err, messenger.ErrClosed) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatal("workers were admitted after Close returned, or the refusal is not a known local close:", err)
 	}
 	select {
@@ -50,7 +51,7 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 	default:
 		t.Fatal("the refused handle is not terminal")
 	}
-	if got := svc.Err(); !errors.Is(got, cephmsgr.ErrClosed) {
+	if got := svc.Err(); !errors.Is(got, messenger.ErrClosed) {
 		t.Fatal("terminal cause of the refused handle:", got)
 	}
 	if n := reservedMgrServices(c); n != 0 {
@@ -78,7 +79,7 @@ func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
 	default:
 		t.Fatal("Close returned before the admitted handle ended")
 	}
-	if got := svc.Err(); !errors.Is(got, cephmsgr.ErrClosed) {
+	if got := svc.Err(); !errors.Is(got, messenger.ErrClosed) {
 		t.Fatal("terminal cause of the handle:", got)
 	}
 	if n := reservedMgrServices(c); n != 0 {

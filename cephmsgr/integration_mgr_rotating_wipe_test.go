@@ -398,7 +398,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		}
 		localAddress = conn.LocalAddr().(*net.TCPAddr).AddrPort()
 		localAddress = netip.AddrPortFrom(localAddress.Addr().Unmap(), localAddress.Port())
-		transport, err := policy.Handshake(dial, conn, target, 16, gid, policy.ServiceAuth{Authorizer: authorizer}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, options.ConnectTimeout)
+		transport, err := policy.Handshake(dial, conn, target, 16, gid, policy.ServiceAuth{Authorizer: authorizer}, wireMode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
 		if err == nil {
 			transport.Conn.Close()
 			for {

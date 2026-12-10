@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -34,12 +35,12 @@ type publicLimitResult struct {
 
 func publicLimitKnown(t *testing.T, result ceph.Result, err, want error) {
 	t.Helper()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var server *ceph.CommandError
 	if !errors.Is(err, want) || errors.As(err, &unknown) || errors.As(err, &server) || errors.Is(err, ErrMalformedMessage) || len(result.Data) != 0 || result.Code != 0 || result.Message != "" {
 		t.Fatalf("local refusal lost its known outcome or error class: want=%v err=%v data-length=%d", want, err, len(result.Data))
 	}
-	if errors.Is(err, ErrLimitExceeded) != (want == ErrLimitExceeded) {
+	if errors.Is(err, messenger.ErrLimitExceeded) != (want == messenger.ErrLimitExceeded) {
 		t.Fatal("local limit classification overrode cancellation or shutdown", err)
 	}
 }
@@ -85,7 +86,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 					}()
 					select {
 					case outcome := <-finished:
-						publicLimitKnown(t, outcome.result, outcome.err, ErrLimitExceeded)
+						publicLimitKnown(t, outcome.result, outcome.err, messenger.ErrLimitExceeded)
 						if !errors.Is(outcome.err, wire.ErrLimit) {
 							t.Fatal("outbound limit lost its original wire cause", outcome.err)
 						}
@@ -108,8 +109,8 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 		})
 	}
 	cancelHeld()
-	var unknown *OutcomeUnknownError
-	if err := admissionResult(t, f.ctx, first); !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) || errors.Is(err, ErrLimitExceeded) {
+	var unknown *messenger.OutcomeUnknownError
+	if err := admissionResult(t, f.ctx, first); !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("an independently sent command lost its cancellation outcome", err)
 	}
 	if _, err := f.c.MonCommand(f.ctx, ceph.Command{JSON: query}); err != nil {
@@ -140,7 +141,7 @@ func TestPublicOutboundLimitPreservesCanceledAndClosedPrecedence(t *testing.T) {
 	for _, route := range publicLimitCalls(f.c) {
 		t.Run(route.name+"/closed", func(t *testing.T) {
 			result, err := route.call(context.Background(), command)
-			publicLimitKnown(t, result, err, ErrClosed)
+			publicLimitKnown(t, result, err, messenger.ErrClosed)
 			result, err = route.call(canceled, command)
 			publicLimitKnown(t, result, err, context.Canceled)
 		})

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strings"
@@ -137,11 +138,11 @@ func runProbe(o probeOptions) error {
 	if err != nil {
 		return err
 	}
-	mode := cephmsgr.SecureMode
+	mode := messenger.SecureMode
 	switch o.Mode {
 	case "secure":
 	case "crc":
-		mode = cephmsgr.CRCMode
+		mode = messenger.CRCMode
 	default:
 		return errors.New("mode must be crc or secure")
 	}

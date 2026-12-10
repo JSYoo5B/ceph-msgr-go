@@ -129,7 +129,7 @@ func (c *Client) WatchLogs(ctx context.Context, options LogOptions) (*LogStream,
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if options.StartVersion == math.MaxUint64 {
 		return nil, ErrLogCursorOverflow
@@ -162,7 +162,7 @@ func (c *Client) WatchLogs(ctx context.Context, options LogOptions) (*LogStream,
 	if c.core.Closed {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if c.monWatches().log != nil {
 		c.core.Mu.Unlock()
@@ -295,7 +295,7 @@ func (s *LogStream) run() {
 			return
 		}
 		if closed {
-			s.stop(ErrClosed)
+			s.stop(messenger.ErrClosed)
 			return
 		}
 		if authErr != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
@@ -175,8 +176,8 @@ func testMappedAddressLifecycle(t *testing.T) {
 	closedWait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *cephmsgr.OutcomeUnknownError
-		if err := wait(closedWait); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if err := wait(closedWait); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("closed mapped readiness lost known non-execution", err)
 		}
 	}

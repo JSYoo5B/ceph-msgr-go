@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -188,7 +189,7 @@ func awaitMonQuorumLossDuringStop(ctx context.Context, stopped <-chan error, int
 func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	requireMonForcedKill(t)
 	options := integrationOptions(t)
-	if options.ConnectionMode != cephmsgr.CRCMode {
+	if options.ConnectionMode != messenger.CRCMode {
 		t.Skip("the request-specific map-version relay requires the CRC fixture")
 	}
 	admin, _, _, _ := osdFixture(t)
@@ -386,7 +387,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("pending request did not end after the MON was killed", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss("kill", lost.err) || ctx.Err() != nil || lost.version != (cephmsgr.MapVersionResult{}) {
 		t.Fatal("killed MON did not end the request as an uncertain peer loss with an empty result", lost)
 	}

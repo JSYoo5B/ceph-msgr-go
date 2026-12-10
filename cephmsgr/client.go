@@ -26,7 +26,7 @@ import (
 //
 // A method's context bounds that call, or for a Watch method that watch,
 // never the client. Recovery never re-executes a command or request whose
-// transmission started; see OutcomeUnknownError. The client lives until
+// transmission started; see messenger.OutcomeUnknownError. The client lives until
 // Close, which the caller must call to release its connections and workers.
 //
 // A Client is one address identity, as one librados client is one Messenger
@@ -68,7 +68,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if err := validateOSDProfile(options); err != nil {
 		return nil, err
 	}
-	if options.ConnectionMode.sessionMode() == 0 {
+	if wireMode(options.ConnectionMode) == 0 {
 		return nil, errors.New("ceph: invalid connection mode")
 	}
 	if len(options.Monitors) == 0 {
@@ -159,7 +159,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	c.core, err = client.New(client.Config{
 		Monitors: options.Monitors, Hostname: options.Hostname,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxFrameSize: options.MaxFrameSize, Mode: options.ConnectionMode.sessionMode(), DialContext: options.DialContext,
+		MaxFrameSize: options.MaxFrameSize, Mode: wireMode(options.ConnectionMode), DialContext: options.DialContext,
 		MonAuth:        c.monAuthenticator,
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged,
 		EnableMgrService: options.EnableMgrService,
@@ -195,9 +195,9 @@ func (c *Client) openFreshMDS(ctx context.Context, address ceph.Address, rank in
 	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
 	// entry selects fresh stateful admission; ordinary sessions stay lossy.
 	if c.options.EnableCephFS {
-		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, wireMode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
 	}
-	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, wireMode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
 }
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS
@@ -207,15 +207,15 @@ func (c *Client) resumeCephFS(ctx context.Context, address ceph.Address, rank in
 	if err != nil {
 		return nil, err
 	}
-	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
+	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, wireMode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails
-// every MON, MGR, OSD and MDS session with ErrClosed, so a call whose
-// transmission had started returns an OutcomeUnknownError; Close does not
+// every MON, MGR, OSD and MDS session with messenger.ErrClosed, so a call whose
+// transmission had started returns an messenger.OutcomeUnknownError; Close does not
 // wait for or cancel remote execution. Active watches drain their accepted
-// data and then report ErrClosed, unless an earlier terminal cause already
-// ended them, and owned handles become unusable. Later calls return ErrClosed.
+// data and then report messenger.ErrClosed, unless an earlier terminal cause already
+// ended them, and owned handles become unusable. Later calls return messenger.ErrClosed.
 func (c *Client) Close() error {
 	c.core.Close()
 	return nil

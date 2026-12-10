@@ -1,12 +1,15 @@
 package cephmsgr
 
-import "context"
+import (
+	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
 
 // WaitMonMap waits for a last authenticated MonMap epoch strictly newer than
 // afterEpoch. Zero accepts any existing nonzero epoch. It returns an independent
 // snapshot of the latest observed map, which may skip intermediate epochs and
 // does not promise a ready peer. Cancellation ends only this wait; Close returns
-// ErrClosed, and an explicit authentication rejection is returned immediately.
+// messenger.ErrClosed, and an explicit authentication rejection is returned immediately.
 // It sends no command or subscription and waits through transient MON recovery.
 func (c *Client) WaitMonMap(ctx context.Context, afterEpoch uint32) (MonitorState, error) {
 	state, err := c.waitMap(ctx, afterEpoch, false)
@@ -29,7 +32,7 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			return State{}, err
 		}
 		if c.core.Ctx.Err() != nil {
-			return State{}, ErrClosed
+			return State{}, messenger.ErrClosed
 		}
 		c.core.Mu.Lock()
 		closed, authErr, changed := c.core.Closed, c.core.AuthErr, c.core.Changed
@@ -42,7 +45,7 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			return State{}, err
 		}
 		if closed {
-			return State{}, ErrClosed
+			return State{}, messenger.ErrClosed
 		}
 		if authErr != nil {
 			return State{}, authErr
@@ -58,7 +61,7 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 				return State{}, err
 			}
 			if closed {
-				return State{}, ErrClosed
+				return State{}, messenger.ErrClosed
 			}
 			if authErr != nil {
 				return State{}, authErr

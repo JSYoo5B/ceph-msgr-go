@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -56,7 +57,7 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 			binary.LittleEndian.PutUint32(front[4+6+16:], 2)
 			p.send(t, f.ctx, message.Message{Type: ceph.MonMapMessage, Version: 1, Front: front})
 			err := admissionResult(t, f.ctx, finished)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMonitorTargetChanged) || !errors.Is(unknown.Cause, ErrMonitorTargetChanged) {
 				t.Fatal("post-transmission binding change lost uncertainty or its cause", err)
 			}

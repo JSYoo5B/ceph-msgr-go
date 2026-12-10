@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"sync"
@@ -43,7 +44,7 @@ func fixtureBalancerModeWith(t *testing.T, c *Client, ctx context.Context, comma
 // unchanged active name and GID must show A (MGR mode, MON effective value and
 // one explicit entry) while the caller is pending; a second client writes B
 // (the baseline mode), `mgr fail` replaces the manager, and the original
-// caller must end with OutcomeUnknownError wrapping ErrManagerChanged while
+// caller must end with messenger.OutcomeUnknownError wrapping ErrManagerChanged while
 // the replacement and native views keep B. B equals the baseline because a
 // MON `config rm` does not refresh the running manager's cache
 // (ceph/ceph/blob/v20.2.4/src/common/config.cc set_mon_vals; source inference
@@ -145,7 +146,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	if got := fixtureBalancerMode(t, c, ctx); got != original {
 		t.Fatal("Go client and native baseline disagree before the mutation", got, original)
 	}
-	probe.enabled.Store(options.ConnectionMode == CRCMode)
+	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
 	c.core.Mu.Lock()
 	name, originalGID, fsid := c.core.MgrMap.Name, c.core.MgrMap.GlobalID, c.core.FSID
 	c.core.Mu.Unlock()
@@ -179,7 +180,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Fatal("initial mutation was not written exactly once", writes.Load())
 	}
 	var submitted monOutcomeWrite
-	if options.ConnectionMode == CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		submitted = requireMonOutcomeWrite(t, probe, mutationFront, nil)
 		if submitted.Type != ceph.MgrCommandMessage || submitted.Peer != "mgr."+name {
 			t.Fatal("original CRC command lacks its active MGR binding", submitted.Type, submitted.Peer, name)
@@ -208,7 +209,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, ErrManagerChanged) {
 			t.Fatal("applied mutation did not retain its unknown outcome on MGR replacement", err)
 		}
@@ -217,7 +218,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		}
 		identity.OutcomeUnknown = true
 		writeMgrOutcomeIdentity(t, control, identity)
-		t.Log("original caller retained OutcomeUnknownError; later native observations do not acknowledge it")
+		t.Log("original caller retained messenger.OutcomeUnknownError; later native observations do not acknowledge it")
 	case <-ctx.Done():
 		t.Fatal("MGR replacement did not release the pending mutation", ctx.Err())
 	}
@@ -240,7 +241,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Fatal("native active MGR differs from the Go client's recovery MGR", active, recoveryName)
 	}
 	identity.RecoveryManager, identity.RecoveryGID, identity.PaddedWrites = recoveryName, recoveryGID, writes.Load()
-	if options.ConnectionMode == CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		if after := requireMonOutcomeWrite(t, probe, mutationFront, nil); after != submitted {
 			t.Fatal("original mutation identity changed after recovery")
 		}

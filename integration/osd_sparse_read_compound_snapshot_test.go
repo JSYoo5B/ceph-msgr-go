@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
@@ -251,7 +252,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		ops := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
 		reply, err := send(created, func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = snap.SnapID }, ops...)
 		var remote *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(ops) {
 			t.Fatal("snapshot-absent compound differs from native ENOENT", reply.Code, err)
 		}
@@ -289,7 +290,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		} {
 			reply, err := send(clone, tc.configure, tc.ops...)
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 				t.Fatal("unreviewed snapshot compound was transmitted", name, reply.Submission, err)
 			}

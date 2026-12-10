@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 )
 
@@ -28,8 +29,8 @@ func TestClosedClientRejectsCommandsBeforeValidation(t *testing.T) {
 			// randomly select validation errors instead of the close result.
 			for i := 0; i < 16; i++ {
 				_, err := call(context.Background(), command)
-				var unknown *OutcomeUnknownError
-				if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+				var unknown *messenger.OutcomeUnknownError
+				if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 					t.Fatal("command on closed client lost its known shutdown result", err)
 				}
 			}

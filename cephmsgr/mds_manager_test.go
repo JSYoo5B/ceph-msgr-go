@@ -151,7 +151,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, ErrNotSent) {
+	if err := s.SendReport(canceled, MgrDaemonReport{DaemonName: "a", Declare: []MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
 	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, codec.ErrDaemonClientContent) {
@@ -210,7 +210,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("daemon Close left the MGR session")
 	}
-	if err := s.SendOpen(ctx, nil, nil); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrNotSent) {
+	if err := s.SendOpen(ctx, nil, nil); !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 	if _, err := s.Next(ctx); !errors.Is(err, ErrMDSPeerExpired) {

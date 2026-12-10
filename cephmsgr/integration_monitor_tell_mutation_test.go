@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"sync"
@@ -143,7 +144,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	var mu sync.Mutex
 	var subject *testcluster.LostReplyConn
 	fallback := 0
-	if options.ConnectionMode != CRCMode {
+	if options.ConnectionMode != messenger.CRCMode {
 		fallback = 4096 // Secure frames are not decoded; use the padded size.
 	}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -180,7 +181,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 			t.Fatal("current-MON bootstrap did not admit the owned target", peer, err)
 		}
 	}
-	probe.enabled.Store(options.ConnectionMode == CRCMode)
+	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
@@ -219,7 +220,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		t.Fatal("initial Tell mutation was not written exactly once", writes.Load())
 	}
 	var submitted monOutcomeWrite
-	if options.ConnectionMode == CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		submitted = requireMonOutcomeWrite(t, probe, frontA, nil)
 		if submitted.Type != ceph.TellCommandMessage || submitted.Peer != role {
 			t.Fatal("original CRC command is not the exact-target Tell frame", submitted.Type, submitted.Peer)
@@ -271,7 +272,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	}
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("applied Tell mutation lost its unknown outcome when its connection ended", err)
 		}
@@ -280,7 +281,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		}
 		identity.OutcomeUnknown = true
 		writeIdentity()
-		t.Log("original caller retained OutcomeUnknownError; later native observations do not acknowledge it")
+		t.Log("original caller retained messenger.OutcomeUnknownError; later native observations do not acknowledge it")
 	case <-ctx.Done():
 		t.Fatal("ending the subject connection did not release the pending Tell", ctx.Err())
 	}
@@ -312,7 +313,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	if after, _ := nativeMonTellStable(recovered.Views, target); after != rank {
 		t.Fatal("native daemon identity changed during the cell", after, rank)
 	}
-	if options.ConnectionMode == CRCMode {
+	if options.ConnectionMode == messenger.CRCMode {
 		if after := requireMonOutcomeWrite(t, probe, frontA, nil); after != submitted {
 			t.Fatal("original Tell identity changed after the subject connection ended")
 		}

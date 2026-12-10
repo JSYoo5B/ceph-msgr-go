@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strconv"
 	"testing"
@@ -99,7 +100,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		t.Helper()
 		reply, err := balancedRead(t, id)
 		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || reply.RetryAttempt != 0 {
 			t.Fatalf("osd.%d: %s: expected a known -EAGAIN reply at attempt 0, got code %d: %v", id, why, reply.Code, err)
 		}

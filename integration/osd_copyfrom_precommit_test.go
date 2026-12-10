@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -603,7 +604,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	case <-time.After(60 * time.Second):
 		t.Fatal("the trigger's wait did not end after the primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyStallTriggerIncarnation {
 		t.Fatalf("the trigger did not end as an unknown outcome: %+v %v", lost.reply, lost.err)
 	}
@@ -647,7 +648,7 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code cephms
 	case <-time.After(60 * time.Second):
 		t.Fatal("the copy's wait did not end after its primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != h.op.TID || lost.reply.Submission.GlobalID != r.gid ||
 		lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != h.route.Epoch {
 		t.Fatalf("lost copy metadata (barrier tid %d): %+v %v", h.op.TID, lost.reply, lost.err)

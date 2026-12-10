@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -122,7 +123,7 @@ func TestOSDWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registered.w.Next(ctx); !errors.Is(err, ErrClosed) {
+	if _, err := registered.w.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal(err)
 	}
 	// Late events for a retired, never-reused cookie are discarded.
@@ -241,7 +242,7 @@ func TestOSDWatchQueuesOverflowAndCloseKeepFirstCause(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-wait; !errors.Is(err, ErrClosed) {
+	if err := <-wait; !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal(err)
 	}
 	if w2.cookie == w.cookie {
@@ -395,7 +396,7 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = <-done
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("mismatched completion ended sent mutation incorrectly", err)
 	}
@@ -480,7 +481,7 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 	sent := peer.next(t)
 	stop()
 	got := <-done
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.watch == nil || got.watch.Cookie() == 0 || got.reply.Submission.Transaction != sent.Transaction {
 		t.Fatal("canceled registration lost uncertain identity", got)
 	}

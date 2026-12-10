@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -53,7 +54,7 @@ func TestMalformedCommandReplyPreservesOutputAndUnknownOutcome(t *testing.T) {
 			}
 			input := []byte{0, 255, 1, 0}
 			result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var serverError *ceph.CommandError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || errors.As(err, &serverError) || !bytes.Equal(result.Data, input) {
 				t.Fatal("malformed reply lost outcome or raw output", result, err)

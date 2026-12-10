@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strings"
@@ -39,7 +40,7 @@ func sentMgrStatCommand(padding int) ceph.Command {
 // A command that was completely written and whose reply never reaches the
 // caller, ended by the caller: once by canceling the call's context and once
 // by Client.Close. Each of MonCommand, MgrCommand, MonTell, MonTellTo, MgrTell
-// and MgrTellTo must return OutcomeUnknownError with that cause and must not
+// and MgrTellTo must return messenger.OutcomeUnknownError with that cause and must not
 // transmit the command again. The command is read-only, so no daemon state is
 // compared; "sent" means that the one padded local write returned and that
 // bytes then arrived on its connection and were withheld. Nothing is decoded,
@@ -184,14 +185,14 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 				if ending == "cancel" {
 					stop()
 				} else {
-					want = ErrClosed
+					want = messenger.ErrClosed
 					if err := c.Close(); err != nil {
 						t.Fatal("Close with a sent command outstanding", err)
 					}
 				}
 				select {
 				case got := <-finished:
-					var unknown *OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					if !errors.As(got.err, &unknown) || !errors.Is(got.err, want) {
 						t.Fatalf("a sent %s ended by %s lost its unknown outcome or its cause: %v", api.name, ending, got.err)
 					}
@@ -227,7 +228,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 							t.Fatal("a new invocation after the canceled command", err, result.Code, len(result.Data))
 						}
 					}
-				} else if result, err := read(); !errors.Is(err, ErrClosed) || errors.As(err, new(*OutcomeUnknownError)) || len(result.Data) != 0 {
+				} else if result, err := read(); !errors.Is(err, messenger.ErrClosed) || errors.As(err, new(*messenger.OutcomeUnknownError)) || len(result.Data) != 0 {
 					t.Fatal("an invocation on the closed client was not a known-unsent refusal", err)
 				}
 				// Nothing transmitted the padded command again, and the gate still

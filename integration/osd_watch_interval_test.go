@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"strconv"
@@ -107,7 +108,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	}
 	ping, err := watch.Ping(ctx, moved.Epoch)
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -110 || ping.Code != -110 {
 		t.Fatal("ping after the interval change must be a known -110 (ETIMEDOUT)", ping.Code, err)
 	}

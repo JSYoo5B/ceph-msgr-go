@@ -64,13 +64,13 @@ import (
 // their generation; a resumption delivers none twice; undelivered messages
 // are bounded and overflow ends the peer with ErrMonPeerOverflow. A frame
 // larger than MaxFrameSize is refused before it is read and ends the peer
-// with an error wrapping ErrLimitExceeded (a MON peer's also wraps
+// with an error wrapping messenger.ErrLimitExceeded (a MON peer's also wraps
 // ErrMonPeerOverflow): the lossless session is not resumed, since the peer
 // would write the same frame again.
 //
 // Sends (MonPeer.Send, MonMgrSession.Send) are refused before any write
-// (ErrNotSent) when their frame exceeds MaxFrameSize (also
-// ErrLimitExceeded), and MonPeer sends name the generation they are for and
+// (messenger.ErrNotSent) when their frame exceeds MaxFrameSize (also
+// messenger.ErrLimitExceeded), and MonPeer sends name the generation they are for and
 // are refused the same way for another one. A MON peer's send reports
 // acknowledged once the peer's msgr2 ACK covers it (its messenger received
 // it, not that its handler ran), not sent when a reset or Close discarded
@@ -101,7 +101,7 @@ var ErrMonPeerDenied = errors.New("ceph: MON peer not authorized")
 var ErrMonAuthBusy = cephx.ErrMonAuthBusy
 
 // ErrStaleGeneration refuses a send for a session generation that is no
-// longer current; it is wrapped with ErrNotSent.
+// longer current; it is wrapped with messenger.ErrNotSent.
 var ErrStaleGeneration = messenger.ErrStaleGeneration
 
 // MonEntitySecrets is an entity's secret and, during rotation, its pending
@@ -207,7 +207,7 @@ type MonEndpointOptions struct {
 	// entries, and its msgr2 entry (with an endpoint) decides connection
 	// races. That the entries reach the listener is the consumer's.
 	Addresses      []ManagerAddress
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// MonSecret returns the current mon. secret, used to build this
 	// monitor's MON-peer authorizers and to verify a peer's.
 	MonSecret func() (ceph.Key, bool)
@@ -268,7 +268,7 @@ type MonPeerIdentity struct {
 	GlobalIDStatus string
 	Addresses      []ManagerAddress
 	Features       uint64
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// Lossless reports a MON-peer session; Dialed that this side
 	// identified the session.
 	Lossless, Dialed bool
@@ -338,8 +338,8 @@ func (s *MonSend) State() (MonSendState, error) {
 	return MonSendState(state), err
 }
 
-// Result returns nil once acknowledged, an error wrapping ErrNotSent when
-// discarded before any write, or an *OutcomeUnknownError when written and
+// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
+// discarded before any write, or an *messenger.OutcomeUnknownError when written and
 // not acknowledged in the end (a client send's only written outcome). ctx
 // bounds only this wait.
 func (s *MonSend) Result(ctx context.Context) error {
@@ -370,7 +370,7 @@ type MonEndpoint struct {
 
 // NewMonEndpoint validates options and starts no I/O.
 func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
-	mode := options.ConnectionMode.sessionMode()
+	mode := wireMode(options.ConnectionMode)
 	if mode == 0 {
 		return nil, errors.New("ceph: invalid connection mode")
 	}
@@ -469,7 +469,7 @@ func (e *MonEndpoint) peerFor(l *messenger.Link) (*MonPeer, error) {
 	defer e.mu.Unlock()
 	if e.closed {
 		l.Close()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	p := e.peers[l]
 	if p == nil {
@@ -492,7 +492,7 @@ func (e *MonEndpoint) DialMon(ctx context.Context, addresses []ManagerAddress) (
 		if e.options.Authorize == nil {
 			return ErrMonPeerDenied
 		}
-		identity := linkIdentity(id, e.options.ConnectionMode)
+		identity := linkIdentity(id, wireMode(e.options.ConnectionMode))
 		identity.Generation = 0
 		if err := e.options.Authorize(ctx, identity); err != nil {
 			return fmt.Errorf("%w: %w", ErrMonPeerDenied, err)
@@ -507,7 +507,7 @@ func (e *MonEndpoint) DialMon(ctx context.Context, addresses []ManagerAddress) (
 
 // Close is idempotent: it closes every listener, session (MON peer,
 // client, mon-mgrc) and dial of the endpoint, refuses new ones with
-// ErrClosed, and returns once their workers (and the Authorize calls it
+// messenger.ErrClosed, and returns once their workers (and the Authorize calls it
 // canceled) have returned.
 func (e *MonEndpoint) Close() error {
 	e.mu.Lock()
@@ -562,10 +562,10 @@ func (p *MonPeer) Identity() MonPeerIdentity {
 		id.Addresses = slices.Clone(id.Addresses)
 		return id
 	}
-	return linkIdentity(p.link.Identity(), p.endpoint.options.ConnectionMode)
+	return linkIdentity(p.link.Identity(), wireMode(p.endpoint.options.ConnectionMode))
 }
 
-func linkIdentity(id messenger.LinkIdentity, mode ConnectionMode) MonPeerIdentity {
+func linkIdentity(id messenger.LinkIdentity, mode messenger.ConnectionMode) MonPeerIdentity {
 	out := MonPeerIdentity{
 		Generation: id.Generation, EntityType: ceph.EntityTypeMon, Entity: ceph.EntityName{Type: ceph.EntityTypeMon, ID: ""}.String(),
 		PresentedID: id.PeerID, Addresses: managerAddresses(id.Addresses), Features: id.Features,
@@ -635,7 +635,7 @@ func (p *MonPeer) Send(ctx context.Context, generation uint64, m MonOutboundMess
 		return &MonSend{outbound: o}, nil
 	}
 	if generation != p.identity.Generation {
-		return nil, fmt.Errorf("%w: %w", ErrNotSent, ErrStaleGeneration)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, ErrStaleGeneration)
 	}
 	if err := monFrameFits(data, p.endpoint.options.MaxFrameSize); err != nil {
 		return nil, err
@@ -649,8 +649,8 @@ func (p *MonPeer) Send(ctx context.Context, generation uint64, m MonOutboundMess
 	err = p.session.Deliver(ctx, data)
 	switch {
 	case err == nil:
-		return &MonSend{state: MonSendUncertain, err: &OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
-	case errors.Is(err, ErrNotSent):
+		return &MonSend{state: MonSendUncertain, err: &messenger.OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
+	case errors.Is(err, messenger.ErrNotSent):
 		return nil, err
 	}
 	return &MonSend{state: MonSendUncertain, err: err}, nil
@@ -715,7 +715,7 @@ func (p *MonPeer) Close() error {
 		p.endpoint.mu.Unlock()
 		return nil
 	}
-	p.session.Fail(ErrClosed)
+	p.session.Fail(messenger.ErrClosed)
 	p.session.Wait()
 	return nil
 }
@@ -838,7 +838,7 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 		e.mu.Unlock()
 		cancel()
 		listener.Close()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	e.listeners[l] = struct{}{}
 	l.wg.Add(1)
@@ -917,7 +917,7 @@ func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPor
 	id := MonPeerIdentity{
 		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
 		GlobalID: t.GlobalID, Caps: MonPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}, PresentedID: peer.PeerID,
-		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: l.endpoint.options.ConnectionMode,
+		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: wireMode(l.endpoint.options.ConnectionMode),
 		Lossless: peer.PeerType == uint8(ceph.EntityTypeMon), Remote: remote,
 	}
 	if policy.MonAuthServer(peer) != nil {
@@ -986,7 +986,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 		if published != nil {
 			published.link.Close()
 		}
-		cause := ErrClosed
+		cause := messenger.ErrClosed
 		if !l.closed {
 			cause = errMonPendingFull
 		}
@@ -1065,7 +1065,7 @@ func (l *MonListener) terminalLocked() error {
 		return l.failure
 	}
 	if l.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	return nil
 }
@@ -1119,7 +1119,7 @@ func (l *MonListener) Close() error {
 	l.cancel()
 	l.listener.Close()
 	for _, p := range clients {
-		p.session.Fail(ErrClosed)
+		p.session.Fail(messenger.ErrClosed)
 	}
 	l.wg.Wait()
 	l.endpoint.mu.Lock()
@@ -1167,7 +1167,7 @@ func (e *MonEndpoint) DialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	e.setups.Add(1)
 	e.mu.Unlock()
@@ -1176,8 +1176,8 @@ func (e *MonEndpoint) DialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	defer cancel()
 	defer context.AfterFunc(e.ctx, cancel)()
 	s, err := e.dialMgr(ctx, dial)
-	if err != nil && e.ctx.Err() != nil && !errors.Is(err, ErrClosed) {
-		err = fmt.Errorf("%w: %w", ErrClosed, err)
+	if err != nil && e.ctx.Err() != nil && !errors.Is(err, messenger.ErrClosed) {
+		err = fmt.Errorf("%w: %w", messenger.ErrClosed, err)
 	}
 	return s, err
 }
@@ -1212,8 +1212,8 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	}
 	e.mu.Unlock()
 	if closed {
-		s.session.Fail(ErrClosed)
-		return nil, ErrClosed
+		s.session.Fail(messenger.ErrClosed)
+		return nil, messenger.ErrClosed
 	}
 	// A Close between registration and Start has failed the session, and
 	// Start then starts nothing.
@@ -1289,8 +1289,8 @@ func (s *MonMgrSession) Next(ctx context.Context) (MonInboundMessage, error) {
 }
 
 // Send writes m: nil once written (the session is lossy, so delivery stays
-// unconfirmed), an error wrapping ErrNotSent when never started, or an
-// *OutcomeUnknownError.
+// unconfirmed), an error wrapping messenger.ErrNotSent when never started, or an
+// *messenger.OutcomeUnknownError.
 func (s *MonMgrSession) Send(ctx context.Context, m MonOutboundMessage) error {
 	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
@@ -1333,7 +1333,7 @@ func admitStatelessSend(ctx context.Context, slots chan struct{}, s *messenger.S
 // limit.
 func monFrameFits(m message.Message, limit uint32) error {
 	if m.FrameSize() > uint64(limit) {
-		return fmt.Errorf("%w: message frame exceeds MaxFrameSize: %w", ErrNotSent, ErrLimitExceeded)
+		return fmt.Errorf("%w: message frame exceeds MaxFrameSize: %w", messenger.ErrNotSent, messenger.ErrLimitExceeded)
 	}
 	return nil
 }
@@ -1344,7 +1344,7 @@ func (s *MonMgrSession) Err() error            { return s.session.Err() }
 
 // Close is idempotent.
 func (s *MonMgrSession) Close() error {
-	s.session.Fail(ErrClosed)
+	s.session.Fail(messenger.ErrClosed)
 	s.session.Wait()
 	return nil
 }

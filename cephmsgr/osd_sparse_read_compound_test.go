@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"strings"
 	"testing"
@@ -91,7 +92,7 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			got, err := o.Request(ctx, r)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("invalid compound consumed shared admission/identity", got, err)
 			}
@@ -189,7 +190,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 					t.Fatal("compound submission identity lost", got)
 				}
 				var server *OSDError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if errors.As(err, &unknown) || aggregate < 0 && (!errors.As(err, &server) || server.Code != aggregate) || aggregate == 0 && err != nil {
 					t.Fatal("valid compound outcome misreported", got, err)
 				}
@@ -267,7 +268,7 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 			_ = osdMapsWrite(peer, m)
 			select {
 			case got := <-done:
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("malformed compound accepted", got.err)
 				}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -291,7 +292,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 					refusal.edit(&r)
 					reply, err := o.Request(ctx, r)
 					var server *cephmsgr.OSDError
-					var unknown *cephmsgr.OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
 						t.Fatal("local refusal was submitted", refusal.name, reply, err)
 					}
@@ -431,7 +432,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 				seeded(t, "stale-ordersnap", entry.Before, label, third, 0)
 				headOnly(t, "stale-ordersnap before", entry.Before.List.listing(t), s2, uint64(len(label)))
 				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &server) || server.Code != cephmsgr.OSDOldSnapContext || errors.As(err, &unknown) || entry.Reply.Code != cephmsgr.OSDOldSnapContext || entry.Reply.UserVersion != 0 || len(entry.Reply.Operations) != 1 ||
 					entry.Reply.Operations[0].Result != 0 || entry.Reply.Transaction == 0 {
 					t.Fatalf("stale-ordersnap: reply %+v %s", entry.Reply, entry.Error)

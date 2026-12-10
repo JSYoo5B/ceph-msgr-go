@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"slices"
 	"strconv"
@@ -326,7 +327,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	if !ended {
 		t.Fatal("the session did not end the held request within 30 s after the primary's OSD was killed;", late)
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var server *cephmsgr.OSDError
 	sub := lost.reply.Submission
 	t.Logf("held request ended by the session: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",

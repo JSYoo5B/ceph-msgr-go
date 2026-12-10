@@ -210,8 +210,8 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			}
 			select {
 			case err := <-done:
-				if !errors.Is(err, ErrClosed) {
-					t.Errorf("%s ended with %v, want ErrClosed", kind, err)
+				if !errors.Is(err, messenger.ErrClosed) {
+					t.Errorf("%s ended with %v, want messenger.ErrClosed", kind, err)
 				}
 			default:
 				t.Errorf("%s still in its handshake after Close returned", kind)
@@ -222,10 +222,10 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				t.Error("mon-mgrc session still open after Close returned")
 			}
 			n := dials.Load()
-			if _, err := f.endpoint.DialMgr(ctx, dial); !errors.Is(err, ErrClosed) || dials.Load() != n {
+			if _, err := f.endpoint.DialMgr(ctx, dial); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
 				t.Errorf("DialMgr after Close: %v, %d dials", err, dials.Load()-n)
 			}
-			if _, err := f.endpoint.DialMon(ctx, []ManagerAddress{mgrAddr}); !errors.Is(err, ErrClosed) || dials.Load() != n {
+			if _, err := f.endpoint.DialMon(ctx, []ManagerAddress{mgrAddr}); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
 				t.Errorf("DialMon after Close: %v, %d dials", err, dials.Load()-n)
 			}
 		})
@@ -329,7 +329,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	fits := MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
 	refused := func(what string, err error) {
 		t.Helper()
-		if !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrLimitExceeded) {
+		if !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrLimitExceeded) {
 			t.Fatalf("%s oversized send: %v", what, err)
 		}
 	}
@@ -733,7 +733,7 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	addr := ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6789")}
 	endpoint := func(interval, timeout time.Duration) error {
 		e, err := NewMonEndpoint(MonEndpointOptions{
-			Addresses: []ManagerAddress{addr}, ConnectionMode: SecureMode,
+			Addresses: []ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
 			MonSecret: func() (ceph.Key, bool) { return ceph.Key{}, false }, KeyServer: &fixedKeyServer{}, Authorize: admitMonPeer,
 			KeepaliveInterval: interval, KeepaliveTimeout: timeout,
 		})
@@ -782,7 +782,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		t.Helper()
 		allocated := allocatedBytes(func() {
 			for range refused {
-				if err := send(); !errors.Is(err, ErrNotSent) {
+				if err := send(); !errors.Is(err, messenger.ErrNotSent) {
 					t.Errorf("%s: %v", stage, err)
 				}
 			}

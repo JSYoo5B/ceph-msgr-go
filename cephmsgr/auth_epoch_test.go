@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -152,7 +153,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 				_, err := c.MgrCommand(wait, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 				cancel()
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || fixture.mgrDials.Load() != 0 {
 					t.Fatal("cold MGR did not wait locally for renewed service ticket", err, fixture.mgrDials.Load())
 				}
@@ -180,7 +181,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 					t.Fatal("successful ticket renewal replaced the healthy MGR")
 				}
 				cancelMutation()
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if err := admissionResult(t, ctx, mutation); !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) || fixture.mutations.Load() != 1 {
 					t.Fatal("established mutation lost uncertainty or was replayed", err, fixture.mutations.Load())
 				}
@@ -249,7 +250,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 			err := c.WaitMgrReady(wait)
 			cancel()
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || fixture.mgrDials.Load() != 0 {
 				t.Fatal("candidate let a cold MGR use older-epoch credentials", err)
 			}

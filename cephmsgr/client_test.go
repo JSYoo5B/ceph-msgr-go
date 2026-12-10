@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func TestNativeMONAndMGRCommandPath(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MonCommand(ctx, command); !errors.Is(err, ErrClosed) {
+	if _, err := c.MonCommand(ctx, command); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client", err)
 	}
 }

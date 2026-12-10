@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -199,7 +200,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.WatchLogs(ctx, cephmsgr.LogOptions{}); !errors.Is(err, cephmsgr.ErrClosed) {
+	if _, err := c.WatchLogs(ctx, cephmsgr.LogOptions{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("watch after client Close", err)
 	}
 	t.Log("native log fields, source address, raw timestamp, service cursor, local wait/watch cancellation, buffer overflow and ordinary commands passed")

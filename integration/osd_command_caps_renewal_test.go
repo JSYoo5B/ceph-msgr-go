@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -67,7 +68,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	version := func(o *cephmsgr.OSDConnection) int32 {
 		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		var command *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if err != nil && (!errors.As(err, &command) || errors.As(err, &unknown)) {
 			t.Fatal("OSD version command", err)
 		}

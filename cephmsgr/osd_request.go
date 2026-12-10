@@ -520,14 +520,14 @@ type OSDError struct{ Code int32 }
 // (State.AddressNonce) to get around the fence; every later request of the
 // same client, on any OSD connection, is refused the same way while the
 // entry holds. A request sent before the fence that loses its connection
-// still ends with an OutcomeUnknownError.
+// still ends with an messenger.OutcomeUnknownError.
 const OSDBlocklisted int32 = -108
 
 func (e *OSDError) Error() string { return fmt.Sprintf("ceph: OSD result code %d", e.Code) }
 
 // Request transmits one explicitly targeted ordered object vector. ctx
 // governs the full local wait, including MaxInFlight admission. Cancellation
-// after transmission starts preserves OutcomeUnknownError. Replies expose the
+// after transmission starts preserves messenger.OutcomeUnknownError. Replies expose the
 // wire pg_t, epoch and versions for the caller's routing layer; no retry occurs.
 func (o *OSDConnection) Request(ctx context.Context, request OSDRequest) (OSDReply, error) {
 	return o.request(ctx, request, nil)

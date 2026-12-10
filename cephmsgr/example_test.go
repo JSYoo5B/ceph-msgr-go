@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"log"
 	"os"
 	"time"
@@ -17,7 +18,7 @@ import (
 // must be resolved by reading cluster state, never by sending the mutation
 // again because a local wait ended.
 func mutationOutcome(result ceph.Result, err error) string {
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var rejected *ceph.CommandError
 	switch {
 	case err == nil:
@@ -32,16 +33,16 @@ func mutationOutcome(result ceph.Result, err error) string {
 }
 
 // A daemon command's context bounds only the local wait. A deadline that
-// expires after transmission started reports an OutcomeUnknownError: the
+// expires after transmission started reports an messenger.OutcomeUnknownError: the
 // daemon may still have applied the mutation, so the caller verifies before
 // acting again. (An MDS request wait instead returns the bare context error
 // while its call stays pending; see the package overview.)
 func ExampleOutcomeUnknownError() {
-	timedOut := &cephmsgr.OutcomeUnknownError{Cause: context.DeadlineExceeded}
+	timedOut := &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}
 	fmt.Println(mutationOutcome(ceph.Result{}, timedOut))
 	fmt.Println(errors.Is(timedOut, context.DeadlineExceeded))
 
-	closed := fmt.Errorf("create pool: %w", &cephmsgr.OutcomeUnknownError{Cause: cephmsgr.ErrClosed})
+	closed := fmt.Errorf("create pool: %w", &messenger.OutcomeUnknownError{Cause: messenger.ErrClosed})
 	fmt.Println(mutationOutcome(ceph.Result{}, closed))
 
 	rejected := &ceph.CommandError{Code: -17, Message: "pool 'example' already exists"}
@@ -79,7 +80,7 @@ func Example() {
 	defer cancelCall()
 	result, err := client.MonCommand(call, ceph.Command{JSON: []byte(`{"prefix":"osd pool create","pool":"example"}`)})
 	fmt.Println(mutationOutcome(result, err))
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
 		// Verify with a read instead of resending the creation.
 		verify, cancelVerify := context.WithTimeout(context.Background(), 10*time.Second)

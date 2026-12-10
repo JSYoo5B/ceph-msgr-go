@@ -78,7 +78,7 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 		s.mu.Lock()
 		cause := tracked.err
 		s.mu.Unlock()
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(cause, &unknown) || !errors.Is(cause, loss) {
 			t.Fatal("admission cleanup overwrote the first session-loss outcome", cause)
 		}
@@ -123,7 +123,7 @@ func TestMDSSubmitCanceledBeforeAdmissionReturnsSlot(t *testing.T) {
 	cancel()
 	select {
 	case err := <-result:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("known-unsent cancellation became an unknown execution outcome", err)
 		}

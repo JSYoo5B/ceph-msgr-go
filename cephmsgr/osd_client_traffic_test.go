@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -131,7 +132,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if in, err = server.Next(bounded(t)); err != nil || in.Backoff == nil || in.Backoff.Op != OSDBackoffAckBlock || in.Backoff.ID != 9 {
 		t.Fatal("ack", in, err)
 	}
-	if err := server.SendBackoff(bounded(t), OSDClientBackoff{Op: OSDBackoffAckBlock}); !errors.Is(err, ErrNotSent) {
+	if err := server.SendBackoff(bounded(t), OSDClientBackoff{Op: OSDBackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an OSD does not send ACK_BLOCK", err)
 	}
 	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: OSDWatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
@@ -151,7 +152,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("map", m, err)
 	}
 	// Malformed content is never written.
-	if err := server.SendOSDMap(bounded(t), OSDMapShare{}); !errors.Is(err, ErrNotSent) {
+	if err := server.SendOSDMap(bounded(t), OSDMapShare{}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a map share without FSID", err)
 	}
 	// A ping is delivered raw.
@@ -164,7 +165,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrOSDReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}
-	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: OSDWatchNotification}); !errors.Is(err, ErrNotSent) {
+	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: OSDWatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }
@@ -193,7 +194,7 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	if err != nil || in.ClientOp == nil || in.ClientOp.Version != 8 || in.ClientOp.OTEL != nil {
 		t.Fatal("MOSDOp 8", in, err)
 	}
-	if err := in.ClientOp.Reply(bounded(t), OSDClientOpReply{Object: "o"}); !errors.Is(err, ErrOSDPeerFeature) || !errors.Is(err, ErrNotSent) {
+	if err := in.ClientOp.Reply(bounded(t), OSDClientOpReply{Object: "o"}); !errors.Is(err, ErrOSDPeerFeature) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply without NEW_OSDOPREPLY_ENCODING", err)
 	}
 	if err := server.SendOSDMap(bounded(t), OSDMapShare{FSID: [16]byte{1}}); !errors.Is(err, ErrOSDPeerFeature) {

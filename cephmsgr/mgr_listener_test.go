@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -59,7 +60,7 @@ type testOSD struct {
 }
 
 type testOSDConfig struct {
-	mode     ConnectionMode
+	mode     messenger.ConnectionMode
 	osd      uint64
 	globalID uint64
 	secretID uint64
@@ -175,7 +176,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	request := wire.Encoder{}
 	request.U32(2)
 	request.U32(1)
-	request.U32(uint32(c.mode.sessionMode()))
+	request.U32(uint32(wireMode(c.mode)))
 	request.Bytes(payload)
 	if err := write(transport.AuthRequest, request.Data); err != nil {
 		return fail(err)
@@ -202,7 +203,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		case transport.AuthDone:
 			gid = d.U64()
 			d.U32()
-			if secret, err = authorizer.Finish(d.Bytes(), c.mode == SecureMode); err != nil {
+			if secret, err = authorizer.Finish(d.Bytes(), wireMode(c.mode) == messenger.SecureMode); err != nil {
 				return fail(err)
 			}
 			done = true
@@ -212,7 +213,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 			return fail(fmt.Errorf("tag %d", f.Tag))
 		}
 	}
-	if c.mode == SecureMode {
+	if wireMode(c.mode) == messenger.SecureMode {
 		r.EnableSecure(secret[:16], secret[16:28])
 		w.EnableSecure(secret[:16], secret[28:40])
 	}
@@ -350,7 +351,7 @@ func TestMgrListenerRefusesEveryPeerWithoutAnAuthorizeHook(t *testing.T) {
 }
 
 func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.T) {
-	for _, mode := range []ConnectionMode{SecureMode, CRCMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.SecureMode, messenger.CRCMode} {
 		var seen []MgrPeerIdentity
 		var mu sync.Mutex
 		f := newListenerFixture(t, MgrListenerOptions{ConnectionMode: mode, Authorize: func(_ context.Context, id MgrPeerIdentity) error {
@@ -443,7 +444,7 @@ func TestMgrListenerRefusalsAreRecordedWithoutPublication(t *testing.T) {
 		"unknown secret ID": {osd: 1, secretID: 99},
 		"wrong ring key":    {osd: 1, ringKey: wrong},
 		"other target":      {osd: 1, target: other},
-		"CRC to secure":     {osd: 1, mode: CRCMode},
+		"CRC to secure":     {osd: 1, mode: messenger.CRCMode},
 	} {
 		before := f.listener.State()
 		if _, err := f.osd(t, c); err == nil {
@@ -581,7 +582,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	for range 2 {
 		select {
 		case err := <-waits:
-			if !errors.Is(err, ErrClosed) {
+			if !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal("waiter cause", err)
 			}
 		case <-time.After(5 * time.Second):
@@ -614,11 +615,11 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 	if s := f.listener.State(); !s.Closed {
 		t.Fatal("listener survived its daemon", s)
 	}
-	if _, err := f.listener.Accept(context.Background()); !errors.Is(err, ErrClosed) {
+	if _, err := f.listener.Accept(context.Background()); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("Accept after daemon Close", err)
 	}
 	bound, _ := net.Listen("tcp", "127.0.0.1:0")
-	if _, err := f.daemon.Listen(MgrListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, ErrClosed) {
+	if _, err := f.daemon.Listen(MgrListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("Listen on a closed daemon", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
@@ -67,7 +68,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 		_, err := old.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err != nil {
 			var rejection *ceph.AuthenticationError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &rejection) || rejection.Method != 2 || rejection.Code != -13 {
 				t.Fatal("replaced key lost its explicit renewal rejection", err)
 			}
@@ -83,7 +84,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	}
 	_, err = old.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var rejection *ceph.AuthenticationError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {
 		t.Fatal("old key admitted a new MGR command", err)
 	}

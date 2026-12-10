@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -60,7 +61,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				got, err := o.Request(ctx, r)
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, osd.ErrRequest) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 					t.Fatal("invalid flag passed preflight or consumed foreign slot", got, err)
 				}
@@ -120,7 +121,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 				cancel()
 				select {
 				case got := <-done:
-					var unknown *OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.reply.Submission.Transaction != sent.Transaction || got.reply.Submission.GlobalID != o.globalID || got.reply.Submission.ClientIncarnation != 31 {
 						t.Fatal("unknown submission identity lost", got.reply, got.err)
 					}

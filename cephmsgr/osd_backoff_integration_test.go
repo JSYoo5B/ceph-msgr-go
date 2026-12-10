@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -157,7 +158,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	request := backoffTransportRequest()
 	request.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
 	rejected, err := o.Request(ctx, request)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 || rejected.Submission.GlobalID != 42 || rejected.Submission.ClientIncarnation != 9 || rejected.Submission.MapEpoch != 5 || rejected.Submission.Placement == nil || *rejected.Submission.Placement != *request.Placement || rejected.Transaction != 0 || len(rejected.RawFront) != 0 {
 		t.Fatal("blocked object lost known unsent outcome or submission", rejected, err)
 	}
@@ -236,7 +237,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	}
 	cancel()
 	got := <-pending
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(got.e, context.Canceled) || !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 		t.Fatal("backoff altered a started request outcome", got.r, got.e)
 	}
@@ -295,7 +296,7 @@ func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := o.NextBackoff(ctx); !errors.Is(err, ErrClosed) {
+		if _, err := o.NextBackoff(ctx); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("stable terminal backoff cause lost", err)
 		}
 	}
@@ -332,7 +333,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 	request := backoffTransportRequest()
 	request.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
 	rejected, err := o.Request(ctx, request)
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 {
 		t.Fatal("UNBLOCK discarded its unacknowledged server tombstone gate", rejected, err)
 	}
@@ -425,7 +426,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 				blocked.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
 				blocked.MapEpoch = 99 // A newer request epoch cannot evade this range.
 				refused, err := o.Request(ctx, blocked)
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || refused.Submission.Transaction == 0 || refused.Transaction != 0 {
 					t.Fatal("matching object escaped or lost known unsent identity", released, refused, err)
 				}

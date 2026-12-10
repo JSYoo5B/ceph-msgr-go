@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -101,8 +102,8 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 	}
 	select {
 	case err := <-called:
-		var unknown *OutcomeUnknownError
-		if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("unsubmitted MGR command lost its known closed outcome", err)
 		}
 	case <-ctx.Done():

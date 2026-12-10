@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 					t.Fatal("raw status lost", response)
 				}
 				var server *ceph.CommandError
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if errors.As(err, &unknown) || errors.Is(err, ErrMalformedMessage) {
 					t.Fatal("known reply became a protocol failure or uncertain outcome", err)
 				}

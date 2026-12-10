@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -459,7 +460,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 			call, stop := context.WithTimeout(ctx, 30*time.Second)
 			s, err := admin.Statfs(call, nil)
 			stop()
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err == nil {
 				return s
 			}
@@ -579,7 +580,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	replaced := waitDaemonState(t, ctx, reporter, func(s cephmsgr.MgrDaemonState) bool {
 		return s.Monitor.Ready && s.Monitor.Generation > handleA.Generation()
 	})
-	if err := handleA.SendReport(ctx, reportA); !errors.Is(err, cephmsgr.ErrMgrMonitorExpired) || !errors.Is(err, cephmsgr.ErrNotSent) {
+	if err := handleA.SendReport(ctx, reportA); !errors.Is(err, cephmsgr.ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a report through the replaced session's handle", err)
 	}
 	if s := statfs(); s.Version != committedB.Version || !digestB.matches(s) {
@@ -620,7 +621,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	reporter.Close()
 	stale.Close()
 	for _, h := range []*cephmsgr.MgrMonitorSession{handleA2, handleB} {
-		if err := h.SendReport(ctx, reportA); !errors.Is(err, cephmsgr.ErrMgrMonitorExpired) || !errors.Is(err, cephmsgr.ErrClosed) {
+		if err := h.SendReport(ctx, reportA); !errors.Is(err, cephmsgr.ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("a report after Close", err)
 		}
 	}

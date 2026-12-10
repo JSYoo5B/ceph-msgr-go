@@ -101,7 +101,7 @@ import (
 // Inbound. Every frame is bounded by MaxFrameSize (the 41-byte header and
 // every segment) before allocation, and the undelivered messages of each
 // session by MaxBufferedMessages and MaxBufferedBytes; overflow ends that
-// session with an error wrapping ErrLimitExceeded. MDS-peer and CLIENT
+// session with an error wrapping messenger.ErrLimitExceeded. MDS-peer and CLIENT
 // messages are decoded on receipt, before they are acknowledged
 // (mds_peer.go, mds_client_session.go): a refusal ends the session with an
 // error wrapping ErrMalformedMessage and the message is neither
@@ -129,7 +129,7 @@ type MDSMessengerOptions struct {
 	// Listener is the consumer's bound socket at one of the daemon's
 	// Addresses; the messenger owns it and Close closes it.
 	Listener       net.Listener
-	ConnectionMode ConnectionMode
+	ConnectionMode messenger.ConnectionMode
 	// AuthorizePeer admits MDS peers, dialed or accepted; AuthorizeClient
 	// CLIENTs; AuthorizeCommand MGR command peers. Each runs on the
 	// handshake's goroutine (or DialPeer's) with a context ending with it;
@@ -263,7 +263,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		options.Listener.Close()
 		return nil, err
 	}
-	mode := options.ConnectionMode.sessionMode()
+	mode := wireMode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -392,7 +392,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		n.cancel()
 		peerLinks.Close()
 		clients.Close()
-		return fail(ErrClosed)
+		return fail(messenger.ErrClosed)
 	}
 	return n, nil
 }
@@ -458,7 +458,7 @@ func (n *MDSMessenger) shutdown(cause error) {
 	n.mu.Lock()
 	if !n.closed {
 		n.closed = true
-		if n.failure == nil && cause != nil && !errors.Is(cause, ErrClosed) {
+		if n.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
 			n.failure = cause
 		}
 	}
@@ -467,7 +467,7 @@ func (n *MDSMessenger) shutdown(cause error) {
 	n.cancel()
 	n.options.Listener.Close()
 	n.commands.shutdown(cause)
-	// Lossless.Close joins its workers; its links end with ErrClosed.
+	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
 	n.wg.Add(1)
 	go func() {
 		defer n.wg.Done()
@@ -480,7 +480,7 @@ func (n *MDSMessenger) shutdown(cause error) {
 // session (queued messages finish as not sent, written ones as uncertain)
 // and joins their workers and any Authorize call in progress.
 func (n *MDSMessenger) Close() error {
-	n.shutdown(ErrClosed)
+	n.shutdown(messenger.ErrClosed)
 	n.wg.Wait()
 	n.commands.wg.Wait()
 	n.daemon.core.removeListener(n)
@@ -526,7 +526,7 @@ func (n *MDSMessenger) serve() {
 // for a key already holding a slot share it.
 func (n *MDSMessenger) reserveLocked(s *mdsSlots, open, pending int, accepted bool, key ceph.Address) error {
 	if n.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	if s.reserved[key] == 0 {
 		if err := s.full(open, pending, accepted, key); err != nil {
@@ -640,7 +640,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	}
 	if err == nil && peer.Published && n.closed {
 		peer.Link.Close()
-		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	// A session that presented an earlier messenger name (one renamed
 	// while this handshake ran) is not published or continued.
@@ -796,7 +796,7 @@ func (n *MDSMessenger) DialPeer(ctx context.Context, addresses []ManagerAddress)
 	}
 	if n.closed {
 		l.Close()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	// A session that presented an earlier messenger name (one renamed
 	// while it was established) is not returned or kept.
@@ -924,7 +924,7 @@ func (n *MDSMessenger) terminalLocked() error {
 		return n.failure
 	}
 	if n.closed {
-		return ErrClosed
+		return messenger.ErrClosed
 	}
 	return nil
 }
@@ -1035,8 +1035,8 @@ func (s *MDSSend) State() (MDSSendState, error) {
 // Done is closed once the outcome is final.
 func (s *MDSSend) Done() <-chan struct{} { return s.outbound.Done() }
 
-// Result returns nil once acknowledged, an error wrapping ErrNotSent when
-// discarded before any write, or an *OutcomeUnknownError when written and
+// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
+// discarded before any write, or an *messenger.OutcomeUnknownError when written and
 // then discarded. ctx bounds only this call.
 func (s *MDSSend) Result(ctx context.Context) error { return s.outbound.Result(ctx) }
 

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
 	"path/filepath"
@@ -702,7 +703,7 @@ func rbdJournalCommitPosition(previous []rbdJournalPosition, committed []rbdJour
 // applied. The caller never resends a mutation of any class.
 func rbdMutationOutcome(reply cephmsgr.OSDReply, err error) (class, detail string) {
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	switch {
 	case err == nil && reply.Code == 0:
 		return "applied", ""
@@ -730,8 +731,8 @@ func TestRBDMutationOutcomeLedger(t *testing.T) {
 		{cephmsgr.OSDReply{Transaction: 7, Code: -17}, nil, "refused"},
 		{cephmsgr.OSDReply{Transaction: 7, Code: -16}, &cephmsgr.OSDError{Code: -16}, "refused"},
 		{cephmsgr.OSDReply{}, fmt.Errorf("wrapped: %w", &cephmsgr.OSDError{Code: -2}), "refused"},
-		{cephmsgr.OSDReply{}, &cephmsgr.OutcomeUnknownError{Cause: context.Canceled}, "uncertain"},
-		{cephmsgr.OSDReply{}, fmt.Errorf("wrapped: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.New("connection reset")}), "uncertain"},
+		{cephmsgr.OSDReply{}, &messenger.OutcomeUnknownError{Cause: context.Canceled}, "uncertain"},
+		{cephmsgr.OSDReply{}, fmt.Errorf("wrapped: %w", &messenger.OutcomeUnknownError{Cause: errors.New("connection reset")}), "uncertain"},
 		{cephmsgr.OSDReply{}, context.DeadlineExceeded, "uncertain"},
 	} {
 		class, detail := rbdMutationOutcome(c.reply, c.err)

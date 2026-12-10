@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"path/filepath"
 	"reflect"
@@ -378,7 +379,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	case <-work.Done():
 		t.Fatal("pause budget expired waiting for the unknown outcome", work.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != staged.TID ||
 		lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != route.Epoch {
 		t.Fatalf("lost copy metadata (barrier tid %d): %+v %v", staged.TID, lost.reply, lost.err)

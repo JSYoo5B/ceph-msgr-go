@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -85,7 +86,7 @@ func goDaemonCommandValue(t *testing.T, ctx context.Context, cell daemonCommandC
 // transmission is counted by padded writes only: no write, transaction or
 // reply frame is identified in this mode.
 func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell daemonCommandCell) {
-	decoded := cell.options.ConnectionMode == CRCMode
+	decoded := cell.options.ConnectionMode == messenger.CRCMode
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	role := cell.target.daemon()
 	var nonce [16]byte
@@ -344,7 +345,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	}
 	select {
 	case err := <-finished:
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("applied command lost its unknown outcome when its connection ended", err)
 		}
@@ -359,7 +360,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		}
 		identity.OutcomeUnknown, identity.CallerTransaction = true, originalTransaction
 		writeDaemonCommandOutcomeIdentity(t, control, identity)
-		t.Log("original caller retained OutcomeUnknownError; later observations do not acknowledge it:", err)
+		t.Log("original caller retained messenger.OutcomeUnknownError; later observations do not acknowledge it:", err)
 	case <-ctx.Done():
 		t.Fatal("ending the subject connection did not release the pending command", ctx.Err())
 	}

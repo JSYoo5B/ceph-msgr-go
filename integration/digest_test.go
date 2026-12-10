@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -146,7 +147,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	gate.unblock()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("unsent held command cancellation", err)
 		}
@@ -249,7 +250,7 @@ func TestCephDigestIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := reopened.Next(ctx); errors.Is(err, cephmsgr.ErrClosed) {
+		if _, err := reopened.Next(ctx); errors.Is(err, messenger.ErrClosed) {
 			break
 		} else if err != nil {
 			t.Fatal("client Close digest termination", err)

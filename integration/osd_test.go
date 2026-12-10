@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sync"
@@ -234,7 +235,7 @@ func TestCephOSDRenewalIntegration(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.Request(ctx, request); !errors.Is(err, cephmsgr.ErrClosed) {
+	if _, err := o.Request(ctx, request); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("OSD operation after parent shutdown", err)
 	}
 	t.Log("OSD service ticket renewed; new session kept request identity and native read bytes; parent shutdown rejected later I/O")

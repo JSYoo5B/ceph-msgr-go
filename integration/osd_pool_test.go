@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -381,7 +382,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 				return
 			}
 			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.want || after.Code != -2 {
 				t.Fatal("expected a known refusal that leaves no destination", err, after.Code)
 			}
@@ -473,7 +474,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 			r.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap.SnapID + 1, Snapshots: []uint64{snap.SnapID + 1}}
 		}, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 4, Data: []byte("ctx!")})
 		after := poolObserve(t, ctx, 1, object, "", "")
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) {
 			t.Fatal("unexpected unknown outcome", err)
 		}

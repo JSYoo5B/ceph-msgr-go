@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
@@ -97,7 +98,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := <-done
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			var server *OSDError
 			if tc.invalid {
 				if !errors.As(got.e, &unknown) {
@@ -171,7 +172,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		sent := peer.next(t)
 		cancel()
 		got := <-done
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
 		}

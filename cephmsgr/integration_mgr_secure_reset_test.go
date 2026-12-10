@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -503,7 +504,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	if base.ConnectionMode != SecureMode {
+	if wireMode(base.ConnectionMode) != messenger.SecureMode {
 		t.Fatal("this specimen rewrites a secure frame; the CRC specimen is TestCephMgrPeerResetIntegration's")
 	}
 	admin, err := Dial(ctx, base)
@@ -684,7 +685,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: no stock OSD session: %v (listener %+v)", label, err, listener.State())
 		}
-		if id := peer.Identity(); id.Entity != "osd.0" || id.MgrGlobalID != gid || id.ConnectionMode != SecureMode {
+		if id := peer.Identity(); id.Entity != "osd.0" || id.MgrGlobalID != gid || id.ConnectionMode != messenger.SecureMode {
 			t.Fatalf("%s: identity %+v", label, id)
 		}
 		go func() {

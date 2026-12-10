@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -683,7 +684,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// told records what the caller of entry i was told about its one
 	// invocation.
 	told := func(i int, reply cephmsgr.OSDReply, err error) {
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		class, detail := rbdMutationOutcome(reply, err)
 		p.Calls[i].Outcome = &rbdJournalLostAppendOutcome{Label: p.Calls[i].Label, CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown),
 			Canceled: errors.Is(err, context.Canceled), Error: detail, Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyCode: reply.Code,

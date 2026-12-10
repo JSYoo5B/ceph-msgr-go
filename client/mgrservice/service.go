@@ -167,7 +167,7 @@ func reserveService(c *client.Core, svc *Service) error {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	if c.Closed {
-		return cephmsgr.ErrClosed
+		return messenger.ErrClosed
 	}
 	services := &registry(c).services
 	if services.Get(svc.key) != nil || services.Len() >= MaxServices {
@@ -183,13 +183,13 @@ func reserveService(c *client.Core, svc *Service) error {
 // Admission therefore shares Close's critical section: either the workers are
 // owned before Close begins to wait, or the client is already closed and no
 // worker starts. In the second case nothing was queued for the MGR, so the
-// open fails as a known local cephmsgr.ErrClosed and the reserved identity is released.
+// open fails as a known local messenger.ErrClosed and the reserved identity is released.
 func startServiceWorkers(c *client.Core, svc *Service) error {
 	c.Mu.Lock()
 	if c.Closed {
 		c.Mu.Unlock()
-		svc.fail(cephmsgr.ErrClosed)
-		return cephmsgr.ErrClosed
+		svc.fail(messenger.ErrClosed)
+		return messenger.ErrClosed
 	}
 	c.WG.Add(2)
 	c.Mu.Unlock()
@@ -229,7 +229,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-c.Ctx.Done():
-				return cephmsgr.ErrClosed
+				return messenger.ErrClosed
 			}
 		}
 		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
@@ -241,7 +241,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-c.Ctx.Done():
-				return cephmsgr.ErrClosed
+				return messenger.ErrClosed
 			}
 		}
 		if err != nil {
@@ -286,7 +286,7 @@ func beforeWrite(c *client.Core, b client.ManagerBinding) error {
 	defer c.Mu.Unlock()
 	switch {
 	case c.Closed:
-		return cephmsgr.ErrClosed
+		return messenger.ErrClosed
 	case c.AuthErr != nil:
 		return c.AuthErr
 	case !b.Matches(c.MgrMap, c.Auth.GlobalID):

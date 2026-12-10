@@ -211,7 +211,7 @@ func TestOSDMapOverflowFailsStartedRequestButDrainsAcceptedFIFO(t *testing.T) {
 			// Peer I/O can finish concurrently with the client's session failure.
 			_ = osdMapsWrite(peer, osdMapsMessage(1, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 100, Data: bytes.Repeat([]byte{100}, 32)}}))
 			err := osdMapsAwaitResult(t, ctx, result)
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrOSDMapOverflow) {
 				t.Fatal("started request lost the overflow cause or outcome uncertainty", err)
 			}
@@ -251,7 +251,7 @@ func TestOSDMapInvalidPublicationsFailWithStableCauseAfterClose(t *testing.T) {
 				}
 				_ = osdMapsWrite(peer, invalid)
 				err := osdMapsAwaitResult(t, ctx, result)
-				var unknown *OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
 					t.Fatal("invalid publication did not fail the started request with its raw cause", err)
 				}
@@ -298,7 +298,7 @@ func TestOSDMapHandleAndParentCloseDrainAcceptedPublication(t *testing.T) {
 				t.Fatal("shutdown discarded unread accepted map", batch, err)
 			}
 			for range 2 {
-				if _, err := o.NextMap(ctx); !errors.Is(err, ErrClosed) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, messenger.ErrClosed) {
 					t.Fatal("closed connection did not expose stable terminal cause", err)
 				}
 			}
@@ -422,7 +422,7 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	t.Cleanup(func() { finish(); c.Close(); peer.Close(); osdCancel() })
 
 	// Close cancels this context before failing its active session. Cancellation
-	// alone must not fix ErrClosed while a concurrent writer is still able to
+	// alone must not fix messenger.ErrClosed while a concurrent writer is still able to
 	// publish the session's winning network error.
 	osdCancel()
 	waitCtx := &osdMapsWaitContext{Context: ctx, waiting: make(chan struct{})}

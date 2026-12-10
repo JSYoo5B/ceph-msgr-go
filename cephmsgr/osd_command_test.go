@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		{name: "PG command shard suffix", pg: &pg, json: `{"prefix":"query","pgid":"2.1fs0"}`, want: ErrOSDCommandTarget},
 		{name: "PG command numeric pgid", pg: &pg, json: `{"prefix":"query","pgid":2}`, want: ErrOSDCommandTarget},
 		{name: "PG command other primary", pg: &OSDCommandPG{Pool: 2, Seed: 0x1f, Primary: 4}, json: `{"prefix":"query","pgid":"2.1f"}`, want: ErrOSDCommandTarget},
-		{name: "oversized input", json: `{"prefix":"version"}`, in: make([]byte, c.options.MaxFrameSize), want: ErrLimitExceeded},
+		{name: "oversized input", json: `{"prefix":"version"}`, in: make([]byte, c.options.MaxFrameSize), want: messenger.ErrLimitExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -200,7 +201,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			_ = osdMapsWrite(peer, tc.reply(m.Transaction))
 			got := <-done
 			var command *ceph.CommandError
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			switch {
 			case tc.invalid:
 				if !errors.As(got.err, &unknown) || errors.As(got.err, &command) || got.result.Submission.Transaction != m.Transaction {
@@ -259,7 +260,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	first := peer.next(t)
 	cancel()
 	got := <-done
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || got.result.Submission.Transaction != first.Transaction || got.result.Code != 0 || got.result.Data != nil {
 		t.Fatalf("cancelled OSD command lost uncertainty or submission identity: %+v %v", got.result, got.err)
 	}
@@ -302,7 +303,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	go func() { _, err := o.Request(ctx, osdTestRequest()); done <- err }()
 	m := peer.next(t)
 	_ = osdMapsWrite(peer, osdCommandReply(m.Transaction, 0, "", nil))
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("MCommandReply for an object TID completed or lost uncertainty", err)
 	}

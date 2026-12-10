@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,7 +47,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	prepare, stop := context.WithTimeout(ctx, 30*time.Millisecond)
 	err := c.WaitMgrReady(prepare)
 	stop()
-	var unknown *OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
 		t.Fatal("MGR preparation did not preserve known non-execution", err)
 	}
@@ -104,7 +105,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	for i := 0; i < cap(closedCalls); i++ {
 		select {
 		case err := <-closedCalls:
-			if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+			if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 				t.Fatal("closed discovery wait has incorrect outcome", err)
 			}
 		case <-ctx.Done():
@@ -114,7 +115,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	for i := 0; i < cap(closedWaits); i++ {
 		select {
 		case err := <-closedWaits:
-			if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
+			if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 				t.Fatal("closed preparation wait has incorrect outcome", err)
 			}
 		case <-ctx.Done():

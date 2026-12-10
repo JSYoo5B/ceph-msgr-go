@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,8 +182,8 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	closedWait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
-		var unknown *cephmsgr.OutcomeUnknownError
-		if _, err := call(closedWait, versionCommand); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if _, err := call(closedWait, versionCommand); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("tell after recovered Close lost known non-execution", err)
 		}
 	}

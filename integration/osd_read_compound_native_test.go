@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"slices"
 	"sort"
@@ -311,7 +312,7 @@ func rcCarriesResult(code cephmsgr.OSDOpcode) bool {
 func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int32, failing int, model readCompoundModel, reply cephmsgr.OSDReply, err error, native nativeReadCompound) {
 	t.Helper()
 	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if code < 0 {
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != code {
 			t.Fatalf("%s: want a known server code %d, got code %d: %v", name, code, reply.Code, err)

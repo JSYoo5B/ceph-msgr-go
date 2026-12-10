@@ -77,7 +77,7 @@ func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*Diges
 		return nil, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	limit := options.MaxBufferedBytes
 	if limit == 0 {
@@ -92,7 +92,7 @@ func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*Diges
 	if c.core.Closed {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	if c.monWatches().digest != nil {
 		c.core.Mu.Unlock()

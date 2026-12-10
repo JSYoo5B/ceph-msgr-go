@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 		t.Fatal("incorrect credential authenticated")
 	}
 	var rejected *ceph.AuthenticationError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &rejected) || rejected.Method != 2 || rejected.Code >= 0 || errors.As(err, &unknown) {
 		t.Fatal("authentication rejection lost server code", err)
 	}
@@ -60,7 +61,7 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_command__"}`)})
 		var serverError *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &serverError) || result.Code != -22 || serverError.Code != result.Code || errors.As(err, &unknown) || result.Message == "" {
 			t.Fatal("unknown command reply lost server code/status", result, err)
 		}
@@ -108,7 +109,7 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 		}
 		result, err := tc.call(ctx, ceph.Command{JSON: []byte(tc.write)})
 		var denied *ceph.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &denied) || denied.Code != -13 || result.Code != -13 || errors.As(err, &unknown) {
 			t.Fatal("write permission rejection lost", result, err)
 		}

@@ -231,7 +231,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 				t.Fatal("accepted manager was unusable after map rejection", err)
 			}
 			stopMutation()
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if err := admissionResult(t, ctx, finished); !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) || mutations.Load() != 1 {
 				t.Fatal("pending mutation lost cancellation uncertainty or was replayed", err, mutations.Load())
 			}

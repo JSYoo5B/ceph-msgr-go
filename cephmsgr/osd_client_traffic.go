@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -48,15 +49,15 @@ import (
 // ErrOSDPeerFeature before any write.
 //
 // Send outcomes are those of the other OSD-role sessions: nil once
-// written, an error wrapping ErrNotSent when nothing was written (the
+// written, an error wrapping messenger.ErrNotSent when nothing was written (the
 // session had ended, the context ended first, the message exceeded the
 // session's frame limit, a selecting feature was missing or the content
-// was malformed), and an OutcomeUnknownError when the write started and
+// was malformed), and an messenger.OutcomeUnknownError when the write started and
 // failed. A written reply does not mean the peer processed it.
 
 // ErrOSDPeerFeature refuses a send whose encoding needs a feature the
-// session did not negotiate. It wraps ErrNotSent.
-var ErrOSDPeerFeature = fmt.Errorf("%w: OSD role session lacks the feature selecting this message", ErrNotSent)
+// session did not negotiate. It wraps messenger.ErrNotSent.
+var ErrOSDPeerFeature = fmt.Errorf("%w: OSD role session lacks the feature selecting this message", messenger.ErrNotSent)
 
 // ErrOSDReplyDone refuses a second reply through the same received
 // operation or command, or a reply whose first attempt was written or has
@@ -269,7 +270,7 @@ func (h *osdReply) answer(ctx context.Context, m message.Message) error {
 	err := h.peer.send(ctx, m, nil)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err != nil && errors.Is(err, ErrNotSent) {
+	if err != nil && errors.Is(err, messenger.ErrNotSent) {
 		h.state = replyOpen
 		return err
 	}
@@ -290,7 +291,7 @@ func boundedElements(limit uint32, n int, each uint64) error {
 
 // encodeError marks a local encoding refusal as never sent.
 func encodeError(err error) error {
-	if err == nil || errors.Is(err, ErrNotSent) {
+	if err == nil || errors.Is(err, messenger.ErrNotSent) {
 		return err
 	}
 	return notSent(err)

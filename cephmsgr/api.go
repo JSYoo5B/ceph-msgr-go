@@ -16,13 +16,13 @@
 // neither the handle nor the remote registration. Closing the stream or the
 // OSD connection ends local delivery only and sends no UNWATCH. Only a
 // successful OSDWatch.Unwatch confirms that the OSD removed a watch: one that
-// returns an OutcomeUnknownError may have removed it, and a watch whose
+// returns a messenger.OutcomeUnknownError may have removed it, and a watch whose
 // connection ends without Unwatch can still expire on the OSD after its
 // timeout. A closed stream keeps an earlier terminal cause, such as an
 // overflow or a source failure, instead of its closed error.
 //
 // A daemon command or an OSD request that fails after its transmission started
-// returns an OutcomeUnknownError: the daemon may have executed it, and the
+// returns a messenger.OutcomeUnknownError: the daemon may have executed it, and the
 // client never sends it again on its own. CephFS MDS requests separate three
 // cases. MDSSession.Submit returns once the request is queued, and the context
 // of MDSRequestCall.Wait or WaitSafe bounds only that wait: it returns the bare
@@ -32,19 +32,19 @@
 // delivery of the same request, not a new one. Sending a request again
 // (MDSSession.ResubmitForwarded after a forward) is always an explicit caller
 // action. Only loss of the pending call, when the session ends before its
-// reply, resolves it with an OutcomeUnknownError. Methods with other outcome
+// reply, resolves it with a messenger.OutcomeUnknownError. Methods with other outcome
 // rules, such as MDSSession.SendCaps and mgrservice.Open, document them.
 //
-// This package is the one home of the public vocabulary: Key,
-// ConnectionMode, Command, Result, CommandError, OutcomeUnknownError,
-// ErrClosed, ErrLimitExceeded and the other exported errors. Other packages
-// of this module, including the client core in internal/client, never
-// redeclare, alias or forward these names. Where a name denotes an internal
-// value (ErrClosed is the session package's closed error, ErrLimitExceeded
-// the wire limit error), internal code returns that value, and this package
-// passes the sentinels only it defines, such as ErrManagerChanged, to the
-// core. errors.Is and errors.As therefore match a public name whichever
-// package produced the error.
+// This package is the one home of the client vocabulary: Key, Command,
+// Result, CommandError and the exported errors it defines, such as
+// ErrManagerChanged. The Messenger outcomes and the connection mode are
+// package messenger's: messenger.ConnectionMode, messenger.OutcomeUnknownError,
+// messenger.ErrClosed, messenger.ErrLimitExceeded, messenger.ErrKeepaliveTimeout
+// and messenger.ErrNotSent. No package of this module, including the client
+// core in internal/client, redeclares, aliases or forwards these names:
+// internal code returns those values, and this package passes the sentinels
+// only it defines to the core. errors.Is and errors.As therefore match a
+// public name whichever package produced the error.
 package cephmsgr
 
 import (
@@ -60,84 +60,28 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// ErrClosed reports that Client.Close, or Close of the OSD or MDS connection
-// in use, ended the operation. A command or request whose transmission had
-// already started reports it as the Cause of an OutcomeUnknownError instead.
-var ErrClosed = messenger.ErrClosed
 var ErrManagerChanged = errors.New("ceph: active manager changed")
 
 // ErrMalformedMessage identifies invalid Messenger framing or message encoding.
 // A complete malformed payload may also wrap io.ErrUnexpectedEOF from decoding;
 // check this marker before treating that cause as a transient connection loss.
-// Started commands still have an OutcomeUnknownError and are never replayed.
+// Started commands still have an messenger.OutcomeUnknownError and are never replayed.
 var ErrMalformedMessage = message.ErrFrame
 
-// ErrLimitExceeded identifies a command or MON control message rejected by its
-// size preflight, or wire data rejected by a frame, byte-length,
-// collection-count or authentication
-// transcript bound. Some bounds are fixed rather than
-// configurable through MaxFrameSize. Check ErrMalformedMessage independently:
-// a valid frame can exceed a local limit, while an invalid encoded length or
-// count can identify both errors. Started commands still have an
-// OutcomeUnknownError and are never replayed. Watch buffer overflow, waiting
-// for a MaxInFlight slot and invalid option values have separate errors.
-var ErrLimitExceeded = wire.ErrLimit
-
-// ErrKeepaliveTimeout means an established connection received no complete
-// Messenger frame within KeepaliveTimeout. Started commands remain uncertain.
-var ErrKeepaliveTimeout = messenger.ErrKeepaliveTimeout
-
-// OutcomeUnknownError reports that a command or request was being written to
-// the daemon, or had been written, when its call failed. The daemon may have
-// received and executed it, may still execute it, or may never see it; the
-// client cannot tell which. Cause holds the local failure, for example
-// context.Canceled or context.DeadlineExceeded from the call's context,
-// ErrClosed, ErrKeepaliveTimeout, ErrManagerChanged, a connection error, or an
-// ErrMalformedMessage reply that arrived but could not be decoded. errors.Is
-// sees through it to that cause, so check for it with errors.As first:
-//
-//	var unknown *cephmsgr.OutcomeUnknownError
-//	if errors.As(err, &unknown) {
-//		// The mutation may have been applied. Do not resend it blindly.
-//	}
-//
-// A local timeout or cancellation after transmission ends only the local
-// wait; it neither cancels nor rolls back remote execution, so it is no
-// evidence that a mutation failed and no justification for sending it again.
-// The client never re-executes such a command or request, including after MON
-// or MGR failover, ticket renewal or reconnection. Before acting again, read
-// the resulting cluster state independently, or rely on an operation whose
-// repetition is harmless by its own definition. Failures that occur before
-// transmission starts return their cause without this wrapper.
-//
-// Transmission starts when the session's writer takes the command, before
-// its first byte leaves, so a failure such as setting the write deadline is
-// already uncertain; this errs toward uncertainty, never toward a false "not
-// sent". A call issued after the session recorded the loss of its connection,
-// or admitted but not yet taken by the writer, gets the session's cause
-// without this wrapper.
-type OutcomeUnknownError = messenger.OutcomeUnknownError
-
-// ConnectionMode selects the authenticated Messenger transport for every MON,
-// MGR, OSD and MDS connection, including renewal, recovery and named MON tell sessions.
-type ConnectionMode uint8
-
-const (
-	// SecureMode encrypts and authenticates frames with AES-GCM. It is the default.
-	SecureMode ConnectionMode = iota
-	// CRCMode uses unencrypted frames protected by CRC32C after CephX
-	// authentication and transcript verification. CRC32C detects corruption;
-	// it does not provide cryptographic integrity for subsequent traffic.
-	CRCMode
-)
-
-func (mode ConnectionMode) sessionMode() messenger.ConnectionMode {
-	return connect.SessionMode(uint8(mode))
+// wireMode is the mode an options ConnectionMode selects: zero is
+// messenger.SecureMode, and an unknown value returns zero, which the options
+// checks refuse.
+func wireMode(mode messenger.ConnectionMode) messenger.ConnectionMode {
+	switch mode {
+	case 0:
+		return messenger.SecureMode
+	case messenger.SecureMode, messenger.CRCMode:
+		return mode
+	}
+	return 0
 }
 
 type Options struct {
@@ -149,9 +93,12 @@ type Options struct {
 	Identity string
 	// Key is the Identity's secret from ParseKey.
 	Key ceph.Key
-	// ConnectionMode defaults to SecureMode. Only this mode is offered to
-	// every peer; an unsupported or different selection fails without fallback.
-	ConnectionMode ConnectionMode
+	// ConnectionMode selects the authenticated Messenger transport for every
+	// MON, MGR, OSD and MDS connection, including renewal, recovery and named
+	// MON tell sessions. Zero selects messenger.SecureMode. Only this mode is
+	// offered to every peer; an unsupported or different selection fails
+	// without fallback.
+	ConnectionMode messenger.ConnectionMode
 	// EnableOSD requests and renews OSD service tickets in addition to MON/MGR
 	// credentials. OpenOSD requires this explicit opt-in. It does not subscribe
 	// to OSDMap or enable placement, routing or automatic object retries.
@@ -278,7 +225,7 @@ const (
 // the full local wait, including the MaxInFlight slot. A command not yet
 // admitted when its MON session is retired is sent on the recovered session.
 // Once transmission starts, cancellation, session loss or Close returns an
-// OutcomeUnknownError and the command is never sent again. A negative server
+// messenger.OutcomeUnknownError and the command is never sent again. A negative server
 // code returns *CommandError with the preserved Result. The wire message is
 // MMonCommand (type 50), answered by type 51.
 func (c *Client) MonCommand(ctx context.Context, command ceph.Command) (ceph.Result, error) {
@@ -289,7 +236,7 @@ func (c *Client) MonCommand(ctx context.Context, command ceph.Command) (ceph.Res
 // ctx for an available MGR in the MgrMap and opening its session on demand.
 // Uncertainty, replay and server-code handling follow MonCommand; an active
 // MGR change after transmission starts reports ErrManagerChanged as the Cause
-// of an OutcomeUnknownError. The wire message is MMgrCommand (type 0x709),
+// of an messenger.OutcomeUnknownError. The wire message is MMgrCommand (type 0x709),
 // answered by type 0x70a.
 func (c *Client) MgrCommand(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 	return c.command(ctx, command, managerCommand, "")
@@ -321,10 +268,10 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", ErrLimitExceeded)
+		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -332,7 +279,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	// A ready slot can race cancellation or Close. Check both lifetimes
 	// again before validating JSON or copying caller-owned bulk input.
@@ -340,7 +287,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		return result, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return result, ErrClosed
+		return result, messenger.ErrClosed
 	}
 	var object struct {
 		Prefix string `json:"prefix"`
@@ -384,7 +331,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 			return result, err
 		}
 		reply, err = s.Call(ctx, request)
-		var unknown *OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			// Retirement rejected this call before admission. Resolve the
 			// new session; never resend a call whose transmission started.
@@ -394,9 +341,9 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	}
 	if err != nil {
 		if binding != nil && errors.Is(err, ErrManagerChanged) {
-			var unknown *OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if errors.As(err, &unknown) {
-				return result, &OutcomeUnknownError{Cause: errors.Join(unknown.Cause, ErrManagerTargetChanged)}
+				return result, &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, ErrManagerTargetChanged)}
 			}
 			return result, errors.Join(err, ErrManagerTargetChanged)
 		}
@@ -409,7 +356,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		result.Data = append([]byte(nil), reply.Data...)
 		cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
-		return result, &OutcomeUnknownError{Cause: cause}
+		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 	if code < 0 {

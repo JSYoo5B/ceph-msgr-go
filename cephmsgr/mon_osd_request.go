@@ -44,7 +44,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 		return OSDMapBatch{}, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return OSDMapBatch{}, ErrClosed
+		return OSDMapBatch{}, messenger.ErrClosed
 	}
 	for _, pair := range [][2]uint32{{request.FullFirst, request.FullLast}, {request.IncrementalFirst, request.IncrementalLast}} {
 		if (pair[0] == 0) != (pair[1] == 0) || pair[0] > pair[1] {
@@ -57,12 +57,12 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 	case <-ctx.Done():
 		return OSDMapBatch{}, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return OSDMapBatch{}, ErrClosed
+		return OSDMapBatch{}, messenger.ErrClosed
 	}
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
-		return OSDMapBatch{}, ErrClosed
+		return OSDMapBatch{}, messenger.ErrClosed
 	}
 	c.core.WG.Add(1)
 	c.core.Mu.Unlock()
@@ -112,7 +112,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 				}
 				continue
 			}
-			defer func() { s.Fail(ErrClosed); s.Wait() }()
+			defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 			message := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
 			if request == (OSDMapRequest{}) {
 				message = mon.OSDMapSubscribe(0, true, c.options.Hostname)

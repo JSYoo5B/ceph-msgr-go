@@ -608,10 +608,10 @@ func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 
 func mdsTestOpen(t *testing.T) (*Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
-	return mdsTestOpenMode(t, SecureMode)
+	return mdsTestOpenMode(t, messenger.SecureMode)
 }
 
-func mdsTestOpenMode(t *testing.T, mode ConnectionMode) (*Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
+func mdsTestOpenMode(t *testing.T, mode messenger.ConnectionMode) (*Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	c, peers, ctx, dials := mdsTestClient(t, mode)
 	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
@@ -636,7 +636,7 @@ func mdsTestOpenMode(t *testing.T, mode ConnectionMode) (*Client, *MDSConnection
 	return nil, nil, nil, nil, nil
 }
 
-func mdsTestClient(t *testing.T, mode ConnectionMode) (*Client, <-chan *mdsTestPeer, context.Context, *atomic.Uint32) {
+func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*Client, <-chan *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)

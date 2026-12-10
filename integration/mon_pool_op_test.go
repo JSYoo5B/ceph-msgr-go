@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -172,7 +173,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 			"pool snapshot removal on absent pool": {cephmsgr.PoolOpRequest{Pool: 99999, Op: cephmsgr.PoolSnapshotRemove, Name: "x"}, -2},
 		} {
 			result, err := c.PoolOp(ctx, request.req)
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &refused) || errors.As(err, &unknown) || refused.Code != request.code || result.Code != request.code {
 				t.Fatal(name, "expected a known signed refusal", request.code, result, err)
 			}
@@ -283,7 +284,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 			"pool snapshot in a pool of mode": {Pool: selfPool, Op: cephmsgr.PoolSnapshotCreate, Name: "x"},
 		} {
 			result, err := readonly.PoolOp(ctx, req)
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &refused) || errors.As(err, &unknown) || refused.Code != -1 || result.Code != -1 || result.Epoch == 0 {
 				t.Fatal(name, "expected a known EPERM reply", result, err)
 			}
@@ -373,7 +374,7 @@ func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	lost := <-done
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) {
 		t.Fatal("a pool op whose session was lost must be an unknown outcome", lost.err)
 	}

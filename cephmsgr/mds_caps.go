@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -73,7 +74,7 @@ func (s *MDSSession) sendMessage(ctx context.Context, message message.Message) e
 		return err
 	}
 	if uint64(len(message.Front))+uint64(len(message.Middle))+41 > uint64(s.conn.client.options.MaxFrameSize) {
-		return fmt.Errorf("ceph: MDS message exceeds frame limit: %w", ErrLimitExceeded)
+		return fmt.Errorf("ceph: MDS message exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	return s.conn.session.SendControl(ctx, message)
 }
@@ -119,7 +120,7 @@ func encodeMDSCaps(caps MDSCaps, flushTID uint64, limit uint32) (message.Message
 		return message.Message{}, fmt.Errorf("ceph: MDS capability operation %d is not a client operation", caps.Op)
 	}
 	if mdsCapsFrameBytes(caps) > uint64(limit) {
-		return message.Message{}, fmt.Errorf("ceph: MDS capability message exceeds frame limit: %w", ErrLimitExceeded)
+		return message.Message{}, fmt.Errorf("ceph: MDS capability message exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
 	// EncodeCaps copies front fields and clones the middle; queued messages
 	// therefore retain no caller-owned byte slices.
@@ -131,7 +132,7 @@ func encodeMDSCaps(caps MDSCaps, flushTID uint64, limit uint32) (message.Message
 func (s *MDSSession) ReleaseCaps(ctx context.Context, items []MDSCapItem, osdEpochBarrier uint32) error {
 	msg, err := mds.EncodeCapRelease(slices.Clone(items), osdEpochBarrier)
 	if err != nil {
-		return fmt.Errorf("ceph: MDS capability release: %w", ErrLimitExceeded)
+		return fmt.Errorf("ceph: MDS capability release: %w", messenger.ErrLimitExceeded)
 	}
 	return s.sendMessage(ctx, msg)
 }
