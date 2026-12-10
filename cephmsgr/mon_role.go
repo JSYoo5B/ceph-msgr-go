@@ -101,10 +101,6 @@ var ErrMonPeerDenied = errors.New("ceph: MON peer not authorized")
 // with -EBUSY: the auth service is not ready or no global ID is available.
 var ErrMonAuthBusy = cephx.ErrMonAuthBusy
 
-// ErrStaleGeneration refuses a send for a session generation that is no
-// longer current; it is wrapped with messenger.ErrNotSent.
-var ErrStaleGeneration = messenger.ErrStaleGeneration
-
 // MonEntitySecrets is an entity's secret and, during rotation, its pending
 // secret (HasPending).
 type MonEntitySecrets struct {
@@ -301,14 +297,6 @@ func (p *MonPeer) decoded(m MonInboundMessage) MonInboundMessage {
 	}
 	m.Decoded, m.DecodeErr = v, err
 	return m
-}
-
-// MonOutboundMessage is one message to send; the library assigns its
-// sequence.
-type MonOutboundMessage struct {
-	Transaction                            uint64
-	Type, Priority, Version, CompatVersion uint16
-	Front, Middle, Data                    []byte
 }
 
 // MonSendState is a send's outcome so far.

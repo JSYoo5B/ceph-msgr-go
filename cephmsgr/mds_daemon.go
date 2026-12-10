@@ -108,10 +108,8 @@ const MDSRankNone = math.MaxUint64
 // MMDSBeacon, MMDSLoadTargets and MRemoveSnaps content (internal/proto/mds
 // daemon_control.go states each field and refusal).
 type (
-	MDSBeacon       = mdsproto.Beacon
 	MDSHealthMetric = mdsproto.HealthMetric
 	MDSLoadTargets  = mdsproto.LoadTargets
-	MDSRemoveSnaps  = mdsproto.RemoveSnaps
 	MDSCompatSet    = mdsproto.CompatSet
 	MDSFeatureSet   = mdsproto.FeatureSet
 	MDSNamedFeature = mdsproto.NamedFeature

@@ -85,38 +85,30 @@ var ErrOSDControlContent = osdproto.ErrOSDControlContent
 // PaxosServiceMessage version a stock OSD sets to its current OSDMap epoch;
 // a MON holds a message whose version it has not committed until it has.
 type (
-	OSDAddress             = ceph.Address
-	PGID                   = osdproto.PGID
-	SPGID                  = osdproto.SPGID
-	EVersion               = osdproto.EVersion
-	UTime                  = codec.UTime
-	SnapInterval           = osdproto.SnapInterval
-	OSDBoot                = osdproto.OSDBoot
-	OSDAlive               = osdproto.OSDAlive
-	OSDFailure             = osdproto.OSDFailure
-	OSDMarkMeDown          = osdproto.OSDMarkMeDown
-	OSDMarkMeDead          = osdproto.OSDMarkMeDead
-	OSDFull                = osdproto.OSDFull
-	OSDBeacon              = osdproto.OSDBeacon
-	OSDPGTemp              = osdproto.OSDPGTemp
-	OSDPGTempEntry         = osdproto.PGTempEntry
-	OSDPGCreated           = osdproto.OSDPGCreated
-	OSDPGReadyToMerge      = osdproto.OSDPGReadyToMerge
-	MonGetPurgedSnaps      = osdproto.MonGetPurgedSnaps
-	MonGetPurgedSnapsReply = osdproto.MonGetPurgedSnapsReply
-	PurgedSnapsEpoch       = osdproto.PurgedSnapsEpoch
-	PurgedSnapsPool        = osdproto.PurgedSnapsPool
-	OSDPGCreate2           = osdproto.OSDPGCreate2
-	OSDPGCreate            = osdproto.PGCreate
-	OSDPGCreateExtra       = osdproto.PGCreateExtra
-	OSDScrub2              = osdproto.OSDScrub2
-	OSDForceRecovery       = osdproto.OSDForceRecovery
+	OSDAddress        = ceph.Address
+	PGID              = osdproto.PGID
+	SPGID             = osdproto.SPGID
+	EVersion          = osdproto.EVersion
+	UTime             = codec.UTime
+	SnapInterval      = osdproto.SnapInterval
+	OSDBoot           = osdproto.OSDBoot
+	OSDAlive          = osdproto.OSDAlive
+	OSDFailure        = osdproto.OSDFailure
+	OSDMarkMeDead     = osdproto.OSDMarkMeDead
+	OSDFull           = osdproto.OSDFull
+	OSDBeacon         = osdproto.OSDBeacon
+	OSDPGTemp         = osdproto.OSDPGTemp
+	OSDPGTempEntry    = osdproto.PGTempEntry
+	OSDPGCreated      = osdproto.OSDPGCreated
+	OSDPGReadyToMerge = osdproto.OSDPGReadyToMerge
+	MonGetPurgedSnaps = osdproto.MonGetPurgedSnaps
+	PurgedSnapsEpoch  = osdproto.PurgedSnapsEpoch
+	PurgedSnapsPool   = osdproto.PurgedSnapsPool
+	OSDPGCreate       = osdproto.PGCreate
+	OSDPGCreateExtra  = osdproto.PGCreateExtra
+	OSDScrub2         = osdproto.OSDScrub2
+	OSDForceRecovery  = osdproto.OSDForceRecovery
 )
-
-// MonSubscribeItem is one MMonSubscribe entry of a daemon role's
-// Subscribe: the map name, the first epoch wanted (0: the latest) and the
-// flags (1: one time).
-type MonSubscribeItem = mon.SubscribeItem
 
 // MOSDFailure flags.
 const (
@@ -277,16 +269,6 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 		return nil, err
 	}
 	return &OSDDaemon{core: d, role: role, id: id}, nil
-}
-
-func inboundLimit(configured int, frame uint32) (uint64, error) {
-	if configured == 0 {
-		configured = 64 << 20
-	}
-	if configured < int(frame) || configured > 1<<30 {
-		return 0, errors.New("ceph: MaxInboundBytes must be between MaxFrameSize and 1 GiB")
-	}
-	return uint64(configured), nil
 }
 
 // Identity returns the admitted identity.
