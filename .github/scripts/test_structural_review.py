@@ -98,7 +98,7 @@ class EligibilityTests(unittest.TestCase):
                      ("go.mod", "go.mod"), ("rgw/assets/x.json", "rgw/assets/x.json")):
             with self.subTest(pair=pair):
                 self.assertTrue(self.decide(pair))
-        for name in ("cephmsgr/mgr_daemon.go", "client/control/client.go", "client/mgrservice/service.go",
+        for name in ("daemon/mgr/daemon.go", "client/control/client.go", "client/mgrservice/service.go",
                      "client/osd/osd.go"):
             with self.subTest(name=name):
                 self.assertEqual(review.classify([(name, name)], [])[1], "library implementation or API changed")
@@ -128,7 +128,7 @@ class EligibilityTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         module = subprocess.check_output(["go", "list", "-m"], cwd=root, text=True).strip()
         public = [p for p in subprocess.check_output(["go", "list", "./..."], cwd=root, text=True).split()
-                  if p == module + "/cephmsgr"]
+                  if p.startswith((module + "/client/", module + "/daemon/"))]
         deps = subprocess.check_output(["go", "list", "-deps", *public], cwd=root, text=True).split()
         used = {d.removeprefix(module + "/") for d in deps if d.startswith(module + "/internal/")}
         internal = {p.removeprefix(module + "/") for p in subprocess.check_output(
