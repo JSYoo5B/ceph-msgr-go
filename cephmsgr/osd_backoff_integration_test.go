@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -48,7 +49,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go mockDaemon(server, peerConfig{role: 1, release: 20, fsid: [16]byte{1}, services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, payload: func(tag msgr.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, Payload: func(tag msgr.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
 			return client, nil
 		}
 		dials.Add(1)
@@ -57,7 +58,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 		go func() {
 			defer close(peer.done)
 			defer server.Close()
-			r, w, err := mockAuthenticate(server, peerConfig{role: 4, payload: func(tag msgr.Tag, p []byte) []byte {
+			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag msgr.Tag, p []byte) []byte {
 				return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<56|1<<57)
 			}})
 			if err != nil {

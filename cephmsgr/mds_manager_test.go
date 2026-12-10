@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -33,11 +34,11 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident fakeClientIdent
-	cfg := peerConfig{role: entityMGR, clientID: gid, id: 99, serverFeatures: session.MDSMgrFeatures,
-		helloEntity:     func(e uint8) { g.mu.Lock(); g.hello = append(g.hello, e); g.mu.Unlock() },
-		clientAddresses: func(a []msgr.Address) { ident.addresses = a },
-		clientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
-	r, w, err := mockAuthenticate(conn, cfg)
+	cfg := clienttest.Peer{Role: entityMGR, ClientID: gid, ID: 99, ServerFeatures: session.MDSMgrFeatures,
+		HelloEntity:     func(e uint8) { g.mu.Lock(); g.hello = append(g.hello, e); g.mu.Unlock() },
+		ClientAddresses: func(a []msgr.Address) { ident.addresses = a },
+		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
+	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return
 	}

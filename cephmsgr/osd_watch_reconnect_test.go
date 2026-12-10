@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -44,7 +45,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 			go func() {
 				defer close(p.done)
 				defer p.conn.Close()
-				reader, writer, err := mockAuthenticate(server, peerConfig{role: 4, id: id, payload: func(tag msgr.Tag, p []byte) []byte {
+				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag msgr.Tag, p []byte) []byte {
 					if profile.requestV9() {
 						return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 					}
@@ -70,7 +71,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 				}
 			}()
 		} else {
-			go mockDaemon(server, peerConfig{role: 1, release: 20, fsid: [16]byte{1}, services: cephx.ServiceAuth | cephx.ServiceOSD | cephx.ServiceMgr, payload: func(tag msgr.Tag, p []byte) []byte {
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceOSD | cephx.ServiceMgr, Payload: func(tag msgr.Tag, p []byte) []byte {
 				if profile.replicatedPG() {
 					return backoffTransportFeatures(tag, p, 1<<30)
 				}

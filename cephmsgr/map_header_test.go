@@ -88,7 +88,7 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 func mapHeaderPeer(conn net.Conn, messages []msgr.MessageData, sent *atomic.Uint32) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := mockAuthenticate(conn, peerConfig{role: 1, release: 20, fsid: [16]byte{1}})
+	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
 	}
@@ -169,7 +169,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 					return nil, errors.New("map-header fixture requires its explicit owner context")
 				}
 				client, peer := net.Pipe()
-				cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}}
+				cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}}
 				if strings.HasSuffix(endpoint, ":3300") && monitors.Add(1) > 1 {
 					messages := []msgr.MessageData{
 						{Type: msgr.MgrMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MgrMap(9, 108, 6809)},
@@ -184,14 +184,14 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 					return client, nil
 				}
 				if strings.HasSuffix(endpoint, ":6800") {
-					cfg.role, cfg.id = 16, 99
-					cfg.command = func(m msgr.MessageData) {
+					cfg.Role, cfg.ID = 16, 99
+					cfg.Command = func(m msgr.MessageData) {
 						if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 							close(started)
 						}
 					}
 				}
-				go mockDaemon(peer, cfg)
+				go clienttest.Daemon(peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

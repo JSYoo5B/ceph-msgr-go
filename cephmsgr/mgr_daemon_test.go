@@ -164,20 +164,20 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 	extra := f.extraTickets
 	if extra == nil {
 		extra = func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
-			return mockServiceTickets(key, encoded, services, ttl)
+			return clienttest.ServiceTickets(key, encoded, services, ttl)
 		}
 	}
-	cfg := peerConfig{fsid: f.fsid, release: 20, role: 1, clientID: gid, entity: entity, name: name, services: services, authTTL: authTTL, mgrTTL: authTTL, serverFeatures: serverFeatures,
-		clientAddresses: func(a []msgr.Address) { ident.addresses = a },
-		clientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r },
-		extraTickets:    extra,
-		helloEntity:     func(e uint8) { f.mu.Lock(); f.hello = append(f.hello, e); f.mu.Unlock() },
-		authProof: func(previous, _ uint64, _ []byte) {
+	cfg := clienttest.Peer{FSID: f.fsid, Release: 20, Role: 1, ClientID: gid, Entity: entity, Name: name, Services: services, AuthTTL: authTTL, MgrTTL: authTTL, ServerFeatures: serverFeatures,
+		ClientAddresses: func(a []msgr.Address) { ident.addresses = a },
+		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r },
+		ExtraTickets:    extra,
+		HelloEntity:     func(e uint8) { f.mu.Lock(); f.hello = append(f.hello, e); f.mu.Unlock() },
+		AuthProof: func(previous, _ uint64, _ []byte) {
 			f.mu.Lock()
 			f.reclaims = append(f.reclaims, previous)
 			f.mu.Unlock()
 		}}
-	r, w, err := mockAuthenticate(conn, cfg)
+	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return
 	}
@@ -261,7 +261,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			f.renewals++
 			ttl := f.authTTL
 			f.mu.Unlock()
-			tickets, err := mockTicket(key.value, encoded, cephx.ServiceAuth, ttl)
+			tickets, err := clienttest.Ticket(key.value, encoded, cephx.ServiceAuth, ttl)
 			if err != nil {
 				return
 			}

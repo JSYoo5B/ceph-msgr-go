@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -41,7 +42,7 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: role, id: id, command: func(m msgr.MessageData) { received <- m }})
+				go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m msgr.MessageData) { received <- m }})
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

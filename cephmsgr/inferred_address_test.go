@@ -65,7 +65,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 					}
 				})
 				go func() {
-					finished <- mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, addresses: []msgr.Address{want}, monMap: clienttest.MonMapAddresses(20, [16]byte{1}, []msgr.Address{want}), ident: func(target msgr.Address) {
+					finished <- clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Addresses: []msgr.Address{want}, MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, []msgr.Address{want}), Ident: func(target msgr.Address) {
 						select {
 						case identified <- target:
 						default:

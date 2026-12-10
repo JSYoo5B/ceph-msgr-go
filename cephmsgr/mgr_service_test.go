@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -95,7 +96,7 @@ func serviceOptions(t *testing.T, mgr *serviceMGR) Options {
 		mgr.connects++
 		mgr.mu.Unlock()
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 16, id: id, service: mgr.handle})
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: mgr.handle})
 		return client, nil
 	}
 	return options
@@ -111,17 +112,6 @@ func dialService(t *testing.T, mgr *serviceMGR) (*Client, context.Context) {
 	}
 	t.Cleanup(func() { c.Close() })
 	return c, ctx
-}
-
-func waitFor(t *testing.T, ctx context.Context, what string, ok func() bool) {
-	t.Helper()
-	for !ok() {
-		select {
-		case <-ctx.Done():
-			t.Fatal("timed out waiting for", what)
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
 }
 
 func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
@@ -148,7 +138,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	}
 	wantUpdate, _ := msgr.MgrUpdate("svc", "d1", map[string]string{"zone": "b"})
 	wantReport, _ := msgr.MgrReport("svc", "d1", map[string]string{"state": "busy"}, map[string]string{"task": "x"})
-	waitFor(t, ctx, "update and report", func() bool {
+	clienttest.WaitFor(t, ctx, "update and report", func() bool {
 		return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 && len(mgr.messages(msgr.MgrReportMessage)) == 1
 	})
 	if !bytes.Equal(mgr.messages(msgr.MgrUpdateMessage)[0].Front, wantUpdate.Front) || !bytes.Equal(mgr.messages(msgr.MgrReportMessage)[0].Front, wantReport.Front) {
@@ -226,7 +216,7 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 				}
 				result <- err
 			}()
-			waitFor(t, ctx, "reserved unavailable wait", func() bool {
+			clienttest.WaitFor(t, ctx, "reserved unavailable wait", func() bool {
 				c.core.Mu.Lock()
 				defer c.core.Mu.Unlock()
 				return c.mgrServiceConns().services.Get(mgrServiceKey{"svc", "waiting"}) != nil && len(c.core.MgrGate) == 1
@@ -316,7 +306,7 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 	if svc.Configure().StatsPeriod != time.Second {
 		t.Fatal("period not recorded", svc.Configure())
 	}
-	waitFor(t, ctx, "a beacon", func() bool { return len(mgr.messages(msgr.MgrReportMessage)) >= 1 })
+	clienttest.WaitFor(t, ctx, "a beacon", func() bool { return len(mgr.messages(msgr.MgrReportMessage)) >= 1 })
 	want, _ := msgr.MgrReport("svc", "d1", nil, nil)
 	if got := mgr.messages(msgr.MgrReportMessage)[0]; !bytes.Equal(got.Front, want.Front) {
 		t.Fatal("beacon is not the empty report")
@@ -389,7 +379,7 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 	if _, err := c2.MonCommand(ctx2, Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, ctx2, "the handle to fail", func() bool {
+	clienttest.WaitFor(t, ctx2, "the handle to fail", func() bool {
 		select {
 		case <-svc.Done():
 			return true
@@ -459,7 +449,7 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	defer cancelFirst()
 	first := make(chan error, 1)
 	go func() { first <- svc.Close(firstCtx) }()
-	waitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(mgr.messages(msgr.MgrCloseMessage)) == 1 })
+	clienttest.WaitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(mgr.messages(msgr.MgrCloseMessage)) == 1 })
 
 	// A second caller with a short deadline must return on its own deadline,
 	// as unconfirmed, while the first caller is still waiting.

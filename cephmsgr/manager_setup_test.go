@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 func managerSetupCall(ctx context.Context, c *Client, kind string) error {
@@ -38,7 +40,7 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				defer cancel()
 				result := make(chan error, 1)
 				go func() { result <- managerSetupCall(call, c, kind) }()
-				waitFor(t, ctx, "MGR call admission", func() bool {
+				clienttest.WaitFor(t, ctx, "MGR call admission", func() bool {
 					if kind == "command" {
 						return len(c.core.Calls) == 1
 					}

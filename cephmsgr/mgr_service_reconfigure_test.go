@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -40,7 +41,7 @@ func pushServiceConfigure(t *testing.T, ctx context.Context, mgr *serviceMGR, sv
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, ctx, "latest configure push", func() bool {
+	clienttest.WaitFor(t, ctx, "latest configure push", func() bool {
 		cfg := svc.Configure()
 		return cfg.StatsPeriod == time.Duration(last.StatsPeriod)*time.Second && cfg.StatsThreshold == last.StatsThreshold
 	})
@@ -75,7 +76,7 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 		}
 	}()
 	defer svc.Close(ctx)
-	waitFor(t, ctx, "initial automatic report", func() bool { return serviceAutomaticReports(mgr) > 0 })
+	clienttest.WaitFor(t, ctx, "initial automatic report", func() bool { return serviceAutomaticReports(mgr) > 0 })
 	pushServiceConfigure(t, ctx, mgr, svc, serviceConfigure(0, 7))
 	// A report can already have passed local admission when the push arrives.
 	// Let that report settle before starting the no-new-report observation.
@@ -87,10 +88,10 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 	}
 	pushServiceConfigure(t, ctx, mgr, svc, serviceConfigure(2, 7))
 	pushServiceConfigure(t, ctx, mgr, svc, serviceConfigure(2, 9)) // threshold-only replacement
-	waitFor(t, ctx, "resumed two-second report", func() bool { return serviceAutomaticReports(mgr) > before })
+	clienttest.WaitFor(t, ctx, "resumed two-second report", func() bool { return serviceAutomaticReports(mgr) > before })
 	pushServiceConfigure(t, ctx, mgr, svc, serviceConfigure(0, 10), serviceConfigure(3, 11), serviceConfigure(0, 12), serviceConfigure(1, 13))
 	before = serviceAutomaticReports(mgr)
-	waitFor(t, ctx, "latest rapid-push period report", func() bool { return serviceAutomaticReports(mgr) > before })
+	clienttest.WaitFor(t, ctx, "latest rapid-push period report", func() bool { return serviceAutomaticReports(mgr) > before })
 	if err := svc.Close(ctx); err != nil {
 		t.Fatal("close reconfigured session", err)
 	}
@@ -124,7 +125,7 @@ func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
 		t.Fatal("explicit report after reconfiguration", err)
 	}
 	want, _ := msgr.MgrReport("svc", "reconfigure", map[string]string{"explicit": "still-usable"}, nil)
-	waitFor(t, ctx, "explicit report with automatic beacons disabled", func() bool {
+	clienttest.WaitFor(t, ctx, "explicit report with automatic beacons disabled", func() bool {
 		for _, got := range mgr.messages(msgr.MgrReportMessage) {
 			if bytes.Equal(got.Front, want.Front) {
 				return true

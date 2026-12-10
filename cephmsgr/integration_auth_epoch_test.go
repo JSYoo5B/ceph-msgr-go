@@ -21,6 +21,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -711,13 +712,13 @@ func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.
 	} else {
 		c = connect.CopyAuth(previous)
 	}
-	authTicket, err := mockTicket(key.value, encoded, cephx.ServiceAuth, time.Hour)
+	authTicket, err := clienttest.Ticket(key.value, encoded, cephx.ServiceAuth, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var mgrTicket []byte
 	if manager {
-		mgrTicket, err = mockTicket(key.value, encoded, cephx.ServiceMgr, time.Hour)
+		mgrTicket, err = clienttest.Ticket(key.value, encoded, cephx.ServiceMgr, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}

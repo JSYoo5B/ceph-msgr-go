@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -49,14 +50,14 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go mockDaemon(peer, peerConfig{fsid: fsid, release: 20, role: role, id: id,
-					command: func(m msgr.MessageData) {
+				go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id,
+					Command: func(m msgr.MessageData) {
 						commands.Add(1)
 						if strings.Contains(string(m.Front), "block") {
 							close(blockedSent)
 						}
 					},
-					reply: func(m *msgr.MessageData) {
+					Reply: func(m *msgr.MessageData) {
 						m.Front = m.Front[:len(m.Front)-1]
 						close(malformedReady)
 						<-allowReply

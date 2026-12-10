@@ -22,12 +22,12 @@ import (
 
 // This independent synthetic peer exercises public service selection and a
 // fresh stateful MDS handshake. It is not native interoperability evidence.
-func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Writer, error) {
-	if cfg.clientID == 0 {
-		cfg.clientID = 42
+func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msgr.Writer, error) {
+	if cfg.ClientID == 0 {
+		cfg.ClientID = 42
 	}
-	rx := &traceReader{Reader: conn, active: true}
-	tx := &traceWriter{Writer: conn, active: true}
+	rx := &clienttest.TraceReader{Reader: conn, Active: true}
+	tx := &clienttest.TraceWriter{Writer: conn, Active: true}
 	if _, err := msgr.ReadBanner(rx, msgr.Banner{Supported: 3, Required: 1}); err != nil {
 		return nil, nil, err
 	}
@@ -36,8 +36,8 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 	}
 	r, w := msgr.NewReader(rx, 0), msgr.NewWriter(tx, 0)
 	write := func(tag msgr.Tag, p []byte) error {
-		if cfg.payload != nil {
-			p = cfg.payload(tag, p)
+		if cfg.Payload != nil {
+			p = cfg.Payload(tag, p)
 		}
 		return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}})
 	}
@@ -55,7 +55,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		return nil, nil, err
 	}
 	hello := wire.Encoder{}
-	hello.U8(cfg.role)
+	hello.U8(cfg.Role)
 	msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
 	if err := write(msgr.Hello, hello.Data); err != nil {
 		return nil, nil, err
@@ -82,7 +82,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		secret[i] = byte(i)
 	}
 	var final []byte
-	if cfg.role == 1 {
+	if cfg.Role == 1 {
 		initial := wire.NewDecoder(authPayload)
 		if initial.U8() != 10 || initial.U32() != 8 || initial.String() != "test" {
 			return nil, nil, errors.New("identity")
@@ -112,7 +112,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		proof.U8()
 		proof.U64()
 		proof.Bytes()
-		services := cfg.services
+		services := cfg.Services
 		if services == 0 {
 			services = cephx.ServiceAuth | cephx.ServiceMgr
 		}
@@ -130,7 +130,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		if got != want {
 			return nil, nil, errors.New("bad challenge proof")
 		}
-		tickets, err := mockTicket(key.value, encoded, cephx.ServiceAuth, cfg.authTTL)
+		tickets, err := clienttest.Ticket(key.value, encoded, cephx.ServiceAuth, cfg.AuthTTL)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -150,7 +150,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 			if services&service == 0 {
 				continue
 			}
-			ticket, err := mockTicket(key.value, encoded, service, cfg.mgrTTL)
+			ticket, err := clienttest.Ticket(key.value, encoded, service, cfg.MgrTTL)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -158,8 +158,8 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 			count++
 		}
 		binary.LittleEndian.PutUint32(extra[1:5], count)
-		if cfg.extraTickets != nil {
-			if extra, err = cfg.extraTickets(key.value, encoded, cfg.mgrTTL); err != nil {
+		if cfg.ExtraTickets != nil {
+			if extra, err = cfg.ExtraTickets(key.value, encoded, cfg.MgrTTL); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -172,14 +172,14 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		final = response.Data
 	} else {
 		service := cephx.ServiceMgr
-		if cfg.role == 4 {
+		if cfg.Role == 4 {
 			service = cephx.ServiceOSD
-		} else if cfg.role == 2 {
+		} else if cfg.Role == 2 {
 			service = cephx.ServiceMDS
 		}
 		parse := func(p []byte) (uint64, bool, uint64, error) {
 			d := wire.NewDecoder(p)
-			if d.U8() != 1 || d.U64() != cfg.clientID || d.U32() != service {
+			if d.U8() != 1 || d.U64() != cfg.ClientID || d.U32() != service {
 				return 0, false, 0, errors.New("mgr authorizer")
 			}
 			d.U8()
@@ -234,15 +234,15 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		final = out.Data
 	}
 	done := wire.Encoder{}
-	done.U64(cfg.clientID)
+	done.U64(cfg.ClientID)
 	done.U32(mode)
 	done.Bytes(final)
 	if err := write(msgr.AuthDone, done.Data); err != nil {
 		return nil, nil, err
 	}
-	sig := key.value.Signature(rx.data.Bytes())
-	expected := key.value.Signature(tx.data.Bytes())
-	rx.active, tx.active = false, false
+	sig := key.value.Signature(rx.Data.Bytes())
+	expected := key.value.Signature(tx.Data.Bytes())
+	rx.Active, tx.Active = false, false
 	if mode == 2 {
 		r.EnableSecure(secret[:16], secret[28:40])
 		w.EnableSecure(secret[:16], secret[16:28])
@@ -270,8 +270,8 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 	if err != nil {
 		return nil, nil, err
 	}
-	for f.Tag == msgr.SessionReconnect && cfg.reconnect != nil {
-		tag, payload := cfg.reconnect(f)
+	for f.Tag == msgr.SessionReconnect && cfg.Reconnect != nil {
+		tag, payload := cfg.Reconnect(f)
 		if err := write(tag, payload); err != nil {
 			return nil, nil, err
 		}
@@ -294,12 +294,12 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 	clientIdent := wire.NewDecoder(p)
 	clientAddresses := msgr.DecodeAddresses(clientIdent)
 	target := msgr.DecodeAddress(clientIdent)
-	if cfg.clientAddresses != nil {
-		cfg.clientAddresses(clientAddresses)
+	if cfg.ClientAddresses != nil {
+		cfg.ClientAddresses(clientAddresses)
 	}
 	clientID, globalSeq := clientIdent.U64(), clientIdent.U64()
-	if cfg.clientGlobalSeq != nil {
-		cfg.clientGlobalSeq(globalSeq)
+	if cfg.ClientGlobalSeq != nil {
+		cfg.ClientGlobalSeq(globalSeq)
 	}
 	supported, required := clientIdent.U64(), clientIdent.U64()
 	flags, cookie := clientIdent.U64(), clientIdent.U64()
@@ -307,39 +307,39 @@ func mdsMockAuthenticate(conn net.Conn, cfg peerConfig) (*msgr.Reader, *msgr.Wri
 		return nil, nil, err
 	}
 	wantSupported, wantRequired := session.Features, session.RequiredFeatures
-	if cfg.cephfs {
+	if cfg.CephFS {
 		wantSupported, wantRequired = session.CephFSFeatures, session.CephFSFeatures&^session.Features|session.RequiredFeatures
 	}
-	if cfg.role == 2 && (clientID != cfg.clientID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
+	if cfg.Role == 2 && (clientID != cfg.ClientID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
 		return nil, nil, errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
 	}
 	if err := clientIdent.Err(); err != nil {
 		return nil, nil, err
 	}
-	if cfg.ident != nil {
-		cfg.ident(target)
+	if cfg.Ident != nil {
+		cfg.Ident(target)
 	}
-	addresses := cfg.addresses
+	addresses := cfg.Addresses
 	if addresses == nil {
 		addresses = []msgr.Address{target}
 	}
 	ident := wire.Encoder{}
 	msgr.EncodeAddresses(&ident, addresses)
-	ident.U64(cfg.id)
+	ident.U64(cfg.ID)
 	ident.U64(1)
 	features := session.Features
-	if cfg.cephfs {
+	if cfg.CephFS {
 		features = session.CephFSFeatures
 	}
-	if cfg.serverFeatures != 0 {
-		features = cfg.serverFeatures
+	if cfg.ServerFeatures != 0 {
+		features = cfg.ServerFeatures
 	}
-	if cfg.role == 4 {
+	if cfg.Role == 4 {
 		features |= 1<<8 | 1<<9
 	}
 	ident.U64(features)
 	ident.U64(session.RequiredFeatures)
-	if cfg.role == 2 {
+	if cfg.Role == 2 {
 		ident.U64(0) // fresh stateful; no CEPH_MSG_CONNECT_LOSSY
 		ident.U64(0x1020304050607080)
 	} else {
@@ -438,7 +438,7 @@ func (p *mdsTestPeer) serve() {
 	defer close(p.done)
 	defer p.conn.Close()
 	p.conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := mdsMockAuthenticate(p.conn, peerConfig{role: 2, id: p.rank, cephfs: p.cephfs, serverFeatures: p.serverFeatures, reconnect: p.reconnect, clientAddresses: p.clientAddresses, clientGlobalSeq: p.clientGlobalSeq})
+	r, w, err := mdsMockAuthenticate(p.conn, clienttest.Peer{Role: 2, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq})
 	if err != nil {
 		p.errors <- err
 		return
@@ -544,11 +544,11 @@ func mdsMockMonitorID(conn net.Conn, id uint64) error {
 }
 
 func mdsMockMonitorServices(conn net.Conn, id uint64, services uint32) error {
-	return mdsMockMonitorConfig(conn, peerConfig{role: 1, clientID: id, services: services})
+	return mdsMockMonitorConfig(conn, clienttest.Peer{Role: 1, ClientID: id, Services: services})
 }
 
 // mdsMockMonitorConfig is the synthetic MON of a client with cfg.
-func mdsMockMonitorConfig(conn net.Conn, cfg peerConfig) error {
+func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := mdsMockAuthenticate(conn, cfg)

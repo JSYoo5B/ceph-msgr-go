@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -36,9 +37,9 @@ func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context,
 		if targetMgr {
 			role, id = 16, 99
 		}
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: role, id: id,
-			command: func(msgr.MessageData) { commands.Add(1) },
-			reply: func(m *msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id,
+			Command: func(msgr.MessageData) { commands.Add(1) },
+			Reply: func(m *msgr.MessageData) {
 				if malformed {
 					m.Front = m.Front[:len(m.Front)-1]
 				}

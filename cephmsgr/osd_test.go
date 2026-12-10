@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -28,13 +29,13 @@ type osdTestPeer struct {
 func (p *osdTestPeer) serve() {
 	defer close(p.done)
 	defer p.conn.Close()
-	r, w, err := mockAuthenticate(p.conn, peerConfig{role: 4,
-		clientAddresses: func(addresses []msgr.Address) {
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4,
+		ClientAddresses: func(addresses []msgr.Address) {
 			if len(addresses) == 1 {
 				p.nonce = addresses[0].Nonce
 			}
 		},
-		clientGlobalSeq: func(globalSeq uint64) { p.globalSeq = globalSeq }})
+		ClientGlobalSeq: func(globalSeq uint64) { p.globalSeq = globalSeq }})
 	if err != nil {
 		return
 	}
@@ -143,7 +144,7 @@ func osdTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) 
 			peers <- peer
 			go peer.serve()
 		} else {
-			go mockDaemon(server, peerConfig{role: 1, release: 20, fsid: [16]byte{1}, services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD})
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD})
 		}
 		return client, nil
 	}

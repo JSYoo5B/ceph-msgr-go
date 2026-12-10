@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -41,8 +42,8 @@ func (p *monPingPeer) serve() {
 	}
 	p.conn.SetDeadline(time.Now().Add(4 * time.Second))
 	trace := &namedTestTraceConn{Conn: p.conn, active: true}
-	cfg := peerConfig{role: 1, id: 1, clientID: 84}
-	cfg.payload = func(tag msgr.Tag, raw []byte) []byte {
+	cfg := clienttest.Peer{Role: 1, ID: 1, ClientID: 84}
+	cfg.Payload = func(tag msgr.Tag, raw []byte) []byte {
 		if tag != msgr.ServerIdent {
 			return raw
 		}
@@ -52,7 +53,7 @@ func (p *monPingPeer) serve() {
 		}
 		return out
 	}
-	r, w, err := mockAuthenticate(trace, cfg)
+	r, w, err := clienttest.Authenticate(trace, cfg)
 	trace.active = false
 	if err != nil {
 		p.errors <- err
@@ -195,7 +196,7 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 		switch endpoint {
 		case "192.0.2.1:6800":
 			f.mgrDials.Add(1)
-			go mockDaemon(peer, peerConfig{role: 16, id: 99, fsid: [16]byte{1}, clientID: 42})
+			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
 		case "192.0.2.1:3300":
 			f.monDials.Add(1)
 			p := &namedTestPeer{conn: peer, client: client, initial: true, globalID: 42,

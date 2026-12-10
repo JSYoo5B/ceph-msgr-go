@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
@@ -467,14 +468,14 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 				}
 				attempts++
 				client, server := net.Pipe()
-				cfg := peerConfig{role: 2, id: 0}
+				cfg := clienttest.Peer{Role: 2, ID: 0}
 				switch kind {
 				case "rank":
-					cfg.id = 9
+					cfg.ID = 9
 				case "nonce":
-					cfg.addresses = []msgr.Address{{Type: 2, Nonce: 18, Endpoint: netip.MustParseAddrPort("192.0.2.1:6805")}}
+					cfg.Addresses = []msgr.Address{{Type: 2, Nonce: 18, Endpoint: netip.MustParseAddrPort("192.0.2.1:6805")}}
 				case "lossy":
-					cfg.payload = func(tag msgr.Tag, p []byte) []byte {
+					cfg.Payload = func(tag msgr.Tag, p []byte) []byte {
 						if tag == msgr.ServerIdent {
 							p = append([]byte(nil), p...)
 							binary.LittleEndian.PutUint64(p[len(p)-16:], 1)
@@ -482,7 +483,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 						return p
 					}
 				case "authentication-global-id":
-					cfg.payload = func(tag msgr.Tag, p []byte) []byte {
+					cfg.Payload = func(tag msgr.Tag, p []byte) []byte {
 						if tag == msgr.AuthDone {
 							p = append([]byte(nil), p...)
 							binary.LittleEndian.PutUint64(p, 99)

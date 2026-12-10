@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -674,7 +675,7 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *Client {
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == fakeMonEndpoint {
 			client, server := net.Pipe()
-			go mdsMockMonitorConfig(server, peerConfig{role: 1, clientID: 42, services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceMDS, extraTickets: tickets})
+			go mdsMockMonitorConfig(server, clienttest.Peer{Role: 1, ClientID: 42, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer

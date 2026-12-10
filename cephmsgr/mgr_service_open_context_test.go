@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -34,7 +35,7 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			// The beacon loop keeps running at the configured period after
 			// the open context ended.
 			after := len(mgr.messages(msgr.MgrReportMessage))
-			waitFor(t, ctx, "two beacons after the open context ended", func() bool {
+			clienttest.WaitFor(t, ctx, "two beacons after the open context ended", func() bool {
 				return len(mgr.messages(msgr.MgrReportMessage)) >= after+2
 			})
 			select {
@@ -51,7 +52,7 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			if err := svc.Report(ctx, map[string]string{"state": "up"}, nil); err != nil {
 				t.Fatal("report after the open context ended", err)
 			}
-			waitFor(t, ctx, "the update to reach the MGR", func() bool { return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 })
+			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 })
 			if err := svc.Close(ctx); err != nil {
 				t.Fatal("close after the open context ended", err)
 			}

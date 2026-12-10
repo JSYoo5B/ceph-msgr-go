@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -54,18 +55,18 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				cfg := peerConfig{fsid: [16]byte{1}, release: 20, role: 1}
+				cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1}
 				dials, commands := &monDials, &monCommands
 				if strings.HasSuffix(endpoint, ":6800") {
-					cfg.role, cfg.id = 16, 99
+					cfg.Role, cfg.ID = 16, 99
 					dials, commands = &mgrDials, &mgrCommands
 				}
 				if dials.Add(1) != 1 {
 					return nil, errors.New("unexpected authentication retry")
 				}
-				cfg.command = func(msgr.MessageData) { commands.Add(1) }
-				if cfg.role == test.role {
-					cfg.payload = func(tag msgr.Tag, payload []byte) []byte {
+				cfg.Command = func(msgr.MessageData) { commands.Add(1) }
+				if cfg.Role == test.role {
+					cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
 						if tag != test.tag {
 							return payload
 						}
@@ -83,7 +84,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				}
 				client, peer := net.Pipe()
 				peers.Add(1)
-				go func() { defer peers.Done(); mockDaemon(peer, cfg) }()
+				go func() { defer peers.Done(); clienttest.Daemon(peer, cfg) }()
 				return client, nil
 			}
 			var err error

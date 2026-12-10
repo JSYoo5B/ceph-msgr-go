@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -25,7 +26,7 @@ func TestMonitorFailoverDoesNotReplayUncertainCommand(t *testing.T) {
 			secondary.Add(1)
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
 			if strings.Contains(string(m.Front), "drop") {
 				mutations.Add(1)
 			}
@@ -59,7 +60,7 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	var mutations atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
 			if strings.Contains(string(m.Front), "mutation") && mutations.Add(1) == 1 {
 				close(started)
 				<-release
@@ -135,7 +136,7 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
 		first := attempts.Add(1) == 1
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
 			if first && strings.Contains(string(m.Front), "delay") {
 				close(started)
 				<-release

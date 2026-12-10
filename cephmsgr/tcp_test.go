@@ -45,11 +45,11 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 					return
 				}
 				accepted <- conn
-				peerDone <- mockDaemon(conn, peerConfig{
-					fsid: fsid, release: 20, role: 1,
-					addresses: []msgr.Address{address},
-					monMap:    clienttest.MonMapAddresses(20, fsid, []msgr.Address{address}),
-					command: func(m msgr.MessageData) {
+				peerDone <- clienttest.Daemon(conn, clienttest.Peer{
+					FSID: fsid, Release: 20, Role: 1,
+					Addresses: []msgr.Address{address},
+					MonMap:    clienttest.MonMapAddresses(20, fsid, []msgr.Address{address}),
+					Command: func(m msgr.MessageData) {
 						if strings.Contains(string(m.Front), "block") {
 							commands <- m.Transaction
 						}

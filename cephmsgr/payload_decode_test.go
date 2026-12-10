@@ -35,12 +35,12 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 			var attempts atomic.Int32
 			options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				client, peer := net.Pipe()
-				cfg := peerConfig{fsid: [16]byte{1}, release: 20, role: 1}
+				cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1}
 				if attempts.Add(1) == 1 {
 					if test.monMap {
-						cfg.monMap = []byte{0} // Complete message; missing the blob length.
+						cfg.MonMap = []byte{0} // Complete message; missing the blob length.
 					} else {
-						cfg.payload = func(tag msgr.Tag, payload []byte) []byte {
+						cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
 							if tag == test.tag {
 								return payload[:len(payload)-1]
 							}
@@ -48,7 +48,7 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 						}
 					}
 				}
-				go mockDaemon(peer, cfg)
+				go clienttest.Daemon(peer, cfg)
 				return client, ctx.Err()
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -86,7 +86,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 		client, peer := net.Pipe()
 		held := &detachedHandshakeCleanupConn{Conn: client, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
 		started <- setup{ctx: ctx, conn: held}
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, payload: func(tag msgr.Tag, payload []byte) []byte {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag msgr.Tag, payload []byte) []byte {
 			if tag == msgr.Hello {
 				return payload[:len(payload)-1]
 			}
