@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -176,7 +177,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	request := wire.Encoder{}
 	request.U32(2)
 	request.U32(1)
-	request.U32(uint32(wireMode(c.mode)))
+	request.U32(uint32(connect.Mode(c.mode)))
 	request.Bytes(payload)
 	if err := write(transport.AuthRequest, request.Data); err != nil {
 		return fail(err)
@@ -203,7 +204,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		case transport.AuthDone:
 			gid = d.U64()
 			d.U32()
-			if secret, err = authorizer.Finish(d.Bytes(), wireMode(c.mode) == messenger.SecureMode); err != nil {
+			if secret, err = authorizer.Finish(d.Bytes(), connect.Mode(c.mode) == messenger.SecureMode); err != nil {
 				return fail(err)
 			}
 			done = true
@@ -213,7 +214,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 			return fail(fmt.Errorf("tag %d", f.Tag))
 		}
 	}
-	if wireMode(c.mode) == messenger.SecureMode {
+	if connect.Mode(c.mode) == messenger.SecureMode {
 		r.EnableSecure(secret[:16], secret[16:28])
 		w.EnableSecure(secret[:16], secret[28:40])
 	}

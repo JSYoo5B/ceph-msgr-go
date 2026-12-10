@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -118,7 +119,7 @@ func (s *OSDMapStream) stop(err error) {
 	source := s.observed
 	s.client.core.Mu.Unlock()
 	if source != nil {
-		if previous := source.Err(); fatalLogSessionError(previous) {
+		if previous := source.Err(); client.FatalSessionError(previous) {
 			s.failCurrent(source, previous)
 		}
 	}
@@ -137,7 +138,7 @@ func (s *OSDMapStream) Close() error {
 	s.client.core.Mu.Unlock()
 	if source != nil {
 		err := source.Err()
-		if fatalLogSessionError(err) {
+		if client.FatalSessionError(err) {
 			s.failCurrent(source, err)
 		}
 	}
@@ -150,7 +151,7 @@ func (s *OSDMapStream) Close() error {
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
 func (s *OSDMapStream) Next(ctx context.Context) (OSDMapBatch, error) {
-	return nextStreamItem(ctx, s.client, s.ctx, func() (OSDMapBatch, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (OSDMapBatch, bool, error, <-chan struct{}) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedOSDMap{}
@@ -165,7 +166,7 @@ func (s *OSDMapStream) Next(ctx context.Context) (OSDMapBatch, error) {
 // Preserve a registered source's terminal protocol error before a replacement
 // can make it stale. Custom error inspection and cancellation run outside mu.
 func (c *Client) stopOSDMapForFailedSession(source *messenger.Session, err error) {
-	if !fatalLogSessionError(err) {
+	if !client.FatalSessionError(err) {
 		return
 	}
 	c.core.Mu.Lock()
@@ -225,7 +226,7 @@ func (s *OSDMapStream) run() {
 			s.stop(authErr)
 			return
 		}
-		if previous != nil && previous == monSession && fatalLogSessionError(previous.Err()) {
+		if previous != nil && previous == monSession && client.FatalSessionError(previous.Err()) {
 			if s.failCurrent(previous, previous.Err()) {
 				return
 			}
@@ -248,7 +249,7 @@ func (s *OSDMapStream) run() {
 						s.stop(watchErr)
 						return
 					}
-					if fatalLogSessionError(err) {
+					if client.FatalSessionError(err) {
 						if s.failCurrent(monSession, err) {
 							return
 						}
@@ -267,7 +268,7 @@ func (s *OSDMapStream) run() {
 		case <-monDone:
 			// onClose publishes changed after the session becomes terminal.
 			// Wait on changed below rather than spinning on a closed Done.
-			if (ready || previous == monSession) && fatalLogSessionError(monSession.Err()) {
+			if (ready || previous == monSession) && client.FatalSessionError(monSession.Err()) {
 				if s.failCurrent(monSession, monSession.Err()) {
 					return
 				}

@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"slices"
@@ -138,4 +140,32 @@ func MonTargets(seeds []string, learned []ceph.Address, admitted MonTarget, heal
 		}
 	}
 	return targets, failures
+}
+
+// Mode is the transport mode an options ConnectionMode selects: zero is
+// messenger.SecureMode, and an unknown value returns zero, which the options
+// checks refuse.
+func Mode(mode messenger.ConnectionMode) messenger.ConnectionMode {
+	switch mode {
+	case 0:
+		return messenger.SecureMode
+	case messenger.SecureMode, messenger.CRCMode:
+		return mode
+	}
+	return 0
+}
+
+// CompressionName renders a negotiated onwire compression method as the
+// public state reports it: "" (none), "snappy", "zstd" or "zlib".
+func CompressionName(method transport.CompressionAlgorithm) string {
+	switch method {
+	case transport.CompAlgSnappy:
+		return "snappy"
+	case transport.CompAlgZstd:
+		return "zstd"
+	case transport.CompAlgZlib:
+		return "zlib"
+	default:
+		return ""
+	}
 }

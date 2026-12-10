@@ -133,7 +133,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 					t.Fatal("complete wrong nonce lost genuine integrity classification", err)
 				}
 			} else if test.field != "valid" {
-				if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, ErrMalformedMessage) || errors.Is(err, cephx.ErrIntegrity) || errors.Is(err, cephx.ErrTicket) || errors.Is(err, wire.ErrVersion) || retryableSetup(err) {
+				if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, ErrMalformedMessage) || errors.Is(err, cephx.ErrIntegrity) || errors.Is(err, cephx.ErrTicket) || errors.Is(err, wire.ErrVersion) || messenger.RetryableSetupError(err) {
 					t.Error("complete cryptographically valid frame lost plaintext decode cause", err)
 				}
 			}

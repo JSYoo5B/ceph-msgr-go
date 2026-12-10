@@ -56,7 +56,7 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 				beforeMon, beforeMgr := c.core.MonMap, c.core.MgrMap
 				accepted, err := c.core.HandleMap(c.core.Mon, msg)
 				if header.unsupported {
-					if accepted != nil || !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrVersion) || retryableSetup(err) || !reflect.DeepEqual(c.core.MonMap, beforeMon) || !reflect.DeepEqual(c.core.MgrMap, beforeMgr) {
+					if accepted != nil || !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrVersion) || messenger.RetryableSetupError(err) || !reflect.DeepEqual(c.core.MonMap, beforeMon) || !reflect.DeepEqual(c.core.MgrMap, beforeMgr) {
 						t.Fatal("unsupported header updated maps or lost protocol/version provenance", accepted, err, c.core.MonMap, c.core.MgrMap)
 					}
 					return
@@ -80,7 +80,7 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 		}
 	}
 	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: ceph.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(19, [16]byte{1})})
-	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, message.ErrFrame) || retryableSetup(err) {
+	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, message.ErrFrame) || messenger.RetryableSetupError(err) {
 		t.Fatal("valid unsupported release lost its policy error", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 			c.core.Mu.Lock()
 			oldMon, oldMgr := c.core.Mon, c.core.Mgr
 			c.core.Mu.Unlock()
-			if err := c.core.ConnectMonitor(ctx); !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrVersion) || retryableSetup(err) {
+			if err := c.core.ConnectMonitor(ctx); !errors.Is(err, message.ErrFrame) || !errors.Is(err, wire.ErrVersion) || messenger.RetryableSetupError(err) {
 				t.Fatal("incompatible map candidate was admitted or misclassified", err)
 			}
 			c.core.Mu.Lock()

@@ -6,19 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
 	"strings"
-	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -95,7 +86,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 
 	fsid, addresses, err := c.namedMonitorAddresses(operation, name)
 	if err != nil {
-		return result, c.namedMonitorError(err)
+		return result, c.core.NamedMonitorError(err)
 	}
 	var failures []error
 	seen := make(map[ceph.Address]bool)
@@ -105,13 +96,13 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		}
 		seen[address] = true
 		if err := operation.Err(); err != nil {
-			return result, c.namedMonitorError(errors.Join(append(failures, err)...))
+			return result, c.core.NamedMonitorError(errors.Join(append(failures, err)...))
 		}
 		s, err := c.openNamedMonitor(operation, name, fsid, address)
 		if err != nil {
 			failures = append(failures, err)
-			if operation.Err() != nil || !retryableSetup(err) {
-				return result, c.namedMonitorError(errors.Join(failures...))
+			if operation.Err() != nil || !messenger.RetryableSetupError(err) {
+				return result, c.core.NamedMonitorError(errors.Join(failures...))
 			}
 			continue
 		}
@@ -120,7 +111,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 		reply, err := s.Call(operation, command.TellCommand(fsid, []string{jsonCommand}, input))
 		if err != nil {
-			return result, c.namedMonitorError(err)
+			return result, c.core.NamedMonitorError(err)
 		}
 		code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
 		if err != nil {
@@ -136,23 +127,9 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		return result, nil
 	}
 	if len(failures) != 0 {
-		return result, c.namedMonitorError(errors.Join(failures...))
+		return result, c.core.NamedMonitorError(errors.Join(failures...))
 	}
 	return result, errors.New("ceph: named monitor has no Messenger v2 address")
-}
-
-func (c *Client) namedMonitorError(err error) error {
-	// Client cancellation can win the race with the session's messenger.ErrClosed result.
-	// Preserve every original cause and any transmission uncertainty while
-	// identifying shutdown to callers; do not turn a prior refusal into cancel.
-	if c.core.Ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, messenger.ErrClosed) {
-		return err
-	}
-	var unknown *messenger.OutcomeUnknownError
-	if errors.As(err, &unknown) {
-		return &messenger.OutcomeUnknownError{Cause: errors.Join(unknown.Cause, messenger.ErrClosed)}
-	}
-	return errors.Join(err, messenger.ErrClosed)
 }
 
 func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []ceph.Address, error) {
@@ -189,73 +166,5 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 }
 
 func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address) (_ *messenger.Session, err error) {
-	return c.openPrivateMonitor(ctx, name, fsid, address, nil)
-}
-
-// The private connection independently admits its MON before dispatching any
-// operation payload. Its authentication never replaces the primary credentials.
-func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address, handle func(message.Message) error) (_ *messenger.Session, err error) {
-	// Tentacle's directed Tell connections start a full MON CephX exchange
-	// with global ID zero. Their private credentials never replace c.auth.
-	auth, err := cephx.NewClient(c.options.Identity, cephx.FromKey(c.options.Key), 0)
-	if err != nil {
-		return nil, err
-	}
-	setup, release := c.core.LinkedContext(ctx)
-	defer release()
-	peerTransport, err := c.core.Open(setup, connect.DialAddress(address), address, 1, 0, policy.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
-	if err != nil {
-		return nil, err
-	}
-	ready := make(chan struct{})
-	var admitted sync.Once
-	var verified bool // Accessed only by the session reader.
-	s := messenger.New(peerTransport, c.core.SessionConfig(), func(m message.Message) error {
-		if m.Type != ceph.MonMapMessage {
-			if verified && handle != nil {
-				return handle(m)
-			}
-			return nil // No map/log subscriptions or shared-state publication.
-		}
-		if err := connect.ValidateMapMessageHeader(m); err != nil {
-			return err
-		}
-		mon, err := maps.DecodeMon(m.Front)
-		if err != nil {
-			if errors.Is(err, maps.ErrRelease) {
-				return err
-			}
-			return fmt.Errorf("%w: invalid named MON map: %w", message.ErrFrame, err)
-		}
-		if mon.FSID != fsid {
-			return fmt.Errorf("%w: named MON FSID mismatch", transport.ErrAuthentication)
-		}
-		for _, member := range mon.Members {
-			if member.Name == name && slices.Contains(member.Addresses, address) {
-				verified = true
-				admitted.Do(func() { close(ready) })
-				return nil
-			}
-		}
-		return fmt.Errorf("%w: %q", ErrMonitorTargetChanged, name)
-	}, nil)
-	defer func() {
-		if err != nil {
-			s.Fail(err)
-			s.Wait()
-		}
-	}()
-	c.core.Mu.Lock()
-	attached := c.core.Attach(s)
-	c.core.Mu.Unlock()
-	if !attached {
-		return nil, messenger.ErrClosed
-	}
-	if err = s.Send(setup, mon.GetMonMap()); err == nil {
-		err = client.WaitMonitorAdmission(setup, s, ready)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return s, nil
+	return c.core.OpenPrivateMonitor(ctx, name, fsid, address, nil)
 }

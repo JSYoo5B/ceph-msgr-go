@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -119,7 +120,7 @@ func (s *ConfigStream) Close() error {
 // Cancellation affects only this call; an already canceled context consumes
 // nothing. An empty non-nil map is a valid full replacement.
 func (s *ConfigStream) Next(ctx context.Context) (map[string]string, error) {
-	return nextStreamItem(ctx, s.watch.client, s.watch.ctx, func() (map[string]string, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (map[string]string, bool, error, <-chan struct{}) {
 		if s.pending != nil {
 			next := s.pending
 			s.pending = nil

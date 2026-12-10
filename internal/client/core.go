@@ -22,6 +22,10 @@ import (
 type Config struct {
 	// Monitors are the validated monitor seeds, dialed before learned addresses.
 	Monitors []string
+	// Identity and Key are the client's CephX entity name and secret, from
+	// which every private MON connection authenticates on its own.
+	Identity string
+	Key      ceph.Key
 	// Hostname is sent unchanged in every MON subscription.
 	Hostname string
 	// ConnectTimeout bounds each endpoint's setup, additional bootstrap
@@ -43,6 +47,9 @@ type Config struct {
 	// for a replaced active MGR and a changed named MGR binding. The core
 	// returns these values so errors.Is matches the owner's names.
 	ManagerChanged, ManagerTargetChanged error
+	// MonitorTargetChanged is the owner's public error for a private MON
+	// whose MonMap no longer associates the requested name with its address.
+	MonitorTargetChanged error
 	// EnableMgrService is the owner's opt-in to MGR service registration,
 	// which package mgrservice checks before it opens a registration.
 	EnableMgrService bool

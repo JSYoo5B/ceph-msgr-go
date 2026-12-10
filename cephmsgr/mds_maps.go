@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -237,7 +238,7 @@ func (s *monMDSMapWatch) stop(err error) {
 	source := s.observed
 	c.core.Mu.Unlock()
 	if source != nil {
-		if previous := source.Err(); fatalLogSessionError(previous) {
+		if previous := source.Err(); client.FatalSessionError(previous) {
 			s.failCurrent(source, previous)
 		}
 	}
@@ -295,7 +296,7 @@ func (s *monMDSMapWatch) failCurrent(source *messenger.Session, err error) bool 
 	return current
 }
 func (c *Client) stopMDSMapsForFailedSession(source *messenger.Session, err error) {
-	if !fatalLogSessionError(err) {
+	if !client.FatalSessionError(err) {
 		return
 	}
 	c.core.Mu.Lock()
@@ -355,7 +356,7 @@ func (s *monMDSMapWatch) run() {
 			s.stop(authErr)
 			return
 		}
-		if previous != nil && previous == mon && fatalLogSessionError(previous.Err()) {
+		if previous != nil && previous == mon && client.FatalSessionError(previous.Err()) {
 			if s.failCurrent(previous, previous.Err()) {
 				return
 			}
@@ -416,7 +417,7 @@ func (s *monMDSMapWatch) run() {
 						s.stop(watchErr)
 						return
 					}
-					if fatalLogSessionError(err) {
+					if client.FatalSessionError(err) {
 						if s.failCurrent(mon, err) {
 							return
 						}
@@ -433,7 +434,7 @@ func (s *monMDSMapWatch) run() {
 		select {
 		case <-changed:
 		case <-monDone:
-			if (ready || previous == mon) && fatalLogSessionError(mon.Err()) {
+			if (ready || previous == mon) && client.FatalSessionError(mon.Err()) {
 				if s.failCurrent(mon, mon.Err()) {
 					return
 				}

@@ -37,7 +37,7 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 		conn, err := options.DialContext(probe, "tcp", endpoint)
 		if err == nil {
 			var transport *messenger.Transport
-			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, wireMode(options.ConnectionMode), options.MaxFrameSize, 3*time.Second)
+			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, connect.Mode(options.ConnectionMode), options.MaxFrameSize, 3*time.Second)
 			if transport != nil {
 				transport.Conn.Close()
 			}
@@ -48,7 +48,7 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 		}
 		var rejection *ceph.AuthenticationError
 		if !errors.As(err, &rejection) {
-			if retryableSetup(err) {
+			if messenger.RetryableSetupError(err) {
 				return false, nil
 			}
 			return false, err

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -271,7 +272,7 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 		options.Listener.Close()
 		return nil, err
 	}
-	mode := wireMode(options.ConnectionMode)
+	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -398,7 +399,7 @@ func (l *MgrListener) identity(peer messenger.AcceptedPeer, serverID uint64, rem
 		MgrGlobalID: serverID, Addresses: managerAddresses(peer.Addresses), Target: target[0],
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,
 		PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags, PeerCookie: peer.PeerCookie,
-		Features: peer.Features, ConnectionMode: wireMode(l.options.ConnectionMode), Remote: remote,
+		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Remote: remote,
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -370,7 +371,7 @@ type MonEndpoint struct {
 
 // NewMonEndpoint validates options and starts no I/O.
 func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
-	mode := wireMode(options.ConnectionMode)
+	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return nil, errors.New("ceph: invalid connection mode")
 	}
@@ -492,7 +493,7 @@ func (e *MonEndpoint) DialMon(ctx context.Context, addresses []ManagerAddress) (
 		if e.options.Authorize == nil {
 			return ErrMonPeerDenied
 		}
-		identity := linkIdentity(id, wireMode(e.options.ConnectionMode))
+		identity := linkIdentity(id, connect.Mode(e.options.ConnectionMode))
 		identity.Generation = 0
 		if err := e.options.Authorize(ctx, identity); err != nil {
 			return fmt.Errorf("%w: %w", ErrMonPeerDenied, err)
@@ -562,7 +563,7 @@ func (p *MonPeer) Identity() MonPeerIdentity {
 		id.Addresses = slices.Clone(id.Addresses)
 		return id
 	}
-	return linkIdentity(p.link.Identity(), wireMode(p.endpoint.options.ConnectionMode))
+	return linkIdentity(p.link.Identity(), connect.Mode(p.endpoint.options.ConnectionMode))
 }
 
 func linkIdentity(id messenger.LinkIdentity, mode messenger.ConnectionMode) MonPeerIdentity {
@@ -917,7 +918,7 @@ func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPor
 	id := MonPeerIdentity{
 		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
 		GlobalID: t.GlobalID, Caps: MonPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}, PresentedID: peer.PeerID,
-		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: wireMode(l.endpoint.options.ConnectionMode),
+		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: connect.Mode(l.endpoint.options.ConnectionMode),
 		Lossless: peer.PeerType == uint8(ceph.EntityTypeMon), Remote: remote,
 	}
 	if policy.MonAuthServer(peer) != nil {

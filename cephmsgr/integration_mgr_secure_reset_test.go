@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -504,7 +505,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	if wireMode(base.ConnectionMode) != messenger.SecureMode {
+	if connect.Mode(base.ConnectionMode) != messenger.SecureMode {
 		t.Fatal("this specimen rewrites a secure frame; the CRC specimen is TestCephMgrPeerResetIntegration's")
 	}
 	admin, err := Dial(ctx, base)

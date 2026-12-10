@@ -419,7 +419,7 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 // checkDaemonOptions applies the defaults and bounds DialMgrDaemon documents
 // on options, which every daemon role's MON control channel shares.
 func checkDaemonOptions(options *MgrDaemonOptions) error {
-	if wireMode(options.ConnectionMode) == 0 {
+	if connect.Mode(options.ConnectionMode) == 0 {
 		return errors.New("ceph: invalid connection mode")
 	}
 	if len(options.Monitors) == 0 {
@@ -707,9 +707,9 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	}
 	var transport *messenger.Transport
 	if d.daemonRole != nil {
-		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	} else {
-		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	}
 	if err != nil {
 		return err

@@ -189,7 +189,7 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 		c.mdsConns().conns.Release(key, m)
 		close(m.setupDone)
 		c.core.Mu.Unlock()
-		return nil, c.namedMonitorError(err)
+		return nil, c.core.NamedMonitorError(err)
 	}
 	c.core.Mu.Lock()
 	close(m.setupDone)

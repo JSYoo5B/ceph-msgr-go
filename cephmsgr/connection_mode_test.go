@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"net"
 	"strings"
 	"testing"
@@ -10,7 +11,7 @@ import (
 )
 
 func TestConnectionModeDefaultAndWireSelection(t *testing.T) {
-	if wireMode((Options{}).ConnectionMode) != messenger.SecureMode || wireMode(messenger.SecureMode) != messenger.SecureMode || wireMode(messenger.CRCMode) != messenger.CRCMode {
+	if connect.Mode((Options{}).ConnectionMode) != messenger.SecureMode || connect.Mode(messenger.SecureMode) != messenger.SecureMode || connect.Mode(messenger.CRCMode) != messenger.CRCMode {
 		t.Fatal("connection mode defaults or wire selections changed")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -119,7 +120,7 @@ func (s *DigestStream) Close() error {
 // Cancellation affects only this call; an already canceled context consumes
 // nothing. A pair of empty buffers is a valid full digest.
 func (s *DigestStream) Next(ctx context.Context) (ClusterDigest, error) {
-	return nextStreamItem(ctx, s.watch.client, s.watch.ctx, func() (ClusterDigest, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (ClusterDigest, bool, error, <-chan struct{}) {
 		if s.pending != nil {
 			next := *s.pending
 			s.pending = nil

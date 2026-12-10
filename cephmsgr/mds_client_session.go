@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -161,7 +162,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remot
 	return MDSClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
-		Features: peer.Features, ConnectionMode: wireMode(n.options.ConnectionMode), Remote: remote,
+		Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -170,7 +171,7 @@ func (n *MDSMessenger) clientIdentity(id messenger.LinkIdentity) MDSClientIdenti
 	return MDSClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(id.Addresses),
-		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: wireMode(n.options.ConnectionMode),
+		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 }
 

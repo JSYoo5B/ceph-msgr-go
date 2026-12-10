@@ -3,7 +3,6 @@ package cephmsgr
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -46,20 +45,6 @@ type MonitorState struct {
 	// Compression is the negotiated msgr2.1 onwire method on the held MON
 	// connection: "" (none), "snappy" or "zstd".
 	Compression string
-}
-
-// compressionName renders a negotiated onwire compression method for State.
-func compressionName(method transport.CompressionAlgorithm) string {
-	switch method {
-	case transport.CompAlgSnappy:
-		return "snappy"
-	case transport.CompAlgZstd:
-		return "zstd"
-	case transport.CompAlgZlib:
-		return "zlib"
-	default:
-		return ""
-	}
 }
 
 // MonitorMember identifies a MON in the last known authenticated map. A member
@@ -148,7 +133,7 @@ func (c *Client) Snapshot() State {
 	}
 	state.Monitor.MapEpoch = c.core.MonMap.Epoch
 	state.Monitor.MinimumRelease = c.core.MonMap.MinimumRelease
-	state.Monitor.Compression = compressionName(c.core.MonCompression)
+	state.Monitor.Compression = connect.CompressionName(c.core.MonCompression)
 	for _, member := range c.core.MonMap.Members {
 		state.Monitor.Members = append(state.Monitor.Members, MonitorMember{Name: member.Name, Rank: member.Rank})
 	}

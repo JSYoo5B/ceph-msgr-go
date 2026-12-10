@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -67,7 +68,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 
 	fsid, addresses, err := c.namedMonitorAddresses(operation, name)
 	if err != nil {
-		return nil, c.namedMonitorError(err)
+		return nil, c.core.NamedMonitorError(err)
 	}
 	var address ceph.Address
 	for _, candidate := range addresses {
@@ -81,7 +82,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	}
 	response := make(chan []byte, 1)
 	var armed atomic.Bool
-	s, err := c.openPrivateMonitor(operation, name, fsid, address, func(m message.Message) error {
+	s, err := c.core.OpenPrivateMonitor(operation, name, fsid, address, func(m message.Message) error {
 		if !armed.Load() {
 			return nil
 		}
@@ -96,12 +97,12 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, c.namedMonitorError(err)
+		return nil, c.core.NamedMonitorError(err)
 	}
 	defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 	armed.Store(true)
 	if err := s.Send(operation, mon.Ping()); err != nil {
-		return nil, c.namedMonitorError(err)
+		return nil, c.core.NamedMonitorError(err)
 	}
 	select {
 	case raw := <-response:
@@ -116,8 +117,8 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	default:
 	}
 	cause := s.Err()
-	if cause == nil || !fatalLogSessionError(cause) && operation.Err() != nil {
+	if cause == nil || !client.FatalSessionError(cause) && operation.Err() != nil {
 		cause = operation.Err()
 	}
-	return nil, &messenger.OutcomeUnknownError{Cause: c.namedMonitorError(cause)}
+	return nil, &messenger.OutcomeUnknownError{Cause: c.core.NamedMonitorError(cause)}
 }

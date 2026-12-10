@@ -263,7 +263,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		options.Listener.Close()
 		return nil, err
 	}
-	mode := wireMode(options.ConnectionMode)
+	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}

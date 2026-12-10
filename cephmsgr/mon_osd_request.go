@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
@@ -71,7 +72,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 	stop := context.AfterFunc(c.core.Ctx, cancel)
 	defer func() { stop(); cancel() }()
 	if _, err := c.core.Monitor(operation); err != nil {
-		return OSDMapBatch{}, c.namedMonitorError(err)
+		return OSDMapBatch{}, c.core.NamedMonitorError(err)
 	}
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
@@ -84,11 +85,11 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 				continue
 			}
 			if err := operation.Err(); err != nil {
-				return OSDMapBatch{}, c.namedMonitorError(errors.Join(append(failures, err)...))
+				return OSDMapBatch{}, c.core.NamedMonitorError(errors.Join(append(failures, err)...))
 			}
 			response := make(chan OSDMapBatch, 1)
 			var armed atomic.Bool
-			s, err := c.openPrivateMonitor(operation, member.Name, fsid, address, func(m message.Message) error {
+			s, err := c.core.OpenPrivateMonitor(operation, member.Name, fsid, address, func(m message.Message) error {
 				if m.Type != ceph.OSDMapMessage || !armed.Load() {
 					return nil
 				}
@@ -107,8 +108,8 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 			})
 			if err != nil {
 				failures = append(failures, err)
-				if operation.Err() != nil || !retryableSetup(err) {
-					return OSDMapBatch{}, c.namedMonitorError(errors.Join(failures...))
+				if operation.Err() != nil || !messenger.RetryableSetupError(err) {
+					return OSDMapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
 				}
 				continue
 			}
@@ -132,14 +133,14 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 					return batch, nil
 				default:
 				}
-				return OSDMapBatch{}, c.namedMonitorError(s.Err())
+				return OSDMapBatch{}, c.core.NamedMonitorError(s.Err())
 			case <-operation.Done():
 				return OSDMapBatch{}, c.requestedOSDMapError(s, operation.Err())
 			}
 		}
 	}
 	if len(failures) != 0 {
-		return OSDMapBatch{}, c.namedMonitorError(errors.Join(failures...))
+		return OSDMapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
 	}
 	return OSDMapBatch{}, errors.New("ceph: MON map has no Messenger v2 address")
 }
@@ -148,8 +149,8 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 // private connection cleanup is still blocked. Preserve an already published
 // fatal protocol cause before mapping local cancellation to client shutdown.
 func (c *Client) requestedOSDMapError(source *messenger.Session, err error) error {
-	if previous := source.Err(); fatalLogSessionError(previous) {
+	if previous := source.Err(); client.FatalSessionError(previous) {
 		err = previous
 	}
-	return c.namedMonitorError(err)
+	return c.core.NamedMonitorError(err)
 }

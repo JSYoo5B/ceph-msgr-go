@@ -5,15 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ErrLogWatchActive means another watch still owns this client's log stream.
@@ -209,7 +207,7 @@ func (s *LogStream) Close() error {
 	s.client.core.Mu.Unlock()
 	if source != nil {
 		err := source.Err()
-		if fatalLogSessionError(err) {
+		if client.FatalSessionError(err) {
 			s.failCurrent(source, err)
 		}
 	}
@@ -222,7 +220,7 @@ func (s *LogStream) Close() error {
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
 func (s *LogStream) Next(ctx context.Context) (LogBatch, error) {
-	return nextStreamItem(ctx, s.client, s.ctx, func() (LogBatch, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (LogBatch, bool, error, <-chan struct{}) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedLogBatch{}
@@ -234,15 +232,10 @@ func (s *LogStream) Next(ctx context.Context) (LogBatch, error) {
 	}, s.stop)
 }
 
-func fatalLogSessionError(err error) bool {
-	var rejection *ceph.AuthenticationError
-	return errors.As(err, &rejection) || errors.Is(err, message.ErrFrame) || errors.Is(err, transport.ErrCRC) || errors.Is(err, transport.ErrAuthentication) || errors.Is(err, transport.ErrNonce) || errors.Is(err, wire.ErrVersion) || errors.Is(err, wire.ErrLimit) || errors.Is(err, cephx.ErrIntegrity)
-}
-
 // Preserve a registered source's terminal protocol error before a replacement
 // can make it stale. Custom error inspection and cancellation run outside mu.
 func (c *Client) stopLogForFailedSession(source *messenger.Session, err error) {
-	if !fatalLogSessionError(err) {
+	if !client.FatalSessionError(err) {
 		return
 	}
 	c.core.Mu.Lock()
@@ -302,7 +295,7 @@ func (s *LogStream) run() {
 			s.stop(authErr)
 			return
 		}
-		if previous != nil && previous == monSession && fatalLogSessionError(previous.Err()) {
+		if previous != nil && previous == monSession && client.FatalSessionError(previous.Err()) {
 			if s.failCurrent(previous, previous.Err()) {
 				return
 			}
@@ -325,7 +318,7 @@ func (s *LogStream) run() {
 						s.stop(watchErr)
 						return
 					}
-					if fatalLogSessionError(err) {
+					if client.FatalSessionError(err) {
 						if s.failCurrent(monSession, err) {
 							return
 						}
@@ -344,7 +337,7 @@ func (s *LogStream) run() {
 		case <-monDone:
 			// onClose publishes changed after the session becomes terminal.
 			// Wait on changed below rather than spinning on a closed Done.
-			if (ready || previous == monSession) && fatalLogSessionError(monSession.Err()) {
+			if (ready || previous == monSession) && client.FatalSessionError(monSession.Err()) {
 				if s.failCurrent(monSession, monSession.Err()) {
 					return
 				}

@@ -133,7 +133,7 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, wireMode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}

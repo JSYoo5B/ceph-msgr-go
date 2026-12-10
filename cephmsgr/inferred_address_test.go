@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"strings"
@@ -183,7 +184,7 @@ func TestMonitorTargetInferenceRejectsUnknownPeerBeforeHandshake(t *testing.T) {
 			releaseClose()
 			select {
 			case err := <-returned:
-				if err == nil || !strings.Contains(err.Error(), "dialer returned no peer IP address") || retryableSetup(err) || dials.Load() != 1 {
+				if err == nil || !strings.Contains(err.Error(), "dialer returned no peer IP address") || messenger.RetryableSetupError(err) || dials.Load() != 1 {
 					t.Fatal("unknown peer address lost its local setup failure", err, dials.Load())
 				}
 			case <-ctx.Done():

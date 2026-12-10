@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -165,7 +166,7 @@ func (s *ServiceMapStream) Close() error {
 // context drains accepted data before returning the stable terminal cause.
 // Cancellation affects only this call; an already canceled context consumes nothing.
 func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
-	return nextStreamItem(ctx, s.watch.client, s.watch.ctx, func() (ServiceMap, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (ServiceMap, bool, error, <-chan struct{}) {
 		if s.pending != nil {
 			next := *s.pending
 			s.pending = nil

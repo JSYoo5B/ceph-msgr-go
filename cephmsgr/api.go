@@ -71,19 +71,6 @@ var ErrManagerChanged = errors.New("ceph: active manager changed")
 // Started commands still have an messenger.OutcomeUnknownError and are never replayed.
 var ErrMalformedMessage = message.ErrFrame
 
-// wireMode is the mode an options ConnectionMode selects: zero is
-// messenger.SecureMode, and an unknown value returns zero, which the options
-// checks refuse.
-func wireMode(mode messenger.ConnectionMode) messenger.ConnectionMode {
-	switch mode {
-	case 0:
-		return messenger.SecureMode
-	case messenger.SecureMode, messenger.CRCMode:
-		return mode
-	}
-	return 0
-}
-
 type Options struct {
 	// Monitors are host:port endpoints, optionally prefixed with v2: and
 	// suffixed with /nonce. IPv6 addresses must be bracketed; %zone is unsupported.

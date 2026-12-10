@@ -68,7 +68,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if err := validateOSDProfile(options); err != nil {
 		return nil, err
 	}
-	if wireMode(options.ConnectionMode) == 0 {
+	if connect.Mode(options.ConnectionMode) == 0 {
 		return nil, errors.New("ceph: invalid connection mode")
 	}
 	if len(options.Monitors) == 0 {
@@ -157,11 +157,11 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	c := &Client{options: options}
 	c.core, err = client.New(client.Config{
-		Monitors: options.Monitors, Hostname: options.Hostname,
+		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, Hostname: options.Hostname,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		MaxFrameSize: options.MaxFrameSize, Mode: wireMode(options.ConnectionMode), DialContext: options.DialContext,
+		MaxFrameSize: options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
 		MonAuth:        c.monAuthenticator,
-		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged,
+		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
 		EnableMgrService: options.EnableMgrService,
 	}, auth, options.MaxInFlight)
 	if err != nil {
@@ -195,9 +195,9 @@ func (c *Client) openFreshMDS(ctx context.Context, address ceph.Address, rank in
 	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
 	// entry selects fresh stateful admission; ordinary sessions stay lossy.
 	if c.options.EnableCephFS {
-		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, wireMode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
 	}
-	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, wireMode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
 }
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS
@@ -207,7 +207,7 @@ func (c *Client) resumeCephFS(ctx context.Context, address ceph.Address, rank in
 	if err != nil {
 		return nil, err
 	}
-	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, wireMode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
+	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails

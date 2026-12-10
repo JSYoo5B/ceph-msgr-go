@@ -34,7 +34,7 @@ type OSDTarget struct {
 func (o *OSDConnection) Compression() string {
 	o.client.core.Mu.Lock()
 	defer o.client.core.Mu.Unlock()
-	return compressionName(o.compression)
+	return connect.CompressionName(o.compression)
 }
 
 // OSDConnection is a client-owned, explicitly targeted lossy Messenger session
@@ -171,7 +171,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 			s.Fail(err)
 			s.Wait()
 		}
-		return nil, c.namedMonitorError(err)
+		return nil, c.core.NamedMonitorError(err)
 	}
 	return o, nil
 }

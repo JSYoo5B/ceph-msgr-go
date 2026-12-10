@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -91,7 +92,7 @@ func (c *Client) resetMonSnapshotSourcesLocked() {
 // stopMonSnapshotsForFailedSession records a registered source's fatal cause
 // before a replacement can make its delayed onClose callback stale.
 func (c *Client) stopMonSnapshotsForFailedSession(source *messenger.Session, err error) {
-	if !fatalLogSessionError(err) {
+	if !client.FatalSessionError(err) {
 		return
 	}
 	var stopped []monSnapshotLifecycle
@@ -174,7 +175,7 @@ func (w *monSnapshotWatch[S]) closeWatch(closed error) {
 	w.client.core.Mu.Unlock()
 	if source != nil {
 		err := source.Err()
-		if fatalLogSessionError(err) {
+		if client.FatalSessionError(err) {
 			w.failCurrent(source, err)
 		}
 	}
@@ -211,7 +212,7 @@ func (w *monSnapshotWatch[S]) run() {
 			w.stop(authErr)
 			return
 		}
-		if previous != nil && previous == mon && fatalLogSessionError(previous.Err()) {
+		if previous != nil && previous == mon && client.FatalSessionError(previous.Err()) {
 			if w.failCurrent(previous, previous.Err()) {
 				return
 			}
@@ -232,7 +233,7 @@ func (w *monSnapshotWatch[S]) run() {
 						w.stop(watchErr)
 						return
 					}
-					if fatalLogSessionError(err) {
+					if client.FatalSessionError(err) {
 						if w.failCurrent(mon, err) {
 							return
 						}
@@ -249,7 +250,7 @@ func (w *monSnapshotWatch[S]) run() {
 		select {
 		case <-changed:
 		case <-monDone:
-			if (ready || previous == mon) && fatalLogSessionError(mon.Err()) {
+			if (ready || previous == mon) && client.FatalSessionError(mon.Err()) {
 				if w.failCurrent(mon, mon.Err()) {
 					return
 				}

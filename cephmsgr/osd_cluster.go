@@ -231,7 +231,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		}
 		return nil, err
 	}
-	mode := wireMode(options.ConnectionMode)
+	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -425,7 +425,7 @@ func (c *OSDCluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps:      MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
-		ConnectionMode: wireMode(c.options.ConnectionMode), Remote: remote,
+		ConnectionMode: connect.Mode(c.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -434,7 +434,7 @@ func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity 
 	out := OSDClusterIdentity{
 		Generation: id.Generation, Dialed: id.Dialed, PeerID: id.PeerID,
 		Addresses: slices.Clone(id.Addresses), PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features,
-		PeerRestarted: id.PeerRestarted, ConnectionMode: wireMode(c.options.ConnectionMode),
+		PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(c.options.ConnectionMode),
 	}
 	if !id.Dialed {
 		t := policy.PeerTicket(id.Auth)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"net"
@@ -197,7 +198,7 @@ func (o *OSDDaemon) DialHeartbeat(ctx context.Context, channel OSDHeartbeatChann
 	conn := p.session
 	h := &OSDHeartbeatSession{peer: p, identity: OSDHeartbeatIdentity{
 		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features,
-		ConnectionMode: wireMode(o.core.options.ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
+		ConnectionMode: connect.Mode(o.core.options.ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
 		Target: address,
 	}}
 	return h, nil
@@ -272,7 +273,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	if options.Channel != OSDHeartbeatBack && options.Channel != OSDHeartbeatFront {
 		return fail(errors.New("ceph: unknown heartbeat channel"))
 	}
-	mode := wireMode(options.ConnectionMode)
+	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
@@ -337,7 +338,7 @@ func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remo
 		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
-		Features: peer.Features, ConnectionMode: wireMode(l.options.ConnectionMode), Local: local, Remote: remote,
+		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Local: local, Remote: remote,
 	}
 }
 

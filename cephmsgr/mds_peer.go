@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
@@ -158,7 +159,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 	return MDSPeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses),
-		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: wireMode(n.options.ConnectionMode), Remote: remote,
+		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
 
@@ -166,7 +167,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote 
 func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 	out := MDSPeerIdentity{
 		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: managerAddresses(id.Addresses),
-		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: wireMode(n.options.ConnectionMode),
+		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 	if !id.Dialed {
 		t := policy.PeerTicket(id.Auth)
