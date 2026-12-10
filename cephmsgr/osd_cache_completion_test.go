@@ -57,7 +57,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 						request.ModificationTime = OSDTime{Seconds: 1700000900}
 					}
 					offset := 8
-					if replicatedPG(profile) {
+					if profile.ReplicatedPG() {
 						request.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 						offset = 32
 					}

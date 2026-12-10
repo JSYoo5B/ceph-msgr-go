@@ -188,7 +188,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 // monAuthenticator returns the authenticator of every MON handshake of this
 // client: auth, with the MON admission features its options select.
 func (c *Client) monAuthenticator(auth *cephx.Client) messenger.Authenticator {
-	return policy.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()}
+	return policy.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.ReplicatedPG()}
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails

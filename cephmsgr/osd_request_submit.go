@@ -137,7 +137,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	var err error
 	if request.Placement != nil {
 		p := request.Placement.PG
-		if requestV9(c.options.OSDProfile) {
+		if c.options.OSDProfile.RequestV9() {
 			m, err = osd.EncodeRequestV9(osd.V9Request{Request: input, PG: osd.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
 		} else {
 			m, err = osd.EncodeRequestV8(osd.V8Request{Request: input, PG: osd.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)

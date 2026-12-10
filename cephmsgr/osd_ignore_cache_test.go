@@ -72,7 +72,7 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{IgnoreCache: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 2}}}
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(o, &r)
@@ -139,7 +139,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					}
 					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
-						if replicatedPG(profile) {
+						if profile.ReplicatedPG() {
 							mask |= 1 << 30
 						}
 						return backoffTransportFeatures(tag, p, mask)
@@ -188,13 +188,13 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					defer server.Close()
 					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
-						if replicatedPG(profile) {
+						if profile.ReplicatedPG() {
 							mask |= 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
 						}
-						if replyV8(profile) {
+						if profile.ReplyV8() {
 							mask |= 1 << 58
 						}
-						if requestV9(profile) {
+						if profile.RequestV9() {
 							mask |= 1 << 49
 						}
 						return backoffTransportFeatures(tag, p, mask)
@@ -253,7 +253,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			}
 			peer := <-peers
 			request := OSDRequest{IgnoreCache: true, MapEpoch: 5, Object: OSDObject{Pool: 1, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}}
-			if replicatedPG(profile) {
+			if profile.ReplicatedPG() {
 				request.Placement = &OSDPlacement{PG: OSDPG{Pool: 1}, Primary: 0}
 			}
 			type result struct {
@@ -264,7 +264,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			go func() { r, err := o.Request(ctx, request); done <- result{r, err} }()
 			sent := peer.next(t)
 			offset := 8
-			if replicatedPG(profile) {
+			if profile.ReplicatedPG() {
 				offset = 32
 			}
 			if binary.LittleEndian.Uint32(sent.Front[offset:])&uint32(osd.FlagIgnoreCache) == 0 {
@@ -306,7 +306,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			peer = <-peers
 			flush := request
 			flush.IgnoreOverlay, flush.Operations = true, []OSDOperation{{Code: OSDCacheFlush}}
-			if replicatedPG(profile) {
+			if profile.ReplicatedPG() {
 				flush.Placement = &OSDPlacement{PG: OSDPG{Pool: 1}, Primary: 1}
 			}
 			go func() { r, err := o.Request(ctx, flush); done <- result{r, err} }()
@@ -409,7 +409,7 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{IgnoreCache: true, IgnoreOverlay: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDCacheFlush}}}
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(o, &r)

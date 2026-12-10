@@ -156,7 +156,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	if target.Primary != o.target.ID {
 		return result, osd.Reply{}, ErrOSDPGListTarget
 	}
-	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !replicatedPG(c.options.OSDProfile) {
+	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !c.options.OSDProfile.ReplicatedPG() {
 		return result, osd.Reply{}, fmt.Errorf("%w: a PG shard needs erasure-coded placement and a replicated-PG profile", osd.ErrRequest)
 	}
 	select {
@@ -173,7 +173,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	if err := operation.Err(); err != nil {
 		return result, osd.Reply{}, o.operationError(err)
 	}
-	m, err := encode(requestV9(c.options.OSDProfile), replicatedPG(c.options.OSDProfile))
+	m, err := encode(c.options.OSDProfile.RequestV9(), c.options.OSDProfile.ReplicatedPG())
 	if err != nil {
 		if errors.Is(err, osd.ErrFeatures) {
 			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)

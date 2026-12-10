@@ -50,7 +50,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 				defer close(p.done)
 				defer p.conn.Close()
 				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
-					if requestV9(profile) {
+					if profile.RequestV9() {
 						return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 					}
 					return p
@@ -76,7 +76,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 			}()
 		} else {
 			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					return backoffTransportFeatures(tag, p, 1<<30)
 				}
 				return p

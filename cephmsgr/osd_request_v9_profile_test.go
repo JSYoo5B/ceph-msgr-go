@@ -167,13 +167,13 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 func assertReplicatedRequestProfile(t *testing.T, profile control.OSDProfile, m message.Message) {
 	t.Helper()
 	want := uint16(8)
-	if requestV9(profile) {
+	if profile.RequestV9() {
 		want = 9
 	}
 	if m.Type != ceph.OSDOpMessage || m.Version != want || m.CompatVersion != 3 || m.Transaction == 0 {
 		t.Fatal("profile selected another request envelope", profile, m)
 	}
-	if requestV9(profile) {
+	if profile.RequestV9() {
 		if len(m.Front) < 94 || !bytes.Equal(m.Front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {
 			t.Fatal("public v9 did not emit canonical empty OTEL")
 		}
@@ -195,7 +195,7 @@ func TestOSDRequestV9ProfileListPGStrictReplyAndNoFallback(t *testing.T) {
 
 func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
 	p := control.OSDProfileReplicatedPGRequestV9ReplyV8
-	if p != 3 || !validProfile(p) || !replicatedPG(p) || !replyV8(p) || !requestV9(p) {
+	if p != 3 || !p.Valid() || !p.ReplicatedPG() || !p.ReplyV8() || !p.RequestV9() {
 		t.Fatal("fixed v9 enum/capability changed")
 	}
 	if err := profileRefusal(control.Options{OSDProfile: p}); !errors.Is(err, control.ErrOSDDisabled) {

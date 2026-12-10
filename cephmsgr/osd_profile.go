@@ -121,31 +121,17 @@ func (o *OSDConnection) validatePlacement(request OSDRequest) error {
 	if p != nil && !validShardPlacement(p.Erasure, p.Shard, p.PrimaryFirst) {
 		return fmt.Errorf("%w: a shard is meaningful only for erasure-coded placement", osd.ErrRequest)
 	}
-	if p != nil && p.Erasure && requestV9(o.client.options.OSDProfile) {
+	if p != nil && p.Erasure && o.client.options.OSDProfile.RequestV9() {
 		return fmt.Errorf("%w: the request-v9 profile has no erasure-coded placement", ErrUnsupportedOSDOperation)
 	}
 	if p != nil && p.Erasure && (request.BalanceReads || request.LocalizeReads) {
 		return fmt.Errorf("%w: BalanceReads and LocalizeReads are refused for an erasure-coded placement", ErrUnsupportedOSDOperation)
 	}
-	if !replicatedPG(o.client.options.OSDProfile) || p == nil || request.Object.Pool < 0 || p.PG.Pool != uint64(request.Object.Pool) || p.Primary != o.target.ID && !request.BalanceReads && !request.LocalizeReads {
+	if !o.client.options.OSDProfile.ReplicatedPG() || p == nil || request.Object.Pool < 0 || p.PG.Pool != uint64(request.Object.Pool) || p.Primary != o.target.ID && !request.BalanceReads && !request.LocalizeReads {
 		return fmt.Errorf("%w: replicated request requires its explicit PG and connection primary", osd.ErrRequest)
 	}
 	return nil
 }
-
-// replyV8 and requestV9 select the reply and request encodings of the
-// replicated profiles; replicatedPG and validProfile match control's own
-// predicates for the profile control.Dial accepted.
-func replicatedPG(p control.OSDProfile) bool {
-	return p == control.OSDProfileReplicatedPG || p == control.OSDProfileReplicatedPGReplyV8 || p == control.OSDProfileReplicatedPGRequestV9ReplyV8
-}
-func validProfile(p control.OSDProfile) bool {
-	return p == control.OSDProfileObjectHash || replicatedPG(p)
-}
-func replyV8(p control.OSDProfile) bool {
-	return p == control.OSDProfileReplicatedPGReplyV8 || requestV9(p)
-}
-func requestV9(p control.OSDProfile) bool { return p == control.OSDProfileReplicatedPGRequestV9ReplyV8 }
 
 func (o *OSDConnection) decodeRequestAdmissionTarget(m message.Message) (osd.RequestAdmissionTarget, error) {
 	switch o.client.options.OSDProfile {
@@ -162,10 +148,10 @@ func (o *OSDConnection) decodeRequestAdmissionTarget(m message.Message) (osd.Req
 // inspection never changes the selected codec or permits protocol fallback.
 func (o *OSDConnection) decodeReply(m message.Message) (osd.Reply, error) {
 	profile := o.client.options.OSDProfile
-	if !validProfile(profile) {
+	if !profile.Valid() {
 		return osd.Reply{}, fmt.Errorf("%w: unknown OSD profile", osd.ErrFeatures)
 	}
-	if replyV8(profile) {
+	if profile.ReplyV8() {
 		if o.features&(1<<58) == 0 {
 			return osd.Reply{}, fmt.Errorf("%w: v8 replies require negotiated NEW_OSDOPREPLY_ENCODING", osd.ErrFeatures)
 		}

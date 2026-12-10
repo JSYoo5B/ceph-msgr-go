@@ -397,7 +397,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 	for _, profile := range []control.OSDProfile{control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(string(rune('0'+profile)), func(t *testing.T) {
 			open := backoffTransportOpen
-			if replyV8(profile) {
+			if profile.ReplyV8() {
 				open = func(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 					return replicatedReplyV8ProfileOpen(t, profile)
 				}

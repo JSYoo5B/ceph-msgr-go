@@ -51,7 +51,7 @@ func checksumCompoundMessage(input OSDRequest, profile control.OSDProfile, outpu
 			m.Front[at+20] = byte(op.Checksum.Type)
 		}
 	}
-	if !replyV8(profile) {
+	if !profile.ReplyV8() {
 		m.Version = 6
 		// v6 always carries the redirect structure; v8 carries its presence
 		// byte. This transcript's v6 coverage uses the empty structure.
@@ -122,7 +122,7 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 			t.Run(profileNameForCacheTest(profile)+"/"+kind, func(t *testing.T) {
 				c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 				r := checksumCompoundInput()
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 				}
 				type response struct {

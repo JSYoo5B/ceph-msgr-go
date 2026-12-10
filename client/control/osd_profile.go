@@ -15,10 +15,10 @@ var ErrOSDDisabled = errors.New("ceph: OSD communication requires EnableOSD")
 var ErrUnsupportedFeatures = transport.ErrFeatures
 
 func validateOSDProfile(options Options) error {
-	if !options.OSDProfile.valid() {
+	if !options.OSDProfile.Valid() {
 		return fmt.Errorf("%w: unknown OSD profile", ErrUnsupportedFeatures)
 	}
-	if (options.OSDProfile.replicatedPG() || options.EnableOSDCachePools) && !options.EnableOSD {
+	if (options.OSDProfile.ReplicatedPG() || options.EnableOSDCachePools) && !options.EnableOSD {
 		return ErrOSDDisabled
 	}
 	return nil
@@ -77,9 +77,24 @@ const (
 	OSDProfileReplicatedPGRequestV9ReplyV8
 )
 
-// These fixed predicates describe the replicated wire contracts. Keep shared
-// placement, control and request capabilities independent of reply selection.
-func (p OSDProfile) valid() bool { return p == OSDProfileObjectHash || p.replicatedPG() }
-func (p OSDProfile) replicatedPG() bool {
+// These fixed predicates describe the replicated wire contracts; the OSD
+// connections of package client/osd select their encodings by them. Keep
+// shared placement, control and request capabilities independent of reply
+// selection.
+
+// Valid reports whether p is one of the implemented profiles.
+func (p OSDProfile) Valid() bool { return p == OSDProfileObjectHash || p.ReplicatedPG() }
+
+// ReplicatedPG reports whether p sends an explicit actual PG (v8 or v9
+// requests).
+func (p OSDProfile) ReplicatedPG() bool {
 	return p == OSDProfileReplicatedPG || p == OSDProfileReplicatedPGReplyV8 || p == OSDProfileReplicatedPGRequestV9ReplyV8
 }
+
+// ReplyV8 reports whether p accepts only v8/compat2 replies.
+func (p OSDProfile) ReplyV8() bool {
+	return p == OSDProfileReplicatedPGReplyV8 || p.RequestV9()
+}
+
+// RequestV9 reports whether p sends v9/compat3 requests.
+func (p OSDProfile) RequestV9() bool { return p == OSDProfileReplicatedPGRequestV9ReplyV8 }

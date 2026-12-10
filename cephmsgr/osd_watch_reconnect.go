@@ -122,7 +122,7 @@ func (o *OSDConnection) preflightWatchReconnect(request OSDRequest, cookie uint6
 	var err error
 	if p := request.Placement; p != nil {
 		pg := osd.PG{Pool: p.PG.Pool, Seed: p.PG.Seed}
-		if requestV9(o.client.options.OSDProfile) {
+		if o.client.options.OSDProfile.RequestV9() {
 			_, err = osd.EncodeRequestV9(osd.V9Request{Request: input, PG: pg, Shard: p.wireShard()}, o.features, o.client.options.MaxFrameSize)
 		} else {
 			_, err = osd.EncodeRequestV8(osd.V8Request{Request: input, PG: pg, Shard: p.wireShard()}, o.features, o.client.options.MaxFrameSize)

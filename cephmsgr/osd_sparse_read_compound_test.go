@@ -132,7 +132,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				if snapshot, found := strings.CutPrefix(kind, "snapshot-"); found {
 					kind, r.ReadSnapshot = snapshot, 3
 				}
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 					if replica != 0 {
 						// The PG's primary is another OSD: only the replica

@@ -109,7 +109,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 					o.client.core.Calls = make(chan struct{}, 1)
 					o.client.core.Calls <- struct{}{}
 					r := tierTestRequest(code)
-					if replicatedPG(profile) {
+					if profile.ReplicatedPG() {
 						r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 					}
 					edit(&r)

@@ -214,7 +214,7 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 	if err := ctx.Err(); err != nil {
 		return OSDBackoffEvent{}, err
 	}
-	if !replicatedPG(o.client.options.OSDProfile) {
+	if !o.client.options.OSDProfile.ReplicatedPG() {
 		return OSDBackoffEvent{}, control.ErrUnsupportedFeatures
 	}
 	for {

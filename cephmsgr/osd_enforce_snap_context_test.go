@@ -56,7 +56,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{EnforceSnapContext: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDWriteFull, Length: 1, Data: []byte{1}}}}
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(&r)
@@ -107,7 +107,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			request.ModificationTime = OSDTime{Seconds: 1700000000, Nanoseconds: 5}
 			request.SnapContext = OSDSnapContext{Sequence: 7, Snapshots: []uint64{7, 5}}
 			request.OrderSnapshots = true
-			if replicatedPG(profile) {
+			if profile.ReplicatedPG() {
 				request.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(request.Object.Pool), Seed: 3}, Primary: o.target.ID}
 			}
 			type result struct {
@@ -137,7 +137,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			request.EnforceSnapContext = true
 			enforced, unknown := run(request)
 			at := 8
-			if replicatedPG(profile) {
+			if profile.ReplicatedPG() {
 				at = 32
 			}
 			flags := binary.LittleEndian.Uint32(enforced.Front[at:])
@@ -164,7 +164,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			}
 			normalizedRetry := bytes.Clone(again.Front)
 			retryAt := len(normalizedRetry) - 12
-			if !replicatedPG(profile) {
+			if !profile.ReplicatedPG() {
 				retryAt -= 27
 			}
 			if binary.LittleEndian.Uint32(normalizedRetry[retryAt:]) != 1 {

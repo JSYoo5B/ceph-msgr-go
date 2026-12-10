@@ -98,7 +98,7 @@ func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSD
 	if !c.options.EnableOSD {
 		return nil, control.ErrOSDDisabled
 	}
-	if !validProfile(c.options.OSDProfile) {
+	if !c.options.OSDProfile.Valid() {
 		return nil, fmt.Errorf("%w: unknown OSD profile", control.ErrUnsupportedFeatures)
 	}
 	_, address, err := connect.SeedAddress(target.Address)
@@ -203,7 +203,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			return err
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: replicatedPG(o.client.options.OSDProfile), ReplicatedPGReplyV8: replyV8(o.client.options.OSDProfile), ReplicatedPGRequestV9: requestV9(o.client.options.OSDProfile)})
+		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.ReplicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.ReplyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.RequestV9()})
 		release()
 		if err != nil {
 			return err
@@ -214,7 +214,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		}
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
-		if replicatedPG(o.client.options.OSDProfile) {
+		if o.client.options.OSDProfile.ReplicatedPG() {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
 		var s *messenger.Session
@@ -225,7 +225,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			if m.Type == ceph.WatchNotifyMessage {
 				return o.handleWatch(s, m)
 			}
-			if m.Type == ceph.OSDBackoffMessage && replicatedPG(o.client.options.OSDProfile) {
+			if m.Type == ceph.OSDBackoffMessage && o.client.options.OSDProfile.ReplicatedPG() {
 				return o.handleBackoff(s, m)
 			}
 			// Other routing and backoff instructions remain unsupported.
@@ -235,7 +235,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {
 			o.session, o.features, o.globalID, o.compression = s, tr.Features, auth.GlobalID, tr.Compression
-			if replicatedPG(o.client.options.OSDProfile) {
+			if o.client.options.OSDProfile.ReplicatedPG() {
 				b := o.backoffsLocked()
 				b.mu.Lock()
 				b.gateInstalled = true

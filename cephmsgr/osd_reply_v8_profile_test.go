@@ -48,7 +48,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 		if endpoint != "192.0.2.1:6804" {
 			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(0)
-				if replicatedPG(profile) {
+				if profile.ReplicatedPG() {
 					features |= 1 << 30
 				}
 				if cachePools {
@@ -66,13 +66,13 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 			defer server.Close()
 			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57 | 1<<58)
-				if !replicatedPG(profile) {
+				if !profile.ReplicatedPG() {
 					features = 0
 				}
 				if cachePools {
 					features |= osd.FeatureCachePool
 				}
-				if requestV9(profile) {
+				if profile.RequestV9() {
 					features |= 1 << 49
 				}
 				return backoffTransportFeatures(tag, p, features)
