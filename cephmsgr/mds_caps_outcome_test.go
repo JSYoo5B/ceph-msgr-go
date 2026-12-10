@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Synthetic peers pin the SendCaps outcome classes: an error is returned only
@@ -31,7 +31,7 @@ func TestCephFSSendCapsCancelledBeforeAdmissionIsNeverWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := peer.next(t)
-	got, err := mds.DecodeCaps(frame, 0)
+	got, err := mdsproto.DecodeCaps(frame, 0)
 	if err != nil || frame.Transaction != 10 || got.Size != 8192 {
 		t.Fatal("refused cap frame reached the writer before the admitted one", frame.Transaction, got, err)
 	}
@@ -70,13 +70,13 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 	if first := peer.next(t); first.Type != ceph.ClientReconnectMessage {
 		t.Fatal("a refused cap frame preceded reconnect", first.Type, first.Transaction)
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	opened := <-pending
 	if opened.err != nil {
 		t.Fatal(opened.err)
 	}
 	s := opened.session
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	select {
 	case extra := <-peer.requests:
 		t.Fatal("the library resent a refused cap frame by itself", extra.Type, extra.Transaction)
@@ -87,12 +87,12 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 		t.Fatal(err)
 	}
 	frame := peer.next(t)
-	got, err := mds.DecodeCaps(frame, 0)
+	got, err := mdsproto.DecodeCaps(frame, 0)
 	if err != nil || frame.Type != ceph.ClientCapsMessage || frame.Transaction != 9 || got.Op != MDSCapOpUpdate || got.Ino != update.Ino || got.Dirty != update.Dirty ||
 		got.SnapFollows != update.SnapFollows || got.OldestFlushTID != update.OldestFlushTID || got.Size != update.Size {
 		t.Fatal("explicit first send changed the original flush identity", frame.Transaction, got, err)
 	}
-	peer.send(t, mds.EncodeCaps(MDSCaps{Op: MDSCapOpFlushAck, Ino: update.Ino, CapID: update.CapID, Dirty: update.Dirty}, 9))
+	peer.send(t, mdsproto.EncodeCaps(MDSCaps{Op: MDSCapOpFlushAck, Ino: update.Ino, CapID: update.CapID, Dirty: update.Dirty}, 9))
 	event, err := s.Next(ctx)
 	if err != nil || event.Caps == nil || event.Caps.Op != MDSCapOpFlushAck || event.Transaction != 9 || event.Caps.Ino != update.Ino || event.Caps.Dirty != update.Dirty {
 		t.Fatal("FLUSH_ACK did not correlate with the original TID", event, err)

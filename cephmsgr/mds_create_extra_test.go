@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // The reply method decodes both native forms of a created-inode extra and
@@ -49,7 +49,7 @@ func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 	if !MDSFeatureBitsetHas(MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) || MDSFeatureBitsetHas(MDSSessionClientFeatures(), ceph.CephFSFeatureDelegIno) {
 		t.Fatal("DELEG_INO must be declared by the CephFS profile only")
 	}
-	for _, flags := range []uint32{mds.RequestFlagAsync, mds.RequestFlagAsync | MDSRequestFlagWantDentry, mds.RequestFlagAsync | mds.RequestFlagReplay} {
+	for _, flags := range []uint32{mdsproto.RequestFlagAsync, mdsproto.RequestFlagAsync | MDSRequestFlagWantDentry, mdsproto.RequestFlagAsync | mdsproto.RequestFlagReplay} {
 		if call, err := s.Submit(ctx, MDSRequest{Op: MDSOpCreate, Flags: flags, Path: MDSFilePath{Ino: 1, Path: "async"}}); err == nil || call != nil {
 			t.Fatal("ASYNC request admitted", flags)
 		}
@@ -60,7 +60,7 @@ func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 	}
 	// The refused submissions sent nothing: the next frame is this CREATE.
 	frame := peer.next(t)
-	sent, err := mds.DecodeClientRequest(frame, 0)
+	sent, err := mdsproto.DecodeClientRequest(frame, 0)
 	if err != nil || sent.Op != MDSOpCreate || frame.Transaction != call.Transaction() || sent.Flags != MDSRequestFlagWantDentry || sent.Ino != 0 {
 		t.Fatalf("CREATE on the wire differs: %+v, %v", sent, err)
 	}

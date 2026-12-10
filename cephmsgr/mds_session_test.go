@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -44,7 +44,7 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 		e.String(v)
 	}
 	features := []byte{}
-	if op == mds.SessionOpen {
+	if op == mdsproto.SessionOpen {
 		features = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
 	}
 	e.Bytes(features)
@@ -73,7 +73,7 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 	return message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
 }
 
-func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mds.ClientSession {
+func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mdsproto.ClientSession {
 	t.Helper()
 	m := peer.next(t)
 	if m.Type != ceph.ClientSessionMessage || m.Priority != 127 || m.CompatVersion != 1 || m.Transaction != 0 {
@@ -81,7 +81,7 @@ func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mds.ClientSessio
 	}
 	// Decode the client's request with the shared head layout.
 	d := wire.NewDecoder(m.Front)
-	got := mds.ClientSession{Version: m.Version, Op: d.U32(), Sequence: d.U64()}
+	got := mdsproto.ClientSession{Version: m.Version, Op: d.U32(), Sequence: d.U64()}
 	if got.Op != op {
 		t.Fatalf("client session op = %d, want %d", got.Op, op)
 	}
@@ -110,16 +110,16 @@ func mdsOpenTestSession(t *testing.T, ctx context.Context, m *MDSConnection, pee
 	if request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, map[string]string{}, 0, true))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true))
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	renew := mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	if renew.Sequence != 1 || renew.Version != 1 {
 		t.Fatal("OPEN did not trigger the immediate first renewal", renew)
 	}
-	peer.send(t, mdsSessionReply(mds.SessionRenewCaps, 1))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 1))
 	return got.session
 }
 
@@ -146,7 +146,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	metadata := map[string]string{"root": "/", "entity_id": "test"}
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{Metadata: metadata, RenewInterval: time.Hour})
 	request := peer.next(t)
-	want := mds.EncodeRequestOpen(metadata, mds.ClientFeatures)
+	want := mdsproto.EncodeRequestOpen(metadata, mdsproto.ClientFeatures)
 	if request.Version != 7 || request.CompatVersion != 1 || hex.EncodeToString(request.Front) != hex.EncodeToString(want.Front) || len(request.Data) != 0 {
 		t.Fatal("REQUEST_OPEN wire differs", request.Version, hex.EncodeToString(request.Front))
 	}
@@ -154,7 +154,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	if _, err := m.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrMDSSessionExists) {
 		t.Fatal("second session on one connection", err)
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, map[string]string{}, 0, true))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true))
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -171,7 +171,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	if s.Status().Open.CapAuths[0].GIDs[0] != 1000 {
 		t.Fatal("status aliases session state")
 	}
-	first := mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	first := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	if first.Sequence != 1 {
 		t.Fatal("first renewal", first)
 	}
@@ -183,12 +183,12 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 		}
 		renewed <- err
 	}()
-	second := mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	second := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	if second.Sequence != 2 {
 		t.Fatal("explicit renewal", second)
 	}
 	// A later reply covers the older outstanding renewal.
-	peer.send(t, mdsSessionReply(mds.SessionRenewCaps, 2))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 2))
 	if err := <-renewed; err != nil {
 		t.Fatal(err)
 	}
@@ -197,12 +197,12 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	}
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	closeRequest := mdsSessionNext(t, peer, mds.SessionRequestClose)
+	closeRequest := mdsSessionNext(t, peer, mdsproto.SessionRequestClose)
 	if closeRequest.Sequence != 0 || closeRequest.Version != 1 {
 		t.Fatal("REQUEST_CLOSE", closeRequest)
 	}
 	mdsWaitState(t, s, MDSSessionClosing)
-	peer.send(t, mdsSessionReply(mds.SessionClose, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	peer.sessions.Store(true)
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(mds.SessionReject, 0, map[string]string{"error_string": "blocklisted (blacklisted)"}, mds.SessionFlagBlocklisted, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionReject, 0, map[string]string{"error_string": "blocklisted (blacklisted)"}, mdsproto.SessionFlagBlocklisted, false))
 	got := <-pending
 	var rejected *MDSSessionRejectedError
 	if got.session != nil || !errors.As(got.err, &rejected) || rejected.Reason != "blocklisted (blacklisted)" || !rejected.Blocklisted || rejected.Flags != 1 {
@@ -244,14 +244,14 @@ func TestMDSSessionRejectAndServerClose(t *testing.T) {
 	}
 	pending = mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionReply(mds.SessionReject, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionReject, 0))
 	got = <-pending
 	if !errors.As(got.err, &rejected) || rejected.Reason != "" || rejected.Blocklisted {
 		t.Fatal("head-only reject", got.err)
 	}
 	pending = mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionReply(mds.SessionClose, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	if got = <-pending; got.session != nil || !errors.Is(got.err, ErrMDSSessionClosed) {
 		t.Fatal("close before open", got.err)
 	}
@@ -277,15 +277,15 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	if _, err := got.session.Renew(ctx); err == nil {
 		t.Fatal("renewal before OPEN")
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	if _, err := got.session.WaitOpen(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	closed := make(chan error, 1)
 	go func() { closed <- got.session.Close(ctx) }()
-	mdsSessionNext(t, peer, mds.SessionRequestClose)
-	peer.send(t, mdsSessionReply(mds.SessionClose, 0))
+	mdsSessionNext(t, peer, mdsproto.SessionRequestClose)
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -294,28 +294,28 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	s := mdsOpenTestSession(t, ctx, m, peer, time.Hour)
-	peer.send(t, mdsSessionReply(mds.SessionStale, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionStale, 0))
 	event, err := s.Next(ctx)
 	if err != nil || event.Op != MDSSessionOpStale || event.Received.IsZero() {
 		t.Fatal("stale event", event, err)
 	}
 	mdsWaitState(t, s, MDSSessionStale)
-	renew := mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	if renew.Sequence != 2 {
 		t.Fatal("STALE did not trigger an immediate renewal", renew)
 	}
-	peer.send(t, mdsSessionReply(mds.SessionRenewCaps, 2))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 2))
 	mdsWaitState(t, s, MDSSessionOpen)
-	recall := mdsSessionReply(mds.SessionRecallState, 0)
-	head := mdsSessionHead(mds.SessionRecallState, 0)
+	recall := mdsSessionReply(mdsproto.SessionRecallState, 0)
+	head := mdsSessionHead(mdsproto.SessionRecallState, 0)
 	head.Data = head.Data[:20]
 	head.U32(100)
 	head.U32(7)
 	recall.Front = head.Data
 	peer.send(t, recall)
-	peer.send(t, mdsSessionReply(mds.SessionFlushMessage, 9))
-	peer.send(t, mdsSessionReply(mds.SessionForceReadOnly, 0))
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 3, nil, 0, false))
+	peer.send(t, mdsSessionReply(mdsproto.SessionFlushMessage, 9))
+	peer.send(t, mdsSessionReply(mdsproto.SessionForceReadOnly, 0))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 3, nil, 0, false))
 	for _, want := range []MDSSessionEvent{{Op: MDSSessionOpRecallState, MaxCaps: 100, MaxLeases: 7}, {Op: MDSSessionOpFlushMessage, Sequence: 9}, {Op: MDSSessionOpForceReadOnly}, {Op: MDSSessionOpOpen, Sequence: 3}} {
 		event, err := s.Next(ctx)
 		if err != nil || event.Op != want.Op || event.Sequence != want.Sequence || event.MaxCaps != want.MaxCaps || event.MaxLeases != want.MaxLeases {
@@ -328,16 +328,16 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 	if err := s.AcknowledgeFlush(ctx, 9); err != nil {
 		t.Fatal(err)
 	}
-	if ack := mdsSessionNext(t, peer, mds.SessionFlushMessageAck); ack.Sequence != 9 {
+	if ack := mdsSessionNext(t, peer, mdsproto.SessionFlushMessageAck); ack.Sequence != 9 {
 		t.Fatal("flush ack", ack)
 	}
 	// REQUEST_CLOSE carries the adopted OPEN push sequence.
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	if request := mdsSessionNext(t, peer, mds.SessionRequestClose); request.Sequence != 3 {
+	if request := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); request.Sequence != 3 {
 		t.Fatal("close push sequence", request)
 	}
-	peer.send(t, mdsSessionReply(mds.SessionClose, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -347,11 +347,11 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	s := mdsOpenTestSession(t, ctx, m, peer, 20*time.Millisecond)
 	for want := uint64(2); want <= 4; want++ {
-		renew := mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+		renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 		if renew.Sequence != want {
 			t.Fatal("periodic renewal sequence", renew.Sequence, want)
 		}
-		peer.send(t, mdsSessionReply(mds.SessionRenewCaps, want))
+		peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, want))
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for s.Status().LastRenewal.Sequence < 4 {
@@ -364,11 +364,11 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 
 func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	for name, send := range map[string][]message.Message{
-		"renew before open": {mdsSessionReply(mds.SessionRenewCaps, 1)},
-		"stale before open": {mdsSessionReply(mds.SessionStale, 0)},
-		"client operation":  {mdsSessionReply(mds.SessionRequestOpen, 0)},
+		"renew before open": {mdsSessionReply(mdsproto.SessionRenewCaps, 1)},
+		"stale before open": {mdsSessionReply(mdsproto.SessionStale, 0)},
+		"client operation":  {mdsSessionReply(mdsproto.SessionRequestOpen, 0)},
 		"unknown operation": {mdsSessionReply(99, 0)},
-		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(mds.SessionOpen, 0).Data}},
+		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(mdsproto.SessionOpen, 0).Data}},
 		"capability":        {{Type: 0x310, Version: 1, CompatVersion: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -393,10 +393,10 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	peer.sessions.Store(true)
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour, MaxEvents: 1})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	s := (<-pending).session
-	peer.send(t, mdsSessionReply(mds.SessionRecallState, 0))
-	peer.send(t, mdsSessionReply(mds.SessionRecallState, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRecallState, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRecallState, 0))
 	<-s.Done()
 	if s.Status().State != MDSSessionLost || !errors.Is(m.session.Err(), ErrMDSSessionOverflow) {
 		t.Fatal("overflow must fail the connection", s.Status(), m.session.Err())

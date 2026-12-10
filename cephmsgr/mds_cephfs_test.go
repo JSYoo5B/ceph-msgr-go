@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -90,18 +90,18 @@ func cephfsOpen(t *testing.T) (*control.Client, *MDSConnection, *MDSSession, *md
 	peer := <-peers
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	open := peer.next(t)
-	got, err := mds.DecodeClientSession(message.Message{Type: open.Type, Version: 1, CompatVersion: 1, Front: open.Front[:mds.SessionHeadBytes]}, 0)
+	got, err := mdsproto.DecodeClientSession(message.Message{Type: open.Type, Version: 1, CompatVersion: 1, Front: open.Front[:mdsproto.SessionHeadBytes]}, 0)
 	_ = got
-	if err != nil || !bytes.Contains(open.Front, append([]byte{8, 0, 0, 0}, mds.CephFSClientFeatures...)) {
+	if err != nil || !bytes.Contains(open.Front, append([]byte{8, 0, 0, 0}, mdsproto.CephFSClientFeatures...)) {
 		t.Fatal("CephFS REQUEST_OPEN did not declare the CephFS feature set", err)
 	}
-	reply := mdsSessionV7(mds.SessionOpen, 0, nil, 0, false)
+	reply := mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false)
 	peer.send(t, reply)
 	result := <-pending
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	return c, m, result.session, peer, ctx
 }
 
@@ -136,7 +136,7 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := peer.next(t)
-	wireRequest, err := mds.DecodeClientRequest(sent, 0)
+	wireRequest, err := mdsproto.DecodeClientRequest(sent, 0)
 	if err != nil || sent.Transaction != call.Transaction() || wireRequest.Op != MDSOpLookup || wireRequest.OldestClientTID != call.Transaction() || wireRequest.Path.Path != "file" || wireRequest.Stamp == (MDSTime{}) {
 		t.Fatal("request wire", wireRequest, err)
 	}
@@ -150,9 +150,9 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	}
 	// Unsafe then safe on a write; the second request reports the older TID.
 	mkdir, _ := s.Submit(ctx, MDSRequest{Op: MDSOpMkdir, Path: MDSFilePath{Ino: 1, Path: "d"}})
-	sentMkdir, _ := mds.DecodeClientRequest(peer.next(t), 0)
+	sentMkdir, _ := mdsproto.DecodeClientRequest(peer.next(t), 0)
 	rename, _ := s.Submit(ctx, MDSRequest{Op: MDSOpRename, Path: MDSFilePath{Ino: 1, Path: "a"}, Path2: MDSFilePath{Ino: 1, Path: "b"}})
-	sentRename, _ := mds.DecodeClientRequest(peer.next(t), 0)
+	sentRename, _ := mdsproto.DecodeClientRequest(peer.next(t), 0)
 	if sentMkdir.OldestClientTID != mkdir.Transaction() || sentRename.OldestClientTID != mkdir.Transaction() {
 		t.Fatal("oldest client TID", sentMkdir.OldestClientTID, sentRename.OldestClientTID)
 	}
@@ -206,9 +206,9 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 
 func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	_, _, s, peer, ctx := cephfsOpen(t)
-	grant := mds.EncodeCaps(mds.Caps{Op: mds.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
+	grant := mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
 	peer.send(t, grant)
-	peer.send(t, mds.EncodeLease(mds.Lease{Action: mds.LeaseRevoke, Mask: 1, Ino: 1, First: 2, Last: mds.NoSnap, Seq: 4, DentryName: "f"}))
+	peer.send(t, mdsproto.EncodeLease(mdsproto.Lease{Action: mdsproto.LeaseRevoke, Mask: 1, Ino: 1, First: 2, Last: mdsproto.NoSnap, Seq: 4, DentryName: "f"}))
 	q := wire.Encoder{}
 	q.U64(1)
 	q.U64(0)
@@ -220,7 +220,7 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	quota.U64(0)
 	q.Struct(1, 1, quota.Data)
 	peer.send(t, message.Message{Type: ceph.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data})
-	ack := mds.EncodeCaps(mds.Caps{Op: mds.CapOpFlushAck, Ino: 0x10000000001, CapID: 3, Dirty: 1, Files: -1, Subdirs: -1}, 77)
+	ack := mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpFlushAck, Ino: 0x10000000001, CapID: 3, Dirty: 1, Files: -1, Subdirs: -1}, 77)
 	peer.send(t, ack)
 	for i, check := range []func(MDSSessionEvent) bool{
 		func(e MDSSessionEvent) bool {
@@ -243,7 +243,7 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	if err := s.SendCaps(ctx, MDSCaps{Op: MDSCapOpUpdate, Ino: 0x10000000001, CapID: 3, Caps: 0x15, Files: -1, Subdirs: -1}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := mds.DecodeCaps(peer.next(t), 0); err != nil || got.Op != MDSCapOpUpdate || got.Caps != 0x15 {
+	if got, err := mdsproto.DecodeCaps(peer.next(t), 0); err != nil || got.Op != MDSCapOpUpdate || got.Caps != 0x15 {
 		t.Fatal(got, err)
 	}
 	if err := s.SendCaps(ctx, MDSCaps{Op: MDSCapOpGrant}, 0); err == nil {
@@ -252,27 +252,27 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	if err := s.ReleaseCaps(ctx, []MDSCapItem{{Ino: 1, CapID: 3, MigrateSeq: 0, IssueSeq: 1}}, 12); err != nil {
 		t.Fatal(err)
 	}
-	if items, barrier, err := mds.DecodeCapRelease(peer.next(t), 0); err != nil || barrier != 12 || len(items) != 1 {
+	if items, barrier, err := mdsproto.DecodeCapRelease(peer.next(t), 0); err != nil || barrier != 12 || len(items) != 1 {
 		t.Fatal(items, barrier, err)
 	}
 	if err := s.SendLease(ctx, MDSLease{Action: MDSLeaseRelease, Ino: 1, Seq: 4, DentryName: "f"}); err != nil {
 		t.Fatal(err)
 	}
-	if lease, err := mds.DecodeLease(peer.next(t), 0); err != nil || lease.Action != MDSLeaseRelease {
+	if lease, err := mdsproto.DecodeLease(peer.next(t), 0); err != nil || lease.Action != MDSLeaseRelease {
 		t.Fatal(lease, err)
 	}
 	// A push while closing raises the sequence; REQUEST_CLOSE is resent.
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	if request := mdsSessionNext(t, peer, mds.SessionRequestClose); request.Sequence != 4 {
+	if request := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); request.Sequence != 4 {
 		t.Fatal("close sequence", request)
 	}
 	mdsWaitState(t, s, MDSSessionClosing)
 	peer.send(t, grant)
-	if request := mdsSessionNext(t, peer, mds.SessionRequestClose); request.Sequence != 5 {
+	if request := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); request.Sequence != 5 {
 		t.Fatal("close resend sequence", request)
 	}
-	peer.send(t, mdsSessionReply(mds.SessionClose, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +297,11 @@ func TestCephFSProtocolViolationsAndFeatureGates(t *testing.T) {
 			return []message.Message{cephfsReply(MDSOpGetattr, tid, 0, false, nil), {Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
 		},
 		"client cap op": func(uint64) []message.Message {
-			return []message.Message{mds.EncodeCaps(mds.Caps{Op: mds.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
+			return []message.Message{mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
 		},
-		"cap release from MDS": func(uint64) []message.Message { m, _ := mds.EncodeCapRelease(nil, 0); return []message.Message{m} },
+		"cap release from MDS": func(uint64) []message.Message { m, _ := mdsproto.EncodeCapRelease(nil, 0); return []message.Message{m} },
 		"client lease action": func(uint64) []message.Message {
-			return []message.Message{mds.EncodeLease(mds.Lease{Action: mds.LeaseRelease})}
+			return []message.Message{mdsproto.EncodeLease(mdsproto.Lease{Action: mdsproto.LeaseRelease})}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -373,7 +373,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	peer3 := <-peers
 	pending := mdsStartSession(m3, ctx3, MDSSessionOptions{RenewInterval: time.Hour})
 	peer3.next(t)
-	e := mdsSessionHead(mds.SessionOpen, 0)
+	e := mdsSessionHead(mdsproto.SessionOpen, 0)
 	e.U32(0)
 	e.Bytes([]byte{0xff, 0x01, 0, 0, 0, 0, 0, 0})
 	metric := wire.Encoder{}
@@ -396,7 +396,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := peer4.next(t)
-	got, err := mds.DecodeClientRequest(sent, 0)
+	got, err := mdsproto.DecodeClientRequest(sent, 0)
 	if err != nil || !bytes.Equal(sent.Data, []byte{0, 1, 2}) || !bytes.Equal(got.Data, []byte{0, 1, 2}) || got.Path2.Path != "user.k" {
 		t.Fatal("request data segment", got, err)
 	}
@@ -427,13 +427,13 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	first := <-peers
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	first.next(t)
-	first.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	first.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	opened := <-pending
 	if opened.err != nil {
 		t.Fatal(opened.err)
 	}
 	s := opened.session
-	mdsSessionNext(t, first, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, first, mdsproto.SessionRequestRenewCaps)
 	call, err := s.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -471,8 +471,8 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	}
 	closed := make(chan error, 1)
 	go func() { closed <- s.Close(ctx) }()
-	mdsSessionNext(t, second, mds.SessionRequestClose)
-	second.send(t, mdsSessionReply(mds.SessionClose, 0))
+	mdsSessionNext(t, second, mdsproto.SessionRequestClose)
+	second.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	if err := <-closed; err != nil {
 		t.Fatal(err)
 	}
@@ -480,13 +480,13 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 
 func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 	c, _, s, peer, ctx := cephfsOpen(t)
-	if got := MDSClientFeatures(c); !bytes.Equal(got, mds.CephFSClientFeatures) || !bytes.Equal(MDSSessionClientFeatures(), mds.ClientFeatures) {
+	if got := MDSClientFeatures(c); !bytes.Equal(got, mdsproto.CephFSClientFeatures) || !bytes.Equal(MDSSessionClientFeatures(), mdsproto.ClientFeatures) {
 		t.Fatal("declared feature accessors", got)
 	}
 	if err := s.FlushJournal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if flush := mdsSessionNext(t, peer, mds.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
+	if flush := mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
 		t.Fatal("REQUEST_FLUSH_MDLOG", flush)
 	}
 	call, err := s.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
@@ -494,9 +494,9 @@ func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer.next(t)
-	peer.send(t, mds.EncodeLease(mds.Lease{Action: mds.LeaseRevoke, Ino: 1, Seq: 1, DentryName: "a"}))
+	peer.send(t, mdsproto.EncodeLease(mdsproto.Lease{Action: mdsproto.LeaseRevoke, Ino: 1, Seq: 1, DentryName: "a"}))
 	peer.send(t, cephfsReply(MDSOpGetattr, call.Transaction(), 0, true, nil))
-	peer.send(t, mdsSessionReply(mds.SessionRecallState, 0))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRecallState, 0))
 	lease, err := s.Next(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -528,12 +528,12 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		peer := <-peers
 		pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 		peer.next(t)
-		peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+		peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 		got := <-pending
 		if got.err != nil {
 			t.Fatal(got.err)
 		}
-		mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+		mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 		return got.session, peer
 	}
 	s0, p0 := open(MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
@@ -551,7 +551,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		t.Fatal(err)
 	}
 	originalFrame := p0.next(t)
-	original, err := mds.DecodeClientRequest(originalFrame, 0)
+	original, err := mdsproto.DecodeClientRequest(originalFrame, 0)
 	if err != nil || original.Retry != 3 || original.Forward != 1 || !bytes.Equal(original.Data, request.Data) {
 		t.Fatal("source request did not carry the intended retried payload", original, err)
 	}
@@ -572,7 +572,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		t.Fatal(err)
 	}
 	resentFrame := p1.next(t)
-	wireRequest, err := mds.DecodeClientRequest(resentFrame, 0)
+	wireRequest, err := mdsproto.DecodeClientRequest(resentFrame, 0)
 	// Pinned Client.cc:2854 resets retry_attempt on forward; its native
 	// request builder at :2805 encodes zero before incrementing that counter.
 	want := original
@@ -596,12 +596,12 @@ func TestCephFSCompletedCreateConversion(t *testing.T) {
 		want    bool
 	}{
 		{MDSRequest{Op: MDSOpMkdir, Retry: 1, Flags: MDSRequestFlagWantDentry}, MDSOpLookup, true},
-		{MDSRequest{Op: mds.OpMknod, Retry: 2}, MDSOpGetattr, true},
-		{MDSRequest{Op: mds.OpSymlink, Retry: 1, Flags: MDSRequestFlagWantDentry}, MDSOpLookup, true},
+		{MDSRequest{Op: mdsproto.OpMknod, Retry: 2}, MDSOpGetattr, true},
+		{MDSRequest{Op: mdsproto.OpSymlink, Retry: 1, Flags: MDSRequestFlagWantDentry}, MDSOpLookup, true},
 		{MDSRequest{Op: MDSOpMkdir, Retry: 1, Flags: MDSRequestFlagWantDentry}, MDSOpGetattr, false},
 		{MDSRequest{Op: MDSOpMkdir, Retry: 1}, MDSOpLookup, false},
 		{MDSRequest{Op: MDSOpMkdir, Flags: MDSRequestFlagWantDentry}, MDSOpLookup, false},
-		{MDSRequest{Op: MDSOpMkdir, Retry: 1, Flags: MDSRequestFlagWantDentry | mds.RequestFlagReplay}, MDSOpLookup, false},
+		{MDSRequest{Op: MDSOpMkdir, Retry: 1, Flags: MDSRequestFlagWantDentry | mdsproto.RequestFlagReplay}, MDSOpLookup, false},
 		{MDSRequest{Op: MDSOpCreate, Retry: 1, Flags: MDSRequestFlagWantDentry}, MDSOpLookup, false},
 		{MDSRequest{Op: MDSOpRename, Retry: 1, Flags: MDSRequestFlagWantDentry}, MDSOpLookup, false},
 	} {

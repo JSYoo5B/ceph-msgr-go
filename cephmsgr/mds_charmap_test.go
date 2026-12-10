@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Synthetic MDS peers; not native evidence. The live acceptance of the
@@ -45,11 +45,11 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	}
 	c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *control.Options) { o.EnableCephFSCharmap = true })
 	got := MDSClientFeatures(c)
-	if !bytes.Equal(got, mds.CephFSCharmapClientFeatures) {
+	if !bytes.Equal(got, mdsproto.CephFSCharmapClientFeatures) {
 		t.Fatal("opt-in client reports another declaration", got)
 	}
 	got[2] = 0
-	if !bytes.Equal(MDSClientFeatures(c), mds.CephFSCharmapClientFeatures) || !bytes.Equal(mds.CephFSCharmapClientFeatures, want) {
+	if !bytes.Equal(MDSClientFeatures(c), mdsproto.CephFSCharmapClientFeatures) || !bytes.Equal(mdsproto.CephFSCharmapClientFeatures, want) {
 		t.Fatal("the reported declaration aliases the client's own")
 	}
 	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
@@ -58,17 +58,17 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	}
 	peer := <-peers
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
-	open, err := mds.DecodeClientSession(peer.next(t), 0)
-	if err != nil || open.Op != mds.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {
+	open, err := mdsproto.DecodeClientSession(peer.next(t), 0)
+	if err != nil || open.Op != mdsproto.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {
 		t.Fatal("REQUEST_OPEN does not declare the opt-in bitset", open.SupportedFeatures, err)
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	result := <-pending
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
 	s := result.session
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	// A name the stock client would fold and normalize, with its original
 	// spelling as the alternate name; and one it would not have produced.
 	for _, r := range []MDSRequest{
@@ -79,7 +79,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sent, err := mds.DecodeClientRequest(peer.next(t), 0)
+		sent, err := mdsproto.DecodeClientRequest(peer.next(t), 0)
 		if err != nil || sent.Op != r.Op || sent.Path.Path != r.Path.Path || !bytes.Equal(sent.AlternateName, r.AlternateName) {
 			t.Fatalf("the library changed the caller's name or alternate name: %q %q %v", sent.Path.Path, sent.AlternateName, err)
 		}

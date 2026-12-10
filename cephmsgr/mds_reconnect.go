@@ -10,13 +10,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Reconnect state supplied by the caller's capability cache.
 type (
-	MDSCapReconnect   = mds.CapReconnect
-	MDSRealmReconnect = mds.RealmReconnect
+	MDSCapReconnect   = mdsproto.CapReconnect
+	MDSRealmReconnect = mdsproto.RealmReconnect
 )
 
 // ErrMDSSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
@@ -123,7 +123,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 		return nil, nil, ErrMDSSessionActive
 	}
 	features := status.Open.SupportedFeatures
-	if !mds.FeatureBitsetHas(features, ceph.CephFSFeatureMultiReconnect) {
+	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureMultiReconnect) {
 		return nil, nil, ErrMDSRequestFeatures
 	}
 	resends, err := resubmissions(previous, state.Resubmit)
@@ -226,7 +226,7 @@ func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]m
 	var total uint64
 	for _, flush := range chosen {
 		caps := flush.Caps
-		if caps.Op != mds.CapOpUpdate && caps.Op != mds.CapOpFlushSnap {
+		if caps.Op != mdsproto.CapOpUpdate && caps.Op != mdsproto.CapOpFlushSnap {
 			return nil, errors.New("ceph: MDS reconnect cap flush must be UPDATE or FLUSHSNAP")
 		}
 		if caps.Ino == 0 || caps.Dirty == 0 || flush.FlushTID == 0 || seen[flush.FlushTID] ||
@@ -281,9 +281,9 @@ func resubmissions(previous *MDSSession, chosen []*MDSRequestCall) ([]resubmissi
 		request.Retry++
 		request.Releases = nil
 		if first != nil && !first.Safe {
-			request.Flags |= mds.RequestFlagReplay
+			request.Flags |= mdsproto.RequestFlagReplay
 			if first.IsTarget {
-				if trace, err := mds.DecodeTrace(first.Trace, first.IsDentry, true); err == nil && trace.Target != nil {
+				if trace, err := mdsproto.DecodeTrace(first.Trace, first.IsDentry, true); err == nil && trace.Target != nil {
 					request.ino = trace.Target.Ino
 				}
 			}
@@ -299,7 +299,7 @@ func resubmissions(previous *MDSSession, chosen []*MDSRequestCall) ([]resubmissi
 func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message, error) {
 	// These are exchange-wide collection bounds, not per-fragment allowances.
 	// Refuse before cloning, sorting or materializing any encoded message.
-	if len(state.Caps) > mds.MaxReconnectCaps || len(state.Realms) > mds.MaxReconnectRealms {
+	if len(state.Caps) > mdsproto.MaxReconnectCaps || len(state.Realms) > mdsproto.MaxReconnectRealms {
 		return nil, fmt.Errorf("ceph: MDS reconnect state exceeds collection limits: %w", messenger.ErrLimitExceeded)
 	}
 	if state.MaxMessageSize != 0 {
@@ -325,12 +325,12 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 	// Per-message codec checks cannot catch duplicates split across chunks.
 	for i := 1; i < len(caps); i++ {
 		if caps[i-1].Ino == caps[i].Ino {
-			return nil, fmt.Errorf("ceph: duplicate MDS reconnect inode: %w", errors.Join(messenger.ErrLimitExceeded, mds.ErrRequest))
+			return nil, fmt.Errorf("ceph: duplicate MDS reconnect inode: %w", errors.Join(messenger.ErrLimitExceeded, mdsproto.ErrRequest))
 		}
 	}
 	var messages []message.Message
 	emit := func(chunk []MDSCapReconnect, realms []MDSRealmReconnect, more bool) error {
-		message, err := mds.EncodeReconnect(chunk, realms, more)
+		message, err := mdsproto.EncodeReconnect(chunk, realms, more)
 		if err != nil {
 			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))
 		}

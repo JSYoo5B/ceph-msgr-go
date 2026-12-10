@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -436,7 +436,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("live MDSMap lacks the native active daemon", fresh.MDS.GID)
 		}
 		d := m.Daemons[i]
-		if d.Name != fresh.MDS.Name || d.Rank != 0 || d.State != mds.StateActive || d.Incarnation != *incarnation.MDS.Incarnation {
+		if d.Name != fresh.MDS.Name || d.Rank != 0 || d.State != mdsproto.StateActive || d.Incarnation != *incarnation.MDS.Incarnation {
 			t.Fatalf("live MDSMap daemon differs from the native active rank: %+v", d)
 		}
 		endpoint, err := netip.ParseAddrPort(fresh.MDS.Endpoint)
@@ -1326,8 +1326,8 @@ func TestMDSSessionNativeOpenImages(t *testing.T) {
 	if len(header) != 41 || header[16] != 22 || header[20] != 7 || header[37] != 1 {
 		t.Fatal("native OPEN vector header differs", hex.EncodeToString(header))
 	}
-	open, err := mds.DecodeClientSession(message.Message{Type: 22, Priority: 127, Version: 7, CompatVersion: 1, Front: front}, 0)
-	if err != nil || open.Op != mds.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
+	open, err := mdsproto.DecodeClientSession(message.Message{Type: 22, Priority: 127, Version: 7, CompatVersion: 1, Front: front}, 0)
+	if err != nil || open.Op != mdsproto.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
 		t.Fatal("native OPEN vector feature images differ from the acceptance constants", open, err)
 	}
 	if got := nativeFeatureBits(cephmsgr.MDSSessionClientFeatures()); got != "0x00000000000005ff" {

@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -167,7 +167,7 @@ func decodeSplitCutFrame(p []byte) *splitCutFrame {
 	if m.Type != ceph.ClientReconnectMessage {
 		return out
 	}
-	caps, _, more, err := mds.DecodeReconnect(m, 1<<20)
+	caps, _, more, err := mdsproto.DecodeReconnect(m, 1<<20)
 	if err != nil {
 		out.Error = err.Error()
 		return out
@@ -342,12 +342,12 @@ func splitCutTestFrames(t *testing.T) (first, second, other, control []byte) {
 		}
 		return b.Bytes()
 	}
-	var caps []mds.CapReconnect
+	var caps []mdsproto.CapReconnect
 	for i := range 30 {
-		caps = append(caps, mds.CapReconnect{Ino: 0x10000000001 + uint64(i), Path: strings.Repeat("s", 225), PathBase: 0x10000000000})
+		caps = append(caps, mdsproto.CapReconnect{Ino: 0x10000000001 + uint64(i), Path: strings.Repeat("s", 225), PathBase: 0x10000000000})
 	}
-	reconnect := func(seq uint64, chunk []mds.CapReconnect, more bool) []byte {
-		m, err := mds.EncodeReconnect(chunk, nil, more)
+	reconnect := func(seq uint64, chunk []mdsproto.CapReconnect, more bool) []byte {
+		m, err := mdsproto.EncodeReconnect(chunk, nil, more)
 		if err != nil {
 			t.Fatal(err)
 		}

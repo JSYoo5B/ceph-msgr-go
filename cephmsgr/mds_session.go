@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 var (
@@ -64,28 +64,28 @@ func (s MDSSessionState) terminal() bool { return s >= MDSSessionClosed }
 
 // Raw MClientSession operations delivered as events.
 const (
-	MDSSessionOpOpen          = mds.SessionOpen
-	MDSSessionOpStale         = mds.SessionStale
-	MDSSessionOpRecallState   = mds.SessionRecallState
-	MDSSessionOpFlushMessage  = mds.SessionFlushMessage
-	MDSSessionOpForceReadOnly = mds.SessionForceReadOnly
+	MDSSessionOpOpen          = mdsproto.SessionOpen
+	MDSSessionOpStale         = mdsproto.SessionStale
+	MDSSessionOpRecallState   = mdsproto.SessionRecallState
+	MDSSessionOpFlushMessage  = mdsproto.SessionFlushMessage
+	MDSSessionOpForceReadOnly = mdsproto.SessionForceReadOnly
 )
 
 // MDSSessionClientFeatures is the CephFS client feature bitset a session
 // declares without EnableCephFS: bits 0-8 and 10 (raw little-endian
 // feature_bitset_t).
-func MDSSessionClientFeatures() []byte { return slices.Clone(mds.ClientFeatures) }
+func MDSSessionClientFeatures() []byte { return slices.Clone(mdsproto.ClientFeatures) }
 
 // MDSCephFSClientFeatures is the bitset an EnableCephFS session declares:
 // bits 0-10, 12, 13, 15 and 18-20 (0x1cb7ff in native `session ls`). DELEG_INO
 // (13) is decode only: it selects the openc_response_t create-reply extra and
 // enables no asynchronous directory operation.
-func MDSCephFSClientFeatures() []byte { return slices.Clone(mds.CephFSClientFeatures) }
+func MDSCephFSClientFeatures() []byte { return slices.Clone(mdsproto.CephFSClientFeatures) }
 
 // MDSCephFSCharmapClientFeatures is the bitset an EnableCephFS session
 // declares with EnableCephFSCharmap: MDSCephFSClientFeatures plus CHARMAP
 // (22), 0x5cb7ff in native `session ls`.
-func MDSCephFSCharmapClientFeatures() []byte { return slices.Clone(mds.CephFSCharmapClientFeatures) }
+func MDSCephFSCharmapClientFeatures() []byte { return slices.Clone(mdsproto.CephFSCharmapClientFeatures) }
 
 // MDSClientFeatures is the exact bitset this client declares in REQUEST_OPEN.
 // It is fixed by the selected profile and cannot be widened by the caller.
@@ -96,16 +96,16 @@ func MDSClientFeatures(owner *control.Client) []byte {
 func (c *clientRef) mdsClientFeatures() []byte {
 	switch {
 	case c.options.EnableCephFSCharmap:
-		return mds.CephFSCharmapClientFeatures
+		return mdsproto.CephFSCharmapClientFeatures
 	case c.options.EnableCephFS:
-		return mds.CephFSClientFeatures
+		return mdsproto.CephFSClientFeatures
 	}
-	return mds.ClientFeatures
+	return mdsproto.ClientFeatures
 }
 
 // MDSFeatureBitsetHas tests one bit in a raw feature_bitset_t byte image, such
 // as MDSSessionOpenInfo.SupportedFeatures or MDSMap.RequiredClientFeatures.
-func MDSFeatureBitsetHas(raw []byte, bit uint) bool { return mds.FeatureBitsetHas(raw, bit) }
+func MDSFeatureBitsetHas(raw []byte, bit uint) bool { return mdsproto.FeatureBitsetHas(raw, bit) }
 
 // MDSCapAuth is one raw MDS capability grant reported in the session OPEN.
 // UID -1 is MDS_AUTH_UID_ANY. The library enforces none of these grants.
@@ -237,7 +237,7 @@ type MDSSession struct {
 	// uuid is the client metadata "uuid" this session opened with, which
 	// Reclaim refuses to target; reclaim holds the one pending reclaim wait.
 	uuid    string
-	reclaim chan mds.ReclaimReply
+	reclaim chan mdsproto.ReclaimReply
 	// reclaimUncertain is set when a reclaim wait ended without its reply. The
 	// reply carries no request identity, so a late one could not be told from
 	// the answer to a new reclaim; further reclaims on this session are refused.

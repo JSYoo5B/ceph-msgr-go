@@ -11,7 +11,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -23,47 +23,47 @@ import (
 
 // Cache and migrator message content (internal/proto/mds).
 type (
-	MDSDirFrag              = mds.DirFrag
-	MDSEntityName           = mds.EntityName
-	MDSMetaReqID            = mds.MetaReqID
-	MDSAuthority            = mds.Authority
-	MDSBackpointer          = mds.Backpointer
-	MDSSubtreeBounds        = mds.SubtreeBounds
-	MDSResolve              = mds.Resolve
-	MDSResolveCommit        = mds.ResolveCommit
-	MDSResolveAck           = mds.ResolveAck
-	MDSCacheRejoin          = mds.CacheRejoin
-	MDSDiscover             = mds.Discover
-	MDSDiscoverReply        = mds.DiscoverReply
-	MDSDirUpdate            = mds.DirUpdate
-	MDSExpireInode          = mds.ExpireInode
-	MDSExpireDir            = mds.ExpireDir
-	MDSExpireDentry         = mds.ExpireDentry
-	MDSExpireDentries       = mds.ExpireDentries
-	MDSExpireRealm          = mds.ExpireRealm
-	MDSCacheExpire          = mds.CacheExpire
-	MDSDentryUnlink         = mds.DentryUnlink
-	MDSDentryLink           = mds.DentryLink
-	MDSFragmentNotify       = mds.FragmentNotify
-	MDSFragmentNotifyAck    = mds.FragmentNotifyAck
-	MDSFindIno              = mds.FindIno
-	MDSFindInoReply         = mds.FindInoReply
-	MDSOpenIno              = mds.OpenIno
-	MDSOpenInoReply         = mds.OpenInoReply
-	MDSSnapUpdate           = mds.SnapUpdate
-	MDSExportDirDiscover    = mds.ExportDirDiscover
-	MDSExportDirDiscoverAck = mds.ExportDirDiscoverAck
-	MDSExportDirCancel      = mds.ExportDirCancel
-	MDSExportDirPrep        = mds.ExportDirPrep
-	MDSExportDirPrepAck     = mds.ExportDirPrepAck
-	MDSExportDir            = mds.ExportDir
-	MDSExportDirAck         = mds.ExportDirAck
-	MDSExportDirNotify      = mds.ExportDirNotify
-	MDSExportDirNotifyAck   = mds.ExportDirNotifyAck
-	MDSExportDirFinish      = mds.ExportDirFinish
-	MDSExportCaps           = mds.ExportCaps
-	MDSExportCapsAck        = mds.ExportCapsAck
-	MDSGatherCaps           = mds.GatherCaps
+	MDSDirFrag              = mdsproto.DirFrag
+	MDSEntityName           = mdsproto.EntityName
+	MDSMetaReqID            = mdsproto.MetaReqID
+	MDSAuthority            = mdsproto.Authority
+	MDSBackpointer          = mdsproto.Backpointer
+	MDSSubtreeBounds        = mdsproto.SubtreeBounds
+	MDSResolve              = mdsproto.Resolve
+	MDSResolveCommit        = mdsproto.ResolveCommit
+	MDSResolveAck           = mdsproto.ResolveAck
+	MDSCacheRejoin          = mdsproto.CacheRejoin
+	MDSDiscover             = mdsproto.Discover
+	MDSDiscoverReply        = mdsproto.DiscoverReply
+	MDSDirUpdate            = mdsproto.DirUpdate
+	MDSExpireInode          = mdsproto.ExpireInode
+	MDSExpireDir            = mdsproto.ExpireDir
+	MDSExpireDentry         = mdsproto.ExpireDentry
+	MDSExpireDentries       = mdsproto.ExpireDentries
+	MDSExpireRealm          = mdsproto.ExpireRealm
+	MDSCacheExpire          = mdsproto.CacheExpire
+	MDSDentryUnlink         = mdsproto.DentryUnlink
+	MDSDentryLink           = mdsproto.DentryLink
+	MDSFragmentNotify       = mdsproto.FragmentNotify
+	MDSFragmentNotifyAck    = mdsproto.FragmentNotifyAck
+	MDSFindIno              = mdsproto.FindIno
+	MDSFindInoReply         = mdsproto.FindInoReply
+	MDSOpenIno              = mdsproto.OpenIno
+	MDSOpenInoReply         = mdsproto.OpenInoReply
+	MDSSnapUpdate           = mdsproto.SnapUpdate
+	MDSExportDirDiscover    = mdsproto.ExportDirDiscover
+	MDSExportDirDiscoverAck = mdsproto.ExportDirDiscoverAck
+	MDSExportDirCancel      = mdsproto.ExportDirCancel
+	MDSExportDirPrep        = mdsproto.ExportDirPrep
+	MDSExportDirPrepAck     = mdsproto.ExportDirPrepAck
+	MDSExportDir            = mdsproto.ExportDir
+	MDSExportDirAck         = mdsproto.ExportDirAck
+	MDSExportDirNotify      = mdsproto.ExportDirNotify
+	MDSExportDirNotifyAck   = mdsproto.ExportDirNotifyAck
+	MDSExportDirFinish      = mdsproto.ExportDirFinish
+	MDSExportCaps           = mdsproto.ExportCaps
+	MDSExportCapsAck        = mdsproto.ExportCapsAck
+	MDSGatherCaps           = mdsproto.GatherCaps
 )
 
 // Message types of the cache and migrator messages, and of MMDSMap.
@@ -102,23 +102,23 @@ const (
 
 // MMDSCacheRejoin ops.
 const (
-	MDSCacheRejoinWeak   = mds.CacheRejoinWeak
-	MDSCacheRejoinStrong = mds.CacheRejoinStrong
-	MDSCacheRejoinAck    = mds.CacheRejoinAck
+	MDSCacheRejoinWeak   = mdsproto.CacheRejoinWeak
+	MDSCacheRejoinStrong = mdsproto.CacheRejoinStrong
+	MDSCacheRejoinAck    = mdsproto.CacheRejoinAck
 )
 
 // MDSPeerContent holds exactly one decoded cache or migrator message.
-type MDSPeerContent = mds.PeerMessage
+type MDSPeerContent = mdsproto.PeerMessage
 
 var (
 	// ErrMDSPeerContent refuses MDS-peer content the pinned encoder could
 	// not have written, or an outbound message with not exactly one field
 	// set; nothing was sent. A received message the decoder refuses this
 	// way ends its session (ErrMalformedMessage).
-	ErrMDSPeerContent = mds.ErrPeerMessageContent
+	ErrMDSPeerContent = mdsproto.ErrPeerMessageContent
 	// ErrMDSPeerVersion identifies an MDS-peer message whose header version
 	// is not the one the pinned encoder writes.
-	ErrMDSPeerVersion = mds.ErrPeerMessageVersion
+	ErrMDSPeerVersion = mdsproto.ErrPeerMessageVersion
 )
 
 // MDSPeerIdentity is what an MDS peer's current session established. It
@@ -189,14 +189,14 @@ type mdsPeerDecoded struct {
 func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (any, error) {
 		if m.Type == ceph.MDSMapMessage {
-			decoded, err := mds.DecodeMDSMapMessage(m, limit)
+			decoded, err := mdsproto.DecodeMDSMapMessage(m, limit)
 			if err != nil {
 				return nil, malformed(err)
 			}
 			update := publicMDSMap(decoded, -1, 0)
 			return &mdsPeerDecoded{mdsMap: &update}, nil
 		}
-		p, known, err := mds.DecodePeerMessage(m, limit)
+		p, known, err := mdsproto.DecodePeerMessage(m, limit)
 		if err != nil {
 			return nil, malformed(err)
 		}
@@ -327,9 +327,9 @@ func (o MDSPeerOutbound) encode(limit uint32) (message.Message, error) {
 	case n != 1:
 		return message.Message{}, fmt.Errorf("%w: an outbound MDS-peer message needs exactly one field, %d set", ErrMDSPeerContent, n)
 	case o.Content != nil:
-		return mds.EncodePeerMessage(*o.Content, limit)
+		return mdsproto.EncodePeerMessage(*o.Content, limit)
 	case o.MDSMap != nil:
-		return mds.EncodeMDSMapMessage(o.MDSMap.FSID, o.MDSMap.Map, o.MDSMap.FSName, limit)
+		return mdsproto.EncodeMDSMapMessage(o.MDSMap.FSID, o.MDSMap.Map, o.MDSMap.FSName, limit)
 	}
 	r := o.Raw
 	return message.Message{Transaction: r.Transaction, Type: r.Type, Priority: r.Priority, Version: r.Version,

@@ -19,7 +19,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -311,7 +311,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 
 	// An MMDSMap is decoded on receipt.
-	decoded, err := mds.DecodeMDSMapMessage(testMDSMap(t, 9), 0)
+	decoded, err := mdsproto.DecodeMDSMapMessage(testMDSMap(t, 9), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -734,10 +734,10 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	// features and answered by OPEN on the generation it arrived in.
 	pending := clienttest.Go(func() (*MDSSession, error) { return m.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}) })
 	in := nextClient(t, s)
-	if in.Session == nil || in.Session.Op != mds.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
+	if in.Session == nil || in.Session.Op != mdsproto.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
 		t.Fatalf("REQUEST_OPEN %+v", in)
 	}
-	open := MDSClientOutbound{Session: &MDSSessionMessage{Op: mds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mds.NoOldestClientTID}}
+	open := MDSClientOutbound{Session: &MDSSessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}
 	if _, err := in.Reply(ctx, open); err != nil {
 		t.Fatal(err)
 	}
@@ -745,7 +745,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if opened.Err != nil {
 		t.Fatal(opened.Err)
 	}
-	if renew := nextClient(t, s); renew.Session == nil || renew.Session.Op != mds.SessionRequestRenewCaps {
+	if renew := nextClient(t, s); renew.Session == nil || renew.Session.Op != mdsproto.SessionRequestRenewCaps {
 		t.Fatalf("first renewal %+v", renew)
 	}
 
@@ -849,7 +849,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := s.link.Identity()
-	v5, err := mds.EncodeReconnect(nil, nil, false)
+	v5, err := mdsproto.EncodeReconnect(nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -868,7 +868,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	}
 	pending := clienttest.Go(func() (*MDSSession, error) { return m.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}) })
 	in := nextClient(t, s)
-	if _, err := in.Reply(ctx, MDSClientOutbound{Session: &MDSSessionMessage{Op: mds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mds.NoOldestClientTID}}); err != nil {
+	if _, err := in.Reply(ctx, MDSClientOutbound{Session: &MDSSessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}); err != nil {
 		t.Fatal(err)
 	}
 	if opened := <-pending; opened.Err != nil {
@@ -888,7 +888,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	// A refused OPEN without MULTI_RECONNECT leaves the record.
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	without := MDSClientOutbound{Session: &MDSSessionMessage{Op: mds.SessionOpen, SupportedFeatures: []byte{0xff, 0x0f, 0, 0, 0, 0, 0, 0}, OldestClientTID: mds.NoOldestClientTID}}
+	without := MDSClientOutbound{Session: &MDSSessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: []byte{0xff, 0x0f, 0, 0, 0, 0, 0, 0}, OldestClientTID: mdsproto.NoOldestClientTID}}
 	if _, err := s.Send(canceled, 1, without); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled OPEN", err)
 	}

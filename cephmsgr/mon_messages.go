@@ -14,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // MON-role messages: the MON-to-MON quorum and synchronization messages
@@ -290,10 +290,10 @@ func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 	case ceph.MonGetPurgedSnapsMessage:
 		return osdproto.DecodeMonGetPurgedSnaps(m, limit)
 	case ceph.RemoveSnapsMessage:
-		snaps, version, err := mds.DecodeRemoveSnaps(m, limit)
+		snaps, version, err := mdsproto.DecodeRemoveSnaps(m, limit)
 		return MonRemoveSnaps{PaxosVersion: version, Snaps: snaps}, err
 	case ceph.MDSBeaconMessage:
-		return mds.DecodeBeacon(m, limit)
+		return mdsproto.DecodeBeacon(m, limit)
 	case ceph.MgrBeaconMessage:
 		beacon, version, err := maps.DecodeMgrBeacon(m, limit)
 		return MonMgrBeacon{PaxosVersion: version, Beacon: beacon}, err
@@ -377,9 +377,9 @@ func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, er
 	case OSDMarkMeDown:
 		return osdproto.EncodeOSDMarkMeDown(m, limit)
 	case MDSBeacon:
-		return mds.EncodeBeacon(m, limit)
+		return mdsproto.EncodeBeacon(m, limit)
 	case MDSRemoveSnaps:
-		return mds.EncodeRemoveSnaps(m, limit)
+		return mdsproto.EncodeRemoveSnaps(m, limit)
 	}
 	return message.Message{}, fmt.Errorf("%w: %T", ErrMonMessageType, v)
 }

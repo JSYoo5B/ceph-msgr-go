@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Synthetic MDS peers; the REJECT reason follows pinned Tentacle
@@ -29,12 +29,12 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 		declared []byte
 		open     func(*testing.T) (*MDSConnection, *mdsTestPeer, context.Context)
 	}{
-		"session": {mds.ClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
+		"session": {mdsproto.ClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
 			_, m, peer, ctx, _ := mdsTestOpen(t)
 			peer.sessions.Store(true)
 			return m, peer, ctx
 		}},
-		"cephfs": {mds.CephFSClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
+		"cephfs": {mdsproto.CephFSClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
 			c, peers, ctx := cephfsTestClient(t)
 			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 			if err != nil {
@@ -44,7 +44,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 		}},
 		// The opt-in profile withholds every other bit the CephFS profile
 		// withholds and declares only CHARMAP in addition.
-		"cephfs-charmap": {mds.CephFSCharmapClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
+		"cephfs-charmap": {mdsproto.CephFSCharmapClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
 			c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *control.Options) { o.EnableCephFSCharmap = true })
 			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 			if err != nil {
@@ -62,21 +62,21 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 			expectOpen := func() {
 				t.Helper()
 				request := peer.next(t)
-				got, err := mds.DecodeClientSession(request, 0)
-				if err != nil || got.Op != mds.SessionRequestOpen || !bytes.Equal(got.SupportedFeatures, profile.declared) {
+				got, err := mdsproto.DecodeClientSession(request, 0)
+				if err != nil || got.Op != mdsproto.SessionRequestOpen || !bytes.Equal(got.SupportedFeatures, profile.declared) {
 					t.Fatal("REQUEST_OPEN changed its fixed feature declaration", got.Op, got.SupportedFeatures, err)
 				}
 			}
 			withheld := 0
 			for bit := uint(0); bit < 64; bit++ {
-				if mds.FeatureBitsetHas(profile.declared, bit) {
+				if mdsproto.FeatureBitsetHas(profile.declared, bit) {
 					continue
 				}
 				withheld++
 				pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 				expectOpen()
 				reason := fmt.Sprintf("missing required features '0x%016x'", uint64(1)<<bit)
-				peer.send(t, mdsSessionV7(mds.SessionReject, 0, map[string]string{"error_string": reason}, 0, false))
+				peer.send(t, mdsSessionV7(mdsproto.SessionReject, 0, map[string]string{"error_string": reason}, 0, false))
 				got := <-pending
 				var rejected *MDSSessionRejectedError
 				if got.session != nil || !errors.As(got.err, &rejected) || rejected.Reason != reason || rejected.Blocklisted || rejected.Flags != 0 {
@@ -90,7 +90,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 			// retry, and it still carries the unchanged declaration.
 			pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 			expectOpen()
-			peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+			peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 			if got := <-pending; got.err != nil || got.session == nil {
 				t.Fatal("open after explicit refusals", got.err)
 			}

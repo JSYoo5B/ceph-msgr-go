@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -30,13 +30,13 @@ func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *MDSConnection, pee
 	if request := peer.next(t); request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, map[string]string{}, 0, true))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true))
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	renew := mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
-	peer.send(t, mdsSessionReply(mds.SessionRenewCaps, renew.Sequence))
+	renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
+	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, renew.Sequence))
 	return got.session
 }
 
@@ -56,7 +56,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 		}{r, e}
 	}()
 	sent := peer.next(t)
-	wantFront, err := mds.EncodeReclaim("victim-uuid", mds.ReclaimReset)
+	wantFront, err := mdsproto.EncodeReclaim("victim-uuid", mdsproto.ReclaimReset)
 	if err != nil || sent.Type != ceph.ClientReclaimMessage || !bytes.Equal(sent.Front, wantFront.Front) || sent.Version != 1 || sent.Transaction != 0 {
 		t.Fatalf("reclaim wire %+v", sent)
 	}
@@ -75,7 +75,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish := peer.next(t)
-	wantFinish, _ := mds.EncodeReclaim("", mds.ReclaimFinish)
+	wantFinish, _ := mdsproto.EncodeReclaim("", mdsproto.ReclaimFinish)
 	if finish.Type != ceph.ClientReclaimMessage || !bytes.Equal(finish.Front, wantFinish.Front) {
 		t.Fatalf("finish wire %+v", finish)
 	}
@@ -143,7 +143,7 @@ func TestMDSReclaimRequiresAnOpenSessionWithTheFeature(t *testing.T) {
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{Metadata: map[string]string{"entity_id": "test"}, RenewInterval: time.Hour})
 	peer.next(t)
 	// An OPEN advertising only the low features lacks RECLAIM_CLIENT.
-	open := mdsSessionV7(mds.SessionOpen, 0, map[string]string{}, 0, true)
+	open := mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true)
 	open.Front = bytes.Replace(open.Front, []byte{8, 0, 0, 0, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0}, []byte{8, 0, 0, 0, 0xff, 0x01, 0, 0, 0, 0, 0, 0}, 1)
 	peer.send(t, open)
 	got := <-pending

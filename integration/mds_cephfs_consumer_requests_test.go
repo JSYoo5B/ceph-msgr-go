@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -340,8 +340,8 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 	vxattr := func(t *testing.T, ino uint64, name string) (string, int32) {
 		t.Helper()
-		first, _ := submit(t, "getvxattr "+name, cephmsgr.MDSRequest{Op: mds.OpGetVxattr, Path: cephmsgr.MDSFilePath{Ino: ino}, Path2: cephmsgr.MDSFilePath{Path: name}})
-		if first.Op != mds.OpGetVxattr || !first.Safe {
+		first, _ := submit(t, "getvxattr "+name, cephmsgr.MDSRequest{Op: mdsproto.OpGetVxattr, Path: cephmsgr.MDSFilePath{Ino: ino}, Path2: cephmsgr.MDSFilePath{Path: name}})
+		if first.Op != mdsproto.OpGetVxattr || !first.Safe {
 			t.Fatal("GETVXATTR reply op or safety differs", name, first.Op, first.Safe)
 		}
 		if first.Result != 0 {
@@ -371,8 +371,8 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		var pages []cephfsBlockdiffPage
 		var scan uint64
 		for len(pages) < 64 {
-			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), cephmsgr.MDSRequest{Op: mds.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
-			if first.Op != mds.OpFileBlockdiff || !first.Safe {
+			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), cephmsgr.MDSRequest{Op: mdsproto.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
+			if first.Op != mdsproto.OpFileBlockdiff || !first.Safe {
 				t.Fatal("FILE_BLOCKDIFF reply op or safety differs", first.Op, first.Safe)
 			}
 			if first.Result != 0 {

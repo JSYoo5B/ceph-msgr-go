@@ -10,33 +10,33 @@ import (
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // CephFS wire structures shared with the internal codecs. They are raw wire
 // values: the library interprets none of them as filesystem state.
 type (
-	MDSTime           = mds.Time
-	MDSFilePath       = mds.FilePath
-	MDSRequestRelease = mds.RequestRelease
-	MDSReplyCap       = mds.ReplyCap
-	MDSFileLayout     = mds.FileLayout
-	MDSFragSplit      = mds.FragSplit
-	MDSInodeStat      = mds.InodeStat
-	MDSDirStat        = mds.DirStat
-	MDSLeaseStat      = mds.LeaseStat
-	MDSTrace          = mds.Trace
-	MDSReaddirEntry   = mds.ReaddirEntry
-	MDSReaddir        = mds.Readdir
-	MDSSnapRealm      = mds.SnapRealm
-	MDSInodeRange     = mds.InodeRange
-	MDSCreateExtra    = mds.CreateExtra
+	MDSTime           = mdsproto.Time
+	MDSFilePath       = mdsproto.FilePath
+	MDSRequestRelease = mdsproto.RequestRelease
+	MDSReplyCap       = mdsproto.ReplyCap
+	MDSFileLayout     = mdsproto.FileLayout
+	MDSFragSplit      = mdsproto.FragSplit
+	MDSInodeStat      = mdsproto.InodeStat
+	MDSDirStat        = mdsproto.DirStat
+	MDSLeaseStat      = mdsproto.LeaseStat
+	MDSTrace          = mdsproto.Trace
+	MDSReaddirEntry   = mdsproto.ReaddirEntry
+	MDSReaddir        = mdsproto.Readdir
+	MDSSnapRealm      = mdsproto.SnapRealm
+	MDSInodeRange     = mdsproto.InodeRange
+	MDSCreateExtra    = mdsproto.CreateExtra
 	// MDSOptionalMetadata is the decoded option vector of an InodeStat (see
 	// MDSInodeStat.DecodeOptionalMetadata): every option raw in wire order and
 	// the typed charmap of a directory that has one.
-	MDSOptionalMetadata       = mds.OptionalMetadata
-	MDSOptionalMetadataOption = mds.OptionalMetadataOption
-	MDSCharmap                = mds.Charmap
+	MDSOptionalMetadata       = mdsproto.OptionalMetadata
+	MDSOptionalMetadataOption = mdsproto.OptionalMetadataOption
+	MDSCharmap                = mdsproto.Charmap
 )
 
 // MDSOptionalMetadataCharmap is the option kind of a directory charmap.
@@ -45,40 +45,40 @@ type (
 // such a directory (-EPERM) by a session without that feature, which only
 // control.Options.EnableCephFSCharmap declares. Name validation, normalization and
 // folding stay with the caller.
-const MDSOptionalMetadataCharmap = mds.OptionalMetadataCharmap
+const MDSOptionalMetadataCharmap = mdsproto.OptionalMetadataCharmap
 
 // Metadata operation codes and request flags (CEPH_MDS_OP_*, CEPH_MDS_FLAG_*).
 const (
-	MDSOpLookup       = mds.OpLookup
-	MDSOpGetattr      = mds.OpGetattr
-	MDSOpLookupHash   = mds.OpLookupHash
-	MDSOpLookupParent = mds.OpLookupParent
-	MDSOpLookupIno    = mds.OpLookupIno
-	MDSOpLookupName   = mds.OpLookupName
-	MDSOpSetxattr     = mds.OpSetxattr
-	MDSOpRmxattr      = mds.OpRmxattr
-	MDSOpSetlayout    = mds.OpSetlayout
-	MDSOpSetattr      = mds.OpSetattr
-	MDSOpSetFileLock  = mds.OpSetFileLock
-	MDSOpGetFileLock  = mds.OpGetFileLock
-	MDSOpSetDirLayout = mds.OpSetDirLayout
-	MDSOpMknod        = mds.OpMknod
-	MDSOpLink         = mds.OpLink
-	MDSOpUnlink       = mds.OpUnlink
-	MDSOpRename       = mds.OpRename
-	MDSOpMkdir        = mds.OpMkdir
-	MDSOpRmdir        = mds.OpRmdir
-	MDSOpSymlink      = mds.OpSymlink
-	MDSOpCreate       = mds.OpCreate
-	MDSOpOpen         = mds.OpOpen
-	MDSOpReaddir      = mds.OpReaddir
-	MDSOpLookupSnap   = mds.OpLookupSnap
-	MDSOpMksnap       = mds.OpMksnap
-	MDSOpRmsnap       = mds.OpRmsnap
-	MDSOpLssnap       = mds.OpLssnap
-	MDSOpRenamesnap   = mds.OpRenamesnap
+	MDSOpLookup       = mdsproto.OpLookup
+	MDSOpGetattr      = mdsproto.OpGetattr
+	MDSOpLookupHash   = mdsproto.OpLookupHash
+	MDSOpLookupParent = mdsproto.OpLookupParent
+	MDSOpLookupIno    = mdsproto.OpLookupIno
+	MDSOpLookupName   = mdsproto.OpLookupName
+	MDSOpSetxattr     = mdsproto.OpSetxattr
+	MDSOpRmxattr      = mdsproto.OpRmxattr
+	MDSOpSetlayout    = mdsproto.OpSetlayout
+	MDSOpSetattr      = mdsproto.OpSetattr
+	MDSOpSetFileLock  = mdsproto.OpSetFileLock
+	MDSOpGetFileLock  = mdsproto.OpGetFileLock
+	MDSOpSetDirLayout = mdsproto.OpSetDirLayout
+	MDSOpMknod        = mdsproto.OpMknod
+	MDSOpLink         = mdsproto.OpLink
+	MDSOpUnlink       = mdsproto.OpUnlink
+	MDSOpRename       = mdsproto.OpRename
+	MDSOpMkdir        = mdsproto.OpMkdir
+	MDSOpRmdir        = mdsproto.OpRmdir
+	MDSOpSymlink      = mdsproto.OpSymlink
+	MDSOpCreate       = mdsproto.OpCreate
+	MDSOpOpen         = mdsproto.OpOpen
+	MDSOpReaddir      = mdsproto.OpReaddir
+	MDSOpLookupSnap   = mdsproto.OpLookupSnap
+	MDSOpMksnap       = mdsproto.OpMksnap
+	MDSOpRmsnap       = mdsproto.OpRmsnap
+	MDSOpLssnap       = mdsproto.OpLssnap
+	MDSOpRenamesnap   = mdsproto.OpRenamesnap
 
-	MDSRequestFlagWantDentry = mds.RequestFlagWantDentry
+	MDSRequestFlagWantDentry = mdsproto.RequestFlagWantDentry
 )
 
 var (
@@ -136,7 +136,7 @@ type MDSRequest struct {
 	CallerUID, CallerGID uint32
 	OwnerUID, OwnerGID   uint32
 	GIDs                 []uint64
-	Args                 [mds.RequestArgsBytes]byte
+	Args                 [mdsproto.RequestArgsBytes]byte
 	Path, Path2          MDSFilePath
 	Releases             []MDSRequestRelease
 	AlternateName        []byte
@@ -171,11 +171,11 @@ type MDSReply struct {
 }
 
 func (r MDSReply) DecodeTrace() (MDSTrace, error) {
-	return mds.DecodeTrace(r.Trace, r.IsDentry, r.IsTarget)
+	return mdsproto.DecodeTrace(r.Trace, r.IsDentry, r.IsTarget)
 }
 
 // DecodeReaddir decodes the Extra blob of a successful readdir reply.
-func (r MDSReply) DecodeReaddir() (MDSReaddir, error) { return mds.DecodeReaddir(r.Extra) }
+func (r MDSReply) DecodeReaddir() (MDSReaddir, error) { return mdsproto.DecodeReaddir(r.Extra) }
 
 // DecodeCreateExtra decodes the Extra blob of a reply to an inode-creating
 // request: a CREATE reply, or a completed-request reply answered from the
@@ -185,22 +185,22 @@ func (r MDSReply) DecodeReaddir() (MDSReaddir, error) { return mds.DecodeReaddir
 // for asynchronous creates; the library neither allocates from them nor
 // submits asynchronous requests, and the MDS drops them when the session
 // ends. Other replies carry no created inode and fail to decode.
-func (r MDSReply) DecodeCreateExtra() (MDSCreateExtra, error) { return mds.DecodeCreateExtra(r.Extra) }
+func (r MDSReply) DecodeCreateExtra() (MDSCreateExtra, error) { return mdsproto.DecodeCreateExtra(r.Extra) }
 
-func (r MDSReply) DecodeSnapTrace() ([]MDSSnapRealm, error) { return mds.DecodeSnapTrace(r.SnapTrace) }
+func (r MDSReply) DecodeSnapTrace() ([]MDSSnapRealm, error) { return mdsproto.DecodeSnapTrace(r.SnapTrace) }
 
 // DecodeMDSSnapTrace decodes a SnapRealmInfoNew snap trace blob, such as
 // MDSSnap.Trace or MDSCaps.SnapTrace from a push.
-func DecodeMDSSnapTrace(raw []byte) ([]MDSSnapRealm, error) { return mds.DecodeSnapTrace(raw) }
+func DecodeMDSSnapTrace(raw []byte) ([]MDSSnapRealm, error) { return mdsproto.DecodeSnapTrace(raw) }
 
 // DecodeMDSOptionalMetadata decodes an InodeStat optional-metadata blob, as
 // MDSInodeStat.DecodeOptionalMetadata does.
 func DecodeMDSOptionalMetadata(raw []byte) (MDSOptionalMetadata, error) {
-	return mds.DecodeOptionalMetadata(raw)
+	return mdsproto.DecodeOptionalMetadata(raw)
 }
 
 // DecodeMDSXattrs decodes an InodeStat xattr blob into name→value.
-func DecodeMDSXattrs(raw []byte) (map[string][]byte, error) { return mds.DecodeXattrs(raw) }
+func DecodeMDSXattrs(raw []byte) (map[string][]byte, error) { return mdsproto.DecodeXattrs(raw) }
 
 // MDSRequestCall tracks one submitted request until its safe reply, a
 // forward, or the end of the session. It holds one MaxInFlight slot until
@@ -277,7 +277,7 @@ func (s *MDSSession) Submit(ctx context.Context, request MDSRequest) (*MDSReques
 	if !s.conn.client.options.EnableCephFS {
 		return nil, ErrCephFSDisabled
 	}
-	if request.Flags&^mds.RequestFlagWantDentry != 0 {
+	if request.Flags&^mdsproto.RequestFlagWantDentry != 0 {
 		return nil, errors.New("ceph: MDS request flags other than WANT_DENTRY are unsupported")
 	}
 	s.mu.Lock()
@@ -305,7 +305,7 @@ func (s *MDSSession) Submit(ctx context.Context, request MDSRequest) (*MDSReques
 
 func requestFeatures(features []byte) error {
 	for _, bit := range []uint{ceph.CephFSFeatureReplyEncoding, ceph.CephFSFeature32BitsRetryFwd, ceph.CephFSFeatureNewSnaprealmInfo, ceph.CephFSFeatureHasOwnerUIDGID} {
-		if !mds.FeatureBitsetHas(features, bit) {
+		if !mdsproto.FeatureBitsetHas(features, bit) {
 			return ErrMDSRequestFeatures
 		}
 	}
@@ -329,7 +329,7 @@ func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []
 	m := s.conn
 	c := m.client
 	release := func() { <-c.core.Calls }
-	if uint32(len(request.Releases)) > mds.MaxRequestReleases || uint32(len(request.GIDs)) > mds.MaxRequestGIDs {
+	if uint32(len(request.Releases)) > mdsproto.MaxRequestReleases || uint32(len(request.GIDs)) > mdsproto.MaxRequestGIDs {
 		release()
 		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", messenger.ErrLimitExceeded)
 	}
@@ -371,16 +371,16 @@ func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []
 	// and unregister_request exclude it from the completed-request trim cursor.
 	var oldest uint64
 	for tid, pending := range s.requests {
-		if pending.op != mds.OpSetFileLock && (oldest == 0 || tid < oldest) {
+		if pending.op != mdsproto.OpSetFileLock && (oldest == 0 || tid < oldest) {
 			oldest = tid
 		}
 	}
 	s.mu.Unlock()
-	wire := mds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
+	wire := mdsproto.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
 		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
 		Path: request.Path, Path2: request.Path2, Releases: request.Releases, Stamp: request.Stamp, GIDs: request.GIDs,
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
-	msg, err := mds.EncodeClientRequest(wire, features)
+	msg, err := mdsproto.EncodeClientRequest(wire, features)
 	if err == nil && uint64(len(msg.Front))+uint64(len(msg.Data))+41 > uint64(c.options.MaxFrameSize) {
 		err = fmt.Errorf("ceph: MDS request exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
@@ -503,18 +503,18 @@ func (s *MDSSession) failRequestsLocked(cause error) {
 // during clientreplay into LOOKUP (dentry wanted) or GETATTR
 // (Server::handle_client_request), and MClientReply copies the rewritten op.
 func convertedCompletedReply(request MDSRequest, op uint32) bool {
-	if request.Retry == 0 || request.Flags&mds.RequestFlagReplay != 0 {
+	if request.Retry == 0 || request.Flags&mdsproto.RequestFlagReplay != 0 {
 		return false
 	}
 	switch request.Op {
-	case mds.OpMknod, mds.OpMkdir, mds.OpSymlink:
+	case mdsproto.OpMknod, mdsproto.OpMkdir, mdsproto.OpSymlink:
 	default:
 		return false
 	}
-	if request.Flags&mds.RequestFlagWantDentry != 0 {
-		return op == mds.OpLookup
+	if request.Flags&mdsproto.RequestFlagWantDentry != 0 {
+		return op == mdsproto.OpLookup
 	}
-	return op == mds.OpGetattr
+	return op == mdsproto.OpGetattr
 }
 
 func (s *MDSSession) dispatchReplyLocked(msg message.Message, received time.Time) error {
@@ -526,7 +526,7 @@ func (s *MDSSession) dispatchReplyLocked(msg message.Message, received time.Time
 		return fmt.Errorf("%w: MDS reply for an untracked request", message.ErrFrame)
 	}
 	if msg.Type == ceph.ClientRequestForwardMessage {
-		forward, err := mds.DecodeRequestForward(msg, s.conn.client.options.MaxFrameSize)
+		forward, err := mdsproto.DecodeRequestForward(msg, s.conn.client.options.MaxFrameSize)
 		if err != nil {
 			return fmt.Errorf("%w: invalid MDS request forward: %w", message.ErrFrame, err)
 		}
@@ -537,7 +537,7 @@ func (s *MDSSession) dispatchReplyLocked(msg message.Message, received time.Time
 		s.resolveLocked(call, &MDSRequestForwardedError{Arrival: s.arrival, Transaction: call.transaction, DestinationMDS: forward.DestinationMDS, Forward: forward.Forward, MustResend: forward.MustResend})
 		return nil
 	}
-	decoded, err := mds.DecodeClientReply(msg, s.conn.client.options.MaxFrameSize)
+	decoded, err := mdsproto.DecodeClientReply(msg, s.conn.client.options.MaxFrameSize)
 	if err != nil {
 		return fmt.Errorf("%w: invalid MDS reply: %w", message.ErrFrame, err)
 	}

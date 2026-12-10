@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -232,13 +232,13 @@ func (x *mdsCephFSControl) stat(ctx context.Context, target string) (nativeMDSCe
 }
 
 func checkNativeCephFSSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
-	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mds.CephFSClientFeatures, "0x00000000001cb7ff")
+	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mdsproto.CephFSClientFeatures, "0x00000000001cb7ff")
 }
 
 // checkNativeCephFSCharmapSession checks a session of the CHARMAP opt-in
 // (Options.EnableCephFSCharmap): the CephFS bitset plus bit 22.
 func checkNativeCephFSCharmapSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
-	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mds.CephFSCharmapClientFeatures, "0x00000000005cb7ff")
+	return checkNativeCephFSSessionDeclaring(n, identity, metadata, mdsproto.CephFSCharmapClientFeatures, "0x00000000005cb7ff")
 }
 
 func checkNativeCephFSSessionDeclaring(n *nativeMDSSession, identity string, metadata map[string]string, features []byte, printed string) error {
@@ -441,7 +441,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			Dials           [2]uint32                   `json:"mds_osd_dials"`
 			CaseMillis      map[string]int64            `json:"case_ms"`
 			ElapsedMilli    int64                       `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, hex.EncodeToString(mds.CephFSClientFeatures), hex.EncodeToString(cephmsgr.MDSCephFSClientFeatures()), openEvidence, requests, snapshot, resumes, facts, pushes,
+		}{mdsFreshSource, oracle, target, gid, hex.EncodeToString(mdsproto.CephFSClientFeatures), hex.EncodeToString(cephmsgr.MDSCephFSClientFeatures()), openEvidence, requests, snapshot, resumes, facts, pushes,
 			receipts, [2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS evidence exceeds bound")
@@ -698,7 +698,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			t.Fatalf("readdir reply differs: %+v", e)
 		}
 		facts["readdir_flags"], facts["readdir_dirstat"] = listing.Flags, listing.Dir
-		if listing.Flags&mds.ReaddirFragEnd == 0 {
+		if listing.Flags&mdsproto.ReaddirFragEnd == 0 {
 			t.Fatal("readdir did not end the only fragment", listing.Flags)
 		}
 		native, err := control.request(ctx, "list", "dir")

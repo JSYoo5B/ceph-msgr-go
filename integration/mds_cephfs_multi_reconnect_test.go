@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -324,7 +324,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				t.Fatal(err)
 			}
 		}
-		full, err := mds.EncodeReconnect(caps, rs, false)
+		full, err := mdsproto.EncodeReconnect(caps, rs, false)
 		if err != nil {
 			t.Fatal(err)
 		}

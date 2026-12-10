@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Renew sends one REQUEST_RENEWCAPS and waits for a RENEWCAPS reply with the
@@ -56,10 +56,10 @@ func (s *MDSSession) FlushJournal(ctx context.Context) error {
 		return errors.New("ceph: MDS session is not open")
 	}
 	// Native clients send this only to MDSs advertising LUMINOUS (bit 7).
-	if !mds.FeatureBitsetHas(features, 7) {
+	if !mdsproto.FeatureBitsetHas(features, 7) {
 		return ErrMDSRequestFeatures
 	}
-	message, err := mds.EncodeSessionControl(mds.SessionRequestFlushMDLog, 0)
+	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestFlushMDLog, 0)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func (s *MDSSession) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 	if state.terminal() {
 		return err
 	}
-	message, err := mds.EncodeSessionControl(mds.SessionFlushMessageAck, seq)
+	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionFlushMessageAck, seq)
 	if err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func (s *MDSSession) sendRenewal(ctx context.Context) (uint64, error) {
 		delete(s.renewSent, slices.Min(slices.Collect(maps.Keys(s.renewSent))))
 	}
 	s.mu.Unlock()
-	message, err := mds.EncodeSessionControl(mds.SessionRequestRenewCaps, seq)
+	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestRenewCaps, seq)
 	if err != nil {
 		return 0, err
 	}
@@ -138,7 +138,7 @@ func (s *MDSSession) renewLoop() {
 			if state != MDSSessionClosing {
 				continue
 			}
-			message, err := mds.EncodeSessionControl(mds.SessionRequestClose, seq)
+			message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestClose, seq)
 			if err != nil {
 				return
 			}

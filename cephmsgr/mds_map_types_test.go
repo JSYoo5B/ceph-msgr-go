@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 func publicNativeMDSFront(t *testing.T, name string) []byte {
@@ -45,7 +45,7 @@ func publicMDSJSONFields(t *testing.T, value any) map[string]any {
 func TestPublicFSMapUserPreservesNativeDirectory(t *testing.T) {
 	for _, name := range []string{"empty", "multi"} {
 		t.Run(name, func(t *testing.T) {
-			m, err := mds.DecodeFSMapUser(message.Message{Type: ceph.FSMapUserMessage, Version: 1, CompatVersion: 1, Front: publicNativeMDSFront(t, "fsmap-"+name)}, 0)
+			m, err := mdsproto.DecodeFSMapUser(message.Message{Type: ceph.FSMapUserMessage, Version: 1, CompatVersion: 1, Front: publicNativeMDSFront(t, "fsmap-"+name)}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func TestPublicFSMapUserPreservesNativeDirectory(t *testing.T) {
 func TestPublicMDSMapPreservesAllNativeMetadata(t *testing.T) {
 	for _, name := range []string{"empty", "populated", "unknown"} {
 		t.Run(name, func(t *testing.T) {
-			m, err := mds.DecodeMDSMapMessage(message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: publicNativeMDSFront(t, "mdsmap-"+name)}, 0)
+			m, err := mdsproto.DecodeMDSMapMessage(message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: publicNativeMDSFront(t, "mdsmap-"+name)}, 0)
 			if err != nil {
 				t.Fatal(err)
 			}

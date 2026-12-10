@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -472,8 +472,8 @@ func (c *clientRef) handleMonMDSMap(source *messenger.Session, m message.Message
 	var epoch uint32
 	var err error
 	if s.isMDS {
-		var decoded mds.MDSMapMessage
-		decoded, err = mds.DecodeMDSMapMessage(m, c.options.MaxFrameSize)
+		var decoded mdsproto.MDSMapMessage
+		decoded, err = mdsproto.DecodeMDSMapMessage(m, c.options.MaxFrameSize)
 		if err == nil && decoded.FSID != fsid {
 			err = errors.New("MDS map belongs to a different cluster")
 		}
@@ -482,8 +482,8 @@ func (c *clientRef) handleMonMDSMap(source *messenger.Session, m message.Message
 			epoch = decoded.Epoch
 		}
 	} else {
-		var decoded mds.FSMapUser
-		decoded, err = mds.DecodeFSMapUser(m, c.options.MaxFrameSize)
+		var decoded mdsproto.FSMapUser
+		decoded, err = mdsproto.DecodeFSMapUser(m, c.options.MaxFrameSize)
 		if err == nil {
 			q.fs = publicFSMapUser(decoded, 0)
 			epoch = decoded.Epoch

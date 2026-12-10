@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -39,7 +39,7 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	}
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	var got mdsSessionOpenResult
 	select {
 	case got = <-pending:
@@ -49,11 +49,11 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	return got.session, peer
 }
 
-func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx context.Context, releases []MDSRequestRelease) (*MDSRequestCall, message.Message, mds.ClientRequest) {
+func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx context.Context, releases []MDSRequestRelease) (*MDSRequestCall, message.Message, mdsproto.ClientRequest) {
 	t.Helper()
 	request := MDSRequest{Op: MDSOpSetxattr, Retry: 3, Path: MDSFilePath{Ino: 1, Path: "pinned"}, Path2: MDSFilePath{Path: "user.forwarded"},
 		Stamp: MDSTime{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'}, Releases: releases}
@@ -63,7 +63,7 @@ func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx cont
 		t.Fatal(err)
 	}
 	frame := peer.next(t)
-	original, err := mds.DecodeClientRequest(frame, 0)
+	original, err := mdsproto.DecodeClientRequest(frame, 0)
 	if err != nil || frame.Transaction != call.Transaction() || !reflect.DeepEqual(original.Releases, releases) {
 		t.Fatal("original request did not carry its source-rank release evidence", original, err)
 	}
@@ -93,7 +93,7 @@ func TestCephFSForwardDropsSourceRankReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := p1.next(t)
-	got, err := mds.DecodeClientRequest(frame, 0)
+	got, err := mdsproto.DecodeClientRequest(frame, 0)
 	want := original
 	want.Retry, want.Forward, want.Releases = 0, 1, nil
 	if err != nil || frame.Transaction != initialFrame.Transaction || resent.Transaction() != call.Transaction() || !reflect.DeepEqual(got, want) {
@@ -154,11 +154,11 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	if err := wrong.FlushJournal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, pw, mds.SessionRequestFlushMDLog)
+	mdsSessionNext(t, pw, mdsproto.SessionRequestFlushMDLog)
 	closed := make(chan error, 1)
 	go func() { closed <- wrong.Close(ctx) }()
-	mdsSessionNext(t, pw, mds.SessionRequestClose)
-	pw.send(t, mdsSessionV7(mds.SessionClose, 0, nil, 0, false))
+	mdsSessionNext(t, pw, mdsproto.SessionRequestClose)
+	pw.send(t, mdsSessionV7(mdsproto.SessionClose, 0, nil, 0, false))
 	select {
 	case err := <-closed:
 		if err != nil {
@@ -178,7 +178,7 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 		t.Fatal("known-unsent refusal consumed the correct-label resubmission", err)
 	}
 	frame := pr.next(t)
-	got, err := mds.DecodeClientRequest(frame, 0)
+	got, err := mdsproto.DecodeClientRequest(frame, 0)
 	want := original
 	want.Retry, want.Forward = 0, 1
 	if err != nil || frame.Transaction != initialFrame.Transaction || resent.Transaction() != call.Transaction() || refOf(c).mdsConns().next.Load() != nextTID || !reflect.DeepEqual(got, want) {

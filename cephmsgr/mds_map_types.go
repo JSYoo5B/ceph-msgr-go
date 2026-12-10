@@ -4,7 +4,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // FilesystemInfo preserves one filesystem ID and name from FSMapUser, in
@@ -131,7 +131,7 @@ type MDSMapMetadata struct {
 	QuiesceMembers                                 []uint64
 }
 
-func publicFSMapUser(m mds.FSMapUser, generation uint64) FSMapUserUpdate {
+func publicFSMapUser(m mdsproto.FSMapUser, generation uint64) FSMapUserUpdate {
 	result := FSMapUserUpdate{
 		Epoch: m.Epoch, LegacyClientFSCID: m.LegacyClientFSCID,
 		SourceGeneration: generation, RawFront: m.RawFront, RawMap: m.RawMap,
@@ -145,7 +145,7 @@ func publicFSMapUser(m mds.FSMapUser, generation uint64) FSMapUserUpdate {
 	return result
 }
 
-func publicMDSMap(m mds.MDSMapMessage, filesystemID int32, generation uint64) MDSMapUpdate {
+func publicMDSMap(m mdsproto.MDSMapMessage, filesystemID int32, generation uint64) MDSMapUpdate {
 	w := m.Map
 	result := MDSMapUpdate{
 		FSID: m.FSID, FilesystemID: filesystemID,
@@ -201,7 +201,7 @@ func publicMDSMap(m mds.MDSMapMessage, filesystemID int32, generation uint64) MD
 	return result
 }
 
-func publicMDSCompat(c mds.CompatSet) MDSMapCompatSet {
+func publicMDSCompat(c mdsproto.CompatSet) MDSMapCompatSet {
 	return MDSMapCompatSet{
 		Compatible:         publicMDSFeatures(c.Compatible),
 		ReadOnlyCompatible: publicMDSFeatures(c.ReadOnlyCompatible),
@@ -209,7 +209,7 @@ func publicMDSCompat(c mds.CompatSet) MDSMapCompatSet {
 	}
 }
 
-func publicMDSFeatures(f mds.FeatureSet) MDSMapFeatureSet {
+func publicMDSFeatures(f mdsproto.FeatureSet) MDSMapFeatureSet {
 	result := MDSMapFeatureSet{Mask: f.Mask}
 	if f.Names != nil {
 		result.Names = make([]MDSMapNamedFeature, len(f.Names))

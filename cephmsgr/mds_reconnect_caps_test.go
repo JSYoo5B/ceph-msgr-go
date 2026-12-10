@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // This is a synthetic peer fixture, not a native interoperability claim.
@@ -36,7 +36,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	var expected []MDSCaps
 	for _, frame := range frames {
 		actual += uint64(41 + len(frame.Front) + len(frame.Middle) + len(frame.Data))
-		caps, err := mds.DecodeCaps(frame, 0)
+		caps, err := mdsproto.DecodeCaps(frame, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 	}
 	chosen[0].FlushTID, chosen[0].Caps.Size, chosen[0].Caps.Flags = 999, 999, 0
 	for i, frame := range frames {
-		caps, err := mds.DecodeCaps(frame, 0)
+		caps, err := mdsproto.DecodeCaps(frame, 0)
 		if err != nil || !reflect.DeepEqual(caps, expected[i]) || frame.Transaction != []uint64{19, 21}[i] {
 			t.Fatal("encoded flush retained caller-owned input", caps, err)
 		}
@@ -156,13 +156,13 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		t.Fatal("cancelled wait caused an automatic cap resend", frame.Type)
 	default:
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	if _, err := result.session.WaitOpen(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	for i, frame := range []message.Message{first, second} {
-		caps, err := mds.DecodeCaps(frame, 0)
+		caps, err := mdsproto.DecodeCaps(frame, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +170,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		if i == 1 {
 			op = MDSCapOpFlushSnapAck
 		}
-		peer.send(t, mds.EncodeCaps(MDSCaps{Op: op, Ino: caps.Ino, CapID: caps.CapID, Dirty: caps.Dirty, SnapFollows: caps.SnapFollows}, frame.Transaction))
+		peer.send(t, mdsproto.EncodeCaps(MDSCaps{Op: op, Ino: caps.Ino, CapID: caps.CapID, Dirty: caps.Dirty, SnapFollows: caps.SnapFollows}, frame.Transaction))
 		event, err := result.session.Next(ctx)
 		if err != nil || event.Transaction != frame.Transaction || event.Caps == nil || event.Caps.Op != op || event.Caps.Ino != caps.Ino || event.Caps.SnapFollows != caps.SnapFollows || event.Caps.Dirty != caps.Dirty {
 			t.Fatal("cap ACK identity lost across reconnect", event, err)
@@ -207,8 +207,8 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 }
 
 func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *testing.T) {
-	for _, op := range []uint32{mds.SessionClose, mds.SessionReject} {
-		t.Run(map[uint32]string{mds.SessionClose: "CLOSE", mds.SessionReject: "REJECT"}[op], func(t *testing.T) {
+	for _, op := range []uint32{mdsproto.SessionClose, mdsproto.SessionReject} {
+		t.Run(map[uint32]string{mdsproto.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
 			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {
@@ -229,7 +229,7 @@ func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *tes
 			if result.session != nil || !errors.As(result.err, &unknown) {
 				t.Fatal("reconnect refusal implied admitted cap flushes were rolled back", result.session, result.err)
 			}
-			if op == mds.SessionClose {
+			if op == mdsproto.SessionClose {
 				if !errors.Is(result.err, ErrMDSSessionReconnectDenied) || !errors.Is(unknown.Cause, ErrMDSSessionClosed) {
 					t.Fatal("typed CLOSE cause was lost", result.err)
 				}

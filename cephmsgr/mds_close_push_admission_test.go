@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Pause the active writer and fill its bounded queue with protocol controls.
@@ -57,7 +57,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *MDSSession, peer *mdsTestPeer,
 		case <-time.After(time.Millisecond):
 		}
 	}
-	grant := mds.EncodeCaps(mds.Caps{Op: mds.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
+	grant := mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
 	peer.send(t, grant)
 	event, err := s.Next(ctx)
 	s.mu.Lock()
@@ -71,7 +71,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *MDSSession, peer *mdsTestPeer,
 func mdsClosePushDrain(t *testing.T, peer *mdsTestPeer) {
 	t.Helper()
 	for range 65 {
-		mdsSessionNext(t, peer, mds.SessionRequestFlushMDLog)
+		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
 	}
 }
 
@@ -84,15 +84,15 @@ func TestMDSClosePushDuringQueueAdmissionResendsCurrentSequence(t *testing.T) {
 	mdsClosePushDuringAdmission(t, s, peer, ctx)
 	release()
 	mdsClosePushDrain(t, peer)
-	if first := mdsSessionNext(t, peer, mds.SessionRequestClose); first.Sequence != 0 {
+	if first := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); first.Sequence != 0 {
 		t.Fatal("first CLOSE did not retain its selected sequence", first)
 	}
 	// The native server drops that stale sequence without an answer. No
 	// further push or second public Close call may be needed to send seq 1.
-	if next := mdsSessionNext(t, peer, mds.SessionRequestClose); next.Sequence != 1 {
+	if next := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); next.Sequence != 1 {
 		t.Fatal("CLOSE did not catch up with the pre-admission push", next)
 	}
-	peer.send(t, mdsSessionReply(mds.SessionClose, 1))
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 1))
 	select {
 	case err := <-done:
 		if err != nil {
@@ -130,10 +130,10 @@ func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 	go func() { secondDone <- s.Close(ctx) }()
 	release()
 	mdsClosePushDrain(t, peer)
-	if next := mdsSessionNext(t, peer, mds.SessionRequestClose); next.Sequence != 1 {
+	if next := mdsSessionNext(t, peer, mdsproto.SessionRequestClose); next.Sequence != 1 {
 		t.Fatal("new explicit Close did not snapshot the already accepted push", next)
 	}
-	peer.send(t, mdsSessionReply(mds.SessionClose, 1))
+	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 1))
 	select {
 	case err := <-secondDone:
 		if err != nil {
@@ -196,7 +196,7 @@ func TestMDSClosePushWriterPauseCanSelectStandaloneACK(t *testing.T) {
 	t.Cleanup(release)
 	// OPEN's initial RENEWCAPS request is sequence 1. Its reply does not
 	// trigger another application/control write, so ACK2 owns this pause.
-	peer.send(t, mdsSessionReply(mds.SessionRenewCaps, 1))
+	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 1))
 	mdsAdmissionAwait(t, pause.started)
 	if got := peer.ackedServerSequence.Load(); got != 1 {
 		t.Fatal("paused ACK unexpectedly reached the peer", got)
@@ -227,6 +227,6 @@ func TestMDSClosePushWriterPauseCanSelectStandaloneACK(t *testing.T) {
 		t.Fatal("released ACK was not observed", err)
 	}
 	for range 64 {
-		mdsSessionNext(t, peer, mds.SessionRequestFlushMDLog)
+		mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog)
 	}
 }

@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These are deterministic synthetic wire captures, not native lock tests.
 // Client.cc:2131 and 2277 exclude only SETFILELOCK from oldest_tid. The MDS
 // likewise excludes it from journaled completed requests (Server.cc:2365).
-func filelockOldestSubmit(t *testing.T, ctx context.Context, s *MDSSession, p *mdsTestPeer, request MDSRequest) (*MDSRequestCall, mds.ClientRequest) {
+func filelockOldestSubmit(t *testing.T, ctx context.Context, s *MDSSession, p *mdsTestPeer, request MDSRequest) (*MDSRequestCall, mdsproto.ClientRequest) {
 	t.Helper()
 	call, err := s.Submit(ctx, request)
 	if err != nil {
@@ -24,10 +24,10 @@ func filelockOldestSubmit(t *testing.T, ctx context.Context, s *MDSSession, p *m
 	return call, filelockOldestCapture(t, p, call)
 }
 
-func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *MDSRequestCall) mds.ClientRequest {
+func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *MDSRequestCall) mdsproto.ClientRequest {
 	t.Helper()
 	message := p.next(t)
-	request, err := mds.DecodeClientRequest(message, 0)
+	request, err := mdsproto.DecodeClientRequest(message, 0)
 	if err != nil || message.Transaction != call.Transaction() {
 		t.Fatal("captured request has wrong wire body or TID", message.Transaction, err)
 	}
@@ -46,7 +46,7 @@ func filelockOldestComplete(t *testing.T, ctx context.Context, p *mdsTestPeer, c
 	}
 }
 
-func filelockOldestWant(t *testing.T, label string, got mds.ClientRequest, want uint64) {
+func filelockOldestWant(t *testing.T, label string, got mdsproto.ClientRequest, want uint64) {
 	t.Helper()
 	if got.OldestClientTID != want {
 		t.Errorf("%s: wire oldest_client_tid=%d, want %d (op %#x)", label, got.OldestClientTID, want, got.Op)
@@ -151,24 +151,24 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 		done <- result{s, calls, err}
 	}()
 	lockFrame := peer.next(t)
-	lockWire, err := mds.DecodeClientRequest(lockFrame, 0)
+	lockWire, err := mdsproto.DecodeClientRequest(lockFrame, 0)
 	if err != nil || lockFrame.Transaction != lock.Transaction() {
 		t.Fatal("reconnected lock changed its TID or wire format", lockFrame, err)
 	}
 	filelockOldestWant(t, "first reconnect lock", lockWire, 0)
 	ordinaryFrame := peer.next(t)
-	ordinaryWire, err := mds.DecodeClientRequest(ordinaryFrame, 0)
+	ordinaryWire, err := mdsproto.DecodeClientRequest(ordinaryFrame, 0)
 	if err != nil || ordinaryFrame.Transaction != ordinary.Transaction() {
 		t.Fatal("replayed ordinary changed its TID or wire format", ordinaryFrame, err)
 	}
 	filelockOldestWant(t, "replayed ordinary after reconnect lock", ordinaryWire, ordinary.Transaction())
-	if lockWire.Flags&mds.RequestFlagReplay != 0 || lockWire.Retry != 1 || ordinaryWire.Flags&mds.RequestFlagReplay == 0 || ordinaryWire.Retry != 1 || ordinaryWire.Stamp != original.Stamp {
+	if lockWire.Flags&mdsproto.RequestFlagReplay != 0 || lockWire.Retry != 1 || ordinaryWire.Flags&mdsproto.RequestFlagReplay == 0 || ordinaryWire.Retry != 1 || ordinaryWire.Stamp != original.Stamp {
 		t.Fatal("oldest exception changed explicit replay policy, attempts or stamp", lockWire, ordinaryWire)
 	}
 	if reconnect := peer.next(t); reconnect.Type != ceph.ClientReconnectMessage {
 		t.Fatal("explicit resubmissions did not precede reconnect", reconnect.Type)
 	}
-	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	var got result
 	select {
 	case got = <-done:
@@ -178,7 +178,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if got.err != nil || got.s == nil || len(got.calls) != 2 {
 		t.Fatal("explicit reconnect did not return both calls", got.err)
 	}
-	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
+	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	for _, call := range got.calls {
 		filelockOldestComplete(t, ctx, peer, call)
 	}

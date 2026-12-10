@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -223,7 +223,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if len(beacons) != 1 {
 		t.Fatal("refused beacons reached the MON", len(beacons))
 	}
-	if got, err := mds.DecodeBeacon(beacons[0], 0); err != nil || !reflect.DeepEqual(got, boot) {
+	if got, err := mdsproto.DecodeBeacon(beacons[0], 0); err != nil || !reflect.DeepEqual(got, boot) {
 		t.Fatalf("beacon %#v, want %#v: %v", got, boot, err)
 	}
 	subscriptions := receivedOf(t, &f.mu, &f.received, ceph.SubscribeMessage, 2)
@@ -231,11 +231,11 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatal("consumer subscription")
 	}
 	targets := receivedOf(t, &f.mu, &f.received, ceph.MDSLoadTargetsMessage, 1)[0]
-	if want, _ := mds.EncodeLoadTargets(mds.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}, 0); string(targets.Front) != string(want.Front) {
+	if want, _ := mdsproto.EncodeLoadTargets(mdsproto.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}, 0); string(targets.Front) != string(want.Front) {
 		t.Fatal("load targets")
 	}
 	snaps := receivedOf(t, &f.mu, &f.received, ceph.RemoveSnapsMessage, 1)[0]
-	if got, _, err := mds.DecodeRemoveSnaps(snaps, 0); err != nil || !reflect.DeepEqual(got.Snaps, map[int32][]uint64{2: {5, 4}}) {
+	if got, _, err := mdsproto.DecodeRemoveSnaps(snaps, 0); err != nil || !reflect.DeepEqual(got.Snaps, map[int32][]uint64{2: {5, 4}}) {
 		t.Fatal("remove snaps", got, err)
 	}
 	command := receivedOf(t, &f.mu, &f.received, ceph.MonCommandMessage, 1)[0]
@@ -246,11 +246,11 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	// Inbound: every type in arrival order, decoded where the role decodes.
 	reply := testMDSBeacon(50, MDSStateStandby)
 	reply.Compat = MDSCompatSet{Compatible: MDSFeatureSet{Names: []MDSNamedFeature{}}, ReadOnlyCompatible: MDSFeatureSet{Names: []MDSNamedFeature{}}, Incompatible: MDSFeatureSet{Names: []MDSNamedFeature{}}}
-	replyMessage, err := mds.EncodeBeacon(reply, 0)
+	replyMessage, err := mdsproto.EncodeBeacon(reply, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapReply, _ := mds.EncodeRemoveSnaps(mds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
+	snapReply, _ := mdsproto.EncodeRemoveSnaps(mdsproto.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
 	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), testMgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {

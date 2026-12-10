@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -237,7 +237,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			first := <-peers
 			pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 			first.next(t)
-			first.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
+			first.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 			opened := <-pending
 			if opened.err != nil {
 				t.Fatal(opened.err)
@@ -267,11 +267,11 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			go func() { closed <- opened.session.Close(ctx) }()
 			for {
 				msg := third.next(t)
-				if msg.Type == ceph.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == mds.SessionRequestClose {
+				if msg.Type == ceph.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == mdsproto.SessionRequestClose {
 					break
 				}
 			}
-			third.send(t, mdsSessionReply(mds.SessionClose, 0))
+			third.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 			if err := <-closed; err != nil {
 				t.Fatal(err)
 			}

@@ -9,7 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // OpenSession sends one REQUEST_OPEN on this connection and waits for OPEN.
@@ -26,10 +26,10 @@ func (m *MDSConnection) OpenSession(ctx context.Context, options MDSSessionOptio
 	if err := validateSessionOptions(&options); err != nil {
 		return nil, err
 	}
-	if uint32(len(options.Metadata)) > mds.MaxSessionMetadata {
+	if uint32(len(options.Metadata)) > mdsproto.MaxSessionMetadata {
 		return nil, fmt.Errorf("ceph: MDS session metadata entry count: %w", messenger.ErrLimitExceeded)
 	}
-	request := mds.EncodeRequestOpen(options.Metadata, c.mdsClientFeatures())
+	request := mdsproto.EncodeRequestOpen(options.Metadata, c.mdsClientFeatures())
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
@@ -157,7 +157,7 @@ func (s *MDSSession) Close(ctx context.Context) error {
 	seq := s.push
 	s.mu.Unlock()
 	if send {
-		message, err := mds.EncodeSessionControl(mds.SessionRequestClose, seq)
+		message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestClose, seq)
 		if err != nil {
 			s.unlockRequestAdmission()
 			return err

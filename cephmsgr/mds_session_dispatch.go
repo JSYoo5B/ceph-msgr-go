@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 func (s *MDSSession) pushEventLocked(event MDSSessionEvent) error {
@@ -21,7 +21,7 @@ func (s *MDSSession) pushEventLocked(event MDSSessionEvent) error {
 
 // dispatch runs on the transport read loop and never blocks. An error fails
 // the MDS transport (and with it the session as Lost).
-func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) error {
+func (s *MDSSession) dispatch(update mdsproto.ClientSession, received time.Time) error {
 	s.mu.Lock()
 	if s.state.terminal() {
 		s.mu.Unlock()
@@ -35,7 +35,7 @@ func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) erro
 	renew := false
 	var err error
 	switch update.Op {
-	case mds.SessionOpen:
+	case mdsproto.SessionOpen:
 		info := MDSSessionOpenInfo{Sequence: update.Sequence, SupportedFeatures: update.SupportedFeatures, MetricFlags: update.MetricFlags,
 			Flags: update.Flags, Metadata: update.Metadata, CapAuths: publicCapAuths(update.CapAuths)}
 		if s.push == 0 && update.Sequence != 0 {
@@ -50,15 +50,15 @@ func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) erro
 			s.open.SupportedFeatures, s.open.MetricFlags = info.SupportedFeatures, info.MetricFlags
 			err = s.pushEventLocked(event)
 		}
-	case mds.SessionClose:
+	case mdsproto.SessionClose:
 		terminal, cause = MDSSessionClosed, ErrMDSSessionClosed
 		if s.reconnectFrom != 0 && s.state == MDSSessionOpening {
 			cause = fmt.Errorf("%w: %w", ErrMDSSessionReconnectDenied, ErrMDSSessionClosed)
 		}
-	case mds.SessionReject:
+	case mdsproto.SessionReject:
 		reason := update.Metadata["error_string"]
-		terminal, cause = MDSSessionRejected, &MDSSessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mds.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
-	case mds.SessionRenewCaps:
+		terminal, cause = MDSSessionRejected, &MDSSessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mdsproto.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
+	case mdsproto.SessionRenewCaps:
 		if s.state == MDSSessionOpening {
 			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", message.ErrFrame)
 			break
@@ -76,7 +76,7 @@ func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) erro
 		} else if update.Sequence == 0 || update.Sequence > s.renewSeq {
 			err = fmt.Errorf("%w: MDS RENEWCAPS for an unsent sequence", message.ErrFrame)
 		}
-	case mds.SessionStale:
+	case mdsproto.SessionStale:
 		if s.state == MDSSessionOpening {
 			err = fmt.Errorf("%w: MDS STALE before OPEN", message.ErrFrame)
 			break
@@ -86,13 +86,13 @@ func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) erro
 		}
 		renew = true
 		err = s.pushEventLocked(event)
-	case mds.SessionRecallState, mds.SessionFlushMessage:
+	case mdsproto.SessionRecallState, mdsproto.SessionFlushMessage:
 		if s.state == MDSSessionOpening {
 			err = fmt.Errorf("%w: MDS session control before OPEN", message.ErrFrame)
 			break
 		}
 		err = s.pushEventLocked(event)
-	case mds.SessionForceReadOnly:
+	case mdsproto.SessionForceReadOnly:
 		s.readOnly = true
 		err = s.pushEventLocked(event)
 	default:
@@ -117,7 +117,7 @@ func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) erro
 	return nil
 }
 
-func publicCapAuths(in []mds.CapAuth) []MDSCapAuth {
+func publicCapAuths(in []mdsproto.CapAuth) []MDSCapAuth {
 	out := make([]MDSCapAuth, len(in))
 	for i, a := range in {
 		out[i] = MDSCapAuth{UID: a.UID, GIDs: slices.Clone(a.GIDs), Path: a.Path, FilesystemName: a.FilesystemName, RootSquash: a.RootSquash, Readable: a.Readable, Writeable: a.Writeable}
@@ -130,7 +130,7 @@ func publicCapAuths(in []mds.CapAuth) []MDSCapAuth {
 // EnableCephFS. Anything else fails the transport as unsupported.
 func (m *MDSConnection) dispatchMDSMessage(msg message.Message) error {
 	if msg.Type == ceph.ClientReclaimReplyMessage {
-		decoded, err := mds.DecodeReclaimReply(msg, m.client.options.MaxFrameSize)
+		decoded, err := mdsproto.DecodeReclaimReply(msg, m.client.options.MaxFrameSize)
 		if err != nil {
 			return fmt.Errorf("%w: invalid MDS reclaim reply: %w", message.ErrFrame, err)
 		}
@@ -147,7 +147,7 @@ func (m *MDSConnection) dispatchMDSMessage(msg message.Message) error {
 		return m.dispatchCephFS(msg)
 	}
 	c := m.client
-	decoded, err := mds.DecodeClientSession(msg, c.options.MaxFrameSize)
+	decoded, err := mdsproto.DecodeClientSession(msg, c.options.MaxFrameSize)
 	if err != nil {
 		return fmt.Errorf("%w: invalid MDS session message: %w", message.ErrFrame, err)
 	}

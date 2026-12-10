@@ -210,13 +210,9 @@ func mdsMockMonitorID(conn net.Conn, id uint64) error {
 }
 
 func mdsMockMonitorServices(conn net.Conn, id uint64, services uint32) error {
-	return mdsMockMonitorConfig(conn, clienttest.Peer{Role: 1, ClientID: id, Services: services})
+	return clienttest.MDSMonitor(conn, clienttest.Peer{Role: 1, ClientID: id, Services: services})
 }
 
-// mdsMockMonitorConfig is the synthetic MON of a client with cfg.
-func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
-	return clienttest.MDSMonitor(conn, cfg)
-}
 
 func mdsTestOpen(t *testing.T) (*control.Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()

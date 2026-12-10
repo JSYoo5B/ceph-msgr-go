@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -64,8 +64,8 @@ var stockClientFeatures = func() []byte {
 // The consumer's root inode (ino 1): a directory 040755 owned by root,
 // with one link, no entries and fixed times.
 var (
-	stockRootTime  = mds.Time{Seconds: 1_700_000_000, Nanoseconds: 123_456_789}
-	stockRootCTime = mds.Time{Seconds: 1_700_000_100, Nanoseconds: 987_654_321}
+	stockRootTime  = mdsproto.Time{Seconds: 1_700_000_000, Nanoseconds: 123_456_789}
+	stockRootCTime = mdsproto.Time{Seconds: 1_700_000_100, Nanoseconds: 987_654_321}
 )
 
 const stockRootMode = 0o40755
@@ -93,7 +93,7 @@ func stockRootStat(caps uint32, seq uint32) []byte {
 	for range 7 {             // legacy ceph_file_layout of a directory:
 		b.U32(0) // all zero (file_layout_t::to_legacy of an empty layout)
 	}
-	for _, t := range []mds.Time{stockRootCTime, stockRootTime, stockRootTime} {
+	for _, t := range []mdsproto.Time{stockRootCTime, stockRootTime, stockRootTime} {
 		b.U32(t.Seconds)
 		b.U32(t.Nanoseconds)
 	}
@@ -171,7 +171,7 @@ type stockClientEvent struct {
 	Transaction uint64
 	What        string
 	Op          uint32
-	Path        mds.FilePath
+	Path        mdsproto.FilePath
 	Retry       uint32
 	Reconnect   *cephmsgr.MDSInboundReconnect
 }
@@ -231,12 +231,12 @@ func (c *stockClientConsumer) session(ctx context.Context, s *cephmsgr.MDSClient
 		case m.Session != nil:
 			e.What, e.Op = "session", m.Session.Op
 			switch m.Session.Op {
-			case mds.SessionRequestOpen:
+			case mdsproto.SessionRequestOpen:
 				reply = &cephmsgr.MDSClientOutbound{Session: stockOpen()}
-			case mds.SessionRequestRenewCaps:
-				reply = &cephmsgr.MDSClientOutbound{Session: &cephmsgr.MDSSessionMessage{Op: mds.SessionRenewCaps, Sequence: m.Session.Sequence}}
-			case mds.SessionRequestClose:
-				reply = &cephmsgr.MDSClientOutbound{Session: &cephmsgr.MDSSessionMessage{Op: mds.SessionClose}}
+			case mdsproto.SessionRequestRenewCaps:
+				reply = &cephmsgr.MDSClientOutbound{Session: &cephmsgr.MDSSessionMessage{Op: mdsproto.SessionRenewCaps, Sequence: m.Session.Sequence}}
+			case mdsproto.SessionRequestClose:
+				reply = &cephmsgr.MDSClientOutbound{Session: &cephmsgr.MDSSessionMessage{Op: mdsproto.SessionClose}}
 			}
 		case m.Reconnect != nil:
 			e.What, e.Reconnect = "reconnect", m.Reconnect
@@ -285,7 +285,7 @@ func (c *stockClientConsumer) session(ctx context.Context, s *cephmsgr.MDSClient
 			c.fail(fmt.Errorf("%s reply to %s tid %d: %w", c.daemon, e.What, e.Transaction, err))
 			continue
 		}
-		if m.Session != nil && m.Session.Op == mds.SessionRequestClose {
+		if m.Session != nil && m.Session.Op == mdsproto.SessionRequestClose {
 			// A stock MDS forgets a closed session; the consumer ends it
 			// once the client acknowledged the CLOSE, or after 15 s: the
 			// client marks its connection down on CLOSE and may not have
@@ -718,12 +718,12 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	// which hold native vectors of the pinned InodeStat and readdir forms
 	// (internal/proto/mds); a wrong offset would fail here rather than in the
 	// stock client.
-	if trace, err := mds.DecodeTrace(stockRootStat(1, 7), false, true); err != nil || trace.Target.Ino != 1 || trace.Target.SnapID != 0xfffffffffffffffe ||
+	if trace, err := mdsproto.DecodeTrace(stockRootStat(1, 7), false, true); err != nil || trace.Target.Ino != 1 || trace.Target.SnapID != 0xfffffffffffffffe ||
 		trace.Target.Mode != stockRootMode || trace.Target.MTime != stockRootTime || trace.Target.CTime != stockRootCTime || trace.Target.Cap.Seq != 7 ||
 		trace.Target.InlineVersion != 0xffffffffffffffff || trace.Target.DirPin != -1 || trace.Target.DirHash != 2 {
 		t.Fatalf("root trace: %+v %v", trace.Target, err)
 	}
-	if listing, err := mds.DecodeReaddir(stockRootReaddir()); err != nil || len(listing.Entries) != 0 || listing.Flags != 1|1<<8 || listing.Dir.Auth != 0 {
+	if listing, err := mdsproto.DecodeReaddir(stockRootReaddir()); err != nil || len(listing.Entries) != 0 || listing.Flags != 1|1<<8 || listing.Dir.Auth != 0 {
 		t.Fatalf("root listing: %+v %v", listing, err)
 	}
 	base := integrationOptions(t)
@@ -912,7 +912,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	a.clients.mu.Lock()
 	broken := slices.Clone(a.clients.broken)
 	a.clients.mu.Unlock()
-	if len(broken) != 1 || broken[0].GlobalID != gid1 || first[0].Entity != "client.admin" || first[0].What != "session" || first[0].Op != mds.SessionRequestOpen {
+	if len(broken) != 1 || broken[0].GlobalID != gid1 || first[0].Entity != "client.admin" || first[0].What != "session" || first[0].Op != mdsproto.SessionRequestOpen {
 		t.Fatalf("first instance: broken %+v, first message %+v", broken, first[0])
 	}
 	deliveries := 0
@@ -934,7 +934,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Fatalf("ceph-fuse 1 unmount: %+v", r)
 	}
 	events = a.clients.await(t, ctx, "the first instance's session close", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid1), "session", mds.SessionRequestClose) != 0
+		return countEvents(sessionOf(events, gid1), "session", mdsproto.SessionRequestClose) != 0
 	})
 	select {
 	case <-broken[0].Session.Done():
@@ -1045,7 +1045,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Fatalf("ceph-fuse 3 unmount: %+v", r)
 	}
 	b.clients.await(t, ctx, "the third instance's session close", func(events []stockClientEvent) bool {
-		return countEvents(sessionOf(events, gid3), "session", mds.SessionRequestClose) != 0
+		return countEvents(sessionOf(events, gid3), "session", mdsproto.SessionRequestClose) != 0
 	})
 	if r := mdsRoleFuse(t, ctx, controlDir, "stock-client-log-3", "log", "3"); r.Error == "" {
 		t.Logf("ceph-fuse 3 client log:\n%s", r.Log)
@@ -1085,5 +1085,5 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 // metric flags or cap auths, sequence 0 and the class's default
 // oldest_client_tid, as Server::_session_logged sends it.
 func stockOpen() *cephmsgr.MDSSessionMessage {
-	return &cephmsgr.MDSSessionMessage{Op: mds.SessionOpen, SupportedFeatures: stockClientFeatures, OldestClientTID: mds.NoOldestClientTID}
+	return &cephmsgr.MDSSessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: stockClientFeatures, OldestClientTID: mdsproto.NoOldestClientTID}
 }

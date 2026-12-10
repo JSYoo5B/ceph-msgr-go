@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // MDSReclaimReply is the MDS's answer to Reclaim. Result is the signed code
@@ -33,7 +33,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 	if err := ctx.Err(); err != nil {
 		return MDSReclaimReply{}, err
 	}
-	message, err := mds.EncodeReclaim(uuid, mds.ReclaimReset)
+	message, err := mdsproto.EncodeReclaim(uuid, mdsproto.ReclaimReset)
 	if err != nil {
 		return MDSReclaimReply{}, err
 	}
@@ -46,7 +46,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 	case state == MDSSessionOpening:
 		s.mu.Unlock()
 		return MDSReclaimReply{}, errors.New("ceph: MDS session is not open")
-	case !mds.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient):
+	case !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient):
 		s.mu.Unlock()
 		return MDSReclaimReply{}, ErrMDSReclaimUnsupported
 	case uuid == s.uuid:
@@ -59,7 +59,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 		s.mu.Unlock()
 		return MDSReclaimReply{}, ErrMDSReclaimUncertain
 	}
-	wait := make(chan mds.ReclaimReply, 1)
+	wait := make(chan mdsproto.ReclaimReply, 1)
 	s.reclaim = wait
 	s.mu.Unlock()
 	clear := func(abandoned bool) {
@@ -115,17 +115,17 @@ func (s *MDSSession) FinishReclaim(ctx context.Context) error {
 	if state == MDSSessionOpening {
 		return errors.New("ceph: MDS session is not open")
 	}
-	if !mds.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient) {
+	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient) {
 		return ErrMDSReclaimUnsupported
 	}
-	message, err := mds.EncodeReclaim("", mds.ReclaimFinish)
+	message, err := mdsproto.EncodeReclaim("", mdsproto.ReclaimFinish)
 	if err != nil {
 		return err
 	}
 	return s.conn.session.SendControl(ctx, message)
 }
 
-func publicReclaimReply(r mds.ReclaimReply) MDSReclaimReply {
+func publicReclaimReply(r mdsproto.ReclaimReply) MDSReclaimReply {
 	out := MDSReclaimReply{Result: r.Result, Epoch: r.Epoch}
 	for _, a := range r.Addresses {
 		out.Addresses = append(out.Addresses, control.MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID})
@@ -135,7 +135,7 @@ func publicReclaimReply(r mds.ReclaimReply) MDSReclaimReply {
 
 // deliverReclaim hands a reply to the pending Reclaim. A reply with no waiter
 // is a late answer to an abandoned wait and is ignored.
-func (s *MDSSession) deliverReclaim(reply mds.ReclaimReply) {
+func (s *MDSSession) deliverReclaim(reply mdsproto.ReclaimReply) {
 	s.mu.Lock()
 	wait := s.reclaim
 	s.reclaim = nil

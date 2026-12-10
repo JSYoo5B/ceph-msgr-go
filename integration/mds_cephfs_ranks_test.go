@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -1400,7 +1400,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}{{0, cmapIno}, {1, subIno}} {
 			got := map[string]string{}
 			for _, name := range []string{"casesensitive", "normalization", "encoding"} {
-				first, _, _, e := send(t, q.rank, fmt.Sprintf("getvxattr ceph.dir.%s of %d on rank %d", name, q.ino, q.rank), cephmsgr.MDSRequest{Op: mds.OpGetVxattr,
+				first, _, _, e := send(t, q.rank, fmt.Sprintf("getvxattr ceph.dir.%s of %d on rank %d", name, q.ino, q.rank), cephmsgr.MDSRequest{Op: mdsproto.OpGetVxattr,
 					Path: cephmsgr.MDSFilePath{Ino: q.ino}, Path2: cephmsgr.MDSFilePath{Path: "ceph.dir." + name}}, 1)
 				value, err := decodeCephFSVxattrExtra(first.Extra)
 				if first.Result != 0 || err != nil {

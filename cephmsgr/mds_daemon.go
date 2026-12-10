@@ -20,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -99,7 +99,7 @@ var ErrMDSBeaconIdentity = errors.New("ceph: MDS beacon global ID is not the dae
 // ErrMDSControlContent refuses consumer content of an MDS control message the
 // pinned encoder could not have written, or that would exceed MaxFrameSize.
 // Nothing was sent.
-var ErrMDSControlContent = mds.ErrDaemonControlContent
+var ErrMDSControlContent = mdsproto.ErrDaemonControlContent
 
 // MDSRankNone is MDS_RANK_NONE as a messenger name: entity_name_t::MDS(-1),
 // the name of a daemon that holds no rank.
@@ -108,27 +108,27 @@ const MDSRankNone = math.MaxUint64
 // MMDSBeacon, MMDSLoadTargets and MRemoveSnaps content (internal/proto/mds
 // daemon_control.go states each field and refusal).
 type (
-	MDSBeacon       = mds.Beacon
-	MDSHealthMetric = mds.HealthMetric
-	MDSLoadTargets  = mds.LoadTargets
-	MDSRemoveSnaps  = mds.RemoveSnaps
-	MDSCompatSet    = mds.CompatSet
-	MDSFeatureSet   = mds.FeatureSet
-	MDSNamedFeature = mds.NamedFeature
+	MDSBeacon       = mdsproto.Beacon
+	MDSHealthMetric = mdsproto.HealthMetric
+	MDSLoadTargets  = mdsproto.LoadTargets
+	MDSRemoveSnaps  = mdsproto.RemoveSnaps
+	MDSCompatSet    = mdsproto.CompatSet
+	MDSFeatureSet   = mdsproto.FeatureSet
+	MDSNamedFeature = mdsproto.NamedFeature
 )
 
 // MDS daemon states of a beacon and an MDSMap entry (MDSMap::DaemonState).
 const (
-	MDSStateBoot          = mds.StateBoot
-	MDSStateStandby       = mds.StateStandby
-	MDSStateStandbyReplay = mds.StateStandbyReplay
+	MDSStateBoot          = mdsproto.StateBoot
+	MDSStateStandby       = mdsproto.StateStandby
+	MDSStateStandbyReplay = mdsproto.StateStandbyReplay
 )
 
 // MDS health severities of MDSHealthMetric.Severity.
 const (
-	MDSHealthError = mds.HealthError
-	MDSHealthWarn  = mds.HealthWarn
-	MDSHealthOK    = mds.HealthOK
+	MDSHealthError = mdsproto.HealthError
+	MDSHealthWarn  = mdsproto.HealthWarn
+	MDSHealthOK    = mdsproto.HealthOK
 )
 
 // MDSDaemonOptions configures DialMDSDaemon. Fields mean what they mean on
@@ -430,8 +430,8 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 	var err error
 	switch {
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSMapMessage:
-		var decoded mds.MDSMapMessage
-		if decoded, err = mds.DecodeMDSMapMessage(m, limit); err == nil {
+		var decoded mdsproto.MDSMapMessage
+		if decoded, err = mdsproto.DecodeMDSMapMessage(m, limit); err == nil {
 			update := publicMDSMap(decoded, -1, generation)
 			role := &MDSRoleMap{Update: update, NullEpoch: decoded.Epoch == math.MaxUint32}
 			for i := range update.Map.Daemons {
@@ -443,13 +443,13 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 			out.MDSMap = role
 		}
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSBeaconMessage:
-		var b mds.Beacon
-		if b, err = mds.DecodeBeacon(m, limit); err == nil {
+		var b mdsproto.Beacon
+		if b, err = mdsproto.DecodeBeacon(m, limit); err == nil {
 			out.BeaconReply = &b
 		}
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.RemoveSnapsMessage:
-		var r mds.RemoveSnaps
-		if r, _, err = mds.DecodeRemoveSnaps(m, limit); err == nil {
+		var r mdsproto.RemoveSnaps
+		if r, _, err = mdsproto.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
 		}
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MonCommandReplyMessage:
@@ -602,7 +602,7 @@ func (s *MDSMonitorSession) SendBeacon(ctx context.Context, b MDSBeacon) error {
 	if gid := s.daemon.Identity().GlobalID; b.GlobalID != gid {
 		return fmt.Errorf("%w: beacon %d, daemon %d", ErrMDSBeaconIdentity, b.GlobalID, gid)
 	}
-	message, err := mds.EncodeBeacon(b, s.limit())
+	message, err := mdsproto.EncodeBeacon(b, s.limit())
 	return s.send(ctx, message, err)
 }
 
@@ -611,7 +611,7 @@ func (s *MDSMonitorSession) SendBeacon(ctx context.Context, b MDSBeacon) error {
 // for a GID that holds a rank and answers nothing
 // (MDSMonitor::preprocess_offload_targets).
 func (s *MDSMonitorSession) SendLoadTargets(ctx context.Context, t MDSLoadTargets) error {
-	message, err := mds.EncodeLoadTargets(t, s.limit())
+	message, err := mdsproto.EncodeLoadTargets(t, s.limit())
 	return s.send(ctx, message, err)
 }
 
@@ -620,7 +620,7 @@ func (s *MDSMonitorSession) SendLoadTargets(ctx context.Context, t MDSLoadTarget
 // on this session, which negotiates the SERVER_OCTOPUS mask the answer
 // needs (OSDMonitor::preprocess_remove_snaps).
 func (s *MDSMonitorSession) SendRemoveSnaps(ctx context.Context, r MDSRemoveSnaps) error {
-	message, err := mds.EncodeRemoveSnaps(r, s.limit())
+	message, err := mdsproto.EncodeRemoveSnaps(r, s.limit())
 	return s.send(ctx, message, err)
 }
 

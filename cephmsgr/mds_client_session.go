@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -45,34 +45,34 @@ import (
 // MDSCapReconnect, MDSRealmReconnect, MDSTime) are those of the CLIENT side.
 type (
 	// MDSSessionMessage is an MClientSession payload, either direction.
-	MDSSessionMessage   = mds.ClientSession
-	MDSServerCapAuth    = mds.CapAuth
-	MDSInboundReconnect = mds.InboundReconnect
-	MDSReclaim          = mds.Reclaim
-	MDSInboundRequest   = mds.InboundRequest
-	MDSClientRequest    = mds.ClientRequest
-	MDSCapRelease       = mds.CapRelease
-	MDSClientMetric     = mds.ClientMetric
-	MDSClientMetrics    = mds.ClientMetrics
-	MDSReplyHead        = mds.ReplyHead
-	MDSClientReply      = mds.ClientReply
-	MDSRequestForward   = mds.RequestForward
+	MDSSessionMessage   = mdsproto.ClientSession
+	MDSServerCapAuth    = mdsproto.CapAuth
+	MDSInboundReconnect = mdsproto.InboundReconnect
+	MDSReclaim          = mdsproto.Reclaim
+	MDSInboundRequest   = mdsproto.InboundRequest
+	MDSClientRequest    = mdsproto.ClientRequest
+	MDSCapRelease       = mdsproto.CapRelease
+	MDSClientMetric     = mdsproto.ClientMetric
+	MDSClientMetrics    = mdsproto.ClientMetrics
+	MDSReplyHead        = mdsproto.ReplyHead
+	MDSClientReply      = mdsproto.ClientReply
+	MDSRequestForward   = mdsproto.RequestForward
 	// MDSServerReclaimReply is the MClientReclaimReply an MDS sends.
-	MDSServerReclaimReply = mds.ReclaimReply
+	MDSServerReclaimReply = mdsproto.ReclaimReply
 	// MDSClientOutbound is one message to a client: exactly one field set,
 	// and a header TID only on Reply, Forward and Caps.
-	MDSClientOutbound = mds.ClientOutbound
+	MDSClientOutbound = mdsproto.ClientOutbound
 )
 
 var (
 	// ErrMDSServerContent refuses client-traffic content the pinned encoder
 	// could not have written; nothing was sent. A received message the
 	// decoder refuses this way ends its session (ErrMalformedMessage).
-	ErrMDSServerContent = mds.ErrServerMessageContent
+	ErrMDSServerContent = mdsproto.ErrServerMessageContent
 	// ErrMDSServerVersion identifies a client message whose header version
 	// the session's features (or, for a reconnect, the recorded CephFS
 	// features) do not select. It wraps wire.ErrVersion.
-	ErrMDSServerVersion = mds.ErrServerMessageVersion
+	ErrMDSServerVersion = mdsproto.ErrServerMessageVersion
 )
 
 // mdsReconnectRecord is the CephFS features of the last MClientSession
@@ -84,7 +84,7 @@ type mdsReconnectRecord struct {
 
 // mdsClientDecoded is a received client message's decoded form.
 type mdsClientDecoded struct {
-	inbound *mds.ClientInbound
+	inbound *mdsproto.ClientInbound
 	command *command.MgrCommandRequest
 }
 
@@ -102,7 +102,7 @@ func (n *MDSMessenger) decodeClient(l *messenger.Link, id messenger.LinkIdentity
 		}
 		return &mdsClientDecoded{command: &c}, nil
 	}
-	in, known, err := mds.DecodeClientInbound(m, id.Features, limit)
+	in, known, err := mdsproto.DecodeClientInbound(m, id.Features, limit)
 	if err != nil {
 		return nil, malformed(err)
 	}
@@ -114,7 +114,7 @@ func (n *MDSMessenger) decodeClient(l *messenger.Link, id messenger.LinkIdentity
 		r, ok := n.reconnect[l]
 		n.recordMu.Unlock()
 		if ok && r.generation == id.Generation {
-			if err := mds.CheckReconnectVersion(in.Reconnect.Version, r.features); err != nil {
+			if err := mdsproto.CheckReconnectVersion(in.Reconnect.Version, r.features); err != nil {
 				return nil, malformed(err)
 			}
 		}
@@ -307,11 +307,11 @@ func (s *MDSClientSession) Send(ctx context.Context, generation uint64, o MDSCli
 
 func (s *MDSClientSession) send(ctx context.Context, generation, features uint64, o MDSClientOutbound) (*MDSSend, error) {
 	n := s.messenger
-	data, err := mds.EncodeClientOutbound(o, features, n.options.MaxFrameSize)
+	data, err := mdsproto.EncodeClientOutbound(o, features, n.options.MaxFrameSize)
 	if err != nil {
 		return nil, notSent(err)
 	}
-	if o.Session == nil || o.Session.Op != mds.SessionOpen {
+	if o.Session == nil || o.Session.Op != mdsproto.SessionOpen {
 		return sendLink(ctx, s.link, generation, data)
 	}
 	s.opens.Lock()

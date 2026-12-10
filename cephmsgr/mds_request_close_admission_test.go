@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -252,7 +252,7 @@ func TestMDSAdmissionConfirmedClosePreservesOtherOwners(t *testing.T) {
 			mdsAdmissionAwait(t, ctx.entered)
 			// Exercise the actual CLOSE handler rather than inventing terminal
 			// state: it stores ErrMDSSessionClosed and wakes admission waiters.
-			if err := s.dispatch(mds.ClientSession{Op: mds.SessionClose}, time.Now()); err != nil {
+			if err := s.dispatch(mdsproto.ClientSession{Op: mdsproto.SessionClose}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			select {
