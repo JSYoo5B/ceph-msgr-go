@@ -100,7 +100,7 @@ are classified on their declarations. The numbers of OSD opcodes, feature
 bits and CephFS client feature bits are Ceph's and are declared in `ceph`;
 what this library does with each pinned item is library policy, classified
 in a table of the package that implements it (`internal/proto/osd`,
-`messenger`, `internal/proto/mds`), and the test binds that table to
+`internal/policy`, `internal/proto/mds`), and the test binds that table to
 the `ceph` declarations. An item's unit evidence is its tests. Its
 native evidence is the CI result of the catalog rows (the `//scenario:row`
 declarations beside the native tests) whose tests exercise it; an item that
@@ -116,7 +116,7 @@ constitute complete RADOS, RBD or CephFS clients.
 
 | Area | Contract and evidence | Remaining boundary |
 | --- | --- | --- |
-| Messenger/CephX | `internal/transport/`, `internal/proto/`, `internal/cephx/`, `messenger/`; native role/key/mode profiles | A wire feature does not prove a release family or every security/platform combination; declared masks are pinned by `TestFeatureMasksByRole` in `messenger/`, nested auth exchanges in the `internal/cephx` package doc |
+| Messenger/CephX | `internal/transport/`, `internal/proto/`, `internal/cephx/`, `messenger/`, `internal/policy/`; native role/key/mode profiles | A wire feature does not prove a release family or every security/platform combination; declared masks are pinned by `TestFeatureMasksByRole` in `internal/policy/`, nested auth exchanges in the `internal/cephx` package doc |
 | MON/MGR commands | `cephmsgr/api.go`, `cephmsgr/named_mon.go`, `cephmsgr/named_mgr.go` | No typed management layer, standby command routing or automatic mutation replay |
 | MGR service registration | Opt-in lifecycle (`Service` in `client/mgrservice/service.go`), native codec vectors (`TestMgrServiceNativeVectors`) and selected live open/report/close profiles | Selected recovery, unconfirmed close, an unknown open outcome the MGR applied, a handle that outlives its ended open context, applied metadata, native field comparison, initial unavailable-MGR setup and CLIENT configuration boundaries (`TestCephMgrServiceRegistrationIntegration`) on CRC/aes IPv4 host and secure/aes256k IPv6 container profiles with one OSD; zero-initial-MGR bootstrap (`TestCephMgrServiceColdBootstrapIntegration`) on one secure/aes256k IPv4 container profile without OSDs; other profiles remain unverified and the service worker admission handoff against `Client.Close` is synthetic only; repeated Configure broadcasts and empty metadata updates stay outside the contract as the pinned MGR defines them; no implicit re-registration |
 | MGR daemon MON channel | Opt-in `MgrDaemon` (`cephmsgr/mgr_daemon.go`) and its caller-supplied MON reports through session-bound handles (`MgrMonitorSession` in `cephmsgr/mgr_report.go`); native codec vectors (`TestMgrBeaconMatchesNativeEncoder`, `TestMgrMapDecodesNativeEncodings`, `TestMgrDigestAndAuthMessagesMatchNativeEncodings`, `TestMonMgrReportMatchesNativeEncoding`, `TestPGMapDigestDecodesNativeEncodings`) and live profiles (`TestCephMgrDaemonControlIntegration`, `TestCephMgrDaemonReportIntegration`, `TestCephMgrDaemonRotatingWipeIntegration`) | One secure/aes256k IPv4 container profile; auth-epoch invalidation of rotating secrets is live for one service-key wipe, and stale rotating replies racing an invalidation are synthetic only; report progress events and ServiceMaps, digest fields beyond the MON statfs projection and an uncertain report write are native-vector or synthetic only |
@@ -502,7 +502,7 @@ establish permission or a lossless event history.
 - Log/raw-map FIFOs are bounded to 64 batches and a conservative byte estimate.
   `MaxBufferedBytes` defaults to `MaxFrameSize` and ranges from 1 KiB to 1 GiB;
   it is not an exact heap bound. Preserve each stream/session's overflow contract.
-- `ErrLimitExceeded` covers frame/codec/transcript bounds, including fixed limits;
+- `messenger.ErrLimitExceeded` covers frame/codec/transcript bounds, including fixed limits;
   keep it separate from admission waits and watch overflow. A complete structural
   error may retain both malformed-message and limit causes.
 - Clean pending requests safely, consume late replies and never leave partly written

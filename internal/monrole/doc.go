@@ -224,7 +224,7 @@
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
-// (TestFeatureMasksByRole in messenger/feature_masks_test.go). Of
+// (TestFeatureMasksByRole in internal/policy/feature_masks_test.go). Of
 // these, SERVER_NAUTILUS selects MForward's header (messages/MForward.h line
 // 73), is asserted by MMonJoin (messages/MMonJoin.h line 62) and selects the
 // entity_addr_t encoding (msg/msg_types.h line 487), and CEPHX_V2 selects the

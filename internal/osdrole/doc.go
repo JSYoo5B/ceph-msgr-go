@@ -238,7 +238,7 @@
 // cluster session; nothing beyond MSG_ADDR2 on heartbeat sessions. The
 // repository's base mask has none of 0, 13 and 21, and only the OSD client
 // profiles add 9 and 21 (TestFeatureMasksByRole in
-// messenger/feature_masks_test.go). The MGR acceptor already advertises
+// internal/policy/feature_masks_test.go). The MGR acceptor already advertises
 // 0, 9, 13 and 21 to OSD peers, each with a recorded meaning
 // (MgrOSDPeerFeatures in messenger/accept.go, tentacleFeatureBits).
 //

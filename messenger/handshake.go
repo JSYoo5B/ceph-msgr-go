@@ -110,6 +110,9 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Transport is an established connection: the socket, its frame reader and
+// writer in the selected mode, the authenticated global ID and the
+// negotiated features. Its owner closes Conn.
 type Transport struct {
 	Conn     net.Conn
 	Reader   *transport.Reader

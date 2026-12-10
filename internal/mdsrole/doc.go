@@ -244,7 +244,7 @@
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
-// (TestFeatureMasksByRole in messenger/feature_masks_test.go). A bit a
+// (TestFeatureMasksByRole in internal/policy/feature_masks_test.go). A bit a
 // stock peer requires of an MDS is classified below. Admission-only means the
 // bit changes no encoding or behaviour of a message this contract assigns to
 // the library on that session type; it is advertised on that session type

@@ -119,7 +119,7 @@ fmt.Printf("%s\n", result.Data)
 The caller supplies the exact identity. A successful client's lifetime is
 independent of the bootstrap context passed to `Dial`.
 
-`Options.ConnectionMode` defaults to `SecureMode`. Select `CRCMode` explicitly
+`Options.ConnectionMode` defaults to `messenger.SecureMode`. Select `messenger.CRCMode` explicitly
 for CRC framing after authentication. Both modes use CephX and verify the
 authentication transcript. CRC does not encrypt subsequent traffic; CRC32C
 detects corruption. Connections offer only the selected mode, without fallback.
@@ -158,7 +158,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
   output and loads no keyring or configuration file.
 - Outcome rules differ by API; the package documentation owns them.
   - A daemon command or an OSD request that fails after its transmission
-    started returns an `OutcomeUnknownError`: the daemon may have executed it,
+    started returns a `messenger.OutcomeUnknownError`: the daemon may have executed it,
     and the client never sends it again on its own.
   - A CephFS request is different. `MDSSession.Submit` returns once the
     request is queued. A `Wait` or `WaitSafe` context that expires returns the
@@ -167,7 +167,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
     connection, Messenger resume retransmits unacknowledged frames with their
     original sequence and transaction ID; that is delivery of the same
     request, not a new one. Only a session that ends before the reply resolves
-    the call with an `OutcomeUnknownError`. Sending a request again
+    the call with a `messenger.OutcomeUnknownError`. Sending a request again
     (`MDSSession.ResubmitForwarded`) is always an explicit caller action.
   - Methods with other outcome rules, such as `MDSSession.SendCaps` and
     `mgrservice.Open`, document them.
@@ -254,7 +254,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
 ## Lifetime and recovery
 
 - `MaxFrameSize` defaults to 16 MiB and `MaxInFlight` to 64.
-  `ErrLimitExceeded` covers byte and collection bounds, and
+  `messenger.ErrLimitExceeded` covers byte and collection bounds, and
   `ErrMalformedMessage` a complete invalid message.
 - A context ends a local wait, not remote execution. A watch context owns the
   watch; a `Next` context owns only that wait.
