@@ -59,7 +59,7 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { c.Close() })
 	initial := c.Snapshot()
-	if !initial.Monitor.Ready || initial.Manager.Ready || initial.FSID != oracle.Map.FSID || initial.Monitor.MapEpoch < oracle.Map.Epoch || !reflect.DeepEqual(initial.Monitor.Members, expected) {
+	if !initial.Monitor.Ready || initial.Manager.Ready || initial.FSID.String() != oracle.Map.FSID || initial.Monitor.MapEpoch < oracle.Map.Epoch || !reflect.DeepEqual(initial.Monitor.Members, expected) {
 		t.Fatal("admitted MON members disagree with the independent native map", initial)
 	}
 	before := dials.Load()
@@ -80,7 +80,7 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 	member := c.Snapshot().Monitor.Members[1]
 	result, err := c.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
 	var status namedMonStatus
-	if err != nil || json.Unmarshal(result.Data, &status) != nil || result.Code != 0 || status.Name != member.Name || status.Rank != member.Rank || status.Map.FSID != initial.FSID {
+	if err != nil || json.Unmarshal(result.Data, &status) != nil || result.Code != 0 || status.Name != member.Name || status.Rank != member.Rank || status.Map.FSID != initial.FSID.String() {
 		t.Fatal("snapshot-selected named MON disagrees with native membership", member, result.Code, err, status)
 	}
 	renewed := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {

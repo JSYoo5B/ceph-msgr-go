@@ -109,7 +109,7 @@ func TestOSDMapBeforeReplyKeepsFIFOAndCallerOwnership(t *testing.T) {
 		t.Fatal("map before reply terminated the object call", err)
 	}
 	batch, err := o.NextMap(ctx)
-	if err != nil || batch.Version != 1 || batch.CompatVersion != 1 || batch.FSID != "01000000-0000-0000-0000-000000000000" || batch.OldestMap != 0 || batch.NewestMap != 0 || !bytes.Equal(batch.RawFront, first.Front) || len(batch.IncrementalMaps) != 1 || len(batch.FullMaps) != 1 || batch.IncrementalMaps[0].Epoch != 5 || batch.FullMaps[0].Epoch != 6 {
+	if err != nil || batch.Version != 1 || batch.CompatVersion != 1 || batch.FSID.String() != "01000000-0000-0000-0000-000000000000" || batch.OldestMap != 0 || batch.NewestMap != 0 || !bytes.Equal(batch.RawFront, first.Front) || len(batch.IncrementalMaps) != 1 || len(batch.FullMaps) != 1 || batch.IncrementalMaps[0].Epoch != 5 || batch.FullMaps[0].Epoch != 6 {
 		t.Fatal("first map was lost, changed or coalesced", batch, err)
 	}
 	batch.IncrementalMaps[0].Data[0] = 77

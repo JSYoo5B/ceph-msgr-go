@@ -142,7 +142,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, nil)
 	f.next(t)
-	if id := d.Identity(); id != (MDSDaemonIdentity{Entity: "mds.a", Name: "a", GlobalID: 50, FSID: "01000000-0000-0000-0000-000000000000"}) {
+	if id := d.Identity(); id != (MDSDaemonIdentity{Entity: "mds.a", Name: "a", GlobalID: 50, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
 		t.Fatal("identity", id)
 	}
 	f.mu.Lock()

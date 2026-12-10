@@ -104,7 +104,7 @@ func compareEntityName(a, b ceph.EntityName) int {
 // ascending rank order. RequiredFeatures and MonRelease are the consumer's
 // claims about its monitor.
 type MonProbe struct {
-	FSID                  [16]byte
+	FSID                  ceph.FSID
 	Op                    int32
 	Name                  string
 	Quorum                []int32
@@ -206,7 +206,7 @@ func DecodeMonSync(m message.Message, limit uint32) (s MonSync, err error) {
 // the consumer claims. The two defunct version fields are written as zero
 // and ignored on receipt, as the pinned decoder ignores them.
 type MonElection struct {
-	FSID           [16]byte
+	FSID           ceph.FSID
 	Op             int32
 	Epoch          uint32
 	MonMap         []byte
@@ -392,7 +392,7 @@ func DecodeMonPaxos(m message.Message, limit uint32) (p MonPaxos, err error) {
 // MonJoin is MMonJoin 3/2 (only 3 admitted), a PaxosServiceMessage.
 type MonJoin struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	Name         string
 	Addresses    []ceph.Address
 	CrushLoc     map[string]string
@@ -883,7 +883,7 @@ func DecodeMonHealthChecks(m message.Message, limit uint32) (h MonHealthChecks, 
 // committed, for a channel. The pinned decoder reads the channel only when
 // bytes remain; HasChannel reports whether it was present.
 type LogAck struct {
-	FSID       [16]byte
+	FSID       ceph.FSID
 	Last       uint64
 	Channel    string
 	HasChannel bool

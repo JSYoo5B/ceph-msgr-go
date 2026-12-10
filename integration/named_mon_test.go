@@ -88,7 +88,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		t.Fatal("prepare primary MGR", err)
 	}
 	initial := c.Snapshot()
-	if !initial.Monitor.Ready || !initial.Manager.Ready || initial.FSID != oracle.Map.FSID || initial.Monitor.Endpoint != testcluster.PeerEndpoint("mon.a") {
+	if !initial.Monitor.Ready || !initial.Manager.Ready || initial.FSID.String() != oracle.Map.FSID || initial.Monitor.Endpoint != testcluster.PeerEndpoint("mon.a") {
 		t.Fatal("primary sessions did not begin at MON a", initial)
 	}
 	checkPrimary := func() {
@@ -185,7 +185,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 			}
 			if got.name == "b" || got.name == "c" {
 				var status namedMonStatus
-				if json.Unmarshal(got.result.Data, &status) != nil || status.Name != got.name || status.Map.FSID != initial.FSID {
+				if json.Unmarshal(got.result.Data, &status) != nil || status.Name != got.name || status.Map.FSID != initial.FSID.String() {
 					t.Fatal("concurrent named command lost target identity", got.name, status)
 				}
 			}

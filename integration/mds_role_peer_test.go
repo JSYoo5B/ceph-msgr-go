@@ -878,7 +878,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
 	fsid := admin.Snapshot().FSID
-	fsidBytes, err := hexUUID(fsid)
+	fsidBytes, err := hexUUID(fsid.String())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func Statfs(fsid [16]byte, dataPool *int64) message.Message {
 
 // StatfsReplyResult is the packed ceph_mon_statfs_reply.
 type StatfsReplyResult struct {
-	FSID                         [16]byte
+	FSID                         ceph.FSID
 	Version                      uint64
 	KB, KBUsed, KBAvail, Objects uint64
 }

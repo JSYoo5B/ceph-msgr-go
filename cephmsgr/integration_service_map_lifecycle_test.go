@@ -372,7 +372,7 @@ func serviceLifecycleQuorum(ctx context.Context, control string, initial State) 
 		Quorum  []string        `json:"quorum"`
 		Label   string          `json:"label"`
 	}
-	expected := expectation{initial.FSID, initial.Monitor.MapEpoch, initial.Monitor.Members, quorum, "restarted"}
+	expected := expectation{initial.FSID.String(), initial.Monitor.MapEpoch, initial.Monitor.Members, quorum, "restarted"}
 	input, err := json.Marshal(expected)
 	if err != nil {
 		return err
@@ -405,7 +405,7 @@ func serviceLifecycleQuorum(ctx context.Context, control string, initial State) 
 		if r == 1 {
 			observation = receipt.Second
 		}
-		if observation.FSID != initial.FSID || observation.MapEpoch != initial.Monitor.MapEpoch || !reflect.DeepEqual(observation.Members, initial.Monitor.Members) || !slices.Equal(observation.Quorum, quorum) || observation.ElectionEpoch == 0 || observation.ObservedAt.IsZero() {
+		if observation.FSID != initial.FSID.String() || observation.MapEpoch != initial.Monitor.MapEpoch || !reflect.DeepEqual(observation.Members, initial.Monitor.Members) || !slices.Equal(observation.Quorum, quorum) || observation.ElectionEpoch == 0 || observation.ObservedAt.IsZero() {
 			return errors.New("native quorum observation differs from owned topology")
 		}
 	}

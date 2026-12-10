@@ -12,7 +12,7 @@ import (
 // from the source-specific Sequence carried by each entry.
 type LogBatch struct {
 	Version uint64
-	FSID    [16]byte
+	FSID    ceph.FSID
 	Entries []LogEntry
 }
 

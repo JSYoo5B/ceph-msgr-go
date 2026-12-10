@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -28,7 +29,7 @@ type OSDMapBlob struct {
 // caller; blob Data slices are views into RawFront's complete envelope.
 // No map is applied here.
 type OSDMapBatch struct {
-	FSID                      string
+	FSID                      ceph.FSID
 	Version, CompatVersion    uint16
 	OldestMap, NewestMap      uint32
 	FullMaps, IncrementalMaps []OSDMapBlob
@@ -162,7 +163,7 @@ func (o *OSDConnection) handleMap(source *session.Session, m message.Message) er
 }
 
 func publicOSDMapBatch(m message.Message, decoded maps.OSDMessage) OSDMapBatch {
-	return OSDMapBatch{FSID: fmt.Sprintf("%x-%x-%x-%x-%x", decoded.FSID[:4], decoded.FSID[4:6], decoded.FSID[6:8], decoded.FSID[8:10], decoded.FSID[10:]), Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
+	return OSDMapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
 }
 
 func osdMapBatchBytes(batch OSDMapBatch) uint64 {

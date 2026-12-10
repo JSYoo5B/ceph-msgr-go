@@ -64,7 +64,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 	}
 	defer c.Close()
 	state := waitClientState(t, c, ctx, func(s State) bool { return s.Manager.Available })
-	if state.Closed || state.FSID != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.AuthRejection != nil {
+	if state.Closed || state.FSID.String() != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.AuthRejection != nil {
 		t.Fatal("unexpected bootstrap state", state)
 	}
 	if state.Monitor.MapEpoch != 1 || state.Monitor.MinimumRelease != 20 || state.Monitor.Endpoints[0] != "192.0.2.1:3300" || state.Manager.GlobalID != 99 || state.Manager.Name != "a" {
@@ -99,7 +99,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 	}
 	c.Close()
 	state = c.Snapshot()
-	if !state.Closed || state.Monitor.Ready || state.Manager.Ready || state.GlobalID != 42 || state.FSID == "" || !state.Manager.Available {
+	if !state.Closed || state.Monitor.Ready || state.Manager.Ready || state.GlobalID != 42 || state.FSID == (ceph.FSID{}) || !state.Manager.Available {
 		t.Fatal("Close lost known state or retained readiness", state)
 	}
 }

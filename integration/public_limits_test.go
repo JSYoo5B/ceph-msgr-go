@@ -63,7 +63,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 	checkStatus := func(result ceph.Result, err error) {
 		t.Helper()
 		var reply struct{ FSID string }
-		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &reply) != nil || reply.FSID != initial.FSID {
+		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &reply) != nil || reply.FSID != initial.FSID.String() {
 			t.Fatal("small native status did not preserve server success and cluster identity", result.Code, len(result.Data), err)
 		}
 		if len(result.Data) <= 256 {

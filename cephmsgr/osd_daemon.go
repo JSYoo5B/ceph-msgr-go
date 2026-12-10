@@ -157,8 +157,8 @@ type OSDDaemonOptions struct {
 type OSDDaemonIdentity struct {
 	Entity   string // The principal, osd.<id>.
 	ID       int32
-	GlobalID uint64 // MON-assigned authentication global ID.
-	FSID     string // From the authenticated MonMap.
+	GlobalID uint64    // MON-assigned authentication global ID.
+	FSID     ceph.FSID // From the authenticated MonMap.
 }
 
 // OSDDaemonState is a local point-in-time view without I/O or secrets.

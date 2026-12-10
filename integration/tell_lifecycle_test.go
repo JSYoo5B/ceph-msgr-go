@@ -64,7 +64,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	checkTell("mon", c.MonTell)
 	checkTell("mgr", c.MgrTell)
 	initial := c.Snapshot()
-	if initial.GlobalID == 0 || initial.FSID == "" || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
+	if initial.GlobalID == 0 || initial.FSID == (ceph.FSID{}) || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
 		t.Fatal("tell recovery did not establish MON/MGR sessions", initial)
 	}
 	checkIdentity := func(state cephmsgr.State) {

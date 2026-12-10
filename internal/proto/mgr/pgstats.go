@@ -187,7 +187,7 @@ type PGStats struct {
 	PaxosVersion       uint64
 	PaxosSessionMon    int16
 	PaxosSessionMonTID uint64
-	FSID               [16]byte
+	FSID               ceph.FSID
 	OSD                OSDStat
 	PGs                []PGStatEntry
 	Epoch              uint32
@@ -453,7 +453,7 @@ type RawPoolStatfs struct {
 // MGR session's features. PGs and PoolStats are in ascending key order.
 type PGStatsData struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	OSDStat      []byte
 	PGs          []RawPGStat
 	Epoch        uint32

@@ -1,6 +1,7 @@
 package maps
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -24,7 +25,7 @@ func EncodeOSDMessage(m OSDMessage, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if m.FSID == [16]byte{} || m.OldestMap > m.NewestMap || len(m.FullMaps)+len(m.IncrementalMaps) > MaxOSDMapBlobs {
+	if m.FSID == (ceph.FSID{}) || m.OldestMap > m.NewestMap || len(m.FullMaps)+len(m.IncrementalMaps) > MaxOSDMapBlobs {
 		return message.Message{}, message.ErrFrame
 	}
 	size := uint64(41 + 16 + 4 + 4 + 12)

@@ -1,7 +1,7 @@
 package cephmsgr
 
 import (
-	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -31,7 +31,7 @@ type FSMapUserUpdate struct {
 // MDSMapUpdate preserves a decoded MON MDS map observation. It does not select
 // an MDS, establish an MDS session, or implement CephFS operations.
 type MDSMapUpdate struct {
-	FSID string
+	FSID ceph.FSID
 	// FilesystemID is the locally requested subscription binding. It is not
 	// encoded in the MDSMap message; MapFSName is the received wire name.
 	FilesystemID int32
@@ -156,14 +156,10 @@ func publicFSMapUser(m mds.FSMapUser, generation uint64) FSMapUserUpdate {
 	return result
 }
 
-func formatMDSMapFSID(fsid [16]byte) string {
-	return fmt.Sprintf("%x-%x-%x-%x-%x", fsid[:4], fsid[4:6], fsid[6:8], fsid[8:10], fsid[10:])
-}
-
 func publicMDSMap(m mds.MDSMapMessage, filesystemID int32, generation uint64) MDSMapUpdate {
 	w := m.Map
 	result := MDSMapUpdate{
-		FSID: formatMDSMapFSID(m.FSID), FilesystemID: filesystemID,
+		FSID: m.FSID, FilesystemID: filesystemID,
 		Epoch: m.Epoch, MapFSName: m.MapFSName, SourceGeneration: generation,
 		RawFront: m.RawFront, RawMap: w.Raw,
 		Map: MDSMapMetadata{

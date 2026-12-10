@@ -52,7 +52,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	}
 	checkMapped := func(stage string, state cephmsgr.State) {
 		t.Helper()
-		if state.Closed || state.FSID != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
+		if state.Closed || state.FSID.String() != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
 			t.Fatal(stage, "lost authenticated cluster/client identity", state)
 		}
 		mappedOracleEndpoints(t, stage+" MON", state.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")
@@ -167,7 +167,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 		t.Fatal("close mapped lifecycle client", err)
 	}
 	closed := c.Snapshot()
-	if !closed.Closed || closed.Monitor.Ready || closed.Manager.Ready || closed.FSID != fsid || closed.GlobalID != initial.GlobalID || closed.AuthRejection != nil || closed.Manager.GlobalID != final.Manager.GlobalID {
+	if !closed.Closed || closed.Monitor.Ready || closed.Manager.Ready || closed.FSID.String() != fsid || closed.GlobalID != initial.GlobalID || closed.AuthRejection != nil || closed.Manager.GlobalID != final.Manager.GlobalID {
 		t.Fatal("closed mapped lifecycle lost metadata or retained readiness", closed)
 	}
 	mappedOracleEndpoints(t, "closed MON", closed.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")

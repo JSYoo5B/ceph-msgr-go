@@ -12,7 +12,7 @@ import (
 var ErrRelease = errors.New("ceph: monitor minimum release is earlier than Tentacle")
 
 type Mon struct {
-	FSID           [16]byte
+	FSID           ceph.FSID
 	Epoch          uint32
 	AuthEpoch      uint32
 	MinimumRelease uint8
@@ -129,7 +129,7 @@ func DecodeMon(front []byte) (Mon, error) {
 	if m.MinimumRelease < 20 {
 		return Mon{}, fmt.Errorf("%w: %d", ErrRelease, m.MinimumRelease)
 	}
-	if m.FSID == [16]byte{} || len(m.Addresses) == 0 {
+	if m.FSID == (ceph.FSID{}) || len(m.Addresses) == 0 {
 		return Mon{}, errors.New("ceph: empty monitor map")
 	}
 	// The envelope permits unrelated appended cipher policy and future fields.

@@ -130,7 +130,7 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 		t.Fatal("the fixture FSID was refused", err)
 	}
 	defer c.Close()
-	if state := c.Snapshot(); state.FSID != fsid || state.GlobalID == 0 || !state.Monitor.Ready || state.Monitor.MinimumRelease < 20 || state.AuthRejection != nil {
+	if state := c.Snapshot(); state.FSID.String() != fsid || state.GlobalID == 0 || !state.Monitor.Ready || state.Monitor.MinimumRelease < 20 || state.AuthRejection != nil {
 		t.Fatalf("fixture FSID admission: fsid=%s global_id=%d ready=%t min_mon_release=%d rejection=%v", state.FSID, state.GlobalID, state.Monitor.Ready, state.Monitor.MinimumRelease, state.AuthRejection)
 	}
 }

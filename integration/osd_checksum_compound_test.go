@@ -188,7 +188,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 			n, nativeEvidence := checksumCompoundNativeOnce(t, ctx, name, tc.name)
 			entry := map[string]any{"case": tc.name, "native": nativeEvidence}
 			facts = append(facts, entry)
-			if n.Aggregate != tc.code || n.FSID != client.Snapshot().FSID || !reflect.DeepEqual(n.Before, n.After) || !reflect.DeepEqual(n.MainBefore, n.MainAfter) || !reflect.DeepEqual(n.MainBefore, owned.State.nativeXattrSnapshot) || len(n.Operations) != len(tc.ops) {
+			if n.Aggregate != tc.code || n.FSID != client.Snapshot().FSID.String() || !reflect.DeepEqual(n.Before, n.After) || !reflect.DeepEqual(n.MainBefore, n.MainAfter) || !reflect.DeepEqual(n.MainBefore, owned.State.nativeXattrSnapshot) || len(n.Operations) != len(tc.ops) {
 				t.Fatal("native aggregate/immutable state differs", n.Aggregate, tc.code)
 			}
 			route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement

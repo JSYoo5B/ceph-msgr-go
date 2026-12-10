@@ -2,7 +2,6 @@ package cephmsgr
 
 import (
 	"errors"
-	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"time"
@@ -15,7 +14,7 @@ import (
 // across disconnection and Close; readiness does not promise command success.
 type State struct {
 	Closed        bool
-	FSID          string
+	FSID          ceph.FSID
 	GlobalID      uint64 // Authenticated client ID, distinct from Manager.GlobalID.
 	Monitor       MonitorState
 	Manager       ManagerState
@@ -144,8 +143,8 @@ type TicketState struct {
 func (c *Client) Snapshot() State {
 	c.core.Mu.Lock()
 	state := State{Closed: c.core.Closed, GlobalID: c.core.Auth.GlobalID, AddressNonce: c.core.Instance.Nonce()}
-	if c.core.FSID != [16]byte{} {
-		state.FSID = fmt.Sprintf("%x-%x-%x-%x-%x", c.core.FSID[:4], c.core.FSID[4:6], c.core.FSID[6:8], c.core.FSID[8:10], c.core.FSID[10:])
+	if c.core.FSID != (ceph.FSID{}) {
+		state.FSID = c.core.FSID
 	}
 	state.Monitor.MapEpoch = c.core.MonMap.Epoch
 	state.Monitor.MinimumRelease = c.core.MonMap.MinimumRelease

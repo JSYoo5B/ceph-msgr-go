@@ -118,10 +118,10 @@ type MgrDaemonOptions struct {
 // ID is the MON's assignment, separate from the configured name, and fixed
 // for the daemon's lifetime.
 type MgrDaemonIdentity struct {
-	Entity   string // The principal, mgr.<id>.
-	Name     string // The bare <id> a beacon and the MgrMap carry.
-	GlobalID uint64 // MON-assigned; the daemon's messenger name is MGR(GlobalID).
-	FSID     string // From the authenticated MonMap.
+	Entity   string    // The principal, mgr.<id>.
+	Name     string    // The bare <id> a beacon and the MgrMap carry.
+	GlobalID uint64    // MON-assigned; the daemon's messenger name is MGR(GlobalID).
+	FSID     ceph.FSID // From the authenticated MonMap.
 }
 
 // ManagerAddress is one entity_addr_t of a MgrMap or beacon address vector:
@@ -479,7 +479,7 @@ func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Clie
 	d.hooks, _ = ctx.Value(mgrDaemonHooksKey{}).(*mgrDaemonHooks)
 	d.identity = MgrDaemonIdentity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
-		if d.fsid, err = connect.ParseFSID(options.ExpectedFSID); err != nil {
+		if d.fsid, err = ceph.ParseFSID(options.ExpectedFSID); err != nil {
 			cancel()
 			return nil, err
 		}
@@ -1022,7 +1022,7 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 			return &mgrDaemonTerminal{errors.New("ceph: monitor FSID mismatch")}
 		}
 		d.fsid = mon.FSID
-		d.identity.FSID = fmt.Sprintf("%x-%x-%x-%x-%x", mon.FSID[:4], mon.FSID[4:6], mon.FSID[6:8], mon.FSID[8:10], mon.FSID[10:])
+		d.identity.FSID = mon.FSID
 		if mon.Epoch >= d.monMap.Epoch {
 			if d.monMap.Epoch != 0 && mon.AuthEpoch > d.monMap.AuthEpoch {
 				// A service-key wipe committed a new auth epoch. Discard the

@@ -98,7 +98,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 			cancel()
 			t.Fatalf("native OSD map delivery: phase=%s target=%d request-epoch=%d newest=%d trim=%d read=%v error=%v", phaseName, oracle.ID, epoch, newest, applied.Trim, readError, err)
 		}
-		if batch.FSID != current.FSID || batch.Version != 1 || batch.CompatVersion != 1 || batch.OldestMap != 0 || batch.NewestMap != 0 {
+		if batch.FSID.String() != current.FSID || batch.Version != 1 || batch.CompatVersion != 1 || batch.OldestMap != 0 || batch.NewestMap != 0 {
 			cancel()
 			t.Fatal("negotiated native map envelope metadata", batch.Version, batch.CompatVersion)
 		}

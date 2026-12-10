@@ -178,7 +178,7 @@ func DecodeMonSubscribe(m message.Message, limit uint32) (s MonSubscribe, err er
 // and the FSID. It names no topic: it neither accepts nor refuses one.
 type MonSubscribeAck struct {
 	Interval uint32
-	FSID     [16]byte
+	FSID     ceph.FSID
 }
 
 // EncodeMonSubscribeAck builds MMonSubscribeAck 1/1.
@@ -193,7 +193,7 @@ func EncodeMonSubscribeAck(a MonSubscribeAck, limit uint32) (message.Message, er
 // strings and the input (the data segment, which aliases m).
 type MonCommandRequest struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	Command      []string
 	Input        []byte
 }
@@ -246,7 +246,7 @@ func EncodeMonCommandReply(result int32, status string, output []byte, limit uin
 // MonStatfs is a received MStatfs 2/1: the FSID and an optional data pool.
 type MonStatfs struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	DataPool     *int64
 }
 
@@ -283,7 +283,7 @@ func EncodeMonStatfsReply(r StatfsReplyResult, limit uint32) (message.Message, e
 // pinned decoder ignores it, and the v4 padding byte skipped.
 type MonPoolOp struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	Pool, Op     uint32
 	SnapID       uint64
 	Name         string
@@ -313,7 +313,7 @@ func DecodeMonPoolOp(m message.Message, limit uint32) (p MonPoolOp, err error) {
 // encoder does).
 type MonPoolOpReply struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	Code         uint32
 	Epoch        uint32
 	Response     []byte
@@ -336,7 +336,7 @@ func EncodeMonPoolOpReply(r MonPoolOpReply, limit uint32) (message.Message, erro
 // MonGetPoolStats is a received MGetPoolStats 1/1.
 type MonGetPoolStats struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	Pools        []string
 }
 
@@ -359,7 +359,7 @@ func DecodeMonGetPoolStats(m message.Message, limit uint32) (g MonGetPoolStats, 
 // encoded for the session's features as the pinned encoder encodes it.
 type MonGetPoolStatsReply struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	PoolStats    []byte
 	PerPool      bool
 }
@@ -509,7 +509,7 @@ func EncodeMonMap(monmap []byte, features uint64, limit uint32) (message.Message
 // for a session without PGID64, MDSENC, MSG_ADDR2 or SERVER_NAUTILUS;
 // such a session is refused with ErrMonMessageFeature.
 type MonMDSMap struct {
-	FSID   [16]byte
+	FSID   ceph.FSID
 	Epoch  uint32
 	Map    []byte
 	FSName string

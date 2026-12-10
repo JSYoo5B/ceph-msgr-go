@@ -66,7 +66,7 @@ type Core struct {
 	// AuthTrace is a private, nil-default test observer; see AuthTraceHooks.
 	AuthTrace      *AuthTraceHooks
 	authTraceNext  uint64
-	FSID           [16]byte
+	FSID           ceph.FSID
 	MonMap         maps.Mon
 	MgrMap         maps.Mgr
 	Mon, Mgr       *session.Session

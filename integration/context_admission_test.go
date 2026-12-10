@@ -28,7 +28,7 @@ type snapshotAdmissionContext struct {
 func (ctx *snapshotAdmissionContext) Err() error {
 	state := ctx.client.Snapshot()
 	ctx.checks.Add(1)
-	if state.Closed || state.FSID != ctx.fsid || !state.Monitor.Ready || ctx.mgr && !state.Manager.Ready {
+	if state.Closed || state.FSID.String() != ctx.fsid || !state.Monitor.Ready || ctx.mgr && !state.Manager.Ready {
 		ctx.invalid.Store(true)
 	}
 	return ctx.Context.Err()
@@ -75,7 +75,7 @@ func TestCephContextAdmissionIntegration(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					operation, cancel := context.WithTimeout(ctx, 5*time.Second)
 					defer cancel()
-					callback := &snapshotAdmissionContext{Context: operation, client: c, fsid: fsid, mgr: mgr}
+					callback := &snapshotAdmissionContext{Context: operation, client: c, fsid: fsid.String(), mgr: mgr}
 					result, err := call(callback, tc.command)
 					if tc.name == "server-error" {
 						var server *ceph.CommandError

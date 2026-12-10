@@ -298,7 +298,7 @@ func monOSDMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 func monOSDMapsTestBatch(t *testing.T, ctx context.Context, stream *OSDMapStream, message message.Message) OSDMapBatch {
 	t.Helper()
 	batch, err := stream.Next(ctx)
-	if err != nil || batch.FSID != "01000000-0000-0000-0000-000000000000" || batch.Version != message.Version || batch.CompatVersion != message.CompatVersion || !bytes.Equal(batch.RawFront, message.Front) {
+	if err != nil || batch.FSID.String() != "01000000-0000-0000-0000-000000000000" || batch.Version != message.Version || batch.CompatVersion != message.CompatVersion || !bytes.Equal(batch.RawFront, message.Front) {
 		t.Fatal("MON OSD map lost its raw envelope or FIFO order", batch, err)
 	}
 	return batch

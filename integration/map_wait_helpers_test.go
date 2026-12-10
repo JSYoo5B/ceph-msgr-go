@@ -35,7 +35,7 @@ func nativeMonitorMapWait(t *testing.T, ctx context.Context, c *cephmsgr.Client,
 		if got.MapEpoch != oracle.Epoch {
 			continue
 		} // Repeat only the independent read.
-		if c.Snapshot().FSID != oracle.FSID || !reflect.DeepEqual(got.Members, oracle.Members) {
+		if c.Snapshot().FSID.String() != oracle.FSID || !reflect.DeepEqual(got.Members, oracle.Members) {
 			t.Fatal("waited MON map differs from native map", got, oracle)
 		}
 		t.Logf("%s: waited MON epoch %d members match native MonMap", label, got.MapEpoch)

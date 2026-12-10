@@ -29,7 +29,7 @@ func TestCephSnapshotIntegration(t *testing.T) {
 	var status struct {
 		FSID string `json:"fsid"`
 	}
-	if err != nil || json.Unmarshal(result.Data, &status) != nil || status.FSID != initial.FSID {
+	if err != nil || json.Unmarshal(result.Data, &status) != nil || status.FSID != initial.FSID.String() {
 		t.Fatal("independent status disagrees with snapshot FSID", err, initial.FSID)
 	}
 	checkManagerMap := func() cephmsgr.State {

@@ -360,7 +360,7 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	if r.Schema != 1 || r.Selector != rbdMirrorTestSelector || r.Mode != "snapshot" || r.CephImage == "" || r.NetemImage == "" {
 		t.Fatalf("RBD mirror receipt provenance: %+v", r)
 	}
-	if r.Source.FSID != c.Snapshot().FSID || r.Destination.FSID == "" || r.Destination.FSID == r.Source.FSID ||
+	if r.Source.FSID != c.Snapshot().FSID.String() || r.Destination.FSID == "" || r.Destination.FSID == r.Source.FSID ||
 		r.Source.Network == "" || r.Destination.Network == r.Source.Network || r.Destination.Monitors != 1 || r.Destination.OSDs != 1 || r.Source.OSD != int(oracle.ID) {
 		t.Fatalf("source and destination identities: source %+v destination %+v, Go FSID %s osd.%d", r.Source, r.Destination, c.Snapshot().FSID, oracle.ID)
 	}

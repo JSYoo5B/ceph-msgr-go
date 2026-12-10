@@ -322,7 +322,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("prepare native owned upmap scope", err)
 	}
-	checkUpmapScope(t, prepared, nil, base, original.Actual, c.Snapshot().FSID)
+	checkUpmapScope(t, prepared, nil, base, original.Actual, c.Snapshot().FSID.String())
 	if prepared.Phase != "prepare" {
 		t.Fatal("native upmap preparation phase differs", prepared.Phase)
 	}
@@ -387,7 +387,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			if e != nil {
 				t.Fatal("native upmap transition", slot, e)
 			}
-			checkUpmapScope(t, mapped, &prepared, base, original.Actual, c.Snapshot().FSID)
+			checkUpmapScope(t, mapped, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 			if mapped.Phase != slot || mapped.Epoch <= latest.Epoch {
 				t.Fatal("native upmap phase/map epoch did not advance", slot, mapped.Phase, mapped.Epoch, latest.Epoch)
 			}
@@ -419,7 +419,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			if e != nil {
 				t.Fatal("independent native after explicit APPEND", e)
 			}
-			checkUpmapScope(t, observed, &prepared, base, original.Actual, c.Snapshot().FSID)
+			checkUpmapScope(t, observed, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 			if observed.Phase != slot || observed.Epoch < mapped.Epoch || !upmapStableRoute(observed.Observations[slot].Route, selected.Route) {
 				t.Fatal("native upmap observation changed mapped tuple", slot)
 			}
@@ -443,7 +443,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			if e != nil {
 				t.Fatal("native owned override restore", slot, e)
 			}
-			checkUpmapScope(t, restored, &prepared, base, original.Actual, c.Snapshot().FSID)
+			checkUpmapScope(t, restored, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 			if restored.Phase != "restore-"+slot || restored.Epoch <= observed.Epoch {
 				t.Fatal("native override removal epoch/phase differs", slot)
 			}
@@ -466,7 +466,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 	if finish.Schema != prepared.Schema || finish.Source != prepared.Source || finish.Token != prepared.Token || finish.FSID != prepared.FSID || !reflect.DeepEqual(finish.Plan, prepared.Plan) || finish.Phase != "finish" || !finish.Finished || finish.Cleanup == nil || !finish.Cleanup.Restored || !finish.Cleanup.ObjectsRemoved || finish.Cleanup.PoolRemoved || !finish.Cleanup.Retained || !finish.Cleanup.BaselineUnchanged || len(finish.Cleanup.Errors) != 0 || finish.Unresolved != "" || len(finish.Retained) != 1 || finish.Retained[0].Name != prepared.Plan.PoolName || finish.Retained[0].ID != prepared.Plan.PoolID || finish.Retained[0].Reason == "" || finish.PreCleanup == nil {
 		t.Fatal("upmap cleanup/explicit retained pool receipt incomplete", finish.Phase, finish.Cleanup, finish.Unresolved)
 	}
-	checkUpmapScope(t, *finish.PreCleanup, &prepared, base, original.Actual, c.Snapshot().FSID)
+	checkUpmapScope(t, *finish.PreCleanup, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 	checkUpmapRestored(t, *finish.PreCleanup, prepared, states)
 	cleaned = true
 }

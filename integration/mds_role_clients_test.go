@@ -777,7 +777,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	t.Logf("owned filesystem %s (fscid %d), stock mds.%s GID %d %s", started.Filesystem, started.FSCID, stock.Name, stockGID, stock.State)
 
 	fsid := admin.Snapshot().FSID
-	fsidBytes, err := hexUUID(fsid)
+	fsidBytes, err := hexUUID(fsid.String())
 	if err != nil {
 		t.Fatal(err)
 	}

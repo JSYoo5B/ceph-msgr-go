@@ -59,7 +59,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 		func() {
 			defer client.Close()
 			state := client.Snapshot()
-			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID != options.ExpectedFSID {
+			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID.String() != options.ExpectedFSID {
 				t.Fatal("keyring identity did not establish a distinct admitted client", state)
 			}
 			previousID = state.GlobalID
@@ -71,7 +71,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 			var status struct {
 				FSID string `json:"fsid"`
 			}
-			if err != nil || json.Unmarshal(result.Data, &status) != nil || status.FSID != state.FSID {
+			if err != nil || json.Unmarshal(result.Data, &status) != nil || status.FSID != state.FSID.String() {
 				t.Fatal("MON read using selected keyring credential", credential.identity, err)
 			}
 			command, err = newCommand("iostat", map[string]any{"width": 80, "print_header": false})

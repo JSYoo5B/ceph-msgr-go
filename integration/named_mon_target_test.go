@@ -229,7 +229,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	baseline := namedMonTarget(t, ctx, control, "observe", "baseline")
 	source, ok := baseline.dump.member("c")
 	address := source.v2()
-	if !ok || address == "" || address != testcluster.PeerEndpoint("mon.c") || baseline.dump.FSID != initial.FSID ||
+	if !ok || address == "" || address != testcluster.PeerEndpoint("mon.c") || baseline.dump.FSID != initial.FSID.String() ||
 		baseline.status.Name != "c" || baseline.status.Rank != int(source.Rank) || baseline.debug != "2/2" ||
 		!slices.Equal(baseline.quorum, []string{"a", "b", "c"}) || !slices.Equal(dialed(), []string{address}) {
 		t.Fatal("native baseline of MON c", baseline.dump, baseline.status.Name, baseline.debug, baseline.quorum, dialed())
@@ -239,7 +239,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	frozen := namedMonTarget(t, ctx, control, "freeze")
 	moved, ok := frozen.dump.member("d")
 	_, stale := frozen.dump.member("c")
-	if frozen.before.Epoch != baseline.dump.Epoch || frozen.dump.Epoch <= baseline.dump.Epoch || frozen.dump.FSID != initial.FSID || stale || !ok ||
+	if frozen.before.Epoch != baseline.dump.Epoch || frozen.dump.Epoch <= baseline.dump.Epoch || frozen.dump.FSID != initial.FSID.String() || stale || !ok ||
 		moved.v2() != address || moved.Rank != source.Rank || !slices.Equal(frozen.quorum, []string{"a", "b"}) {
 		t.Fatal("native MON map after renaming c's address to d", frozen.before.Epoch, frozen.dump, frozen.quorum)
 	}
@@ -288,7 +288,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	thawed := namedMonTarget(t, ctx, control, "thaw")
 	back, ok := thawed.dump.member("c")
 	_, stale = thawed.dump.member("d")
-	if thawed.before.Epoch != frozen.dump.Epoch || thawed.dump.Epoch <= frozen.dump.Epoch || thawed.dump.FSID != initial.FSID || stale || !ok ||
+	if thawed.before.Epoch != frozen.dump.Epoch || thawed.dump.Epoch <= frozen.dump.Epoch || thawed.dump.FSID != initial.FSID.String() || stale || !ok ||
 		back.v2() != address || back.Rank != source.Rank || !slices.Equal(thawed.quorum, []string{"a", "b", "c"}) {
 		t.Fatal("native MON map after the thaw", thawed.before.Epoch, thawed.dump, thawed.quorum)
 	}
@@ -340,7 +340,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	}
 	result, err := c.MonTellTo(probe, "c", command)
 	var status namedMonStatus
-	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &status) != nil || status.Name != "c" || status.Rank != source.Rank || status.Map.FSID != initial.FSID || status.Map.Epoch < thawed.dump.Epoch {
+	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &status) != nil || status.Name != "c" || status.Rank != source.Rank || status.Map.FSID != initial.FSID.String() || status.Map.Epoch < thawed.dump.Epoch {
 		t.Fatal("named Tell to c after the change", result.Code, err, status)
 	}
 	if !slices.Equal(dialed(), []string{address, address, address}) {

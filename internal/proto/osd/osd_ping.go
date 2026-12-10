@@ -52,7 +52,7 @@ func (s Span) Duration() time.Duration {
 // the version-5 fields (the encoded padding length). DeltaUB is nil when
 // absent.
 type OSDPing struct {
-	FSID                         [16]byte
+	FSID                         ceph.FSID
 	MapEpoch                     uint32
 	Op                           uint8
 	PingStamp                    codec.UTime

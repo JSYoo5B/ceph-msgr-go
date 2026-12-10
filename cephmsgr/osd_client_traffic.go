@@ -206,7 +206,7 @@ type OSDClientBackoff struct {
 type OSDClientCommand struct {
 	Generation  uint64
 	Transaction uint64
-	FSID        [16]byte
+	FSID        ceph.FSID
 	Command     []string
 	Input       []byte
 	handle      *osdReply
@@ -239,7 +239,7 @@ type OSDWatchNotifyMessage struct {
 // older epoch (OSDService::maybe_share_map, send_incremental_map); which
 // maps and when are the consumer's.
 type OSDMapShare struct {
-	FSID                      [16]byte
+	FSID                      ceph.FSID
 	OldestMap, NewestMap      uint32
 	IncrementalMaps, FullMaps []OSDMapBlob
 }

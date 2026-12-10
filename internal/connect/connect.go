@@ -6,7 +6,6 @@
 package connect
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -110,23 +109,6 @@ func SessionMode(mode uint8) session.ConnectionMode {
 	default:
 		return 0
 	}
-}
-
-// ParseFSID parses a nonzero cluster UUID in its canonical 36-character form.
-func ParseFSID(s string) ([16]byte, error) {
-	var id [16]byte
-	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	p, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	if err != nil || len(p) != 16 {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	copy(id[:], p)
-	if id == [16]byte{} {
-		return id, errors.New("ceph: zero FSID")
-	}
-	return id, nil
 }
 
 // ValidateMapMessageHeader checks the message header version of MMonMap and

@@ -499,7 +499,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 
 	fsid := admin.Snapshot().FSID
 	var fsidBytes [16]byte
-	if raw, err := hexUUID(fsid); err != nil {
+	if raw, err := hexUUID(fsid.String()); err != nil {
 		t.Fatal(err)
 	} else {
 		fsidBytes = raw
@@ -734,7 +734,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	snapReply, commandReply, commandOutput := consumer.snaps[0], consumer.commands[77], string(consumer.output[77])
 	consumer.mu.Unlock()
-	if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid) {
+	if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid.String()) {
 		t.Fatalf("MON replies: snaps %+v, command %+v %q", snapReply, commandReply, commandOutput)
 	}
 

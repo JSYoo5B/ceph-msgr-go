@@ -116,7 +116,7 @@ func ServiceTickets(key cephx.Key, encoded []byte, services uint32, validity tim
 }
 
 type Peer struct {
-	FSID        [16]byte
+	FSID        ceph.FSID
 	Release     byte
 	Role        uint8
 	ID          uint64

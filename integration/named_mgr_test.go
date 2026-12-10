@@ -91,7 +91,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 	t.Cleanup(func() { c.Close() })
 	var observations []namedMgrGoObservation
 	record := func(action, target string, result ceph.Result, err error, s cephmsgr.State) {
-		item := namedMgrGoObservation{Action: action, Target: target, Result: result, ClientID: s.GlobalID, FSID: s.FSID, Manager: namedMgrNativeMap{s.Manager.MapEpoch, s.Manager.Name, s.Manager.GlobalID, s.Manager.Available}, Endpoint: s.Manager.Endpoint, AuthExpires: s.AuthTicket.Expires, MgrExpires: s.MgrTicket.Expires, Closed: s.Closed}
+		item := namedMgrGoObservation{Action: action, Target: target, Result: result, ClientID: s.GlobalID, FSID: s.FSID.String(), Manager: namedMgrNativeMap{s.Manager.MapEpoch, s.Manager.Name, s.Manager.GlobalID, s.Manager.Available}, Endpoint: s.Manager.Endpoint, AuthExpires: s.AuthTicket.Expires, MgrExpires: s.MgrTicket.Expires, Closed: s.Closed}
 		var unknown *cephmsgr.OutcomeUnknownError
 		item.Unknown = errors.As(err, &unknown)
 		if err != nil {

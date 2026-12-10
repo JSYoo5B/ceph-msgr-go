@@ -17,7 +17,7 @@ import (
 // (zero from a client's MMgrCommand, the cluster FSID in a tell MCommand)
 // and the command strings. The bulk input is the message's data segment.
 type MgrCommandRequest struct {
-	FSID    [16]byte
+	FSID    ceph.FSID
 	Command []string
 }
 

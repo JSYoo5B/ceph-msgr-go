@@ -72,7 +72,7 @@ type HealthMetric struct {
 // pinned encoder always clears.
 type Beacon struct {
 	LastEpochSeen uint32
-	FSID          [16]byte
+	FSID          ceph.FSID
 	GlobalID      uint64
 	State         int32
 	Seq           uint64

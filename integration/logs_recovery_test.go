@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 		t.Fatal("prepare MGR alongside MON logs", err)
 	}
 	initial := c.Snapshot()
-	if initial.FSID == "" || initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
+	if initial.FSID == (ceph.FSID{}) || initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
 		t.Fatal("log recovery did not establish healthy MON/MGR sessions", initial)
 	}
 	identity := func(state cephmsgr.State) {

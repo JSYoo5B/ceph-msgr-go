@@ -41,7 +41,7 @@ func settleNativeMonitorElection(ctx context.Context, c *cephmsgr.Client, contro
 // nativeMonitorElection is settleNativeMonitorElection's receipt, for a
 // test that compares the election epoch and leader across phases.
 func nativeMonitorElection(ctx context.Context, c *cephmsgr.Client, control, label string, state cephmsgr.MonitorState, quorumMembers []cephmsgr.MonitorMember) (testcluster.MonitorElectionReceipt, error) {
-	expected := testcluster.MonitorElectionExpectation{FSID: c.Snapshot().FSID, Epoch: state.MapEpoch, Label: label}
+	expected := testcluster.MonitorElectionExpectation{FSID: c.Snapshot().FSID.String(), Epoch: state.MapEpoch, Label: label}
 	for _, member := range state.Members {
 		expected.Members = append(expected.Members, testcluster.MonitorElectionMember{Name: member.Name, Rank: member.Rank})
 	}

@@ -134,7 +134,7 @@ func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs cephmsgr.FSMapUserUpd
 		t.Fatal("native full JSON and independently recorded filesystem identity differ")
 	}
 	w := m.Map
-	if m.FSID != native.FSID || m.FilesystemID != native.FSCID || m.Epoch != f.Map.Epoch || w.Epoch != m.Epoch || w.Name != f.Map.Name || w.MetadataPool != f.Map.MetadataPool || !reflect.DeepEqual(w.DataPools, f.Map.DataPools) || w.Enabled != f.Map.Enabled || m.SourceGeneration == 0 {
+	if m.FSID.String() != native.FSID || m.FilesystemID != native.FSCID || m.Epoch != f.Map.Epoch || w.Epoch != m.Epoch || w.Name != f.Map.Name || w.MetadataPool != f.Map.MetadataPool || !reflect.DeepEqual(w.DataPools, f.Map.DataPools) || w.Enabled != f.Map.Enabled || m.SourceGeneration == 0 {
 		t.Fatal("received MDSMap identity, epoch, pools or enabled state differs from native fs get", m, native)
 	}
 	if len(w.Daemons)+len(w.Up)+len(w.In)+len(w.Failed)+len(w.Stopped)+len(w.Damaged) != 0 || len(f.Map.Info)+len(f.Map.Up)+len(f.Map.In)+len(f.Map.Failed)+len(f.Map.Stopped)+len(f.Map.Damaged) != 0 {
@@ -322,7 +322,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		update, receiveErr := probe.Next(wait)
 		stop()
 		probe.Close()
-		if receiveErr != nil || update.SourceGeneration <= lastSource || update.FSID != native.FSID || update.FilesystemID != native.FSCID || update.Map.Name != native.FSName {
+		if receiveErr != nil || update.SourceGeneration <= lastSource || update.FSID.String() != native.FSID || update.FilesystemID != native.FSCID || update.Map.Name != native.FSName {
 			t.Fatalf("new MDS watch lacks a confirmed new MON source: error=%v previous_source=%d new_source=%d fsid=%s fscid=%d name=%s", receiveErr, lastSource, update.SourceGeneration, update.FSID, update.FilesystemID, update.Map.Name)
 		}
 		evidence.RenewedSourceMDSMaps = append(evidence.RenewedSourceMDSMaps, update)

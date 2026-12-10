@@ -155,7 +155,7 @@ type MDSMap struct {
 }
 
 type MDSMapMessage struct {
-	FSID      [16]byte
+	FSID      ceph.FSID
 	Epoch     uint32
 	Map       MDSMap
 	MapFSName string

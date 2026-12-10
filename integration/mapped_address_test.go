@@ -89,7 +89,7 @@ func TestCephMappedAddressIntegration(t *testing.T) {
 		}
 	}
 	state := c.Snapshot()
-	if state.Closed || state.FSID != fsid || state.GlobalID == 0 || state.AuthRejection != nil || !state.Monitor.Ready || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || !state.Manager.Ready || !state.Manager.Available || state.Manager.MapEpoch == 0 || state.Manager.Name != oracle.MgrName || state.Manager.GlobalID != oracle.MgrGlobalID {
+	if state.Closed || state.FSID.String() != fsid || state.GlobalID == 0 || state.AuthRejection != nil || !state.Monitor.Ready || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || !state.Manager.Ready || !state.Manager.Available || state.Manager.MapEpoch == 0 || state.Manager.Name != oracle.MgrName || state.Manager.GlobalID != oracle.MgrGlobalID {
 		t.Fatal("mapped client lost authenticated cluster/MON/MGR identity", state)
 	}
 	actualMon := mappedOracleEndpoints(t, "authenticated MON", state.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")

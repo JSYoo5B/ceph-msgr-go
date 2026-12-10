@@ -434,7 +434,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	defer d.Close()
 	c := f.next(t)
 	identity := d.Identity()
-	if identity != (MgrDaemonIdentity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: "01000000-0000-0000-0000-000000000000"}) {
+	if identity != (MgrDaemonIdentity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
 		t.Fatal("identity", identity)
 	}
 	f.mu.Lock()

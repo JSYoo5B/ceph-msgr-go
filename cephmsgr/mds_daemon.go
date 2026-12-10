@@ -167,10 +167,10 @@ type MDSDaemonOptions struct {
 
 // MDSDaemonIdentity is the identity an MDSDaemon was admitted with.
 type MDSDaemonIdentity struct {
-	Entity   string // The principal, mds.<name>.
-	Name     string // The bare <name> a beacon and the MDSMap carry.
-	GlobalID uint64 // MON-assigned; the MDSMap's GID of this daemon.
-	FSID     string // From the authenticated MonMap.
+	Entity   string    // The principal, mds.<name>.
+	Name     string    // The bare <name> a beacon and the MDSMap carry.
+	GlobalID uint64    // MON-assigned; the MDSMap's GID of this daemon.
+	FSID     ceph.FSID // From the authenticated MonMap.
 }
 
 // MDSDaemonState is a local point-in-time view without I/O or secrets.

@@ -348,7 +348,7 @@ func logTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 func logTestBatch(t *testing.T, ctx context.Context, stream *LogStream, version uint64, entries ...LogEntry) {
 	t.Helper()
 	batch, err := stream.Next(ctx)
-	if err != nil || batch.FSID != "01000000-0000-0000-0000-000000000000" || batch.Version != version || len(batch.Entries) != len(entries) || len(entries) != 0 && !reflect.DeepEqual(batch.Entries, entries) {
+	if err != nil || batch.FSID.String() != "01000000-0000-0000-0000-000000000000" || batch.Version != version || len(batch.Entries) != len(entries) || len(entries) != 0 && !reflect.DeepEqual(batch.Entries, entries) {
 		t.Fatal("log batch lost its raw fields/order", batch, err, version, entries)
 	}
 }

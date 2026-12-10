@@ -363,7 +363,7 @@ func (e *MonEncoder) Message(typ, version, compat, priority uint16, middle, data
 
 func MonDone(d *wire.Decoder) error { return d.Done() }
 
-func DecodeFSID(d *wire.Decoder) (f [16]byte) {
+func DecodeFSID(d *wire.Decoder) (f ceph.FSID) {
 	copy(f[:], d.Raw(16))
 	return f
 }

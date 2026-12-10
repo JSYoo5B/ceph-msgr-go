@@ -53,7 +53,7 @@ func freezeAuthFirstFailure(t *testing.T, label string, state cephmsgr.State, cy
 	request.Provenance.Producer = "ceph-msgr-go integration/fixture"
 	request.Provenance.Subject = "ceph-msgr-go cephmsgr client"
 	request.Provenance.Run = t.Name()
-	request.Expected.FSID = state.FSID
+	request.Expected.FSID = state.FSID.String()
 	for _, member := range state.Monitor.Members {
 		request.Expected.Monitors = append(request.Expected.Monitors, member.Name)
 	}

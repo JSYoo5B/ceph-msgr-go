@@ -33,10 +33,10 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, control string, batc
 	var fsid string
 	seen := make(map[string]bool)
 	for _, batch := range batches {
-		if fsid != "" && fsid != batch.FSID {
+		if fsid != "" && fsid != batch.FSID.String() {
 			t.Fatal("map FSID changed")
 		}
-		fsid = batch.FSID
+		fsid = batch.FSID.String()
 		for _, set := range []struct {
 			kind  string
 			blobs []cephmsgr.OSDMapBlob

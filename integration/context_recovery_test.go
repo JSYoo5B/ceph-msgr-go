@@ -37,7 +37,7 @@ type recoverySnapshotContext struct {
 func (ctx *recoverySnapshotContext) Err() error {
 	state := ctx.checks.client.Snapshot()
 	ctx.checks.callbacks[ctx.role].Add(1)
-	if state.FSID != ctx.checks.fsid || state.GlobalID != ctx.checks.globalID || state.AuthRejection != nil {
+	if state.FSID.String() != ctx.checks.fsid || state.GlobalID != ctx.checks.globalID || state.AuthRejection != nil {
 		ctx.checks.invalid.Store(true)
 	}
 	ready := state.Monitor.Ready
@@ -91,7 +91,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	if initial.Manager.Ready || initial.GlobalID == 0 {
 		t.Fatal("context recovery must begin before cold MGR setup")
 	}
-	checks := &recoverySnapshotChecks{client: c, fsid: initial.FSID, globalID: initial.GlobalID, managerID: initial.Manager.GlobalID}
+	checks := &recoverySnapshotChecks{client: c, fsid: initial.FSID.String(), globalID: initial.GlobalID, managerID: initial.Manager.GlobalID}
 
 	input := []byte{0, 255, 13, 10, 1, 0}
 	key := fmt.Sprintf("native-context-recovery-%d", time.Now().UnixNano())

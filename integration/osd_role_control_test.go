@@ -1040,7 +1040,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		}
 	}
 	defer closeDaemon()
-	if got := daemon.Identity(); got.Entity != entity || got.ID != int32(id) || got.FSID != before.FSID {
+	if got := daemon.Identity(); got.Entity != entity || got.ID != int32(id) || got.FSID.String() != before.FSID {
 		t.Fatal("daemon identity", got)
 	}
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {

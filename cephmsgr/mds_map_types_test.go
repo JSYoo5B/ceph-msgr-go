@@ -73,7 +73,7 @@ func TestPublicMDSMapPreservesAllNativeMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := publicMDSMap(m, -7, 999)
-			if got.FSID != "00112233-4455-6677-8899-aabbccddeeff" || got.FilesystemID != -7 || got.SourceGeneration != 999 || got.Epoch != m.Epoch || got.MapFSName != m.MapFSName {
+			if got.FSID.String() != "00112233-4455-6677-8899-aabbccddeeff" || got.FilesystemID != -7 || got.SourceGeneration != 999 || got.Epoch != m.Epoch || got.MapFSName != m.MapFSName {
 				t.Fatal("MDS envelope or locally supplied binding/generation lost", got)
 			}
 			// Compare every decoded field from independently generated native

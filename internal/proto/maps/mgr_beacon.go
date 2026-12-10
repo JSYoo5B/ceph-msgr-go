@@ -33,7 +33,7 @@ type MgrBeacon struct {
 	ServerAddresses []ceph.Address
 	Available       bool
 	Name            string // The bare MGR ID, without "mgr.".
-	FSID            [16]byte
+	FSID            ceph.FSID
 	Commands        []MgrCommand
 	Metadata        map[string]string
 	Services        map[string]string

@@ -3,6 +3,7 @@ package maps
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -24,7 +25,7 @@ type OSDBlob struct {
 // OSDMessage preserves a MOSDMap envelope without decoding or applying its
 // nested OSDMap/Incremental objects. Each container is in ascending epoch order.
 type OSDMessage struct {
-	FSID [16]byte
+	FSID ceph.FSID
 	// OldestMap is Tentacle's cluster_osdmap_trim_lower_bound, not a promise
 	// that the message contains the sender's entire retained history.
 	// Both bounds are absent (zero) in the negotiated version-1 envelope.
@@ -70,7 +71,7 @@ func DecodeOSDMessage(m message.Message, limit uint32) (OSDMessage, error) {
 			d.Fail(message.ErrFrame)
 		}
 	}
-	if result.FSID == [16]byte{} {
+	if result.FSID == (ceph.FSID{}) {
 		d.Fail(message.ErrFrame)
 	}
 	return result, d.Done()

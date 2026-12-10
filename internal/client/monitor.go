@@ -308,7 +308,7 @@ func (c *Core) HandleMap(source *session.Session, m message.Message) (*maps.Mon,
 		if c.Mon != source {
 			return nil, nil
 		}
-		if c.FSID != [16]byte{} && c.FSID != mon.FSID {
+		if c.FSID != (ceph.FSID{}) && c.FSID != mon.FSID {
 			return nil, errors.New("ceph: monitor FSID mismatch")
 		}
 		c.FSID = mon.FSID

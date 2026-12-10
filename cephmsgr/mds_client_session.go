@@ -250,7 +250,7 @@ type mdsClientReply struct {
 // MDSDaemon::handle_command), are the consumer's.
 type MDSClientCommand struct {
 	Transaction uint64
-	FSID        [16]byte
+	FSID        ceph.FSID
 	Command     []string
 	Input       []byte
 

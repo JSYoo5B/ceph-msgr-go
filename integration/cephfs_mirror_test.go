@@ -478,7 +478,7 @@ func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 
 	started = true
 	step("start", 13*time.Minute)
-	if err := judgeCephFSMirrorStart(r, c.Snapshot().FSID, int(oracle.ID)); err != nil {
+	if err := judgeCephFSMirrorStart(r, c.Snapshot().FSID.String(), int(oracle.ID)); err != nil {
 		t.Fatal(err)
 	}
 	summary["initial_sync_seconds"] = r.Initial.SyncSeconds

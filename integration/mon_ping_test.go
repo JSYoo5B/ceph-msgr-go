@@ -111,7 +111,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	oracles := make(map[string]monPingObservation)
 	decode := func(raw []byte) (monPingObservation, error) {
 		var value monPingObservation
-		if len(raw) == 0 || len(raw) > 1<<20 || json.Unmarshal(raw, &value) != nil || len(value.Health) == 0 || value.Status.Map.FSID != initial.FSID || value.Status.Map.Epoch == 0 || len(value.Status.Map.Mons) != 3 {
+		if len(raw) == 0 || len(raw) > 1<<20 || json.Unmarshal(raw, &value) != nil || len(value.Health) == 0 || value.Status.Map.FSID != initial.FSID.String() || value.Status.Map.Epoch == 0 || len(value.Status.Map.Mons) != 3 {
 			return value, errors.New("ping response is missing its native health/identity metadata")
 		}
 		for i, member := range value.Status.Map.Mons {

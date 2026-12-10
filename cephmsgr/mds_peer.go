@@ -299,7 +299,7 @@ func (p *MDSPeer) Next(ctx context.Context) (*MDSPeerMessage, error) {
 // MDSMap (the current form, which DecodeMDSMap admits) and the map's
 // filesystem name, which a stock rank leaves empty.
 type MDSPeerMap struct {
-	FSID   [16]byte
+	FSID   ceph.FSID
 	Map    []byte
 	FSName string
 }

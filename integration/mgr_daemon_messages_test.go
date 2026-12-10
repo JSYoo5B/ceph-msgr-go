@@ -957,7 +957,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		peer.Commands[0].Code != -61 || peer.Commands[0].Status != fmt.Sprintf("echo tid %d", echo.Transaction) || !bytes.Equal(peer.Commands[0].Output, reversed(input)) {
 		t.Fatalf("MMgrCommand %+v, native reply %+v", echo, peer.Commands[0])
 	}
-	if tell.Family != cephmsgr.TellCommandFamily || fsidString(tell.FSID) != daemon.Identity().FSID || !bytes.Equal(tell.Input, []byte{0, 0xff}) ||
+	if tell.Family != cephmsgr.TellCommandFamily || fsidString(tell.FSID) != daemon.Identity().FSID.String() || !bytes.Equal(tell.Input, []byte{0, 0xff}) ||
 		peer.Commands[1].Code != -7 || peer.Commands[1].Status != fmt.Sprintf("tell tid %d", tell.Transaction) || !bytes.Equal(peer.Commands[1].Output, []byte{0, 0xff, 0, 0xff}) {
 		t.Fatalf("MCommand %+v, native reply %+v", tell, peer.Commands[1])
 	}

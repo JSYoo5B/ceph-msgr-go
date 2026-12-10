@@ -85,7 +85,7 @@ const (
 // OSDFailure is MOSDFailure 4/4.
 type OSDFailure struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	TargetOSD    int32
 	TargetAddrs  []ceph.Address
 	Epoch        uint32
@@ -97,7 +97,7 @@ type OSDFailure struct {
 // when RequestAck is set.
 type OSDMarkMeDown struct {
 	PaxosVersion            uint64
-	FSID                    [16]byte
+	FSID                    ceph.FSID
 	TargetOSD               int32
 	TargetAddrs             []ceph.Address
 	Epoch                   uint32
@@ -107,7 +107,7 @@ type OSDMarkMeDown struct {
 // OSDMarkMeDead is MOSDMarkMeDead 1/1.
 type OSDMarkMeDead struct {
 	PaxosVersion uint64
-	FSID         [16]byte
+	FSID         ceph.FSID
 	TargetOSD    int32
 	Epoch        uint32
 }
@@ -200,7 +200,7 @@ type OSDPGCreate2 struct {
 
 // OSDScrub2 is a received MOSDScrub2 1/1.
 type OSDScrub2 struct {
-	FSID         [16]byte
+	FSID         ceph.FSID
 	Epoch        uint32
 	PGs          []SPGID
 	Repair, Deep bool
@@ -210,7 +210,7 @@ type OSDScrub2 struct {
 // carries pg_t values, is written only to a session without SERVER_MIMIC,
 // which the OSD role always negotiates; it is refused.
 type OSDForceRecovery struct {
-	FSID    [16]byte
+	FSID    ceph.FSID
 	PGs     []SPGID
 	Options uint8
 }

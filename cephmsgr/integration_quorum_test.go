@@ -28,7 +28,7 @@ func controlFixtureMonitors(ctx context.Context, control string, start bool) err
 // epoch), and returns its receipt.
 func nativeQuorum(ctx context.Context, c *Client, control, label string, quorum []string) (testcluster.MonitorElectionReceipt, error) {
 	state := c.Snapshot()
-	expected := testcluster.MonitorElectionExpectation{FSID: state.FSID, Epoch: state.Monitor.MapEpoch, Quorum: quorum, Label: label}
+	expected := testcluster.MonitorElectionExpectation{FSID: state.FSID.String(), Epoch: state.Monitor.MapEpoch, Quorum: quorum, Label: label}
 	for _, m := range state.Monitor.Members {
 		expected.Members = append(expected.Members, testcluster.MonitorElectionMember{Name: m.Name, Rank: m.Rank})
 	}

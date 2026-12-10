@@ -360,7 +360,7 @@ func TestMonMDSMapsStreamsBindExplicitIDAndPreserveRaw(t *testing.T) {
 		t.Fatal(directory, err)
 	}
 	update, err := stream.Next(ctx)
-	if err != nil || update.Epoch != 0 || update.Map.Epoch != 0 || update.FilesystemID != 7 || update.FSID != "01000000-0000-0000-0000-000000000000" || !bytes.Equal(update.RawFront, mdsMessage.Front) || update.SourceGeneration != directory.SourceGeneration {
+	if err != nil || update.Epoch != 0 || update.Map.Epoch != 0 || update.FilesystemID != 7 || update.FSID.String() != "01000000-0000-0000-0000-000000000000" || !bytes.Equal(update.RawFront, mdsMessage.Front) || update.SourceGeneration != directory.SourceGeneration {
 		t.Fatal(update, err)
 	}
 	monMDSMapsTestBarrier(t, ctx, c)

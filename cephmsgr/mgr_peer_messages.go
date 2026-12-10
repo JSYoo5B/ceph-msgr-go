@@ -107,7 +107,7 @@ type MgrPeerClose struct {
 type MgrPeerCommand struct {
 	Family      uint16
 	Transaction uint64
-	FSID        [16]byte
+	FSID        ceph.FSID
 	Command     []string
 	Input       []byte
 	Generation  uint64

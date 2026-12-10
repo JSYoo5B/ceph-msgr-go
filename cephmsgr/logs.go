@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -58,7 +59,7 @@ type LogOptions struct {
 // distinct from Messenger message versions and individual entry sequences.
 // Ceph can trim history; a server entry reporting skipped logs is preserved.
 type LogBatch struct {
-	FSID    string
+	FSID    ceph.FSID
 	Version uint64
 	Entries []LogEntry
 }
@@ -381,7 +382,7 @@ func (c *Client) handleLog(source *session.Session, m message.Message) error {
 		s.cancel()
 		return err
 	}
-	batch := LogBatch{FSID: fmt.Sprintf("%x-%x-%x-%x-%x", decoded.FSID[:4], decoded.FSID[4:6], decoded.FSID[6:8], decoded.FSID[8:10], decoded.FSID[10:]), Version: decoded.Version}
+	batch := LogBatch{FSID: decoded.FSID, Version: decoded.Version}
 	bytes := uint64(512)
 	for _, entry := range decoded.Entries {
 		item := LogEntry{NameType: entry.NameType, NameID: entry.NameID, RankType: entry.RankType, RankNumber: entry.RankNumber, Seconds: entry.Seconds, Nanoseconds: entry.Nanoseconds, Sequence: entry.Sequence, Priority: entry.Priority, Message: entry.Message, Channel: entry.Channel}

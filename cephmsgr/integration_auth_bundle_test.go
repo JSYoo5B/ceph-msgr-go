@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,7 +73,7 @@ func freezeEpochAuthFailure(t *testing.T, cycle int, at time.Time, cold, held St
 	request.Provenance.Producer = "ceph-msgr-go integration/fixture"
 	request.Provenance.Subject = "ceph-msgr-go cephmsgr cold client"
 	request.Provenance.Run = t.Name()
-	request.Expected.FSID = cold.FSID
+	request.Expected.FSID = cold.FSID.String()
 	for _, member := range cold.Monitor.Members {
 		request.Expected.Monitors = append(request.Expected.Monitors, member.Name)
 	}
@@ -144,7 +145,7 @@ func collectEpochAuthBundle(t *testing.T, request epochAuthBundleRequest) {
 func TestFreezeEpochAuthFailureCarriesNoSecrets(t *testing.T) {
 	attempt := epochMgrAttempt{receipt: "never-log-receipt", Client: "cold", Cycle: 1, Attempt: 1, ClientID: 42, SecretID: 3, SelectedBlob: "hmac-label",
 		MgrName: "a", MgrID: 4161, RefusalCode: -13, Install: &epochTicketInstall{Service: 16}}
-	cold := State{FSID: "f5", GlobalID: 42, Monitor: MonitorState{Members: []MonitorMember{{Name: "b"}, {Name: "a"}, {Name: "c"}}}, Manager: ManagerState{Name: "b", GlobalID: 4170}}
+	cold := State{FSID: ceph.FSID{0xf5}, GlobalID: 42, Monitor: MonitorState{Members: []MonitorMember{{Name: "b"}, {Name: "a"}, {Name: "c"}}}, Manager: ManagerState{Name: "b", GlobalID: 4170}}
 	held := State{GlobalID: 41, Manager: ManagerState{Ready: true}}
 	request := freezeEpochAuthFailure(t, 1, time.Unix(100, 0), cold, held, []epochMgrAttempt{attempt},
 		[]epochTicketInstall{{Cycle: 1, Service: 16, SecretID: 3, BlobLabel: "hmac-label", MonEpoch: 5, AuthEpoch: 3}}, errors.New("authentication rejected"))

@@ -61,7 +61,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	initial := c.Snapshot()
 	checkIdentity := func(state cephmsgr.State) {
 		t.Helper()
-		if state.FSID == "" || state.FSID != initial.FSID || state.GlobalID == 0 || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Manager.Ready || mgrDials.Load() != 0 {
+		if state.FSID == (ceph.FSID{}) || state.FSID != initial.FSID || state.GlobalID == 0 || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Manager.Ready || mgrDials.Load() != 0 {
 			t.Fatal("config/log watches changed identity or opened a MGR connection", state, mgrDials.Load())
 		}
 	}
@@ -207,7 +207,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	verifyNativeConfig(t, ctx, control, "client.configwatch", "no-read", view)
 	result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
 	var identity struct{ FSID string }
-	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID || identity.FSID != restricted.Snapshot().FSID || identity.FSID != restrictedOptions.ExpectedFSID {
+	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID.String() || identity.FSID != restricted.Snapshot().FSID.String() || identity.FSID != restrictedOptions.ExpectedFSID {
 		t.Fatal("restricted account did not exercise its one exact MON command", result.Code, err)
 	}
 	for _, command := range []string{`{"prefix":"status","format":"json"}`, `{"prefix":"config get","who":"client.configwatch","format":"json"}`} {

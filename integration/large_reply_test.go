@@ -69,7 +69,7 @@ func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 		var status struct {
 			FSID string `json:"fsid"`
 		}
-		if result.Code != 0 || json.Unmarshal(result.Data, &status) != nil || status.FSID != initial.FSID || !bytes.HasSuffix(result.Data, []byte{'\n'}) {
+		if result.Code != 0 || json.Unmarshal(result.Data, &status) != nil || status.FSID != initial.FSID.String() || !bytes.HasSuffix(result.Data, []byte{'\n'}) {
 			t.Fatalf("MON status did not preserve code and raw JSON: code=%d size=%d fsid=%q", result.Code, len(result.Data), status.FSID)
 		}
 	}

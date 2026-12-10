@@ -21,7 +21,7 @@ type namedTestSnapshotContext struct {
 func (c *namedTestSnapshotContext) Err() error {
 	c.calls.Add(1)
 	state := c.client.Snapshot()
-	if state.GlobalID != 42 || state.FSID != "01000000-0000-0000-0000-000000000000" || state.AuthRejection != nil {
+	if state.GlobalID != 42 || state.FSID.String() != "01000000-0000-0000-0000-000000000000" || state.AuthRejection != nil {
 		c.drift.Store(true)
 	}
 	return c.Context.Err()
