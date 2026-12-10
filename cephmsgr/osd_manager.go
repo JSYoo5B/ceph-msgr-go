@@ -110,12 +110,11 @@ func (p *osdPeer) close() error {
 // service, presenting self. The daemon adopts the session (MgrDaemon.adopt).
 func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self policy.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
+	options := d.Options()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	err := d.terminalLocked()
-	d.mu.Unlock()
+	err := d.Terminal()
 	if err != nil {
 		return nil, err
 	}
@@ -126,21 +125,21 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
-	stop := context.AfterFunc(d.ctx, release)
+	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
+	stop := context.AfterFunc(d.Context(), release)
 	defer func() { stop(); release() }()
-	conn, err := d.options.DialContext(linked, "tcp", connect.DialAddress(address))
+	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}
-	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
-	p := &osdPeer{daemon: o, inbound: newInboundQueue[OSDControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
+	p := &osdPeer{daemon: o, inbound: newInboundQueue[OSDControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
-	if !d.adopt(p.session) {
+	if !d.Adopt(p.session) {
 		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()
 		return nil, messenger.ErrClosed

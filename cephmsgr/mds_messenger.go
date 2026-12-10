@@ -249,6 +249,8 @@ type MDSMessenger struct {
 	refused        uint64
 	failed         uint64
 	recent         []MDSMessengerRefusal
+
+	acceptor DaemonAcceptor
 }
 
 // Serve starts the daemon's MDS messenger on options.Listener (see the
@@ -272,13 +274,13 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		options.HandshakeTimeout = 10 * time.Second
 	}
 	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.options.KeepaliveInterval
+		options.KeepaliveInterval = d.Options().KeepaliveInterval
 	}
 	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.options.KeepaliveTimeout
+		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
 	}
 	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.options.MaxFrameSize
+		options.MaxFrameSize = d.Options().MaxFrameSize
 	}
 	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
 		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
@@ -376,9 +378,9 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: policy.MDSClientRequiredFeatures},
 			uint8(ceph.EntityTypeMgr):    {Supported: policy.MDSCommandMgrFeatures, Required: policy.MDSCommandMgrRequiredFeatures},
 		},
-		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, d.rotatingKey),
+		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, d.RotatingKey),
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
-		GlobalSeq: d.nextGlobalSeq, CheckIdentity: mdsCheckIdentity,
+		GlobalSeq: d.NextGlobalSeq, CheckIdentity: mdsCheckIdentity,
 		Lossless: peerLinks, MoreLossless: []*messenger.Lossless{clients},
 	}
 	if !m.messenger.CompareAndSwap(nil, n) {
@@ -387,7 +389,8 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		clients.Close()
 		return fail(errors.New("ceph: the MDS daemon already serves a messenger"))
 	}
-	if !d.publishListener(n) {
+	n.acceptor = DaemonAcceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
+	if !d.Publish(&n.acceptor) {
 		m.messenger.CompareAndSwap(n, nil)
 		n.cancel()
 		peerLinks.Close()
@@ -428,7 +431,7 @@ func (m *MDSDaemon) peerAuthenticator() (messenger.Authenticator, error) {
 }
 
 func (n *MDSMessenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
-	return n.daemon.core.options.DialContext(ctx, "tcp", connect.DialAddress(a))
+	return n.daemon.core.Options().DialContext(ctx, "tcp", connect.DialAddress(a))
 }
 
 func (n *MDSMessenger) signal() { close(n.changed); n.changed = make(chan struct{}) } // mu held
@@ -447,13 +450,13 @@ func (n *MDSMessenger) record(r MDSMessengerRefusal) { // mu held
 	n.signal()
 }
 
-// start launches the accept worker (daemonListener; daemon mu held).
+// start launches the accept worker (DaemonAcceptor; daemon lock held).
 func (n *MDSMessenger) start() {
 	n.wg.Add(1)
 	go n.serve()
 }
 
-// shutdown ends the messenger without blocking (daemonListener).
+// shutdown ends the messenger without blocking (DaemonAcceptor).
 func (n *MDSMessenger) shutdown(cause error) {
 	n.mu.Lock()
 	if !n.closed {
@@ -483,7 +486,7 @@ func (n *MDSMessenger) Close() error {
 	n.shutdown(messenger.ErrClosed)
 	n.wg.Wait()
 	n.commands.wg.Wait()
-	n.daemon.core.removeListener(n)
+	n.daemon.core.Remove(&n.acceptor)
 	n.daemon.messenger.CompareAndSwap(n, nil)
 	return nil
 }

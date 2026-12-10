@@ -207,7 +207,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	var h *MgrMonitorSession
 	var early []error
 	var late error
-	hooks := &mgrDaemonHooks{closeRecorded: func() {
+	hooks := &daemonHooks{closeRecorded: func() {
 		for range 2 {
 			select {
 			case err := <-results:
@@ -218,7 +218,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 		}
 		late = h.SendReport(context.Background(), MgrMonReport{Digest: nativeTestDigest(t, "digest-empty")})
 	}}
-	d, err := DialMgrDaemon(context.WithValue(context.Background(), mgrDaemonHooksKey{}, hooks), f.options())
+	d, err := DialMgrDaemon(context.WithValue(context.Background(), daemonHooksKey{}, hooks), f.options())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 			}
 		}
 	}
-	waitFor(func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.sends) == 2 })
+	waitFor(func() bool { d.core.mu.Lock(); defer d.core.mu.Unlock(); return len(d.core.sends) == 2 })
 	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
 	d.Close()
 	if len(early) != 2 || !errors.Is(late, ErrMgrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
@@ -261,9 +261,9 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if withdrawn == 0 {
 		t.Fatal("no queued report was withdrawn")
 	}
-	d.mu.Lock()
-	left := len(d.sends)
-	d.mu.Unlock()
+	d.core.mu.Lock()
+	left := len(d.core.sends)
+	d.core.mu.Unlock()
 	if left != 0 {
 		t.Fatal("sends left registered", left)
 	}

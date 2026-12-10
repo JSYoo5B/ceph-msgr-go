@@ -129,6 +129,7 @@ func (t *mdsObjectTransactions) take() (uint64, error) {
 // is.
 func (m *MDSDaemon) OpenOSD(ctx context.Context, target osd.Target) (*MDSObjectSession, error) {
 	d := m.core
+	options := d.Options()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -136,9 +137,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target osd.Target) (*MDSObjectS
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
 	}
-	d.mu.Lock()
-	err = d.terminalLocked()
-	d.mu.Unlock()
+	err = d.Terminal()
 	if err != nil {
 		return nil, err
 	}
@@ -146,25 +145,25 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target osd.Target) (*MDSObjectS
 	if err != nil {
 		return nil, err
 	}
-	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
-	stop := context.AfterFunc(d.ctx, release)
+	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
+	stop := context.AfterFunc(d.Context(), release)
 	defer func() { stop(); release() }()
-	conn, err := d.options.DialContext(linked, "tcp", connect.DialAddress(address))
+	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}
 	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
 	s := &MDSObjectSession{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), target: target,
-		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval,
-		KeepaliveTimeout: d.options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take}
+		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
+		KeepaliveTimeout: options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take}
 	s.session = messenger.New(transport, config, s.receive, func(error) {})
-	if !d.adopt(s.session) {
+	if !d.Adopt(s.session) {
 		s.session.Fail(messenger.ErrClosed)
 		s.session.Wait()
 		return nil, messenger.ErrClosed

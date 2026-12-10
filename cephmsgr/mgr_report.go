@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -95,57 +94,15 @@ type MgrMonitorSession struct {
 	endpoint   string
 }
 
-// mgrMonitorSend is one SendReport between its admission and its outcome;
-// cancel withdraws it with the recorded end of its session.
-type mgrMonitorSend struct {
-	session *messenger.Session
-	cancel  context.CancelCauseFunc
-}
-
-// expireSendsLocked withdraws every send in flight on a session other than
-// keep (nil: every send) with cause. A withdrawn send whose write has not
-// started is never written (messenger.Deliver decides that under the
-// session's lock). daemon.mu held.
-func (d *MgrDaemon) expireSendsLocked(keep *messenger.Session, cause error) {
-	for send := range d.sends {
-		if send.session != keep {
-			send.cancel(cause)
-			delete(d.sends, send)
-		}
-	}
-}
-
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it. ctx bounds only this wait; a daemon that closed or failed
 // returns its terminal cause.
 func (d *MgrDaemon) Monitor(ctx context.Context) (*MgrMonitorSession, error) {
-	done := ctx.Done()
-	for {
-		d.mu.Lock()
-		if err := d.terminalLocked(); err != nil {
-			d.mu.Unlock()
-			return nil, err
-		}
-		if signaled(done) {
-			d.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if s := d.mon; s != nil && d.monReady && s.Err() == nil {
-			m := &MgrMonitorSession{daemon: d, session: s, generation: d.monGeneration}
-			if remote := s.RemoteAddr(); remote != nil {
-				m.endpoint = remote.String()
-			}
-			d.mu.Unlock()
-			return m, nil
-		}
-		changed := d.changed
-		d.mu.Unlock()
-		select {
-		case <-changed:
-		case <-done:
-			return nil, ctx.Err()
-		}
+	h, err := d.core.Monitor(ctx)
+	if err != nil {
+		return nil, err
 	}
+	return &MgrMonitorSession{daemon: d, session: h.Session, generation: h.Generation, endpoint: h.Endpoint}, nil
 }
 
 // Generation is the MON session's local admission count, as
@@ -175,67 +132,10 @@ func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport)
 	// The caller's slices are shared, not copied: the encoder bounds the
 	// whole frame first and sorts only its own copies.
 	content := mgr.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
-	d.mu.Lock()
-	content.GlobalID = d.identity.GlobalID
-	d.mu.Unlock()
-	message, err := mgr.EncodeMonMgrReport(content, d.options.MaxFrameSize)
+	content.GlobalID = d.core.Identity().GlobalID
+	message, err := mgr.EncodeMonMgrReport(content, d.core.Options().MaxFrameSize)
 	if err != nil {
 		return err
 	}
-	return d.monitorSend(ctx, m.session, message, expired)
-}
-
-// monitorSend writes one message on MON session s with the admission and
-// outcome rules of SendReport; expire wraps the cause of a session that has
-// ended. It serves every daemon role's MON session handles.
-func (d *MgrDaemon) monitorSend(ctx context.Context, s *messenger.Session, message message.Message, expire func(error) error) error {
-	done := ctx.Done()
-	send, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	entry := &mgrMonitorSend{session: s, cancel: cancel}
-	d.mu.Lock()
-	switch {
-	case d.terminalLocked() != nil:
-		cause := d.terminalLocked()
-		d.mu.Unlock()
-		return expire(cause)
-	case !d.ownsLocked(s) || !d.monReady:
-		cause := s.Err()
-		d.mu.Unlock()
-		if cause == nil {
-			cause = errors.New("ceph: daemon MON session replaced")
-		}
-		return expire(cause)
-	case signaled(done):
-		d.mu.Unlock()
-		return notSent(ctx.Err())
-	}
-	d.sends[entry] = struct{}{}
-	d.mu.Unlock()
-	err := s.Deliver(send, message)
-	d.mu.Lock()
-	delete(d.sends, entry)
-	d.mu.Unlock()
-	if err == nil {
-		return nil
-	}
-	// A cancellation of send that did not come from ctx is the recorded end
-	// of the session.
-	var withdrawn error
-	if ctx.Err() == nil && send.Err() != nil {
-		withdrawn = context.Cause(send)
-	}
-	var unknown *messenger.OutcomeUnknownError
-	switch {
-	case errors.As(err, &unknown):
-		if withdrawn != nil {
-			return &messenger.OutcomeUnknownError{Cause: withdrawn}
-		}
-		return err
-	case errors.Is(err, messenger.ErrNotSent) && withdrawn != nil:
-		return expire(withdrawn)
-	case errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && s.Err() != nil:
-		return expire(s.Err())
-	}
-	return err
+	return d.core.MonitorSend(ctx, m.session, message, expired)
 }

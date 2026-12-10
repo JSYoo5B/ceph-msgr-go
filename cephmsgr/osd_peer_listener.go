@@ -229,7 +229,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 			Peers: peers, Mode: mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.nextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
+			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
 		},
 		identify: l.identity,
 		admit:    checkOSDPeerID,
@@ -245,7 +245,8 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	}
 	a.init()
 	l.osdAcceptor = a
-	if !d.publishListener(l) {
+	a.acceptor = DaemonAcceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
+	if !d.Publish(&a.acceptor) {
 		a.cancel()
 		return fail(messenger.ErrClosed)
 	}
@@ -290,4 +291,4 @@ func (l *OSDPeerListener) State() OSDPeerListenerState {
 
 // Close is idempotent: it closes the listener, every handshake and every
 // published session, accepted or not, and joins their workers.
-func (l *OSDPeerListener) Close() error { return l.close(l) }
+func (l *OSDPeerListener) Close() error { return l.close() }

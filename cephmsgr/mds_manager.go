@@ -128,12 +128,11 @@ func (m *MDSDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 
 func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globalID uint64) (*mdsPeer, error) {
 	d := m.core
+	options := d.Options()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	err := d.terminalLocked()
-	d.mu.Unlock()
+	err := d.Terminal()
 	if err != nil {
 		return nil, err
 	}
@@ -144,22 +143,22 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 	if err != nil {
 		return nil, err
 	}
-	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
-	stop := context.AfterFunc(d.ctx, release)
+	linked, release := context.WithTimeout(ctx, options.ConnectTimeout)
+	stop := context.AfterFunc(d.Context(), release)
 	defer func() { stop(); release() }()
-	conn, err := d.options.DialContext(linked, "tcp", connect.DialAddress(address))
+	conn, err := options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}
 	self := m.role.identity(policy.MDSMgrFeatures, policy.MDSMgrRequiredFeatures)
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
-	p := &mdsPeer{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), generation: m.generations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
-	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: true}
+	p := &mdsPeer{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), generation: m.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
+	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Inbound: true}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
-	if !d.adopt(p.session) {
+	if !d.Adopt(p.session) {
 		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()
 		return nil, messenger.ErrClosed

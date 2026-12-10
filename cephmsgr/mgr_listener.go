@@ -206,7 +206,7 @@ const maxRecentRefusals = 32
 // MGR command peers: it runs their handshakes and hands each admitted one
 // to finishLocked. Its methods are safe for concurrent use.
 type MgrListener struct {
-	daemon   *MgrDaemon
+	daemon   *Daemon
 	options  MgrListenerOptions
 	listener net.Listener
 	policy   messenger.AcceptPolicy
@@ -232,6 +232,8 @@ type MgrListener struct {
 	failed     uint64
 	recent     []MgrListenerRefusal
 	last       MgrPeerIdentity
+
+	acceptor DaemonAcceptor
 }
 
 // Listen starts accepting OSD and client sessions on options.Listener as
@@ -243,7 +245,7 @@ type MgrListener struct {
 // messenger.ErrClosed or a listener that the daemon has closed, never one whose
 // worker outlives the daemon's Close.
 func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
-	gid := d.Identity().GlobalID
+	gid := d.core.Identity().GlobalID
 	role := acceptorRole{
 		self: uint8(ceph.EntityTypeMgr), service: ceph.EntityTypeMgr, serverID: func() uint64 { return gid },
 		peers: map[uint8]messenger.AcceptPeerFeatures{
@@ -251,7 +253,7 @@ func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 			uint8(ceph.EntityTypeClient): {Supported: policy.MgrClientPeerFeatures, Required: policy.MgrClientPeerRequiredFeatures},
 		},
 	}
-	return d.listen(options, role)
+	return d.core.listen(options, role)
 }
 
 // acceptorRole is what a daemon role's acceptor presents and admits: its
@@ -264,7 +266,7 @@ type acceptorRole struct {
 	peers    map[uint8]messenger.AcceptPeerFeatures
 }
 
-func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrListener, error) {
+func (d *Daemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrListener, error) {
 	if options.Listener == nil {
 		return nil, errors.New("ceph: MGR listener requires a bound listener")
 	}
@@ -339,11 +341,12 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 		Self: role.self, Addresses: wireAddresses(options.Addresses),
 		Peers:    role.peers,
 		Mode:     mode,
-		Verifier: policy.ServiceVerifier(role.service, d.rotatingKey), CheckIdentity: policy.CheckIdentity(false),
+		Verifier: policy.ServiceVerifier(role.service, d.RotatingKey), CheckIdentity: policy.CheckIdentity(false),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: d.nextGlobalSeq,
+		GlobalSeq: d.NextGlobalSeq,
 	}
-	if !d.publishListener(l) {
+	l.acceptor = DaemonAcceptor{Start: l.start, Shutdown: l.shutdown, Close: l.Close}
+	if !d.Publish(&l.acceptor) {
 		cancel()
 		return fail(messenger.ErrClosed)
 	}
@@ -659,7 +662,7 @@ func (l *MgrListener) shutdown(cause error) {
 func (l *MgrListener) Close() error {
 	l.shutdown(messenger.ErrClosed)
 	l.wg.Wait()
-	l.daemon.removeListener(l)
+	l.daemon.Remove(&l.acceptor)
 	return nil
 }
 

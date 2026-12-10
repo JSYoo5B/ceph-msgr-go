@@ -27,7 +27,7 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if largest.FrameSize() != frame {
 		t.Fatalf("frame size %d", largest.FrameSize())
 	}
-	monitor := &mgrDaemonSession{daemon: &MgrDaemon{options: MgrDaemonOptions{MaxFrameSize: frame}}, generation: 1}
+	monitor := &MonitorAdmission{Generation: 1, MaxFrameSize: frame}
 	type path struct {
 		receive func(message.Message) error
 		queued  func() int
@@ -45,9 +45,9 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			return path{p.receive, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
 		},
 		"osd monitor": func() path {
-			queue, receive := (&osdRole{maxInboundBytes: limit}).monitorInbound(monitor, nil)
-			q := queue.(*inboundQueue[OSDControlMessage])
-			return path{receive, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
+			delivery := (&osdRole{maxInboundBytes: limit}).MonitorInbound(monitor, nil)
+			q := delivery.Queue.(*inboundQueue[OSDControlMessage])
+			return path{delivery.Deliver, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
 		},
 		"mds peer": func() path {
 			q := newInboundQueue[MDSControlMessage](limit)
@@ -60,9 +60,9 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			return path{s.receive, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
 		},
 		"mds monitor": func() path {
-			queue, receive := (&mdsRole{maxInboundBytes: limit}).monitorInbound(monitor, &messenger.Transport{GlobalID: 4})
-			q := queue.(*inboundQueue[MDSControlMessage])
-			return path{receive, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
+			delivery := (&mdsRole{maxInboundBytes: limit}).MonitorInbound(monitor, &messenger.Transport{GlobalID: 4})
+			q := delivery.Queue.(*inboundQueue[MDSControlMessage])
+			return path{delivery.Deliver, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
 		},
 	}
 	for name, open := range paths {

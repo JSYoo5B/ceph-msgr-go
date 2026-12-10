@@ -576,7 +576,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	rewrite := &secureIdentListener{Listener: bound, keys: daemon.rotatingKey, cookie: binary.LittleEndian.Uint64(cookie[:]) | 1}
+	rewrite := &secureIdentListener{Listener: bound, keys: daemon.core.RotatingKey, cookie: binary.LittleEndian.Uint64(cookie[:]) | 1}
 	localMu.Lock()
 	host := local
 	localMu.Unlock()

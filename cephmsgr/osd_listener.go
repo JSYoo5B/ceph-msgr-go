@@ -58,7 +58,8 @@ type osdListenerLimits struct {
 
 // resolve applies the defaults and checks the bounds; what names the
 // listener in errors.
-func (l *osdListenerLimits) resolve(d *MgrDaemon, what string) error {
+func (l *osdListenerLimits) resolve(d *Daemon, what string) error {
+	options := d.Options()
 	for _, field := range []struct {
 		value      *int
 		def, limit int
@@ -81,13 +82,13 @@ func (l *osdListenerLimits) resolve(d *MgrDaemon, what string) error {
 		l.HandshakeTimeout = 10 * time.Second
 	}
 	if l.KeepaliveInterval == 0 {
-		l.KeepaliveInterval = d.options.KeepaliveInterval
+		l.KeepaliveInterval = options.KeepaliveInterval
 	}
 	if l.KeepaliveTimeout == 0 {
-		l.KeepaliveTimeout = d.options.KeepaliveTimeout
+		l.KeepaliveTimeout = options.KeepaliveTimeout
 	}
 	if l.MaxFrameSize == 0 {
-		l.MaxFrameSize = d.options.MaxFrameSize
+		l.MaxFrameSize = options.MaxFrameSize
 	}
 	if l.HandshakeTimeout < 0 || l.KeepaliveInterval <= 0 || l.KeepaliveTimeout <= l.KeepaliveInterval {
 		return fmt.Errorf("ceph: invalid %s listener timeouts", what)
@@ -125,6 +126,8 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+	// acceptor registers the listener with its daemon.
+	acceptor DaemonAcceptor
 
 	mu         sync.Mutex
 	changed    chan struct{}
@@ -386,10 +389,10 @@ func (a *osdAcceptor[S, I]) shutdown(cause error) {
 }
 
 // close ends the listener, every handshake and every published session,
-// accepted or not, joins their workers and unregisters self.
-func (a *osdAcceptor[S, I]) close(self daemonListener) error {
+// accepted or not, joins their workers and unregisters the listener.
+func (a *osdAcceptor[S, I]) close() error {
 	a.shutdown(messenger.ErrClosed)
 	a.wg.Wait()
-	a.daemon.core.removeListener(self)
+	a.daemon.core.Remove(&a.acceptor)
 	return nil
 }

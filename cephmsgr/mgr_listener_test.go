@@ -737,8 +737,8 @@ func (r *acceptRecorder) Accept() (net.Conn, error) {
 // after.
 func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	f := newFakeMgrMon(t)
-	hooks := &mgrDaemonHooks{}
-	d, err := DialMgrDaemon(context.WithValue(context.Background(), mgrDaemonHooksKey{}, hooks), f.options())
+	hooks := &daemonHooks{}
+	d, err := DialMgrDaemon(context.WithValue(context.Background(), daemonHooksKey{}, hooks), f.options())
 	if err != nil {
 		t.Fatal(err)
 	}

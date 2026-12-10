@@ -217,6 +217,8 @@ type OSDCluster struct {
 	refused    uint64
 	failed     uint64
 	recent     []OSDClusterRefusal
+
+	acceptor DaemonAcceptor
 }
 
 // Cluster starts this OSD's cluster messenger: it accepts on
@@ -309,7 +311,8 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
 	}
-	if !d.publishListener(c) {
+	c.acceptor = DaemonAcceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
+	if !d.Publish(&c.acceptor) {
 		c.cancel()
 		lossless.Close()
 		return fail(messenger.ErrClosed)
@@ -326,7 +329,7 @@ func (o *OSDDaemon) clusterAuthenticator() (messenger.Authenticator, error) {
 }
 
 func (c *OSDCluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
-	return c.daemon.core.options.DialContext(ctx, "tcp", connect.DialAddress(a))
+	return c.daemon.core.Options().DialContext(ctx, "tcp", connect.DialAddress(a))
 }
 
 func (c *OSDCluster) signal() { close(c.changed); c.changed = make(chan struct{}) } // mu held
@@ -345,7 +348,7 @@ func (c *OSDCluster) record(r OSDClusterRefusal) { // mu held
 	c.signal()
 }
 
-// start launches the accept worker (daemonListener; daemon mu held).
+// start launches the accept worker (DaemonAcceptor; daemon lock held).
 func (c *OSDCluster) start() {
 	if c.options.Listener != nil {
 		c.wg.Add(1)
@@ -353,7 +356,7 @@ func (c *OSDCluster) start() {
 	}
 }
 
-// shutdown ends the cluster without blocking (daemonListener).
+// shutdown ends the cluster without blocking (DaemonAcceptor).
 func (c *OSDCluster) shutdown(cause error) {
 	c.mu.Lock()
 	if !c.closed {
@@ -382,7 +385,7 @@ func (c *OSDCluster) shutdown(cause error) {
 func (c *OSDCluster) Close() error {
 	c.shutdown(messenger.ErrClosed)
 	c.wg.Wait()
-	c.daemon.core.removeListener(c)
+	c.daemon.core.Remove(&c.acceptor)
 	return nil
 }
 

@@ -46,8 +46,8 @@ import (
 //
 // MON control channel. The authentication, in-session ticket renewal,
 // rotating-secret refresh (the OSD service's rotating secrets, which verify
-// heartbeat authorizers) and MON reconnection are those of the MGR daemon
-// role (DialMgrDaemon), including which causes end the daemon. The daemon
+// heartbeat authorizers) and MON reconnection are those of the daemon core
+// (Daemon), including which causes end the daemon. The daemon
 // itself subscribes only to the MonMap; the consumer subscribes to osdmap,
 // osd_pg_creates and mgrmap (OSDMonitorSession.Subscribe). No message is
 // sent on the consumer's behalf: no boot, beacon, alive or failure report,
@@ -126,7 +126,7 @@ const (
 )
 
 // OSDDaemonOptions configures DialOSDDaemon. Fields mean what they mean on
-// MgrDaemonOptions unless stated otherwise.
+// DaemonOptions unless stated otherwise.
 type OSDDaemonOptions struct {
 	Monitors []string
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD
@@ -177,9 +177,9 @@ type OSDDaemonState struct {
 		AuthEpoch  uint32
 		Features   uint64 // Negotiated on the current MON session.
 	}
-	Tickets      []MgrDaemonTicket
+	Tickets      []DaemonTicket
 	Renewals     uint64
-	RotatingKeys MgrRotatingKeys // The held rotating OSD service secrets.
+	RotatingKeys RotatingKeys // The held rotating OSD service secrets.
 	// StaleRotatingReplies counts verified rotating replies not published.
 	StaleRotatingReplies uint64
 }
@@ -191,8 +191,14 @@ type osdRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *osdRole) monitorIdentity() policy.DaemonIdentity {
-	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}
+func (r *osdRole) MonitorIdentity() (policy.DaemonIdentity, bool) {
+	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}, true
+}
+
+// MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
+// to everything else (OSDMonitorSession.Subscribe).
+func (r *osdRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
+	return mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
 // uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
@@ -201,7 +207,7 @@ const ()
 // OSDDaemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
 type OSDDaemon struct {
-	core *MgrDaemon
+	core *Daemon
 	role *osdRole
 	id   int32
 	// generations counts the MGR and heartbeat sessions this daemon dialed.
@@ -244,7 +250,7 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 	if err := checkOSDAddresses(options.PublicAddresses); err != nil {
 		return nil, err
 	}
-	core := MgrDaemonOptions{
+	core := DaemonOptions{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
@@ -263,8 +269,11 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 		return nil, err
 	}
 	role := &osdRole{id: id, public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
-	d, err := startDaemon(ctx, core, auth, role)
+	d, err := newDaemon(ctx, core, auth, role)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.start(ctx); err != nil {
 		return nil, err
 	}
 	return &OSDDaemon{core: d, role: role, id: id}, nil
@@ -294,16 +303,14 @@ func (o *OSDDaemon) State() OSDDaemonState {
 	state.Identity = OSDDaemonIdentity{Entity: s.Identity.Entity, ID: o.id, GlobalID: s.Identity.GlobalID, FSID: s.Identity.FSID}
 	state.Monitor.Ready, state.Monitor.Endpoint, state.Monitor.Generation = s.Monitor.Ready, s.Monitor.Endpoint, s.Monitor.Generation
 	state.Monitor.MapEpoch, state.Monitor.AuthEpoch = s.Monitor.MapEpoch, s.Monitor.AuthEpoch
-	o.core.mu.Lock()
-	state.Monitor.Features = o.core.monFeatures
-	o.core.mu.Unlock()
+	state.Monitor.Features = o.core.MonitorFeatures()
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state
 }
 
 // WaitRotatingKeys waits for a published set of rotating OSD service secrets
 // whose Generation exceeds after. ctx bounds only this wait.
-func (o *OSDDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (MgrRotatingKeys, error) {
+func (o *OSDDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (RotatingKeys, error) {
 	return o.core.WaitRotatingKeys(ctx, after)
 }
 
@@ -314,14 +321,12 @@ func (o *OSDDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (MgrRota
 func (o *OSDDaemon) Close() error { return o.core.Close() }
 
 // rotatingKey is the exact-ID lookup of a held rotating OSD secret.
-func (o *OSDDaemon) rotatingKey(id uint64) (cephx.Key, bool) { return o.core.rotatingKey(id) }
+func (o *OSDDaemon) rotatingKey(id uint64) (cephx.Key, bool) { return o.core.RotatingKey(id) }
 
 // ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (o *OSDDaemon) ticket() *cephx.Client {
-	o.core.mu.Lock()
-	defer o.core.mu.Unlock()
-	return connect.CopyAuth(o.core.auth)
+	return o.core.Ticket()
 }
 
 // OSDControlMessage is one inbound message of an OSD-role session, in arrival
@@ -436,15 +441,15 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 
 // monitorInbound queues the OSD role's MON session messages; overflow ends
 // the session with ErrOSDInboundOverflow.
-func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *messenger.Transport) (any, func(message.Message) error) {
+func (r *osdRole) MonitorInbound(admission *MonitorAdmission, _ *messenger.Transport) MonitorDelivery {
 	queue := newInboundQueue[OSDControlMessage](r.maxInboundBytes)
-	return queue, func(m message.Message) error {
-		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), h.generation, h.daemon.options.MaxFrameSize)
+	return MonitorDelivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
+		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), admission.Generation, admission.MaxFrameSize)
 		if err != nil {
 			return err
 		}
 		return pushOSD(queue, out, m)
-	}
+	}}
 }
 
 // pushOSD queues out, the delivered form of m, refusing it with
@@ -478,34 +483,11 @@ func osdMonitorExpired(cause error) error {
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it.
 func (o *OSDDaemon) Monitor(ctx context.Context) (*OSDMonitorSession, error) {
-	d := o.core
-	done := ctx.Done()
-	for {
-		d.mu.Lock()
-		if err := d.terminalLocked(); err != nil {
-			d.mu.Unlock()
-			return nil, err
-		}
-		if signaled(done) {
-			d.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if s := d.mon; s != nil && d.monReady && s.Err() == nil {
-			m := &OSDMonitorSession{daemon: o, session: s, inbound: d.monInbound.(*inboundQueue[OSDControlMessage]), generation: d.monGeneration, features: d.monFeatures}
-			if remote := s.RemoteAddr(); remote != nil {
-				m.endpoint = remote.String()
-			}
-			d.mu.Unlock()
-			return m, nil
-		}
-		changed := d.changed
-		d.mu.Unlock()
-		select {
-		case <-changed:
-		case <-done:
-			return nil, ctx.Err()
-		}
+	h, err := o.core.Monitor(ctx)
+	if err != nil {
+		return nil, err
 	}
+	return &OSDMonitorSession{daemon: o, session: h.Session, inbound: h.Inbound.(*inboundQueue[OSDControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
 }
 
 // Generation is the MON session's local admission count.
@@ -531,7 +513,7 @@ func (m *OSDMonitorSession) send(ctx context.Context, message message.Message, e
 	if err != nil {
 		return err
 	}
-	return m.daemon.core.monitorSend(ctx, m.session, message, osdMonitorExpired)
+	return m.daemon.core.MonitorSend(ctx, m.session, message, osdMonitorExpired)
 }
 
 // Subscribe sends MMonSubscribe for exactly items (a stock OSD subscribes
@@ -540,7 +522,7 @@ func (m *OSDMonitorSession) send(ctx context.Context, message message.Message, e
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
 // refused with ErrOSDControlContent before anything is sent.
 func (m *OSDMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
-	message, err := mon.SubscribeItems(items, m.daemon.core.options.Hostname, m.limit())
+	message, err := mon.SubscribeItems(items, m.daemon.core.Options().Hostname, m.limit())
 	return m.send(ctx, message, osdContent(err))
 }
 
@@ -558,7 +540,7 @@ func (m *OSDMonitorSession) GetOSDMaps(ctx context.Context, fullFirst, fullLast,
 	return m.send(ctx, mon.GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast), nil)
 }
 
-func (m *OSDMonitorSession) limit() uint32 { return m.daemon.core.options.MaxFrameSize }
+func (m *OSDMonitorSession) limit() uint32 { return m.daemon.core.Options().MaxFrameSize }
 
 // SendBoot sends MOSDBoot 7/7. OSDFeatures is the consumer's claim, carried
 // unchanged; a stock MON ignores a boot whose claim lacks the full

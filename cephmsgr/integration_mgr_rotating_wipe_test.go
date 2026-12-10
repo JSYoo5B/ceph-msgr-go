@@ -102,16 +102,16 @@ func wipeCommand(t *testing.T, ctx context.Context, admin *control.Client, comma
 // (cephx.Key.Signature). The values are compared in memory and never
 // logged.
 func wipeFingerprints(d *MgrDaemon, probe []byte) map[uint64][]byte {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	out := make(map[uint64][]byte, len(d.ring.Keys))
-	for _, key := range d.ring.Keys {
+	d.core.mu.Lock()
+	defer d.core.mu.Unlock()
+	out := make(map[uint64][]byte, len(d.core.ring.Keys))
+	for _, key := range d.core.ring.Keys {
 		out[key.ID] = key.Key.Signature(probe)
 	}
 	return out
 }
 
-func wipeIDs(keys MgrRotatingKeys) []uint64 {
+func wipeIDs(keys RotatingKeys) []uint64 {
 	var ids []uint64
 	for _, key := range keys.Keys {
 		ids = append(ids, key.ID)
@@ -554,7 +554,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	t.Logf("wipe committed in %v: native MonMap epoch %d -> %d, auth_epoch %d -> %d, equal to the daemon's", time.Since(wipeAt).Round(time.Millisecond), before.Epoch, after.Epoch, *before.AuthEpoch, *after.AuthEpoch)
 
 	// 4. The invalidation and the post-wipe set.
-	var post MgrRotatingKeys
+	var post RotatingKeys
 	for {
 		next, err := daemon.WaitRotatingKeys(ctx, pre.RotatingKeys.Generation)
 		if err != nil {

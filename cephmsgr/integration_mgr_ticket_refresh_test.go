@@ -462,7 +462,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 
 	// Rolled: fresh rolled over and still holds x; lagging still holds it.
 	phase = label + " rolled"
-	if err := c.await(phase, retained.ticket.Expires.Add(2*time.Minute), func(f, l MgrRotatingKeys) (bool, error) {
+	if err := c.await(phase, retained.ticket.Expires.Add(2*time.Minute), func(f, l RotatingKeys) (bool, error) {
 		return refreshRolled(freshIDs, x, f, l)
 	}); err != nil {
 		return err
@@ -479,7 +479,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 
 	// Split, old ID: fresh dropped x, lagging still holds it.
 	phase = label + " split old"
-	if err := c.await(phase, retained.ticket.Expires.Add(2*time.Minute), func(f, l MgrRotatingKeys) (bool, error) {
+	if err := c.await(phase, retained.ticket.Expires.Add(2*time.Minute), func(f, l RotatingKeys) (bool, error) {
 		switch {
 		case !slices.Contains(wipeIDs(l), x):
 			return false, fmt.Errorf("%w: lagging dropped secret ID %d before fresh did: fresh %v, lagging %v", errWindowMissed, x, wipeIDs(f), wipeIDs(l))
@@ -536,7 +536,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 
 	// Converged: lagging refreshed.
 	phase = label + " converged"
-	if err := c.await(phase, time.Now().Add(2*time.Minute), func(f, l MgrRotatingKeys) (bool, error) {
+	if err := c.await(phase, time.Now().Add(2*time.Minute), func(f, l RotatingKeys) (bool, error) {
 		return refreshChanged(splitIDs, l), nil
 	}); err != nil {
 		return err
@@ -554,7 +554,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 // (a rollover, not a republication of the same set), both sets still hold
 // x, and the two sets differ. A set that dropped x first ends the cohort
 // as a missed window.
-func refreshRolled(initial []uint64, x uint64, fresh, lagging MgrRotatingKeys) (bool, error) {
+func refreshRolled(initial []uint64, x uint64, fresh, lagging RotatingKeys) (bool, error) {
 	f, l := wipeIDs(fresh), wipeIDs(lagging)
 	if !slices.Contains(f, x) || !slices.Contains(l, x) {
 		return false, fmt.Errorf("%w: a set dropped secret ID %d before fresh rolled over while holding it: fresh %v, lagging %v", errWindowMissed, x, f, l)
@@ -563,12 +563,12 @@ func refreshRolled(initial []uint64, x uint64, fresh, lagging MgrRotatingKeys) (
 }
 
 // refreshChanged reports whether the set's IDs differ from before.
-func refreshChanged(before []uint64, now MgrRotatingKeys) bool {
+func refreshChanged(before []uint64, now RotatingKeys) bool {
 	return !slices.Equal(before, wipeIDs(now))
 }
 
 // await polls both sets until done reports true, an error, or the deadline.
-func (c *refreshCell) await(phase string, deadline time.Time, done func(fresh, lagging MgrRotatingKeys) (bool, error)) error {
+func (c *refreshCell) await(phase string, deadline time.Time, done func(fresh, lagging RotatingKeys) (bool, error)) error {
 	for {
 		f, l := c.fresh.daemon.State().RotatingKeys, c.lagging.daemon.State().RotatingKeys
 		ok, err := done(f, l)
@@ -592,7 +592,7 @@ func (c *refreshCell) await(phase string, deadline time.Time, done func(fresh, l
 // target's own principal key.
 func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint64, freshKey ceph.Key) {
 	t := c.t
-	rotating, ok := c.fresh.daemon.rotatingKey(x)
+	rotating, ok := c.fresh.daemon.core.RotatingKey(x)
 	if !ok {
 		t.Fatalf("%s: inconclusive, fresh no longer holds secret ID %d", phase, x)
 	}
@@ -630,10 +630,10 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 // refresh; a changed set is, while both sets hold x and differ; equal sets
 // are not the rolled state, and a dropped x is a missed window.
 func TestRefreshCheckpointsNeedChangedIDs(t *testing.T) {
-	set := func(generation uint64, ids ...uint64) MgrRotatingKeys {
-		k := MgrRotatingKeys{Generation: generation}
+	set := func(generation uint64, ids ...uint64) RotatingKeys {
+		k := RotatingKeys{Generation: generation}
 		for _, id := range ids {
-			k.Keys = append(k.Keys, MgrRotatingKey{ID: id})
+			k.Keys = append(k.Keys, RotatingKey{ID: id})
 		}
 		return k
 	}

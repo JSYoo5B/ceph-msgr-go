@@ -48,13 +48,12 @@ import (
 // addresses are therefore those of the consumer's MDS messenger (Serve).
 // The MON-assigned global ID is fixed for the daemon's lifetime:
 // a MON that assigns another one on reconnection or renewal ends the daemon
-// with ErrMgrDaemonIdentityChanged.
+// with ErrDaemonIdentityChanged.
 //
 // MON control channel. Authentication, in-session ticket renewal,
 // rotating-secret refresh (the MDS service's rotating secrets, which verify
 // the authorizers of peers dialing this MDS) and MON reconnection are those
-// of the MGR daemon role (DialMgrDaemon), including which causes end the
-// daemon. The daemon itself subscribes only to the MonMap; the consumer
+// of the daemon core (Daemon), including which causes end the daemon. The daemon itself subscribes only to the MonMap; the consumer
 // subscribes to mdsmap, mgrmap and osdmap (MDSMonitorSession.Subscribe), as
 // a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
 // schedule, no beacon-seq bookkeeping, no resend after reconnection.
@@ -133,7 +132,7 @@ const (
 )
 
 // MDSDaemonOptions configures DialMDSDaemon. Fields mean what they mean on
-// MgrDaemonOptions unless stated otherwise.
+// DaemonOptions unless stated otherwise.
 type MDSDaemonOptions struct {
 	Monitors []string
 	// Identity is the programmatic mds.<name> principal (a name not
@@ -193,9 +192,9 @@ type MDSDaemonState struct {
 	// MessengerName is the CLIENT_IDENT numeric name later sessions
 	// present (SetMessengerName).
 	MessengerName uint64
-	Tickets       []MgrDaemonTicket
+	Tickets       []DaemonTicket
 	Renewals      uint64
-	RotatingKeys  MgrRotatingKeys // The held rotating MDS service secrets.
+	RotatingKeys  RotatingKeys // The held rotating MDS service secrets.
 	// StaleRotatingReplies counts verified rotating replies not published.
 	StaleRotatingReplies uint64
 }
@@ -211,14 +210,20 @@ func (r *mdsRole) identity(supported, required uint64) policy.DaemonIdentity {
 	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
-func (r *mdsRole) monitorIdentity() policy.DaemonIdentity {
-	return r.identity(policy.MDSMonFeatures, policy.MDSMonRequiredFeatures)
+func (r *mdsRole) MonitorIdentity() (policy.DaemonIdentity, bool) {
+	return r.identity(policy.MDSMonFeatures, policy.MDSMonRequiredFeatures), true
+}
+
+// MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
+// to everything else (MDSMonitorSession.Subscribe).
+func (r *mdsRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
+	return mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
 // MDSDaemon is one MDS identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connections and workers.
 type MDSDaemon struct {
-	core *MgrDaemon
+	core *Daemon
 	role *mdsRole
 	// generations counts the MGR sessions this daemon dialed,
 	// objectGenerations its OSD sessions; objectTransactions is the TID
@@ -259,7 +264,7 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err := checkMDSAddresses(options.Addresses); err != nil {
 		return nil, err
 	}
-	core := MgrDaemonOptions{
+	core := DaemonOptions{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
@@ -288,8 +293,11 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	}
 	role := &mdsRole{addresses: wireAddresses(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: MDSRankNone})
-	d, err := startDaemon(ctx, core, auth, role)
+	d, err := newDaemon(ctx, core, auth, role)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.start(ctx); err != nil {
 		return nil, err
 	}
 	return &MDSDaemon{core: d, role: role, objectCalls: make(chan struct{}, options.MaxInFlight), objectInstance: instance}, nil
@@ -309,9 +317,7 @@ func (m *MDSDaemon) State() MDSDaemonState {
 	state.Identity = MDSDaemonIdentity{Entity: s.Identity.Entity, Name: s.Identity.Name, GlobalID: s.Identity.GlobalID, FSID: s.Identity.FSID}
 	state.Monitor.Ready, state.Monitor.Endpoint, state.Monitor.Generation = s.Monitor.Ready, s.Monitor.Endpoint, s.Monitor.Generation
 	state.Monitor.MapEpoch, state.Monitor.AuthEpoch = s.Monitor.MapEpoch, s.Monitor.AuthEpoch
-	m.core.mu.Lock()
-	state.Monitor.Features = m.core.monFeatures
-	m.core.mu.Unlock()
+	state.Monitor.Features = m.core.MonitorFeatures()
 	state.MessengerName = m.role.naming.Load().name
 	state.Tickets, state.Renewals, state.RotatingKeys, state.StaleRotatingReplies = s.Tickets, s.Renewals, s.RotatingKeys, s.StaleRotatingReplies
 	return state
@@ -361,7 +367,7 @@ func (r *mdsRole) nameOf() (name, epoch uint64) {
 
 // WaitRotatingKeys waits for a published set of rotating MDS service secrets
 // whose Generation exceeds after. ctx bounds only this wait.
-func (m *MDSDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (MgrRotatingKeys, error) {
+func (m *MDSDaemon) WaitRotatingKeys(ctx context.Context, after uint64) (RotatingKeys, error) {
 	return m.core.WaitRotatingKeys(ctx, after)
 }
 
@@ -374,9 +380,7 @@ func (m *MDSDaemon) Close() error { return m.core.Close() }
 // ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (m *MDSDaemon) ticket() *cephx.Client {
-	m.core.mu.Lock()
-	defer m.core.mu.Unlock()
-	return connect.CopyAuth(m.core.auth)
+	return m.core.Ticket()
 }
 
 // MDSRoleMap is a received MMDSMap as this daemon sees it. Update is the map
@@ -484,19 +488,19 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 
 // monitorInbound queues the MDS role's MON session messages, an MDSMap with
 // the entry of the global ID the transport authenticated. Overflow ends the
-// daemon (mgrDaemonTerminal), so no MDSMap transition is dropped.
-func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *messenger.Transport) (any, func(message.Message) error) {
+// daemon (daemonTerminal), so no MDSMap transition is dropped.
+func (r *mdsRole) MonitorInbound(admission *MonitorAdmission, transport *messenger.Transport) MonitorDelivery {
 	queue, globalID := newInboundQueue[MDSControlMessage](r.maxInboundBytes), transport.GlobalID
-	return queue, func(m message.Message) error {
-		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), h.generation, globalID, h.daemon.options.MaxFrameSize)
+	return MonitorDelivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
+		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
 		if err != nil {
 			return err
 		}
 		if !queue.push(out, messageCost(m)) {
-			return &mgrDaemonTerminal{ErrMDSInboundOverflow}
+			return &daemonTerminal{ErrMDSInboundOverflow}
 		}
 		return nil
-	}
+	}}
 }
 
 // MDSMonitorSession is a handle bound to one admitted MON session of an
@@ -521,34 +525,11 @@ func mdsMonitorExpired(cause error) error {
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it.
 func (m *MDSDaemon) Monitor(ctx context.Context) (*MDSMonitorSession, error) {
-	d := m.core
-	done := ctx.Done()
-	for {
-		d.mu.Lock()
-		if err := d.terminalLocked(); err != nil {
-			d.mu.Unlock()
-			return nil, err
-		}
-		if signaled(done) {
-			d.mu.Unlock()
-			return nil, ctx.Err()
-		}
-		if s := d.mon; s != nil && d.monReady && s.Err() == nil {
-			h := &MDSMonitorSession{daemon: m, session: s, inbound: d.monInbound.(*inboundQueue[MDSControlMessage]), generation: d.monGeneration, features: d.monFeatures}
-			if remote := s.RemoteAddr(); remote != nil {
-				h.endpoint = remote.String()
-			}
-			d.mu.Unlock()
-			return h, nil
-		}
-		changed := d.changed
-		d.mu.Unlock()
-		select {
-		case <-changed:
-		case <-done:
-			return nil, ctx.Err()
-		}
+	h, err := m.core.Monitor(ctx)
+	if err != nil {
+		return nil, err
 	}
+	return &MDSMonitorSession{daemon: m, session: h.Session, inbound: h.Inbound.(*inboundQueue[MDSControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
 }
 
 // Generation is the MON session's local admission count.
@@ -570,13 +551,13 @@ func (s *MDSMonitorSession) Next(ctx context.Context) (MDSControlMessage, error)
 	return s.inbound.next(ctx, s.session, mdsMonitorExpired)
 }
 
-func (s *MDSMonitorSession) limit() uint32 { return s.daemon.core.options.MaxFrameSize }
+func (s *MDSMonitorSession) limit() uint32 { return s.daemon.core.Options().MaxFrameSize }
 
 func (s *MDSMonitorSession) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
 	}
-	return s.daemon.core.monitorSend(ctx, s.session, message, mdsMonitorExpired)
+	return s.daemon.core.MonitorSend(ctx, s.session, message, mdsMonitorExpired)
 }
 
 // Subscribe sends MMonSubscribe 3/1 for exactly items (a stock MDS
@@ -586,7 +567,7 @@ func (s *MDSMonitorSession) send(ctx context.Context, message message.Message, e
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
 func (s *MDSMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
-	message, err := mon.SubscribeItems(items, s.daemon.core.options.Hostname, s.limit())
+	message, err := mon.SubscribeItems(items, s.daemon.core.Options().Hostname, s.limit())
 	return s.send(ctx, message, err)
 }
 
@@ -634,9 +615,9 @@ func (s *MDSMonitorSession) SendCommand(ctx context.Context, transaction uint64,
 		return errors.New("ceph: a MON command needs 1 to 1024 strings")
 	}
 	d := s.daemon.core
-	d.mu.Lock()
-	fsid := d.fsid
-	d.mu.Unlock()
+	d.Lock()
+	fsid := d.FSIDLocked()
+	d.Unlock()
 	message := command.CommandMessage(false, fsid, cmd, input)
 	message.Transaction = transaction
 	size := uint64(len(message.Front)) + uint64(len(message.Data)) + 41

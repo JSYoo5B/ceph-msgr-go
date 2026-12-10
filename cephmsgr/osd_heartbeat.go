@@ -200,7 +200,7 @@ func (o *OSDDaemon) DialHeartbeat(ctx context.Context, channel OSDHeartbeatChann
 	conn := p.session
 	h := &OSDHeartbeatSession{peer: p, identity: OSDHeartbeatIdentity{
 		Channel: channel, Generation: p.generation, PeerID: peerID, Features: p.features,
-		ConnectionMode: connect.Mode(o.core.options.ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
+		ConnectionMode: connect.Mode(o.core.Options().ConnectionMode), Remote: endpointOf(conn.RemoteAddr()), Local: endpointOf(conn.LocalAddr()),
 		Target: address,
 	}}
 	return h, nil
@@ -298,7 +298,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 			Mode:           mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.nextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
+			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
 		},
 		identify: l.identity,
 		admit:    checkOSDPeerID,
@@ -315,7 +315,8 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	}
 	a.init()
 	l.osdAcceptor = a
-	if !d.publishListener(l) {
+	a.acceptor = DaemonAcceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
+	if !d.Publish(&a.acceptor) {
 		a.cancel()
 		return fail(messenger.ErrClosed)
 	}
@@ -369,4 +370,4 @@ func (l *OSDHeartbeatListener) State() OSDHeartbeatListenerState {
 
 // Close is idempotent: it closes the listener, every handshake and every
 // published session, accepted or not, and joins their workers.
-func (l *OSDHeartbeatListener) Close() error { return l.close(l) }
+func (l *OSDHeartbeatListener) Close() error { return l.close() }
