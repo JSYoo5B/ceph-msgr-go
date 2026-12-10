@@ -245,18 +245,3 @@ func (c *Client) mdsConns() *mdsConnectionState {
 		}
 	})
 }
-
-// mgrServiceState holds the MGR service registrations of a client. Each owns
-// a dedicated MGR connection, which binds the active MGR and fails on its own
-// when the binding changes.
-type mgrServiceState struct {
-	services client.Registry[mgrServiceKey, *MgrService]
-}
-
-var mgrServiceKind = client.NewKind[mgrServiceState]("MGR service connections")
-
-func (c *Client) mgrServiceConns() *mgrServiceState {
-	return mgrServiceKind.Of(c.core, func() (*mgrServiceState, client.Hooks) {
-		return &mgrServiceState{}, client.Hooks{}
-	})
-}

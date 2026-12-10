@@ -636,7 +636,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				base, clientCancel := context.WithCancel(context.Background())
 				conn, peer := net.Pipe()
 				release := make(chan struct{})
-				held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				var once sync.Once
 				finish := func() { once.Do(func() { close(release) }) }
 				c := &Client{options: Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
@@ -664,7 +664,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				}
 				cause := &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
 				go source.Fail(cause)
-				awaitCleanup(t, ctx, held.closing)
+				awaitCleanup(t, ctx, held.Closing)
 				closed := make(chan error, 1)
 				switch late {
 				case "watch-close":
@@ -702,7 +702,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 					t.Fatal("later action replaced first fatal cause", err, cause)
 				}
 				select {
-				case <-held.cleaned:
+				case <-held.Cleaned:
 					t.Fatal("firstcause required cleanup completion")
 				default:
 				}

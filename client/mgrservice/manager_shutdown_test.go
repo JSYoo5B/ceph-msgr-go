@@ -1,4 +1,4 @@
-package cephmsgr
+package mgrservice
 
 import (
 	"context"
@@ -8,23 +8,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
-
-type managerCleanupConn struct {
-	net.Conn
-	closing, cleaned, release chan struct{}
-	once                      sync.Once
-}
-
-func (c *managerCleanupConn) Close() error {
-	c.once.Do(func() {
-		c.Conn.Close() // Unblock I/O before finishing the connection's cleanup.
-		close(c.closing)
-		<-c.release
-		close(c.cleaned)
-	})
-	return nil
-}
 
 func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 	for _, kind := range []string{"command", "service"} {
@@ -36,7 +23,7 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			release := make(chan struct{})
 			var releaseOnce sync.Once
 			finishCleanup := func() { releaseOnce.Do(func() { close(release) }) }
-			held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			started := make(chan struct{})
 			options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 				if strings.HasSuffix(endpoint, ":6800") {
@@ -47,7 +34,7 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			c, err := Dial(ctx, options)
+			c, err := cephmsgr.Dial(ctx, options)
 			t.Cleanup(func() {
 				finishCleanup()
 				peer.Close()
@@ -71,7 +58,7 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			closed := make(chan error, 1)
 			go func() { closed <- c.Close() }()
 			select {
-			case <-held.closing:
+			case <-held.Closing:
 			case <-ctx.Done():
 				t.Fatal("Close did not cancel MGR handshake I/O", ctx.Err())
 			}
@@ -90,20 +77,20 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 				t.Fatal("Close did not finish after handshake cleanup", ctx.Err())
 			}
 			select {
-			case <-held.cleaned:
+			case <-held.Cleaned:
 			default:
 				t.Fatal("connection cleanup outlived Close")
 			}
 			select {
 			case err := <-called:
-				want := ErrClosed
+				want := cephmsgr.ErrClosed
 				if kind == "service" {
 					// Service setup preserves the canceled handshake error;
 					// command setup rechecks the closed client before returning.
 					want = context.Canceled
 				}
-				var unknown *OutcomeUnknownError
-				if !errors.Is(err, want) || errors.As(err, &unknown) || errors.Is(err, ErrMgrServiceOutcomeUnknown) {
+				var unknown *cephmsgr.OutcomeUnknownError
+				if !errors.Is(err, want) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
 					t.Fatal("unsubmitted MGR call lost its known closed outcome", err)
 				}
 			case <-ctx.Done():

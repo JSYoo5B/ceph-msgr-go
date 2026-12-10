@@ -1,4 +1,4 @@
-package cephmsgr
+package mgrservice
 
 import (
 	"bytes"
@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
@@ -24,7 +25,7 @@ func serviceAutomaticReports(mgr *serviceMGR) int {
 
 // The peer processes requests and sends pushes on one goroutine. Triggering
 // through a nonempty test report avoids concurrently writing its frame codec.
-func pushServiceConfigure(t *testing.T, ctx context.Context, mgr *serviceMGR, svc *MgrService, pushes ...msgr.MessageData) {
+func pushServiceConfigure(t *testing.T, ctx context.Context, mgr *serviceMGR, svc *Service, pushes ...msgr.MessageData) {
 	t.Helper()
 	status := map[string]string{"configure": fmt.Sprint(len(mgr.messages(msgr.MgrReportMessage)))}
 	request, _ := msgr.MgrReport("svc", "reconfigure", status, nil)
@@ -51,12 +52,12 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 	mgr := &serviceMGR{ack: true, period: 1}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, serviceOptions(t, mgr))
+	c, err := cephmsgr.Dial(ctx, serviceOptions(t, mgr))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "reconfigure"})
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +108,8 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 
 func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
 	mgr := &serviceMGR{ack: true, period: 1}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "reconfigure", DisableBeacon: true})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}

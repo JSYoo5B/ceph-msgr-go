@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -33,7 +34,7 @@ type streamCloseFixture struct {
 	client              *Client
 	ctx                 context.Context
 	source              *session.Session
-	held                *managerCleanupConn
+	held                *clienttest.CleanupConn
 	config              *ConfigStream
 	logs                *LogStream
 	configGate, logGate *logTestLoopGate
@@ -46,7 +47,7 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	base, clientCancel := context.WithCancel(context.Background())
 	clientConn, peer := net.Pipe()
 	release := make(chan struct{})
-	held := &managerCleanupConn{Conn: clientConn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+	held := &clienttest.CleanupConn{Conn: clientConn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}, MonReady: true, Sessions: make(map[*session.Session]struct{})}}
 	var source *session.Session
 	source = session.New(&session.Transport{Conn: held}, session.Config{}, nil, func(err error) {
@@ -156,7 +157,7 @@ func TestClientClosePreservesRegisteredStreamSourceCause(t *testing.T) {
 			f := newStreamCloseFixture(t)
 			cause := &streamCloseCause{client: f.client, cause: test.cause}
 			go f.source.Fail(cause)
-			awaitCleanup(t, f.ctx, f.held.closing)
+			awaitCleanup(t, f.ctx, f.held.Closing)
 			if f.source.Err() != cause {
 				t.Fatal("source failure was not recorded before shutdown")
 			}
@@ -201,7 +202,7 @@ func TestClientCloseIgnoresAlreadyReplacedStreamSourceCause(t *testing.T) {
 	cause := &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
 	f.replaceSource(t, true)
 	go f.source.Fail(cause)
-	awaitCleanup(t, f.ctx, f.held.closing)
+	awaitCleanup(t, f.ctx, f.held.Closing)
 	closed := make(chan error, 1)
 	go func() { closed <- f.client.Close() }()
 	awaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
@@ -239,7 +240,7 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 			f := newStreamCloseFixture(t)
 			cause := &streamCloseCause{client: f.client, cause: test.cause}
 			go f.source.Fail(cause)
-			awaitCleanup(t, f.ctx, f.held.closing)
+			awaitCleanup(t, f.ctx, f.held.Closing)
 			if f.source.Err() != cause {
 				t.Fatal("source failure was not recorded before stream shutdown")
 			}
@@ -303,7 +304,7 @@ func TestStreamCloseIgnoresAlreadyReplacedSource(t *testing.T) {
 	cause := &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
 	f.replaceSource(t, false) // The worker has not observed this new current MON.
 	go f.source.Fail(cause)
-	awaitCleanup(t, f.ctx, f.held.closing)
+	awaitCleanup(t, f.ctx, f.held.Closing)
 	closed := make(chan error, 2)
 	go func() { closed <- f.config.Close() }()
 	go func() { closed <- f.logs.Close() }()

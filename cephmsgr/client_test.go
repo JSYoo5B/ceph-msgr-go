@@ -110,4 +110,3 @@ func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 		t.Fatal("stale manager")
 	}
 }
-

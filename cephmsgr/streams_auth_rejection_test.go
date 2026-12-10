@@ -10,7 +10,7 @@ func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T
 	cause := &AuthenticationError{Method: 2, Code: -13}
 	rejected := make(chan struct{})
 	go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
-	awaitCleanup(t, f.ctx, f.held.closing)
+	awaitCleanup(t, f.ctx, f.held.Closing)
 	// Source cleanup and both workers are still held. The same publication
 	// boundary must expose the rejection and terminate both registered watches.
 	f.client.core.Mu.Lock()
@@ -80,7 +80,7 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 				configCause, logCause = ErrClosed, ErrClosed
 				clientClosed = make(chan error, 1)
 				go func() { clientClosed <- f.client.Close() }()
-				awaitCleanup(t, f.ctx, f.held.closing)
+				awaitCleanup(t, f.ctx, f.held.Closing)
 			}
 			awaitCleanup(t, f.ctx, f.configGate.Context.Done())
 			awaitCleanup(t, f.ctx, f.logGate.Context.Done())
@@ -94,7 +94,7 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 			rejected := make(chan struct{})
 			go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 			if mode != "client close" {
-				awaitCleanup(t, f.ctx, f.held.closing)
+				awaitCleanup(t, f.ctx, f.held.Closing)
 			}
 			f.finish()
 			awaitCleanup(t, f.ctx, rejected)

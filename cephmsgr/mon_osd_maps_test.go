@@ -819,7 +819,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			base, clientCancel := context.WithCancel(context.Background())
 			conn, peer := net.Pipe()
 			release := make(chan struct{})
-			held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
 			c := &Client{options: Options{MaxFrameSize: 64 << 10}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
@@ -843,7 +843,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			}
 			cause := &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
 			go source.Fail(cause)
-			awaitCleanup(t, ctx, held.closing)
+			awaitCleanup(t, ctx, held.Closing)
 			closed := make(chan error, 1)
 			if late == "watch-close" {
 				go func() { closed <- stream.Close() }()
@@ -886,7 +886,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				t.Fatal("late callback/close/cancellation replaced the session's first fatal cause", err, cause)
 			}
 			select {
-			case <-held.cleaned:
+			case <-held.Cleaned:
 				t.Fatal("fatal cause required connection cleanup to finish")
 			default:
 			}
@@ -915,12 +915,12 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			release := make(chan struct{})
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			wrapped := make(chan *managerCleanupConn, 1)
+			wrapped := make(chan *clienttest.CleanupConn, 1)
 			c, ctx, peers := monOSDMapsTestFixture(t, func(index int, conn net.Conn) net.Conn {
 				if index != 1 {
 					return conn
 				}
-				held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				wrapped <- held
 				return held
 			})
@@ -936,7 +936,7 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
 			private.nextRequest(t, ctx, 5)
 			private.nextRequest(t, ctx, 6)
-			var held *managerCleanupConn
+			var held *clienttest.CleanupConn
 			select {
 			case held = <-wrapped:
 			case <-ctx.Done():
@@ -955,7 +955,7 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			}
 			cause := &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
 			go source.Fail(cause)
-			awaitCleanup(t, ctx, held.closing) // Err/Done published; Fail still owns blocked cleanup.
+			awaitCleanup(t, ctx, held.Closing) // Err/Done published; Fail still owns blocked cleanup.
 			closed := make(chan error, 1)
 			if closer == "operation" {
 				cancelOperation()
@@ -1000,7 +1000,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				c := &Client{core: &client.Core{Ctx: base}}
 				conn, peer := net.Pipe()
 				release := make(chan struct{})
-				held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				source := session.New(&session.Transport{Conn: held}, session.Config{}, nil, nil)
 				t.Cleanup(func() { close(release); source.Fail(ErrClosed); source.Wait(); peer.Close() })
 				var cause error
@@ -1012,7 +1012,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				}
 				if cause != nil {
 					go source.Fail(cause)
-					awaitCleanup(t, ctx, held.closing)
+					awaitCleanup(t, ctx, held.Closing)
 				}
 				if closer == "operation" {
 					cancelOperation()
@@ -1037,7 +1037,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 					}
 				}
 				select {
-				case <-held.cleaned:
+				case <-held.Cleaned:
 					t.Fatal("error arbitration required source cleanup to finish")
 				default:
 				}

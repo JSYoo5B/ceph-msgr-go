@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -60,7 +61,7 @@ func testMgrServiceNativeComparison(t *testing.T, ctx context.Context, c *cephms
 		"replacement": {"state": "busy"},
 		"empty":       {},
 	}
-	svc, err := c.OpenMgrService(ctx, cephmsgr.MgrServiceOptions{Service: service, Daemon: "go", Metadata: metadata, Status: statuses["initial"], DisableBeacon: true})
+	svc, err := mgrservice.Open(ctx, c, mgrservice.Options{Service: service, Daemon: "go", Metadata: metadata, Status: statuses["initial"], DisableBeacon: true})
 	if err != nil {
 		t.Fatal("open comparison service", err)
 	}

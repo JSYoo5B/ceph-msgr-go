@@ -1,4 +1,4 @@
-package cephmsgr
+package mgrservice
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
-// OpenMgrService's context governs setup and the wait for the configure push
+// Open's context governs setup and the wait for the configure push
 // only. Once the open has returned, ending that context must neither fail the
 // handle nor stop its beacon loop, reports, metadata updates or the
 // acknowledged close.
@@ -17,14 +17,14 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 	for _, ending := range []string{"cancel", "deadline"} {
 		t.Run(ending, func(t *testing.T) {
 			mgr := &serviceMGR{ack: true, period: 1}
-			c, ctx := dialService(t, mgr)
+			c, ctx := dialClient(t, mgr)
 			open, cancel := context.WithCancel(ctx)
 			if ending == "deadline" {
 				cancel()
 				open, cancel = context.WithTimeout(ctx, time.Second)
 			}
 			defer cancel()
-			svc, err := c.OpenMgrService(open, MgrServiceOptions{Service: "svc", Daemon: "d1"})
+			svc, err := Open(open, c, Options{Service: "svc", Daemon: "d1"})
 			if err != nil {
 				t.Fatal(err)
 			}

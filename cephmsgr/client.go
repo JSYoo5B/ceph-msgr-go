@@ -161,6 +161,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 		MaxFrameSize: options.MaxFrameSize, Mode: options.ConnectionMode.sessionMode(), DialContext: options.DialContext,
 		MonAuth:        c.monAuthenticator,
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged,
+		EnableMgrService: options.EnableMgrService,
 	}, auth, options.MaxInFlight)
 	if err != nil {
 		return nil, err

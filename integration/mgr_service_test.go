@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -107,7 +108,7 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	daemon := "go-" + time.Now().Format("150405")
 	metadata := map[string]string{"ceph_msgr_role": "go", "ceph_msgr_daemon": daemon, "registration_only": "initial"}
 	status := map[string]string{"state": "registered"}
-	svc, err := c.OpenMgrService(ctx, cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon, Metadata: metadata, Status: status})
+	svc, err := mgrservice.Open(ctx, c, mgrservice.Options{Service: service, Daemon: daemon, Metadata: metadata, Status: status})
 	if err != nil {
 		t.Fatal("open registration:", err)
 	}
@@ -262,9 +263,9 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 		return s.Manager.Available && s.Manager.GlobalID == before.After.GID && s.Manager.MapEpoch >= before.After.Epoch
 	})
 	receipt.ClientGID, receipt.InitialTicketExpiry = initial.GlobalID, initial.MgrTicket.Expires
-	options := cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon,
+	options := mgrservice.Options{Service: service, Daemon: daemon,
 		Metadata: map[string]string{"phase": "before"}, Status: map[string]string{"state": "before"}}
-	svc, err := c.OpenMgrService(ctx, options)
+	svc, err := mgrservice.Open(ctx, c, options)
 	if err != nil {
 		t.Fatal("open recovery service", err)
 	}
@@ -315,7 +316,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 	}
 	receipt.Terminal, receipt.ManagerChangedCause = true, errors.Is(terminal, cephmsgr.ErrManagerChanged)
 	checkRefusal := func(err error) bool {
-		return errors.Is(err, cephmsgr.ErrMgrServiceClosed) && errors.Is(err, terminal)
+		return errors.Is(err, mgrservice.ErrServiceClosed) && errors.Is(err, terminal)
 	}
 	receipt.ReportRefused = checkRefusal(svc.Report(ctx, nil, nil))
 	receipt.UpdateRefused = checkRefusal(svc.UpdateMetadata(ctx, map[string]string{"phase": "forbidden"}))
@@ -323,7 +324,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 	if !receipt.ReportRefused || !receipt.UpdateRefused || !receipt.ClosePreservedCause {
 		t.Fatal("failed handle lost its terminal cause or admitted another message")
 	}
-	// Recover ordinary commands without invoking OpenMgrService again. Native
+	// Recover ordinary commands without invoking mgrservice.Open again. Native
 	// absence must persist across polls after beacon grace; this is bounded
 	// observation, not a count of wire transmissions or server executions.
 	if err := c.WaitMgrReady(ctx); err != nil {
@@ -337,7 +338,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 	}
 	receipt.AbsentSeconds, receipt.AbsenceObservations = missing.ServiceStableSeconds, missing.ServiceObservations
 	options.Metadata, options.Status = map[string]string{"phase": "explicit"}, map[string]string{"state": "reopened"}
-	reopened, err := c.OpenMgrService(ctx, options)
+	reopened, err := mgrservice.Open(ctx, c, options)
 	if err != nil {
 		t.Fatal("explicit re-registration", err)
 	}
