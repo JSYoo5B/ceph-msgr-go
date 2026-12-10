@@ -240,6 +240,7 @@ internal/proto/codec/  structure and bound rules shared by the protocol codecs
 internal/proto/command/  command messages and replies (MMonCommand, MMgrCommand, MCommand)
 internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/
 internal/prototest/   helpers shared by the protocol packages' tests
+internal/messengertest/  test doubles shared by the messenger and policy tests
 ```
 
 A message codec lives in the package of the daemon protocol that defines its
