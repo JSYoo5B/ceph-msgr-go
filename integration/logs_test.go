@@ -81,7 +81,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 		} `json:"entry"`
 	}
 	if err != nil || json.Unmarshal(data, &oracle) != nil || !strings.HasPrefix(oracle.Sentinel, "ceph-msgr-log-oracle-") || oracle.Entry.Message != oracle.Sentinel {
-		t.Fatal("independent native CLI log oracle failed", err)
+		t.Fatal("independent native log oracle failed", err)
 	}
 	c, ctx := fixtureClient(t, time.Minute)
 	watchContext, cancelWatch := context.WithCancel(ctx)
@@ -107,10 +107,11 @@ func TestCephLogWatchIntegration(t *testing.T) {
 		t.Fatal("native timestamp", err)
 	}
 	if batch.FSID != c.Snapshot().FSID || batch.Version == 0 || entry.NameType != 8 || entry.NameID != "test" || oracle.Entry.Name != "client.test" || entry.RankType != 8 || entry.RankNumber != rank || entry.Sequence != oracle.Entry.Sequence || entry.Priority != 1 || oracle.Entry.Priority != "[INF]" || entry.Channel != oracle.Entry.Channel || entry.Seconds != uint32(stamp.Unix()) || entry.Nanoseconds/1000 != uint32(stamp.Nanosecond())/1000 {
-		t.Fatal("native CLI log identity, time or cursor disagrees", batch.Version, entry)
+		t.Fatal("native log identity, time or cursor disagrees", batch.Version, entry)
 	}
-	// Ceph's CLI stamp displays microseconds. The event retains raw nanoseconds;
-	// compare to the CLI's displayed precision without truncating the event.
+	// Ceph's LogEntry dump stamp displays microseconds. The event retains raw
+	// nanoseconds; compare to the dump's displayed precision without truncating
+	// the event.
 	if len(entry.Addresses) != len(oracle.Entry.Addresses.Vector) {
 		t.Fatal("native address count")
 	}
@@ -200,5 +201,5 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if _, err := c.WatchLogs(ctx, cephmsgr.LogOptions{}); !errors.Is(err, cephmsgr.ErrClosed) {
 		t.Fatal("watch after client Close", err)
 	}
-	t.Log("native CLI log fields, source address, raw timestamp, service cursor, local wait/watch cancellation, buffer overflow and ordinary commands passed")
+	t.Log("native log fields, source address, raw timestamp, service cursor, local wait/watch cancellation, buffer overflow and ordinary commands passed")
 }
