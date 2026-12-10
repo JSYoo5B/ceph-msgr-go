@@ -98,27 +98,17 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 		if cookie.Op != msgr.MonSyncOpCookie || cookie.Cookie == 0 {
 			t.Fatalf("stock MMonSync answer to op %d: %+v", op, cookie)
 		}
+		// After a forced break with nothing queued the session stays in
+		// standby, as native lossless_peer_reuse does, and continues when the
+		// first GET_CHUNK is queued (or when the stock MON reconnects to write
+		// an unacknowledged message again). The first chunk is therefore what
+		// shows the session continued.
+		var resumesBefore, resetsBefore uint64
 		if breakAfterCookie {
+			resumesBefore, resetsBefore = peer.State()
 			peer.Break()
-			deadline := time.Now().Add(30 * time.Second)
-			for peer.Identity().Generation == gen && time.Now().Before(deadline) {
-				resumes, resets := peer.State()
-				if resumes+resets > 0 {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
-			resumes, resets := peer.State()
-			after := peer.Identity().Generation
-			if after != gen {
-				if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
-					t.Fatalf("send for the generation before the reset: %v", err)
-				}
-			}
-			t.Logf("MMonSync: forced break after the cookie: resumes %d, resets %d, generation %d -> %d", resumes, resets, gen, after)
-			gen = after
 		}
-		chunks, bytes := 0, 0
+		chunks, bytes, largest := 0, 0, 0
 		for {
 			monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie})
 			chunk := monNext(t, ctx, peer, "MMonSync chunk", func(v any) bool { _, ok := v.(cephmsgr.MonSync); return ok }).Decoded.(cephmsgr.MonSync)
@@ -127,8 +117,22 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 			}
 			chunks++
 			bytes += len(chunk.Chunk)
+			largest = max(largest, len(chunk.Chunk))
+			if breakAfterCookie && chunks == 1 {
+				resumes, resets := peer.State()
+				after := peer.Identity().Generation
+				if resumes+resets <= resumesBefore+resetsBefore {
+					t.Fatalf("MMonSync: the first chunk after the forced break arrived without a resumption or reset: resumes %d, resets %d", resumes, resets)
+				}
+				if after != gen {
+					if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
+						t.Fatalf("send for the generation before the reset: %v", err)
+					}
+				}
+				t.Logf("MMonSync: forced break after the cookie: resumes %d -> %d, resets %d -> %d, generation %d -> %d", resumesBefore, resumes, resetsBefore, resets, gen, after)
+			}
 			if chunk.Op == msgr.MonSyncOpLastChunk {
-				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes, last committed %d, last key %q", op, chunks, bytes, chunk.LastCommitted, chunk.LastKey)
+				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes (largest %d), last committed %d, last key %q", op, chunks, bytes, largest, chunk.LastCommitted, chunk.LastKey)
 				return
 			}
 			if chunks > 100000 {
