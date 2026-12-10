@@ -10,14 +10,14 @@ import (
 )
 
 func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
-	for _, state := range []MDSSessionState{MDSSessionRejected, MDSSessionClosed, MDSSessionLost} {
+	for _, state := range []SessionState{SessionRejected, SessionClosed, SessionLost} {
 		t.Run(stateName(state), func(t *testing.T) {
 			c := &clientRef{options: &control.Options{}, core: &client.Core{}}
-			m := &MDSConnection{client: c}
-			s := &MDSSession{conn: m, state: MDSSessionOpening, changed: make(chan struct{}), done: make(chan struct{})}
+			m := &Connection{client: c}
+			s := &Session{conn: m, state: SessionOpening, changed: make(chan struct{}), done: make(chan struct{})}
 			m.cephfs = s
 			cause := errors.New("terminal session")
-			unresolved := state == MDSSessionLost
+			unresolved := state == SessionLost
 			c.core.Mu.Lock()
 			started, finished := make(chan struct{}), make(chan struct{})
 			go func() {
@@ -53,11 +53,11 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 	}
 }
 
-func stateName(state MDSSessionState) string {
+func stateName(state SessionState) string {
 	switch state {
-	case MDSSessionRejected:
+	case SessionRejected:
 		return "rejected"
-	case MDSSessionClosed:
+	case SessionClosed:
 		return "closed"
 	default:
 		return "lost"

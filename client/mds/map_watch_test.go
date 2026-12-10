@@ -339,13 +339,13 @@ func TestMonMDSMapsStreamsBindExplicitIDAndPreserveRaw(t *testing.T) {
 	}
 	defer fs.Close()
 	p.subscription(t, ctx, "fsmap.user", 0)
-	stream, err := WatchMDSMaps(ctx, c, 7, MDSMapOptions{})
+	stream, err := WatchMaps(ctx, c, 7, MapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stream.Close()
 	p.subscription(t, ctx, "mdsmap.7", 0)
-	if _, err := WatchMDSMaps(ctx, c, 8, MDSMapOptions{}); !errors.Is(err, ErrMDSMapWatchActive) {
+	if _, err := WatchMaps(ctx, c, 8, MapOptions{}); !errors.Is(err, ErrMapWatchActive) {
 		t.Fatal(err)
 	}
 	fsMessage, mdsMessage := mdsMapsTestMessage(t, false, 0), mdsMapsTestMessage(t, true, 0)
@@ -370,11 +370,11 @@ func TestMonMDSMapsStreamsBindExplicitIDAndPreserveRaw(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []int32{7, 8} {
-		if _, err := WatchMDSMaps(ctx, c, id, MDSMapOptions{}); !errors.Is(err, ErrMDSMapSourceBound) {
+		if _, err := WatchMaps(ctx, c, id, MapOptions{}); !errors.Is(err, ErrMapSourceBound) {
 			t.Fatalf("same MON FSCID %d escaped tombstone: %v", id, err)
 		}
 	}
-	if _, err := stream.Next(ctx); !errors.Is(err, ErrMDSMapStreamClosed) {
+	if _, err := stream.Next(ctx); !errors.Is(err, ErrMapStreamClosed) {
 		t.Fatal(err)
 	}
 	if err := fs.Close(); err != nil {
@@ -404,7 +404,7 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 	}
 	defer fs.Close()
 	p.subscription(t, ctx, "fsmap.user", 4)
-	stream, err := WatchMDSMaps(ctx, c, 0, MDSMapOptions{StartEpoch: 8})
+	stream, err := WatchMaps(ctx, c, 0, MapOptions{StartEpoch: 8})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,7 @@ func TestMonMDSMapsOverflowAndEpochExhaustionDrain(t *testing.T) {
 					limit = 1024
 				}
 				if isMDS {
-					w, err := WatchMDSMaps(ctx, c, 4, MDSMapOptions{MaxBufferedBytes: limit})
+					w, err := WatchMaps(ctx, c, 4, MapOptions{MaxBufferedBytes: limit})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -501,7 +501,7 @@ func TestMonMDSMapsOverflowAndEpochExhaustionDrain(t *testing.T) {
 					s = w.watch
 					p.subscription(t, ctx, "fsmap.user", 0)
 				}
-				terminal := ErrMDSMapWatchOverflow
+				terminal := ErrMapWatchOverflow
 				count := 0
 				switch mode {
 				case "count":
@@ -514,7 +514,7 @@ func TestMonMDSMapsOverflowAndEpochExhaustionDrain(t *testing.T) {
 				case "epoch":
 					p.send(t, ctx, mdsMapsTestMessage(t, isMDS, math.MaxUint32))
 					count = 1
-					terminal = ErrMDSMapEpochExhausted
+					terminal = ErrMapEpochExhausted
 				}
 				monMDSMapsTestBarrier(t, ctx, c)
 				for i := range count {
@@ -553,7 +553,7 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 			}
 			defer fs.Close()
 			p.subscription(t, ctx, "fsmap.user", 0)
-			stream, err := WatchMDSMaps(ctx, c, 9, MDSMapOptions{})
+			stream, err := WatchMaps(ctx, c, 9, MapOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -594,7 +594,7 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 	c, ctx, peers := monMDSMapsTestFixture(t)
 	p := monMDSMapsTestNextPeer(t, ctx, peers)
-	if _, err := WatchMDSMaps(ctx, c, -1, MDSMapOptions{}); err == nil {
+	if _, err := WatchMaps(ctx, c, -1, MapOptions{}); err == nil {
 		t.Fatal("negative FSCID accepted")
 	}
 	for _, limit := range []uint32{1, 1023, 1<<30 + 1} {
@@ -626,7 +626,7 @@ func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 	if _, err := WatchFSMapUser(ctx, disabled, FSMapUserOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal(err)
 	}
-	if _, err := WatchMDSMaps(ctx, disabled, 0, MDSMapOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := WatchMaps(ctx, disabled, 0, MapOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal(err)
 	}
 }
@@ -672,7 +672,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				closed := make(chan error, 1)
 				switch late {
 				case "watch-close":
-					go func() { closed <- s.close(ErrMDSMapStreamClosed) }()
+					go func() { closed <- s.close(ErrMapStreamClosed) }()
 				case "client-close":
 					go func() { c.core.Close(); closed <- nil }()
 				case "lifetime-cancel":
@@ -747,9 +747,9 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 				refOf(c).mdsMaps().generation = math.MaxUint64
 			}
 			client.Of(c).Mu.Unlock()
-			stream, err := WatchMDSMaps(ctx, c, 7, MDSMapOptions{})
+			stream, err := WatchMaps(ctx, c, 7, MapOptions{})
 			if counter == "watch" {
-				if !errors.Is(err, ErrMDSMapEpochExhausted) {
+				if !errors.Is(err, ErrMapEpochExhausted) {
 					t.Fatal(err)
 				}
 			} else {
@@ -757,7 +757,7 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer stream.Close()
-				if _, err := stream.Next(ctx); !errors.Is(err, ErrMDSMapEpochExhausted) {
+				if _, err := stream.Next(ctx); !errors.Is(err, ErrMapEpochExhausted) {
 					t.Fatal(err)
 				}
 			}
@@ -766,7 +766,7 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 			if _, err := WatchFSMapUser(ctx, c, FSMapUserOptions{MaxBufferedBytes: 1}); !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal(err)
 			}
-			if _, err := WatchMDSMaps(ctx, c, -1, MDSMapOptions{MaxBufferedBytes: 1}); !errors.Is(err, messenger.ErrClosed) {
+			if _, err := WatchMaps(ctx, c, -1, MapOptions{MaxBufferedBytes: 1}); !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal(err)
 			}
 		})

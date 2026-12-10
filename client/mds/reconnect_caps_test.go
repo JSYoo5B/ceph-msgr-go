@@ -17,11 +17,11 @@ import (
 // This is a synthetic peer fixture, not a native interoperability claim.
 // Native kick_flushing_caps uses UPDATE (not the FLUSH alias), followed by
 // FLUSHSNAP in the caller's retained flush order.
-func reconnectTestCapFlushes() []MDSReconnectCapFlush {
-	return []MDSReconnectCapFlush{
-		{FlushTID: 19, Caps: MDSCaps{Op: MDSCapOpUpdate, Ino: 17, CapID: 25, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 2, Flags: 4, Size: 123, MTime: MDSTime{Seconds: 100, Nanoseconds: 17},
-			SnapTrace: []byte{1, 2}, Xattrs: []byte{3, 4}, Flock: []byte{5}, InlineData: []byte{6}, Layout: MDSFileLayout{PoolNamespace: "ns"}, FscryptAuth: []byte{7}, FscryptFile: []byte{8}}},
-		{FlushTID: 21, Caps: MDSCaps{Op: MDSCapOpFlushSnap, Ino: 17, Realm: 33, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 3, Size: 120, MTime: MDSTime{Seconds: 99, Nanoseconds: 18}}},
+func reconnectTestCapFlushes() []ReconnectCapFlush {
+	return []ReconnectCapFlush{
+		{FlushTID: 19, Caps: Caps{Op: CapOpUpdate, Ino: 17, CapID: 25, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 2, Flags: 4, Size: 123, MTime: Time{Seconds: 100, Nanoseconds: 17},
+			SnapTrace: []byte{1, 2}, Xattrs: []byte{3, 4}, Flock: []byte{5}, InlineData: []byte{6}, Layout: FileLayout{PoolNamespace: "ns"}, FscryptAuth: []byte{7}, FscryptFile: []byte{8}}},
+		{FlushTID: 21, Caps: Caps{Op: CapOpFlushSnap, Ino: 17, Realm: 33, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 3, Size: 120, MTime: Time{Seconds: 99, Nanoseconds: 18}}},
 	}
 }
 
@@ -33,7 +33,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 		t.Fatal(frames, err)
 	}
 	actual := uint64(0)
-	var expected []MDSCaps
+	var expected []Caps
 	for _, frame := range frames {
 		actual += uint64(41 + len(frame.Front) + len(frame.Middle) + len(frame.Data))
 		caps, err := mdsproto.DecodeCaps(frame, 0)
@@ -76,35 +76,35 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 
 func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 1024)
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	cases := map[string]func(*MDSReconnectCapFlush){
-		"FLUSH alias":            func(f *MDSReconnectCapFlush) { f.Caps.Op = MDSCapOpFlush },
-		"server opcode":          func(f *MDSReconnectCapFlush) { f.Caps.Op = MDSCapOpGrant },
-		"clean":                  func(f *MDSReconnectCapFlush) { f.Caps.Dirty = 0 },
-		"inode":                  func(f *MDSReconnectCapFlush) { f.Caps.Ino = 0 },
-		"zero tid":               func(f *MDSReconnectCapFlush) { f.FlushTID = 0 },
-		"duplicate tid":          func(f *MDSReconnectCapFlush) { f.FlushTID = 19 },
-		"no oldest":              func(f *MDSReconnectCapFlush) { f.Caps.OldestFlushTID = 0 },
-		"future oldest":          func(f *MDSReconnectCapFlush) { f.Caps.OldestFlushTID = 22 },
-		"old cap seq":            func(f *MDSReconnectCapFlush) { f.Caps.Seq = 1 },
-		"old cap issue seq":      func(f *MDSReconnectCapFlush) { f.Caps.IssueSeq = 1 },
-		"old migrate seq":        func(f *MDSReconnectCapFlush) { f.Caps.MigrateSeq = 1 },
-		"oversized later xattrs": func(f *MDSReconnectCapFlush) { f.Caps.Xattrs = make([]byte, 1024) },
+	cases := map[string]func(*ReconnectCapFlush){
+		"FLUSH alias":            func(f *ReconnectCapFlush) { f.Caps.Op = CapOpFlush },
+		"server opcode":          func(f *ReconnectCapFlush) { f.Caps.Op = CapOpGrant },
+		"clean":                  func(f *ReconnectCapFlush) { f.Caps.Dirty = 0 },
+		"inode":                  func(f *ReconnectCapFlush) { f.Caps.Ino = 0 },
+		"zero tid":               func(f *ReconnectCapFlush) { f.FlushTID = 0 },
+		"duplicate tid":          func(f *ReconnectCapFlush) { f.FlushTID = 19 },
+		"no oldest":              func(f *ReconnectCapFlush) { f.Caps.OldestFlushTID = 0 },
+		"future oldest":          func(f *ReconnectCapFlush) { f.Caps.OldestFlushTID = 22 },
+		"old cap seq":            func(f *ReconnectCapFlush) { f.Caps.Seq = 1 },
+		"old cap issue seq":      func(f *ReconnectCapFlush) { f.Caps.IssueSeq = 1 },
+		"old migrate seq":        func(f *ReconnectCapFlush) { f.Caps.MigrateSeq = 1 },
+		"oversized later xattrs": func(f *ReconnectCapFlush) { f.Caps.Xattrs = make([]byte, 1024) },
 	}
 	call, stop := context.WithCancel(ctx)
 	stop()
-	if s, _, err := m.ReconnectSession(call, lost, MDSReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, context.Canceled) || s != nil {
+	if s, _, err := m.ReconnectSession(call, lost, ReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour}); !errors.Is(err, context.Canceled) || s != nil {
 		t.Fatal("cancelled operation entered reconnect", s, err)
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
 			chosen := reconnectTestCapFlushes()
 			change(&chosen[1])
-			s, _, err := m.ReconnectSession(ctx, lost, MDSReconnectState{PendingCapFlushes: chosen}, MDSSessionOptions{RenewInterval: time.Hour})
+			s, _, err := m.ReconnectSession(ctx, lost, ReconnectState{PendingCapFlushes: chosen}, SessionOptions{RenewInterval: time.Hour})
 			if err == nil || s != nil {
 				t.Fatal("invalid pending cap flush admitted", s, err)
 			}
@@ -129,7 +129,7 @@ func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 
 func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 	defer stop()
 	done := make(chan mdsSessionOpenResult, 1)
 	go func() {
-		s, _, err := m.ReconnectSession(call, lost, MDSReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour})
+		s, _, err := m.ReconnectSession(call, lost, ReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour})
 		done <- mdsSessionOpenResult{s, err}
 	}()
 	first, second, last := peer.next(t), peer.next(t), peer.next(t)
@@ -148,7 +148,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 	stop()
 	result := <-done
 	var unknown *messenger.OutcomeUnknownError
-	if result.session == nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, context.Canceled) || result.session.Status().State != MDSSessionOpening {
+	if result.session == nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, context.Canceled) || result.session.Status().State != SessionOpening {
 		t.Fatal(result.session, result.err)
 	}
 	select {
@@ -166,11 +166,11 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		op := MDSCapOpFlushAck
+		op := CapOpFlushAck
 		if i == 1 {
-			op = MDSCapOpFlushSnapAck
+			op = CapOpFlushSnapAck
 		}
-		peer.send(t, mdsproto.EncodeCaps(MDSCaps{Op: op, Ino: caps.Ino, CapID: caps.CapID, Dirty: caps.Dirty, SnapFollows: caps.SnapFollows}, frame.Transaction))
+		peer.send(t, mdsproto.EncodeCaps(Caps{Op: op, Ino: caps.Ino, CapID: caps.CapID, Dirty: caps.Dirty, SnapFollows: caps.SnapFollows}, frame.Transaction))
 		event, err := result.session.Next(ctx)
 		if err != nil || event.Transaction != frame.Transaction || event.Caps == nil || event.Caps.Op != op || event.Caps.Ino != caps.Ino || event.Caps.SnapFollows != caps.SnapFollows || event.Caps.Dirty != caps.Dirty {
 			t.Fatal("cap ACK identity lost across reconnect", event, err)
@@ -180,14 +180,14 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 
 func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	done := make(chan mdsSessionOpenResult, 1)
 	go func() {
-		s, _, err := m.ReconnectSession(ctx, lost, MDSReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour})
+		s, _, err := m.ReconnectSession(ctx, lost, ReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour})
 		done <- mdsSessionOpenResult{s, err}
 	}()
 	if first := peer.next(t); first.Type != ceph.ClientCapsMessage {
@@ -201,7 +201,7 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 	}
 	// The same connection/address cannot start a fresh session after this
 	// unresolved outcome. The caller still owns both original flush records.
-	if s, _, err := m.ReconnectSession(ctx, lost, MDSReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour}); err == nil || s != nil {
+	if s, _, err := m.ReconnectSession(ctx, lost, ReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour}); err == nil || s != nil {
 		t.Fatal("uncertain flush was silently replayed", s, err)
 	}
 }
@@ -210,14 +210,14 @@ func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *tes
 	for _, op := range []uint32{mdsproto.SessionClose, mdsproto.SessionReject} {
 		t.Run(map[uint32]string{mdsproto.SessionClose: "CLOSE", mdsproto.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
-			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+			m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			done := make(chan mdsSessionOpenResult, 1)
 			go func() {
-				s, _, err := m.ReconnectSession(ctx, lost, MDSReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour})
+				s, _, err := m.ReconnectSession(ctx, lost, ReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour})
 				done <- mdsSessionOpenResult{s, err}
 			}()
 			for range 3 {
@@ -230,11 +230,11 @@ func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *tes
 				t.Fatal("reconnect refusal implied admitted cap flushes were rolled back", result.session, result.err)
 			}
 			if op == mdsproto.SessionClose {
-				if !errors.Is(result.err, ErrMDSSessionReconnectDenied) || !errors.Is(unknown.Cause, ErrMDSSessionClosed) {
+				if !errors.Is(result.err, ErrSessionReconnectDenied) || !errors.Is(unknown.Cause, ErrSessionClosed) {
 					t.Fatal("typed CLOSE cause was lost", result.err)
 				}
 			} else {
-				var rejected *MDSSessionRejectedError
+				var rejected *SessionRejectedError
 				if !errors.As(result.err, &rejected) || rejected.Reason != "caller rejected" {
 					t.Fatal("typed REJECT cause was lost", result.err)
 				}

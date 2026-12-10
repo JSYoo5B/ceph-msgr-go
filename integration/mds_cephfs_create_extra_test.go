@@ -12,7 +12,7 @@ import (
 // where the option is turned off (TestCephMDSCephFSCompletionIntegration,
 // delegated_inode_reply_forms). Consumer-side interpretation; not product API.
 func cephfsCreatedIno(extra []byte) (ino uint64, ok bool) {
-	created, err := mds.MDSReply{Extra: extra}.DecodeCreateExtra()
+	created, err := mds.Reply{Extra: extra}.DecodeCreateExtra()
 	return created.Ino, err == nil && created.Delegation
 }
 

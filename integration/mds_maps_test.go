@@ -97,7 +97,7 @@ func mdsMapsRawFS(t *testing.T, m mds.FSMapUserUpdate) {
 	}
 }
 
-func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs mds.FSMapUserUpdate, m mds.MDSMapUpdate) {
+func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs mds.FSMapUserUpdate, m mds.MapUpdate) {
 	t.Helper()
 	mdsMapsRawFS(t, fs)
 	if fs.Epoch != native.FSMapEpoch || fs.LegacyClientFSCID != native.DefaultFSCID || len(fs.Filesystems) != 1 || fs.Filesystems[0].ID != native.FSCID || fs.Filesystems[0].Name != native.FSName {
@@ -200,7 +200,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	evidence := struct {
 		NativeStart, NativeObserve, NativeFinish nativeMDSMaps
 		InitialFS, CreatedFS, RemovedFS          mds.FSMapUserUpdate
-		MDSMap                                   mds.MDSMapUpdate
+		MDSMap                                   mds.MapUpdate
 		UnknownFSCID                             int32
 		UnknownFSCIDWaitError                    string
 		UnknownMONCommandPreserved               bool
@@ -210,7 +210,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		InitialOSDTicket, FinalOSDTicket         control.TicketState
 		InitialMONEndpoint, FinalMONEndpoint     string
 		OSDDialAttempts                          uint32
-		RenewedSourceMDSMaps                     []mds.MDSMapUpdate
+		RenewedSourceMDSMaps                     []mds.MapUpdate
 		RenewedMONBindingAdmitted                bool
 		CleanupErrors                            []string
 	}{}
@@ -275,7 +275,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	}
 	mdsLife, stopMDS := context.WithCancel(ctx)
 	defer stopMDS()
-	mdsStream, err := mds.WatchMDSMaps(mdsLife, c, native.FSCID, mds.MDSMapOptions{MaxBufferedBytes: 1 << 20})
+	mdsStream, err := mds.WatchMaps(mdsLife, c, native.FSCID, mds.MapOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,8 +309,8 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		if attempts == 3 {
 			t.Fatal("MON source changed repeatedly before its MDS binding fence could be observed")
 		}
-		probe, err := mds.WatchMDSMaps(ctx, c, native.FSCID, mds.MDSMapOptions{})
-		if errors.Is(err, mds.ErrMDSMapSourceBound) {
+		probe, err := mds.WatchMaps(ctx, c, native.FSCID, mds.MapOptions{})
+		if errors.Is(err, mds.ErrMapSourceBound) {
 			break
 		}
 		if err != nil {
@@ -339,7 +339,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	}
 	defer negative.Close()
 	evidence.UnknownFSCID = native.FSCID + 1
-	missing, err := mds.WatchMDSMaps(ctx, negative, evidence.UnknownFSCID, mds.MDSMapOptions{})
+	missing, err := mds.WatchMaps(ctx, negative, evidence.UnknownFSCID, mds.MapOptions{})
 	if err != nil {
 		t.Fatal("unknown FSCID subscription setup", err)
 	}

@@ -180,7 +180,7 @@ func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 // mdsPeerDecoded is a received message's decoded form.
 type mdsPeerDecoded struct {
 	content *MDSPeerContent
-	mdsMap  *mds.MDSMapUpdate
+	mdsMap  *mds.MapUpdate
 }
 
 // decodeMDSPeer decodes each cache and migrator message, and MMDSMap, on
@@ -268,7 +268,7 @@ type MDSPeerMessage struct {
 	Front, Middle, Data                    []byte
 
 	Content *MDSPeerContent
-	MDSMap  *mds.MDSMapUpdate
+	MDSMap  *mds.MapUpdate
 
 	peer       *MDSPeer
 	generation uint64

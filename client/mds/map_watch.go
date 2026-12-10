@@ -17,14 +17,14 @@ import (
 
 var (
 	ErrFSMapUserWatchActive  = errors.New("ceph: a filesystem directory watch is already active")
-	ErrMDSMapWatchActive     = errors.New("ceph: an MDS map watch is already active")
+	ErrMapWatchActive        = errors.New("ceph: an MDS map watch is already active")
 	ErrFSMapUserStreamClosed = errors.New("ceph: filesystem directory stream closed")
-	ErrMDSMapStreamClosed    = errors.New("ceph: MDS map stream closed")
-	// ErrMDSMapSourceBound prevents associating untagged MMDSMap replies with a
+	ErrMapStreamClosed       = errors.New("ceph: MDS map stream closed")
+	// ErrMapSourceBound prevents associating untagged MMDSMap replies with a
 	// second watch on the same MON session, even after the first watch closes.
-	ErrMDSMapSourceBound    = errors.New("ceph: MON session already bound to another MDS map watch")
-	ErrMDSMapWatchOverflow  = errors.New("ceph: MON map watch buffer exceeded")
-	ErrMDSMapEpochExhausted = errors.New("ceph: MON map epoch exhausted")
+	ErrMapSourceBound    = errors.New("ceph: MON session already bound to another MDS map watch")
+	ErrMapWatchOverflow  = errors.New("ceph: MON map watch buffer exceeded")
+	ErrMapEpochExhausted = errors.New("ceph: MON map epoch exhausted")
 )
 
 // FSMapUserOptions controls the raw filesystem directory stream.
@@ -36,8 +36,8 @@ type FSMapUserOptions struct {
 	MaxBufferedBytes uint32
 }
 
-// MDSMapOptions controls an explicitly identified filesystem's raw map stream.
-type MDSMapOptions struct {
+// MapOptions controls an explicitly identified filesystem's raw map stream.
+type MapOptions struct {
 	// StartEpoch is inclusive; zero asks for the latest observation.
 	StartEpoch uint32
 	// MaxBufferedBytes defaults to MaxFrameSize; valid values are 1 KiB to 1 GiB.
@@ -53,7 +53,7 @@ type MDSMapOptions struct {
 // map was generated or sent after registration.
 type FSMapUserStream struct{ watch *monMDSMapWatch }
 
-// MDSMapStream delivers raw metadata for a caller-supplied filesystem ID.
+// MapStream delivers raw metadata for a caller-supplied filesystem ID.
 // MMDSMap does not carry that ID. One watch owns each MON source permanently
 // until the source closes; closing this stream does not permit a second MDS
 // map watch on that same MON session. Use a fresh control.Client for another watch.
@@ -61,10 +61,10 @@ type FSMapUserStream struct{ watch *monMDSMapWatch }
 // Duplicate/decreasing epochs are ignored; no complete history is promised.
 // A map is accepted only when its cluster UUID equals the authenticated
 // cluster's and its outer epoch equals the inner map epoch. Queue overflow
-// ends the stream with ErrMDSMapWatchOverflow instead of dropping maps, and
-// accepting epoch MaxUint32 ends it with ErrMDSMapEpochExhausted.
+// ends the stream with ErrMapWatchOverflow instead of dropping maps, and
+// accepting epoch MaxUint32 ends it with ErrMapEpochExhausted.
 // This API establishes no MDS daemon session or CephFS operation support.
-type MDSMapStream struct{ watch *monMDSMapWatch }
+type MapStream struct{ watch *monMDSMapWatch }
 
 type mdsMapBinding struct {
 	watchID      uint64
@@ -73,7 +73,7 @@ type mdsMapBinding struct {
 type queuedMONMDSMap struct {
 	next  *queuedMONMDSMap
 	fs    FSMapUserUpdate
-	mds   MDSMapUpdate
+	mds   MapUpdate
 	bytes uint64
 }
 type monMDSMapWatch struct {
@@ -111,10 +111,10 @@ func WatchFSMapUser(ctx context.Context, owner *control.Client, options FSMapUse
 	return &FSMapUserStream{watch: s}, nil
 }
 
-// WatchMDSMaps requires EnableMDSMaps and an explicit nonnegative filesystem
+// WatchMaps requires EnableMDSMaps and an explicit nonnegative filesystem
 // ID. It never resolves a name or chooses a default filesystem. Closing is a
 // local action, without a wire unsubscribe or remote cancellation guarantee.
-func WatchMDSMaps(ctx context.Context, owner *control.Client, filesystemID int32, options MDSMapOptions) (*MDSMapStream, error) {
+func WatchMaps(ctx context.Context, owner *control.Client, filesystemID int32, options MapOptions) (*MapStream, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func WatchMDSMaps(ctx context.Context, owner *control.Client, filesystemID int32
 	if err != nil {
 		return nil, err
 	}
-	return &MDSMapStream{watch: s}, nil
+	return &MapStream{watch: s}, nil
 }
 
 func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch, limit uint32) (*monMDSMapWatch, error) {
@@ -158,13 +158,13 @@ func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, ep
 	case c.core.AuthErr != nil:
 		err = c.core.AuthErr
 	case isMDS && c.mdsMaps().mdsMap != nil:
-		err = ErrMDSMapWatchActive
+		err = ErrMapWatchActive
 	case !isMDS && c.mdsMaps().fsMap != nil:
 		err = ErrFSMapUserWatchActive
 	case isMDS && c.mdsMaps().bindings[c.core.Mon].watchID != 0:
-		err = ErrMDSMapSourceBound
+		err = ErrMapSourceBound
 	case c.mdsMaps().nextWatchID == math.MaxUint64:
-		err = ErrMDSMapEpochExhausted
+		err = ErrMapEpochExhausted
 	}
 	if err != nil {
 		c.core.Mu.Unlock()
@@ -194,22 +194,22 @@ func (s *FSMapUserStream) Next(ctx context.Context) (FSMapUserUpdate, error) {
 // Next consumes one MDSMap observation. ctx bounds only this wait; an already
 // canceled context consumes nothing. Queued observations drain before the
 // stable terminal cause.
-func (s *MDSMapStream) Next(ctx context.Context) (MDSMapUpdate, error) {
+func (s *MapStream) Next(ctx context.Context) (MapUpdate, error) {
 	q, e := s.watch.next(ctx)
 	return q.mds, e
 }
 
 // Close ends the watch and waits for its registration worker. Accepted
 // observations remain readable. ErrFSMapUserStreamClosed then becomes the
-// terminal cause only when no earlier cause, such as ErrMDSMapWatchOverflow
+// terminal cause only when no earlier cause, such as ErrMapWatchOverflow
 // or a source failure, was recorded. It always returns nil.
 func (s *FSMapUserStream) Close() error { return s.watch.close(ErrFSMapUserStreamClosed) }
 
 // Close ends the watch and waits for its registration worker. Accepted
-// observations remain readable. ErrMDSMapStreamClosed then becomes the
-// terminal cause only when no earlier cause, such as ErrMDSMapWatchOverflow
+// observations remain readable. ErrMapStreamClosed then becomes the
+// terminal cause only when no earlier cause, such as ErrMapWatchOverflow
 // or a source failure, was recorded. It always returns nil.
-func (s *MDSMapStream) Close() error { return s.watch.close(ErrMDSMapStreamClosed) }
+func (s *MapStream) Close() error { return s.watch.close(ErrMapStreamClosed) }
 
 func (s *monMDSMapWatch) signalLocked() { close(s.changed); s.changed = make(chan struct{}) }
 func (s *monMDSMapWatch) activeLocked() bool {
@@ -377,7 +377,7 @@ func (s *monMDSMapWatch) run() {
 				if s.isMDS {
 					binding := c.mdsMaps().bindings[mon]
 					if binding.watchID != 0 && (binding.watchID != s.id || binding.filesystemID != s.filesystemID) {
-						localErr = ErrMDSMapSourceBound
+						localErr = ErrMapSourceBound
 					} else {
 						if c.mdsMaps().bindings == nil {
 							c.mdsMaps().bindings = make(map[*messenger.Session]mdsMapBinding)
@@ -387,7 +387,7 @@ func (s *monMDSMapWatch) run() {
 				}
 				generation := c.mdsMaps().sourceGenerations[mon]
 				if generation == 0 && c.mdsMaps().generation == math.MaxUint64 {
-					localErr = ErrMDSMapEpochExhausted
+					localErr = ErrMapEpochExhausted
 				}
 				if localErr == nil {
 					if generation == 0 {
@@ -515,7 +515,7 @@ func (c *clientRef) handleMonMDSMap(source *messenger.Session, m message.Message
 	// uncharged nodes after FIFO consumption.
 	q.bytes = 768 + 8*uint64(len(m.Front))
 	if s.queueCount >= 64 || q.bytes > s.limit-s.bufferedBytes {
-		s.stopLocked(ErrMDSMapWatchOverflow)
+		s.stopLocked(ErrMapWatchOverflow)
 		c.core.Mu.Unlock()
 		s.cancel()
 		return nil
@@ -534,7 +534,7 @@ func (c *clientRef) handleMonMDSMap(source *messenger.Session, m message.Message
 	s.signalLocked()
 	exhausted := epoch == math.MaxUint32
 	if exhausted {
-		s.stopLocked(ErrMDSMapEpochExhausted)
+		s.stopLocked(ErrMapEpochExhausted)
 	}
 	c.core.Mu.Unlock()
 	if exhausted {

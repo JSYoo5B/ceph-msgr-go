@@ -388,8 +388,8 @@ func (m *MDSDaemon) ticket() *cephx.Client {
 // (MDSMonitor::preprocess_beacon, MDSMap::create_null_mdsmap); a stock MDS
 // respawns on it. What either means for the daemon is the consumer's.
 type MDSRoleMap struct {
-	Update    mds.MDSMapUpdate
-	Self      *mds.MDSMapDaemon
+	Update    mds.MapUpdate
+	Self      *mds.MapDaemon
 	NullEpoch bool
 }
 

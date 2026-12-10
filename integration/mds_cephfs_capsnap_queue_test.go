@@ -12,8 +12,8 @@ import (
 
 func TestCephFSCapSnapGenerations(t *testing.T) {
 	a := newCephFSCapAgent(context.Background(), nil)
-	a.enableCapSnaps(map[uint64]mds.MDSSnapRealm{1: {Ino: 1, Seq: 1}})
-	c := &cephfsCap{Ino: 17, CapID: 4, Realm: 1, Issued: cephCapFileWR | cephCapFileBuffer, Size: 10, MTime: mds.MDSTime{Seconds: 100}, ChangeAttr: 5}
+	a.enableCapSnaps(map[uint64]mds.SnapRealm{1: {Ino: 1, Seq: 1}})
+	c := &cephfsCap{Ino: 17, CapID: 4, Realm: 1, Issued: cephCapFileWR | cephCapFileBuffer, Size: 10, MTime: mds.Time{Seconds: 100}, ChangeAttr: 5}
 	d := &cephfsDirtyFile{Ino: 17, Dirty: cephCapFileWR, Buffered: true, WriteBack: func() error { return nil }}
 	a.caps[17], a.dirty[17] = c, d
 	old := osd.SnapContext{Sequence: 2, Snapshots: []uint64{2}}
@@ -24,7 +24,7 @@ func TestCephFSCapSnapGenerations(t *testing.T) {
 	if d.Dirty != 0 || d.Buffered || d.WriteBack != nil || !a.snapBufferUsedLocked(17) {
 		t.Fatal("captured generation did not take ownership of dirty buffers")
 	}
-	c.Size, c.MTime, c.ChangeAttr = 20, mds.MDSTime{Seconds: 200}, 6
+	c.Size, c.MTime, c.ChangeAttr = 20, mds.Time{Seconds: 200}, 6
 	d.Dirty, d.Buffered, d.WriteBack = cephCapFileWR, true, func() error { return nil }
 	if err := a.queueCapSnapLocked(c, d, osd.SnapContext{Sequence: 3, Snapshots: []uint64{3, 2}}); err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestCephFSCapSnapACKIdentityAndOldest(t *testing.T) {
 	if got := a.oldestFlushTIDLocked(); got != 4 {
 		t.Fatal(got)
 	}
-	for _, m := range []mds.MDSCaps{
+	for _, m := range []mds.Caps{
 		{Ino: 18, SnapFollows: 3, Dirty: cephCapFileWR},
 		{Ino: 17, SnapFollows: 2, Dirty: cephCapFileWR},
 		{Ino: 17, SnapFollows: 3, Dirty: 0},
@@ -74,7 +74,7 @@ func TestCephFSCapSnapACKIdentityAndOldest(t *testing.T) {
 		}
 	}
 	// A later generation may be acknowledged first; its predecessor remains.
-	m := mds.MDSCaps{Ino: 17, SnapFollows: 3, Dirty: cephCapFileWR}
+	m := mds.Caps{Ino: 17, SnapFollows: 3, Dirty: cephCapFileWR}
 	if !a.consumeFlushSnapLocked(&m, 5, time.Now()) || len(a.flushSnaps) != 1 || a.oldestFlushTIDLocked() != 4 {
 		t.Fatal("out-of-order ACK consumed the predecessor")
 	}
@@ -109,7 +109,7 @@ func TestCephFSCapSnapFailedWritebackStopsFlushes(t *testing.T) {
 
 func TestCephFSCapSnapCapturesOldRealmContext(t *testing.T) {
 	a := newCephFSCapAgent(context.Background(), nil)
-	a.enableCapSnaps(map[uint64]mds.MDSSnapRealm{1: {Ino: 1, Seq: 1}})
+	a.enableCapSnaps(map[uint64]mds.SnapRealm{1: {Ino: 1, Seq: 1}})
 	c := &cephfsCap{Ino: 17, CapID: 4, Realm: 1, Issued: cephCapFileWR | cephCapFileBuffer, Size: 10}
 	a.caps[17] = c
 	a.dirty[17] = &cephfsDirtyFile{Ino: 17, Dirty: cephCapFileWR, Buffered: true, WriteBack: func() error { return nil }}
@@ -117,7 +117,7 @@ func TestCephFSCapSnapCapturesOldRealmContext(t *testing.T) {
 	// SPLIT moves the cap and then updates the realm trace. Queueing must
 	// keep the pre-move context, not the new realm's snapshot sequence.
 	c.Realm = 33
-	a.realms[33] = mds.MDSSnapRealm{Ino: 33, Parent: 1, Seq: 2, Snaps: []uint64{2}}
+	a.realms[33] = mds.SnapRealm{Ino: 33, Parent: 1, Seq: 2, Snaps: []uint64{2}}
 	a.queueChangedCapSnapsLocked(old)
 	s := a.capSnaps[cephfsFlushSnapKey{17, 1}]
 	if s == nil || s.Context.Sequence != 1 || len(s.Context.Snapshots) != 0 || s.Caps.Realm != 33 || len(a.errs) != 0 {

@@ -117,9 +117,9 @@ func mdsMapManagerAddresses(addresses []control.MDSMapAddress) []cephmsgr.Manage
 
 // mdsMapRank returns the daemon holding rank in m and whether the rank is
 // up (MDSMap::is_up: present in the up set).
-func mdsMapRank(m *mds.MDSMapMetadata, rank int32) (mds.MDSMapDaemon, bool) {
+func mdsMapRank(m *mds.MapMetadata, rank int32) (mds.MapDaemon, bool) {
 	if m == nil {
-		return mds.MDSMapDaemon{}, false
+		return mds.MapDaemon{}, false
 	}
 	for _, u := range m.Up {
 		if u.Rank != rank {
@@ -131,7 +131,7 @@ func mdsMapRank(m *mds.MDSMapMetadata, rank int32) (mds.MDSMapDaemon, bool) {
 			}
 		}
 	}
-	return mds.MDSMapDaemon{}, false
+	return mds.MapDaemon{}, false
 }
 
 // Stale-source verdicts of mdsPeerStale.
@@ -153,7 +153,7 @@ const (
 // the current one for the rank's address vector in m. A stale MMDSMap is
 // still read, and so is a stale MCacheExpire whose source address vector is
 // the rank's current one; every other stale message is dropped.
-func mdsPeerStale(m *mds.MDSMapMetadata, name uint64, addresses []cephmsgr.ManagerAddress, current bool, kind uint16) string {
+func mdsPeerStale(m *mds.MapMetadata, name uint64, addresses []cephmsgr.ManagerAddress, current bool, kind uint16) string {
 	verdict := mdsPeerFresh
 	sameVector := false
 	if name > 1<<31-1 {
@@ -197,8 +197,8 @@ type mdsPeerRankConsumer struct {
 	hold      bool
 	seq       uint64
 	epoch     uint32
-	current   *mds.MDSMapMetadata
-	self      *mds.MDSMapDaemon
+	current   *mds.MapMetadata
+	self      *mds.MapDaemon
 	notes     []string
 	markDowns []string
 	errors    []error
@@ -212,7 +212,7 @@ func (c *mdsPeerRankConsumer) note(format string, args ...any) {
 
 // adopt takes m as the newest map when its epoch is newer; source names
 // where it came from. mu held.
-func (c *mdsPeerRankConsumer) adopt(m mds.MDSMapMetadata, source string) {
+func (c *mdsPeerRankConsumer) adopt(m mds.MapMetadata, source string) {
 	if m.Epoch <= c.epoch && c.current != nil {
 		return
 	}
@@ -1219,14 +1219,14 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 func TestMDSPeerStaleSourceRule(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.10:6800")
 	current := []control.MDSMapAddress{{Type: 2, Nonce: 7, Endpoint: endpoint}}
-	m := &mds.MDSMapMetadata{Up: []mds.MDSMapRankGID{{Rank: 0, GID: 41}},
-		Daemons: []mds.MDSMapDaemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
+	m := &mds.MapMetadata{Up: []mds.MapRankGID{{Rank: 0, GID: 41}},
+		Daemons: []mds.MapDaemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
 	same := mdsMapManagerAddresses(current)
 	old := []cephmsgr.ManagerAddress{{Type: 2, Nonce: 6, Endpoint: endpoint}}
 	resolve, expire, mdsMap := cephmsgr.MDSResolveMessage, cephmsgr.MDSCacheExpireMessage, cephmsgr.MDSMapMessage
 	for _, c := range []struct {
 		name      string
-		m         *mds.MDSMapMetadata
+		m         *mds.MapMetadata
 		rank      uint64
 		addresses []cephmsgr.ManagerAddress
 		current   bool

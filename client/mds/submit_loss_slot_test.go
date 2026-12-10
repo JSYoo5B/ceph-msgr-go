@@ -17,7 +17,7 @@ import (
 // Keep the ordered transport queue full without starting its writer. This
 // fixes the boundary after an MDS call is tracked but before SendControl
 // admits it, without depending on network timing or a large allocation.
-func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *MDSSession, context.CancelFunc, <-chan error) {
+func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *Session, context.CancelFunc, <-chan error) {
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
@@ -31,15 +31,15 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *MDSSession, context
 		}
 	}
 	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
-	m := &MDSConnection{client: c, session: transport}
-	s := &MDSSession{conn: m, state: MDSSessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
-		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
+	m := &Connection{client: c, session: transport}
+	s := &Session{conn: m, state: SessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
+		open: SessionOpenInfo{SupportedFeatures: CephFSClientFeatures()}}
 	m.cephfs = s
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
+		_, err := s.Submit(ctx, Request{Op: OpGetattr, Path: FilePath{Ino: 1}})
 		result <- err
 	}()
 	deadline := time.Now().Add(time.Second)
@@ -134,7 +134,7 @@ func TestMDSSubmitCanceledBeforeAdmissionReturnsSlot(t *testing.T) {
 	s.mu.Lock()
 	tracked, state := len(s.requests), s.state
 	s.mu.Unlock()
-	if tracked != 0 || len(c.core.Calls) != 0 || state != MDSSessionOpen {
+	if tracked != 0 || len(c.core.Calls) != 0 || state != SessionOpen {
 		t.Fatal("ordinary admission cancellation leaked tracking/slots or ended the session", tracked, len(c.core.Calls), state)
 	}
 }

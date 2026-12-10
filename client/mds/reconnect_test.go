@@ -19,18 +19,18 @@ import (
 
 // lostCephFSSession opens a CephFS session, then simulates an MDS restart:
 // the transport dies and the resume attempt is answered with RESET.
-func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *MDSSession, <-chan *mdsTestPeer, context.Context) {
+func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
 	c, peers, ctx := cephfsTestClient(t)
 	if maxFrame != 0 {
 		refOf(c).options.MaxFrameSize = maxFrame
 	}
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	opened := <-pending
@@ -40,7 +40,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *MDSSess
 	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	peer.conn.Close()
 	<-opened.session.Done()
-	if opened.session.Status().State != MDSSessionLost || !errors.Is(opened.session.Err(), mdsproto.ErrSession) && opened.session.Err() == nil {
+	if opened.session.Status().State != SessionLost || !errors.Is(opened.session.Err(), mdsproto.ErrSession) && opened.session.Err() == nil {
 		t.Fatal("restart did not lose the session", opened.session.Status())
 	}
 	<-peers // the RESET resume attempt
@@ -54,27 +54,27 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *MDSSess
 
 func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
-	newTarget := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"}
-	m, err := OpenMDS(ctx, c, newTarget)
+	newTarget := Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"}
+	m, err := Open(ctx, c, newTarget)
 	if err != nil {
 		t.Fatal("new MDS incarnation refused", err)
 	}
 	peer := <-peers
-	state := MDSReconnectState{
-		Caps:   []MDSCapReconnect{{Ino: 0x10000000001, CapID: 5, Wanted: 0x55, Issued: 0x55, SnapRealm: 1, PathBase: 1, Path: "f", Flock: []byte{0, 0, 0, 0}}, {Ino: 1, CapID: 4, Wanted: 1, Issued: 1, SnapRealm: 1}},
-		Realms: []MDSRealmReconnect{{Ino: 1, Seq: 1}},
+	state := ReconnectState{
+		Caps:   []CapReconnect{{Ino: 0x10000000001, CapID: 5, Wanted: 0x55, Issued: 0x55, SnapRealm: 1, PathBase: 1, Path: "f", Flock: []byte{0, 0, 0, 0}}, {Ino: 1, CapID: 4, Wanted: 1, Issued: 1, SnapRealm: 1}},
+		Realms: []RealmReconnect{{Ino: 1, Seq: 1}},
 	}
 	for _, bad := range []func() error{
 		func() error {
-			_, _, err := m.ReconnectSession(ctx, nil, state, MDSSessionOptions{RenewInterval: time.Hour})
+			_, _, err := m.ReconnectSession(ctx, nil, state, SessionOptions{RenewInterval: time.Hour})
 			return err
 		},
 		func() error {
-			_, _, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{})
+			_, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{})
 			return err
 		},
 		func() error {
-			_, _, err := lost.conn.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
+			_, _, err := lost.conn.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
 			return err
 		},
 	} {
@@ -84,7 +84,7 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	}
 	pending := make(chan mdsSessionOpenResult, 1)
 	go func() {
-		s, _, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
+		s, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
 		pending <- mdsSessionOpenResult{s, err}
 	}()
 	sent := peer.next(t)
@@ -98,7 +98,7 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 		t.Fatal(got.err)
 	}
 	status := got.session.Status()
-	if status.State != MDSSessionOpen || status.ReconnectedFrom != lost.Status().Generation || status.Generation <= lost.Status().Generation || status.PushSequence != 0 || status.Target != newTarget {
+	if status.State != SessionOpen || status.ReconnectedFrom != lost.Status().Generation || status.Generation <= lost.Status().Generation || status.PushSequence != 0 || status.Target != newTarget {
 		t.Fatal("reconnected status", status)
 	}
 	if renew := mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps); renew.Sequence != 1 {
@@ -108,20 +108,20 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 
 func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 4096)
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	state := MDSReconnectState{MaxMessageSize: 1024}
+	state := ReconnectState{MaxMessageSize: 1024}
 	for i := range 6 {
-		state.Caps = append(state.Caps, MDSCapReconnect{Ino: uint64(0x10000000000 + i), CapID: uint64(i + 1), Path: strings.Repeat("p", 300)})
+		state.Caps = append(state.Caps, CapReconnect{Ino: uint64(0x10000000000 + i), CapID: uint64(i + 1), Path: strings.Repeat("p", 300)})
 	}
-	state.Realms = []MDSRealmReconnect{{Ino: 1, Seq: 1}}
+	state.Realms = []RealmReconnect{{Ino: 1, Seq: 1}}
 	for _, limit := range []uint32{1023, 4097} {
 		invalid := state
 		invalid.MaxMessageSize = limit
-		if opened, calls, err := m.ReconnectSession(ctx, lost, invalid, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) || opened != nil || len(calls) != 0 {
+		if opened, calls, err := m.ReconnectSession(ctx, lost, invalid, SessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) || opened != nil || len(calls) != 0 {
 			t.Fatal("invalid fragment limit admitted", limit, err)
 		}
 		client.Of(c).Mu.Lock()
@@ -133,7 +133,7 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	}
 	pending := make(chan mdsSessionOpenResult, 1)
 	go func() {
-		s, _, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
+		s, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
 		pending <- mdsSessionOpenResult{s, err}
 	}()
 	var total int
@@ -159,12 +159,12 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	}
 	peer.send(t, mdsSessionReply(mdsproto.SessionClose, 0))
 	got := <-pending
-	if got.session != nil || !errors.Is(got.err, ErrMDSSessionReconnectDenied) || !errors.Is(got.err, ErrMDSSessionClosed) {
+	if got.session != nil || !errors.Is(got.err, ErrSessionReconnectDenied) || !errors.Is(got.err, ErrSessionClosed) {
 		t.Fatal("denied reconnect", got.err)
 	}
-	huge := MDSReconnectState{MaxMessageSize: 1024}
-	huge.Caps = []MDSCapReconnect{{Ino: 1, Path: strings.Repeat("x", 2048)}}
-	if _, _, err := m.ReconnectSession(ctx, lost, huge, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) {
+	huge := ReconnectState{MaxMessageSize: 1024}
+	huge.Caps = []CapReconnect{{Ino: 1, Path: strings.Repeat("x", 2048)}}
+	if _, _, err := m.ReconnectSession(ctx, lost, huge, SessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("oversized capability admitted", err)
 	}
 	_ = message.ErrFrame
@@ -214,12 +214,12 @@ func cephfsTestInode(e *wire.Encoder, ino uint64) {
 
 func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	c, peers, ctx := cephfsTestClient(t)
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	opened := <-pending
@@ -228,21 +228,21 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	}
 	lost := opened.session
 	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
-	release := []MDSRequestRelease{{Ino: 1, CapID: 1, DentryName: "d"}}
-	mkdir, _ := lost.Submit(ctx, MDSRequest{Op: MDSOpMkdir, Path: MDSFilePath{Ino: 1, Path: "d"}, Releases: release, Retry: 2})
+	release := []RequestRelease{{Ino: 1, CapID: 1, DentryName: "d"}}
+	mkdir, _ := lost.Submit(ctx, Request{Op: OpMkdir, Path: FilePath{Ino: 1, Path: "d"}, Releases: release, Retry: 2})
 	peer.next(t)
-	getattr, _ := lost.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
+	getattr, _ := lost.Submit(ctx, Request{Op: OpGetattr, Path: FilePath{Ino: 1}})
 	peer.next(t)
-	lookup, _ := lost.Submit(ctx, MDSRequest{Op: MDSOpLookup, Path: MDSFilePath{Ino: 1, Path: "x"}})
+	lookup, _ := lost.Submit(ctx, Request{Op: OpLookup, Path: FilePath{Ino: 1, Path: "x"}})
 	peer.next(t)
 	trace := wire.Encoder{}
 	cephfsTestInode(&trace, 0x10000000009)
-	unsafe := cephfsReply(MDSOpMkdir, mkdir.Transaction(), 0, false, trace.Data)
+	unsafe := cephfsReply(OpMkdir, mkdir.Transaction(), 0, false, trace.Data)
 	peer.send(t, unsafe)
 	if first, err := mkdir.Wait(ctx); err != nil || first.Safe {
 		t.Fatal(first, err)
 	}
-	peer.send(t, cephfsReply(MDSOpLookup, lookup.Transaction(), -2, true, nil))
+	peer.send(t, cephfsReply(OpLookup, lookup.Transaction(), -2, true, nil))
 	if _, err := lookup.WaitSafe(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -252,33 +252,33 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	if err := m.Close(); err != nil {
 		t.Fatal(err)
 	}
-	m2, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m2, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer2 := <-peers
-	if _, _, err := m2.ReconnectSession(ctx, lost, MDSReconnectState{Resubmit: []*MDSRequestCall{lookup}}, MDSSessionOptions{RenewInterval: time.Hour}); err == nil {
+	if _, _, err := m2.ReconnectSession(ctx, lost, ReconnectState{Resubmit: []*RequestCall{lookup}}, SessionOptions{RenewInterval: time.Hour}); err == nil {
 		t.Fatal("safe-replied call resubmitted")
 	}
-	if _, _, err := m2.ReconnectSession(ctx, lost, MDSReconnectState{Resubmit: []*MDSRequestCall{getattr, getattr}}, MDSSessionOptions{RenewInterval: time.Hour}); err == nil {
+	if _, _, err := m2.ReconnectSession(ctx, lost, ReconnectState{Resubmit: []*RequestCall{getattr, getattr}}, SessionOptions{RenewInterval: time.Hour}); err == nil {
 		t.Fatal("duplicate resubmission admitted")
 	}
 	type result struct {
-		session *MDSSession
-		calls   []*MDSRequestCall
+		session *Session
+		calls   []*RequestCall
 		err     error
 	}
 	done := make(chan result, 1)
 	go func() {
-		s, calls, err := m2.ReconnectSession(ctx, lost, MDSReconnectState{Resubmit: []*MDSRequestCall{mkdir, getattr}, PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour})
+		s, calls, err := m2.ReconnectSession(ctx, lost, ReconnectState{Resubmit: []*RequestCall{mkdir, getattr}, PendingCapFlushes: reconnectTestCapFlushes()}, SessionOptions{RenewInterval: time.Hour})
 		done <- result{s, calls, err}
 	}()
 	replay, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || replay.Flags&mdsproto.RequestFlagReplay == 0 || replay.Ino != 0x10000000009 || replay.Retry != 3 || len(replay.Releases) != 0 || replay.Op != MDSOpMkdir {
+	if err != nil || replay.Flags&mdsproto.RequestFlagReplay == 0 || replay.Ino != 0x10000000009 || replay.Retry != 3 || len(replay.Releases) != 0 || replay.Op != OpMkdir {
 		t.Fatal("replayed unsafe request", replay, err)
 	}
 	resend, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || resend.Flags&mdsproto.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != MDSOpGetattr {
+	if err != nil || resend.Flags&mdsproto.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != OpGetattr {
 		t.Fatal("resent unanswered request", resend, err)
 	}
 	for _, wanted := range reconnectTestCapFlushes() {
@@ -297,8 +297,8 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 		t.Fatal("reconnect result", got.err, got.calls)
 	}
 	mdsSessionNext(t, peer2, mdsproto.SessionRequestRenewCaps)
-	peer2.send(t, cephfsReply(MDSOpMkdir, mkdir.Transaction(), 0, true, nil))
-	peer2.send(t, cephfsReply(MDSOpGetattr, getattr.Transaction(), 0, true, nil))
+	peer2.send(t, cephfsReply(OpMkdir, mkdir.Transaction(), 0, true, nil))
+	peer2.send(t, cephfsReply(OpGetattr, getattr.Transaction(), 0, true, nil))
 	for _, call := range got.calls {
 		if reply, err := call.WaitSafe(ctx); err != nil || !reply.Safe {
 			t.Fatal("resubmitted call", reply, err)
@@ -310,7 +310,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 }
 
 func TestCephFSReconnectRejectsDuplicateInodesAcrossFragments(t *testing.T) {
-	state := MDSReconnectState{MaxMessageSize: 1024, Caps: []MDSCapReconnect{{Ino: 1, CapID: 1, Path: strings.Repeat("a", 600)}, {Ino: 1, CapID: 2, Path: strings.Repeat("b", 600)}}}
+	state := ReconnectState{MaxMessageSize: 1024, Caps: []CapReconnect{{Ino: 1, CapID: 1, Path: strings.Repeat("a", 600)}, {Ino: 1, CapID: 2, Path: strings.Repeat("b", 600)}}}
 	if _, err := reconnectMessages(state, 4096); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("duplicate inode across fragment boundary admitted", err)
 	}
@@ -320,7 +320,7 @@ func TestCephFSReconnectRejectsDuplicateInodesAcrossFragments(t *testing.T) {
 // satisfy its codec count and byte limits.
 func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 	t.Run("caps", func(t *testing.T) {
-		state := MDSReconnectState{MaxMessageSize: 1024, Caps: make([]MDSCapReconnect, mdsproto.MaxReconnectCaps+1)}
+		state := ReconnectState{MaxMessageSize: 1024, Caps: make([]CapReconnect, mdsproto.MaxReconnectCaps+1)}
 		for i := range state.Caps {
 			state.Caps[i].Ino = uint64(i + 1)
 		}
@@ -329,7 +329,7 @@ func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 		}
 	})
 	t.Run("realms", func(t *testing.T) {
-		state := MDSReconnectState{MaxMessageSize: 1024, Realms: make([]MDSRealmReconnect, mdsproto.MaxReconnectRealms+1)}
+		state := ReconnectState{MaxMessageSize: 1024, Realms: make([]RealmReconnect, mdsproto.MaxReconnectRealms+1)}
 		if messages, err := reconnectMessages(state, 4<<20); !errors.Is(err, messenger.ErrLimitExceeded) || len(messages) != 0 {
 			t.Fatal("oversized total realm collection admitted", len(messages), err)
 		}

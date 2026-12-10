@@ -23,14 +23,14 @@ const cephfsLatchTestIno = 17
 type cephfsLatchHarness struct {
 	t     *testing.T
 	a     *cephfsCapAgent
-	sent  []mds.MDSCaps
+	sent  []mds.Caps
 	calls atomic.Int32
 	seq   uint32
 }
 
 func newCephFSLatchHarness(t *testing.T) *cephfsLatchHarness {
 	h := &cephfsLatchHarness{t: t, a: newCephFSCapAgent(context.Background(), nil), seq: 1}
-	h.a.capSend = func(_ context.Context, m mds.MDSCaps, _ uint64) error {
+	h.a.capSend = func(_ context.Context, m mds.Caps, _ uint64) error {
 		h.sent = append(h.sent, m) // called with the agent lock held
 		return nil
 	}
@@ -43,7 +43,7 @@ func newCephFSLatchHarness(t *testing.T) *cephfsLatchHarness {
 // buffer registers buffered data whose writeback returns err.
 func (h *cephfsLatchHarness) buffer(err error) {
 	h.t.Helper()
-	if e := h.a.markDirty(cephfsLatchTestIno, 200, mds.MDSTime{Seconds: 50}, 1, true, 0, func() error {
+	if e := h.a.markDirty(cephfsLatchTestIno, 200, mds.Time{Seconds: 50}, 1, true, 0, func() error {
 		h.calls.Add(1)
 		return err
 	}); e != nil {
@@ -57,7 +57,7 @@ func (h *cephfsLatchHarness) push(op, caps uint32) {
 	h.a.mu.Lock()
 	defer h.a.mu.Unlock()
 	h.seq++
-	h.a.handleLocked(mds.MDSSessionEvent{Arrival: uint64(h.seq), Received: time.Now(), Caps: &mds.MDSCaps{Op: op, Ino: cephfsLatchTestIno, CapID: 4,
+	h.a.handleLocked(mds.SessionEvent{Arrival: uint64(h.seq), Received: time.Now(), Caps: &mds.Caps{Op: op, Ino: cephfsLatchTestIno, CapID: 4,
 		Seq: h.seq, IssueSeq: 1, Caps: caps, Size: 200, MaxSize: 1 << 22}})
 }
 
@@ -76,7 +76,7 @@ func (h *cephfsLatchHarness) waitLatch() cephfsDirtyFile {
 	}
 }
 
-func (h *cephfsLatchHarness) sentCaps() []mds.MDSCaps {
+func (h *cephfsLatchHarness) sentCaps() []mds.Caps {
 	h.a.mu.Lock()
 	defer h.a.mu.Unlock()
 	return slices.Clone(h.sent)
@@ -103,7 +103,7 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	h.buffer(&cephfsWritebackStopped{Phase: "b", Outcomes: []string{cephfsWriteCompleted, cephfsWriteUncertain}})
 	all := cephCapsForMode(cephFileModeRDWR) | cephCapPin
 	revoked := all &^ (cephCapFileWR | cephCapFileBuffer | cephCapFileExcl)
-	h.push(mds.MDSCapOpRevoke, revoked)
+	h.push(mds.CapOpRevoke, revoked)
 	d := h.waitLatch()
 	l := d.Latch
 	if h.calls.Load() != 1 || !d.Buffered || d.writing || l.Source != "revoke-callback" || l.Outcome != cephfsWriteUncertain ||
@@ -128,10 +128,10 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 
 	// Later pushes, including a fresh grant and a second revoke of Fb, never
 	// restart the writeback; FILE_BUFFER stays implemented.
-	h.push(mds.MDSCapOpGrant, all)
-	h.push(mds.MDSCapOpRevoke, revoked)
-	h.push(mds.MDSCapOpGrant, all)
-	h.push(mds.MDSCapOpGrant, revoked)
+	h.push(mds.CapOpGrant, all)
+	h.push(mds.CapOpRevoke, revoked)
+	h.push(mds.CapOpGrant, all)
+	h.push(mds.CapOpGrant, revoked)
 	time.Sleep(20 * time.Millisecond)
 	d, _ = h.a.dirtyState(cephfsLatchTestIno)
 	if h.calls.Load() != 1 || h.writebackEvents() != 1 || d.Latch == nil || d.Latch.Ignored != 2 || !d.Buffered {
@@ -144,7 +144,7 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	}
 
 	// Nothing else may consume or overwrite the latched data.
-	if err := h.a.markDirty(cephfsLatchTestIno, 300, mds.MDSTime{Seconds: 60}, 1, false, 0, nil); err == nil {
+	if err := h.a.markDirty(cephfsLatchTestIno, 300, mds.Time{Seconds: 60}, 1, false, 0, nil); err == nil {
 		t.Fatal("a new write overwrote latched buffered data")
 	}
 	if _, _, err := h.a.flushDirty(cephfsLatchTestIno); err == nil {
@@ -177,8 +177,8 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	if _, _, err := h.a.evictBuffered(cephfsLatchTestIno); err == nil {
 		t.Fatal("a second eviction was admitted")
 	}
-	h.push(mds.MDSCapOpGrant, all)
-	h.push(mds.MDSCapOpRevoke, revoked)
+	h.push(mds.CapOpGrant, all)
+	h.push(mds.CapOpRevoke, revoked)
 	time.Sleep(20 * time.Millisecond)
 	if h.calls.Load() != 1 || h.writebackEvents() != 1 || len(h.a.errs) != 0 {
 		t.Fatal("evicted data was written back", h.calls.Load(), h.a.errs)
@@ -190,7 +190,7 @@ func TestCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied(t *testing.T) {
 	h.buffer(&cephfsWritebackStopped{Phase: "b", Outcomes: []string{cephfsWriteCompleted, cephfsWriteRefused}})
 	all := cephCapsForMode(cephFileModeRDWR) | cephCapPin
 	revoked := all &^ (cephCapFileWR | cephCapFileBuffer | cephCapFileExcl)
-	h.push(mds.MDSCapOpRevoke, revoked)
+	h.push(mds.CapOpRevoke, revoked)
 	if l := h.waitLatch().Latch; l.Outcome != cephfsLatchKnownUnapplied || !slices.Equal(l.Extents, []string{cephfsWriteCompleted, cephfsWriteRefused}) {
 		t.Fatal("known-unapplied latch differs", l)
 	}
@@ -208,8 +208,8 @@ func TestCephFSRevokeWritebackLatchRecoversOnlyKnownUnapplied(t *testing.T) {
 		len(d.Resolved) != 1 || d.Resolved[0].Decision != "recovered" || !d.Buffered || h.implemented()&cephCapFileBuffer == 0 {
 		t.Fatalf("failed recovery was not latched again: %+v", d)
 	}
-	h.push(mds.MDSCapOpGrant, all)
-	h.push(mds.MDSCapOpRevoke, revoked)
+	h.push(mds.CapOpGrant, all)
+	h.push(mds.CapOpRevoke, revoked)
 	time.Sleep(20 * time.Millisecond)
 	if retries != 1 || h.calls.Load() != 1 {
 		t.Fatal("a push re-ran a latched recovery")
@@ -255,7 +255,7 @@ func TestCephFSRevokeWritebackLatchClassifiesAndCarriesOutcomes(t *testing.T) {
 	// A handoff to a reconnected agent carries the latch by value.
 	h := newCephFSLatchHarness(t)
 	h.buffer(&cephfsWritebackStopped{Outcomes: []string{cephfsWriteUncertain}})
-	h.push(mds.MDSCapOpRevoke, (cephCapsForMode(cephFileModeRDWR)|cephCapPin)&^(cephCapFileWR|cephCapFileBuffer|cephCapFileExcl))
+	h.push(mds.CapOpRevoke, (cephCapsForMode(cephFileModeRDWR)|cephCapPin)&^(cephCapFileWR|cephCapFileBuffer|cephCapFileExcl))
 	h.waitLatch()
 	next := newCephFSCapAgentFrom(context.Background(), nil, h.a)
 	carried := next.dirty[cephfsLatchTestIno]

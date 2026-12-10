@@ -23,11 +23,11 @@ import (
 )
 
 type mdsCommandOutcome struct {
-	result MDSCommandResult
+	result CommandResult
 	err    error
 }
 
-func mdsStartCommand(m *MDSConnection, ctx context.Context) <-chan mdsCommandOutcome {
+func mdsStartCommand(m *Connection, ctx context.Context) <-chan mdsCommandOutcome {
 	done := make(chan mdsCommandOutcome, 1)
 	go func() {
 		r, e := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"raw test"}`), Input: []byte{0, 255}})
@@ -55,9 +55,9 @@ func mdsNextPeer(t *testing.T, ctx context.Context, peers <-chan *mdsTestPeer) *
 		return nil
 	}
 }
-func mdsCheckSubmission(t *testing.T, m *MDSConnection, sent message.Message, result MDSCommandResult) {
+func mdsCheckSubmission(t *testing.T, m *Connection, sent message.Message, result CommandResult) {
 	t.Helper()
-	want := MDSCommandSubmission{Transaction: sent.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
+	want := CommandSubmission{Transaction: sent.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
 	if result.Submission != want || sent.Transaction == 0 {
 		t.Fatal("MDS local identity lost", result.Submission, want)
 	}
@@ -68,39 +68,39 @@ func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 	if client.Of(c).Auth.Services() != ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS || refOf(c).options.EnableOSD || refOf(c).options.EnableMDSMaps || c.Snapshot().MDSTicket.Expires.IsZero() {
 		t.Fatal("MDS opt-in copied unrelated services or lost ticket metadata")
 	}
-	target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
-	for _, bad := range []MDSTarget{{-1, 0, target.Address}, {7, -1, target.Address}, {7, 0, "192.0.2.1:6805"}, {7, 0, "v1:192.0.2.1:6805/17"}, {7, 0, "host.invalid:6805/17"}, {7, 0, "0.0.0.0:6805/17"}, {7, 0, "[::]:6805/17"}, {7, 0, "[fe80::1%en0]:6805/17"}, {7, 0, "192.0.2.1:6805/4294967296"}} {
-		if _, err := OpenMDS(ctx, c, bad); err == nil {
+	target := Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
+	for _, bad := range []Target{{-1, 0, target.Address}, {7, -1, target.Address}, {7, 0, "192.0.2.1:6805"}, {7, 0, "v1:192.0.2.1:6805/17"}, {7, 0, "host.invalid:6805/17"}, {7, 0, "0.0.0.0:6805/17"}, {7, 0, "[::]:6805/17"}, {7, 0, "[fe80::1%en0]:6805/17"}, {7, 0, "192.0.2.1:6805/4294967296"}} {
+		if _, err := Open(ctx, c, bad); err == nil {
 			t.Fatal("invalid explicit MDS target admitted", bad)
 		}
 	}
 	if dials.Load() != 0 {
 		t.Fatal("invalid MDS target dialed")
 	}
-	m, err := OpenMDS(ctx, c, target)
+	m, err := Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := mdsNextPeer(t, ctx, peers)
 	same := target
 	same.Address = "192.0.2.1:6805/17"
-	shared, err := OpenMDS(ctx, c, same)
+	shared, err := Open(ctx, c, same)
 	if err != nil || shared != m {
 		t.Fatal("exact wire target not shared", err)
 	}
 	changed := target
 	changed.Address = "192.0.2.1:6805/18"
-	if _, err := OpenMDS(ctx, c, changed); !errors.Is(err, ErrMDSTargetChanged) {
+	if _, err := Open(ctx, c, changed); !errors.Is(err, ErrTargetChanged) {
 		t.Fatal(err)
 	}
 	nextTarget := target
 	nextTarget.FilesystemID = 8
-	if _, err := OpenMDS(ctx, c, nextTarget); !errors.Is(err, ErrMDSAddressInUse) {
+	if _, err := Open(ctx, c, nextTarget); !errors.Is(err, ErrAddressInUse) {
 		t.Fatal(err)
 	}
 	elsewhere := nextTarget
 	elsewhere.Address = "192.0.2.1:6806/17"
-	if _, err := OpenMDS(ctx, c, elsewhere); !errors.Is(err, ErrMDSConnectionLimit) {
+	if _, err := Open(ctx, c, elsewhere); !errors.Is(err, ErrConnectionLimit) {
 		t.Fatal(err)
 	}
 	first := mdsStartCommand(m, ctx)
@@ -119,7 +119,7 @@ func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 	default:
 		t.Fatal("closed MDS handle not terminal")
 	}
-	second, err := OpenMDS(ctx, c, nextTarget)
+	second, err := Open(ctx, c, nextTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,13 +142,13 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 	refOf(c).options.MaxFrameSize = 1024
 	for _, command := range []ceph.Command{{JSON: []byte(`null`)}, {JSON: []byte(`[]`)}, {JSON: []byte(`{"prefix":7}`)}, {JSON: []byte(`{"prefix":" "}`)}, {JSON: []byte(`{"prefix":"x"}`), Input: make([]byte, 1024)}} {
 		result, err := m.Command(ctx, command)
-		if err == nil || result.Submission != (MDSCommandSubmission{}) || refOf(c).mdsConns().next.Load() != 0 {
+		if err == nil || result.Submission != (CommandSubmission{}) || refOf(c).mdsConns().next.Load() != 0 {
 			t.Fatal("invalid command reached admission", result, err)
 		}
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if r, e := m.Command(canceled, ceph.Command{}); !errors.Is(e, context.Canceled) || r.Submission != (MDSCommandSubmission{}) {
+	if r, e := m.Command(canceled, ceph.Command{}); !errors.Is(e, context.Canceled) || r.Submission != (CommandSubmission{}) {
 		t.Fatal(r, e)
 	}
 	client.Of(c).Calls = make(chan struct{}, 1)
@@ -158,7 +158,7 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 	second := mdsStartCommand(m, waiting)
 	stop()
 	unsent := mdsAwaitOutcome(t, ctx, second)
-	if !errors.Is(unsent.err, context.Canceled) || unsent.result.Submission != (MDSCommandSubmission{}) || refOf(c).mdsConns().next.Load() != sent.Transaction {
+	if !errors.Is(unsent.err, context.Canceled) || unsent.result.Submission != (CommandSubmission{}) || refOf(c).mdsConns().next.Load() != sent.Transaction {
 		t.Fatal("slot waiter consumed identity", unsent)
 	}
 	if err := m.Close(); err != nil {
@@ -170,7 +170,7 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 		t.Fatal("Close lost sent outcome", got.err)
 	}
 	mdsCheckSubmission(t, m, sent, got.result)
-	if r, e := m.Command(ctx, ceph.Command{Input: make([]byte, 1024)}); !errors.Is(e, messenger.ErrClosed) || r.Submission != (MDSCommandSubmission{}) {
+	if r, e := m.Command(ctx, ceph.Command{Input: make([]byte, 1024)}); !errors.Is(e, messenger.ErrClosed) || r.Submission != (CommandSubmission{}) {
 		t.Fatal("closed MDS command processed input", r, e)
 	}
 	if dials.Load() != 1 {
@@ -222,7 +222,7 @@ func TestMDSTerminalLossNeverReconnectsOrReplays(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if _, err := OpenMDS(ctx, c, m.target); err == nil {
+	if _, err := Open(ctx, c, m.target); err == nil {
 		t.Fatal("terminal cached MDS handle reopened")
 	}
 	if _, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err == nil {
@@ -256,7 +256,7 @@ func TestMDSClientCloseJoinsPendingCommand(t *testing.T) {
 	default:
 		t.Fatal("Client.Close returned before MDS terminal")
 	}
-	if _, err := OpenMDS(ctx, c, MDSTarget{}); !errors.Is(err, messenger.ErrClosed) {
+	if _, err := Open(ctx, c, Target{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal(err)
 	}
 }
@@ -324,7 +324,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			if changedID {
 				got := mdsAwaitOutcome(t, ctx, pending)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrMDSIdentityChanged) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrIdentityChanged) {
 					t.Fatal(got.err)
 				}
 				mdsCheckSubmission(t, m, sent, got.result)
@@ -333,7 +333,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 				default:
 					t.Fatal("old MDS identity not terminal")
 				}
-				if _, err := OpenMDS(ctx, c, m.target); !errors.Is(err, ErrMDSIdentityChanged) {
+				if _, err := Open(ctx, c, m.target); !errors.Is(err, ErrIdentityChanged) {
 					t.Fatal(err)
 				}
 			} else {
@@ -362,13 +362,13 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 	client.Of(c).Mu.Lock()
 	refOf(c).mdsConns().conns.Generation = math.MaxUint64
 	client.Of(c).Mu.Unlock()
-	if _, err := OpenMDS(ctx, c, MDSTarget{7, 0, "192.0.2.1:6805/17"}); err == nil || dials.Load() != 0 {
+	if _, err := Open(ctx, c, Target{7, 0, "192.0.2.1:6805/17"}); err == nil || dials.Load() != 0 {
 		t.Fatal("generation exhausted but dialed", err)
 	}
 	client.Of(c).Mu.Lock()
 	refOf(c).mdsConns().conns.Generation = 0
 	client.Of(c).Mu.Unlock()
-	m, err := OpenMDS(ctx, c, MDSTarget{7, 0, "192.0.2.1:6805/17"})
+	m, err := Open(ctx, c, Target{7, 0, "192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 	default:
 	}
 	disabled := controltest.Dial(t, ctx, controltest.Options(t, 20, [16]byte{1}))
-	if _, err := OpenMDS(ctx, disabled, MDSTarget{}); !errors.Is(err, ErrMDSDisabled) {
+	if _, err := Open(ctx, disabled, Target{}); !errors.Is(err, ErrDisabled) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(disabled.Snapshot().MDSTicket, control.TicketState{}) {
@@ -406,19 +406,19 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 			setup, cancel := context.WithCancel(ctx)
 			defer cancel()
 			first := make(chan error, 1)
-			target := MDSTarget{7, 0, "192.0.2.1:6805/0"}
-			go func() { _, err := OpenMDS(setup, c, target); first <- err }()
+			target := Target{7, 0, "192.0.2.1:6805/0"}
+			go func() { _, err := Open(setup, c, target); first <- err }()
 			select {
 			case <-started:
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if _, err := OpenMDS(ctx, c, MDSTarget{8, 0, "192.0.2.1:6806/0"}); !errors.Is(err, ErrMDSConnectionLimit) {
+			if _, err := Open(ctx, c, Target{8, 0, "192.0.2.1:6806/0"}); !errors.Is(err, ErrConnectionLimit) {
 				t.Fatal("setup did not retain its slot", err)
 			}
 			waiter, stop := context.WithCancel(ctx)
 			stop()
-			if _, err := OpenMDS(waiter, c, target); !errors.Is(err, context.Canceled) {
+			if _, err := Open(waiter, c, target); !errors.Is(err, context.Canceled) {
 				t.Fatal(err)
 			}
 			if closing {
@@ -448,7 +448,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 	}
 	c, peers, ctx, _ := mdsTestClient(t, messenger.SecureMode)
 	setup, cancel := context.WithCancel(ctx)
-	m, err := OpenMDS(setup, c, MDSTarget{7, 0, "192.0.2.1:6805/0"})
+	m, err := Open(setup, c, Target{7, 0, "192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 				go func() { defer server.Close(); _, _, _ = clienttest.AuthenticateMDS(server, cfg) }()
 				return client, nil
 			}
-			if m, err := OpenMDS(ctx, c, MDSTarget{7, 0, "192.0.2.1:6805/17"}); err == nil || m != nil || attempts != 1 {
+			if m, err := Open(ctx, c, Target{7, 0, "192.0.2.1:6805/17"}); err == nil || m != nil || attempts != 1 {
 				t.Fatal("fresh MDS mismatch admitted or retried", m, err, attempts)
 			}
 			client.Of(c).Mu.Lock()

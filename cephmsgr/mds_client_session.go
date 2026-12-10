@@ -42,8 +42,8 @@ import (
 // saw.
 
 // Client-traffic content at an accepting MDS (internal/proto/mds). The other
-// shared types (MDSCaps, MDSLease, MDSSnap, MDSQuota, MDSCapItem,
-// MDSCapReconnect, MDSRealmReconnect, MDSTime) are those of the CLIENT side.
+// shared types (mds.Caps, mds.Lease, mds.Snap, mds.Quota, mds.CapItem,
+// mds.CapReconnect, mds.RealmReconnect, mds.Time) are those of the CLIENT side.
 type (
 	// MDSSessionMessage is an MClientSession payload, either direction.
 	MDSSessionMessage   = mdsproto.ClientSession
@@ -230,9 +230,9 @@ type MDSClientMessage struct {
 	Reconnect  *MDSInboundReconnect
 	Reclaim    *MDSReclaim
 	Request    *MDSInboundRequest
-	Caps       *mds.MDSCaps
+	Caps       *mds.Caps
 	CapRelease *MDSCapRelease
-	Lease      *mds.MDSLease
+	Lease      *mds.Lease
 	Metrics    *MDSClientMetrics
 	Command    *MDSClientCommand
 

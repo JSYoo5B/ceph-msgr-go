@@ -10,12 +10,12 @@ import (
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
-// MDSReclaimReply is the MDS's answer to Reclaim. Result is the signed code
+// ReclaimReply is the MDS's answer to Reclaim. Result is the signed code
 // (zero on success). Addresses are the evicted session's addresses; an empty
 // list with Result 0 means the MDS found no session with that uuid, which the
 // native client reports as ENOENT. Epoch is the OSD map epoch the MDS held
 // when it evicted the target, for the caller's blocklist wait.
-type MDSReclaimReply struct {
+type ReclaimReply struct {
 	Result    int32
 	Epoch     uint32
 	Addresses []control.MDSMapAddress
@@ -29,35 +29,35 @@ type MDSReclaimReply struct {
 // RECLAIM_CLIENT. One reclaim may be pending per session. ctx bounds only the
 // local wait; after the message is sent a cancelled wait or session end
 // returns an messenger.OutcomeUnknownError because the target may already be evicted.
-func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply, error) {
+func (s *Session) Reclaim(ctx context.Context, uuid string) (ReclaimReply, error) {
 	if err := ctx.Err(); err != nil {
-		return MDSReclaimReply{}, err
+		return ReclaimReply{}, err
 	}
 	message, err := mdsproto.EncodeReclaim(uuid, mdsproto.ReclaimReset)
 	if err != nil {
-		return MDSReclaimReply{}, err
+		return ReclaimReply{}, err
 	}
 	s.mu.Lock()
 	state, terminal, features := s.state, s.err, s.open.SupportedFeatures
 	switch {
 	case state.terminal():
 		s.mu.Unlock()
-		return MDSReclaimReply{}, terminal
-	case state == MDSSessionOpening:
+		return ReclaimReply{}, terminal
+	case state == SessionOpening:
 		s.mu.Unlock()
-		return MDSReclaimReply{}, errors.New("ceph: MDS session is not open")
+		return ReclaimReply{}, errors.New("ceph: MDS session is not open")
 	case !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient):
 		s.mu.Unlock()
-		return MDSReclaimReply{}, ErrMDSReclaimUnsupported
+		return ReclaimReply{}, ErrReclaimUnsupported
 	case uuid == s.uuid:
 		s.mu.Unlock()
-		return MDSReclaimReply{}, ErrMDSReclaimSelf
+		return ReclaimReply{}, ErrReclaimSelf
 	case s.reclaim != nil:
 		s.mu.Unlock()
-		return MDSReclaimReply{}, ErrMDSReclaimPending
+		return ReclaimReply{}, ErrReclaimPending
 	case s.reclaimUncertain:
 		s.mu.Unlock()
-		return MDSReclaimReply{}, ErrMDSReclaimUncertain
+		return ReclaimReply{}, ErrReclaimUncertain
 	}
 	wait := make(chan mdsproto.ReclaimReply, 1)
 	s.reclaim = wait
@@ -74,7 +74,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 	}
 	if err := s.conn.session.SendControl(ctx, message); err != nil {
 		clear(false)
-		return MDSReclaimReply{}, err
+		return ReclaimReply{}, err
 	}
 	select {
 	case reply := <-wait:
@@ -86,7 +86,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 			return publicReclaimReply(reply), nil
 		default:
 		}
-		return MDSReclaimReply{}, &messenger.OutcomeUnknownError{Cause: s.Err()}
+		return ReclaimReply{}, &messenger.OutcomeUnknownError{Cause: s.Err()}
 	case <-ctx.Done():
 		clear(true)
 		select {
@@ -94,7 +94,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 			return publicReclaimReply(reply), nil
 		default:
 		}
-		return MDSReclaimReply{}, &messenger.OutcomeUnknownError{Cause: ctx.Err()}
+		return ReclaimReply{}, &messenger.OutcomeUnknownError{Cause: ctx.Err()}
 	}
 }
 
@@ -102,7 +102,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 // Client::finish_reclaim does after a successful reclaim. The MDS sends no
 // answer and, after a RESET reclaim, has nothing left to finish. ctx governs
 // write admission only.
-func (s *MDSSession) FinishReclaim(ctx context.Context) error {
+func (s *Session) FinishReclaim(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -112,11 +112,11 @@ func (s *MDSSession) FinishReclaim(ctx context.Context) error {
 	if state.terminal() {
 		return err
 	}
-	if state == MDSSessionOpening {
+	if state == SessionOpening {
 		return errors.New("ceph: MDS session is not open")
 	}
 	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient) {
-		return ErrMDSReclaimUnsupported
+		return ErrReclaimUnsupported
 	}
 	message, err := mdsproto.EncodeReclaim("", mdsproto.ReclaimFinish)
 	if err != nil {
@@ -125,8 +125,8 @@ func (s *MDSSession) FinishReclaim(ctx context.Context) error {
 	return s.conn.session.SendControl(ctx, message)
 }
 
-func publicReclaimReply(r mdsproto.ReclaimReply) MDSReclaimReply {
-	out := MDSReclaimReply{Result: r.Result, Epoch: r.Epoch}
+func publicReclaimReply(r mdsproto.ReclaimReply) ReclaimReply {
+	out := ReclaimReply{Result: r.Result, Epoch: r.Epoch}
 	for _, a := range r.Addresses {
 		out.Addresses = append(out.Addresses, control.MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID})
 	}
@@ -135,7 +135,7 @@ func publicReclaimReply(r mdsproto.ReclaimReply) MDSReclaimReply {
 
 // deliverReclaim hands a reply to the pending Reclaim. A reply with no waiter
 // is a late answer to an abandoned wait and is ignored.
-func (s *MDSSession) deliverReclaim(reply mdsproto.ReclaimReply) {
+func (s *Session) deliverReclaim(reply mdsproto.ReclaimReply) {
 	s.mu.Lock()
 	wait := s.reclaim
 	s.reclaim = nil

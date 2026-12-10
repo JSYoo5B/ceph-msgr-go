@@ -14,19 +14,19 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MDSCommandSubmission preserves local attempt identity, including the original
+// CommandSubmission preserves local attempt identity, including the original
 // caller's target. Target.FilesystemID is a routing label, not an authenticated
 // wire FSCID. This receipt does not prove execution or server permission.
-type MDSCommandSubmission struct {
+type CommandSubmission struct {
 	Transaction, GlobalID, ConnectionGeneration uint64
-	Target                                      MDSTarget
+	Target                                      Target
 }
 
-// MDSCommandResult preserves raw binary output, server text and the signed
+// CommandResult preserves raw binary output, server text and the signed
 // wire code (Linux numbering), including when Command returns CommandError.
-type MDSCommandResult struct {
+type CommandResult struct {
 	ceph.Result
-	Submission MDSCommandSubmission
+	Submission CommandSubmission
 }
 
 // Command sends one raw MCommand to the explicitly targeted MDS. It sends no
@@ -40,8 +40,8 @@ type MDSCommandResult struct {
 // mds/MDSAuthCaps.h is_match_all does not consider fs_name). MCommand and its
 // reply use the canonical header version 1/compat 1 that msg/Message.cc
 // encode normalizes a zero compat to; a compat 0 reply is refused.
-func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCommandResult, error) {
-	var result MDSCommandResult
+func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandResult, error) {
+	var result CommandResult
 	c := m.client
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -88,7 +88,7 @@ func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCom
 		return result, messenger.ErrClosed
 	}
 	if globalID != m.globalID {
-		return result, ErrMDSIdentityChanged
+		return result, ErrIdentityChanged
 	}
 	if fsid == [16]byte{} {
 		return result, errors.New("ceph: MDS command requires an authenticated cluster FSID")
@@ -99,7 +99,7 @@ func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCom
 	// here without changing other Tell users' independently selected contracts.
 	request.CompatVersion = 1
 	reply, err := s.Call(operation, request)
-	result.Submission = MDSCommandSubmission{Transaction: reply.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
+	result.Submission = CommandSubmission{Transaction: reply.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
 	if err != nil {
 		return result, m.operationError(err)
 	}

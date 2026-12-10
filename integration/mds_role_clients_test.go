@@ -377,7 +377,7 @@ type mdsRankConsumer struct {
 	state  int32
 	seq    uint64
 	epoch  uint32
-	self   *mds.MDSMapDaemon
+	self   *mds.MapDaemon
 	null   bool
 	errors []error
 }
@@ -471,7 +471,7 @@ func (c *mdsRankConsumer) currentEpoch() uint32 {
 }
 
 // await waits until the daemon's own map entry satisfies ok.
-func (c *mdsRankConsumer) await(t *testing.T, ctx context.Context, what string, ok func(*mds.MDSMapDaemon, bool) bool) mds.MDSMapDaemon {
+func (c *mdsRankConsumer) await(t *testing.T, ctx context.Context, what string, ok func(*mds.MapDaemon, bool) bool) mds.MapDaemon {
 	t.Helper()
 	bounded, stop := context.WithTimeout(ctx, 3*time.Minute)
 	defer stop()
@@ -484,7 +484,7 @@ func (c *mdsRankConsumer) await(t *testing.T, ctx context.Context, what string, 
 		}
 		if ok(self, null) {
 			if self == nil {
-				return mds.MDSMapDaemon{}
+				return mds.MapDaemon{}
 			}
 			return *self
 		}
@@ -501,7 +501,7 @@ func (c *mdsRankConsumer) advance(t *testing.T, ctx context.Context, states ...i
 	t.Helper()
 	for _, state := range states {
 		c.setState(state)
-		self := c.await(t, ctx, fmt.Sprintf("state %d", state), func(self *mds.MDSMapDaemon, _ bool) bool { return self != nil && self.State == state })
+		self := c.await(t, ctx, fmt.Sprintf("state %d", state), func(self *mds.MapDaemon, _ bool) bool { return self != nil && self.State == state })
 		t.Logf("%s GID %d rank %d state %d published", self.Name, self.GID, self.Rank, self.State)
 	}
 }
@@ -861,7 +861,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Cleanup(func() { stop(); daemon.Close() })
 		// The MON may promote it in the epoch after its standby entry, so
 		// a later state counts too.
-		self := g.rank.await(t, ctx, "standby", func(self *mds.MDSMapDaemon, null bool) bool {
+		self := g.rank.await(t, ctx, "standby", func(self *mds.MapDaemon, null bool) bool {
 			return self != nil && !null && (self.State == mdsStateStandby || self.Rank == 0)
 		})
 		t.Logf("mds.%s GID %d state %d at %s, join fscid %d", name, self.GID, self.State, addressText(addresses), self.JoinFSCID)
@@ -869,7 +869,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	}
 	// takeRank waits for rank 0 in up:replay and beacons it to up:active.
 	takeRank := func(g *goMDS) {
-		self := g.rank.await(t, ctx, "rank 0 in up:replay", func(self *mds.MDSMapDaemon, _ bool) bool {
+		self := g.rank.await(t, ctx, "rank 0 in up:replay", func(self *mds.MapDaemon, _ bool) bool {
 			return self != nil && self.Rank == 0 && self.State == mdsStateReplay
 		})
 		t.Logf("mds.%s GID %d: rank 0 up:replay, incarnation %d", g.name, self.GID, self.Incarnation)

@@ -151,12 +151,12 @@ func (v nativeMDSCephFSInodeValue) layout() (cephfsNativeLayout, error) {
 	return l, json.Unmarshal(raw, &l)
 }
 
-func sameLayout(native cephfsNativeLayout, wire mds.MDSFileLayout) bool {
+func sameLayout(native cephfsNativeLayout, wire mds.FileLayout) bool {
 	return native.StripeUnit == wire.StripeUnit && native.StripeCount == wire.StripeCount && native.ObjectSize == wire.ObjectSize && native.PoolID == wire.Pool
 }
 
 // cephfsSnapBTime prints a snapshot btime as Client::_vxattrcb_snap_btime.
-func cephfsSnapBTime(t mds.MDSTime) string {
+func cephfsSnapBTime(t mds.Time) string {
 	return fmt.Sprintf("%d.%09d", t.Seconds, t.Nanoseconds)
 }
 
@@ -253,17 +253,17 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		t.Fatal("inode-request oracle, caps or closed plan differs")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
-	target := mds.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
+	target := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
 	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	snap := client.Snapshot()
 	nativeControl.goGIDs[snap.GlobalID] = true
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-inode", "root": "/"}
-	var session *mds.MDSSession
+	var session *mds.Session
 	var agent *cephfsCapAgent
 	var epoch uint32
 	var ownedIno, dirIno, subIno, fileIno, layoutIno uint64
-	var defaultLayout mds.MDSFileLayout
+	var defaultLayout mds.FileLayout
 	xattrValue := []byte("inode-request-" + oracle.Token[:8])
 	facts := map[string]any{"global_id": snap.GlobalID}
 	var replies []inodeReply
@@ -306,7 +306,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 	// send submits one request and returns its first reply, after a
 	// successful unsafe reply its safe one too. The caller decodes it.
-	send := func(t *testing.T, name string, r mds.MDSRequest) mds.MDSReply {
+	send := func(t *testing.T, name string, r mds.Request) mds.Reply {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		e := inodeReply{Name: name, Op: r.Op}
@@ -342,7 +342,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 	// head applies a reply of head inodes to the cap agent, as the native
 	// client's insert_trace does.
-	head := func(t *testing.T, name string, r mds.MDSRequest) (mds.MDSReply, mds.MDSTrace) {
+	head := func(t *testing.T, name string, r mds.Request) (mds.Reply, mds.Trace) {
 		t.Helper()
 		first := send(t, name, r)
 		trace, _, err := agent.applyReply(name, first)
@@ -356,7 +356,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	// sets only caps and seq 0 for a snapped inode
 	// (CInode::encode_inodestat), and the native client folds it into the
 	// snapshot inode's snap_caps instead of add_update_cap.
-	snapped := func(t *testing.T, name string, r mds.MDSRequest) (mds.MDSReply, mds.MDSTrace) {
+	snapped := func(t *testing.T, name string, r mds.Request) (mds.Reply, mds.Trace) {
 		t.Helper()
 		first := send(t, name, r)
 		trace, err := first.DecodeTrace()
@@ -365,18 +365,18 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		}
 		return first, trace
 	}
-	snapPath := func(name string) mds.MDSFilePath {
+	snapPath := func(name string) mds.FilePath {
 		// The stock client's snapdir path: the live directory inode, the
 		// empty snapdir component and the snapshot name.
-		return mds.MDSFilePath{Ino: subIno, Path: "/" + name}
+		return mds.FilePath{Ino: subIno, Path: "/" + name}
 	}
-	lssnap := func(t *testing.T) mds.MDSReaddir {
+	lssnap := func(t *testing.T) mds.Readdir {
 		t.Helper()
 		// The trace target is the live directory, whose cap the reply may
 		// issue anew, so it goes to the agent like any head reply (a later
 		// revoke names its issue sequence); the listed snapshot inodes do
 		// not.
-		first, trace := head(t, "lssnap", mds.MDSRequest{Op: mds.MDSOpLssnap, Args: cephfsReaddirArgs(0, 0, 0, 0, 0), Path: mds.MDSFilePath{Ino: subIno}})
+		first, trace := head(t, "lssnap", mds.Request{Op: mds.OpLssnap, Args: cephfsReaddirArgs(0, 0, 0, 0, 0), Path: mds.FilePath{Ino: subIno}})
 		if first.Result != 0 || !first.Safe || !first.IsTarget || first.IsDentry {
 			t.Fatal("LSSNAP reply differs", first.Result, first.Safe, first.IsTarget, first.IsDentry)
 		}
@@ -389,9 +389,9 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		}
 		return listing
 	}
-	lookupsnap := func(t *testing.T, name string) (int32, *mds.MDSInodeStat) {
+	lookupsnap := func(t *testing.T, name string) (int32, *mds.InodeStat) {
 		t.Helper()
-		first, trace := snapped(t, "lookupsnap "+name, mds.MDSRequest{Op: mds.MDSOpLookupSnap, Args: cephfsGetattrArgs(cephStatAll), Path: snapPath(name)})
+		first, trace := snapped(t, "lookupsnap "+name, mds.Request{Op: mds.OpLookupSnap, Args: cephfsGetattrArgs(cephStatAll), Path: snapPath(name)})
 		if first.Result != 0 {
 			return first.Result, nil
 		}
@@ -402,7 +402,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 	// checkSnapshot compares one snapshot inode with the native snapshot of
 	// the same name.
-	checkSnapshot := func(t *testing.T, what string, st *mds.MDSInodeStat, n nativeMDSCephFSInodeSnapshot) {
+	checkSnapshot := func(t *testing.T, what string, st *mds.InodeStat, n nativeMDSCephFSInodeSnapshot) {
 		t.Helper()
 		if st.Ino != n.Stat.Ino || st.SnapID != n.ID || !maps.Equal(st.SnapMetadata, n.Metadata) || !maps.Equal(n.Metadata, plan.Metadata) ||
 			cephfsSnapBTime(st.SnapBTime) != n.BTime || st.Mode != n.Stat.Mode || st.Mode&0o170000 != 0o040000 {
@@ -412,11 +412,11 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 
 	if !t.Run("open_session_and_namespace", func(t *testing.T) {
-		connection, err := mds.OpenMDS(ctx, client, target)
+		connection, err := mds.Open(ctx, client, target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if session, err = connection.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+		if session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
 			t.Fatal(err)
 		}
 		agent = startCephFSCapAgent(ctx, session)
@@ -426,8 +426,8 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		}
 		facts["native_session"] = native
 		mkdir := func(name string, base uint64, n string) uint64 {
-			first, trace := head(t, name, mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
-				Path: mds.MDSFilePath{Ino: base, Path: n}})
+			first, trace := head(t, name, mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
+				Path: mds.FilePath{Ino: base, Path: n}})
 			if first.Result != 0 || trace.Target == nil || trace.DentryName != n {
 				t.Fatal(name, first.Result)
 			}
@@ -436,9 +436,9 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		ownedIno = mkdir("mkdir owned directory", 1, oracle.Plan.Directory)
 		dirIno = mkdir("mkdir inode directory", ownedIno, plan.Dir)
 		subIno = mkdir("mkdir layout directory", dirIno, plan.Sub)
-		create := func(n string) *mds.MDSInodeStat {
-			first, trace := head(t, "create "+n, mds.MDSRequest{Op: mds.MDSOpCreate, Flags: mds.MDSRequestFlagWantDentry,
-				Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.MDSFilePath{Ino: dirIno, Path: n}})
+		create := func(n string) *mds.InodeStat {
+			first, trace := head(t, "create "+n, mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
+				Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: dirIno, Path: n}})
 			if first.Result != 0 || trace.Target == nil || trace.DentryName != n || trace.Target.Size != 0 {
 				t.Fatal("create", n, first.Result)
 			}
@@ -451,8 +451,8 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		file := create(plan.File)
 		fileIno, defaultLayout = file.Ino, file.Layout
 		layoutIno = create(plan.LayoutFile).Ino
-		if first, _ := head(t, "setxattr", mds.MDSRequest{Op: mds.MDSOpSetxattr, Args: cephfsSetxattrArgs(0, 0), Path: mds.MDSFilePath{Ino: fileIno},
-			Path2: mds.MDSFilePath{Path: plan.Xattr}, Data: xattrValue}); first.Result != 0 {
+		if first, _ := head(t, "setxattr", mds.Request{Op: mds.OpSetxattr, Args: cephfsSetxattrArgs(0, 0), Path: mds.FilePath{Ino: fileIno},
+			Path2: mds.FilePath{Path: plan.Xattr}, Data: xattrValue}); first.Result != 0 {
 			t.Fatal("setxattr", first.Result)
 		}
 		n := read(t)
@@ -476,12 +476,12 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		n := read(t)
 		for _, tc := range []struct {
 			name string
-			r    mds.MDSRequest
+			r    mds.Request
 		}{
-			{"lookupino", mds.MDSRequest{Op: mds.MDSOpLookupIno, Path: mds.MDSFilePath{Ino: fileIno}}},
+			{"lookupino", mds.Request{Op: mds.OpLookupIno, Path: mds.FilePath{Ino: fileIno}}},
 			// Client::_lookup_hash's shape; the pinned MDS reads only the
 			// first path's inode for a head lookup.
-			{"lookuphash", mds.MDSRequest{Op: mds.MDSOpLookupHash, Path: mds.MDSFilePath{Ino: fileIno}, Path2: mds.MDSFilePath{Ino: dirIno, Path: "0"}}},
+			{"lookuphash", mds.Request{Op: mds.OpLookupHash, Path: mds.FilePath{Ino: fileIno}, Path2: mds.FilePath{Ino: dirIno, Path: "0"}}},
 		} {
 			first, trace := head(t, tc.name, tc.r)
 			if first.Result != 0 || !first.IsTarget || first.IsDentry || trace.Target == nil || trace.Target.Ino != n.FileStat.Ino || trace.Target.Mode != n.FileStat.Mode ||
@@ -489,23 +489,23 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 				t.Errorf("%s: result %d target %+v, stock client ino %d", tc.name, first.Result, trace.Target, n.FileStat.Ino)
 			}
 		}
-		first, trace := head(t, "lookupparent", mds.MDSRequest{Op: mds.MDSOpLookupParent, Path: mds.MDSFilePath{Ino: fileIno}})
+		first, trace := head(t, "lookupparent", mds.Request{Op: mds.OpLookupParent, Path: mds.FilePath{Ino: fileIno}})
 		if first.Result != 0 || !first.IsTarget || first.IsDentry || trace.Target == nil || trace.Target.Ino != n.Stat.Ino || trace.Target.Mode != n.Stat.Mode {
 			t.Errorf("lookupparent: result %d target %+v, stock client parent ino %d", first.Result, trace.Target, n.Stat.Ino)
 		}
-		first, trace = head(t, "lookupname", mds.MDSRequest{Op: mds.MDSOpLookupName, Path: mds.MDSFilePath{Ino: fileIno}, Path2: mds.MDSFilePath{Ino: dirIno}})
+		first, trace = head(t, "lookupname", mds.Request{Op: mds.OpLookupName, Path: mds.FilePath{Ino: fileIno}, Path2: mds.FilePath{Ino: dirIno}})
 		if first.Result != 0 || !first.IsTarget || !first.IsDentry || trace.DirInode == nil || trace.DirInode.Ino != n.Stat.Ino || trace.DentryName != plan.File ||
 			trace.Target == nil || trace.Target.Ino != n.FileStat.Ino {
 			t.Errorf("lookupname: result %d dentry %q", first.Result, trace.DentryName)
 		}
 		for _, tc := range []struct {
 			name string
-			r    mds.MDSRequest
+			r    mds.Request
 			want int32
 		}{
-			{"lookupparent of the root", mds.MDSRequest{Op: mds.MDSOpLookupParent, Path: mds.MDSFilePath{Ino: 1}}, cephfsErrInval},
-			{"lookupname with another parent", mds.MDSRequest{Op: mds.MDSOpLookupName, Path: mds.MDSFilePath{Ino: fileIno}, Path2: mds.MDSFilePath{Ino: 1}}, cephfsErrNoEnt},
-			{"lookupino of a private inode", mds.MDSRequest{Op: mds.MDSOpLookupIno, Path: mds.MDSFilePath{Ino: cephMDSDirIno0}}, cephfsErrStale},
+			{"lookupparent of the root", mds.Request{Op: mds.OpLookupParent, Path: mds.FilePath{Ino: 1}}, cephfsErrInval},
+			{"lookupname with another parent", mds.Request{Op: mds.OpLookupName, Path: mds.FilePath{Ino: fileIno}, Path2: mds.FilePath{Ino: 1}}, cephfsErrNoEnt},
+			{"lookupino of a private inode", mds.Request{Op: mds.OpLookupIno, Path: mds.FilePath{Ino: cephMDSDirIno0}}, cephfsErrStale},
 		} {
 			if first := send(t, tc.name, tc.r); first.Result != tc.want || !first.Safe || first.IsTarget {
 				t.Errorf("%s: result %d target %v, want %d", tc.name, first.Result, first.IsTarget, tc.want)
@@ -514,29 +514,29 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	})
 
 	t.Run("inode_changes_match_native", func(t *testing.T) {
-		if first, trace := head(t, "rmxattr", mds.MDSRequest{Op: mds.MDSOpRmxattr, Path: mds.MDSFilePath{Ino: fileIno}, Path2: mds.MDSFilePath{Path: plan.Xattr}}); first.Result != 0 ||
+		if first, trace := head(t, "rmxattr", mds.Request{Op: mds.OpRmxattr, Path: mds.FilePath{Ino: fileIno}, Path2: mds.FilePath{Path: plan.Xattr}}); first.Result != 0 ||
 			trace.Target == nil || trace.Target.Ino != fileIno {
 			t.Fatal("rmxattr", first.Result)
 		}
-		if first := send(t, "rmxattr absent", mds.MDSRequest{Op: mds.MDSOpRmxattr, Path: mds.MDSFilePath{Ino: fileIno}, Path2: mds.MDSFilePath{Path: plan.Xattr}}); first.Result != cephfsErrNoData {
+		if first := send(t, "rmxattr absent", mds.Request{Op: mds.OpRmxattr, Path: mds.FilePath{Ino: fileIno}, Path2: mds.FilePath{Path: plan.Xattr}}); first.Result != cephfsErrNoData {
 			t.Error("removing the absent xattr is not -ENODATA", first.Result)
 		}
 		const mode, size = 0o100600, 12345
-		first, setattr := head(t, "setattr", mds.MDSRequest{Op: mds.MDSOpSetattr, Args: cephfsSetattrArgs(cephSetattrMode|cephSetattrSize, mode, size, 0),
-			Path: mds.MDSFilePath{Ino: fileIno}})
+		first, setattr := head(t, "setattr", mds.Request{Op: mds.OpSetattr, Args: cephfsSetattrArgs(cephSetattrMode|cephSetattrSize, mode, size, 0),
+			Path: mds.FilePath{Ino: fileIno}})
 		if first.Result != 0 || setattr.Target == nil || setattr.Target.Ino != fileIno || setattr.Target.Mode != mode || setattr.Target.Size != size {
 			t.Fatal("setattr reply differs", first.Result, summarizeInode(setattr.Target))
 		}
 		layout := cephfsSetlayoutArgs(plan.ObjectSize, 1, plan.ObjectSize, int32(oracle.DataPool))
-		first, dirLayout := head(t, "setdirlayout", mds.MDSRequest{Op: mds.MDSOpSetDirLayout, Args: layout, Path: mds.MDSFilePath{Ino: subIno}})
+		first, dirLayout := head(t, "setdirlayout", mds.Request{Op: mds.OpSetDirLayout, Args: layout, Path: mds.FilePath{Ino: subIno}})
 		if first.Result != 0 || dirLayout.Target == nil || dirLayout.Target.Ino != subIno {
 			t.Fatal("setdirlayout", first.Result)
 		}
-		first, fileLayout := head(t, "setlayout", mds.MDSRequest{Op: mds.MDSOpSetlayout, Args: layout, Path: mds.MDSFilePath{Ino: layoutIno}})
+		first, fileLayout := head(t, "setlayout", mds.Request{Op: mds.OpSetlayout, Args: layout, Path: mds.FilePath{Ino: layoutIno}})
 		if first.Result != 0 || fileLayout.Target == nil || fileLayout.Target.Ino != layoutIno {
 			t.Fatal("setlayout", first.Result)
 		}
-		if first := send(t, "setlayout of a nonempty file", mds.MDSRequest{Op: mds.MDSOpSetlayout, Args: layout, Path: mds.MDSFilePath{Ino: fileIno}}); first.Result != -39 {
+		if first := send(t, "setlayout of a nonempty file", mds.Request{Op: mds.OpSetlayout, Args: layout, Path: mds.FilePath{Ino: fileIno}}); first.Result != -39 {
 			t.Error("setlayout of a file with a size is not -ENOTEMPTY", first.Result)
 		}
 		n := read(t)
@@ -546,12 +546,12 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		if n.FileStat.Mode != mode || n.FileStat.Size != size {
 			t.Errorf("native statx mode %o size %d, want %o %d", n.FileStat.Mode, n.FileStat.Size, mode, size)
 		}
-		want := mds.MDSFileLayout{StripeUnit: plan.ObjectSize, StripeCount: 1, ObjectSize: plan.ObjectSize, Pool: int32(oracle.DataPool)}
+		want := mds.FileLayout{StripeUnit: plan.ObjectSize, StripeCount: 1, ObjectSize: plan.ObjectSize, Pool: int32(oracle.DataPool)}
 		for _, tc := range []struct {
 			name        string
 			native      nativeMDSCephFSInodeValue
-			wire        mds.MDSFileLayout
-			want        mds.MDSFileLayout
+			wire        mds.FileLayout
+			want        mds.FileLayout
 			inheritance string
 		}{
 			{"directory layout", *n.DirLayout, dirLayout.Target.Layout, want, "@set"},
@@ -569,7 +569,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 
 	t.Run("snapshots_match_native", func(t *testing.T) {
 		a, b := plan.Snapshots[0], plan.Snapshots[1]
-		first, made := snapped(t, "mksnap", mds.MDSRequest{Op: mds.MDSOpMksnap, Args: cephfsMkdirArgs(0o40755), Path: snapPath(a), Data: cephfsSnapPayload(plan.Metadata)})
+		first, made := snapped(t, "mksnap", mds.Request{Op: mds.OpMksnap, Args: cephfsMkdirArgs(0o40755), Path: snapPath(a), Data: cephfsSnapPayload(plan.Metadata)})
 		if first.Result != 0 || !first.IsTarget || made.Target == nil || made.Target.Ino != subIno || made.Target.SnapID == cephfsNoSnap || made.Target.SnapID == 0 {
 			t.Fatal("MKSNAP reply does not name the snapshot inode", first.Result)
 		}
@@ -581,7 +581,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		if len(first.SnapTrace) != 0 {
 			t.Error("MKSNAP reply of a snapshot inode carries a snap trace", len(first.SnapTrace))
 		}
-		var realm mds.MDSSnapRealm
+		var realm mds.SnapRealm
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 			r, ok := agent.realm(subIno)
 			if ok && slices.Contains(r.Snaps, snapID) {
@@ -613,7 +613,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		checkSnapshot(t, "lookupsnap reply", found, n.Snapshots[0])
 		facts["snapshot"] = map[string]any{"id": snapID, "btime": n.Snapshots[0].BTime, "realm": realm}
 
-		if first := send(t, "renamesnap", mds.MDSRequest{Op: mds.MDSOpRenamesnap, Path: snapPath(b), Path2: snapPath(a)}); first.Result != 0 {
+		if first := send(t, "renamesnap", mds.Request{Op: mds.OpRenamesnap, Path: snapPath(b), Path2: snapPath(a)}); first.Result != 0 {
 			t.Fatal("renamesnap", first.Result)
 		}
 		if result, _ := lookupsnap(t, a); result != cephfsErrNoEnt {
@@ -631,10 +631,10 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		checkSnapshot(t, "renamed lookupsnap", renamed, n.Snapshots[0])
 		checkSnapshot(t, "renamed lssnap entry", &listing.Entries[0].Inode, n.Snapshots[0])
 
-		if first := send(t, "rmsnap", mds.MDSRequest{Op: mds.MDSOpRmsnap, Path: snapPath(b)}); first.Result != 0 {
+		if first := send(t, "rmsnap", mds.Request{Op: mds.OpRmsnap, Path: snapPath(b)}); first.Result != 0 {
 			t.Fatal("rmsnap", first.Result)
 		}
-		if first := send(t, "rmsnap absent", mds.MDSRequest{Op: mds.MDSOpRmsnap, Path: snapPath(b)}); first.Result != cephfsErrNoEnt {
+		if first := send(t, "rmsnap absent", mds.Request{Op: mds.OpRmsnap, Path: snapPath(b)}); first.Result != cephfsErrNoEnt {
 			t.Error("removing the absent snapshot is not -ENOENT", first.Result)
 		}
 		if listing := lssnap(t); len(listing.Entries) != 0 {
@@ -652,7 +652,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	t.Run("cleanup_remove_release_close", func(t *testing.T) {
 		// A failed snapshot step may leave a plan snapshot behind.
 		for _, name := range plan.Snapshots {
-			if first := send(t, "cleanup rmsnap "+name, mds.MDSRequest{Op: mds.MDSOpRmsnap, Path: snapPath(name)}); first.Result != 0 && first.Result != cephfsErrNoEnt {
+			if first := send(t, "cleanup rmsnap "+name, mds.Request{Op: mds.OpRmsnap, Path: snapPath(name)}); first.Result != 0 && first.Result != cephfsErrNoEnt {
 				t.Fatal("cleanup rmsnap", name, first.Result)
 			}
 		}
@@ -661,10 +661,10 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 			base uint64
 			name string
 		}{
-			{mds.MDSOpUnlink, dirIno, plan.File}, {mds.MDSOpUnlink, dirIno, plan.LayoutFile}, {mds.MDSOpRmdir, dirIno, plan.Sub},
-			{mds.MDSOpRmdir, ownedIno, plan.Dir}, {mds.MDSOpRmdir, 1, oracle.Plan.Directory},
+			{mds.OpUnlink, dirIno, plan.File}, {mds.OpUnlink, dirIno, plan.LayoutFile}, {mds.OpRmdir, dirIno, plan.Sub},
+			{mds.OpRmdir, ownedIno, plan.Dir}, {mds.OpRmdir, 1, oracle.Plan.Directory},
 		} {
-			if first, _ := head(t, "remove "+step.name, mds.MDSRequest{Op: step.op, Path: mds.MDSFilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
+			if first, _ := head(t, "remove "+step.name, mds.Request{Op: step.op, Path: mds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
 				t.Fatal("remove", step.name, first.Result)
 			}
 		}
@@ -681,7 +681,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		closing, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err = session.Close(closing)
 		cancel()
-		if err != nil || session.Status().State != mds.MDSSessionClosed {
+		if err != nil || session.Status().State != mds.SessionClosed {
 			t.Fatal("inode-request close unconfirmed", err)
 		}
 		if observe(t) != nil {

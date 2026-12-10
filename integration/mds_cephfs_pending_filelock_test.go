@@ -12,13 +12,13 @@ import (
 type pendingFlockWait struct {
 	Safe              bool
 	Started, Finished time.Time
-	Reply             *mds.MDSReply
+	Reply             *mds.Reply
 	Error             string `json:",omitempty"`
 }
 
 type pendingFlockRequest struct {
 	Name               string
-	Request            mds.MDSRequest
+	Request            mds.Request
 	Selected, Admitted time.Time
 	Transaction        uint64
 	SubmitError        string `json:",omitempty"`
@@ -30,9 +30,9 @@ type pendingFlockEvidence struct {
 	Source                      string
 	Observation                 string
 	Ino, GlobalID               uint64
-	BeforeSession, AfterSession mds.MDSSessionStatus
+	BeforeSession, AfterSession mds.SessionStatus
 	ResumesBefore, ResumesAfter uint64
-	BeforeInode, AfterInode     *mds.MDSInodeStat
+	BeforeInode, AfterInode     *mds.InodeStat
 	NativeBefore                *nativeMDSCephFSFlockState
 	NativeBeforeSource          string
 	NativeAfter                 *nativeMDSCephFSReceipt
@@ -46,7 +46,7 @@ type pendingFlockEvidence struct {
 // later reply of that same call. It does not observe an MDS waiting_locks
 // entry or the server's wait branch before the local deadline. Messenger
 // resumption is reported separately from application resubmission.
-func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MDSConnection, s *mds.MDSSession,
+func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Connection, s *mds.Session,
 	agent *cephfsCapAgent, control *mdsCephFSControl, ino uint64, epoch uint32, facts map[string]any) {
 	t.Helper()
 	e := &pendingFlockEvidence{Source: mdsFreshSource,
@@ -61,9 +61,9 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 	copyNative := *previousNative
 	e.NativeBefore = &copyNative
 
-	request := func(name string, r mds.MDSRequest, admission context.Context) (*mds.MDSRequestCall, *pendingFlockRequest, error) {
+	request := func(name string, r mds.Request, admission context.Context) (*mds.RequestCall, *pendingFlockRequest, error) {
 		r.MDSMapEpoch = epoch
-		r.Path = mds.MDSFilePath{Ino: ino}
+		r.Path = mds.FilePath{Ino: ino}
 		step := &pendingFlockRequest{Name: name, Request: r, Selected: time.Now()}
 		e.Requests = append(e.Requests, step)
 		call, err := s.Submit(admission, r)
@@ -74,9 +74,9 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 		step.Admitted, step.Transaction = time.Now(), call.Transaction()
 		return call, step, nil
 	}
-	wait := func(call *mds.MDSRequestCall, step *pendingFlockRequest, local context.Context, safe bool) (mds.MDSReply, error) {
+	wait := func(call *mds.RequestCall, step *pendingFlockRequest, local context.Context, safe bool) (mds.Reply, error) {
 		w := pendingFlockWait{Safe: safe, Started: time.Now()}
-		var reply mds.MDSReply
+		var reply mds.Reply
 		var err error
 		if safe {
 			reply, err = call.WaitSafe(local)
@@ -101,7 +101,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 		step.Waits = append(step.Waits, w)
 		return reply, err
 	}
-	complete := func(name string, r mds.MDSRequest) mds.MDSReply {
+	complete := func(name string, r mds.Request) mds.Reply {
 		t.Helper()
 		call, step, err := request(name, r, ctx)
 		if err != nil {
@@ -119,7 +119,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 	// timeout re-waits that call; it never creates another unlock request.
 	type chosenUnlock struct {
 		selected bool
-		call     *mds.MDSRequestCall
+		call     *mds.RequestCall
 		step     *pendingFlockRequest
 		err      error
 	}
@@ -129,7 +129,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 		defer cancel()
 		if !choice.selected {
 			choice.selected = true
-			choice.call, choice.step, choice.err = request(name, mds.MDSRequest{Op: mds.MDSOpSetFileLock,
+			choice.call, choice.step, choice.err = request(name, mds.Request{Op: mds.OpSetFileLock,
 				Args: cephfsFlockArgs(cephFlockUnlock, owner)}, bounded)
 		}
 		if choice.call == nil {
@@ -142,7 +142,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 		return err
 	}
 	ownerB := cephFlockGoOwner + 1
-	var bCall *mds.MDSRequestCall
+	var bCall *mds.RequestCall
 	var bStep *pendingFlockRequest
 	var aAttempted, aReleased, bResolved, bGranted, bReleased bool
 	agent.open(ino, cephFileModeRDWR)
@@ -187,24 +187,24 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 		e.AfterSession, e.ResumesAfter = s.Status(), conn.Resumes()
 		e.CleanupComplete = len(e.CleanupErrors) == 0 && (!aAttempted || aReleased) && (bCall == nil || bResolved) && (!bGranted || bReleased)
 	})
-	openedReply := complete("pending-flock-open", mds.MDSRequest{Op: mds.MDSOpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0)})
+	openedReply := complete("pending-flock-open", mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0)})
 	before, err := openedReply.DecodeTrace()
 	if err != nil || before.Target == nil || before.Target.Ino != ino {
 		t.Fatal("pending flock OPEN omitted the owned inode", err)
 	}
 	e.BeforeInode = before.Target
 	aAttempted = true
-	complete("pending-flock-acquire-a", mds.MDSRequest{Op: mds.MDSOpSetFileLock, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
+	complete("pending-flock-acquire-a", mds.Request{Op: mds.OpSetFileLock, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
 	bArgs := cephfsFlockArgs(cephFlockExclusive, ownerB)
 	bArgs[34] = 1 // wait on conflict; only the following local wait expires.
-	bCall, bStep, err = request("pending-flock-acquire-b-once", mds.MDSRequest{Op: mds.MDSOpSetFileLock, Args: bArgs}, ctx)
+	bCall, bStep, err = request("pending-flock-acquire-b-once", mds.Request{Op: mds.OpSetFileLock, Args: bArgs}, ctx)
 	if err != nil {
 		t.Fatal("pending B Submit", err)
 	}
 	originalTID := bCall.Transaction()
 	// This reply proves progress of an application request queued after B on
 	// the same ordered writer, not direct observation of the MDS wait queue.
-	complete("pending-flock-getattr-barrier", mds.MDSRequest{Op: mds.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
+	complete("pending-flock-getattr-barrier", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
 	local, cancel := context.WithTimeout(ctx, time.Duration(e.WaitTimeoutMillis)*time.Millisecond)
 	_, err = wait(bCall, bStep, local, false)
 	cancel()
@@ -222,7 +222,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 	if err != nil || !bGranted || bCall.Transaction() != originalTID || reply.Transaction != originalTID {
 		t.Fatal("original B call did not receive its late grant", reply, err)
 	}
-	query := complete("pending-flock-query-b", mds.MDSRequest{Op: mds.MDSOpGetFileLock,
+	query := complete("pending-flock-query-b", mds.Request{Op: mds.OpGetFileLock,
 		Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
 	lock, err := cephfsDecodeFilelock(query.Extra)
 	if err != nil || lock != (cephfsFilelock{Client: e.GlobalID, Owner: ownerB, Type: cephFlockExclusive}) {
@@ -242,7 +242,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.MD
 		p.Owner != cephFlockNativeOwner || p.ElapsedNS <= 0 || p.Before != p.After || p.Before != *e.NativeBefore {
 		t.Fatal("pending flock left a native conflict or changed the file", native.Native, native.Mutation)
 	}
-	afterReply := complete("pending-flock-getattr-after", mds.MDSRequest{Op: mds.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
+	afterReply := complete("pending-flock-getattr-after", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
 	after, err := afterReply.DecodeTrace()
 	e.AfterInode = after.Target
 	if err != nil || after.Target == nil || after.Target.Ino != ino || after.Target.Size != e.BeforeInode.Size ||

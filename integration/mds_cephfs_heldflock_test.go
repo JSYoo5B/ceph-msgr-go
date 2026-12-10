@@ -18,7 +18,7 @@ import (
 
 // Held whole-file FLOCK across an owned MDS restart (issue #10). The blob
 // builder and probe checks below are test-only consumer code: the product
-// carries MDSCapReconnect.Flock as opaque bytes and implements no lock policy.
+// carries mds.CapReconnect.Flock as opaque bytes and implements no lock policy.
 
 // cephfsFilelockBlob builds the Client::_encode_filelocks layout that
 // Server::recover_filelocks decodes: a u32 fcntl count and that many
@@ -485,7 +485,7 @@ func TestCephFSSharedFlockRecipeBlobAndChecks(t *testing.T) {
 			kind, op = cephFlockUnlock, "unlock"
 		}
 		h.acceptFlock(sharedHeldFlock.callName(op, i%len(held)), l, kind)(uint64(10 + i))
-		h.settleFlock(mds.MDSReply{}, nil)
+		h.settleFlock(mds.Reply{}, nil)
 	}
 	if err := heldFlockCallsExact(h.Calls, held); err != nil || h.SetFileLockSubmissions != 4 {
 		t.Fatal("the shared recipe's SETFILELOCK calls were refused", err, h.Calls)
@@ -511,24 +511,24 @@ func TestCephFSSharedFlockRecipeBlobAndChecks(t *testing.T) {
 	}
 	// The common request ledger: the four hooked calls among other requests,
 	// and a SETFILELOCK that was refused by Submit (no TID).
-	ledger := []*recoveryRequestEvidence{{Op: mds.MDSOpCreate, Transaction: 3}}
+	ledger := []*recoveryRequestEvidence{{Op: mds.OpCreate, Transaction: 3}}
 	for _, c := range h.Calls {
-		ledger = append(ledger, &recoveryRequestEvidence{Op: mds.MDSOpSetFileLock, Transaction: c.TID}, &recoveryRequestEvidence{Op: mds.MDSOpGetFileLock, Transaction: c.TID + 100})
+		ledger = append(ledger, &recoveryRequestEvidence{Op: mds.OpSetFileLock, Transaction: c.TID}, &recoveryRequestEvidence{Op: mds.OpGetFileLock, Transaction: c.TID + 100})
 	}
-	ledger = append(ledger, &recoveryRequestEvidence{Op: mds.MDSOpSetFileLock}, &recoveryRequestEvidence{Op: mds.MDSOpCreate, Transaction: 3, ResubmittedFrom: 3})
+	ledger = append(ledger, &recoveryRequestEvidence{Op: mds.OpSetFileLock}, &recoveryRequestEvidence{Op: mds.OpCreate, Transaction: 3, ResubmittedFrom: 3})
 	if err := heldFlockLedgerMatches(ledger, h.Calls); err != nil {
 		t.Fatal(err)
 	}
 	for name, edited := range map[string][]*recoveryRequestEvidence{
 		// An extra accepted lock request outside the hooked call sites, as
 		// a plain submitFirst would record it.
-		"extra submission": slices.Insert(slices.Clone(ledger), 4, &recoveryRequestEvidence{Op: mds.MDSOpSetFileLock, Transaction: 77}),
+		"extra submission": slices.Insert(slices.Clone(ledger), 4, &recoveryRequestEvidence{Op: mds.OpSetFileLock, Transaction: 77}),
 		"missing call": slices.DeleteFunc(slices.Clone(ledger), func(r *recoveryRequestEvidence) bool {
-			return r.Op == mds.MDSOpSetFileLock && r.Transaction == h.Calls[1].TID
+			return r.Op == mds.OpSetFileLock && r.Transaction == h.Calls[1].TID
 		}),
 		"other TID": func() []*recoveryRequestEvidence {
 			c := slices.Clone(ledger)
-			c[1] = &recoveryRequestEvidence{Op: mds.MDSOpSetFileLock, Transaction: 78}
+			c[1] = &recoveryRequestEvidence{Op: mds.OpSetFileLock, Transaction: 78}
 			return c
 		}(),
 		"reordered": func() []*recoveryRequestEvidence {
@@ -543,7 +543,7 @@ func TestCephFSSharedFlockRecipeBlobAndChecks(t *testing.T) {
 	}
 	var failed heldFlockEvidence
 	failed.acceptFlock("flock-shared-acquire-owner-0", held[0], cephFlockShared)(7)
-	failed.settleFlock(mds.MDSReply{}, errors.New("lost"))
+	failed.settleFlock(mds.Reply{}, errors.New("lost"))
 	if failed.SetFileLockSubmissions != 1 || failed.Calls[0].TID != 7 || failed.Calls[0].Outcome != "wait error: lost" {
 		t.Fatal("an accepted SETFILELOCK whose wait failed was not recorded with its TID", failed.Calls)
 	}
@@ -664,7 +664,7 @@ func heldFlockLedgerMatches(requests []*recoveryRequestEvidence, calls []heldFlo
 	for _, r := range requests {
 		// A reconnect resubmission keeps the TID of its original call and is
 		// not a new submission (heldLockResubmissions checks it).
-		if r.Op == mds.MDSOpSetFileLock && r.Transaction != 0 && r.ResubmittedFrom == 0 {
+		if r.Op == mds.OpSetFileLock && r.Transaction != 0 && r.ResubmittedFrom == 0 {
 			tids = append(tids, r.Transaction)
 		}
 	}
@@ -679,7 +679,7 @@ func heldFlockLedgerMatches(requests []*recoveryRequestEvidence, calls []heldFlo
 }
 
 // settleFlock records the outcome of the wait for the last accepted call.
-func (h *heldFlockEvidence) settleFlock(reply mds.MDSReply, err error) {
+func (h *heldFlockEvidence) settleFlock(reply mds.Reply, err error) {
 	c := &h.Calls[len(h.Calls)-1]
 	c.Outcome = "reply result " + strconv.FormatInt(int64(reply.Result), 10)
 	if err != nil {

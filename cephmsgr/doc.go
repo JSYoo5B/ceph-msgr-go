@@ -7,28 +7,28 @@
 // verification status.
 //
 // The functions of this package take the control.Client that owns the
-// connection: OpenMDS, WatchFSMapUser, WatchMDSMaps and MDSClientFeatures.
+// connection: mds.Open, WatchFSMapUser, mds.WatchMaps and mds.ClientFeatures.
 // The context that opens an MDS or MDS session handle bounds only that setup;
 // the handle lives until its own Close, control.Client.Close or a terminal
 // failure it reports. Any other context bounds only the call that receives
 // it, with one exception: the context of a map watch (WatchFSMapUser,
-// WatchMDSMaps) also bounds the returned MON subscription stream. A closed
+// mds.WatchMaps) also bounds the returned MON subscription stream. A closed
 // stream keeps an earlier terminal cause, such as an overflow or a source
 // failure, instead of its closed error.
 //
 // A daemon command that fails after its transmission started returns a
 // messenger.OutcomeUnknownError: the daemon may have executed it, and the
 // client never sends it again on its own. CephFS MDS requests separate three
-// cases. MDSSession.Submit returns once the request is queued, and the
-// context of MDSRequestCall.Wait or WaitSafe bounds only that wait: it returns
+// cases. mds.Session.Submit returns once the request is queued, and the
+// context of mds.RequestCall.Wait or WaitSafe bounds only that wait: it returns
 // the bare context error while the call stays pending and can be waited on
 // again. On a resumable MDS connection, Messenger resume retransmits
 // unacknowledged frames of the same session with their original sequence and
 // transaction ID; that is delivery of the same request, not a new one. Sending
-// a request again (MDSSession.ResubmitForwarded after a forward) is always an
+// a request again (mds.Session.ResubmitForwarded after a forward) is always an
 // explicit caller action. Only loss of the pending call, when the session ends
 // before its reply, resolves it with a messenger.OutcomeUnknownError. Methods
-// with other outcome rules, such as MDSSession.SendCaps, document them.
+// with other outcome rules, such as mds.Session.SendCaps, document them.
 //
 // The errors of the control API, such as control.ErrManagerChanged, are
 // package control's, and those of the OSD connections are package

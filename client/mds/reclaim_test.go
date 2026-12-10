@@ -23,10 +23,10 @@ func mdsReclaimReplyMessage(result int32, epoch uint32, addrs ...ceph.Address) m
 	return message.Message{Type: ceph.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
-func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *MDSConnection, peer *mdsTestPeer, uuid string) *MDSSession {
+func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *Connection, peer *mdsTestPeer, uuid string) *Session {
 	t.Helper()
 	peer.sessions.Store(true)
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{Metadata: map[string]string{"entity_id": "test", "uuid": uuid}, RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{Metadata: map[string]string{"entity_id": "test", "uuid": uuid}, RenewInterval: time.Hour})
 	if request := peer.next(t); request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
@@ -45,13 +45,13 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	s := mdsOpenUUIDSession(t, ctx, m, peer, "own-uuid")
 	target := ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.8:0")}
 	done := make(chan struct {
-		r MDSReclaimReply
+		r ReclaimReply
 		e error
 	}, 1)
 	go func() {
 		r, e := s.Reclaim(ctx, "victim-uuid")
 		done <- struct {
-			r MDSReclaimReply
+			r ReclaimReply
 			e error
 		}{r, e}
 	}()
@@ -60,7 +60,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	if err != nil || sent.Type != ceph.ClientReclaimMessage || !bytes.Equal(sent.Front, wantFront.Front) || sent.Version != 1 || sent.Transaction != 0 {
 		t.Fatalf("reclaim wire %+v", sent)
 	}
-	if _, err := s.Reclaim(ctx, "second"); !errors.Is(err, ErrMDSReclaimPending) {
+	if _, err := s.Reclaim(ctx, "second"); !errors.Is(err, ErrReclaimPending) {
 		t.Fatal("a second concurrent reclaim was admitted", err)
 	}
 	peer.send(t, mdsReclaimReplyMessage(0, 55, target))
@@ -68,7 +68,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	if got.e != nil || got.r.Result != 0 || got.r.Epoch != 55 || len(got.r.Addresses) != 1 || got.r.Addresses[0].Nonce != 77 || got.r.Addresses[0].Endpoint != target.Endpoint {
 		t.Fatalf("reply %+v %v", got.r, got.e)
 	}
-	if s.Status().State != MDSSessionOpen {
+	if s.Status().State != SessionOpen {
 		t.Fatal("reclaim changed the session state", s.Status().State)
 	}
 	if err := s.FinishReclaim(ctx); err != nil {
@@ -89,7 +89,7 @@ func TestMDSReclaimRefusalsAndUnknownOutcomes(t *testing.T) {
 			t.Fatal("invalid uuid accepted", name)
 		}
 	}
-	if _, err := s.Reclaim(ctx, "own-uuid"); !errors.Is(err, ErrMDSReclaimSelf) {
+	if _, err := s.Reclaim(ctx, "own-uuid"); !errors.Is(err, ErrReclaimSelf) {
 		t.Fatal("self reclaim accepted", err)
 	}
 	// An unanswered reclaim whose wait is cancelled is an unknown outcome; its
@@ -105,15 +105,15 @@ func TestMDSReclaimRefusalsAndUnknownOutcomes(t *testing.T) {
 	}
 	peer.send(t, mdsReclaimReplyMessage(0, 1))
 	deadline := time.Now().Add(time.Second)
-	for s.Status().State != MDSSessionOpen && time.Now().Before(deadline) {
+	for s.Status().State != SessionOpen && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if s.Status().State != MDSSessionOpen {
+	if s.Status().State != SessionOpen {
 		t.Fatal("a late reclaim reply ended the session", s.Status().State, s.Err())
 	}
 	// The abandoned reclaim's reply cannot be told from a new one's, so the
 	// session refuses further reclaims instead of risking a mismatched answer.
-	if _, err := s.Reclaim(ctx, "victim"); !errors.Is(err, ErrMDSReclaimUncertain) {
+	if _, err := s.Reclaim(ctx, "victim"); !errors.Is(err, ErrReclaimUncertain) {
 		t.Fatal("a reclaim after an abandoned one was admitted", err)
 	}
 	if err := s.FinishReclaim(ctx); err != nil {
@@ -134,13 +134,13 @@ func TestMDSReclaimMalformedReplyEndsTheSession(t *testing.T) {
 	if err := <-waiting; !errors.As(err, &unknown) {
 		t.Fatal("malformed reply did not end the reclaim as unknown", err)
 	}
-	mdsWaitState(t, s, MDSSessionLost)
+	mdsWaitState(t, s, SessionLost)
 }
 
 func TestMDSReclaimRequiresAnOpenSessionWithTheFeature(t *testing.T) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	peer.sessions.Store(true)
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{Metadata: map[string]string{"entity_id": "test"}, RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{Metadata: map[string]string{"entity_id": "test"}, RenewInterval: time.Hour})
 	peer.next(t)
 	// An OPEN advertising only the low features lacks RECLAIM_CLIENT.
 	open := mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true)
@@ -151,10 +151,10 @@ func TestMDSReclaimRequiresAnOpenSessionWithTheFeature(t *testing.T) {
 		t.Fatal(got.err)
 	}
 	s := got.session
-	if _, err := s.Reclaim(ctx, "victim"); !errors.Is(err, ErrMDSReclaimUnsupported) {
+	if _, err := s.Reclaim(ctx, "victim"); !errors.Is(err, ErrReclaimUnsupported) {
 		t.Fatal("reclaim sent to an MDS without RECLAIM_CLIENT", err)
 	}
-	if err := s.FinishReclaim(ctx); !errors.Is(err, ErrMDSReclaimUnsupported) {
+	if err := s.FinishReclaim(ctx); !errors.Is(err, ErrReclaimUnsupported) {
 		t.Fatal("finish sent to an MDS without RECLAIM_CLIENT", err)
 	}
 }

@@ -81,7 +81,7 @@ type cephfsOutcomesState struct {
 	Images    map[uint64][]byte
 	Versions  [2]uint64
 	Committed uint64
-	MTime     mds.MDSTime
+	MTime     mds.Time
 }
 
 // cephfsWritersCommittedEnd is the size the writers' metadata flushes may

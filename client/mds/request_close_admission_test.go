@@ -42,15 +42,15 @@ func mdsAdmissionAwait(t *testing.T, done <-chan struct{}) {
 	}
 }
 
-func mdsAdmissionSession(t *testing.T) (*clientRef, *MDSSession) {
+func mdsAdmissionSession(t *testing.T) (*clientRef, *Session) {
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
 	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
 	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
-	m := &MDSConnection{client: c, session: transport}
-	s := &MDSSession{conn: m, state: MDSSessionOpen, changed: make(chan struct{}), done: make(chan struct{}),
-		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
+	m := &Connection{client: c, session: transport}
+	s := &Session{conn: m, state: SessionOpen, changed: make(chan struct{}), done: make(chan struct{}),
+		open: SessionOpenInfo{SupportedFeatures: CephFSClientFeatures()}}
 	m.cephfs = s
 	return c, s
 }
@@ -62,19 +62,19 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 	defer cancel()
 	ctx := mdsAdmissionObserve(base)
 	type result struct {
-		call *MDSRequestCall
+		call *RequestCall
 		err  error
 	}
 	resultCh := make(chan result, 1)
 	go func() {
-		call, err := s.Submit(ctx, MDSRequest{Op: MDSOpSetFileLock})
+		call, err := s.Submit(ctx, Request{Op: OpSetFileLock})
 		resultCh <- result{call, err}
 	}()
 	mdsAdmissionAwait(t, ctx.entered)
 	closeCtx, stop := context.WithTimeout(base, 20*time.Millisecond)
 	err := s.Close(closeCtx) // No writer: CLOSE is queued, but never answered.
 	stop()
-	if !errors.Is(err, context.DeadlineExceeded) || s.Status().State != MDSSessionClosing {
+	if !errors.Is(err, context.DeadlineExceeded) || s.Status().State != SessionClosing {
 		t.Fatal("Close did not establish the closing boundary", err, s.Status())
 	}
 	<-c.core.Calls // A completes after CLOSE admission.
@@ -86,7 +86,7 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 		// Leave the pre-fix reproducer bounded and release any wrongly admitted call.
 		s.mu.Lock()
 		if got.call != nil {
-			s.resolveLocked(got.call, ErrMDSSessionClosed)
+			s.resolveLocked(got.call, ErrSessionClosed)
 		}
 		tracked := len(s.requests)
 		s.mu.Unlock()
@@ -109,7 +109,7 @@ func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 	s.mu.Lock()
 	selected, state := s.closeSent, s.state
 	s.mu.Unlock()
-	if selected || state != MDSSessionOpen {
+	if selected || state != SessionOpen {
 		t.Error("Close selected REQUEST_CLOSE while an earlier tracked request still awaited queue admission", selected, state)
 	}
 	cancelClose()
@@ -134,7 +134,7 @@ func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 	s.mu.Lock()
 	tracked, selected, state := len(s.requests), s.closeSent, s.state
 	s.mu.Unlock()
-	if tracked != 0 || len(c.core.Calls) != 0 || selected || state != MDSSessionOpen {
+	if tracked != 0 || len(c.core.Calls) != 0 || selected || state != SessionOpen {
 		t.Fatal("canceled admission left a slot, close selection or session transition", tracked, len(c.core.Calls), selected, state)
 	}
 }
@@ -155,7 +155,7 @@ func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 	base, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	observed := mdsAdmissionObserve(base)
 	result := make(chan error, 1)
-	go func() { _, err := s.Submit(observed, MDSRequest{Op: MDSOpGetattr}); result <- err }()
+	go func() { _, err := s.Submit(observed, Request{Op: OpGetattr}); result <- err }()
 	mdsAdmissionAwait(t, observed.entered)
 	// The shared-slot select may be the first boundary; wait for registration
 	// to prove the failed Close did not prevent a new request from entering.
@@ -164,7 +164,7 @@ func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 		s.mu.Lock()
 		tracked, selected, state := len(s.requests), s.closeSent, s.state
 		s.mu.Unlock()
-		if tracked == 1 && !selected && state == MDSSessionOpen {
+		if tracked == 1 && !selected && state == SessionOpen {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -204,7 +204,7 @@ func TestMDSCloseGateWaitDoesNotBlockSessionLoss(t *testing.T) {
 	mdsAdmissionAwait(t, resolved)
 	select {
 	case err := <-closeResult:
-		if !errors.Is(err, loss) || !errors.Is(err, ErrMDSSessionActive) {
+		if !errors.Is(err, loss) || !errors.Is(err, ErrSessionActive) {
 			t.Error("Close lost the terminal cause while waiting for admission", err)
 		}
 	case <-time.After(time.Second):
@@ -251,13 +251,13 @@ func TestMDSAdmissionConfirmedClosePreservesOtherOwners(t *testing.T) {
 			}()
 			mdsAdmissionAwait(t, ctx.entered)
 			// Exercise the actual CLOSE handler rather than inventing terminal
-			// state: it stores ErrMDSSessionClosed and wakes admission waiters.
+			// state: it stores ErrSessionClosed and wakes admission waiters.
 			if err := s.dispatch(mdsproto.ClientSession{Op: mdsproto.SessionClose}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			select {
 			case err := <-result:
-				if !errors.Is(err, ErrMDSSessionClosed) {
+				if !errors.Is(err, ErrSessionClosed) {
 					t.Error("confirmed CLOSE became successful admission", err)
 				}
 			case <-base.Done():

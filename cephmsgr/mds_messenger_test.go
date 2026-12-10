@@ -299,7 +299,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 	edited := *in
 	edited.Generation = 9
-	reply := MDSPeerOutbound{Content: &MDSPeerContent{FindInoReply: &MDSFindInoReply{RequestTID: 7, Path: mds.MDSFilePath{Ino: 1, Path: "dir/file"}}}}
+	reply := MDSPeerOutbound{Content: &MDSPeerContent{FindInoReply: &MDSFindInoReply{RequestTID: 7, Path: mds.FilePath{Ino: 1, Path: "dir/file"}}}}
 	if _, err := edited.Reply(bounded(t), reply); err != nil {
 		t.Fatal(err)
 	}
@@ -696,14 +696,14 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 
 // startMDSServer starts mds.a holding rank 0, the target the Go client
 // checks its SERVER_IDENT against.
-func startMDSServer(t *testing.T) (*mdsNode, mds.MDSTarget) {
+func startMDSServer(t *testing.T) (*mdsNode, mds.Target) {
 	t.Helper()
 	bound, addresses := listenMDS(t, 31)
 	n := startMDSNode(t, "a", 50, addresses, bound, nil)
 	if err := n.daemon.SetMessengerName(0); err != nil {
 		t.Fatal(err)
 	}
-	return n, mds.MDSTarget{FilesystemID: 7, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", addresses[0].Endpoint, addresses[0].Nonce)}
+	return n, mds.Target{FilesystemID: 7, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", addresses[0].Endpoint, addresses[0].Nonce)}
 }
 
 var mdsTestOpenFeatures = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
@@ -712,7 +712,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	n, target := startMDSServer(t)
 	c := mdsMessengerClient(t, true)
 	ctx := bounded(t)
-	m, err := mds.OpenMDS(ctx, c, target)
+	m, err := mds.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,8 +733,8 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 
 	// Session open: the client's REQUEST_OPEN is decoded with the session's
 	// features and answered by OPEN on the generation it arrived in.
-	pending := clienttest.Go(func() (*mds.MDSSession, error) {
-		return m.OpenSession(ctx, mds.MDSSessionOptions{RenewInterval: time.Hour})
+	pending := clienttest.Go(func() (*mds.Session, error) {
+		return m.OpenSession(ctx, mds.SessionOptions{RenewInterval: time.Hour})
 	})
 	in := nextClient(t, s)
 	if in.Session == nil || in.Session.Op != mdsproto.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
@@ -753,15 +753,15 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	}
 
 	// A request answered by its TID.
-	call, err := opened.Value.Submit(ctx, mds.MDSRequest{Op: mds.MDSOpGetattr, Path: mds.MDSFilePath{Ino: 1}})
+	call, err := opened.Value.Submit(ctx, mds.Request{Op: mds.OpGetattr, Path: mds.FilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	in = nextClient(t, s)
-	if in.Request == nil || in.Request.Op != mds.MDSOpGetattr || in.Transaction != call.Transaction() {
+	if in.Request == nil || in.Request.Op != mds.OpGetattr || in.Transaction != call.Transaction() {
 		t.Fatalf("request %+v", in)
 	}
-	if _, err := in.Reply(ctx, MDSClientOutbound{TID: in.Transaction, Reply: &MDSClientReply{ReplyHead: MDSReplyHead{Op: mds.MDSOpGetattr, Result: -2, Safe: true}}}); err != nil {
+	if _, err := in.Reply(ctx, MDSClientOutbound{TID: in.Transaction, Reply: &MDSClientReply{ReplyHead: MDSReplyHead{Op: mds.OpGetattr, Result: -2, Safe: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := call.WaitSafe(ctx); err != nil || reply.Result != -2 {
@@ -771,7 +771,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	// A broken transport: the session stays in standby and the client
 	// resumes it; its next request is delivered once in generation 1.
 	s.Break()
-	call, err = opened.Value.Submit(ctx, mds.MDSRequest{Op: mds.MDSOpGetattr, Path: mds.MDSFilePath{Ino: 2}})
+	call, err = opened.Value.Submit(ctx, mds.Request{Op: mds.OpGetattr, Path: mds.FilePath{Ino: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +779,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if in.Request == nil || in.Request.Path.Ino != 2 || in.Generation != 1 || in.Transaction != call.Transaction() {
 		t.Fatalf("request after the break %+v", in)
 	}
-	if _, err := in.Reply(ctx, MDSClientOutbound{TID: in.Transaction, Reply: &MDSClientReply{ReplyHead: MDSReplyHead{Op: mds.MDSOpGetattr, Safe: true}}}); err != nil {
+	if _, err := in.Reply(ctx, MDSClientOutbound{TID: in.Transaction, Reply: &MDSClientReply{ReplyHead: MDSReplyHead{Op: mds.OpGetattr, Safe: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := call.WaitSafe(ctx); err != nil || reply.Result != 0 {
@@ -794,7 +794,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 
 	// ceph tell mds.<rank> over the CLIENT session.
 	type result struct {
-		r   mds.MDSCommandResult
+		r   mds.CommandResult
 		err error
 	}
 	done := make(chan result, 1)
@@ -843,7 +843,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	n, target := startMDSServer(t)
 	c := mdsMessengerClient(t, true)
 	ctx := bounded(t)
-	m, err := mds.OpenMDS(ctx, c, target)
+	m, err := mds.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -869,8 +869,8 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if check(v5, 1) != nil || check(v3, 1) != nil {
 		t.Fatal("a reconnect checked before any OPEN", check(v5, 1), check(v3, 1))
 	}
-	pending := clienttest.Go(func() (*mds.MDSSession, error) {
-		return m.OpenSession(ctx, mds.MDSSessionOptions{RenewInterval: time.Hour})
+	pending := clienttest.Go(func() (*mds.Session, error) {
+		return m.OpenSession(ctx, mds.SessionOptions{RenewInterval: time.Hour})
 	})
 	in := nextClient(t, s)
 	if _, err := in.Reply(ctx, MDSClientOutbound{Session: &MDSSessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}); err != nil {
@@ -1043,7 +1043,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	bound, addresses := listenMDS(t, 32)
 	closed := startMDSNode(t, "d", 53, addresses, bound, func(o *MDSMessengerOptions) { o.AuthorizeClient = nil })
 	closed.daemon.SetMessengerName(0)
-	if _, err := mds.OpenMDS(bounded(t), mdsMessengerClient(t, true), mds.MDSTarget{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
+	if _, err := mds.Open(bounded(t), mdsMessengerClient(t, true), mds.Target{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
 		t.Fatal("client admitted without AuthorizeClient")
 	}
 	if r, err := closed.messenger.NextRefusal(bounded(t), 0); err != nil || !r.Refused || !errors.Is(r.Err, ErrMDSPeerDenied) || r.Entity != "client.test" {
@@ -1055,11 +1055,11 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	bound, addresses = listenMDS(t, 33)
 	limited := startMDSNode(t, "e", 54, addresses, bound, func(o *MDSMessengerOptions) { o.MaxClients, o.MaxPendingClients = 2, 1 })
 	limited.daemon.SetMessengerName(0)
-	target = mds.MDSTarget{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/33", addresses[0].Endpoint)}
+	target = mds.Target{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/33", addresses[0].Endpoint)}
 	var after uint64
 	admit := func(want bool) {
 		t.Helper()
-		_, err := mds.OpenMDS(bounded(t), mdsMessengerClient(t, true), target)
+		_, err := mds.Open(bounded(t), mdsMessengerClient(t, true), target)
 		if want {
 			if err != nil {
 				t.Fatal(err)

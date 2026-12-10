@@ -310,7 +310,7 @@ func (c *mdsRoleConsumer) until(t *testing.T, ctx context.Context, what string, 
 }
 
 // lastSelf is the own entry of the newest MDSMap the daemon received.
-func (c *mdsRoleConsumer) lastSelf() (*mds.MDSMapDaemon, bool) {
+func (c *mdsRoleConsumer) lastSelf() (*mds.MapDaemon, bool) {
 	if len(c.maps) == 0 {
 		return nil, false
 	}

@@ -169,7 +169,7 @@ type charmapReply struct {
 // session lacking a newly required bit is evicted only by an incarnation in
 // reconnect or later. The new incarnation reads the requirement on its
 // first MDSMap, OPENs the opt-in reconnect and answers the held session's
-// reconnect with CLOSE (ErrMDSSessionReconnectDenied); its log names the
+// reconnect with CLOSE (mds.ErrSessionReconnectDenied); its log names the
 // missing bit 22 as the reason, and the denied session is gone from the
 // native session map once the reconnect phase ends.
 //
@@ -218,28 +218,28 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		t.Fatal("charmap oracle, native caps or closed plan differs")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
-	target := func(d nativeMDSCephFSDaemon) mds.MDSTarget {
-		return mds.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
+	target := func(d nativeMDSCephFSDaemon) mds.Target {
+		return mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
 	}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
 	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap = true, true, true })
 	snap := client.Snapshot()
 	nativeControl.goGIDs[snap.GlobalID] = true
-	if !bytes.Equal(mds.MDSClientFeatures(client), mds.MDSCephFSCharmapClientFeatures()) {
-		t.Fatal("the opt-in client does not declare the charmap bitset", mds.MDSClientFeatures(client))
+	if !bytes.Equal(mds.ClientFeatures(client), mds.CephFSCharmapClientFeatures()) {
+		t.Fatal("the opt-in client does not declare the charmap bitset", mds.ClientFeatures(client))
 	}
 	metadata := func(role string) map[string]string {
 		return map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-" + role, "root": "/"}
 	}
-	options := mds.MDSSessionOptions{Metadata: metadata("charmap"), RenewInterval: 2 * time.Second, MaxEvents: 1024}
-	var connection *mds.MDSConnection
-	var session *mds.MDSSession
+	options := mds.SessionOptions{Metadata: metadata("charmap"), RenewInterval: 2 * time.Second, MaxEvents: 1024}
+	var connection *mds.Connection
+	var session *mds.Session
 	var agent *cephfsCapAgent
 	var epoch uint32
 	var dirIno, cIno, linkIno, renameIno uint64
 	inodes := map[string]uint64{}
-	realms := map[uint64]mds.MDSSnapRealm{}
-	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "declared_hex": hex.EncodeToString(mds.MDSClientFeatures(client)), "wire_names": charmapWireNames}
+	realms := map[uint64]mds.SnapRealm{}
+	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "declared_hex": hex.EncodeToString(mds.ClientFeatures(client)), "wire_names": charmapWireNames}
 	var replies []charmapReply
 	caseTimes := map[string]int64{}
 	t.Cleanup(func() {
@@ -275,7 +275,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	// submit sends one request on s and waits for its first reply; a
 	// successful unsafe reply is then made safe. It never fails on the
 	// result: the caller checks it.
-	submit := func(t *testing.T, label string, s *mds.MDSSession, a *cephfsCapAgent, name string, r mds.MDSRequest) (mds.MDSReply, mds.MDSTrace) {
+	submit := func(t *testing.T, label string, s *mds.Session, a *cephfsCapAgent, name string, r mds.Request) (mds.Reply, mds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		e := charmapReply{Name: name, Session: label, Op: r.Op}
@@ -297,7 +297,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		}
 		trace, _, err := a.applyReply(name, first)
 		if err == nil {
-			var rs []mds.MDSSnapRealm
+			var rs []mds.SnapRealm
 			if rs, err = first.DecodeSnapTrace(); err == nil {
 				for _, realm := range rs {
 					realms[realm.Ino] = realm
@@ -325,9 +325,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		}
 		return first, trace
 	}
-	getattr := func(t *testing.T, name string, ino uint64) mds.MDSOptionalMetadata {
+	getattr := func(t *testing.T, name string, ino uint64) mds.OptionalMetadata {
 		t.Helper()
-		first, trace := submit(t, "charmap", session, agent, name, mds.MDSRequest{Op: mds.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: ino}})
+		first, trace := submit(t, "charmap", session, agent, name, mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: ino}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != ino {
 			t.Fatal("getattr differs", name, first.Result)
 		}
@@ -337,14 +337,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		}
 		return opt
 	}
-	wantCharmap := mds.MDSCharmap{CaseSensitive: false, Normalization: plan.Normalization, Encoding: "utf8"}
+	wantCharmap := mds.Charmap{CaseSensitive: false, Normalization: plan.Normalization, Encoding: "utf8"}
 	nativeCharmap := nativeMDSCephFSCharmapText{CaseSensitive: "0", Normalization: plan.Normalization, Encoding: "utf8"}
-	hasCharmap := func(opt mds.MDSOptionalMetadata) bool {
-		return opt.Charmap != nil && *opt.Charmap == wantCharmap && len(opt.Options) == 1 && opt.Options[0].Kind == mds.MDSOptionalMetadataCharmap
+	hasCharmap := func(opt mds.OptionalMetadata) bool {
+		return opt.Charmap != nil && *opt.Charmap == wantCharmap && len(opt.Options) == 1 && opt.Options[0].Kind == mds.OptionalMetadataCharmap
 	}
 	// created checks a successful entry-creating reply: the dentry is the
 	// wire name in the charmap directory and its lease carries the original.
-	created := func(t *testing.T, name string, first mds.MDSReply, trace mds.MDSTrace, wire, original string, mode uint32) uint64 {
+	created := func(t *testing.T, name string, first mds.Reply, trace mds.Trace, wire, original string, mode uint32) uint64 {
 		t.Helper()
 		if first.Result != 0 || trace.Target == nil || trace.DirInode == nil || trace.DirInode.Ino != cIno || trace.DentryName != wire || trace.Lease == nil ||
 			string(trace.Lease.AlternateName) != original || trace.Target.Mode&0o170000 != mode {
@@ -384,7 +384,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 
 	if !leaf("opt_in_session_and_native_charmap", func(t *testing.T) {
 		var err error
-		if connection, err = mds.OpenMDS(ctx, client, target(current.MDS)); err != nil {
+		if connection, err = mds.Open(ctx, client, target(current.MDS)); err != nil {
 			t.Fatal(err)
 		}
 		if session, err = connection.OpenSession(ctx, options); err != nil {
@@ -394,14 +394,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if err := checkNativeCephFSCharmapSession(observe(t, snap.GlobalID), identity, options.Metadata); err != nil {
 			t.Fatal(err)
 		}
-		first, trace := submit(t, "charmap", session, agent, "mkdir owned directory", mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: mds.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		first, trace := submit(t, "charmap", session, agent, "mkdir owned directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
 		if first.Result != 0 || trace.Target == nil {
 			t.Fatal("owned directory mkdir differs", first.Result)
 		}
 		dirIno = trace.Target.Ino
-		first, trace = submit(t, "charmap", session, agent, "mkdir charmap directory", mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: mds.MDSFilePath{Ino: dirIno, Path: plan.Dir}})
+		first, trace = submit(t, "charmap", session, agent, "mkdir charmap directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: dirIno, Path: plan.Dir}})
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Dir {
 			t.Fatal("charmap directory mkdir differs", first.Result)
 		}
@@ -422,8 +422,8 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			name string
 			ino  *uint64
 		}{{"link-source", &linkIno}, {"rename-source", &renameIno}} {
-			first, trace := submit(t, "charmap", session, agent, "create "+source.name, mds.MDSRequest{Op: mds.MDSOpCreate, Flags: mds.MDSRequestFlagWantDentry,
-				Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.MDSFilePath{Ino: dirIno, Path: source.name}})
+			first, trace := submit(t, "charmap", session, agent, "create "+source.name, mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
+				Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: dirIno, Path: source.name}})
 			if first.Result != 0 || trace.Target == nil || trace.DentryName != source.name || !cephfsCreated(first.Extra, trace.Target.Ino) {
 				t.Fatal("source create differs", source.name, first.Result)
 			}
@@ -440,17 +440,17 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 
 	// requests builds the six entry-creating requests of one name in the
 	// charmap directory.
-	requests := func(wire string, alternate []byte, symlinkTarget string) map[string]mds.MDSRequest {
-		at := mds.MDSFilePath{Ino: cIno, Path: wire}
-		flags := uint32(mds.MDSRequestFlagWantDentry)
-		return map[string]mds.MDSRequest{
-			"mkdir":  {Op: mds.MDSOpMkdir, Flags: flags, Args: cephfsMkdirArgs(0o40755), Path: at, AlternateName: alternate},
-			"create": {Op: mds.MDSOpCreate, Flags: flags, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: at, AlternateName: alternate},
-			"mknod":  {Op: mds.MDSOpMknod, Flags: flags, Args: cephfsMknodArgs(0o100644, 0), Path: at, AlternateName: alternate},
+	requests := func(wire string, alternate []byte, symlinkTarget string) map[string]mds.Request {
+		at := mds.FilePath{Ino: cIno, Path: wire}
+		flags := uint32(mds.RequestFlagWantDentry)
+		return map[string]mds.Request{
+			"mkdir":  {Op: mds.OpMkdir, Flags: flags, Args: cephfsMkdirArgs(0o40755), Path: at, AlternateName: alternate},
+			"create": {Op: mds.OpCreate, Flags: flags, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: at, AlternateName: alternate},
+			"mknod":  {Op: mds.OpMknod, Flags: flags, Args: cephfsMknodArgs(0o100644, 0), Path: at, AlternateName: alternate},
 			// The target is the symlink's data: the MDS stores it unchanged.
-			"symlink": {Op: mds.MDSOpSymlink, Flags: flags, Path: at, Path2: mds.MDSFilePath{Path: symlinkTarget}, AlternateName: alternate},
-			"link":    {Op: mds.MDSOpLink, Flags: flags, Path: at, Path2: mds.MDSFilePath{Ino: dirIno, Path: "link-source"}, AlternateName: alternate},
-			"rename":  {Op: mds.MDSOpRename, Flags: flags, Path: at, Path2: mds.MDSFilePath{Ino: dirIno, Path: "rename-source"}, AlternateName: alternate},
+			"symlink": {Op: mds.OpSymlink, Flags: flags, Path: at, Path2: mds.FilePath{Path: symlinkTarget}, AlternateName: alternate},
+			"link":    {Op: mds.OpLink, Flags: flags, Path: at, Path2: mds.FilePath{Ino: dirIno, Path: "link-source"}, AlternateName: alternate},
+			"rename":  {Op: mds.OpRename, Flags: flags, Path: at, Path2: mds.FilePath{Ino: dirIno, Path: "rename-source"}, AlternateName: alternate},
 		}
 	}
 	symlinkTarget := plan.Entries[1].Name
@@ -459,12 +459,12 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		plain, _ := mdsCommandClient(t, ctx, identity, key, current.MDS.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
 		gid := plain.Snapshot().GlobalID
 		nativeControl.goGIDs[gid] = true
-		conn, err := mds.OpenMDS(ctx, plain, target(current.MDS))
+		conn, err := mds.Open(ctx, plain, target(current.MDS))
 		if err != nil {
 			t.Fatal(err)
 		}
 		meta := metadata("plain")
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -489,15 +489,15 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal("default CephFS mknod in the charmap directory differs from the ungated native handler", first.Result)
 		}
 		facts["plain_mknod_ino"] = trace.Target.Ino
-		if first, _ := submit(t, "plain", s, a, "plain unlink mknod", mds.MDSRequest{Op: mds.MDSOpUnlink, Path: mds.MDSFilePath{Ino: cIno, Path: "refused"}}); first.Result != 0 {
+		if first, _ := submit(t, "plain", s, a, "plain unlink mknod", mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: cIno, Path: "refused"}}); first.Result != 0 {
 			t.Fatal("remove the default CephFS mknod entry", first.Result)
 		}
 		listed := names(t)
 		if len(listed.Entries) != 0 {
 			t.Fatal("a refused request left an entry in the charmap directory", listed.Entries)
 		}
-		first, trace = submit(t, "plain", s, a, "plain lookup rename source", mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: dirIno, Path: "rename-source"}})
+		first, trace = submit(t, "plain", s, a, "plain lookup rename source", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: dirIno, Path: "rename-source"}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != renameIno {
 			t.Fatal("the refused rename moved its source", first.Result)
 		}
@@ -510,7 +510,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		closing, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err = s.Close(closing)
 		cancel()
-		if err != nil || s.Status().State != mds.MDSSessionClosed {
+		if err != nil || s.Status().State != mds.SessionClosed {
 			t.Fatal("default CephFS session close unconfirmed", err)
 		}
 		if observe(t, gid) != nil {
@@ -555,13 +555,13 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// The MDS resolves only the wire name; the original is ENOENT.
 		for _, e := range plan.Entries[:6] {
 			wire := charmapWireNames[e.Name]
-			first, trace := submit(t, "charmap", session, agent, "lookup "+wire, mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry,
-				Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: cIno, Path: wire}})
+			first, trace := submit(t, "charmap", session, agent, "lookup "+wire, mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
+				Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: wire}})
 			if first.Result != 0 || trace.Target == nil || trace.Target.Ino != inodes[e.Name] || trace.Lease == nil || string(trace.Lease.AlternateName) != e.Name {
 				t.Fatal("lookup by the wire name differs", wire, first.Result)
 			}
-			if first, _ := submit(t, "charmap", session, agent, "lookup original "+wire, mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry,
-				Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: cIno, Path: e.Name}}); first.Result != -2 {
+			if first, _ := submit(t, "charmap", session, agent, "lookup original "+wire, mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
+				Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: e.Name}}); first.Result != -2 {
 				t.Fatal("the MDS resolved an original spelling", e.Name, first.Result)
 			}
 		}
@@ -619,13 +619,13 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		nativeIno = made.Stat.Ino
 		facts["native_before_restart"] = checkNative(t, 6, nativeIno)
 		wire := charmapWireNames[plan.Native.Name]
-		first, trace := submit(t, "charmap", session, agent, "lookup native entry", mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: cIno, Path: wire}})
+		first, trace := submit(t, "charmap", session, agent, "lookup native entry", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: wire}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != nativeIno || trace.DentryName != wire || trace.Lease == nil || string(trace.Lease.AlternateName) != plan.Native.Name {
 			t.Fatal("Go lookup of the native entry by its wire name differs", first.Result, trace.Lease)
 		}
-		if first, _ := submit(t, "charmap", session, agent, "lookup native original", mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: cIno, Path: plan.Native.Name}}); first.Result != -2 {
+		if first, _ := submit(t, "charmap", session, agent, "lookup native original", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: plan.Native.Name}}); first.Result != -2 {
 			t.Fatal("the MDS resolved the native original spelling", first.Result)
 		}
 		inodes[plan.Native.Name] = nativeIno
@@ -641,7 +641,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if required.Map == nil || len(required.Map.Required) != 1 || required.Map.Required["feature_22"] != "charmap" || required.Mutation == nil || required.Mutation.State != "applied" {
 			t.Fatal("the charmap requirement was not applied", required.Map, required.Mutation)
 		}
-		if err := checkNativeCephFSCharmapSession(observe(t, snap.GlobalID), identity, options.Metadata); err != nil || session.Status().State != mds.MDSSessionOpen {
+		if err := checkNativeCephFSCharmapSession(observe(t, snap.GlobalID), identity, options.Metadata); err != nil || session.Status().State != mds.SessionOpen {
 			t.Fatal("the charmap requirement disturbed the opt-in session", err, session.Status())
 		}
 		facts["required_before_restart"] = required.Map
@@ -654,7 +654,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal("charmap session did not end after the restart")
 		}
 		lost := session
-		if lost.Status().State != mds.MDSSessionLost || !describeRecoveryError(lost.Err()).SessionReset {
+		if lost.Status().State != mds.SessionLost || !describeRecoveryError(lost.Err()).SessionReset {
 			t.Fatal("charmap session did not become Lost with RESET", lost.Status())
 		}
 		select {
@@ -679,7 +679,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// its first dentry, link-source.
 		for _, i := range []int{0, 1, 2, 5} {
 			ino, wire := inodes[plan.Entries[i].Name], charmapWireNames[plan.Entries[i].Name]
-			if !slices.ContainsFunc(caps, func(c mds.MDSCapReconnect) bool { return c.Ino == ino && c.PathBase == cIno && c.Path == wire }) {
+			if !slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino && c.PathBase == cIno && c.Path == wire }) {
 				t.Fatal("reconnect state lacks the wire path of a held cap", wire, ino)
 			}
 		}
@@ -705,14 +705,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		dials.allowMDS(next.Endpoint)
-		if connection, err = mds.OpenMDS(ctx, client, target(*next)); err != nil {
+		if connection, err = mds.Open(ctx, client, target(*next)); err != nil {
 			t.Fatal(err)
 		}
 		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := connection.ReconnectSession(opening, lost, mds.MDSReconnectState{Caps: caps, Realms: rs}, options)
+		reopened, calls, err := connection.ReconnectSession(opening, lost, mds.ReconnectState{Caps: caps, Realms: rs}, options)
 		cancel()
-		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.MDSSessionOpen || reopened.Status().ReconnectedFrom != lost.Status().Generation ||
-			reopened.Status().GlobalID != snap.GlobalID || !mds.MDSFeatureBitsetHas(reopened.Status().Open.SupportedFeatures, 22) {
+		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.SessionOpen || reopened.Status().ReconnectedFrom != lost.Status().Generation ||
+			reopened.Status().GlobalID != snap.GlobalID || !mds.FeatureBitsetHas(reopened.Status().Open.SupportedFeatures, 22) {
 			t.Fatal("charmap reconnect did not OPEN", err)
 		}
 		session = reopened
@@ -745,12 +745,12 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		plain, _ := mdsCommandClient(t, ctx, identity, key, next.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
 		plainGID := plain.Snapshot().GlobalID
 		nativeControl.goGIDs[plainGID] = true
-		plainConn, err := mds.OpenMDS(ctx, plain, target(*next))
+		plainConn, err := mds.Open(ctx, plain, target(*next))
 		if err != nil {
 			t.Fatal(err)
 		}
-		refused, err := plainConn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metadata("required"), RenewInterval: 2 * time.Second})
-		var rejected *mds.MDSSessionRejectedError
+		refused, err := plainConn.OpenSession(ctx, mds.SessionOptions{Metadata: metadata("required"), RenewInterval: 2 * time.Second})
+		var rejected *mds.SessionRejectedError
 		if refused != nil {
 			closing, cancel := context.WithTimeout(ctx, 15*time.Second)
 			refused.Close(closing)
@@ -793,11 +793,11 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		plain := recoveryClient(t, ctx, identity, key, plainDials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 		plainSnap := plain.Snapshot()
 		nativeControl.goGIDs[plainSnap.GlobalID] = true
-		plainConn, err := mds.OpenMDS(ctx, plain, target(before))
+		plainConn, err := mds.Open(ctx, plain, target(before))
 		if err != nil {
 			t.Fatal(err)
 		}
-		plainOptions := mds.MDSSessionOptions{Metadata: metadata("missing"), RenewInterval: 2 * time.Second, MaxEvents: 1024}
+		plainOptions := mds.SessionOptions{Metadata: metadata("missing"), RenewInterval: 2 * time.Second, MaxEvents: 1024}
 		held, err := plainConn.OpenSession(ctx, plainOptions)
 		if err != nil {
 			t.Fatal(err)
@@ -807,7 +807,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		first, trace := submit(t, "missing", held, heldAgent, "getattr charmap directory held across the restart",
-			mds.MDSRequest{Op: mds.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: cIno}})
+			mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != cIno {
 			t.Fatal("held session getattr differs", first.Result)
 		}
@@ -823,14 +823,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatalf("the requirement was not added while no daemon held the rank: %+v", o)
 		}
 		facts["ordered_requirement"], facts["second_armed"] = o, armed
-		lost := map[string]*mds.MDSSession{"charmap": session, "missing": held}
+		lost := map[string]*mds.Session{"charmap": session, "missing": held}
 		for name, s := range lost {
 			select {
 			case <-s.Done():
 			case <-time.After(45 * time.Second):
 				t.Fatal("session did not end after the second restart", name)
 			}
-			if s.Status().State != mds.MDSSessionLost || !describeRecoveryError(s.Err()).SessionReset {
+			if s.Status().State != mds.SessionLost || !describeRecoveryError(s.Err()).SessionReset {
 				t.Fatal("session did not become Lost with RESET", name, s.Status())
 			}
 		}
@@ -852,7 +852,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			}
 		}
 		heldCaps, heldRealms, err := heldAgent.reconnectState(realms)
-		if err != nil || !slices.ContainsFunc(heldCaps, func(c mds.MDSCapReconnect) bool { return c.Ino == cIno }) {
+		if err != nil || !slices.ContainsFunc(heldCaps, func(c mds.CapReconnect) bool { return c.Ino == cIno }) {
 			t.Fatal("the held session has no reconnect cap on the charmap directory", heldCaps, err)
 		}
 		var next *nativeMDSCephFSDaemon
@@ -877,13 +877,13 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		dials.allowMDS(next.Endpoint)
-		if connection, err = mds.OpenMDS(ctx, client, target(*next)); err != nil {
+		if connection, err = mds.Open(ctx, client, target(*next)); err != nil {
 			t.Fatal(err)
 		}
 		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := connection.ReconnectSession(opening, session, mds.MDSReconnectState{Caps: caps, Realms: rs}, options)
+		reopened, calls, err := connection.ReconnectSession(opening, session, mds.ReconnectState{Caps: caps, Realms: rs}, options)
 		cancel()
-		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.MDSSessionOpen || reopened.Status().GlobalID != snap.GlobalID {
+		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.SessionOpen || reopened.Status().GlobalID != snap.GlobalID {
 			t.Fatal("the opt-in reconnect did not OPEN while CHARMAP is required", err)
 		}
 		session = reopened
@@ -894,15 +894,15 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		plainDials.allowMDS(next.Endpoint)
-		plainConn2, err := mds.OpenMDS(ctx, plain, target(*next))
+		plainConn2, err := mds.Open(ctx, plain, target(*next))
 		if err != nil {
 			t.Fatal(err)
 		}
 		opening, cancel = context.WithTimeout(ctx, 30*time.Second)
-		denied, _, err := plainConn2.ReconnectSession(opening, held, mds.MDSReconnectState{Caps: heldCaps, Realms: heldRealms}, plainOptions)
+		denied, _, err := plainConn2.ReconnectSession(opening, held, mds.ReconnectState{Caps: heldCaps, Realms: heldRealms}, plainOptions)
 		cancel()
 		facts["missing_reconnect_error"] = describeRecoveryError(err)
-		if denied != nil || !errors.Is(err, mds.ErrMDSSessionReconnectDenied) || !errors.Is(err, mds.ErrMDSSessionClosed) {
+		if denied != nil || !errors.Is(err, mds.ErrSessionReconnectDenied) || !errors.Is(err, mds.ErrSessionClosed) {
 			t.Fatal("the reconnect of a session lacking the required bit was not answered CLOSE", err)
 		}
 		until = time.Now().Add(90 * time.Second)
@@ -948,12 +948,12 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 
 	leaf("cleanup_unlink_release_close", func(t *testing.T) {
 		for _, e := range append(slices.Clone(plan.Entries), plan.Native) {
-			op := mds.MDSOpUnlink
+			op := mds.OpUnlink
 			if e.Name == plan.Entries[0].Name || e.Name == plan.Entries[6].Name {
-				op = mds.MDSOpRmdir
+				op = mds.OpRmdir
 			}
 			wire := charmapWireNames[e.Name]
-			if first, _ := submit(t, "charmap", session, agent, "remove "+wire, mds.MDSRequest{Op: op, Path: mds.MDSFilePath{Ino: cIno, Path: wire}}); first.Result != 0 {
+			if first, _ := submit(t, "charmap", session, agent, "remove "+wire, mds.Request{Op: op, Path: mds.FilePath{Ino: cIno, Path: wire}}); first.Result != 0 {
 				t.Fatal("remove charmap entry", wire, first.Result)
 			}
 		}
@@ -961,8 +961,8 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			op   uint32
 			base uint64
 			name string
-		}{{mds.MDSOpUnlink, dirIno, "link-source"}, {mds.MDSOpRmdir, dirIno, plan.Dir}, {mds.MDSOpRmdir, 1, oracle.Plan.Directory}} {
-			if first, _ := submit(t, "charmap", session, agent, "remove "+step.name, mds.MDSRequest{Op: step.op, Path: mds.MDSFilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
+		}{{mds.OpUnlink, dirIno, "link-source"}, {mds.OpRmdir, dirIno, plan.Dir}, {mds.OpRmdir, 1, oracle.Plan.Directory}} {
+			if first, _ := submit(t, "charmap", session, agent, "remove "+step.name, mds.Request{Op: step.op, Path: mds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
 				t.Fatal("remove", step.name, first.Result)
 			}
 		}
@@ -979,7 +979,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		closing, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err = session.Close(closing)
 		cancel()
-		if err != nil || session.Status().State != mds.MDSSessionClosed {
+		if err != nil || session.Status().State != mds.SessionClosed {
 			t.Fatal("charmap close unconfirmed", err)
 		}
 		if observe(t, snap.GlobalID) != nil {

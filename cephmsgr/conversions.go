@@ -12,4 +12,4 @@ var osdConversions = clientconv.OSDOf[osd.Operation, osd.Reply, osd.PGCursor, os
 
 // mdsConversions are package client/mds's conversions between its public
 // types and the MDS codec types, which the MDS daemon role shares with it.
-var mdsConversions = clientconv.MDSOf[mds.MDSMapUpdate]()
+var mdsConversions = clientconv.MDSOf[mds.MapUpdate]()

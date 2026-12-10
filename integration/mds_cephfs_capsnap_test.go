@@ -29,7 +29,7 @@ type cephfsCapSnapResubmission struct {
 type cephfsCapSnap struct {
 	Ino                                               uint64
 	Context                                           osd.SnapContext
-	Caps                                              mds.MDSCaps
+	Caps                                              mds.Caps
 	Buffered                                          bool
 	WritebackStarted, WritebackCompleted, Sent, Acked time.Time
 	Transaction                                       uint64
@@ -48,7 +48,7 @@ func cloneCephFSCapSnap(s *cephfsCapSnap) cephfsCapSnap {
 	return out
 }
 
-func cloneCephFSCaps(c mds.MDSCaps) mds.MDSCaps {
+func cloneCephFSCaps(c mds.Caps) mds.Caps {
 	c.SnapTrace, c.Xattrs, c.Flock = slices.Clone(c.SnapTrace), slices.Clone(c.Xattrs), slices.Clone(c.Flock)
 	c.InlineData = slices.Clone(c.InlineData)
 	c.FscryptAuth, c.FscryptFile = slices.Clone(c.FscryptAuth), slices.Clone(c.FscryptFile)
@@ -57,7 +57,7 @@ func cloneCephFSCaps(c mds.MDSCaps) mds.MDSCaps {
 
 // enableCapSnaps is used only by the data acceptance. Other test agents
 // retain their existing clean-cap behavior.
-func (a *cephfsCapAgent) enableCapSnaps(realms map[uint64]mds.MDSSnapRealm) {
+func (a *cephfsCapAgent) enableCapSnaps(realms map[uint64]mds.SnapRealm) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.capSnaps = map[cephfsFlushSnapKey]*cephfsCapSnap{}
@@ -115,7 +115,7 @@ func (a *cephfsCapAgent) queueCapSnapLocked(c *cephfsCap, d *cephfsDirtyFile, ol
 	}
 	old.Snapshots = slices.Clone(old.Snapshots)
 	a.capSnaps[key] = &cephfsCapSnap{Ino: c.Ino, Context: old, Buffered: d.Buffered, writeBack: d.WriteBack,
-		Caps: mds.MDSCaps{Op: mds.MDSCapOpFlushSnap, Ino: c.Ino, Realm: c.Realm, MigrateSeq: c.MSeq,
+		Caps: mds.Caps{Op: mds.CapOpFlushSnap, Ino: c.Ino, Realm: c.Realm, MigrateSeq: c.MSeq,
 			Caps: c.Issued, Dirty: d.Dirty, SnapFollows: old.Sequence, UID: c.UID, GID: c.GID, Mode: c.Mode,
 			Size: c.Size, MTime: c.MTime, ATime: c.ATime, CTime: c.CTime, TimeWarpSeq: c.TimeWarpSeq,
 			InlineVersion: c.InlineVersion, BTime: c.BTime, ChangeAttr: c.ChangeAttr, CallerUID: ^uint32(0), CallerGID: ^uint32(0), Files: -1, Subdirs: -1}}
@@ -173,7 +173,7 @@ func (a *cephfsCapAgent) expectFlushSnapLocked(ino, follows, tid uint64, dirty u
 	return nil
 }
 
-func (a *cephfsCapAgent) consumeFlushSnapLocked(m *mds.MDSCaps, tid uint64, at time.Time) bool {
+func (a *cephfsCapAgent) consumeFlushSnapLocked(m *mds.Caps, tid uint64, at time.Time) bool {
 	key := cephfsFlushSnapKey{m.Ino, m.SnapFollows}
 	expected, ok := a.flushSnaps[key]
 	if !ok || expected.TID != tid || expected.Dirty != m.Dirty {
@@ -268,7 +268,7 @@ func (a *cephfsCapAgent) prepareCapSnaps(ino uint64) error {
 	return nil
 }
 
-func (a *cephfsCapAgent) sendPreparedCapSnap(key cephfsFlushSnapKey, send func(context.Context, mds.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) sendPreparedCapSnap(key cephfsFlushSnapKey, send func(context.Context, mds.Caps, uint64) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.capSnaps[key]
@@ -309,10 +309,10 @@ func (a *cephfsCapAgent) resubmitCapSnaps(tids []uint64) error {
 	return a.resubmitCapSnapsWith(tids, a.s.Status(), a.s.SendCaps)
 }
 
-func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status mds.MDSSessionStatus, send func(context.Context, mds.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status mds.SessionStatus, send func(context.Context, mds.Caps, uint64) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(tids) == 0 || status.State != mds.MDSSessionOpen || status.ReconnectedFrom == 0 || status.Generation <= status.ReconnectedFrom {
+	if len(tids) == 0 || status.State != mds.SessionOpen || status.ReconnectedFrom == 0 || status.Generation <= status.ReconnectedFrom {
 		return fmt.Errorf("cap-snap resubmission requires a nonempty selection and a new reconnected open session")
 	}
 	selected := make([]*cephfsCapSnap, 0, len(tids))
@@ -336,7 +336,7 @@ func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status mds.MDSSessi
 		key := cephfsFlushSnapKey{s.Ino, s.Context.Sequence}
 		expected, ok := a.flushSnaps[key]
 		if s.Sent.IsZero() || s.SentGeneration != status.ReconnectedFrom || !s.Acked.IsZero() || s.Error != "" || s.Buffered || s.writeBack != nil || s.WritebackCompleted.IsZero() ||
-			s.Caps.Op != mds.MDSCapOpFlushSnap || s.Caps.Ino != s.Ino || s.Caps.Dirty == 0 ||
+			s.Caps.Op != mds.CapOpFlushSnap || s.Caps.Ino != s.Ino || s.Caps.Dirty == 0 ||
 			!ok || expected.TID != tid || expected.Dirty != s.Caps.Dirty || s.Caps.SnapFollows != key.Follows || s.Caps.OldestFlushTID == 0 || s.Caps.OldestFlushTID > tid || a.caps[s.Ino] == nil {
 			return fmt.Errorf("cap-snap flush TID %d lacks a successful original admission pending from the lost generation", tid)
 		}
@@ -367,7 +367,7 @@ func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status mds.MDSSessi
 	return nil
 }
 
-func (a *cephfsCapAgent) sendPreparedCapSnapsWith(ino uint64, send func(context.Context, mds.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) sendPreparedCapSnapsWith(ino uint64, send func(context.Context, mds.Caps, uint64) error) error {
 	for _, key := range a.capSnapKeys(ino) {
 		if err := a.sendPreparedCapSnap(key, send); err != nil {
 			return err
@@ -388,7 +388,7 @@ func (a *cephfsCapAgent) drainCapSnaps(ino uint64) error {
 	return a.drainCapSnapsWith(ino, a.s.SendCaps)
 }
 
-func (a *cephfsCapAgent) drainCapSnapsWith(ino uint64, send func(context.Context, mds.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) drainCapSnapsWith(ino uint64, send func(context.Context, mds.Caps, uint64) error) error {
 	for _, key := range a.capSnapKeys(ino) {
 		if err := a.prepareCapSnap(key); err != nil {
 			return err

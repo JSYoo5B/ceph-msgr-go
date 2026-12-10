@@ -13,7 +13,7 @@ import (
 // Pause the active writer and fill its bounded queue with protocol controls.
 // A following Close must snapshot its sequence and wait for queue admission;
 // the independent read loop remains able to accept counted pushes.
-func mdsClosePushBlockedWriter(t *testing.T) (*MDSConnection, *MDSSession, *mdsTestPeer, context.Context, func()) {
+func mdsClosePushBlockedWriter(t *testing.T) (*Connection, *Session, *mdsTestPeer, context.Context, func()) {
 	t.Helper()
 	_, m, s, peer, ctx := cephfsOpen(t)
 	// cephfsOpen observes RENEWCAPS, which may precede OPEN's queued ACK.
@@ -37,7 +37,7 @@ func mdsClosePushBlockedWriter(t *testing.T) (*MDSConnection, *MDSSession, *mdsT
 	return m, s, peer, ctx, release
 }
 
-func mdsClosePushDuringAdmission(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx context.Context) {
+func mdsClosePushDuringAdmission(t *testing.T, s *Session, peer *mdsTestPeer, ctx context.Context) {
 	t.Helper()
 	// Done may also be evaluated while acquiring the session gate. Wait for
 	// Close's actual selection and sequence snapshot before sending the push.
@@ -48,7 +48,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *MDSSession, peer *mdsTestPeer,
 		s.mu.Lock()
 		selected, state := s.closeSent, s.state
 		s.mu.Unlock()
-		if selected && state == MDSSessionOpen {
+		if selected && state == SessionOpen {
 			break
 		}
 		select {
@@ -63,7 +63,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *MDSSession, peer *mdsTestPeer,
 	s.mu.Lock()
 	push, state, selected := s.push, s.state, s.closeSent
 	s.mu.Unlock()
-	if err != nil || event.Caps == nil || push != 1 || state != MDSSessionOpen || !selected {
+	if err != nil || event.Caps == nil || push != 1 || state != SessionOpen || !selected {
 		t.Fatal("push did not land at the selected, pre-admission Close boundary", event, err, push, state, selected)
 	}
 }
@@ -123,7 +123,7 @@ func TestMDSClosePushFailedAdmissionRollsBackWithoutResend(t *testing.T) {
 	s.mu.Lock()
 	selected, state := s.closeSent, s.state
 	s.mu.Unlock()
-	if selected || state != MDSSessionOpen {
+	if selected || state != SessionOpen {
 		t.Fatal("failed Close admission changed lifecycle", selected, state)
 	}
 	secondDone := make(chan error, 1)
@@ -164,13 +164,13 @@ func TestMDSClosePushLossBeforeAdmissionDoesNotResend(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		if !errors.Is(err, loss) || !errors.Is(err, ErrMDSSessionActive) {
+		if !errors.Is(err, loss) || !errors.Is(err, ErrSessionActive) {
 			t.Fatal("Close replaced the first session-loss cause", err)
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if s.Status().State != MDSSessionLost {
+	if s.Status().State != SessionLost {
 		t.Fatal("Close revived a lost session")
 	}
 	release()

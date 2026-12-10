@@ -15,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *MDSConnection, *MDSSession, MDSReconnectState) {
+func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *Connection, *Session, ReconnectState) {
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
@@ -29,13 +29,13 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *MDSConn
 		}
 	}
 	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 4096}, core: &client.Core{Ctx: context.Background(), Auth: &cephx.Client{GlobalID: 20}, Calls: make(chan struct{}, 4)}}
-	old := &MDSConnection{client: c, globalID: 20, target: MDSTarget{FilesystemID: 7, Rank: 0}, address: ceph.Address{Nonce: 1}}
-	lost := &MDSSession{conn: old, state: MDSSessionLost, generation: 1, open: MDSSessionOpenInfo{SupportedFeatures: allMDSCephFSFeatures}}
-	m := &MDSConnection{client: c, globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
-	var state MDSReconnectState
+	old := &Connection{client: c, globalID: 20, target: Target{FilesystemID: 7, Rank: 0}, address: ceph.Address{Nonce: 1}}
+	lost := &Session{conn: old, state: SessionLost, generation: 1, open: SessionOpenInfo{SupportedFeatures: allMDSCephFSFeatures}}
+	m := &Connection{client: c, globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
+	var state ReconnectState
 	for i := range count {
-		state.Resubmit = append(state.Resubmit, &MDSRequestCall{session: lost, transaction: uint64(7 + i), op: MDSOpGetattr, resolved: true,
-			err: &messenger.OutcomeUnknownError{Cause: errors.New("old session lost")}, request: MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}}})
+		state.Resubmit = append(state.Resubmit, &RequestCall{session: lost, transaction: uint64(7 + i), op: OpGetattr, resolved: true,
+			err: &messenger.OutcomeUnknownError{Cause: errors.New("old session lost")}, request: Request{Op: OpGetattr, Path: FilePath{Ino: 1}}})
 	}
 	return c, m, lost, state
 }
@@ -44,20 +44,20 @@ func TestCephFSReconnectPrePrepareRefusalReturnsSlots(t *testing.T) {
 	transportFailure := errors.New("new transport already failed")
 	for _, test := range []struct {
 		name string
-		edit func(*clientRef, *MDSConnection)
+		edit func(*clientRef, *Connection)
 		want error
 	}{
-		{"existing-session", func(_ *clientRef, m *MDSConnection) { m.cephfs = &MDSSession{} }, ErrMDSSessionExists},
-		{"closed-connection", func(_ *clientRef, m *MDSConnection) { m.closed = true }, messenger.ErrClosed},
-		{"changed-identity", func(c *clientRef, _ *MDSConnection) { c.core.Auth = &cephx.Client{GlobalID: 21} }, ErrMDSIdentityChanged},
-		{"failed-transport", func(_ *clientRef, m *MDSConnection) { m.session.Fail(transportFailure) }, transportFailure},
+		{"existing-session", func(_ *clientRef, m *Connection) { m.cephfs = &Session{} }, ErrSessionExists},
+		{"closed-connection", func(_ *clientRef, m *Connection) { m.closed = true }, messenger.ErrClosed},
+		{"changed-identity", func(c *clientRef, _ *Connection) { c.core.Auth = &cephx.Client{GlobalID: 21} }, ErrIdentityChanged},
+		{"failed-transport", func(_ *clientRef, m *Connection) { m.session.Fail(transportFailure) }, transportFailure},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c, m, lost, state := reconnectSlotFixture(t, 2, 0)
 			test.edit(c, m)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			s, calls, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
+			s, calls, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
 			var unknown *messenger.OutcomeUnknownError
 			if s != nil || calls != nil || !errors.Is(err, test.want) || errors.As(err, &unknown) {
 				t.Fatal("pre-prepare refusal changed its known outcome", s, calls, err)
@@ -82,7 +82,7 @@ func TestCephFSReconnectCanceledReservationPreservesOtherSlots(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, _, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
+		_, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
 		result <- err
 	}()
 	deadline := time.Now().Add(time.Second)
@@ -116,10 +116,10 @@ func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
 			defer cancel()
 			result := make(chan error, 1)
 			go func() {
-				_, _, err := m.ReconnectSession(ctx, lost, state, MDSSessionOptions{RenewInterval: time.Hour})
+				_, _, err := m.ReconnectSession(ctx, lost, state, SessionOptions{RenewInterval: time.Hour})
 				result <- err
 			}()
-			var opening *MDSSession
+			var opening *Session
 			deadline := time.Now().Add(time.Second)
 			for {
 				c.core.Mu.Lock()

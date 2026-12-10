@@ -12,13 +12,13 @@ import (
 
 // Renew sends one REQUEST_RENEWCAPS and waits for a RENEWCAPS reply with the
 // same or a later sequence. ctx bounds only the local wait.
-func (s *MDSSession) Renew(ctx context.Context) (MDSSessionRenewal, error) {
+func (s *Session) Renew(ctx context.Context) (SessionRenewal, error) {
 	if err := ctx.Err(); err != nil {
-		return MDSSessionRenewal{}, err
+		return SessionRenewal{}, err
 	}
 	seq, err := s.sendRenewal(ctx)
 	if err != nil {
-		return MDSSessionRenewal{}, err
+		return SessionRenewal{}, err
 	}
 	for {
 		s.mu.Lock()
@@ -28,12 +28,12 @@ func (s *MDSSession) Renew(ctx context.Context) (MDSSessionRenewal, error) {
 			return renewal, nil
 		}
 		if state.terminal() {
-			return MDSSessionRenewal{}, terminal
+			return SessionRenewal{}, terminal
 		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return MDSSessionRenewal{}, ctx.Err()
+			return SessionRenewal{}, ctx.Err()
 		}
 	}
 }
@@ -42,7 +42,7 @@ func (s *MDSSession) Renew(ctx context.Context) (MDSSessionRenewal, error) {
 // as native Client::flush_mdlog does) so pending unsafe requests become safe
 // sooner. The MDS sends no answer; safe replies remain the only completion
 // signal. ctx governs write admission only.
-func (s *MDSSession) FlushJournal(ctx context.Context) error {
+func (s *Session) FlushJournal(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -52,12 +52,12 @@ func (s *MDSSession) FlushJournal(ctx context.Context) error {
 	if state.terminal() {
 		return err
 	}
-	if state == MDSSessionOpening {
+	if state == SessionOpening {
 		return errors.New("ceph: MDS session is not open")
 	}
 	// Native clients send this only to MDSs advertising LUMINOUS (bit 7).
 	if !mdsproto.FeatureBitsetHas(features, 7) {
-		return ErrMDSRequestFeatures
+		return ErrRequestFeatures
 	}
 	message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestFlushMDLog, 0)
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *MDSSession) FlushJournal(ctx context.Context) error {
 // AcknowledgeFlush sends FLUSHMSG_ACK for a FLUSHMSG event's sequence. The
 // library never acknowledges a flush on the caller's behalf. ctx governs only
 // write admission; success is not proof that the MDS processed the ack.
-func (s *MDSSession) AcknowledgeFlush(ctx context.Context, seq uint64) error {
+func (s *Session) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -86,14 +86,14 @@ func (s *MDSSession) AcknowledgeFlush(ctx context.Context, seq uint64) error {
 	return s.conn.session.SendControl(ctx, message)
 }
 
-func (s *MDSSession) sendRenewal(ctx context.Context) (uint64, error) {
+func (s *Session) sendRenewal(ctx context.Context) (uint64, error) {
 	s.mu.Lock()
 	if s.state.terminal() {
 		err := s.err
 		s.mu.Unlock()
 		return 0, err
 	}
-	if s.state == MDSSessionOpening {
+	if s.state == SessionOpening {
 		s.mu.Unlock()
 		return 0, errors.New("ceph: MDS session is not open")
 	}
@@ -119,7 +119,7 @@ func (s *MDSSession) sendRenewal(ctx context.Context) (uint64, error) {
 	return seq, nil
 }
 
-func (s *MDSSession) renewLoop() {
+func (s *Session) renewLoop() {
 	defer close(s.stopped)
 	ticker := time.NewTicker(s.renewInterval)
 	defer ticker.Stop()
@@ -135,7 +135,7 @@ func (s *MDSSession) renewLoop() {
 			s.mu.Lock()
 			state, seq := s.state, s.push
 			s.mu.Unlock()
-			if state != MDSSessionClosing {
+			if state != SessionClosing {
 				continue
 			}
 			message, err := mdsproto.EncodeSessionControl(mdsproto.SessionRequestClose, seq)
@@ -153,7 +153,7 @@ func (s *MDSSession) renewLoop() {
 		s.mu.Lock()
 		state := s.state
 		s.mu.Unlock()
-		if state != MDSSessionOpen && state != MDSSessionStale {
+		if state != SessionOpen && state != SessionStale {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(s.conn.ctx, s.renewInterval)
@@ -165,7 +165,7 @@ func (s *MDSSession) renewLoop() {
 	}
 }
 
-func (s *MDSSession) triggerRenewal() {
+func (s *Session) triggerRenewal() {
 	select {
 	case s.renewNow <- struct{}{}:
 	default:

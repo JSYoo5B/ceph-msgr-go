@@ -25,9 +25,9 @@ func forwardBindingClient(t *testing.T) (*control.Client, <-chan *mdsTestPeer, c
 	})
 }
 
-func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *mdsTestPeer, ctx context.Context, fs int32, rank int32, nonce string) (*MDSSession, *mdsTestPeer) {
+func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *mdsTestPeer, ctx context.Context, fs int32, rank int32, nonce string) (*Session, *mdsTestPeer) {
 	t.Helper()
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: fs, Rank: rank, Address: "v2:192.0.2.1:6805/" + nonce})
+	m, err := Open(ctx, c, Target{FilesystemID: fs, Rank: rank, Address: "v2:192.0.2.1:6805/" + nonce})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	case <-ctx.Done():
 		t.Fatal("MDS peer setup did not complete", ctx.Err())
 	}
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
 	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 	var got mdsSessionOpenResult
@@ -53,10 +53,10 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	return got.session, peer
 }
 
-func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx context.Context, releases []MDSRequestRelease) (*MDSRequestCall, message.Message, mdsproto.ClientRequest) {
+func forwardBindingCall(t *testing.T, s *Session, peer *mdsTestPeer, ctx context.Context, releases []RequestRelease) (*RequestCall, message.Message, mdsproto.ClientRequest) {
 	t.Helper()
-	request := MDSRequest{Op: MDSOpSetxattr, Retry: 3, Path: MDSFilePath{Ino: 1, Path: "pinned"}, Path2: MDSFilePath{Path: "user.forwarded"},
-		Stamp: MDSTime{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'}, Releases: releases}
+	request := Request{Op: OpSetxattr, Retry: 3, Path: FilePath{Ino: 1, Path: "pinned"}, Path2: FilePath{Path: "user.forwarded"},
+		Stamp: Time{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'}, Releases: releases}
 	request.Args[0] = 1
 	call, err := s.Submit(ctx, request)
 	if err != nil {
@@ -72,7 +72,7 @@ func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx cont
 	f.U32(1) // forward count
 	f.U8(1)
 	peer.send(t, message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
-	var forwarded *MDSRequestForwardedError
+	var forwarded *RequestForwardedError
 	if _, err := call.Wait(ctx); !errors.As(err, &forwarded) {
 		t.Fatal("source did not forward the call", err)
 	}
@@ -86,7 +86,7 @@ func TestCephFSForwardDropsSourceRankReleases(t *testing.T) {
 	// Cap ID/sequences and the dentry lease belong to rank 0. Native
 	// send_request regenerates these from destination-rank state instead
 	// (Client.cc:2306–2407,2717–2722); this transport owns no such cache.
-	releases := []MDSRequestRelease{{Ino: 1, CapID: 0x1234, Caps: 0x21, Wanted: 0x11, Seq: 4, IssueSeq: 5, MSeq: 6, DentrySeq: 7, DentryName: "source-only"}}
+	releases := []RequestRelease{{Ino: 1, CapID: 0x1234, Caps: 0x21, Wanted: 0x11, Seq: 4, IssueSeq: 5, MSeq: 6, DentrySeq: 7, DentryName: "source-only"}}
 	call, initialFrame, original := forwardBindingCall(t, source, p0, ctx, releases)
 	resent, err := destination.ResubmitForwarded(ctx, call)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestCephFSForwardDropsSourceRankReleases(t *testing.T) {
 		t.Fatal("forward copied source releases or changed the logical wire body, TID or stamp", got, err)
 	}
 	source.mu.Lock()
-	retained := append([]MDSRequestRelease(nil), call.request.Releases...)
+	retained := append([]RequestRelease(nil), call.request.Releases...)
 	source.mu.Unlock()
 	if !reflect.DeepEqual(retained, original.Releases) || !reflect.DeepEqual(releases, original.Releases) {
 		t.Fatal("forward mutated the original request snapshot or caller releases", retained, releases)
@@ -137,7 +137,7 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 		}
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if resent != nil || !errors.Is(err, ErrMDSTargetChanged) || errors.As(err, &unknown) || remaining != cap(client.Of(c).Calls) {
+	if resent != nil || !errors.Is(err, ErrTargetChanged) || errors.As(err, &unknown) || remaining != cap(client.Of(c).Calls) {
 		t.Fatal("wrong filesystem label was not refused as known-unsent", resent, err)
 	}
 	source.mu.Lock()

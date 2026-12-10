@@ -88,7 +88,7 @@ func (c *clientRef) mdsMaps() *mdsMapWatchState {
 // mdsConnectionState holds the MDS connections of a client, its MDS
 // transaction IDs and the CephFS session state shared by its connections.
 type mdsConnectionState struct {
-	conns client.Registry[mdsTargetKey, *MDSConnection]
+	conns client.Registry[mdsTargetKey, *Connection]
 	next  atomic.Uint64 // last issued MDS transaction ID; not guarded by the core lock
 	// unresolved holds exact MDS addresses whose CephFS session ended
 	// without a confirmed CLOSE/REJECT; sessionGeneration counts sessions.
@@ -112,7 +112,7 @@ func (c *clientRef) mdsConns() *mdsConnectionState {
 				}
 				return func() {
 					for _, s := range retired {
-						s.Fail(ErrMDSIdentityChanged)
+						s.Fail(ErrIdentityChanged)
 					}
 				}
 			},

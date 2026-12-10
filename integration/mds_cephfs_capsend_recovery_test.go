@@ -70,10 +70,10 @@ func capSendIncomingDrop(log *nativeMDSCephFSCompletionLog, ino, tid, follows ui
 //     incarnation must apply both as new flushes (neither deduplicated), and
 //     both FLUSH_ACKs must correlate. No object request is repeated.
 func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
-	client *control.Client, dials *recoveryDials, oldConnection *mds.MDSConnection,
-	oldSession *mds.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]mds.MDSSnapRealm,
+	client *control.Client, dials *recoveryDials, oldConnection *mds.Connection,
+	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]mds.SnapRealm,
 	metadata map[string]string, io *cephfsDataIO, uncertain *cephfsHeadFlush, prepareRefused func() *cephfsHeadFlush, facts map[string]any,
-) (*mds.MDSConnection, *mds.MDSSession, *cephfsCapAgent, mds.MDSTarget, *cephfsHeadFlush) {
+) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target, *cephfsHeadFlush) {
 	t.Helper()
 	request := func(action string, args ...string) nativeMDSCephFSDataReceipt {
 		t.Helper()
@@ -150,7 +150,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 	}
 	lost := oldSession.Status()
 	facts["lost"], facts["resume_error"] = lost, describeRecoveryError(oldSession.Err())
-	if lost.State != mds.MDSSessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
+	if lost.State != mds.SessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
 		t.Fatal("cap-send session did not end with the restarted MDS's RESET", lost)
 	}
 	// Known unsent: the Lost session refuses the second UPDATE before admission.
@@ -195,7 +195,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		t.Fatal("cap-send reconnect target is not a new owned incarnation", next)
 	}
 	caps, realmState, err := oldAgent.reconnectState(realms)
-	if err != nil || !slices.ContainsFunc(caps, func(c mds.MDSCapReconnect) bool { return c.Ino == ino }) {
+	if err != nil || !slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino }) {
 		t.Fatal("cap-send reconnect state", caps, err)
 	}
 	facts["reconnect_caps"], facts["reconnect_realms"] = caps, realmState
@@ -203,14 +203,14 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		t.Fatal(err)
 	}
 	dials.allowMDS(next.Endpoint)
-	target := mds.MDSTarget{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := mds.OpenMDS(ctx, client, target)
+	target := mds.Target{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
+	connection, err := mds.Open(ctx, client, target)
 	if err != nil {
 		t.Fatal("open cap-send replacement MDS", err)
 	}
 	opening, stop := context.WithTimeout(ctx, 30*time.Second)
-	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.MDSReconnectState{Caps: caps, Realms: realmState},
-		mds.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.ReconnectState{Caps: caps, Realms: realmState},
+		mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 	stop()
 	if err != nil || len(calls) != 0 || s.Status().ReconnectedFrom != lost.Generation || s.Status().GlobalID != identity.GlobalID {
 		t.Fatal("reconnect after cap-send failure", err)

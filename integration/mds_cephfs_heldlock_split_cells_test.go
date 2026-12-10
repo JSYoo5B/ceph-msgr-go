@@ -174,10 +174,10 @@ func TestCephFSHeldLockSplitCellRecipes(t *testing.T) {
 		}
 		return h
 	}
-	caps := func() []mds.MDSCapReconnect {
-		c := []mds.MDSCapReconnect{{Ino: 1}, {Ino: dir}}
+	caps := func() []mds.CapReconnect {
+		c := []mds.CapReconnect{{Ino: 1}, {Ino: dir}}
 		for ino := uint64(first); ino <= last; ino++ {
-			c = append(c, mds.MDSCapReconnect{Ino: ino})
+			c = append(c, mds.CapReconnect{Ino: ino})
 		}
 		return c
 	}
@@ -212,7 +212,7 @@ func TestCephFSHeldLockSplitCellRecipes(t *testing.T) {
 		h.Locks[0].ReconnectBlobHex != hex.EncodeToString(state[2].Flock) || h.Locks[2].ReconnectBlobHex != h.Locks[0].ReconnectBlobHex {
 		t.Fatal("the FCNTL split blob differs", fcntl, flock, err)
 	}
-	if slices.ContainsFunc(state, func(c mds.MDSCapReconnect) bool { return c.Ino != first && len(c.Flock) != 0 }) {
+	if slices.ContainsFunc(state, func(c mds.CapReconnect) bool { return c.Ino != first && len(c.Flock) != 0 }) {
 		t.Fatal("another capability carries a lock blob")
 	}
 	want := func(h *splitHeldFlock) []string {

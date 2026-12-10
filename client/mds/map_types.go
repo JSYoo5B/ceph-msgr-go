@@ -28,16 +28,16 @@ type FSMapUserUpdate struct {
 	RawFront, RawMap []byte
 }
 
-// MDSMapUpdate preserves a decoded MON MDS map observation. It does not select
+// MapUpdate preserves a decoded MON MDS map observation. It does not select
 // an MDS, establish an MDS session, or implement CephFS operations.
-type MDSMapUpdate struct {
+type MapUpdate struct {
 	FSID ceph.FSID
 	// FilesystemID is the locally requested subscription binding. It is not
 	// encoded in the MDSMap message; MapFSName is the received wire name.
 	FilesystemID int32
 	Epoch        uint32
 	MapFSName    string
-	Map          MDSMapMetadata
+	Map          MapMetadata
 	// SourceGeneration identifies the local delivery session, not a native
 	// Ceph map generation, MDS session recovery generation, or proof that a
 	// notification followed a new subscription.
@@ -47,28 +47,28 @@ type MDSMapUpdate struct {
 	RawFront, RawMap []byte
 }
 
-// MDSMapNamedFeature preserves an encoded feature ID and its wire name.
-type MDSMapNamedFeature struct {
+// MapNamedFeature preserves an encoded feature ID and its wire name.
+type MapNamedFeature struct {
 	ID   uint64
 	Name string
 }
 
-// MDSMapFeatureSet preserves the encoded mask and names without compatibility
+// MapFeatureSet preserves the encoded mask and names without compatibility
 // fixups. Observing a feature does not imply client support for it.
-type MDSMapFeatureSet struct {
+type MapFeatureSet struct {
 	Mask  uint64
-	Names []MDSMapNamedFeature
+	Names []MapNamedFeature
 }
 
-// MDSMapCompatSet contains the map or daemon's raw compatibility requirements.
+// MapCompatSet contains the map or daemon's raw compatibility requirements.
 // These are independent of Messenger negotiation and do not advertise support.
-type MDSMapCompatSet struct {
-	Compatible, ReadOnlyCompatible, Incompatible MDSMapFeatureSet
+type MapCompatSet struct {
+	Compatible, ReadOnlyCompatible, Incompatible MapFeatureSet
 }
 
-// MDSMapDaemon preserves one daemon record, including unknown states, flags
+// MapDaemon preserves one daemon record, including unknown states, flags
 // and feature bits. Its presence does not establish reachability or readiness.
-type MDSMapDaemon struct {
+type MapDaemon struct {
 	GID                      uint64
 	Name                     string
 	Rank, Incarnation, State int32
@@ -82,39 +82,39 @@ type MDSMapDaemon struct {
 	JoinFSCID                int32
 	StandbyReplay            bool
 	Flags                    uint64
-	Compat                   MDSMapCompatSet
+	Compat                   MapCompatSet
 }
 
-// MDSMapRankIncarnation preserves one rank's wire incarnation.
-type MDSMapRankIncarnation struct{ Rank, Incarnation int32 }
+// MapRankIncarnation preserves one rank's wire incarnation.
+type MapRankIncarnation struct{ Rank, Incarnation int32 }
 
-// MDSMapRankGID preserves one rank-to-daemon assignment.
-type MDSMapRankGID struct {
+// MapRankGID preserves one rank-to-daemon assignment.
+type MapRankGID struct {
 	Rank int32
 	GID  uint64
 }
 
-// MDSMapMetadata preserves the current Tentacle map fields without applying
+// MapMetadata preserves the current Tentacle map fields without applying
 // transitions or interpreting availability. Unknown flags, states and feature
 // bytes remain raw observations. RequiredClientFeatures is the little-endian
 // feature_bitset_t byte vector; it neither advertises implemented CephFS
 // features nor replaces the distinct Compat and Messenger feature contracts.
-type MDSMapMetadata struct {
+type MapMetadata struct {
 	Epoch, Flags, LastFailure                      uint32
 	Root                                           int32
 	SessionTimeout, SessionAutoclose               uint32
 	MaxFileSize                                    uint64
 	MaxMDS                                         int32
-	Daemons                                        []MDSMapDaemon
+	Daemons                                        []MapDaemon
 	DataPools                                      []int64
 	CASPool                                        int64
-	Compat                                         MDSMapCompatSet
+	Compat                                         MapCompatSet
 	MetadataPool                                   int64
 	Created, Modified                              control.MDSMapTime
 	TableServer                                    int32
 	In                                             []int32
-	Incarnations                                   []MDSMapRankIncarnation
-	Up                                             []MDSMapRankGID
+	Incarnations                                   []MapRankIncarnation
+	Up                                             []MapRankGID
 	Failed, Stopped                                []int32
 	LastFailureOSDEpoch                            uint32
 	EverAllowedFeatures, ExplicitlyAllowedFeatures uint8
@@ -145,13 +145,13 @@ func publicFSMapUser(m mdsproto.FSMapUser, generation uint64) FSMapUserUpdate {
 	return result
 }
 
-func publicMDSMap(m mdsproto.MDSMapMessage, filesystemID int32, generation uint64) MDSMapUpdate {
+func publicMDSMap(m mdsproto.MDSMapMessage, filesystemID int32, generation uint64) MapUpdate {
 	w := m.Map
-	result := MDSMapUpdate{
+	result := MapUpdate{
 		FSID: m.FSID, FilesystemID: filesystemID,
 		Epoch: m.Epoch, MapFSName: m.MapFSName, SourceGeneration: generation,
 		RawFront: m.RawFront, RawMap: w.Raw,
-		Map: MDSMapMetadata{
+		Map: MapMetadata{
 			Epoch: w.Epoch, Flags: w.Flags, LastFailure: w.LastFailure, Root: w.Root,
 			SessionTimeout: w.SessionTimeout, SessionAutoclose: w.SessionAutoclose,
 			MaxFileSize: w.MaxFileSize, MaxMDS: w.MaxMDS,
@@ -168,9 +168,9 @@ func publicMDSMap(m mdsproto.MDSMapMessage, filesystemID int32, generation uint6
 		},
 	}
 	if w.Daemons != nil {
-		result.Map.Daemons = make([]MDSMapDaemon, len(w.Daemons))
+		result.Map.Daemons = make([]MapDaemon, len(w.Daemons))
 		for i, d := range w.Daemons {
-			p := MDSMapDaemon{
+			p := MapDaemon{
 				GID: d.GID, Name: d.Name, Rank: d.Rank, Incarnation: d.Incarnation,
 				State: d.State, StateSequence: d.StateSequence, LaggySince: control.MDSMapTime(d.LaggySince),
 				StandbyForRank: d.StandbyForRank, StandbyForName: d.StandbyForName, ExportTargets: d.ExportTargets,
@@ -187,34 +187,34 @@ func publicMDSMap(m mdsproto.MDSMapMessage, filesystemID int32, generation uint6
 		}
 	}
 	if w.Incarnations != nil {
-		result.Map.Incarnations = make([]MDSMapRankIncarnation, len(w.Incarnations))
+		result.Map.Incarnations = make([]MapRankIncarnation, len(w.Incarnations))
 		for i, rank := range w.Incarnations {
-			result.Map.Incarnations[i] = MDSMapRankIncarnation(rank)
+			result.Map.Incarnations[i] = MapRankIncarnation(rank)
 		}
 	}
 	if w.Up != nil {
-		result.Map.Up = make([]MDSMapRankGID, len(w.Up))
+		result.Map.Up = make([]MapRankGID, len(w.Up))
 		for i, rank := range w.Up {
-			result.Map.Up[i] = MDSMapRankGID(rank)
+			result.Map.Up[i] = MapRankGID(rank)
 		}
 	}
 	return result
 }
 
-func publicMDSCompat(c mdsproto.CompatSet) MDSMapCompatSet {
-	return MDSMapCompatSet{
+func publicMDSCompat(c mdsproto.CompatSet) MapCompatSet {
+	return MapCompatSet{
 		Compatible:         publicMDSFeatures(c.Compatible),
 		ReadOnlyCompatible: publicMDSFeatures(c.ReadOnlyCompatible),
 		Incompatible:       publicMDSFeatures(c.Incompatible),
 	}
 }
 
-func publicMDSFeatures(f mdsproto.FeatureSet) MDSMapFeatureSet {
-	result := MDSMapFeatureSet{Mask: f.Mask}
+func publicMDSFeatures(f mdsproto.FeatureSet) MapFeatureSet {
+	result := MapFeatureSet{Mask: f.Mask}
 	if f.Names != nil {
-		result.Names = make([]MDSMapNamedFeature, len(f.Names))
+		result.Names = make([]MapNamedFeature, len(f.Names))
 		for i, name := range f.Names {
-			result.Names[i] = MDSMapNamedFeature(name)
+			result.Names[i] = MapNamedFeature(name)
 		}
 	}
 	return result

@@ -15,26 +15,26 @@ import (
 
 // Reconnect state supplied by the caller's capability cache.
 type (
-	MDSCapReconnect   = mdsproto.CapReconnect
-	MDSRealmReconnect = mdsproto.RealmReconnect
+	CapReconnect   = mdsproto.CapReconnect
+	RealmReconnect = mdsproto.RealmReconnect
 )
 
-// ErrMDSSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
+// ErrSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
 // the MDS was not in its reconnect phase, refused sessions, or no longer held
-// the session. It wraps ErrMDSSessionClosed.
-var ErrMDSSessionReconnectDenied = errors.New("ceph: MDS denied the CephFS session reconnect")
+// the session. It wraps ErrSessionClosed.
+var ErrSessionReconnectDenied = errors.New("ceph: MDS denied the CephFS session reconnect")
 
-// MDSReconnectCapFlush is one pending dirty cap message the caller explicitly
+// ReconnectCapFlush is one pending dirty cap message the caller explicitly
 // chooses to send before MClientReconnect. Native early_kick_flushing_caps
 // uses UPDATE and FLUSHSNAP with their original flush TIDs. The caller owns
 // the immutable metadata, cap/snapshot ordering and prior data writeback;
 // this value does not cause an OSD write or an automatic retry.
-type MDSReconnectCapFlush struct {
-	Caps     MDSCaps
+type ReconnectCapFlush struct {
+	Caps     Caps
 	FlushTID uint64
 }
 
-// MDSReconnectState is what the MDS needs to restore a client's capabilities
+// ReconnectState is what the MDS needs to restore a client's capabilities
 // after it restarts: one entry per held head-inode capability (with its short
 // path, wanted/issued masks, realm and opaque file-lock blob) and the snap
 // realms they belong to. The caller owns these values; native clients reset
@@ -47,15 +47,15 @@ type MDSReconnectCapFlush struct {
 // bounds each message, not the caller's total state. Once a fragment enters
 // the writer the MDS may have received a prefix; nothing is rolled back or
 // retried.
-type MDSReconnectState struct {
+type ReconnectState struct {
 	// MaxMessageSize optionally bounds each MClientReconnect, including its
 	// message header, independently of bootstrap/receive MaxFrameSize. Zero
 	// uses MaxFrameSize; a nonzero value must be between 1 KiB and that
 	// limit. It does not change the bounds of Resubmit or PendingCapFlushes.
 	// The complete state is validated before any reconnect work is admitted.
 	MaxMessageSize uint32
-	Caps           []MDSCapReconnect
-	Realms         []MDSRealmReconnect
+	Caps           []CapReconnect
+	Realms         []RealmReconnect
 	// PendingCapFlushes is sent in caller order after Resubmit and before
 	// the first MClientReconnect. Entries must be dirty UPDATE or FLUSHSNAP,
 	// name a nonzero inode, have distinct nonzero original flush TIDs, and
@@ -65,7 +65,7 @@ type MDSReconnectState struct {
 	// Each encoded message and the whole list including message headers must
 	// fit MaxFrameSize. The entire list is validated and copied before any
 	// request or flush is admitted. No entry is selected automatically.
-	PendingCapFlushes []MDSReconnectCapFlush
+	PendingCapFlushes []ReconnectCapFlush
 	// Resubmit lists calls of the Lost session that the caller explicitly
 	// chooses to send again with their original TIDs, before the reconnect
 	// message (as native clients do). A call that received an unsafe reply
@@ -75,7 +75,7 @@ type MDSReconnectState struct {
 	// answers from its completed-request record when it already journaled
 	// the TID, so this is not a blind re-execution, but a request it never
 	// received does execute. Safe-replied and forwarded calls are refused.
-	Resubmit []*MDSRequestCall
+	Resubmit []*RequestCall
 }
 
 // ReconnectSession reattaches the CephFS session of a Lost previous session
@@ -88,14 +88,14 @@ type MDSReconnectState struct {
 // to an MDS that already left its reconnect phase is denied. The state is sent as MClientReconnect v5
 // (split into several messages with the "more" flag when it exceeds a frame);
 // the MDS answers OPEN, which starts a new local session generation with push
-// sequence zero, or CLOSE (ErrMDSSessionReconnectDenied). REJECT returns
-// *MDSSessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
+// sequence zero, or CLOSE (ErrSessionReconnectDenied). REJECT returns
+// *SessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
 // OpenSession: after the first message is queued its expiry returns the
 // still-opening session with an messenger.OutcomeUnknownError. When selected cap
 // flushes entered the writer, a reconnect failure (including CLOSE/REJECT)
 // also preserves their unknown outcome and wraps the original typed cause.
-func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSession, state MDSReconnectState, options MDSSessionOptions) (*MDSSession, []*MDSRequestCall, error) {
+func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, state ReconnectState, options SessionOptions) (*Session, []*RequestCall, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -110,21 +110,21 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 		return nil, nil, errors.New("ceph: MDS reconnect requires a previous session of this client on another connection")
 	}
 	status := previous.Status()
-	if status.State != MDSSessionLost {
+	if status.State != SessionLost {
 		return nil, nil, errors.New("ceph: MDS reconnect requires a Lost previous session")
 	}
 	if status.GlobalID != m.globalID {
-		return nil, nil, ErrMDSIdentityChanged
+		return nil, nil, ErrIdentityChanged
 	}
 	if status.Target.FilesystemID != m.target.FilesystemID || status.Target.Rank != m.target.Rank {
-		return nil, nil, ErrMDSTargetChanged
+		return nil, nil, ErrTargetChanged
 	}
 	if previous.conn.address == m.address {
-		return nil, nil, ErrMDSSessionActive
+		return nil, nil, ErrSessionActive
 	}
 	features := status.Open.SupportedFeatures
 	if !mdsproto.FeatureBitsetHas(features, ceph.CephFSFeatureMultiReconnect) {
-		return nil, nil, ErrMDSRequestFeatures
+		return nil, nil, ErrRequestFeatures
 	}
 	resends, err := resubmissions(previous, state.Resubmit)
 	if err != nil {
@@ -164,9 +164,9 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 		}
 		return nil, nil, err
 	}
-	var calls []*MDSRequestCall
-	var opening *MDSSession
-	prepare := func(session *MDSSession) error {
+	var calls []*RequestCall
+	var opening *Session
+	prepare := func(session *Session) error {
 		opening = session
 		for i, r := range resends {
 			call, err := session.submit(ctx, r.request, features, r.transaction)
@@ -213,13 +213,13 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 	return session, calls, nil
 }
 
-func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]message.Message, error) {
+func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32) ([]message.Message, error) {
 	if len(chosen) == 0 {
 		return nil, nil
 	}
 	// The minimum encoded frame also bounds the number of entries before
 	// allocating the duplicate-TID table or any message-owned buffers.
-	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(MDSCaps{}) {
+	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(Caps{}) {
 		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 	}
 	seen := make(map[uint64]bool, len(chosen))
@@ -254,12 +254,12 @@ func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]m
 }
 
 type resubmission struct {
-	request     MDSRequest
+	request     Request
 	transaction uint64
 }
 
 // resubmissions validates the caller's choice and derives each resend.
-func resubmissions(previous *MDSSession, chosen []*MDSRequestCall) ([]resubmission, error) {
+func resubmissions(previous *Session, chosen []*RequestCall) ([]resubmission, error) {
 	var out []resubmission
 	seen := make(map[uint64]bool, len(chosen))
 	for _, call := range chosen {
@@ -296,7 +296,7 @@ func resubmissions(previous *MDSSession, chosen []*MDSRequestCall) ([]resubmissi
 // reconnectMessages splits the state into MClientReconnect messages within
 // the selected logical message budget: caps in inode order, all realms in the last message, "more" set
 // on every message but the last. Sizes follow the v5 data layout.
-func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message, error) {
+func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, error) {
 	// These are exchange-wide collection bounds, not per-fragment allowances.
 	// Refuse before cloning, sorting or materializing any encoded message.
 	if len(state.Caps) > mdsproto.MaxReconnectCaps || len(state.Realms) > mdsproto.MaxReconnectRealms {
@@ -309,7 +309,7 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 		limit = state.MaxMessageSize
 	}
 	const envelope = 4 + 4 + 1 + 41 // cap count, realm count, more flag, message header
-	capSize := func(c MDSCapReconnect) uint64 { return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8 }
+	capSize := func(c CapReconnect) uint64 { return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8 }
 	realms := uint64(len(state.Realms)) * (6 + 24)
 	if envelope+realms > uint64(limit) {
 		return nil, fmt.Errorf("ceph: MDS reconnect realms exceed the message limit: %w", messenger.ErrLimitExceeded)
@@ -320,7 +320,7 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 		}
 	}
 	caps := slices.Clone(state.Caps)
-	slices.SortFunc(caps, func(a, b MDSCapReconnect) int { return cmp.Compare(a.Ino, b.Ino) })
+	slices.SortFunc(caps, func(a, b CapReconnect) int { return cmp.Compare(a.Ino, b.Ino) })
 	// Native caps are one map keyed by inode across the entire exchange.
 	// Per-message codec checks cannot catch duplicates split across chunks.
 	for i := 1; i < len(caps); i++ {
@@ -329,7 +329,7 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message
 		}
 	}
 	var messages []message.Message
-	emit := func(chunk []MDSCapReconnect, realms []MDSRealmReconnect, more bool) error {
+	emit := func(chunk []CapReconnect, realms []RealmReconnect, more bool) error {
 		message, err := mdsproto.EncodeReconnect(chunk, realms, more)
 		if err != nil {
 			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))

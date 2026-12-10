@@ -6,5 +6,5 @@ import "github.com/JSYoo5B/ceph-msgr-go/internal/clientconv"
 // update this package delivers; it reads this conversion through
 // clientconv.
 func init() {
-	clientconv.SetMDS(clientconv.MDS[MDSMapUpdate]{MapUpdate: publicMDSMap})
+	clientconv.SetMDS(clientconv.MDS[MapUpdate]{MapUpdate: publicMDSMap})
 }

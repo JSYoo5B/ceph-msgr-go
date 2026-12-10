@@ -15,7 +15,7 @@ import (
 // These are deterministic synthetic wire captures, not native lock tests.
 // Client.cc:2131 and 2277 exclude only SETFILELOCK from oldest_tid. The MDS
 // likewise excludes it from journaled completed requests (Server.cc:2365).
-func filelockOldestSubmit(t *testing.T, ctx context.Context, s *MDSSession, p *mdsTestPeer, request MDSRequest) (*MDSRequestCall, mdsproto.ClientRequest) {
+func filelockOldestSubmit(t *testing.T, ctx context.Context, s *Session, p *mdsTestPeer, request Request) (*RequestCall, mdsproto.ClientRequest) {
 	t.Helper()
 	call, err := s.Submit(ctx, request)
 	if err != nil {
@@ -24,7 +24,7 @@ func filelockOldestSubmit(t *testing.T, ctx context.Context, s *MDSSession, p *m
 	return call, filelockOldestCapture(t, p, call)
 }
 
-func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *MDSRequestCall) mdsproto.ClientRequest {
+func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *RequestCall) mdsproto.ClientRequest {
 	t.Helper()
 	message := p.next(t)
 	request, err := mdsproto.DecodeClientRequest(message, 0)
@@ -38,7 +38,7 @@ func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *MDSRequestCall) m
 	return request
 }
 
-func filelockOldestComplete(t *testing.T, ctx context.Context, p *mdsTestPeer, call *MDSRequestCall) {
+func filelockOldestComplete(t *testing.T, ctx context.Context, p *mdsTestPeer, call *RequestCall) {
 	t.Helper()
 	p.send(t, cephfsReply(call.op, call.Transaction(), 0, true, nil))
 	if _, err := call.WaitSafe(ctx); err != nil {
@@ -55,26 +55,26 @@ func filelockOldestWant(t *testing.T, label string, got mdsproto.ClientRequest, 
 
 func TestMDSFilelockOldestSkipsOnlySetFilelock(t *testing.T) {
 	_, _, s, p, ctx := cephfsOpen(t)
-	lock1, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpSetFileLock})
+	lock1, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetFileLock})
 	filelockOldestWant(t, "lock alone", request, 0)
-	ordinary1, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpSetxattr})
+	ordinary1, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetxattr})
 	filelockOldestWant(t, "ordinary after older lock", request, ordinary1.Transaction())
-	lock2, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpSetFileLock})
+	lock2, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetFileLock})
 	filelockOldestWant(t, "lock while ordinary pending", request, ordinary1.Transaction())
-	ordinary2, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpGetattr})
+	ordinary2, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpGetattr})
 	filelockOldestWant(t, "two ordinary pending", request, ordinary1.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary1)
-	ordinary3, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpGetFileLock})
+	ordinary3, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpGetFileLock})
 	filelockOldestWant(t, "GETFILELOCK remains ordinary", request, ordinary2.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary2)
 	filelockOldestComplete(t, ctx, p, ordinary3)
 	// A read-only operation still participates, including WANT_DENTRY. The
 	// product's existing refusal of caller ASYNC is outside this correction.
-	ordinary4, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpGetattr, Flags: MDSRequestFlagWantDentry})
+	ordinary4, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpGetattr, Flags: RequestFlagWantDentry})
 	filelockOldestWant(t, "ordinary after completed requests", request, ordinary4.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary4)
 	filelockOldestComplete(t, ctx, p, lock1)
-	lock3, request := filelockOldestSubmit(t, ctx, s, p, MDSRequest{Op: MDSOpSetFileLock})
+	lock3, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetFileLock})
 	filelockOldestWant(t, "only locks remain", request, 0)
 	filelockOldestComplete(t, ctx, p, lock2)
 	filelockOldestComplete(t, ctx, p, lock3)
@@ -84,8 +84,8 @@ func TestMDSFilelockOldestForwardedOrdinarySkipsDestinationLock(t *testing.T) {
 	c, peers, ctx := forwardBindingClient(t)
 	source, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
 	destination, p1 := openForwardBindingSession(t, c, peers, ctx, 7, 1, "0")
-	lock, _ := filelockOldestSubmit(t, ctx, destination, p1, MDSRequest{Op: MDSOpSetFileLock})
-	call, original := filelockOldestSubmit(t, ctx, source, p0, MDSRequest{Op: MDSOpGetattr, Stamp: MDSTime{Seconds: 7, Nanoseconds: 11}})
+	lock, _ := filelockOldestSubmit(t, ctx, destination, p1, Request{Op: OpSetFileLock})
+	call, original := filelockOldestSubmit(t, ctx, source, p0, Request{Op: OpGetattr, Stamp: Time{Seconds: 7, Nanoseconds: 11}})
 	f := wire.Encoder{}
 	f.U32(1)
 	f.U32(1)
@@ -110,8 +110,8 @@ func TestMDSFilelockOldestForwardedOrdinarySkipsDestinationLock(t *testing.T) {
 func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	c, peers, ctx := cephfsTestClient(t)
 	previous, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
-	lock, _ := filelockOldestSubmit(t, ctx, previous, p0, MDSRequest{Op: MDSOpSetFileLock})
-	ordinary, original := filelockOldestSubmit(t, ctx, previous, p0, MDSRequest{Op: MDSOpSetxattr, Stamp: MDSTime{Seconds: 17, Nanoseconds: 23}})
+	lock, _ := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: OpSetFileLock})
+	ordinary, original := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: OpSetxattr, Stamp: Time{Seconds: 17, Nanoseconds: 23}})
 	p0.send(t, cephfsReply(ordinary.op, ordinary.Transaction(), 0, false, nil))
 	if reply, err := ordinary.Wait(ctx); err != nil || reply.Safe {
 		t.Fatal("could not establish the unsafe ordinary request", reply, err)
@@ -130,7 +130,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if err := previous.conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,13 +141,13 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	type result struct {
-		s     *MDSSession
-		calls []*MDSRequestCall
+		s     *Session
+		calls []*RequestCall
 		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
-		s, calls, err := m.ReconnectSession(ctx, previous, MDSReconnectState{Resubmit: []*MDSRequestCall{lock, ordinary}}, MDSSessionOptions{RenewInterval: time.Hour})
+		s, calls, err := m.ReconnectSession(ctx, previous, ReconnectState{Resubmit: []*RequestCall{lock, ordinary}}, SessionOptions{RenewInterval: time.Hour})
 		done <- result{s, calls, err}
 	}()
 	lockFrame := peer.next(t)

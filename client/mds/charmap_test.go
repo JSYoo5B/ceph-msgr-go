@@ -38,26 +38,26 @@ func TestCephFSCharmapOptInRequiresCephFS(t *testing.T) {
 // REQUEST_OPEN, and the library to send a request's name and alternate name
 // unchanged: it applies no charmap of its own.
 func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
-	want := MDSCephFSClientFeatures()
+	want := CephFSClientFeatures()
 	want[ceph.CephFSFeatureCharmap/8] |= 1 << (ceph.CephFSFeatureCharmap % 8)
-	if !bytes.Equal(MDSCephFSCharmapClientFeatures(), want) || MDSFeatureBitsetHas(MDSCephFSClientFeatures(), ceph.CephFSFeatureCharmap) {
-		t.Fatal("the opt-in bitset is not the CephFS bitset plus CHARMAP", MDSCephFSCharmapClientFeatures())
+	if !bytes.Equal(CephFSCharmapClientFeatures(), want) || FeatureBitsetHas(CephFSClientFeatures(), ceph.CephFSFeatureCharmap) {
+		t.Fatal("the opt-in bitset is not the CephFS bitset plus CHARMAP", CephFSCharmapClientFeatures())
 	}
 	c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *control.Options) { o.EnableCephFSCharmap = true })
-	got := MDSClientFeatures(c)
+	got := ClientFeatures(c)
 	if !bytes.Equal(got, mdsproto.CephFSCharmapClientFeatures) {
 		t.Fatal("opt-in client reports another declaration", got)
 	}
 	got[2] = 0
-	if !bytes.Equal(MDSClientFeatures(c), mdsproto.CephFSCharmapClientFeatures) || !bytes.Equal(mdsproto.CephFSCharmapClientFeatures, want) {
+	if !bytes.Equal(ClientFeatures(c), mdsproto.CephFSCharmapClientFeatures) || !bytes.Equal(mdsproto.CephFSCharmapClientFeatures, want) {
 		t.Fatal("the reported declaration aliases the client's own")
 	}
-	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	open, err := mdsproto.DecodeClientSession(peer.next(t), 0)
 	if err != nil || open.Op != mdsproto.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {
 		t.Fatal("REQUEST_OPEN does not declare the opt-in bitset", open.SupportedFeatures, err)
@@ -71,9 +71,9 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
 	// A name the stock client would fold and normalize, with its original
 	// spelling as the alternate name; and one it would not have produced.
-	for _, r := range []MDSRequest{
-		{Op: MDSOpMkdir, Path: MDSFilePath{Ino: 0x10000000001, Path: "caf\u00e9-dir"}, AlternateName: []byte("Cafe\u0301-Dir")},
-		{Op: MDSOpCreate, Path: MDSFilePath{Ino: 0x10000000001, Path: "Upper\xff"}},
+	for _, r := range []Request{
+		{Op: OpMkdir, Path: FilePath{Ino: 0x10000000001, Path: "caf\u00e9-dir"}, AlternateName: []byte("Cafe\u0301-Dir")},
+		{Op: OpCreate, Path: FilePath{Ino: 0x10000000001, Path: "Upper\xff"}},
 	} {
 		call, err := s.Submit(ctx, r)
 		if err != nil {

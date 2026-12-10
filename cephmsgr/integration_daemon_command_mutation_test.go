@@ -617,7 +617,7 @@ func TestCephAppliedPGCommandIsNotReplayedIntegration(t *testing.T) {
 	appliedDaemonCommandIsNotReplayed(t, ctx, cell)
 }
 
-// One applied MDSConnection.Command whose reply is withheld: the daemon-local
+// One applied mds.Connection.Command whose reply is withheld: the daemon-local
 // runtime option of the explicitly targeted active MDS process.
 // The native mutations are sent as `tell mds.<GID>` with the baseline GID,
 // which FSMap::parse_role resolves only while that GID is in the map
@@ -674,13 +674,13 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 	}
 	options.Identity, options.EnableMDS, options.MaxMDSConnections = scope.Identity, true, 1
 	address := fmt.Sprintf("%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)
-	target := mds.MDSTarget{FilesystemID: scope.FSCID, Rank: 0, Address: "v2:" + address}
+	target := mds.Target{FilesystemID: scope.FSCID, Rank: 0, Address: "v2:" + address}
 	cell := daemonCommandCell{api: "MDSConnection.Command", target: nativeDaemonCommandTarget{Kind: "mds", ID: fresh.MDS.Name},
 		endpoint: fresh.MDS.Endpoint, address: address, options: options, values: optionDaemonCommandValues,
 		read: monTellGetCommand(), value: parseMonTellEffective,
 		mutation: func(a nativeMonTellState) ceph.Command { return monTellSetCommand(a.value, 40<<10) }}
 	cell.open = func(ctx context.Context, c *control.Client) (daemonCommandHandle, error) {
-		m, err := mds.OpenMDS(ctx, c, target)
+		m, err := mds.Open(ctx, c, target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}

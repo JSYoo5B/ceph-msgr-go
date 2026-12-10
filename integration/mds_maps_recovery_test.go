@@ -112,7 +112,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	}
 	fsCursor := mdsRecoveryCursor{last: empty.Epoch}
 	created := fsCursor.fsMap(t, ctx, fs, native.FSMapEpoch)
-	mdsStream, err := mds.WatchMDSMaps(ctx, c, native.FSCID, mds.MDSMapOptions{MaxBufferedBytes: 1 << 20})
+	mdsStream, err := mds.WatchMaps(ctx, c, native.FSCID, mds.MapOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 			t.Fatal("closed MDS map queue did not terminate within its bound")
 		}
 		update, err := mdsStream.Next(ctx)
-		if errors.Is(err, mds.ErrMDSMapStreamClosed) {
+		if errors.Is(err, mds.ErrMapStreamClosed) {
 			break
 		}
 		if err != nil || update.Epoch <= afterMDS.Epoch {
@@ -216,7 +216,7 @@ func (c *mdsRecoveryCursor) fsMap(t *testing.T, ctx context.Context, s *mds.FSMa
 	}
 }
 
-func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *mds.MDSMapStream, epoch uint32) mds.MDSMapUpdate {
+func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *mds.MapStream, epoch uint32) mds.MapUpdate {
 	t.Helper()
 	for {
 		update, err := s.Next(ctx)
@@ -233,7 +233,7 @@ func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *mds.MDS
 // mdsRecoveryPublish sends one `fs set max_file_size` (never retried), reads
 // the resulting native maps independently and returns the watches' maps at
 // those epochs, compared with them.
-func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *mds.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mdsStream *mds.MDSMapStream) (mds.FSMapUserUpdate, mds.MDSMapUpdate) {
+func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *mds.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mdsStream *mds.MapStream) (mds.FSMapUserUpdate, mds.MapUpdate) {
 	t.Helper()
 	command, err := newCommand("fs set", map[string]any{"fs_name": name, "var": "max_file_size", "val": strconv.FormatUint(size, 10)})
 	if err != nil {

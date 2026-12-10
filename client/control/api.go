@@ -120,12 +120,12 @@ type Options struct {
 	// transforms names, MKNOD's included. Setting this
 	// states that the caller treats every name it sends into such a
 	// directory as the stock client does (Client::_wrap_name at the pinned
-	// tag): it reads the directory's charmap (MDSInodeStat
+	// tag): it reads the directory's charmap (mds.InodeStat
 	// DecodeOptionalMetadata), refuses a name that is not valid in its
 	// encoding, applies its normalization and, when it is case-insensitive,
 	// case folding, sends the result as the path component and the original
-	// spelling as MDSRequest.AlternateName, and uses the transformed name
-	// wherever the name travels again (lookups, MDSCapReconnect paths). Native
+	// spelling as mds.Request.AlternateName, and uses the transformed name
+	// wherever the name travels again (lookups, mds.CapReconnect paths). Native
 	// clients list the alternate name of a case-insensitive directory's entry
 	// as its name. The library validates, normalizes and folds nothing; a
 	// directory's charmap is inherited by a new subdirectory. A new MDS

@@ -122,13 +122,13 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.2:6804"))
-			if _, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); err != nil {
+			if _, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.1:6805"))
 			// The MDS registers stateful client connections by this one
 			// address: a second handle at the MDS address is refused.
-			if _, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 8, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ErrMDSAddressInUse) {
+			if _, err := Open(ctx, c, Target{FilesystemID: 8, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ErrAddressInUse) {
 				t.Fatal("second handle at one MDS address", err)
 			}
 			if err := osd0.Close(); err != nil {
@@ -229,13 +229,13 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 					return transport.SessionReconnectOK, e.Data
 				}
 			})
-			target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
-			m, err := OpenMDS(ctx, c, target)
+			target := Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
+			m, err := Open(ctx, c, target)
 			if err != nil {
 				t.Fatal(err)
 			}
 			first := <-peers
-			pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+			pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 			first.next(t)
 			first.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
 			opened := <-pending
@@ -278,7 +278,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			if err := m.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := OpenMDS(ctx, c, target); err != nil {
+			if _, err := Open(ctx, c, target); err != nil {
 				t.Fatal("reopened MDS handle at the same address", err)
 			}
 			<-peers

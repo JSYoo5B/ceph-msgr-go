@@ -211,7 +211,7 @@ func (x *mdsSessionsControl) request(ctx context.Context, action string, gids ..
 }
 
 func checkNativeOpenSession(n *nativeMDSSession, identity string, metadata map[string]string) error {
-	declared := nativeFeatureBits(mds.MDSSessionClientFeatures())
+	declared := nativeFeatureBits(mds.SessionClientFeatures())
 	if n == nil || n.State != "open" || n.AuthType != "client" || n.AuthID != strings.TrimPrefix(identity, "client.") || n.EntityType != "client" || n.Address == "" || n.Caps != 0 || n.Leases != 0 ||
 		n.ClientFeatures != declared || n.ClientFeatures != "0x00000000000005ff" || n.MetricFlags != "0x0" || !maps.Equal(n.Metadata, metadata) {
 		return fmt.Errorf("native open session differs from the declared client: %+v", n)
@@ -222,16 +222,16 @@ func checkNativeOpenSession(n *nativeMDSSession, identity string, metadata map[s
 type mdsSessionEvidence struct {
 	Name, Identity               string
 	GlobalID                     uint64
-	State                        mds.MDSSessionState
+	State                        mds.SessionState
 	Generation                   uint64
 	ConnectionGeneration         uint64
 	RenewSequence                uint64
-	LastRenewal                  mds.MDSSessionRenewal
+	LastRenewal                  mds.SessionRenewal
 	SupportedFeaturesHex         string
 	MetricFlagsHex               string
 	OpenFlags                    uint32
 	OpenMetadata                 map[string]string
-	CapAuths                     []mds.MDSCapAuth
+	CapAuths                     []mds.CapAuth
 	Err                          string
 	RejectReason                 string
 	RejectFlags                  uint32
@@ -247,7 +247,7 @@ type mdsSessionEvidence struct {
 	EventsAfterStaleWindowSample string   `json:",omitempty"`
 }
 
-func describeMDSSession(name, identity string, s *mds.MDSSession) mdsSessionEvidence {
+func describeMDSSession(name, identity string, s *mds.Session) mdsSessionEvidence {
 	status := s.Status()
 	e := mdsSessionEvidence{Name: name, Identity: identity, GlobalID: status.GlobalID, State: status.State, Generation: status.Generation, ConnectionGeneration: status.ConnectionGeneration,
 		RenewSequence: status.RenewSequence, LastRenewal: status.LastRenewal, SupportedFeaturesHex: hex.EncodeToString(status.Open.SupportedFeatures), MetricFlagsHex: hex.EncodeToString(status.Open.MetricFlags),
@@ -258,7 +258,7 @@ func describeMDSSession(name, identity string, s *mds.MDSSession) mdsSessionEvid
 	return e
 }
 
-func waitMDSSession(ctx context.Context, s *mds.MDSSession, limit time.Duration, done func(mds.MDSSessionStatus) bool) (mds.MDSSessionStatus, error) {
+func waitMDSSession(ctx context.Context, s *mds.Session, limit time.Duration, done func(mds.SessionStatus) bool) (mds.SessionStatus, error) {
 	ctx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
 	tick := time.NewTicker(20 * time.Millisecond)
@@ -332,7 +332,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if base.Map.Refuse || len(base.Map.Required) != 0 || base.DeferStale != "true" || base.BlocklistOnEvict != "true" || oracle.StaleWindow.Timeout != 30 || oracle.StaleWindow.Autoclose <= 60 || base.Map.Timeout == oracle.StaleWindow.Timeout {
 		t.Fatal("native session baseline or stale window differs", base, oracle.StaleWindow)
 	}
-	target := mds.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
+	target := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
 	freshKey, foreignKey := os.Getenv("CEPH_MSGR_MDS_FRESH_KEY_FILE"), os.Getenv("CEPH_MSGR_MDS_SESSIONS_FOREIGN_KEY_FILE")
 	prefix := oracle.Token[:8]
 	metadata := func(suffix string) map[string]string {
@@ -356,14 +356,14 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		data, err := json.Marshal(struct {
 			Source       string                     `json:"source_commit"`
 			Oracle       nativeMDSSessionsOracle    `json:"oracle"`
-			Target       mds.MDSTarget              `json:"target"`
+			Target       mds.Target                 `json:"target"`
 			Declared     string                     `json:"declared_client_features_hex"`
 			Sessions     []mdsSessionEvidence       `json:"sessions"`
 			Native       []nativeMDSSessionsReceipt `json:"native"`
 			Dials        map[string][2]uint32       `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, hex.EncodeToString(mds.MDSSessionClientFeatures()), sessions, receipts, dials, caseTimes, time.Since(started).Milliseconds()})
+		}{mdsFreshSource, oracle, target, hex.EncodeToString(mds.SessionClientFeatures()), sessions, receipts, dials, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS sessions evidence exceeds bound")
 		}
@@ -374,11 +374,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Error("preserve MDS sessions public evidence", err)
 		}
 	})
-	newClient := func(t *testing.T, name, id, key string, configure ...func(*control.Options)) (*control.Client, *mds.MDSConnection, *mdsCommandDials) {
+	newClient := func(t *testing.T, name, id, key string, configure ...func(*control.Options)) (*control.Client, *mds.Connection, *mdsCommandDials) {
 		t.Helper()
 		client, dials := mdsCommandClient(t, ctx, id, key, fresh.MDS.Endpoint, true, configure...)
 		dialRecords = append(dialRecords, dialRecord{name, dials})
-		conn, err := mds.OpenMDS(ctx, client, target)
+		conn, err := mds.Open(ctx, client, target)
 		if err != nil {
 			t.Fatal("open explicit MDS target", name, err)
 		}
@@ -387,7 +387,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// Close any session a failed test leaves open before its client closes,
 	// so an abandoned session is not later evicted and blocklisted. Sessions
 	// spanning leaves register on the parent test, others on their leaf.
-	closeLater := func(t *testing.T, s *mds.MDSSession) {
+	closeLater := func(t *testing.T, s *mds.Session) {
 		t.Cleanup(func() {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
@@ -409,7 +409,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if !leaf("mdsmap_selects_active_rank", func(t *testing.T) {
 		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *control.Options) { o.EnableMDSMaps = true })
 		defer watcher.Close()
-		stream, err := mds.WatchMDSMaps(ctx, watcher, fresh.FSCID, mds.MDSMapOptions{})
+		stream, err := mds.WatchMaps(ctx, watcher, fresh.FSCID, mds.MapOptions{})
 		if err != nil {
 			t.Fatal("watch the owned filesystem's MDSMap", err)
 		}
@@ -428,10 +428,10 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatalf("live MDSMap identity or session metadata differs from the native filesystem: fsid=%s/%s fscid=%d/%d name=%q/%q wire-name=%q epoch=%d/%d baseline=%d timeout=%d/%d autoclose=%d/%d required=%x",
 				u.FSID, fresh.FSID, u.FilesystemID, fresh.FSCID, m.Name, fresh.FSName, u.MapFSName, u.Epoch, m.Epoch, base.Map.Epoch, m.SessionTimeout, base.Map.Timeout, m.SessionAutoclose, base.Map.Autoclose, m.RequiredClientFeatures)
 		}
-		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, mds.MDSMapRankGID{Rank: 0, GID: fresh.MDS.GID}) {
+		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, mds.MapRankGID{Rank: 0, GID: fresh.MDS.GID}) {
 			t.Fatal("live MDSMap does not map rank 0 to the native active GID", m.In, m.Up)
 		}
-		i := slices.IndexFunc(m.Daemons, func(d mds.MDSMapDaemon) bool { return d.GID == fresh.MDS.GID })
+		i := slices.IndexFunc(m.Daemons, func(d mds.MapDaemon) bool { return d.GID == fresh.MDS.GID })
 		if i < 0 {
 			t.Fatal("live MDSMap lacks the native active daemon", fresh.MDS.GID)
 		}
@@ -452,7 +452,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if len(v2) != 1 || v2[0].Endpoint != endpoint || v2[0].Nonce != fresh.MDS.Nonce {
 			t.Fatalf("live MDSMap msgr2 address differs from the native daemon: %+v", d.Addresses)
 		}
-		selected := mds.MDSTarget{FilesystemID: u.FilesystemID, Rank: d.Rank, Address: fmt.Sprintf("v2:%s/%d", v2[0].Endpoint, v2[0].Nonce)}
+		selected := mds.Target{FilesystemID: u.FilesystemID, Rank: d.Rank, Address: fmt.Sprintf("v2:%s/%d", v2[0].Endpoint, v2[0].Nonce)}
 		if selected != target {
 			t.Fatalf("target selected from the live MDSMap differs: %+v, want %+v", selected, target)
 		}
@@ -466,14 +466,14 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if gidA == 0 || gidB == 0 || gidA == gidB {
 		t.Fatal("independent session clients did not retain distinct GlobalIDs")
 	}
-	var sA, sB *mds.MDSSession
+	var sA, sB *mds.Session
 	metaA, metaB := metadata(""), metadata("-b")
 	supported, _ := hex.DecodeString(mdsSessionNativeSupportedHex)
 	metric, _ := hex.DecodeString(mdsSessionNativeMetricHex)
 
 	if !leaf("open_native_session", func(t *testing.T) {
 		var err error
-		sA, err = connA.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metaA, RenewInterval: 2 * time.Second})
+		sA, err = connA.OpenSession(ctx, mds.SessionOptions{Metadata: metaA, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open CephFS session", err)
 		}
@@ -484,7 +484,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		sessions = append(sessions, e)
 		// The identity's MDS cap "allow r fsname=<fs>" is one grant: any UID,
 		// no GIDs, no path, this filesystem name, read without write.
-		if status.State != mds.MDSSessionOpen || status.Generation != 1 || status.ConnectionGeneration != 1 || status.GlobalID != gidA || status.Target != target || status.Err != nil || status.ReadOnly || status.PushSequence != 0 ||
+		if status.State != mds.SessionOpen || status.Generation != 1 || status.ConnectionGeneration != 1 || status.GlobalID != gidA || status.Target != target || status.Err != nil || status.ReadOnly || status.PushSequence != 0 ||
 			status.Open.Sequence != 0 || status.Open.Flags != 0 || len(status.Open.Metadata) != 0 || len(status.Open.CapAuths) != 1 ||
 			status.Open.CapAuths[0].UID != -1 || len(status.Open.CapAuths[0].GIDs) != 0 || status.Open.CapAuths[0].Path != "" || status.Open.CapAuths[0].FilesystemName != fresh.FSName ||
 			status.Open.CapAuths[0].RootSquash || !status.Open.CapAuths[0].Readable || status.Open.CapAuths[0].Writeable {
@@ -505,13 +505,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	if !leaf("periodic_renewal", func(t *testing.T) {
-		first, err := waitMDSSession(ctx, sA, 5*time.Second, func(s mds.MDSSessionStatus) bool { return s.LastRenewal.Sequence >= 1 })
+		first, err := waitMDSSession(ctx, sA, 5*time.Second, func(s mds.SessionStatus) bool { return s.LastRenewal.Sequence >= 1 })
 		if err != nil {
 			t.Fatal("immediate renewal after OPEN was not acknowledged", err)
 		}
 		previous := first.LastRenewal
-		samples := []mds.MDSSessionRenewal{previous}
-		last, err := waitMDSSession(ctx, sA, 10*time.Second, func(s mds.MDSSessionStatus) bool {
+		samples := []mds.SessionRenewal{previous}
+		last, err := waitMDSSession(ctx, sA, 10*time.Second, func(s mds.SessionStatus) bool {
 			r := s.LastRenewal
 			if r.Sequence != previous.Sequence {
 				samples = append(samples, r)
@@ -519,7 +519,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 			return r.Sequence >= first.LastRenewal.Sequence+3
 		})
-		if err != nil || last.State != mds.MDSSessionOpen {
+		if err != nil || last.State != mds.SessionOpen {
 			t.Fatal("periodic renewals did not advance", err, samples)
 		}
 		for i, r := range samples {
@@ -551,19 +551,19 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if on.Map.Timeout != oracle.StaleWindow.Timeout || on.Map.Autoclose != oracle.StaleWindow.Autoclose || on.DeferStale != "false" || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("native stale window was not applied", on.Map, on.DeferStale)
 		}
-		sB, err = connB.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metaB, RenewInterval: time.Hour})
+		sB, err = connB.OpenSession(ctx, mds.SessionOptions{Metadata: metaB, RenewInterval: time.Hour})
 		if err != nil {
 			t.Fatal("open second CephFS session", err)
 		}
 		closeLater(parent, sB)
-		opened, err := waitMDSSession(ctx, sB, 5*time.Second, func(s mds.MDSSessionStatus) bool { return s.LastRenewal.Sequence == 1 })
-		if err != nil || opened.State != mds.MDSSessionOpen || opened.Generation != 1 || opened.GlobalID != gidB {
+		opened, err := waitMDSSession(ctx, sB, 5*time.Second, func(s mds.SessionStatus) bool { return s.LastRenewal.Sequence == 1 })
+		if err != nil || opened.State != mds.SessionOpen || opened.Generation != 1 || opened.GlobalID != gidB {
 			t.Fatal("second session did not open with its immediate renewal", err, opened.State)
 		}
 		staleCtx, stop := context.WithTimeout(ctx, 80*time.Second)
 		defer stop()
 		type next struct {
-			event mds.MDSSessionEvent
+			event mds.SessionEvent
 			err   error
 		}
 		events := make(chan next, 1)
@@ -581,20 +581,20 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			case got = <-events:
 				break wait
 			case <-tick.C:
-				if s := sA.Status(); s.State != mds.MDSSessionOpen {
+				if s := sA.Status(); s.State != mds.SessionOpen {
 					anomalies = append(anomalies, fmt.Sprintf("%s state=%d", time.Now().UTC().Format(time.RFC3339Nano), s.State))
 				}
 			}
 		}
 		e := describeMDSSession("B-stale", identity, sB)
 		e.Metadata, e.ObservedNonOpenDuringStale = metaB, anomalies
-		if got.err != nil || got.event.Op != mds.MDSSessionOpStale || got.event.Received.Before(opened.LastRenewal.Confirmed) {
+		if got.err != nil || got.event.Op != mds.SessionOpStale || got.event.Received.Before(opened.LastRenewal.Confirmed) {
 			sessions = append(sessions, e)
 			t.Fatal("no STALE event within the bounded window", got.err, got.event.Op)
 		}
 		e.StaleAfterConfirmedMillis = got.event.Received.Sub(opened.LastRenewal.Confirmed).Milliseconds()
-		resumed, err := waitMDSSession(ctx, sB, 10*time.Second, func(s mds.MDSSessionStatus) bool {
-			return s.State == mds.MDSSessionOpen && s.LastRenewal.Sequence == s.RenewSequence && s.LastRenewal.Sequence >= 2 && !s.LastRenewal.Requested.Before(got.event.Received)
+		resumed, err := waitMDSSession(ctx, sB, 10*time.Second, func(s mds.SessionStatus) bool {
+			return s.State == mds.SessionOpen && s.LastRenewal.Sequence == s.RenewSequence && s.LastRenewal.Sequence >= 2 && !s.LastRenewal.Requested.Before(got.event.Received)
 		})
 		e.ResumedAfterStaleMillis = time.Since(got.event.Received).Milliseconds()
 		if err != nil {
@@ -609,7 +609,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			e.EventsAfterStaleWindowSample = fmt.Sprintf("op=%d err=%v", extra.Op, probeErr)
 		}
 		sessions = append(sessions, e)
-		if e.StaleAfterConfirmedMillis < 25_000 || len(anomalies) != 0 || e.EventsAfterStaleWindowSample != "" || sA.Status().State != mds.MDSSessionOpen {
+		if e.StaleAfterConfirmedMillis < 25_000 || len(anomalies) != 0 || e.EventsAfterStaleWindowSample != "" || sA.Status().State != mds.SessionOpen {
 			t.Fatal("stale timing or the renewing session's state differs", e.StaleAfterConfirmedMillis, anomalies, e.EventsAfterStaleWindowSample)
 		}
 		native, err := nativeControl.request(ctx, "observe", gidA, gidB)
@@ -636,7 +636,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if !leaf("confirmed_close", func(t *testing.T) {
 		for _, c := range []struct {
 			name string
-			s    *mds.MDSSession
+			s    *mds.Session
 		}{{"A-closed", sA}, {"B-closed", sB}} {
 			closing, stop := context.WithTimeout(ctx, 15*time.Second)
 			err := c.s.Close(closing)
@@ -651,7 +651,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			default:
 				t.Fatal("closed session Done remained open", c.name)
 			}
-			if err != nil || c.s.Status().State != mds.MDSSessionClosed || !errors.Is(c.s.Err(), mds.ErrMDSSessionClosed) {
+			if err != nil || c.s.Status().State != mds.SessionClosed || !errors.Is(c.s.Err(), mds.ErrSessionClosed) {
 				t.Fatal("Close was not confirmed by the MDS", c.name, err, c.s.Err())
 			}
 		}
@@ -666,22 +666,22 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	reject := func(t *testing.T, name, id string, conn *mds.MDSConnection, gid uint64, meta map[string]string) *mds.MDSSessionRejectedError {
+	reject := func(t *testing.T, name, id string, conn *mds.Connection, gid uint64, meta map[string]string) *mds.SessionRejectedError {
 		t.Helper()
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		e := mdsSessionEvidence{Name: name, Identity: id, GlobalID: gid, Metadata: meta}
-		var rejected *mds.MDSSessionRejectedError
+		var rejected *mds.SessionRejectedError
 		if err != nil {
 			e.Err = err.Error()
 		}
 		if errors.As(err, &rejected) {
-			e.State, e.RejectReason, e.RejectFlags, e.RejectBlocklisted, e.RejectMetadata = mds.MDSSessionRejected, rejected.Reason, rejected.Flags, rejected.Blocklisted, rejected.Metadata
+			e.State, e.RejectReason, e.RejectFlags, e.RejectBlocklisted, e.RejectMetadata = mds.SessionRejected, rejected.Reason, rejected.Flags, rejected.Blocklisted, rejected.Metadata
 		}
 		sessions = append(sessions, e)
 		if s != nil {
 			closeLater(t, s)
 		}
-		if s != nil || rejected == nil || rejected.Blocklisted || rejected.Flags != 0 || rejected.Metadata["error_string"] != rejected.Reason || errors.Is(err, mds.ErrMDSSessionActive) {
+		if s != nil || rejected == nil || rejected.Blocklisted || rejected.Flags != 0 || rejected.Metadata["error_string"] != rejected.Reason || errors.Is(err, mds.ErrSessionActive) {
 			t.Fatal("explicit native REJECT was not returned unchanged", name, err)
 		}
 		native, err := nativeControl.request(ctx, "observe", gid)
@@ -710,7 +710,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("refuse_client_session was not restored", err)
 		}
 		// The REJECT left no local session: the same handle may open again.
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metadata("-c"), RenewInterval: 2 * time.Second})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: metadata("-c"), RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open after restored refusal", err)
 		}
@@ -720,7 +720,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		stop()
 		e := describeMDSSession("C-reopened", identity, s)
 		sessions = append(sessions, e)
-		if s.Status().Generation != 2 || closeErr != nil || !errors.Is(s.Err(), mds.ErrMDSSessionClosed) {
+		if s.Status().Generation != 2 || closeErr != nil || !errors.Is(s.Err(), mds.ErrSessionClosed) {
 			t.Fatal("reopened session did not close confirmed", closeErr, e)
 		}
 		native, err := nativeControl.request(ctx, "observe", gid)
@@ -768,7 +768,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			name      string
 			configure func(*control.Options)
 			client    *control.Client
-			conn      *mds.MDSConnection
+			conn      *mds.Connection
 		}{
 			{name: "Q-session-profile", configure: func(*control.Options) {}},
 			{name: "R-cephfs-profile", configure: func(o *control.Options) { o.EnableCephFS = true }},
@@ -786,7 +786,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 			want := fmt.Sprintf("missing required features '0x%016x'", uint64(1)<<w.bit)
 			for i, p := range profiles {
-				if mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(p.client), w.bit) {
+				if mds.FeatureBitsetHas(mds.ClientFeatures(p.client), w.bit) {
 					t.Fatal("a Go profile declares a withheld bit", p.name, w.feature)
 				}
 				rejected := reject(t, p.name+"-"+w.feature, identity, p.conn, p.client.Snapshot().GlobalID, metadata(fmt.Sprintf("-%c-%d", 'q'+i, w.bit)))
@@ -814,18 +814,18 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		sessionClient, sessionConn, _ := newClient(t, "I", identity, freshKey)
 		cephfsClient, cephfsConn, _ := newClient(t, "J", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
-		if !mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(sessionClient), ceph.CephFSFeatureReclaimClient) || !mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(cephfsClient), ceph.CephFSFeatureReclaimClient) {
+		if !mds.FeatureBitsetHas(mds.ClientFeatures(sessionClient), ceph.CephFSFeatureReclaimClient) || !mds.FeatureBitsetHas(mds.ClientFeatures(cephfsClient), ceph.CephFSFeatureReclaimClient) {
 			t.Fatal("a profile does not declare RECLAIM_CLIENT")
 		}
 		sessionGID, cephfsGID := sessionClient.Snapshot().GlobalID, cephfsClient.Snapshot().GlobalID
 		sessionMeta, cephfsMeta := metadata("-i"), metadata("-j")
-		admitted := map[string]*mds.MDSSession{}
+		admitted := map[string]*mds.Session{}
 		for _, c := range []struct {
 			name string
-			conn *mds.MDSConnection
+			conn *mds.Connection
 			meta map[string]string
 		}{{"I-session-profile", sessionConn, sessionMeta}, {"J-cephfs-profile", cephfsConn, cephfsMeta}} {
-			s, err := c.conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: c.meta, RenewInterval: 2 * time.Second})
+			s, err := c.conn.OpenSession(ctx, mds.SessionOptions{Metadata: c.meta, RenewInterval: 2 * time.Second})
 			if err != nil {
 				e := mdsSessionEvidence{Name: c.name, Identity: identity, Metadata: c.meta, Err: err.Error()}
 				sessions = append(sessions, e)
@@ -833,7 +833,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 			closeLater(t, s)
 			open, err := s.WaitOpen(ctx)
-			if err != nil || !mds.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureReclaimClient) {
+			if err != nil || !mds.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureReclaimClient) {
 				t.Fatal("MDS OPEN does not advertise RECLAIM_CLIENT", c.name, err)
 			}
 			admitted[c.name] = s
@@ -854,7 +854,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			stop()
 			e := describeMDSSession(name, identity, s)
 			sessions = append(sessions, e)
-			if err != nil || !errors.Is(s.Err(), mds.ErrMDSSessionClosed) {
+			if err != nil || !errors.Is(s.Err(), mds.ErrSessionClosed) {
 				t.Fatal("session admitted under reclaim_client did not close confirmed", name, err)
 			}
 		}
@@ -878,7 +878,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("multi_reconnect requirement was not applied", err)
 		}
 		plain, plainConn, _ := newClient(t, "K", identity, freshKey)
-		if mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(plain), ceph.CephFSFeatureMultiReconnect) {
+		if mds.FeatureBitsetHas(mds.ClientFeatures(plain), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("session-only profile declares MULTI_RECONNECT")
 		}
 		rejected := reject(t, "K-multi-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-k"))
@@ -886,17 +886,17 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("session-only MULTI_RECONNECT refusal lost the native reason", rejected.Reason)
 		}
 		c, conn, _ := newClient(t, "L", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
-		if !mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(c), ceph.CephFSFeatureMultiReconnect) {
+		if !mds.FeatureBitsetHas(mds.ClientFeatures(c), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("CephFS profile does not declare MULTI_RECONNECT")
 		}
 		meta, gid := metadata("-l"), c.Snapshot().GlobalID
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open CephFS with multi_reconnect required", err)
 		}
 		closeLater(t, s)
 		open, err := s.WaitOpen(ctx)
-		if err != nil || !mds.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureMultiReconnect) {
+		if err != nil || !mds.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("MDS OPEN does not advertise MULTI_RECONNECT", err)
 		}
 		native, err := nativeControl.request(ctx, "observe", gid)
@@ -910,7 +910,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		err = s.Close(closing)
 		stop()
 		sessions = append(sessions, describeMDSSession("L-multi-required", identity, s))
-		if err != nil || !errors.Is(s.Err(), mds.ErrMDSSessionClosed) {
+		if err != nil || !errors.Is(s.Err(), mds.ErrSessionClosed) {
 			t.Fatal("admitted MULTI_RECONNECT session close was not confirmed", err)
 		}
 		closed, err := nativeControl.request(ctx, "observe", gid)
@@ -935,7 +935,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("deleg_ino requirement was not applied", err)
 		}
 		plain, plainConn, _ := newClient(t, "M", identity, freshKey)
-		if mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(plain), ceph.CephFSFeatureDelegIno) {
+		if mds.FeatureBitsetHas(mds.ClientFeatures(plain), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("session-only profile declares DELEG_INO")
 		}
 		rejected := reject(t, "M-deleg-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-m"))
@@ -943,17 +943,17 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("session-only DELEG_INO refusal lost the native reason", rejected.Reason)
 		}
 		c, conn, _ := newClient(t, "N", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
-		if !mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
+		if !mds.FeatureBitsetHas(mds.ClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
 		meta, gid := metadata("-n"), c.Snapshot().GlobalID
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open CephFS with deleg_ino required", err)
 		}
 		closeLater(t, s)
 		open, err := s.WaitOpen(ctx)
-		if err != nil || !mds.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
+		if err != nil || !mds.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
 			t.Fatal("MDS OPEN does not advertise DELEG_INO", err)
 		}
 		native, err := nativeControl.request(ctx, "observe", gid)
@@ -972,7 +972,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		err = s.Close(closing)
 		stop()
 		sessions = append(sessions, describeMDSSession("N-deleg-required", identity, s))
-		if err != nil || !errors.Is(s.Err(), mds.ErrMDSSessionClosed) {
+		if err != nil || !errors.Is(s.Err(), mds.ErrSessionClosed) {
 			t.Fatal("admitted DELEG_INO session close was not confirmed", err)
 		}
 		closed, err := nativeControl.request(ctx, "observe", gid)
@@ -997,7 +997,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("charmap requirement was not applied", err)
 		}
 		plain, plainConn, _ := newClient(t, "O", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
-		if mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(plain), ceph.CephFSFeatureCharmap) {
+		if mds.FeatureBitsetHas(mds.ClientFeatures(plain), ceph.CephFSFeatureCharmap) {
 			t.Fatal("the default CephFS profile declares CHARMAP")
 		}
 		rejected := reject(t, "O-charmap-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-o"))
@@ -1005,17 +1005,17 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("default CephFS CHARMAP refusal lost the native reason", rejected.Reason)
 		}
 		c, conn, _ := newClient(t, "P", identity, freshKey, func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true })
-		if !bytes.Equal(mds.MDSClientFeatures(c), mds.MDSCephFSCharmapClientFeatures()) {
-			t.Fatal("the opt-in does not declare the CephFS bitset plus CHARMAP", mds.MDSClientFeatures(c))
+		if !bytes.Equal(mds.ClientFeatures(c), mds.CephFSCharmapClientFeatures()) {
+			t.Fatal("the opt-in does not declare the CephFS bitset plus CHARMAP", mds.ClientFeatures(c))
 		}
 		meta, gid := metadata("-p"), c.Snapshot().GlobalID
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open the CephFS charmap opt-in with charmap required", err)
 		}
 		closeLater(t, s)
 		open, err := s.WaitOpen(ctx)
-		if err != nil || !mds.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureCharmap) {
+		if err != nil || !mds.FeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureCharmap) {
 			t.Fatal("MDS OPEN does not advertise CHARMAP", err)
 		}
 		native, err := nativeControl.request(ctx, "observe", gid)
@@ -1029,7 +1029,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		err = s.Close(closing)
 		stop()
 		sessions = append(sessions, describeMDSSession("P-charmap-required", identity, s))
-		if err != nil || !errors.Is(s.Err(), mds.ErrMDSSessionClosed) {
+		if err != nil || !errors.Is(s.Err(), mds.ErrSessionClosed) {
 			t.Fatal("admitted CHARMAP session close was not confirmed", err)
 		}
 		closed, err := nativeControl.request(ctx, "observe", gid)
@@ -1059,12 +1059,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		client, conn, dials := newClient(t, "F", identity, freshKey)
 		gid := client.Snapshot().GlobalID
 		meta := metadata("-f")
-		s, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
+		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open session to evict", err)
 		}
 		closeLater(t, s)
-		if _, err := waitMDSSession(ctx, s, 5*time.Second, func(s mds.MDSSessionStatus) bool { return s.LastRenewal.Sequence >= 1 }); err != nil {
+		if _, err := waitMDSSession(ctx, s, 5*time.Second, func(s mds.SessionStatus) bool { return s.LastRenewal.Sequence >= 1 }); err != nil {
 			t.Fatal(err)
 		}
 		before, err := nativeControl.request(ctx, "observe", gid)
@@ -1106,13 +1106,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			sessions = append(sessions, e)
 			t.Fatal("evicted MDS transport did not end")
 		}
-		_, reopenErr := mds.OpenMDS(ctx, client, target)
+		_, reopenErr := mds.Open(ctx, client, target)
 		if reopenErr != nil {
 			e.ReopenMDSError = reopenErr.Error()
 		}
 		e.MDSDials, e.OSDDials = dials.MDS.Load(), dials.OSD.Load()
 		sessions = append(sessions, e)
-		if s.Status().State != mds.MDSSessionLost || s.Err() == nil || errors.Is(s.Err(), mds.ErrMDSSessionClosed) || !errors.Is(closeErr, mds.ErrMDSSessionActive) || !errors.Is(reopenErr, mds.ErrMDSSessionActive) || dials.MDS.Load() != 1 {
+		if s.Status().State != mds.SessionLost || s.Err() == nil || errors.Is(s.Err(), mds.ErrSessionClosed) || !errors.Is(closeErr, mds.ErrSessionActive) || !errors.Is(reopenErr, mds.ErrSessionActive) || dials.MDS.Load() != 1 {
 			t.Fatal("evicted session was not Lost with an unresolved address guard", s.Status().State, s.Err(), closeErr, reopenErr, dials.MDS.Load())
 		}
 		after, err := nativeControl.request(ctx, "observe", gid)
@@ -1158,18 +1158,18 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 		})
 		dialRecords = append(dialRecords, dialRecord{"G", dials})
-		conn, err := mds.OpenMDS(ctx, client, target)
+		conn, err := mds.Open(ctx, client, target)
 		if err != nil {
 			t.Fatal(err)
 		}
 		gid := client.Snapshot().GlobalID
 		meta := metadata("-g")
-		sG, err := conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
+		sG, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open session to silence", err)
 		}
 		closeLater(t, sG)
-		if _, err := waitMDSSession(ctx, sG, 5*time.Second, func(s mds.MDSSessionStatus) bool { return s.LastRenewal.Sequence >= 1 }); err != nil {
+		if _, err := waitMDSSession(ctx, sG, 5*time.Second, func(s mds.SessionStatus) bool { return s.LastRenewal.Sequence >= 1 }); err != nil {
 			t.Fatal(err)
 		}
 		before, err := nativeControl.request(ctx, "observe", gid)
@@ -1207,7 +1207,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		e.Metadata, e.EvictionToLostMillis = meta, time.Since(silenced).Milliseconds()
 		sessions = append(sessions, e)
 		t.Logf("silent session evicted after %s; local state %d err %v", evicted.Round(time.Second), sG.Status().State, sG.Err())
-		if sG.Status().State != mds.MDSSessionLost || sG.Err() == nil || errors.Is(sG.Err(), mds.ErrMDSSessionClosed) || evicted < 25*time.Second {
+		if sG.Status().State != mds.SessionLost || sG.Err() == nil || errors.Is(sG.Err(), mds.ErrSessionClosed) || evicted < 25*time.Second {
 			t.Fatal("an autoclosed session was not Lost", sG.Status().State, sG.Err(), evicted)
 		}
 	}) {
@@ -1221,12 +1221,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		victimUUID, reclaimUUID := "ceph-msgr-reclaim-victim-"+prefix, "ceph-msgr-reclaim-taker-"+prefix
 		victimMeta, reclaimMeta := metadata("-g"), metadata("-h")
 		victimMeta["uuid"], reclaimMeta["uuid"] = victimUUID, reclaimUUID
-		victim, err := victimConn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: victimMeta, RenewInterval: 2 * time.Second})
+		victim, err := victimConn.OpenSession(ctx, mds.SessionOptions{Metadata: victimMeta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open reclaim target session", err)
 		}
 		closeLater(t, victim)
-		taker, err := reclaimConn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: reclaimMeta, RenewInterval: 2 * time.Second})
+		taker, err := reclaimConn.OpenSession(ctx, mds.SessionOptions{Metadata: reclaimMeta, RenewInterval: 2 * time.Second})
 		if err != nil {
 			t.Fatal("open reclaiming session", err)
 		}
@@ -1282,7 +1282,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		case <-time.After(30 * time.Second):
 			t.Fatal("reclaimed session did not end locally")
 		}
-		if victim.Status().State != mds.MDSSessionLost || taker.Status().State != mds.MDSSessionOpen {
+		if victim.Status().State != mds.SessionLost || taker.Status().State != mds.SessionOpen {
 			t.Fatal("session states after reclaim", victim.Status().State, taker.Status().State)
 		}
 		if err := taker.FinishReclaim(ctx); err != nil {
@@ -1330,13 +1330,13 @@ func TestMDSSessionNativeOpenImages(t *testing.T) {
 	if err != nil || open.Op != mdsproto.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
 		t.Fatal("native OPEN vector feature images differ from the acceptance constants", open, err)
 	}
-	if got := nativeFeatureBits(mds.MDSSessionClientFeatures()); got != "0x00000000000005ff" {
+	if got := nativeFeatureBits(mds.SessionClientFeatures()); got != "0x00000000000005ff" {
 		t.Fatal("declared client features do not print as bits 0-8 and 10", got)
 	}
-	if got := nativeFeatureBits(mds.MDSCephFSClientFeatures()); got != "0x00000000001cb7ff" {
+	if got := nativeFeatureBits(mds.CephFSClientFeatures()); got != "0x00000000001cb7ff" {
 		t.Fatal("declared CephFS client features do not print as bits 0-10, 12, 13, 15 and 18-20", got)
 	}
-	if got := nativeFeatureBits(mds.MDSCephFSCharmapClientFeatures()); got != "0x00000000005cb7ff" {
+	if got := nativeFeatureBits(mds.CephFSCharmapClientFeatures()); got != "0x00000000005cb7ff" {
 		t.Fatal("declared CephFS charmap opt-in features do not print as bits 0-10, 12, 13, 15, 18-20 and 22", got)
 	}
 	for raw, want := range map[string]string{"": "0x0", "ff01": "0x00000000000001ff", "000000000000000001": "0x00000000000000010000000000000000"} {
