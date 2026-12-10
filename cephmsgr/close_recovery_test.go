@@ -74,9 +74,9 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 			// setup before its final Close, so a regression fails, not hangs.
 			t.Cleanup(func() { c.Close() })
 			t.Cleanup(func() { close(release) })
-			c.mu.Lock()
-			mon := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			mon := c.core.Mon
+			c.core.Mu.Unlock()
 			mon.Fail(errors.New("test: injected MON connection loss"))
 			select {
 			case <-recovering:
@@ -93,7 +93,7 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 				result <- err
 			}()
 			waitFor(t, ctx, "the command waiting for MON recovery", func() bool {
-				return waiter.waits.Load() >= 2 && len(c.calls) == 1
+				return waiter.waits.Load() >= 2 && len(c.core.Calls) == 1
 			})
 			closed := make(chan error, 1)
 			go func() { closed <- c.Close() }()
@@ -122,11 +122,11 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("the held recovery setup outlived Close", ctx.Err())
 			}
-			c.mu.Lock()
-			sessions := len(c.sessions)
-			c.mu.Unlock()
-			if sessions != 0 || len(c.calls) != 0 || dials.Load() != 2 {
-				t.Fatal("Close left sessions, admission slots or a later dial", sessions, len(c.calls), dials.Load())
+			c.core.Mu.Lock()
+			sessions := len(c.core.Sessions)
+			c.core.Mu.Unlock()
+			if sessions != 0 || len(c.core.Calls) != 0 || dials.Load() != 2 {
+				t.Fatal("Close left sessions, admission slots or a later dial", sessions, len(c.core.Calls), dials.Load())
 			}
 			if err := c.Close(); err != nil {
 				t.Fatal("repeated Close", err)

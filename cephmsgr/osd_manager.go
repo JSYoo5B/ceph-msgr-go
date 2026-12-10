@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -125,7 +126,7 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address msgr.Address, role uin
 	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
 	stop := context.AfterFunc(d.ctx, release)
 	defer func() { stop(); release() }()
-	conn, err := d.options.DialContext(linked, "tcp", dialAddress(address))
+	conn, err := d.options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +175,7 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 		}
 		p, err := o.dialPeer(ctx, address, entityMGR, globalID, cephx.ServiceMgr, self)
 		if err == nil {
-			return &OSDManagerSession{peer: p, mgrGlobalID: globalID, endpoint: dialAddress(address)}, nil
+			return &OSDManagerSession{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
 		}
 		if ctx.Err() != nil || errors.Is(err, ErrClosed) || errors.Is(err, cephx.ErrTicket) {
 			return nil, err

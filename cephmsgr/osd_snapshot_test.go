@@ -46,9 +46,9 @@ func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		if input.Operations[0].Code == OSDWrite || input.Operations[0].Code == OSDRollback {
 			input.ModificationTime = OSDTime{Seconds: 1}
 		}
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 		select {

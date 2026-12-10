@@ -1,4 +1,4 @@
-package cephmsgr
+package client
 
 import (
 	"context"
@@ -17,7 +17,7 @@ func admissionTerminationSession(t *testing.T) *session.Session {
 	t.Helper()
 	conn, peer := net.Pipe()
 	s := session.New(&session.Transport{Conn: conn}, session.Config{}, nil, nil)
-	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+	t.Cleanup(func() { s.Fail(session.ErrClosed); peer.Close(); s.Wait() })
 	return s
 }
 
@@ -27,7 +27,7 @@ func TestMonitorAdmissionReadyDoesNotTerminateSession(t *testing.T) {
 	close(ready)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := waitMonitorAdmission(ctx, s, ready); err != nil {
+	if err := WaitMonitorAdmission(ctx, s, ready); err != nil {
 		t.Fatal("verified monitor did not finish admission", err)
 	}
 	select {
@@ -56,7 +56,7 @@ func TestMonitorAdmissionPreservesProtocolFailureWhenContextAlsoEnds(t *testing.
 			// Both terminal events are ready before admission resumes. The
 			// result must retain the established cause whichever select wins.
 			for i := 0; i < 64; i++ {
-				if err := waitMonitorAdmission(ctx, s, ready); err != protocol || !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+				if err := WaitMonitorAdmission(ctx, s, ready); err != protocol || !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 					t.Fatal("admission replaced its established protocol failure", i, err)
 				}
 			}
@@ -68,7 +68,7 @@ func TestMonitorAdmissionContextTerminationPrecedesLaterProtocolFailure(t *testi
 	s := admissionTerminationSession(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := waitMonitorAdmission(ctx, s, make(chan struct{}))
+	err := WaitMonitorAdmission(ctx, s, make(chan struct{}))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal("admission did not return its canceled context", err)
 	}

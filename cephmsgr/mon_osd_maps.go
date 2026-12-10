@@ -62,7 +62,7 @@ func (c *Client) WatchOSDMaps(ctx context.Context, options OSDMapOptions) (*OSDM
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	limit := options.MaxBufferedBytes
@@ -74,20 +74,20 @@ func (c *Client) WatchOSDMaps(ctx context.Context, options OSDMapOptions) (*OSDM
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	s := &OSDMapStream{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), startEpoch: uint64(options.StartEpoch), limit: uint64(limit), changed: make(chan struct{})}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrClosed
 	}
-	if c.osdMapWatch != nil {
-		c.mu.Unlock()
+	if c.osdMaps().watch != nil {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrOSDMapWatchActive
 	}
-	c.osdMapWatch = s
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.osdMaps().watch = s
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
 	go s.run()
 	return s, nil
 }
@@ -102,8 +102,8 @@ func (s *OSDMapStream) stopLocked(err error) bool {
 		return false
 	}
 	s.terminal, s.source, s.observed = err, nil, nil
-	if s.client.osdMapWatch == s {
-		s.client.osdMapWatch = nil
+	if s.client.osdMaps().watch == s {
+		s.client.osdMaps().watch = nil
 	}
 	s.signalLocked()
 	return true
@@ -113,17 +113,17 @@ func (s *OSDMapStream) stop(err error) {
 	// Lifetime cancellation can run before a failed source finishes custom
 	// connection cleanup/onClose. Preserve its already published fatal cause,
 	// as Close does, before releasing the watch slot. Inspect errors outside mu.
-	s.client.mu.Lock()
+	s.client.core.Mu.Lock()
 	source := s.observed
-	s.client.mu.Unlock()
+	s.client.core.Mu.Unlock()
 	if source != nil {
 		if previous := source.Err(); fatalLogSessionError(previous) {
 			s.failCurrent(source, previous)
 		}
 	}
-	s.client.mu.Lock()
+	s.client.core.Mu.Lock()
 	s.stopLocked(err)
-	s.client.mu.Unlock()
+	s.client.core.Mu.Unlock()
 	s.cancel()
 }
 
@@ -131,9 +131,9 @@ func (s *OSDMapStream) stop(err error) {
 // Accepted batches remain readable. Closing an active watch sets its terminal
 // cause to ErrOSDMapStreamClosed; an existing terminal cause remains unchanged.
 func (s *OSDMapStream) Close() error {
-	s.client.mu.Lock()
+	s.client.core.Mu.Lock()
 	source := s.observed
-	s.client.mu.Unlock()
+	s.client.core.Mu.Unlock()
 	if source != nil {
 		err := source.Err()
 		if fatalLogSessionError(err) {
@@ -167,16 +167,16 @@ func (c *Client) stopOSDMapForFailedSession(source *session.Session, err error) 
 	if !fatalLogSessionError(err) {
 		return
 	}
-	c.mu.Lock()
-	watch := c.osdMapWatch
-	if c.mon == source && watch != nil && watch.observed == source {
+	c.core.Mu.Lock()
+	watch := c.osdMaps().watch
+	if c.core.Mon == source && watch != nil && watch.observed == source {
 		if !watch.stopLocked(err) {
 			watch = nil
 		}
 	} else {
 		watch = nil
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if watch != nil {
 		watch.cancel()
 	}
@@ -184,12 +184,12 @@ func (c *Client) stopOSDMapForFailedSession(source *session.Session, err error) 
 
 func (s *OSDMapStream) failCurrent(source *session.Session, err error) bool {
 	c := s.client
-	c.mu.Lock()
-	current := s.terminal == nil && c.osdMapWatch == s && c.mon == source && s.observed == source && !c.closed && c.authErr == nil
+	c.core.Mu.Lock()
+	current := s.terminal == nil && c.osdMaps().watch == s && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
 	if current {
 		s.stopLocked(err)
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if current {
 		s.cancel()
 	}
@@ -197,7 +197,7 @@ func (s *OSDMapStream) failCurrent(source *session.Session, err error) bool {
 }
 
 func (s *OSDMapStream) run() {
-	defer s.client.wg.Done()
+	defer s.client.core.WG.Done()
 	defer close(s.done)
 	for {
 		if err := s.ctx.Err(); err != nil {
@@ -205,14 +205,14 @@ func (s *OSDMapStream) run() {
 			return
 		}
 		c := s.client
-		c.mu.Lock()
-		terminal, closed, authErr := s.terminal, c.closed, c.authErr
-		mon, ready, changed := c.mon, c.monReady, c.changed
+		c.core.Mu.Lock()
+		terminal, closed, authErr := s.terminal, c.core.Closed, c.core.AuthErr
+		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
 		previous := s.observed
 		if mon != previous || !ready {
 			s.source = nil
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if terminal != nil {
 			return
 		}
@@ -231,8 +231,8 @@ func (s *OSDMapStream) run() {
 			continue
 		}
 		if mon != nil && ready && mon.Err() == nil {
-			c.mu.Lock()
-			register := s.terminal == nil && c.mon == mon && c.monReady && !c.closed && c.authErr == nil && s.source != mon
+			c.core.Mu.Lock()
+			register := s.terminal == nil && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != mon
 			next := s.startEpoch
 			if register {
 				if s.hasEpoch {
@@ -240,7 +240,7 @@ func (s *OSDMapStream) run() {
 				}
 				s.source, s.observed = mon, mon
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if register {
 				if err := mon.Send(s.ctx, msgr.OSDMapSubscribe(next, false, c.options.Hostname)); err != nil {
 					if watchErr := s.ctx.Err(); watchErr != nil {
@@ -253,7 +253,7 @@ func (s *OSDMapStream) run() {
 						}
 						continue
 					}
-					c.wakeMonitor()
+					c.core.WakeMonitor()
 				}
 			}
 		}
@@ -274,20 +274,20 @@ func (s *OSDMapStream) run() {
 			select {
 			case <-changed:
 			case <-s.ctx.Done():
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 			}
 		case <-s.ctx.Done():
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 		}
 	}
 }
 
 func (c *Client) handleMonOSDMap(source *session.Session, m msgr.MessageData) error {
-	c.mu.Lock()
-	s := c.osdMapWatch
+	c.core.Mu.Lock()
+	s := c.osdMaps().watch
 	accept := s != nil && s.acceptsLocked(source)
-	fsid := c.fsid
-	c.mu.Unlock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
@@ -308,20 +308,20 @@ func (c *Client) handleMonOSDMap(source *session.Session, m msgr.MessageData) er
 		c.stopOSDMapForFailedSession(source, previous)
 		return err // A late decode error cannot replace Session.Fail's winner.
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if !s.acceptsLocked(source) {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	}
 	if err != nil {
 		// Session.Fail arbitrates the first cause, including a writer failure
 		// published while decoding. The worker and onClose observe its winner.
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return err
 	}
 	if len(s.queue) >= 64 || size > s.limit-s.bufferedBytes {
 		s.stopLocked(ErrOSDMapWatchOverflow)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.cancel()
 		return nil
 	}
@@ -335,11 +335,11 @@ func (c *Client) handleMonOSDMap(source *session.Session, m msgr.MessageData) er
 		}
 	}
 	s.signalLocked()
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	return nil
 }
 
 func (s *OSDMapStream) acceptsLocked(source *session.Session) bool {
 	c := s.client
-	return c.osdMapWatch == s && s.terminal == nil && s.source == source && c.mon == source && c.monReady && !c.closed && c.authErr == nil
+	return c.osdMaps().watch == s && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }

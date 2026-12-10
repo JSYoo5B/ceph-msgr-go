@@ -72,7 +72,7 @@ func TestCephIntegration(t *testing.T) {
 		if cipher == "aes" || options.Key.value.Type() == cephx.AES {
 			want = cephx.AES
 		}
-		if got := c.snapshotAuth().Tickets[cephx.ServiceMgr].Key.Type(); got != want {
+		if got := c.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Key.Type(); got != want {
 			t.Fatalf("MGR service ticket cipher: got %d want %d", got, want)
 		}
 		t.Logf("credential type=%d MGR service ticket type=%d", options.Key.value.Type(), want)
@@ -120,16 +120,16 @@ func TestCephRecoveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	initial := c.snapshotAuth()
+	initial := c.core.SnapshotAuth()
 	// The fixture issues 12-second tickets. Observe genuine renewal with the
 	// same global ID and newly issued future ticket lifetimes.
 	for {
-		c.mu.Lock()
-		renewed := c.auth.GlobalID == initial.GlobalID
+		c.core.Mu.Lock()
+		renewed := c.core.Auth.GlobalID == initial.GlobalID
 		for service, old := range initial.Tickets {
-			renewed = renewed && c.auth.Tickets[service].Expires.After(old.Expires)
+			renewed = renewed && c.core.Auth.Tickets[service].Expires.After(old.Expires)
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if renewed {
 			break
 		}
@@ -142,17 +142,17 @@ func TestCephRecoveryIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("renewed MGR ticket", err)
 	}
-	c.mu.Lock()
-	oldID, name := c.mgrMap.GlobalID, c.mgrMap.Name
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	oldID, name := c.core.MgrMap.GlobalID, c.core.MgrMap.Name
+	c.core.Mu.Unlock()
 	cmd, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
 	if _, err := c.MonCommand(ctx, Command{JSON: cmd}); err != nil {
 		t.Fatal("MGR fault injection", err)
 	}
 	for {
-		c.mu.Lock()
-		changed, signal := c.mgrMap.Available && c.mgrMap.GlobalID != oldID, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		changed, signal := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != oldID, c.core.Changed
+		c.core.Mu.Unlock()
 		if changed {
 			break
 		}
@@ -166,9 +166,9 @@ func TestCephRecoveryIntegration(t *testing.T) {
 		t.Fatal("command after MGR takeover", err)
 	}
 	// Initial Dial and renewal choose MON a while it is available.
-	c.mu.Lock()
-	oldMonitor := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	oldMonitor := c.core.Mon
+	c.core.Mu.Unlock()
 	if err := os.WriteFile(filepath.Join(control, "stop-mon-a"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}

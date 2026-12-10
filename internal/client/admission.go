@@ -1,10 +1,10 @@
-package cephmsgr
+package client
 
 import (
 	"fmt"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -17,12 +17,12 @@ import (
 // validated map becomes the admission result, the retained MgrMap is applied
 // and ready closes.
 //
-// The client still owns publication of tickets and readiness, stale-session
+// The core still owns publication of tickets and readiness, stale-session
 // checks, the auth-epoch refresh barrier and rollback to the previous session.
 // Only the candidate's session reader calls handle, so the fields below need
-// no lock; connectMonitor reads the result only after ready closes.
+// no lock; ConnectMonitor reads the result only after ready closes.
 type monAdmission struct {
-	client  *Client
+	client  *Core
 	session *session.Session
 	ready   chan struct{}
 
@@ -32,7 +32,7 @@ type monAdmission struct {
 	bufferedEpoch uint32
 }
 
-func newMonAdmission(c *Client) *monAdmission {
+func newMonAdmission(c *Core) *monAdmission {
 	return &monAdmission{client: c, ready: make(chan struct{})}
 }
 
@@ -40,21 +40,20 @@ func newMonAdmission(c *Client) *monAdmission {
 // ready has closed.
 func (a *monAdmission) result() maps.Mon { return a.monMap }
 
-// handle is the candidate session's message callback.
+// handle is the candidate session's message callback. A message type that a
+// registered kind handles (Hooks.MonTypes) is a subscription payload.
 func (a *monAdmission) handle(m msgr.MessageData) error {
 	c, s := a.client, a.session
-	switch m.Type {
-	case mds.FSMapUserMessage, mds.MDSMapMessageType, msgr.OSDMapMessage, msgr.MgrDigestMessage, msgr.ServiceMapMessage, msgr.ConfigMessage, msgr.LogMessage:
+	if handle := c.monHandler(m.Type); handle != nil {
 		if !a.admitted {
 			return nil
 		}
-		return c.handleMonSubscription(s, m)
-	case msgr.MgrMapMessage:
-		if !a.admitted {
-			return a.bufferManagerMap(m)
-		}
+		return handle(s, m)
 	}
-	accepted, err := c.handleMap(s, m)
+	if m.Type == msgr.MgrMapMessage && !a.admitted {
+		return a.bufferManagerMap(m)
+	}
+	accepted, err := c.HandleMap(s, m)
 	if err != nil {
 		a.bufferedMgr = nil
 		return err
@@ -65,7 +64,7 @@ func (a *monAdmission) handle(m msgr.MessageData) error {
 	a.admitted, a.monMap = true, *accepted
 	if buffered := a.bufferedMgr; buffered != nil {
 		a.bufferedMgr = nil
-		if _, err := c.handleMap(s, *buffered); err != nil {
+		if _, err := c.HandleMap(s, *buffered); err != nil {
 			return err
 		}
 	}
@@ -77,13 +76,13 @@ func (a *monAdmission) handle(m msgr.MessageData) error {
 // keeps it only when its epoch is not older than the retained one.
 func (a *monAdmission) bufferManagerMap(m msgr.MessageData) error {
 	c := a.client
-	c.mu.Lock()
-	current := c.mon == a.session
-	c.mu.Unlock()
+	c.Mu.Lock()
+	current := c.Mon == a.session
+	c.Mu.Unlock()
 	if !current {
 		return nil
 	}
-	if err := validateMapMessageHeader(m); err != nil {
+	if err := connect.ValidateMapMessageHeader(m); err != nil {
 		a.bufferedMgr = nil
 		return err
 	}
@@ -95,26 +94,6 @@ func (a *monAdmission) bufferManagerMap(m msgr.MessageData) error {
 	if a.bufferedMgr == nil || mgr.Epoch >= a.bufferedEpoch {
 		a.bufferedMgr = &msgr.MessageData{Type: m.Type, Front: m.Front}
 		a.bufferedEpoch = mgr.Epoch
-	}
-	return nil
-}
-
-// handleMonSubscription dispatches a subscription payload from an admitted MON
-// session to its watch handler.
-func (c *Client) handleMonSubscription(s *session.Session, m msgr.MessageData) error {
-	switch m.Type {
-	case mds.FSMapUserMessage, mds.MDSMapMessageType:
-		return c.handleMonMDSMap(s, m)
-	case msgr.OSDMapMessage:
-		return c.handleMonOSDMap(s, m)
-	case msgr.MgrDigestMessage:
-		return c.handleDigest(s, m)
-	case msgr.ServiceMapMessage:
-		return c.handleServiceMap(s, m)
-	case msgr.ConfigMessage:
-		return c.handleConfig(s, m)
-	case msgr.LogMessage:
-		return c.handleLog(s, m)
 	}
 	return nil
 }

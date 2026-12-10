@@ -50,8 +50,8 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 				o.client.options.OSDProfile = profile
 				o.client.options.EnableOSDCachePools = true
 				o.features |= osd.FeatureCachePool
-				o.client.calls = make(chan struct{}, 1)
-				o.client.calls <- struct{}{}
+				o.client.core.Calls = make(chan struct{}, 1)
+				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{EnforceSnapContext: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDWriteFull, Length: 1, Data: []byte{1}}}}
 				if profile.replicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -61,7 +61,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 				defer cancel()
 				got, err := o.Request(ctx, r)
 				var unknown *OutcomeUnknownError
-				if !errors.Is(err, osd.ErrRequest) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
+				if !errors.Is(err, osd.ErrRequest) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 					t.Fatal("invalid flag passed preflight or consumed foreign slot", got, err)
 				}
 			})
@@ -154,9 +154,9 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			request.SnapContext.Snapshots = []uint64{7, 5}
 			request.Resubmit = &unknown.Submission
 			request.RetryAttempt = 1
-			issued := c.osdNext.Load()
+			issued := c.osdConns().next.Load()
 			again, _ := run(request)
-			if again.Transaction != enforced.Transaction || c.osdNext.Load() != issued || binary.LittleEndian.Uint32(again.Front[at:])&uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) != uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) {
+			if again.Transaction != enforced.Transaction || c.osdConns().next.Load() != issued || binary.LittleEndian.Uint32(again.Front[at:])&uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) != uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) {
 				t.Fatal("explicit resubmit lost original identity or flags")
 			}
 			normalizedRetry := bytes.Clone(again.Front)
@@ -204,8 +204,8 @@ func TestOSDEnforceSnapContextWatchPreflightPreservesCookieAndOwner(t *testing.T
 			o := backoffUnitConnection()
 			c := o.client
 			o.features = 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
-			c.calls = make(chan struct{}, 1)
-			c.calls <- struct{}{} // No invalid operation may consume this slot.
+			c.core.Calls = make(chan struct{}, 1)
+			c.core.Calls <- struct{}{} // No invalid operation may consume this slot.
 			request := OSDRequest{Object: OSDObject{Pool: 7, Name: "watch-object"}, ClientIncarnation: 31, MapEpoch: 17, EnforceSnapContext: true, Placement: &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}}
 			options := OSDWatchOptions{MaxBufferedBytes: 128}
 			older := &OSDConnection{client: c, generation: o.generation - 1, globalID: o.globalID}
@@ -240,7 +240,7 @@ func TestOSDEnforceSnapContextWatchPreflightPreservesCookieAndOwner(t *testing.T
 					t.Fatal("invalid RECONNECT allocated a replacement handle")
 				}
 			}
-			if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != 0 || len(c.calls) != 1 || o.watchState != nil {
+			if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != 0 || len(c.core.Calls) != 1 || o.watchState != nil {
 				t.Fatal("invalid snapshot flag consumed cookie, slot or request identity", reply, err)
 			}
 			if registration.owner != old || registration.generation != 5 || registration.lastSessionGeneration != older.generation || old.terminal != nil || len(registration.gate) != 0 {
@@ -264,14 +264,14 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	watch := confirmedTestWatch(t, ctx, old, oldPeer, 5)
 	request := watchTestRoute()
 	request.EnforceSnapContext = true
-	before := c.osdNext.Load()
+	before := c.osdConns().next.Load()
 	got, reply, err := next.ReconnectWatch(ctx, watch, request)
-	if got != nil || !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+	if got != nil || !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 		t.Fatal("invalid flag reached reconnect submission", got, reply, err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	unchanged := watch.registration.owner == watch.OSDWatchStream && watch.registration.generation == 5 && watch.registration.lastSessionGeneration == old.generation && watch.terminal == nil && old.watchState.streams[watch.cookie] == watch.OSDWatchStream && (next.watchState == nil || len(next.watchState.streams) == 0)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if !unchanged {
 		t.Fatal("rejected reconnect transferred authority")
 	}

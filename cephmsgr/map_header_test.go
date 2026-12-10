@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -30,9 +32,9 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 			{"unsupported compatibility", 2, 2, true},
 		} {
 			name := "MON/" + header.name
-			front := mockMonMap(20, [16]byte{1})
+			front := clienttest.MonMap(20, [16]byte{1})
 			if typ == msgr.MgrMapMessage {
-				name, front = "MGR/"+header.name, mockMgrMap(9, 9999, 6899)
+				name, front = "MGR/"+header.name, clienttest.MgrMap(9, 9999, 6899)
 			}
 			t.Run(name, func(t *testing.T) {
 				message := msgr.MessageData{Sequence: 1, Type: typ, Version: header.version, CompatVersion: header.compat, Front: front}
@@ -48,20 +50,20 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				c := &Client{changed: make(chan struct{}), mon: new(session.Session)}
-				beforeMon, beforeMgr := c.monMap, c.mgrMap
-				accepted, err := c.handleMap(c.mon, message)
+				c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
+				beforeMon, beforeMgr := c.core.MonMap, c.core.MgrMap
+				accepted, err := c.core.HandleMap(c.core.Mon, message)
 				if header.unsupported {
-					if accepted != nil || !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, wire.ErrVersion) || retryableSetup(err) || !reflect.DeepEqual(c.monMap, beforeMon) || !reflect.DeepEqual(c.mgrMap, beforeMgr) {
-						t.Fatal("unsupported header updated maps or lost protocol/version provenance", accepted, err, c.monMap, c.mgrMap)
+					if accepted != nil || !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, wire.ErrVersion) || retryableSetup(err) || !reflect.DeepEqual(c.core.MonMap, beforeMon) || !reflect.DeepEqual(c.core.MgrMap, beforeMgr) {
+						t.Fatal("unsupported header updated maps or lost protocol/version provenance", accepted, err, c.core.MonMap, c.core.MgrMap)
 					}
 					return
 				}
 				if err != nil || (accepted != nil) != (typ == msgr.MonMapMessage) {
 					t.Fatal("compatible map header was rejected", accepted, err)
 				}
-				if typ == msgr.MonMapMessage && (c.fsid != [16]byte{1} || c.monMap.Epoch != 1) || typ == msgr.MgrMapMessage && (c.mgrMap.Epoch != 9 || c.mgrMap.GlobalID != 9999) {
-					t.Fatal("compatible map was not published", c.monMap, c.mgrMap)
+				if typ == msgr.MonMapMessage && (c.core.FSID != [16]byte{1} || c.core.MonMap.Epoch != 1) || typ == msgr.MgrMapMessage && (c.core.MgrMap.Epoch != 9 || c.core.MgrMap.GlobalID != 9999) {
+					t.Fatal("compatible map was not published", c.core.MonMap, c.core.MgrMap)
 				}
 			})
 		}
@@ -69,13 +71,13 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 }
 
 func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
-	c := &Client{changed: make(chan struct{}), mon: new(session.Session)}
+	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
 	for _, typ := range []uint16{msgr.MonMapMessage, msgr.MgrMapMessage} {
-		if accepted, err := c.handleMap(new(session.Session), msgr.MessageData{Type: typ, Version: 2, CompatVersion: 2}); accepted != nil || err != nil {
+		if accepted, err := c.core.HandleMap(new(session.Session), msgr.MessageData{Type: typ, Version: 2, CompatVersion: 2}); accepted != nil || err != nil {
 			t.Fatal("retired monitor's incompatible message was processed", accepted, err)
 		}
 	}
-	_, err := c.handleMap(c.mon, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: mockMonMap(19, [16]byte{1})})
+	_, err := c.core.HandleMap(c.core.Mon, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(19, [16]byte{1})})
 	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, msgr.ErrFrame) || retryableSetup(err) {
 		t.Fatal("valid unsupported release lost its policy error", err)
 	}
@@ -123,8 +125,8 @@ func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
 				}
 				client, peer := net.Pipe()
 				go mapHeaderPeer(peer, []msgr.MessageData{
-					{Type: msgr.MgrMapMessage, Version: version, CompatVersion: 1, Front: mockMgrMap(1, 99, 6800)},
-					{Type: msgr.MonMapMessage, Version: version, CompatVersion: 1, Front: mockMonMap(20, [16]byte{1})},
+					{Type: msgr.MgrMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+					{Type: msgr.MonMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 				}, nil)
 				return client, nil
 			}
@@ -170,8 +172,8 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 				cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}}
 				if strings.HasSuffix(endpoint, ":3300") && monitors.Add(1) > 1 {
 					messages := []msgr.MessageData{
-						{Type: msgr.MgrMapMessage, Version: 1, CompatVersion: 1, Front: mockMgrMap(9, 108, 6809)},
-						{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: mockMonMap(20, [16]byte{1})},
+						{Type: msgr.MgrMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MgrMap(9, 108, 6809)},
+						{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 					}
 					for i := range messages {
 						if messages[i].Type == badType {
@@ -205,15 +207,15 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 			}
 			stopMutation, finished := pendingAdmissionMutation(t, c, ctx, started)
 			before := c.Snapshot()
-			c.mu.Lock()
-			oldMon, oldMgr := c.mon, c.mgr
-			c.mu.Unlock()
-			if err := c.connectMonitor(ctx); !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, wire.ErrVersion) || retryableSetup(err) {
+			c.core.Mu.Lock()
+			oldMon, oldMgr := c.core.Mon, c.core.Mgr
+			c.core.Mu.Unlock()
+			if err := c.core.ConnectMonitor(ctx); !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, wire.ErrVersion) || retryableSetup(err) {
 				t.Fatal("incompatible map candidate was admitted or misclassified", err)
 			}
-			c.mu.Lock()
-			preserved := c.mon == oldMon && c.monReady && c.mgr == oldMgr
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			preserved := c.core.Mon == oldMon && c.core.MonReady && c.core.Mgr == oldMgr
+			c.core.Mu.Unlock()
 			after := c.Snapshot()
 			if !preserved || !reflect.DeepEqual(after.Monitor, before.Monitor) || !reflect.DeepEqual(after.Manager, before.Manager) || oldMgr.Err() != nil {
 				t.Fatal("unsupported map changed the accepted sessions or routing", preserved, before, after, oldMgr.Err())

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -99,14 +100,14 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 			}
 			defer func() { unblock(); c.Close() }()
 			<-attempts // Bootstrap.
-			initial := c.snapshotAuth()
+			initial := c.core.SnapshotAuth()
 			ticket := initial.Tickets[service.id]
 			if ticket.Expires.Sub(ticket.RenewAfter) != 125*time.Millisecond {
 				t.Fatal("fractional ticket was not decoded with its renewal margin")
 			}
-			c.mu.Lock()
-			old := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			old := c.core.Mon
+			c.core.Mu.Unlock()
 			raw := []byte{0, 255, 1}
 			done := make(chan struct {
 				result Result
@@ -137,11 +138,11 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			for {
-				c.mu.Lock()
-				ready := c.mon != old && c.monReady && c.auth.Tickets[service.id].Expires.After(ticket.Expires)
-				changed := c.changed
-				globalID := c.auth.GlobalID
-				c.mu.Unlock()
+				c.core.Mu.Lock()
+				ready := c.core.Mon != old && c.core.MonReady && c.core.Auth.Tickets[service.id].Expires.After(ticket.Expires)
+				changed := c.core.Changed
+				globalID := c.core.Auth.GlobalID
+				c.core.Mu.Unlock()
 				if ready {
 					if globalID != initial.GlobalID || old.Err() != nil {
 						t.Fatal("deadline renewal discarded identity or interrupted an admitted mutation", globalID, old.Err())
@@ -182,21 +183,21 @@ func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 	}
 	defer c.Close()
 	<-attempts
-	c.mu.Lock()
-	old := c.mon
-	c.auth = invalidateAuthTickets(c.auth)
-	c.mu.Unlock()
-	c.wakeMonitor()
+	c.core.Mu.Lock()
+	old := c.core.Mon
+	c.core.Auth = connect.InvalidateAuthTickets(c.core.Auth)
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
 	select {
 	case <-attempts:
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("ticket invalidation did not interrupt the future renewal timer")
 	}
 	for {
-		c.mu.Lock()
-		ready := c.mon != old && c.monReady && c.auth.Tickets[cephx.ServiceAuth].RenewAfter.After(time.Now())
-		changed := c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		ready := c.core.Mon != old && c.core.MonReady && c.core.Auth.Tickets[cephx.ServiceAuth].RenewAfter.After(time.Now())
+		changed := c.core.Changed
+		c.core.Mu.Unlock()
 		if ready {
 			break
 		}
@@ -257,7 +258,7 @@ func TestTicketRenewalDeadlineBackoff(t *testing.T) {
 					previous = next
 					return
 				case <-ticker.C:
-					c.wakeMonitor()
+					c.core.WakeMonitor()
 				case <-deadline.C:
 					t.Fatal("renewal retry missed its backoff deadline")
 				case <-ctx.Done():
@@ -305,9 +306,9 @@ func TestAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
 	<-attempts
 	awaitPublication := func(attempt renewalAttempt) {
 		for {
-			c.mu.Lock()
-			auth, ready, changed := c.auth, c.monReady, c.changed
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			auth, ready, changed := c.core.Auth, c.core.MonReady, c.core.Changed
+			c.core.Mu.Unlock()
 			if ready && auth.Tickets[cephx.ServiceAuth].Expires.After(attempt.at) {
 				// The bootstrap proof expired before this attempt began. A
 				// newer expiry therefore proves a successful renewal published.

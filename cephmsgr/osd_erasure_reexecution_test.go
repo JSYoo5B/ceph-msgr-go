@@ -39,13 +39,13 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 	for name, ops := range refused {
 		t.Run(name, func(t *testing.T) {
 			o := backoffUnitConnection()
-			o.client.calls = make(chan struct{}, 1)
-			o.client.calls <- struct{}{}
+			o.client.core.Calls = make(chan struct{}, 1)
+			o.client.core.Calls <- struct{}{}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			got, err := o.Request(ctx, request(ops, true))
 			var unknown *OutcomeUnknownError
-			if !errors.Is(err, ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
+			if !errors.Is(err, ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("an EC re-executed vector consumed shared admission or identity", got, err)
 			}
 			if err := o.validateErasureReexecution(request(ops, false)); err != nil {

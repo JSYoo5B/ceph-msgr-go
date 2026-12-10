@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -422,7 +423,7 @@ func checkDaemonOptions(options *MgrDaemonOptions) error {
 	}
 	options.Monitors = append([]string(nil), options.Monitors...)
 	for _, seed := range options.Monitors {
-		if _, _, err := seedAddress(seed); err != nil {
+		if _, _, err := connect.SeedAddress(seed); err != nil {
 			return err
 		}
 	}
@@ -475,7 +476,7 @@ func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Clie
 	d.hooks, _ = ctx.Value(mgrDaemonHooksKey{}).(*mgrDaemonHooks)
 	d.identity = MgrDaemonIdentity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
-		if d.fsid, err = parseFSID(options.ExpectedFSID); err != nil {
+		if d.fsid, err = connect.ParseFSID(options.ExpectedFSID); err != nil {
 			cancel()
 			return nil, err
 		}
@@ -627,24 +628,24 @@ func (d *MgrDaemon) removeListener(l daemonListener) {
 // get_global_seq does.
 func (d *MgrDaemon) nextGlobalSeq() uint64 { return d.globalSeq.Add(1) }
 
-func (d *MgrDaemon) targets() []monTarget {
+func (d *MgrDaemon) targets() []connect.MonTarget {
 	d.mu.Lock()
 	learned := append([]msgr.Address(nil), d.monMap.Addresses...)
 	previous := d.monEndpoint
 	d.mu.Unlock()
-	targets, _ := monTargets(d.options.Monitors, learned, monTarget{}, false)
+	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonTarget{}, false)
 	// Try the MON that admitted the previous session first: its rotating
 	// AUTH keys certainly verify the presented reclaim ticket.
-	slices.SortStableFunc(targets, func(a, b monTarget) int {
+	slices.SortStableFunc(targets, func(a, b connect.MonTarget) int {
 		switch {
-		case a.endpoint == previous && b.endpoint != previous:
+		case a.Endpoint == previous && b.Endpoint != previous:
 			return -1
-		case b.endpoint == previous && a.endpoint != previous:
+		case b.Endpoint == previous && a.Endpoint != previous:
 			return 1
 		}
 		return 0
 	})
-	seen := make(map[monTarget]bool, len(targets))
+	seen := make(map[connect.MonTarget]bool, len(targets))
 	unique := targets[:0]
 	for _, target := range targets {
 		if !seen[target] {
@@ -677,19 +678,19 @@ func (d *MgrDaemon) connect(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
+func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
 	stop := context.AfterFunc(d.ctx, release)
 	defer func() { stop(); release() }()
 	d.mu.Lock()
-	auth := copyAuth(d.auth)
+	auth := connect.CopyAuth(d.auth)
 	gid, invalidations := d.identity.GlobalID, d.invalidations
 	d.mu.Unlock()
-	conn, err := d.options.DialContext(linked, "tcp", target.endpoint)
+	conn, err := d.options.DialContext(linked, "tcp", target.Endpoint)
 	if err != nil {
 		return err
 	}
-	address := target.address
+	address := target.Address
 	if !address.Endpoint.IsValid() {
 		if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 			endpoint := tcp.AddrPort()
@@ -741,7 +742,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	generation = d.monGeneration
 	handler.session, handler.generation = s, generation
 	old := d.mon
-	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.endpoint, nil
+	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.Endpoint, nil
 	d.monInbound, d.monFeatures = queue, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: MGR daemon MON session replaced"))
 	d.sessions[s] = struct{}{}
@@ -804,7 +805,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	if d.invalidations != invalidations {
 		// An auth epoch increased while this session authenticated; its
 		// handshake tickets may predate the wipe. Renew them in session.
-		auth = invalidateAuthTickets(auth)
+		auth = connect.InvalidateAuthTickets(auth)
 	}
 	d.auth = auth
 	d.monReady = true
@@ -999,7 +1000,7 @@ func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 	}
 	switch m.Type {
 	case msgr.MonMapMessage:
-		if err := validateMapMessageHeader(m); err != nil {
+		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mon, err := maps.DecodeMon(m.Front)
@@ -1026,7 +1027,7 @@ func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 				// point can no longer publish (mgrAuthRequest.authEpoch).
 				d.ring = cephx.RotatingSecrets{}
 				d.invalidations++
-				d.auth = invalidateAuthTickets(d.auth)
+				d.auth = connect.InvalidateAuthTickets(d.auth)
 				d.wakeWorker()
 			}
 			d.monMap = mon
@@ -1037,7 +1038,7 @@ func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 		}
 		d.signal()
 	case msgr.MgrMapMessage:
-		if err := validateMapMessageHeader(m); err != nil {
+		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mgr, err := maps.DecodeMgr(m.Front)
@@ -1124,7 +1125,7 @@ func (h *mgrDaemonSession) authReply(m msgr.MessageData) error {
 	}
 	request := d.pending[0]
 	d.pending = d.pending[1:]
-	auth := copyAuth(d.auth)
+	auth := connect.CopyAuth(d.auth)
 	gid := d.identity.GlobalID
 	d.mu.Unlock()
 	if reply.Result != 0 {

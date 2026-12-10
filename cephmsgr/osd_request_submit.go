@@ -26,7 +26,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil || o.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	if err := o.validatePlacement(request); err != nil {
@@ -70,8 +70,8 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		}
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-o.ctx.Done():
@@ -83,12 +83,12 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	if err := operation.Err(); err != nil {
 		return result, o.operationError(err)
 	}
-	if _, err := c.monitor(operation); err != nil {
+	if _, err := c.core.Monitor(operation); err != nil {
 		return result, o.operationError(err)
 	}
-	c.mu.Lock()
-	s, closed, globalID := o.session, c.closed || o.closed, c.auth.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
+	c.core.Mu.Unlock()
 	if closed {
 		return result, ErrClosed
 	}
@@ -99,7 +99,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	if request.Resubmit != nil || request.RetryAttempt != 0 {
 		prior := request.Resubmit
 		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > OSDMaxRetryAttempt ||
-			prior.Transaction == 0 || prior.Transaction > c.osdNext.Load() || prior.GlobalID != globalID || prior.ClientIncarnation != request.ClientIncarnation {
+			prior.Transaction == 0 || prior.Transaction > c.osdConns().next.Load() || prior.GlobalID != globalID || prior.ClientIncarnation != request.ClientIncarnation {
 			return result, fmt.Errorf("%w: resubmission needs the earlier submission of this client identity and a positive retry attempt", osd.ErrRequest)
 		}
 		fixedTID = prior.Transaction

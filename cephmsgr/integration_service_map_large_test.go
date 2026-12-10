@@ -102,9 +102,9 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	baseline := waitServiceLifecycleMap(t, ctx, admittedWatch, absent)
 	framedBaseline := waitServiceLifecycleMap(t, ctx, framedWatch, absent)
 	for {
-		budgeted.mu.Lock()
+		budgeted.core.Mu.Lock()
 		pending := budgetedWatch.pending != nil
-		budgeted.mu.Unlock()
+		budgeted.core.Mu.Unlock()
 		if pending {
 			break
 		}
@@ -117,12 +117,12 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	if len(baseline.Raw)+512 > serviceMapLargeBudget {
 		t.Fatal("the fixture's ordinary ServiceMap already exceeds the cell's budget", len(baseline.Raw))
 	}
-	budgeted.mu.Lock()
+	budgeted.core.Mu.Lock()
 	budgetedSource := budgetedWatch.watch.source
-	budgeted.mu.Unlock()
-	framed.mu.Lock()
+	budgeted.core.Mu.Unlock()
+	framed.core.Mu.Lock()
 	framedSource := framedWatch.watch.source
-	framed.mu.Unlock()
+	framed.core.Mu.Unlock()
 	if budgetedSource == nil || framedSource == nil {
 		t.Fatal("limited watches have no registered MON source")
 	}
@@ -334,9 +334,9 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 // would be admitted to the failing session and end as an unknown outcome.
 // The bound only covers a session that was already replaced.
 func settleServiceMapLargeSession(c *Client) {
-	c.mu.Lock()
-	current := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current := c.core.Mon
+	c.core.Mu.Unlock()
 	if current == nil {
 		return
 	}

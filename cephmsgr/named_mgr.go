@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
 
 // ErrManagerNotFound means the exact requested name is absent from the last
@@ -62,7 +59,7 @@ func (c *Client) MgrTellTo(ctx context.Context, name string, command Command) (R
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return Result{}, ErrClosed
 	}
 	if name == "" {
@@ -71,90 +68,51 @@ func (c *Client) MgrTellTo(ctx context.Context, name string, command Command) (R
 	return c.command(ctx, command, managerTell, name)
 }
 
-// managerBinding is immutable once selected. Epoch-only updates do not change
-// the daemon binding, and ticket renewal with the same client ID is permitted.
-type managerBinding struct {
-	name      string
-	gid       uint64
-	addresses []msgr.Address
-	clientID  uint64
-}
-
-func bindManager(m maps.Mgr, clientID uint64) managerBinding {
-	return managerBinding{m.Name, m.GlobalID, append([]msgr.Address(nil), m.Addresses...), clientID}
-}
-
-func (b managerBinding) matches(m maps.Mgr, clientID uint64) bool {
-	return m.Available && m.Name == b.name && m.GlobalID == b.gid &&
-		clientID == b.clientID && reflect.DeepEqual(m.Addresses, b.addresses)
-}
-
-func (c *Client) namedManagerBinding(ctx context.Context, name string) (*managerBinding, error) {
+func (c *Client) namedManagerBinding(ctx context.Context, name string) (*client.ManagerBinding, error) {
 	for {
-		primary, err := c.monitor(ctx)
+		primary, err := c.core.Monitor(ctx)
 		if err != nil {
 			return nil, err
 		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
+		c.core.Mu.Lock()
+		if c.core.Closed {
+			c.core.Mu.Unlock()
 			return nil, ErrClosed
 		}
-		if c.authErr != nil {
-			err = c.authErr
-			c.mu.Unlock()
+		if c.core.AuthErr != nil {
+			err = c.core.AuthErr
+			c.core.Mu.Unlock()
 			return nil, err
 		}
-		if c.mon != primary || !c.monReady || primary.Err() != nil {
-			c.mu.Unlock()
+		if c.core.Mon != primary || !c.core.MonReady || primary.Err() != nil {
+			c.core.Mu.Unlock()
 			continue
 		}
-		m, changed := c.mgrMap, c.changed
+		m, changed := c.core.MgrMap, c.core.Changed
 		if m.Epoch == 0 {
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			select {
 			case <-changed:
 				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 				return nil, ErrClosed
 			}
 		}
 		if m.Name == name && m.Available {
-			b := bindManager(m, c.auth.GlobalID)
-			c.mu.Unlock()
+			b := client.BindManager(m, c.core.Auth.GlobalID)
+			c.core.Mu.Unlock()
 			return &b, nil
 		}
 		found := m.Name == name
 		for _, standby := range m.Standbys {
 			found = found || standby.Name == name
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if found {
 			return nil, fmt.Errorf("%w: %q", ErrManagerNotActive, name)
 		}
 		return nil, fmt.Errorf("%w: %q", ErrManagerNotFound, name)
 	}
-}
-
-// managerBeforeWrite checks the session's immutable binding at the existing
-// single-writer admission boundary. A map can change after this local decision;
-// that cannot establish remote non-execution of a started command.
-func (c *Client) managerBeforeWrite(s *session.Session, b managerBinding) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return ErrClosed
-	}
-	if c.authErr != nil {
-		return c.authErr
-	}
-	if c.mgr != s || !b.matches(c.mgrMap, c.auth.GlobalID) {
-		return ErrManagerChanged
-	}
-	if !c.monReady || c.mon == nil || c.mon.Err() != nil {
-		return session.ErrRetired
-	}
-	return nil
 }

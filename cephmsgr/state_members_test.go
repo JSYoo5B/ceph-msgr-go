@@ -36,8 +36,8 @@ func TestSnapshotMonitorMembersDiscoveryOwnershipAndClose(t *testing.T) {
 			t.Fatal("caller-owned member slice altered the client", got)
 		}
 	}
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != 0 {
-		t.Fatal("member discovery performed network work", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.calls))
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != 0 {
+		t.Fatal("member discovery performed network work", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.core.Calls))
 	}
 	if err := f.c.Close(); err != nil {
 		t.Fatal(err)
@@ -78,9 +78,9 @@ func TestSnapshotMonitorMembersFollowPrimaryMap(t *testing.T) {
 func TestSnapshotMonitorMembersIgnoreRejectedAndStaleMaps(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
 	before := f.c.Snapshot()
-	f.c.mu.Lock()
-	current := f.c.mon
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	current := f.c.core.Mon
+	f.c.core.Mu.Unlock()
 	members := []namedTestMember{{"unpublished", []msgr.Address{namedTestAddressB()}}}
 	for _, invalid := range []struct {
 		name    string
@@ -92,16 +92,16 @@ func TestSnapshotMonitorMembersIgnoreRejectedAndStaleMaps(t *testing.T) {
 		{"truncated map", msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: []byte{1}}},
 	} {
 		t.Run(invalid.name, func(t *testing.T) {
-			accepted, err := f.c.handleMap(current, invalid.message)
+			accepted, err := f.c.core.HandleMap(current, invalid.message)
 			if accepted != nil || err == nil || !reflect.DeepEqual(f.c.Snapshot().Monitor, before.Monitor) {
 				t.Fatal("rejected map published member discovery", accepted, err, f.c.Snapshot().Monitor)
 			}
 		})
 	}
-	if accepted, err := f.c.handleMap(new(session.Session), memberStateMap(9, members)); accepted != nil || err != nil {
+	if accepted, err := f.c.core.HandleMap(new(session.Session), memberStateMap(9, members)); accepted != nil || err != nil {
 		t.Fatal("stale session published a newer map", accepted, err)
 	}
-	if accepted, err := f.c.handleMap(current, memberStateMap(0, members)); accepted == nil || err != nil {
+	if accepted, err := f.c.core.HandleMap(current, memberStateMap(0, members)); accepted == nil || err != nil {
 		t.Fatal("valid older map was not handled", accepted, err)
 	}
 	if got := f.c.Snapshot().Monitor; !reflect.DeepEqual(got, before.Monitor) {

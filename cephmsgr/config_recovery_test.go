@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -23,9 +24,9 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 	first.registration(t, ctx, c.options.Identity)
 	first.send(t, ctx, configTestMessage("removed in recovery", "old", "retained", "old value"))
 	logTestBarrier(t, ctx, c)
-	c.mu.Lock()
-	previous := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	previous := c.core.Mon
+	c.core.Mu.Unlock()
 	first.conn.Close()
 	second := configTestNextPeer(t, ctx, peers)
 	second.registration(t, ctx, c.options.Identity) // Fresh Subscribe + GetConfig, no cursor.
@@ -33,17 +34,17 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 	if err := c.handleConfig(previous, bad); err != nil {
 		t.Fatal("stale source was decoded", err)
 	}
-	c.mu.Lock()
-	current := c.mon
-	c.mu.Unlock()
-	unadmitted := &Client{mon: current, options: c.options}
-	unadmitted.configWatch = newConfigStream(unadmitted, ctx, func() {}, uint64(c.options.MaxFrameSize))
-	unadmitted.configWatch.watch.source = current
+	c.core.Mu.Lock()
+	current := c.core.Mon
+	c.core.Mu.Unlock()
+	unadmitted := &Client{options: c.options, core: &client.Core{Mon: current}}
+	unadmitted.monWatches().config = newConfigStream(unadmitted, ctx, func() {}, uint64(c.options.MaxFrameSize))
+	unadmitted.monWatches().config.watch.source = current
 	if err := unadmitted.handleConfig(current, bad); err != nil {
 		t.Fatal("unadmitted candidate was decoded", err)
 	}
-	unadmitted.monReady = true
-	unadmitted.configWatch.watch.source = new(session.Session)
+	unadmitted.core.MonReady = true
+	unadmitted.monWatches().config.watch.source = new(session.Session)
 	if err := unadmitted.handleConfig(current, bad); err != nil {
 		t.Fatal("watch belonging to another source decoded this message", err)
 	}
@@ -144,31 +145,31 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 	base, cancel := context.WithCancel(ctx)
 	gate := &logTestLoopGate{Context: base, entered: make(chan struct{}), release: make(chan struct{})}
 	stream := newConfigStream(c, gate, cancel, uint64(c.options.MaxFrameSize))
-	c.mu.Lock()
-	c.configWatch = stream
-	c.wg.Add(1)
-	old := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.monWatches().config = stream
+	c.core.WG.Add(1)
+	old := c.core.Mon
+	c.core.Mu.Unlock()
 	go stream.watch.run()
 	t.Cleanup(func() { gate.unblock(); stream.Close() })
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("before rejected candidate", "old full value"))
 	logTestBarrier(t, ctx, c)
 	gate.armed.Store(true)
-	c.mu.Lock()
-	c.signal()
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.Signal()
+	c.core.Mu.Unlock()
 	select {
 	case <-gate.entered:
 	case <-ctx.Done():
 		t.Fatal("worker did not reach controlled boundary", ctx.Err())
 	}
-	if err := c.connectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, maps.ErrRelease) {
+	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, maps.ErrRelease) {
 		t.Fatal("candidate did not fail release admission", err)
 	}
-	c.mu.Lock()
-	restored := c.mon == old && c.monReady
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	restored := c.core.Mon == old && c.core.MonReady
+	c.core.Mu.Unlock()
 	if !restored || old.Err() != nil {
 		t.Fatal("candidate did not restore old authenticated MON", restored, old.Err())
 	}

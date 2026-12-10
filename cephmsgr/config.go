@@ -49,7 +49,7 @@ type ConfigStream struct {
 
 func newConfigStream(c *Client, ctx context.Context, cancel context.CancelFunc, limit uint64) *ConfigStream {
 	s := &ConfigStream{}
-	s.watch = newMonSnapshotWatch(c, ctx, cancel, limit, &c.configWatch, s, s.registerSource)
+	s.watch = newMonSnapshotWatch(c, ctx, cancel, limit, &c.monWatches().config, s, s.registerSource)
 	return s
 }
 
@@ -75,7 +75,7 @@ func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*Confi
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	limit := options.MaxBufferedBytes
@@ -87,20 +87,20 @@ func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*Confi
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	s := newConfigStream(c, watchCtx, cancel, uint64(limit))
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrClosed
 	}
-	if c.configWatch != nil {
-		c.mu.Unlock()
+	if c.monWatches().config != nil {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrConfigWatchActive
 	}
-	c.configWatch = s
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.monWatches().config = s
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
 	go s.watch.run()
 	return s, nil
 }
@@ -129,10 +129,10 @@ func (s *ConfigStream) Next(ctx context.Context) (map[string]string, error) {
 }
 
 func (c *Client) handleConfig(source *session.Session, m msgr.MessageData) error {
-	c.mu.Lock()
-	s := c.configWatch
+	c.core.Mu.Lock()
+	s := c.monWatches().config
 	accept := s != nil && s.watch.acceptsLocked(source)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
@@ -143,25 +143,25 @@ func (c *Client) handleConfig(source *session.Session, m msgr.MessageData) error
 			bytes += 128 + uint64(len(key)) + uint64(len(value))
 		}
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if !s.watch.acceptsLocked(source) {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	}
 	if err != nil {
 		s.watch.stopLocked(err)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return err
 	}
 	if bytes > s.watch.limit {
 		s.watch.stopLocked(ErrConfigOverflow)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return nil
 	}
 	s.pending = decoded
 	s.watch.signalLocked()
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	return nil
 }

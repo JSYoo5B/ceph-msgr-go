@@ -41,7 +41,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 	if err := ctx.Err(); err != nil {
 		return OSDMapBatch{}, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return OSDMapBatch{}, ErrClosed
 	}
 	for _, pair := range [][2]uint32{{request.FullFirst, request.FullLast}, {request.IncrementalFirst, request.IncrementalLast}} {
@@ -50,31 +50,31 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 		}
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return OSDMapBatch{}, ctx.Err()
-	case <-c.ctx.Done():
+	case <-c.core.Ctx.Done():
 		return OSDMapBatch{}, ErrClosed
 	}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		return OSDMapBatch{}, ErrClosed
 	}
-	c.wg.Add(1)
-	c.mu.Unlock()
-	defer c.wg.Done()
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
+	defer c.core.WG.Done()
 	operation, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(c.ctx, cancel)
+	stop := context.AfterFunc(c.core.Ctx, cancel)
 	defer func() { stop(); cancel() }()
-	if _, err := c.monitor(operation); err != nil {
+	if _, err := c.core.Monitor(operation); err != nil {
 		return OSDMapBatch{}, c.namedMonitorError(err)
 	}
-	c.mu.Lock()
-	fsid := c.fsid
-	members := append([]maps.MonMember(nil), c.monMap.Members...)
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	members := append([]maps.MonMember(nil), c.core.MonMap.Members...)
+	c.core.Mu.Unlock()
 	var failures []error
 	for _, member := range members {
 		for _, address := range member.Addresses {

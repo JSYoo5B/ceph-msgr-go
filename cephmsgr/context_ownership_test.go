@@ -122,9 +122,9 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.mu.Lock()
-	mon := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	mon := c.core.Mon
+	c.core.Mu.Unlock()
 
 	call, cancelCall := context.WithDeadline(context.Background(), start.Add(2*time.Hour))
 	if _, err := c.MonCommand(call, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
@@ -133,9 +133,9 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 	if _, err := c.MgrCommand(call, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatal("MGR command after the Dial context ended", err)
 	}
-	c.mu.Lock()
-	current, mgr := c.mon, c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current, mgr := c.core.Mon, c.core.Mgr
+	c.core.Mu.Unlock()
 	if current != mon || mon.Err() != nil {
 		t.Fatal("canceling the Dial context ended or replaced the admitted MON session", mon.Err())
 	}
@@ -149,9 +149,9 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 	if _, err := c.MgrCommand(next, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatal("MGR command after the opening call's context ended", err)
 	}
-	c.mu.Lock()
-	reused := c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	reused := c.core.Mgr
+	c.core.Mu.Unlock()
 	if reused != mgr || mgr.Err() != nil || mgrDials.Load() != 1 {
 		t.Fatal("canceling the opening call's context ended or replaced the shared MGR session", mgr.Err(), mgrDials.Load())
 	}
@@ -160,10 +160,10 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 	// context: a lost MON session is replaced and serves the next call.
 	mon.Fail(errors.New("test: injected MON connection loss"))
 	for {
-		c.mu.Lock()
-		recovered := c.mon != mon && c.monReady
-		changed := c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		recovered := c.core.Mon != mon && c.core.MonReady
+		changed := c.core.Changed
+		c.core.Mu.Unlock()
 		if recovered {
 			break
 		}

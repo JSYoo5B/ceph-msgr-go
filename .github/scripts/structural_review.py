@@ -6,9 +6,9 @@ measurements alongside a bounded summary. Nothing runs containers or changes a
 lint policy. The publisher consumes data only, never this job's executables.
 
 The report covers production, non-generated Go of the root library module
-(not tests, testdata, integration, internal/testcluster, tools, nested
-modules or hidden paths), linted on Linux amd64 with CGO disabled and no
-extra tags; a pull request that changes none of it gets no report. Metrics
+(not tests, testdata, integration, internal/testcluster, internal/clienttest,
+tools, nested modules or hidden paths), linted on Linux amd64 with CGO
+disabled and no extra tags; a pull request that changes none of it gets no report. Metrics
 are navigation aids, not a design score or a merge gate: moves and unmatched
 identities are not improvements, and a missing measurement is not zero. A
 failed collection is unavailable, never clean, and a result never certifies
@@ -45,7 +45,7 @@ GLOBAL_INPUTS = {"go.mod", "go.sum", ".golangci.yml", "tools/quality/lintcalibra
 # Repository-only Go code: integration tests with their harness and fixtures,
 # test helpers, and development/analysis tools. No library package imports
 # them; test_structural_review.py checks that against `go list -deps`.
-TEST_ONLY_DIRS = ("integration", "internal/testcluster")
+TEST_ONLY_DIRS = ("integration", "internal/testcluster", "internal/clienttest")
 TOOL_DIRS = ("tools", ".github")
 TOOL_FILES = {".golangci.yml", "Makefile", ".gitignore"}
 # Inputs that change how the library itself builds or which packages exist.

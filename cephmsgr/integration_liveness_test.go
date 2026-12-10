@@ -62,9 +62,9 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
-	c.mu.Lock()
-	old := c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	old := c.core.Mgr
+	c.core.Mu.Unlock()
 	// No application command is needed to keep the idle MGR alive. Actual
 	// Ceph keepalive acknowledgments must sustain it beyond the timeout.
 	select {
@@ -121,9 +121,9 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("fresh MGR session did not recover", err)
 	}
-	c.mu.Lock()
-	fresh := c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fresh := c.core.Mgr
+	c.core.Mu.Unlock()
 	if fresh == old || !errors.Is(old.Err(), ErrKeepaliveTimeout) {
 		t.Fatal("stalled MGR was reused", old.Err())
 	}

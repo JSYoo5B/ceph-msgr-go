@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -87,60 +88,60 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	if !c.options.EnableMDS {
 		return nil, ErrMDSDisabled
 	}
-	_, address, err := seedAddress(target.Address)
+	_, address, err := connect.SeedAddress(target.Address)
 	if err != nil || target.FilesystemID < 0 || target.Rank < 0 || !strings.Contains(target.Address, "/") || !address.Endpoint.IsValid() || address.Endpoint.Addr().IsUnspecified() {
 		return nil, errors.New("ceph: MDS target requires nonnegative filesystem/rank and a numeric v2 address with explicit nonce")
 	}
 	key := mdsTargetKey{target.FilesystemID, target.Rank}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		return nil, ErrClosed
 	}
-	if c.mdsUnresolved[address] {
-		c.mu.Unlock()
+	if c.mdsConns().unresolved[address] {
+		c.core.Mu.Unlock()
 		return nil, ErrMDSSessionActive
 	}
-	for other, held := range c.mdss {
+	for other, held := range c.mdsConns().conns.All() {
 		// A new connection with this GlobalID would take over the MDS's
 		// remote session, which only the session's own handle may use.
 		if other != key && held.address == address && held.cephfs != nil {
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			return nil, ErrMDSSessionActive
 		}
 		// Every MDS connection presents the client's one address; the MDS
 		// registers stateful connections by it, so a second one would
 		// replace (and reset) the first.
 		if other != key && held.address == address {
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			return nil, ErrMDSAddressInUse
 		}
 	}
-	if held := c.mdss[key]; held != nil {
+	if held := c.mdsConns().conns.Get(key); held != nil {
 		if held.address != address {
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			return nil, ErrMDSTargetChanged
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		select {
 		case <-held.setupDone:
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 			return nil, ErrClosed
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
+		c.core.Mu.Lock()
+		defer c.core.Mu.Unlock()
 		if held.setupErr != nil {
 			return nil, held.setupErr
 		}
-		if c.closed || held.closed {
+		if c.core.Closed || held.closed {
 			return nil, ErrClosed
 		}
 		if err := held.session.Err(); err != nil {
@@ -148,35 +149,32 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 		}
 		return held, nil
 	}
-	if len(c.mdss) >= c.options.MaxMDSConnections {
-		c.mu.Unlock()
+	if c.mdsConns().conns.Len() >= c.options.MaxMDSConnections {
+		c.core.Mu.Unlock()
 		return nil, ErrMDSConnectionLimit
 	}
-	if c.mdsGeneration == ^uint64(0) {
-		c.mu.Unlock()
+	generation, ok := c.mdsConns().conns.NextGeneration()
+	if !ok {
+		c.core.Mu.Unlock()
 		return nil, errors.New("ceph: MDS connection generations exhausted")
 	}
-	c.mdsGeneration++
-	base, cancel := context.WithCancel(c.ctx)
-	m := &MDSConnection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), generation: c.mdsGeneration}
-	if c.mdss == nil {
-		c.mdss = make(map[mdsTargetKey]*MDSConnection)
-	}
-	c.mdss[key] = m
-	c.wg.Add(1)
-	c.mu.Unlock()
-	defer c.wg.Done()
+	base, cancel := context.WithCancel(c.core.Ctx)
+	m := &MDSConnection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), generation: generation}
+	c.mdsConns().conns.Put(key, m)
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
+	defer c.core.WG.Done()
 	operation, stopOperation := context.WithCancel(ctx)
 	stop := context.AfterFunc(base, stopOperation)
 	defer func() { stop(); stopOperation() }()
 	err = m.open(operation)
-	c.mu.Lock()
-	if err == nil && (c.closed || m.closed) {
+	c.core.Mu.Lock()
+	if err == nil && (c.core.Closed || m.closed) {
 		err = ErrClosed
 	}
 	m.setupErr = err
 	s := m.session
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if err != nil {
 		cancel()
 		if s != nil {
@@ -185,17 +183,15 @@ func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection,
 		}
 		// Keep the slot reserved until cleanup completes; concurrent callers must
 		// not bypass the configured setup/connection bound during a failed close.
-		c.mu.Lock()
-		if c.mdss[key] == m {
-			delete(c.mdss, key)
-		}
+		c.core.Mu.Lock()
+		c.mdsConns().conns.Release(key, m)
 		close(m.setupDone)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, c.namedMonitorError(err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	close(m.setupDone)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	return m, nil
 }
 
@@ -205,15 +201,15 @@ func (m *MDSConnection) open(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := c.monitor(ctx); err != nil {
+		if _, err := c.core.Monitor(ctx); err != nil {
 			return err
 		}
-		c.mu.Lock()
-		auth, changed := c.auth, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		auth, changed := c.core.Auth, c.core.Changed
+		c.core.Mu.Unlock()
 		authorizer, err := auth.Authorizer(cephx.ServiceMDS)
 		if errors.Is(err, cephx.ErrTicket) {
-			c.wakeMonitor()
+			c.core.WakeMonitor()
 			select {
 			case <-changed:
 				continue
@@ -224,7 +220,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		linked, release := c.linkedContext(ctx)
+		linked, release := c.core.LinkedContext(ctx)
 		tr, err := c.openFreshMDS(linked, m.address, m.target.Rank, session.ServiceAuth{Authorizer: authorizer})
 		release()
 		if err != nil {
@@ -234,7 +230,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 			tr.Conn.Close()
 			return fmt.Errorf("%w: MDS authenticated a different client identity", msgr.ErrAuthentication)
 		}
-		config := c.sessionConfig()
+		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextMDSTransaction
 		if c.options.EnableCephFS {
 			// The CephFS profile is a lossless client, as native clients use
@@ -243,13 +239,13 @@ func (m *MDSConnection) open(ctx context.Context) error {
 			config.OnResume = func() { m.resumes.Add(1) }
 		}
 		s := session.New(tr, config, m.dispatchMDSMessage, m.mdsTransportEnded)
-		c.mu.Lock()
-		stale := c.closed || m.closed || c.authErr != nil || c.auth.GlobalID != auth.GlobalID
+		c.core.Mu.Lock()
+		stale := c.core.Closed || m.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {
 			m.session, m.features, m.globalID = s, tr.Features, auth.GlobalID
-			stale = !c.attach(s)
+			stale = !c.core.Attach(s)
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if stale {
 			s.Fail(ErrClosed)
 			s.Wait()
@@ -261,11 +257,11 @@ func (m *MDSConnection) open(ctx context.Context) error {
 
 func (c *Client) nextMDSTransaction() (uint64, error) {
 	for {
-		previous := c.mdsNext.Load()
+		previous := c.mdsConns().next.Load()
 		if previous == ^uint64(0) {
 			return 0, errors.New("ceph: MDS transaction IDs exhausted")
 		}
-		if c.mdsNext.CompareAndSwap(previous, previous+1) {
+		if c.mdsConns().next.CompareAndSwap(previous, previous+1) {
 			return previous + 1, nil
 		}
 	}
@@ -283,24 +279,22 @@ func (m *MDSConnection) Done() <-chan struct{} { return m.session.Done() }
 func (m *MDSConnection) Close() error {
 	m.closeOnce.Do(func() {
 		c := m.client
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		m.closed = true
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		m.cancel()
 		<-m.setupDone
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		s := m.session
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if s != nil {
 			s.Fail(ErrClosed)
 			s.Wait()
 		}
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		key := mdsTargetKey{m.target.FilesystemID, m.target.Rank}
-		if c.mdss[key] == m {
-			delete(c.mdss, key)
-		}
-		c.mu.Unlock()
+		c.mdsConns().conns.Release(key, m)
+		c.core.Mu.Unlock()
 	})
 	return nil
 }
@@ -322,9 +316,9 @@ func (m *MDSConnection) operationError(err error) error {
 func (m *MDSConnection) resumeTransport(ctx context.Context, state session.ResumeState) (*session.Transport, error) {
 	c := m.client
 	for {
-		c.mu.Lock()
-		auth, changed, closed := c.auth, c.changed, c.closed || m.closed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		auth, changed, closed := c.core.Auth, c.core.Changed, c.core.Closed || m.closed
+		c.core.Mu.Unlock()
 		if closed {
 			return nil, ErrClosed
 		}
@@ -333,7 +327,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state session.Resum
 		}
 		authorizer, err := auth.Authorizer(cephx.ServiceMDS)
 		if errors.Is(err, cephx.ErrTicket) {
-			c.wakeMonitor()
+			c.core.WakeMonitor()
 			select {
 			case <-changed:
 				continue
@@ -344,7 +338,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state session.Resum
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", msgr.ErrAuthentication, err)
 		}
-		linked, release := c.linkedContext(ctx)
+		linked, release := c.core.LinkedContext(ctx)
 		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, session.ServiceAuth{Authorizer: authorizer}, state)
 		release()
 		return t, err

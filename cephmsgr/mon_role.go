@@ -60,7 +60,11 @@ import (
 // stays across a resumption; a client's is its SERVER_IDENT global
 // sequence. Inbound messages are delivered in order with owned segments and
 // their generation; a resumption delivers none twice; undelivered messages
-// are bounded and overflow ends the peer with ErrMonPeerOverflow.
+// are bounded and overflow ends the peer with ErrMonPeerOverflow. A frame
+// larger than MaxFrameSize is refused before it is read and ends the peer
+// with an error wrapping ErrLimitExceeded (a MON peer's also wraps
+// ErrMonPeerOverflow): the lossless session is not resumed, since the peer
+// would write the same frame again.
 //
 // Sends (MonPeer.Send, MonMgrSession.Send) are refused before any write
 // (ErrNotSent) when their frame exceeds MaxFrameSize (also
@@ -80,7 +84,8 @@ import (
 // returned.
 
 // ErrMonPeerOverflow ends a client peer whose undelivered inbound messages
-// exceeded their bounds; a MON peer ends with the same cause.
+// exceeded their bounds; a MON peer ends with the same cause, also when it
+// sent a frame larger than MaxFrameSize.
 var ErrMonPeerOverflow = session.ErrLinkOverflow
 
 var errMonPendingFull = errors.New("ceph: pending MON-role peer limit reached")

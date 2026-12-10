@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -316,7 +317,7 @@ func (o *OSDDaemon) rotatingKey(id uint64) (cephx.Key, bool) { return o.core.rot
 func (o *OSDDaemon) ticket() *cephx.Client {
 	o.core.mu.Lock()
 	defer o.core.mu.Unlock()
-	return copyAuth(o.core.auth)
+	return connect.CopyAuth(o.core.auth)
 }
 
 // OSDControlMessage is one inbound message of an OSD-role session, in arrival
@@ -370,7 +371,7 @@ func decodeOSDControl(m msgr.MessageData, peer uint8, generation uint64, limit u
 			out.OSDMap = &batch
 		}
 	case msgr.MgrMapMessage:
-		if err = validateMapMessageHeader(m); err == nil {
+		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
 				mapped := managerMap(mgr)

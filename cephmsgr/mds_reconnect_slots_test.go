@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -26,8 +27,7 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnect
 			t.Fatal("could not stage the bounded writer queue", err)
 		}
 	}
-	c := &Client{ctx: context.Background(), options: Options{EnableCephFS: true, MaxFrameSize: 4096},
-		auth: &cephx.Client{GlobalID: 20}, calls: make(chan struct{}, 4)}
+	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 4096}, core: &client.Core{Ctx: context.Background(), Auth: &cephx.Client{GlobalID: 20}, Calls: make(chan struct{}, 4)}}
 	old := &MDSConnection{client: c, globalID: 20, target: MDSTarget{FilesystemID: 7, Rank: 0}, address: msgr.Address{Nonce: 1}}
 	lost := &MDSSession{conn: old, state: MDSSessionLost, generation: 1, open: MDSSessionOpenInfo{SupportedFeatures: allMDSCephFSFeatures}}
 	m := &MDSConnection{client: c, globalID: 20, target: old.target, address: msgr.Address{Nonce: 2}, ctx: context.Background(), session: transport}
@@ -48,7 +48,7 @@ func TestCephFSReconnectPrePrepareRefusalReturnsSlots(t *testing.T) {
 	}{
 		{"existing-session", func(_ *Client, m *MDSConnection) { m.cephfs = &MDSSession{} }, ErrMDSSessionExists},
 		{"closed-connection", func(_ *Client, m *MDSConnection) { m.closed = true }, ErrClosed},
-		{"changed-identity", func(c *Client, _ *MDSConnection) { c.auth = &cephx.Client{GlobalID: 21} }, ErrMDSIdentityChanged},
+		{"changed-identity", func(c *Client, _ *MDSConnection) { c.core.Auth = &cephx.Client{GlobalID: 21} }, ErrMDSIdentityChanged},
 		{"failed-transport", func(_ *Client, m *MDSConnection) { m.session.Fail(transportFailure) }, transportFailure},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -61,10 +61,10 @@ func TestCephFSReconnectPrePrepareRefusalReturnsSlots(t *testing.T) {
 			if s != nil || calls != nil || !errors.Is(err, test.want) || errors.As(err, &unknown) {
 				t.Fatal("pre-prepare refusal changed its known outcome", s, calls, err)
 			}
-			if n := len(c.calls); n != 0 {
+			if n := len(c.core.Calls); n != 0 {
 				t.Errorf("pre-prepare refusal leaked %d reserved request slots", n)
 				for range n { // Bound the pre-fix regression without leaked state.
-					<-c.calls
+					<-c.core.Calls
 				}
 			}
 		})
@@ -75,8 +75,8 @@ func TestCephFSReconnectCanceledReservationPreservesOtherSlots(t *testing.T) {
 	c, m, lost, state := reconnectSlotFixture(t, 3, 0)
 	// Two slots belong to independent work. This reconnect can acquire only
 	// two of its three reservations before cancellation, and owns only those.
-	c.calls <- struct{}{}
-	c.calls <- struct{}{}
+	c.core.Calls <- struct{}{}
+	c.core.Calls <- struct{}{}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
@@ -85,7 +85,7 @@ func TestCephFSReconnectCanceledReservationPreservesOtherSlots(t *testing.T) {
 		result <- err
 	}()
 	deadline := time.Now().Add(time.Second)
-	for len(c.calls) != 4 {
+	for len(c.core.Calls) != 4 {
 		if time.Now().After(deadline) {
 			t.Fatal("reconnect did not wait on its final slot reservation")
 		}
@@ -94,14 +94,14 @@ func TestCephFSReconnectCanceledReservationPreservesOtherSlots(t *testing.T) {
 	cancel()
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.Canceled) || len(c.calls) != 2 || m.cephfs != nil {
-			t.Fatal("partial reservation rollback consumed unrelated slots or opened a session", err, len(c.calls), m.cephfs)
+		if !errors.Is(err, context.Canceled) || len(c.core.Calls) != 2 || m.cephfs != nil {
+			t.Fatal("partial reservation rollback consumed unrelated slots or opened a session", err, len(c.core.Calls), m.cephfs)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("reconnect did not roll back its partial reservations")
 	}
-	<-c.calls
-	<-c.calls
+	<-c.core.Calls
+	<-c.core.Calls
 }
 
 func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
@@ -121,9 +121,9 @@ func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
 			var opening *MDSSession
 			deadline := time.Now().Add(time.Second)
 			for {
-				c.mu.Lock()
+				c.core.Mu.Lock()
 				opening = m.cephfs
-				c.mu.Unlock()
+				c.core.Mu.Unlock()
 				if opening != nil {
 					opening.mu.Lock()
 					tracked, admitted := len(opening.requests), opening.queued
@@ -144,15 +144,15 @@ func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
 			select {
 			case err := <-result:
 				var unknown *OutcomeUnknownError
-				if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) || len(c.calls) != 0 {
-					t.Fatal("partial admission lost uncertainty or released reservations incorrectly", err, len(c.calls))
+				if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) || len(c.core.Calls) != 0 {
+					t.Fatal("partial admission lost uncertainty or released reservations incorrectly", err, len(c.core.Calls))
 				}
 			case <-time.After(time.Second):
 				// Release only the stuck regression's extra receives, then join
 				// it so a failure cannot leave an unbounded worker behind.
 				for range 4 {
 					select {
-					case c.calls <- struct{}{}:
+					case c.core.Calls <- struct{}{}:
 					default:
 					}
 				}

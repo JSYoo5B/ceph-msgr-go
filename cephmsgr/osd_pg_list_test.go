@@ -60,9 +60,9 @@ func TestOSDPGListLocalRejectionNeverSends(t *testing.T) {
 	for _, edit := range []func(*OSDPGListRequest){func(r *OSDPGListRequest) { r.PG.Primary = 99 }, func(r *OSDPGListRequest) { r.MapEpoch = 0 }, func(r *OSDPGListRequest) { r.Count = 0 }, func(r *OSDPGListRequest) { r.Cursor = []byte{0} }, func(r *OSDPGListRequest) { r.MaxOutputBytes = 48 }} {
 		r := pgListRequest()
 		edit(&r)
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.ListPG(context.Background(), r)
-		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatal("invalid listing submitted", err)
 		}
 		select {

@@ -39,9 +39,9 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 	}
 	defer stream.Close()
 	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
-	f.c.mu.Lock()
-	primary, mgr, auth := f.c.mon, f.c.mgr, f.c.auth
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	primary, mgr, auth := f.c.core.Mon, f.c.core.Mgr, f.c.core.Auth
+	f.c.core.Mu.Unlock()
 	before := f.c.Snapshot()
 	ctx := &namedTestSnapshotContext{Context: f.ctx, client: f.c}
 	json := []byte(" \n{\"prefix\":\"version\"}\t")
@@ -88,9 +88,9 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 	entry := logTestRawEntry("main watch after named tell")
 	f.primary.send(t, f.ctx, logTestMessage([16]byte{1}, 1, entry))
 	logTestBatch(t, f.ctx, stream, 1, entry)
-	f.c.mu.Lock()
-	preserved := f.c.mon == primary && f.c.mgr == mgr && f.c.auth == auth
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	preserved := f.c.core.Mon == primary && f.c.core.Mgr == mgr && f.c.core.Auth == auth
+	f.c.core.Mu.Unlock()
 	if !preserved || !reflect.DeepEqual(before, f.c.Snapshot()) || f.monDials.Load() != 1 || f.namedDials.Load() != 2 || f.mgrDials.Load() != 1 || ctx.calls.Load() == 0 || ctx.drift.Load() {
 		t.Fatal("named tell replaced primary state or reentrant callback was unsafe", before, f.c.Snapshot(), preserved, ctx.calls.Load())
 	}

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -42,8 +44,8 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	// The CI default of two cycles keeps the one-minute fixture deadline.
 	admin, ctx := fixtureClient(t, max(time.Minute, time.Duration(cycles)*30*time.Second))
 	trace := newEpochTrace(t)
-	heldContext := context.WithValue(ctx, authTraceContextKey{}, trace.hooks("held"))
-	coldContext := context.WithValue(ctx, authTraceContextKey{}, trace.hooks("cold"))
+	heldContext := context.WithValue(ctx, client.AuthTraceContextKey{}, trace.hooks("held"))
+	coldContext := context.WithValue(ctx, client.AuthTraceContextKey{}, trace.hooks("cold"))
 	options := integrationOptions(t)
 	dial := options.DialContext
 	var managerDials atomic.Int32
@@ -71,7 +73,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	logState := func(cycle int, role, phase string, client *Client, history *epochDialHistory, before, renewed []byte) {
 		t.Helper()
 		observation := observeEpochAuth(client, before, renewed)
-		installedTickets := trace.ticketReferences(client.snapshotAuth())
+		installedTickets := trace.ticketReferences(client.core.SnapshotAuth())
 		installedJSON, err := json.Marshal(installedTickets)
 		if err != nil {
 			t.Fatal("encode secret-free ticket installation references")
@@ -116,8 +118,8 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 			defer cold.Close()
 		}
 		oldHeld, oldCold := held.Snapshot(), cold.Snapshot()
-		heldBeforeBlob := held.snapshotAuth().Tickets[cephx.ServiceMgr].Blob
-		coldBeforeBlob := cold.snapshotAuth().Tickets[cephx.ServiceMgr].Blob
+		heldBeforeBlob := held.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Blob
+		coldBeforeBlob := cold.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Blob
 		logState(cycle, "held", "before-wipe", held, heldDials, heldBeforeBlob, nil)
 		logState(cycle, "cold", "before-wipe", cold, coldDials, coldBeforeBlob, nil)
 		for _, s := range []State{oldHeld, oldCold} {
@@ -149,8 +151,8 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		}
 		cancel()
 		heldRenewalDials, coldRenewalDials := heldDials.snapshot()[heldDialsBefore:], coldDials.snapshot()[coldDialsBefore:]
-		heldRenewedBlob := held.snapshotAuth().Tickets[cephx.ServiceMgr].Blob
-		coldRenewedBlob := cold.snapshotAuth().Tickets[cephx.ServiceMgr].Blob
+		heldRenewedBlob := held.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Blob
+		coldRenewedBlob := cold.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Blob
 		logState(cycle, "held", "after-renewal", held, heldDials, heldBeforeBlob, heldRenewedBlob)
 		logState(cycle, "cold", "after-renewal", cold, coldDials, coldBeforeBlob, coldRenewedBlob)
 		if err := held.WaitMgrReady(ctx); err != nil || managerDials.Load() != 1 {
@@ -183,7 +185,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		}
 		logState(cycle, "held", "before-cold-first-MGR", held, heldDials, heldBeforeBlob, heldRenewedBlob)
 		logState(cycle, "cold", "before-first-MGR", cold, coldDials, coldBeforeBlob, coldRenewedBlob)
-		expectedTicket := cold.snapshotAuth().Tickets[cephx.ServiceMgr]
+		expectedTicket := cold.core.SnapshotAuth().Tickets[cephx.ServiceMgr]
 		join, stopJoin := context.WithTimeout(ctx, 5*time.Second)
 		expectedInstall, joinErr := trace.waitReference(join, expectedTicket)
 		stopJoin()
@@ -203,7 +205,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 			ColdIssuer: expectedInstall.IssuerFixtureRole, ColdIssuerEndpoint: expectedInstall.IssuerEndpoint,
 			ColdIssuerAuthEpoch: expectedInstall.AuthEpoch, ColdRenewalMonDials: coldRenewalDials, HeldRenewalMonDials: heldRenewalDials,
 			ColdWipeToInstalledMS: float64(expectedInstall.InstalledAt.Sub(wipeAt).Microseconds()) / 1000, WipeSentAt: wipeAt.UTC()}
-		if heldTicket, ok := trace.reference(held.snapshotAuth().Tickets[cephx.ServiceMgr]); ok {
+		if heldTicket, ok := trace.reference(held.core.SnapshotAuth().Tickets[cephx.ServiceMgr]); ok {
 			soak.HeldIssuer = heldTicket.IssuerFixtureRole
 			soak.HeldWipeToInstalledMS = float64(heldTicket.InstalledAt.Sub(wipeAt).Microseconds()) / 1000
 		}
@@ -213,7 +215,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 			// then collect the bounded native first-failure bundle before
 			// any other diagnostic. Neither step retries or changes it.
 			collectEpochAuthBundle(t, freezeEpochAuthFailure(t, cycle, rejectedAt, cold.Snapshot(), held.Snapshot(),
-				trace.snapshot("cold", cycle), trace.ticketReferences(cold.snapshotAuth()), err))
+				trace.snapshot("cold", cycle), trace.ticketReferences(cold.core.SnapshotAuth()), err))
 			soak.FirstMgr = "refused_or_failed"
 			for _, a := range trace.snapshot("cold", cycle) {
 				soak.FirstMgrOutcome, soak.FirstMgrCode = a.Outcome, a.RefusalCode
@@ -278,21 +280,21 @@ type epochAuthObservation struct {
 }
 
 func observeEpochAuth(c *Client, before, renewed []byte) epochAuthObservation {
-	c.mu.Lock()
-	auth, mgr := c.auth.Tickets[cephx.ServiceAuth], c.auth.Tickets[cephx.ServiceMgr]
-	mon := c.mon
+	c.core.Mu.Lock()
+	auth, mgr := c.core.Auth.Tickets[cephx.ServiceAuth], c.core.Auth.Tickets[cephx.ServiceMgr]
+	mon := c.core.Mon
 	result := epochAuthObservation{
-		ObservedAt: time.Now().UTC(), ClientID: c.auth.GlobalID,
-		MonEpoch: c.monMap.Epoch, AuthEpoch: c.monMap.AuthEpoch,
-		MonSessionPresent: mon != nil, MonAdmitted: !c.closed && c.authErr == nil && c.monReady && mon != nil,
-		MgrEpoch: c.mgrMap.Epoch, MgrName: c.mgrMap.Name, MgrID: c.mgrMap.GlobalID,
-		MgrAvailable: c.mgrMap.Available, MgrSessionPresent: c.mgr != nil, AuthRejected: c.authErr != nil,
+		ObservedAt: time.Now().UTC(), ClientID: c.core.Auth.GlobalID,
+		MonEpoch: c.core.MonMap.Epoch, AuthEpoch: c.core.MonMap.AuthEpoch,
+		MonSessionPresent: mon != nil, MonAdmitted: !c.core.Closed && c.core.AuthErr == nil && c.core.MonReady && mon != nil,
+		MgrEpoch: c.core.MgrMap.Epoch, MgrName: c.core.MgrMap.Name, MgrID: c.core.MgrMap.GlobalID,
+		MgrAvailable: c.core.MgrMap.Available, MgrSessionPresent: c.core.Mgr != nil, AuthRejected: c.core.AuthErr != nil,
 		AuthSecretID: auth.SecretID, AuthExpires: auth.Expires, AuthRenewAfter: auth.RenewAfter,
 		MgrSecretID: mgr.SecretID, MgrCipher: mgr.Key.Type(), MgrExpires: mgr.Expires, MgrRenewAfter: mgr.RenewAfter,
 		MgrBlobSameBefore: bytes.Equal(mgr.Blob, before), MgrRenewedReferencePresent: renewed != nil,
 		MgrBlobSameRenewed: renewed != nil && bytes.Equal(mgr.Blob, renewed),
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if mon != nil {
 		if endpoint := mon.RemoteAddr(); endpoint != nil {
 			result.MonEndpoint = endpoint.String()
@@ -381,10 +383,10 @@ func epochObservedDial(dial func(context.Context, string, string) (net.Conn, err
 func TestEpochAuthObservationDoesNotRetainSecrets(t *testing.T) {
 	old := []byte("never-log-old-ticket")
 	replacement := []byte("never-log-replacement-ticket")
-	c := &Client{auth: &cephx.Client{GlobalID: 42, Tickets: map[uint32]cephx.Ticket{
+	c := &Client{core: &client.Core{Auth: &cephx.Client{GlobalID: 42, Tickets: map[uint32]cephx.Ticket{
 		cephx.ServiceAuth: {SecretID: 5, Blob: []byte("never-log-auth-proof"), Expires: time.Unix(400, 0), RenewAfter: time.Unix(300, 0)},
 		cephx.ServiceMgr:  {SecretID: 2, Blob: replacement, Expires: time.Unix(400, 0), RenewAfter: time.Unix(300, 0)},
-	}}, monMap: maps.Mon{Epoch: 7, AuthEpoch: 11}, mgrMap: maps.Mgr{Epoch: 8, Name: "a", GlobalID: 99, Available: true}}
+	}}, MonMap: maps.Mon{Epoch: 7, AuthEpoch: 11}, MgrMap: maps.Mgr{Epoch: 8, Name: "a", GlobalID: 99, Available: true}}}
 	got := observeEpochAuth(c, old, replacement)
 	if got.MgrBlobSameBefore || !got.MgrBlobSameRenewed || !got.MgrRenewedReferencePresent || got.MgrSecretID != 2 || got.AuthSecretID != 5 || got.AuthEpoch != 11 || got.MonEpoch != 7 || got.ClientID != 42 || got.MgrID != 99 {
 		t.Fatal("non-secret observation lost provenance fields")
@@ -405,7 +407,7 @@ func TestEpochAuthObservationDoesNotRetainSecrets(t *testing.T) {
 	if !bytes.Equal(data, after) {
 		t.Fatal("observation aliases private credential storage")
 	}
-	withoutRenewed := observeEpochAuth(c, c.auth.Tickets[cephx.ServiceMgr].Blob, nil)
+	withoutRenewed := observeEpochAuth(c, c.core.Auth.Tickets[cephx.ServiceMgr].Blob, nil)
 	if !withoutRenewed.MgrBlobSameBefore || withoutRenewed.MgrBlobSameRenewed || withoutRenewed.MgrRenewedReferencePresent {
 		t.Fatal("missing renewed reference was reported as a match")
 	}
@@ -440,17 +442,17 @@ func TestEpochDialHistoriesAreIndependentAndOwned(t *testing.T) {
 }
 
 func TestEpochAuthObservationKeepsConcurrentFieldsConsistent(t *testing.T) {
-	c := &Client{auth: &cephx.Client{GlobalID: 100, Tickets: map[uint32]cephx.Ticket{}}, mgrMap: maps.Mgr{GlobalID: 200}}
+	c := &Client{core: &client.Core{Auth: &cephx.Client{GlobalID: 100, Tickets: map[uint32]cephx.Ticket{}}, MgrMap: maps.Mgr{GlobalID: 200}}}
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
 		for epoch := uint32(1); epoch <= 256; epoch++ {
-			c.mu.Lock()
-			c.auth.GlobalID = uint64(100 + epoch)
-			c.monMap.Epoch, c.monMap.AuthEpoch = epoch, epoch
-			c.mgrMap.Epoch, c.mgrMap.GlobalID = epoch, uint64(200+epoch)
-			c.auth.Tickets[cephx.ServiceMgr] = cephx.Ticket{SecretID: uint64(epoch), Blob: []byte("private-ticket-not-retained")}
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			c.core.Auth.GlobalID = uint64(100 + epoch)
+			c.core.MonMap.Epoch, c.core.MonMap.AuthEpoch = epoch, epoch
+			c.core.MgrMap.Epoch, c.core.MgrMap.GlobalID = epoch, uint64(200+epoch)
+			c.core.Auth.Tickets[cephx.ServiceMgr] = cephx.Ticket{SecretID: uint64(epoch), Blob: []byte("private-ticket-not-retained")}
+			c.core.Mu.Unlock()
 		}
 	}()
 	for i := 0; i < 256; i++ {
@@ -543,15 +545,15 @@ func (r *epochTrace) label(domain string, data []byte) string {
 func (r *epochTrace) beginCycle(cycle int) {
 	r.cycle.Store(int64(cycle))
 }
-func (r *epochTrace) hooks(client string) *authTraceHooks {
-	return &authTraceHooks{
-		cycle: &r.cycle,
-		installed: func(issuer authIssuerObservation, auth *cephx.Client) {
+func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
+	return &client.AuthTraceHooks{
+		Cycle: &r.cycle,
+		Installed: func(issuer client.AuthIssuerObservation, auth *cephx.Client) {
 			installedAt := time.Now()
-			_, role, _ := testcluster.SplitPeer(issuer.endpoint)
+			_, role, _ := testcluster.SplitPeer(issuer.Endpoint)
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			sessionLabel := r.label("issuer-session", []byte(fmt.Sprintf("%s:%d:%d:%d:%p", client, issuer.cycle, issuer.sequence, auth.GlobalID, issuer.session)))
+			sessionLabel := r.label("issuer-session", []byte(fmt.Sprintf("%s:%d:%d:%d:%p", owner, issuer.Cycle, issuer.Sequence, auth.GlobalID, issuer.Session)))
 			for _, service := range []uint32{cephx.ServiceAuth, cephx.ServiceMgr, cephx.ServiceOSD} {
 				ticket, ok := auth.Tickets[service]
 				receipt := ticket.ReceiptIdentity()
@@ -561,20 +563,20 @@ func (r *epochTrace) hooks(client string) *authTraceHooks {
 				if _, retained := r.installs[receipt]; retained {
 					continue
 				}
-				r.installs[receipt] = epochTicketInstall{InstalledAt: installedAt, Client: client, Cycle: issuer.cycle, Sequence: issuer.sequence, Service: service,
+				r.installs[receipt] = epochTicketInstall{InstalledAt: installedAt, Client: owner, Cycle: issuer.Cycle, Sequence: issuer.Sequence, Service: service,
 					ClientID: auth.GlobalID, SecretID: ticket.SecretID, Expires: ticket.Expires, RenewAfter: ticket.RenewAfter,
-					BlobLabel: r.label("ticket-blob", ticket.Blob), IssuerSession: sessionLabel, IssuerEndpoint: issuer.endpoint,
-					IssuerFixtureRole: role, MonEpoch: issuer.monMap.Epoch, AuthEpoch: issuer.monMap.AuthEpoch}
+					BlobLabel: r.label("ticket-blob", ticket.Blob), IssuerSession: sessionLabel, IssuerEndpoint: issuer.Endpoint,
+					IssuerFixtureRole: role, MonEpoch: issuer.MonMap.Epoch, AuthEpoch: issuer.MonMap.AuthEpoch}
 			}
 			close(r.changed)
 			r.changed = make(chan struct{})
 		},
-		manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address msgr.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
+		Manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address msgr.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
 			ticket := auth.Tickets[cephx.ServiceMgr]
 			r.mu.Lock()
-			a := &epochMgrAttempt{receipt: ticket.ReceiptIdentity(), Client: client, Cycle: cycle, Attempt: uint64(len(r.attempts) + 1),
+			a := &epochMgrAttempt{receipt: ticket.ReceiptIdentity(), Client: owner, Cycle: cycle, Attempt: uint64(len(r.attempts) + 1),
 				ClientID: auth.GlobalID, SecretID: ticket.SecretID, SelectedBlob: r.label("ticket-blob", ticket.Blob),
-				MgrName: target.Name, MgrID: target.GlobalID, MgrEpoch: target.Epoch, Endpoint: dialAddress(address), Outcome: "started"}
+				MgrName: target.Name, MgrID: target.GlobalID, MgrEpoch: target.Epoch, Endpoint: connect.DialAddress(address), Outcome: "started"}
 			r.attempts = append(r.attempts, a)
 			r.mu.Unlock()
 			wrapped := &epochTracedAuth{Authenticator: underlying, trace: r, attempt: a}
@@ -707,7 +709,7 @@ func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.
 			t.Fatal(err)
 		}
 	} else {
-		c = copyAuth(previous)
+		c = connect.CopyAuth(previous)
 	}
 	authTicket, err := mockTicket(key.value, encoded, cephx.ServiceAuth, time.Hour)
 	if err != nil {
@@ -732,8 +734,8 @@ func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.
 	return c
 }
 
-func epochTestIssuer(cycle int, sequence uint64, endpoint string) authIssuerObservation {
-	return authIssuerObservation{cycle: cycle, sequence: sequence, session: &session.Session{}, endpoint: endpoint, monMap: maps.Mon{Epoch: 10, AuthEpoch: 4}}
+func epochTestIssuer(cycle int, sequence uint64, endpoint string) client.AuthIssuerObservation {
+	return client.AuthIssuerObservation{Cycle: cycle, Sequence: sequence, Session: &session.Session{}, Endpoint: endpoint, MonMap: maps.Mon{Epoch: 10, AuthEpoch: 4}}
 }
 
 func TestEpochTraceRetainsExactIssuerForRetainedTicket(t *testing.T) {
@@ -741,19 +743,19 @@ func TestEpochTraceRetainsExactIssuerForRetainedTicket(t *testing.T) {
 	r.beginCycle(1)
 	hooks := r.hooks("cold")
 	first := epochParsedAuth(t, nil, true)
-	hooks.installed(epochTestIssuer(1, 1, "first-monitor:3300"), first)
+	hooks.Installed(epochTestIssuer(1, 1, "first-monitor:3300"), first)
 	original, ok := r.reference(first.Tickets[cephx.ServiceMgr])
 	if !ok {
 		t.Fatal("missing first receipt")
 	}
 	// Only AUTH is replaced by this response. MGR came from the first MON.
 	second := epochParsedAuth(t, first, false)
-	hooks.installed(epochTestIssuer(1, 2, "second-monitor:3300"), second)
+	hooks.Installed(epochTestIssuer(1, 2, "second-monitor:3300"), second)
 	retained, ok := r.reference(second.Tickets[cephx.ServiceMgr])
 	if !ok || retained != original {
 		t.Fatal("retained ticket issuer/install sequence was overwritten")
 	}
-	for _, snapshot := range []*cephx.Client{copyAuth(second), invalidateAuthTickets(second)} {
+	for _, snapshot := range []*cephx.Client{connect.CopyAuth(second), connect.InvalidateAuthTickets(second)} {
 		if snapshot.Tickets[cephx.ServiceMgr].ReceiptIdentity() != first.Tickets[cephx.ServiceMgr].ReceiptIdentity() {
 			t.Fatal("copy or invalidation changed parse receipt")
 		}
@@ -769,10 +771,10 @@ func TestEpochTraceRejectsWrongCycleIssuerAndReusedSecretID(t *testing.T) {
 	r.beginCycle(1)
 	hooks := r.hooks("cold")
 	old := epochParsedAuth(t, nil, true)
-	hooks.installed(epochTestIssuer(1, 1, "first-monitor:3300"), old)
+	hooks.Installed(epochTestIssuer(1, 1, "first-monitor:3300"), old)
 	r.beginCycle(2)
 	current := epochParsedAuth(t, old, true)
-	hooks.installed(epochTestIssuer(2, 2, "second-monitor:3300"), current)
+	hooks.Installed(epochTestIssuer(2, 2, "second-monitor:3300"), current)
 	oldInstall, _ := r.reference(old.Tickets[cephx.ServiceMgr])
 	expected, _ := r.reference(current.Tickets[cephx.ServiceMgr])
 	if oldInstall.SecretID != expected.SecretID || oldInstall.BlobLabel != expected.BlobLabel || old.Tickets[cephx.ServiceMgr].ReceiptIdentity() == current.Tickets[cephx.ServiceMgr].ReceiptIdentity() {
@@ -782,7 +784,7 @@ func TestEpochTraceRejectsWrongCycleIssuerAndReusedSecretID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -819,12 +821,12 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
 	// Installation callback delivery can race selection. Join by opaque receipt,
 	// not callback delivery order or a later cached c.auth pointer.
-	hooks.installed(epochTestIssuer(1, 1, "first-monitor:3300"), selected)
+	hooks.Installed(epochTestIssuer(1, 1, "first-monitor:3300"), selected)
 	replacement := epochParsedAuth(t, selected, true)
-	hooks.installed(epochTestIssuer(1, 2, "second-monitor:3300"), replacement)
+	hooks.Installed(epochTestIssuer(1, 2, "second-monitor:3300"), replacement)
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -844,11 +846,11 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	tampered := copyAuth(replacement)
+	tampered := connect.CopyAuth(replacement)
 	ticket := tampered.Tickets[cephx.ServiceMgr]
 	ticket.Blob = []byte("different-private-ticket")
 	tampered.Tickets[cephx.ServiceMgr] = ticket
-	wrapped, _ := hooks.manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: wrong})
+	wrapped, _ := hooks.Manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: wrong})
 	if _, err := wrapped.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -862,13 +864,13 @@ func TestEpochTraceRedactionAndPartialWriteFacts(t *testing.T) {
 	r.beginCycle(1)
 	hooks := r.hooks("cold")
 	client := epochParsedAuth(t, nil, true)
-	hooks.installed(epochTestIssuer(1, 1, "monitor:3300"), client)
+	hooks.Installed(epochTestIssuer(1, 1, "monitor:3300"), client)
 	expected, _ := r.reference(client.Tickets[cephx.ServiceMgr])
 	underlying, err := client.Authorizer(cephx.ServiceMgr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
 	payload, err := auth.Initial()
 	if err != nil {
 		t.Fatal(err)
@@ -906,12 +908,12 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 			trace := newEpochTrace(t)
 			trace.beginCycle(1)
 			hooks := trace.hooks("cold")
-			install := hooks.installed
+			install := hooks.Installed
 			var owner atomic.Pointer[Client]
 			callback := make(chan State, 1)
 			installed := make(chan struct{}, 1)
 			closed := make(chan struct{})
-			hooks.installed = func(info authIssuerObservation, auth *cephx.Client) {
+			hooks.Installed = func(info client.AuthIssuerObservation, auth *cephx.Client) {
 				c := owner.Load()
 				if c != nil {
 					// Reentrant Snapshot would deadlock if Client.mu were held.
@@ -920,7 +922,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 						// Close must be asynchronous because a production callback
 						// can run on the supervisor worker Close joins.
 						go func() { c.Close(); close(closed) }()
-						<-c.ctx.Done()
+						<-c.core.Ctx.Done()
 					}
 				}
 				install(info, auth)
@@ -928,7 +930,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 					installed <- struct{}{}
 				}
 			}
-			c, err := Dial(context.WithValue(ctx, authTraceContextKey{}, hooks), mockOptions(t, 20, [16]byte{1}))
+			c, err := Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), mockOptions(t, 20, [16]byte{1}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -937,9 +939,9 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 			// Only the supervisor reconnects after bootstrap. A direct
 			// connectMonitor call would race its first loop iteration, which
 			// can retire this candidate as its own predecessor (GOMAXPROCS=1).
-			c.mu.Lock()
-			first := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			first := c.core.Mon
+			c.core.Mu.Unlock()
 			first.Fail(errors.New("test: force supervised MON renewal"))
 			select {
 			case state := <-callback:
@@ -955,7 +957,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 				t.Fatal("install callback/Close race did not complete")
 			}
 			if !closeDuringCallback {
-				if s, err := c.monitor(ctx); err != nil || s == first {
+				if s, err := c.core.Monitor(ctx); err != nil || s == first {
 					t.Fatal("supervised renewal did not publish a fresh MON session", err)
 				}
 			}
@@ -966,7 +968,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 					t.Fatal("asynchronous Close did not complete")
 				}
 			}
-			current := c.snapshotAuth().Tickets[cephx.ServiceMgr]
+			current := c.core.SnapshotAuth().Tickets[cephx.ServiceMgr]
 			if proof, ok := trace.reference(current); !ok || proof.Sequence != 2 {
 				t.Fatal("published renewed ticket was not attributed to second install")
 			}
@@ -980,10 +982,10 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 	trace := newEpochTrace(t)
 	trace.beginCycle(1)
 	hooks := trace.hooks("cold")
-	manager := hooks.manager
+	manager := hooks.Manager
 	var owner atomic.Pointer[Client]
 	var reentered atomic.Bool
-	hooks.manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address msgr.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
+	hooks.Manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address msgr.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
 		if c := owner.Load(); c != nil {
 			state := c.Snapshot()
 			if state.Manager.GlobalID != target.GlobalID {
@@ -993,7 +995,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 		}
 		return manager(cycle, auth, target, address, underlying)
 	}
-	c, err := Dial(context.WithValue(ctx, authTraceContextKey{}, hooks), mockOptions(t, 20, [16]byte{1}))
+	c, err := Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), mockOptions(t, 20, [16]byte{1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1006,7 +1008,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 		t.Fatal("manager selection hook did not run")
 	}
 	attempts := trace.snapshot("cold", 1)
-	expected, ok := trace.reference(c.snapshotAuth().Tickets[cephx.ServiceMgr])
+	expected, ok := trace.reference(c.core.SnapshotAuth().Tickets[cephx.ServiceMgr])
 	state := c.Snapshot()
 	if !ok || len(attempts) != 1 || !epochAttemptMatches(attempts[0], expected, 1, state.Manager.Name, state.Manager.GlobalID) || !attempts[0].AuthDoneVerified || !attempts[0].HandshakeCompleted {
 		t.Fatal("synthetic full handshake lost selection/write/acceptance provenance")
@@ -1070,7 +1072,7 @@ func TestEpochTraceWaitsForDelayedInstallWithOriginalPublicationCycle(t *testing
 	default:
 	}
 	r.beginCycle(2)
-	hooks.installed(issuer, client)
+	hooks.Installed(issuer, client)
 	select {
 	case v := <-result:
 		if v.Cycle != 1 || v.Sequence != 1 || v.IssuerEndpoint != "first-monitor:3300" {
@@ -1129,12 +1131,12 @@ func TestEpochTraceKeepsExplicitRefusalSeparateFromCompletedWrite(t *testing.T) 
 	r.beginCycle(1)
 	hooks := r.hooks("cold")
 	client := epochParsedAuth(t, nil, true)
-	hooks.installed(epochTestIssuer(1, 1, "monitor:3300"), client)
+	hooks.Installed(epochTestIssuer(1, 1, "monitor:3300"), client)
 	underlying, err := client.Authorizer(cephx.ServiceMgr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}

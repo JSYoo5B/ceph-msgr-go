@@ -21,10 +21,10 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
-	c.mu.Lock()
-	old, name, id := c.mgr, c.mgrMap.Name, c.mgrMap.GlobalID
-	c.mu.Unlock()
-	ticket := c.snapshotAuth().Tickets[cephx.ServiceAuth]
+	c.core.Mu.Lock()
+	old, name, id := c.core.Mgr, c.core.MgrMap.Name, c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
+	ticket := c.core.SnapshotAuth().Tickets[cephx.ServiceAuth]
 	started := time.Now()
 	if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
 		t.Fatal("stop active MGR process", err)
@@ -81,10 +81,10 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	// Keep Ceph's default beacon grace. Promotion must be a daemon/monitor
 	// decision, observed through the authenticated MgrMap subscription.
 	for {
-		c.mu.Lock()
-		changed := c.mgrMap.Available && c.mgrMap.GlobalID != id && c.mgrMap.Name != name
-		signal := c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		changed := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != id && c.core.MgrMap.Name != name
+		signal := c.core.Changed
+		c.core.Mu.Unlock()
 		if changed {
 			break
 		}
@@ -98,12 +98,12 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("command on automatically promoted MGR", err)
 	}
-	if !c.snapshotAuth().Tickets[cephx.ServiceAuth].Expires.After(ticket.Expires) {
+	if !c.core.SnapshotAuth().Tickets[cephx.ServiceAuth].Expires.After(ticket.Expires) {
 		t.Fatal("client did not renew authentication while waiting for daemon takeover")
 	}
-	c.mu.Lock()
-	fresh, active := c.mgr, c.mgrMap.Name
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fresh, active := c.core.Mgr, c.core.MgrMap.Name
+	c.core.Mu.Unlock()
 	if fresh == old {
 		t.Fatal("terminated MGR session was reused")
 	}

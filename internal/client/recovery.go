@@ -1,4 +1,4 @@
-package cephmsgr
+package client
 
 import (
 	"context"
@@ -12,28 +12,28 @@ import (
 // Recovery opens fresh lossy sessions. It never replays an outstanding command.
 // Reauthentication also renews tickets without sharing mutable CephX state
 // with MGR handshakes or imposing deadlines on the old session's requests.
-func (c *Client) supervise() {
-	defer c.wg.Done()
+func (c *Core) supervise() {
+	defer c.WG.Done()
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	backoff := 250 * time.Millisecond
 	var nextAttempt time.Time
 	for {
 		now := time.Now()
-		needed, deadline, closed := c.renewalState(now)
+		needed, deadline, closed := c.RenewalState(now)
 		if closed {
 			return
 		}
 		if needed && !now.Before(nextAttempt) {
-			err := c.connectMonitor(c.ctx)
+			err := c.ConnectMonitor(c.Ctx)
 			if err != nil {
-				var rejection *AuthenticationError
+				var rejection *cephx.AuthenticationError
 				if errors.As(err, &rejection) {
-					c.rejectAuthentication(err)
+					c.RejectAuthentication(err)
 				}
 			}
 			now = time.Now()
-			stillNeeded, _, closed := c.renewalState(now)
+			stillNeeded, _, closed := c.RenewalState(now)
 			if closed {
 				return
 			}
@@ -63,26 +63,28 @@ func (c *Client) supervise() {
 		}
 		timer.Reset(max(time.Until(deadline), 0))
 		select {
-		case <-c.wake:
+		case <-c.Wake:
 		case <-timer.C:
-		case <-c.ctx.Done():
+		case <-c.Ctx.Done():
 			return
 		}
 	}
 }
 
-func (c *Client) renewalState(now time.Time) (needed bool, deadline time.Time, closed bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
+// RenewalState reports whether the MON session must be recovered or a
+// ticket renewed now, the next renewal deadline, and whether the core closed.
+func (c *Core) RenewalState(now time.Time) (needed bool, deadline time.Time, closed bool) {
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	if c.Closed {
 		return false, time.Time{}, true
 	}
-	needed = !c.monReady || c.mon == nil || c.mon.Err() != nil
+	needed = !c.MonReady || c.Mon == nil || c.Mon.Err() != nil
 	for service := uint32(1); service <= cephx.ServiceAuth; service <<= 1 {
-		if c.auth.Services()&service == 0 {
+		if c.Auth.Services()&service == 0 {
 			continue
 		}
-		ticket, ok := c.auth.Tickets[service]
+		ticket, ok := c.Auth.Tickets[service]
 		if !ok || !now.Before(ticket.RenewAfter) {
 			needed = true
 		}
@@ -93,67 +95,46 @@ func (c *Client) renewalState(now time.Time) (needed bool, deadline time.Time, c
 	return needed, deadline, false
 }
 
-func (c *Client) rejectAuthentication(err error) {
+// RejectAuthentication records an explicit MON authentication rejection: it
+// ends every registered watch with err, drops readiness and the MGR session,
+// and fails every attached session with err, which keeps uncertainty for
+// started requests. Calls then return err until a later recovery succeeds.
+func (c *Core) RejectAuthentication(err error) {
 	// A prior MON protocol failure can be published while custom connection
-	// cleanup still delays the map watch's worker/onClose. Inspect that source
-	// outside mu before recording a later authentication refusal for the watch.
-	c.mu.Lock()
-	var mdsSources []*session.Session
-	for _, watch := range []*monMDSMapWatch{c.fsMapWatch, c.mdsMapWatch} {
-		if watch != nil {
-			mdsSources = append(mdsSources, watch.observed)
+	// cleanup still delays a watch's worker/onClose. Each kind inspects that
+	// source outside Mu before the later authentication refusal is recorded.
+	for _, h := range c.registered() {
+		if h.SettleSources != nil {
+			h.SettleSources()
 		}
 	}
-	var mapSource *session.Session
-	if watch := c.osdMapWatch; watch != nil {
-		mapSource = watch.observed
-	}
-	c.mu.Unlock()
-	for _, source := range mdsSources {
-		if source != nil {
-			c.stopMDSMapsForFailedSession(source, source.Err())
-		}
-	}
-	if mapSource != nil {
-		c.stopOSDMapForFailedSession(mapSource, mapSource.Err())
-	}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.Mu.Lock()
+	if c.Closed {
+		c.Mu.Unlock()
 		return
 	}
-	mdsMapWatches := c.stopMDSMapWatchesLocked(err)
-	c.authErr = err
-	c.monReady = false
-	c.mgr = nil
-	snapshotWatches := c.stopMonSnapshotsLocked(err)
-	logWatch, osdMapWatch := c.logWatch, c.osdMapWatch
-	if logWatch != nil && !logWatch.stopLocked(err) {
-		logWatch = nil
+	var after []func()
+	for _, h := range c.registered() {
+		if h.AuthRejectedLocked != nil {
+			if f := h.AuthRejectedLocked(err); f != nil {
+				after = append(after, f)
+			}
+		}
 	}
-	if osdMapWatch != nil && !osdMapWatch.stopLocked(err) {
-		osdMapWatch = nil
-	}
-	all := make([]*session.Session, 0, len(c.sessions))
-	for s := range c.sessions {
+	c.AuthErr = err
+	c.MonReady = false
+	c.Mgr = nil
+	all := make([]*session.Session, 0, len(c.Sessions))
+	for s := range c.Sessions {
 		// Close admission before publishing the rejection. A caller that
 		// resolved a previous session must not start a new command on it.
 		s.Retire()
 		all = append(all, s)
 	}
-	c.signal()
-	c.mu.Unlock()
-	for _, watch := range mdsMapWatches {
-		watch.cancel()
-	}
-	for _, watch := range snapshotWatches {
-		watch.cancelWatch()
-	}
-	if logWatch != nil {
-		logWatch.cancel()
-	}
-	if osdMapWatch != nil {
-		osdMapWatch.cancel()
+	c.Signal()
+	c.Mu.Unlock()
+	for _, f := range after {
+		f()
 	}
 	for _, s := range all {
 		// Session.Fail preserves uncertainty for requests whose transmission
@@ -162,19 +143,21 @@ func (c *Client) rejectAuthentication(err error) {
 	}
 }
 
-func (c *Client) retireMonitor(s *session.Session) {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		s.Fail(ErrClosed)
+// RetireMonitor stops admitting calls on a replaced MON session s and fails
+// it once its admitted calls finish or ConnectTimeout passes.
+func (c *Core) RetireMonitor(s *session.Session) {
+	c.Mu.Lock()
+	if c.Closed {
+		c.Mu.Unlock()
+		s.Fail(session.ErrClosed)
 		return
 	}
 	s.Retire()
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.WG.Add(1)
+	c.Mu.Unlock()
 	go func() {
-		defer c.wg.Done()
-		ctx, cancel := context.WithTimeout(c.ctx, c.options.ConnectTimeout)
+		defer c.WG.Done()
+		ctx, cancel := context.WithTimeout(c.Ctx, c.Config.ConnectTimeout)
 		defer cancel()
 		s.WaitIdle(ctx)
 		s.Fail(session.ErrRetired)

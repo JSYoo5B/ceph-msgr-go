@@ -95,9 +95,9 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for cycle := 0; cycle < 3; cycle++ {
-		c.mu.Lock()
-		old, manager := c.mon, c.mgrMap.Name
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		old, manager := c.core.Mon, c.core.MgrMap.Name
+		c.core.Mu.Unlock()
 		if manager == "" {
 			t.Fatal("no active manager name before the outage")
 		}

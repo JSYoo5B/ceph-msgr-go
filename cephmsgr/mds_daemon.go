@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -370,7 +371,7 @@ func (m *MDSDaemon) Close() error { return m.core.Close() }
 func (m *MDSDaemon) ticket() *cephx.Client {
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
-	return copyAuth(m.core.auth)
+	return connect.CopyAuth(m.core.auth)
 }
 
 // MDSRoleMap is a received MMDSMap as this daemon sees it. Update is the map
@@ -453,7 +454,7 @@ func decodeMDSControl(m msgr.MessageData, peer uint8, generation, gid uint64, li
 			out.CommandReply = &reply
 		}
 	case m.Type == msgr.MgrMapMessage && peer == entityMON:
-		if err = validateMapMessageHeader(m); err == nil {
+		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
 				mapped := managerMap(mgr)

@@ -132,9 +132,9 @@ func (m *MDSConnection) dispatchMDSMessage(message msgr.MessageData) error {
 		if err != nil {
 			return fmt.Errorf("%w: invalid MDS reclaim reply: %w", msgr.ErrFrame, err)
 		}
-		m.client.mu.Lock()
+		m.client.core.Mu.Lock()
 		s := m.cephfs
-		m.client.mu.Unlock()
+		m.client.core.Mu.Unlock()
 		if s == nil {
 			return fmt.Errorf("%w: MDS reclaim reply without a local session", msgr.ErrFrame)
 		}
@@ -149,9 +149,9 @@ func (m *MDSConnection) dispatchMDSMessage(message msgr.MessageData) error {
 	if err != nil {
 		return fmt.Errorf("%w: invalid MDS session message: %w", msgr.ErrFrame, err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s := m.cephfs
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if s == nil {
 		return fmt.Errorf("%w: MDS session message without a local session", msgr.ErrFrame)
 	}
@@ -171,9 +171,9 @@ func (m *MDSConnection) dispatchCephFS(message msgr.MessageData) error {
 	if !cephfs {
 		return fmt.Errorf("%w: unsupported MDS message %d", msgr.ErrFeatures, message.Type)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s := m.cephfs
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if s == nil {
 		return fmt.Errorf("%w: CephFS message without a local session", msgr.ErrFrame)
 	}

@@ -167,14 +167,14 @@ type serviceLifecycleGoState struct {
 
 func (cell *serviceLifecycleCell) goState() serviceLifecycleGoState {
 	c, w := cell.client, cell.watch
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s := serviceLifecycleGoState{
 		At:     time.Now(),
 		Source: serviceLifecyclePeer(w.watch.source), Observed: serviceLifecyclePeer(w.watch.observed),
-		ClientMON: serviceLifecyclePeer(c.mon), Ready: c.monReady, SlotHeld: c.serviceMapWatch == w,
-		Terminal: w.watch.terminal, AuthErr: c.authErr,
+		ClientMON: serviceLifecyclePeer(c.core.Mon), Ready: c.core.MonReady, SlotHeld: c.monWatches().serviceMap == w,
+		Terminal: w.watch.terminal, AuthErr: c.core.AuthErr,
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	snapshot := c.Snapshot()
 	s.GlobalID, s.MgrEpoch, s.MgrActive = snapshot.GlobalID, snapshot.Manager.MapEpoch, snapshot.Manager.Name
 	return s

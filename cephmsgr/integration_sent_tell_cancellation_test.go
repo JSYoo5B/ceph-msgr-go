@@ -70,9 +70,9 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 	if _, err := observer.MgrTell(ctx, sentTellVersionCommand(0)); err != nil {
 		t.Fatal("read the current active MGR", err)
 	}
-	observer.mu.Lock()
-	manager := observer.mgrMap.Name
-	observer.mu.Unlock()
+	observer.core.Mu.Lock()
+	manager := observer.core.MgrMap.Name
+	observer.core.Mu.Unlock()
 	if !mgrTellTargets[manager] {
 		t.Fatal("the active MGR is not an owned fixture daemon", manager)
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -47,7 +48,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				peerDone <- mockDaemon(conn, peerConfig{
 					fsid: fsid, release: 20, role: 1,
 					addresses: []msgr.Address{address},
-					monMap:    mockMonMapAddresses(20, fsid, []msgr.Address{address}),
+					monMap:    clienttest.MonMapAddresses(20, fsid, []msgr.Address{address}),
 					command: func(m msgr.MessageData) {
 						if strings.Contains(string(m.Front), "block") {
 							commands <- m.Transaction

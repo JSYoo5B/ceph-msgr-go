@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -29,8 +30,8 @@ type OSDTarget struct {
 // Compression reports the negotiated msgr2.1 onwire method on this OSD
 // connection: "" (none), "snappy" or "zstd".
 func (o *OSDConnection) Compression() string {
-	o.client.mu.Lock()
-	defer o.client.mu.Unlock()
+	o.client.core.Mu.Lock()
+	defer o.client.core.Mu.Unlock()
 	return compressionName(o.compression)
 }
 
@@ -88,7 +89,7 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	if !c.options.EnableOSD {
@@ -97,34 +98,34 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 	if !c.options.OSDProfile.valid() {
 		return nil, fmt.Errorf("%w: unknown OSD profile", ErrUnsupportedFeatures)
 	}
-	_, address, err := seedAddress(target.Address)
+	_, address, err := connect.SeedAddress(target.Address)
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
 	}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		return nil, ErrClosed
 	}
-	if held := c.osds[target.ID]; held != nil {
+	if held := c.osdConns().conns.Get(target.ID); held != nil {
 		if held.address != address {
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			return nil, ErrOSDTargetChanged
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		select {
 		case <-held.setupDone:
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 			return nil, ErrClosed
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
+		c.core.Mu.Lock()
+		defer c.core.Mu.Unlock()
 		if held.setupErr != nil {
 			return nil, held.setupErr
 		}
-		if c.closed || held.closed {
+		if c.core.Closed || held.closed {
 			return nil, ErrClosed
 		}
 		if err := held.session.Err(); err != nil {
@@ -132,38 +133,36 @@ func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection,
 		}
 		return held, nil
 	}
-	if len(c.osds) >= c.options.MaxOSDConnections {
-		c.mu.Unlock()
+	if c.osdConns().conns.Len() >= c.options.MaxOSDConnections {
+		c.core.Mu.Unlock()
 		return nil, ErrOSDConnectionLimit
 	}
-	if c.osdGeneration == ^uint64(0) {
-		c.mu.Unlock()
+	generation, ok := c.osdConns().conns.NextGeneration()
+	if !ok {
+		c.core.Mu.Unlock()
 		return nil, errors.New("ceph: OSD connection generations exhausted")
 	}
-	c.osdGeneration++
-	base, cancel := context.WithCancel(c.ctx)
-	o := &OSDConnection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: c.osdGeneration}
-	c.osds[target.ID] = o
-	c.wg.Add(1)
-	c.mu.Unlock()
-	defer c.wg.Done()
+	base, cancel := context.WithCancel(c.core.Ctx)
+	o := &OSDConnection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
+	c.osdConns().conns.Put(target.ID, o)
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
+	defer c.core.WG.Done()
 	operation, stopOperation := context.WithCancel(ctx)
 	stop := context.AfterFunc(base, stopOperation)
 	defer func() { stop(); stopOperation() }()
 	err = o.open(operation)
-	c.mu.Lock()
-	if err == nil && (c.closed || o.closed) {
+	c.core.Mu.Lock()
+	if err == nil && (c.core.Closed || o.closed) {
 		err = ErrClosed
 	}
 	o.setupErr = err
 	if err != nil {
-		if c.osds[target.ID] == o {
-			delete(c.osds, target.ID)
-		}
+		c.osdConns().conns.Release(target.ID, o)
 	}
 	close(o.setupDone)
 	s := o.session
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if err != nil {
 		cancel()
 		if s != nil {
@@ -181,15 +180,15 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := c.monitor(ctx); err != nil {
+		if _, err := c.core.Monitor(ctx); err != nil {
 			return err
 		}
-		c.mu.Lock()
-		auth, changed := c.auth, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		auth, changed := c.core.Auth, c.core.Changed
+		c.core.Mu.Unlock()
 		authorizer, err := auth.Authorizer(cephx.ServiceOSD)
 		if errors.Is(err, cephx.ErrTicket) {
-			c.wakeMonitor()
+			c.core.WakeMonitor()
 			select {
 			case <-changed:
 				continue
@@ -200,8 +199,8 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		linked, release := c.linkedContext(ctx)
-		tr, err := c.open(linked, dialAddress(o.address), o.address, 4, uint64(o.target.ID), session.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.replicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.replyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.requestV9()})
+		linked, release := c.core.LinkedContext(ctx)
+		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), session.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.replicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.replyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.requestV9()})
 		release()
 		if err != nil {
 			return err
@@ -210,7 +209,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			tr.Conn.Close()
 			return fmt.Errorf("%w: OSD authenticated a different client identity", msgr.ErrAuthentication)
 		}
-		config := c.sessionConfig()
+		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
 		if o.client.options.OSDProfile.replicatedPG() {
 			config.BeforeWrite = o.beforeWriteBackoff
@@ -229,8 +228,8 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			// Other routing and backoff instructions remain unsupported.
 			return fmt.Errorf("%w: unsupported OSD control message %d", msgr.ErrFeatures, m.Type)
 		}, func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) })
-		c.mu.Lock()
-		stale := c.closed || o.closed || c.authErr != nil || c.auth.GlobalID != auth.GlobalID
+		c.core.Mu.Lock()
+		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {
 			o.session, o.features, o.globalID, o.compression = s, tr.Features, auth.GlobalID, tr.Compression
 			if o.client.options.OSDProfile.replicatedPG() {
@@ -239,9 +238,9 @@ func (o *OSDConnection) open(ctx context.Context) error {
 				b.gateInstalled = true
 				b.mu.Unlock()
 			}
-			stale = !c.attach(s)
+			stale = !c.core.Attach(s)
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if stale {
 			s.Fail(ErrClosed)
 			s.Wait()
@@ -253,11 +252,11 @@ func (o *OSDConnection) open(ctx context.Context) error {
 
 func (c *Client) nextOSDTransaction() (uint64, error) {
 	for {
-		previous := c.osdNext.Load()
+		previous := c.osdConns().next.Load()
 		if previous == ^uint64(0) {
 			return 0, errors.New("ceph: OSD transaction IDs exhausted")
 		}
-		if c.osdNext.CompareAndSwap(previous, previous+1) {
+		if c.osdConns().next.CompareAndSwap(previous, previous+1) {
 			return previous + 1, nil
 		}
 	}
@@ -269,23 +268,21 @@ func (c *Client) nextOSDTransaction() (uint64, error) {
 func (o *OSDConnection) Close() error {
 	o.closeOnce.Do(func() {
 		c := o.client
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		o.closed = true
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		o.cancel()
 		<-o.setupDone
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		s := o.session
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if s != nil {
 			s.Fail(ErrClosed)
 			s.Wait()
 		}
-		c.mu.Lock()
-		if c.osds[o.target.ID] == o {
-			delete(c.osds, o.target.ID)
-		}
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		c.osdConns().conns.Release(o.target.ID, o)
+		c.core.Mu.Unlock()
 	})
 	return nil
 }

@@ -32,11 +32,11 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	}()
 	sent := oldPeer.next(t)
 	assertReplicatedRequestProfile(t, c.options.OSDProfile, sent)
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	var cookie uint64
 	for cookie = range old.watchState.streams {
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	replyWatch := func(peer *osdTestPeer, req msgr.MessageData, input OSDRequest, action uint8, generation uint32) {
 		t.Helper()
 		input.Operations = []OSDOperation{{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: cookie, Action: action, Generation: generation}}}
@@ -65,14 +65,14 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		bad := nextRoute
 		bad.Placement = cloneOSDPlacement(nextRoute.Placement)
 		edit(&bad)
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		w, result, err := next.ReconnectWatch(ctx, watch.w, bad)
-		if w != nil || err == nil || result.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if w != nil || err == nil || result.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatal("failed preflight submitted", result, err)
 		}
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		unchanged := watch.w.registration.owner == watch.w.OSDWatchStream && watch.w.registration.generation == 7 && watch.w.terminal == nil && (next.watchState == nil || len(next.watchState.streams) == 0)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if !unchanged {
 			t.Fatal("failed preflight consumed old authority")
 		}
@@ -296,16 +296,16 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 			o.client.options.OSDProfile = OSDProfileReplicatedPGRequestV9ReplyV8
 			// A foreign owner holds the sole slot and the MON is unstarted, so
 			// a refusal that reached either would time out instead.
-			o.client.calls = make(chan struct{}, 1)
-			o.client.calls <- struct{}{}
+			o.client.core.Calls = make(chan struct{}, 1)
+			o.client.core.Calls <- struct{}{}
 			r := backoffTransportRequest()
 			r.Placement.Primary = o.target.ID
 			edit(r.Placement)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			result, err := o.Request(ctx, r)
-			if !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
-				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdNext.Load(), len(o.client.calls))
+			if !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 			}
 			o.client.options.OSDProfile = OSDProfileReplicatedPGReplyV8
 			if err := o.validatePlacement(r); err != nil {

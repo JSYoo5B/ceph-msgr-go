@@ -33,11 +33,11 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	defer c.Close()
 	// Force a missing MGR ticket, then let the actual coordinator attempt
 	// renewal. The waiting call has not submitted a command to any daemon.
-	snapshot := c.snapshotAuth()
+	snapshot := c.core.SnapshotAuth()
 	delete(snapshot.Tickets, cephx.ServiceMgr)
-	c.mu.Lock()
-	c.auth = snapshot
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.Auth = snapshot
+	c.core.Mu.Unlock()
 	rejecting.Store(true)
 	_, err = c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var unknown *OutcomeUnknownError
@@ -48,7 +48,7 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 		t.Fatal("new MON call used a rejected authentication state", err)
 	}
 	rejecting.Store(false)
-	c.wakeMonitor()
+	c.core.WakeMonitor()
 	for {
 		_, err = c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 		if err == nil {
@@ -100,12 +100,12 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	snapshot := c.snapshotAuth()
+	snapshot := c.core.SnapshotAuth()
 	delete(snapshot.Tickets, cephx.ServiceMgr)
-	c.mu.Lock()
-	c.auth = snapshot
-	c.mu.Unlock()
-	c.wakeMonitor()
+	c.core.Mu.Lock()
+	c.core.Auth = snapshot
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
 	select {
 	case err := <-finished:
 		var unknown *OutcomeUnknownError
@@ -155,16 +155,16 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 		t.Fatal(ctx.Err())
 	}
 	rejecting.Store(true)
-	snapshot := c.snapshotAuth()
+	snapshot := c.core.SnapshotAuth()
 	delete(snapshot.Tickets, cephx.ServiceMgr)
-	c.mu.Lock()
-	c.auth = snapshot
-	c.mu.Unlock()
-	c.wakeMonitor()
+	c.core.Mu.Lock()
+	c.core.Auth = snapshot
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
 	for {
-		c.mu.Lock()
-		rejected, changed := c.authErr != nil, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		rejected, changed := c.core.AuthErr != nil, c.core.Changed
+		c.core.Mu.Unlock()
 		if rejected {
 			break
 		}
@@ -230,19 +230,19 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	}
 	// A real reauthentication handshake assigns a new client identity while
 	// the MGR handshake retains its earlier immutable authorizer snapshot.
-	snapshot := c.snapshotAuth()
+	snapshot := c.core.SnapshotAuth()
 	for id, ticket := range snapshot.Tickets {
 		ticket.RenewAfter = time.Now().Add(-time.Second)
 		snapshot.Tickets[id] = ticket
 	}
-	c.mu.Lock()
-	c.auth = snapshot
-	c.mu.Unlock()
-	c.wakeMonitor()
+	c.core.Mu.Lock()
+	c.core.Auth = snapshot
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
 	for {
-		c.mu.Lock()
-		changedIdentity, changed := c.monReady && c.auth.GlobalID == 43, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		changedIdentity, changed := c.core.MonReady && c.core.Auth.GlobalID == 43, c.core.Changed
+		c.core.Mu.Unlock()
 		if changedIdentity {
 			break
 		}

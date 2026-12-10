@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -49,12 +51,12 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				cfg := peerConfig{fsid: fsid, release: 20, role: 1, monMap: mockMonMapAddresses(20, fsid, learned)}
+				cfg := peerConfig{fsid: fsid, release: 20, role: 1, monMap: clienttest.MonMapAddresses(20, fsid, learned)}
 				if endpoint == options.Monitors[0] {
 					if seedDials.Add(1) > 1 {
 						return nil, errors.New("bootstrap monitor unavailable")
 					}
-				} else if endpoint == dialAddress(address) {
+				} else if endpoint == connect.DialAddress(address) {
 					learnedDials.Add(1)
 					cfg.addresses = []msgr.Address{address}
 					cfg.ident = func(target msgr.Address) {
@@ -77,9 +79,9 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			c.mu.Lock()
-			old := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			old := c.core.Mon
+			c.core.Mu.Unlock()
 			old.Fail(errors.New("bootstrap monitor disconnected"))
 			for _, expected := range learned {
 				select {

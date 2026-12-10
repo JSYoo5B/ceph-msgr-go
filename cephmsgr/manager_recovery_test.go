@@ -54,18 +54,18 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	c.mu.Lock()
-	oldAuth, mon, managerID := c.auth, c.mon, c.mgrMap.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	oldAuth, mon, managerID := c.core.Auth, c.core.Mon, c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
 	// Reauthentication publishes new tickets while the old authorizer's
 	// connection attempt remains pending. The active MGR identity is unchanged.
 	mon.Fail(io.EOF)
-	c.wakeMonitor()
+	c.core.WakeMonitor()
 	for {
-		c.mu.Lock()
-		renewed, changed := c.monReady && c.auth != oldAuth, c.changed
-		unchanged := c.mgrMap.GlobalID == managerID && c.auth.GlobalID == oldAuth.GlobalID
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		renewed, changed := c.core.MonReady && c.core.Auth != oldAuth, c.core.Changed
+		unchanged := c.core.MgrMap.GlobalID == managerID && c.core.Auth.GlobalID == oldAuth.GlobalID
+		c.core.Mu.Unlock()
 		if !unchanged {
 			t.Fatal("renewal changed the client or MGR identity")
 		}
@@ -125,14 +125,14 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 	}
 	defer c.Close()
 	for {
-		c.mu.Lock()
-		if c.mgrMap.Available {
-			c.mgrMap.Addresses = append([]msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6799")}}, c.mgrMap.Addresses...)
-			c.mu.Unlock()
+		c.core.Mu.Lock()
+		if c.core.MgrMap.Available {
+			c.core.MgrMap.Addresses = append([]msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6799")}}, c.core.MgrMap.Addresses...)
+			c.core.Mu.Unlock()
 			break
 		}
-		changed := c.changed
-		c.mu.Unlock()
+		changed := c.core.Changed
+		c.core.Mu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():

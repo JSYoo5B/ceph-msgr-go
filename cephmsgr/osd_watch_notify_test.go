@@ -57,12 +57,12 @@ func TestOSDWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 		done <- opened{w, r, e}
 	}()
 	req := peer.next(t)
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	var stream *OSDWatchStream
 	for _, s := range o.watchState.streams {
 		stream = s
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: stream.cookie, Action: OSDWatchRegister, Generation: 7, TimeoutSeconds: 37}}
 	// An event carrying the outstanding request TID cannot complete WATCH.
 	event := watchSyntheticEvent(OSDWatchNotification, stream.cookie, 99, []byte{0, 255, 1}, nil)
@@ -156,12 +156,12 @@ func TestOSDNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 		done <- opened{n, e}
 	}()
 	req := peer.next(t)
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	var cookie uint64
 	for k := range o.watchState.streams {
 		cookie = k
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	d := wire.Encoder{}
 	d.U32(1)
 	d.U64(51)
@@ -262,26 +262,26 @@ func TestOSDWatchRechecksIdentityBeforePublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if !o.acceptsWatchLocked(o.session) {
 		t.Fatal("authenticated event was ineligible")
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	decoded, err := osd.DecodeWatchEvent(watchSyntheticEvent(OSDWatchNotification, w.cookie, 99, []byte{0, 255}, nil), c.options.MaxFrameSize)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Admission can change while bounded decoding/copying occurs without the
 	// client lock. Publication must repeat the authenticated-source check.
-	c.mu.Lock()
-	c.auth.GlobalID++
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.Auth.GlobalID++
+	c.core.Mu.Unlock()
 	if err := o.publishWatchEvent(o.session, decoded); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	queued := len(w.queue)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if queued != 0 {
 		t.Fatal("old authenticated identity published an event")
 	}
@@ -297,9 +297,9 @@ func TestOSDWatchRawRequestCannotBypassCookieReservation(t *testing.T) {
 	for _, code := range []OSDOpcode{OSDWatchOperation, OSDNotifyOperation, OSDNotifyAckOperation} {
 		request := watchTestRoute()
 		request.Operations = []OSDOperation{{Code: code, Watch: OSDWatchInput{Cookie: 71}}}
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(context.Background(), request)
-		if !errors.Is(err, ErrUnsupportedOSDOperation) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if !errors.Is(err, ErrUnsupportedOSDOperation) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatal("raw watch operation reached submission", code, reply, err)
 		}
 		select {
@@ -374,10 +374,10 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	w.notifyID = 99
 	w.notifyIDKnown = true
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	done := make(chan error, 1)
 	go func() {
 		r := watchTestRoute()
@@ -431,11 +431,11 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 		done <- response{n, err}
 	}()
 	req := peer.next(t)
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	var cookie uint64
 	for cookie = range o.watchState.streams {
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	data := wire.Encoder{}
 	data.U32(0)
 	data.U32(0)

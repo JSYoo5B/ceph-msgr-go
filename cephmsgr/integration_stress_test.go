@@ -131,16 +131,16 @@ func TestCephStressIntegration(t *testing.T) {
 			}
 		}(i)
 	}
-	previous := c.snapshotAuth()
+	previous := c.core.SnapshotAuth()
 	renewals := 0
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	started := time.Now()
 	sampledMaxSessions, sampledMaxWorkers := 0, 0
 	sampleResources := func() (int, int) {
-		c.mu.Lock()
-		active := len(c.sessions)
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		active := len(c.core.Sessions)
+		c.core.Mu.Unlock()
 		workers := runtime.NumGoroutine()
 		if active > sampledMaxSessions {
 			sampledMaxSessions = active
@@ -154,7 +154,7 @@ func TestCephStressIntegration(t *testing.T) {
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
-			current := c.snapshotAuth()
+			current := c.core.SnapshotAuth()
 			for service, old := range previous.Tickets {
 				if current.Tickets[service].Expires.After(old.Expires) {
 					renewals++
@@ -162,9 +162,9 @@ func TestCephStressIntegration(t *testing.T) {
 					break
 				}
 			}
-			c.mu.Lock()
-			mgrName := c.mgrMap.Name
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			mgrName := c.core.MgrMap.Name
+			c.core.Mu.Unlock()
 			active, _ := sampleResources()
 			if active > 4 {
 				t.Errorf("sessions accumulate across recovery: %d", active)

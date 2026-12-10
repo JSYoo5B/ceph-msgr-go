@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -28,7 +29,7 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*Client, *MDSSession, context.Ca
 			t.Fatal("could not fill the deterministic admission queue", err)
 		}
 	}
-	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, calls: make(chan struct{}, 1)}
+	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
 	m := &MDSConnection{client: c, session: transport}
 	s := &MDSSession{conn: m, state: MDSSessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
 		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
@@ -65,14 +66,14 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 	// before the blocked SendControl returns a local cancellation error.
 	loss := errors.New("synthetic session loss before request admission")
 	s.lost(loss)
-	if len(c.calls) != 0 {
+	if len(c.core.Calls) != 0 {
 		t.Fatal("Lost did not return the tracked request slot")
 	}
 	cancel()
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.Canceled) || len(c.calls) != 0 {
-			t.Fatal("Submit admitted a canceled request or retained a slot", err, len(c.calls))
+		if !errors.Is(err, context.Canceled) || len(c.core.Calls) != 0 {
+			t.Fatal("Submit admitted a canceled request or retained a slot", err, len(c.core.Calls))
 		}
 		s.mu.Lock()
 		cause := tracked.err
@@ -85,7 +86,7 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 		// Bound the pre-fix failure and release the blocked second receive so
 		// the regression leaves no goroutine behind. A correct implementation
 		// reaches the result case without this cleanup-only token.
-		c.calls <- struct{}{}
+		c.core.Calls <- struct{}{}
 		select {
 		case <-result:
 		case <-time.After(time.Second):
@@ -101,7 +102,7 @@ func TestMDSSubmitLossBeforeAdmissionCannotStealAnotherSlot(t *testing.T) {
 	// Another session of this same Client may acquire the freed shared slot
 	// before the old Submit's admission wait returns. Its token is not owned
 	// by this call, even though both slots use the same client-wide channel.
-	c.calls <- struct{}{}
+	c.core.Calls <- struct{}{}
 	cancel()
 	select {
 	case err := <-result:
@@ -111,10 +112,10 @@ func TestMDSSubmitLossBeforeAdmissionCannotStealAnotherSlot(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Submit did not return its admission cancellation")
 	}
-	if len(c.calls) != 1 {
+	if len(c.core.Calls) != 1 {
 		t.Fatal("failed Submit consumed another session's in-flight slot")
 	}
-	<-c.calls
+	<-c.core.Calls
 }
 
 func TestMDSSubmitCanceledBeforeAdmissionReturnsSlot(t *testing.T) {
@@ -132,7 +133,7 @@ func TestMDSSubmitCanceledBeforeAdmissionReturnsSlot(t *testing.T) {
 	s.mu.Lock()
 	tracked, state := len(s.requests), s.state
 	s.mu.Unlock()
-	if tracked != 0 || len(c.calls) != 0 || state != MDSSessionOpen {
-		t.Fatal("ordinary admission cancellation leaked tracking/slots or ended the session", tracked, len(c.calls), state)
+	if tracked != 0 || len(c.core.Calls) != 0 || state != MDSSessionOpen {
+		t.Fatal("ordinary admission cancellation leaked tracking/slots or ended the session", tracked, len(c.core.Calls), state)
 	}
 }

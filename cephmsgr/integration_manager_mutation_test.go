@@ -145,10 +145,10 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Fatal("Go client and native baseline disagree before the mutation", got, original)
 	}
 	probe.enabled.Store(options.ConnectionMode == CRCMode)
-	c.mu.Lock()
-	name, originalGID, fsid := c.mgrMap.Name, c.mgrMap.GlobalID, c.fsid
-	c.mu.Unlock()
-	identity := mgrOutcomeIdentity{ClientGlobalID: c.snapshotAuth().GlobalID, OriginalManager: name, OriginalGID: originalGID}
+	c.core.Mu.Lock()
+	name, originalGID, fsid := c.core.MgrMap.Name, c.core.MgrMap.GlobalID, c.core.FSID
+	c.core.Mu.Unlock()
+	identity := mgrOutcomeIdentity{ClientGlobalID: c.core.SnapshotAuth().GlobalID, OriginalManager: name, OriginalGID: originalGID}
 	mutation, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": wanted})
 	mutation = append(mutation, bytes.Repeat([]byte{' '}, 40<<10)...)
 	mutationFront := msgr.CommandMessage(true, fsid, []string{string(mutation)}, nil).Front
@@ -224,9 +224,9 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	if got := fixtureBalancerModeWith(t, c, ctx, read); got != original || writes.Load() != 1 {
 		t.Fatal("fresh MGR replayed the applied mutation", got, original, writes.Load())
 	}
-	c.mu.Lock()
-	recoveryName, recoveryGID := c.mgrMap.Name, c.mgrMap.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	recoveryName, recoveryGID := c.core.MgrMap.Name, c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
 	if recoveryGID == originalGID || recoveryGID == 0 {
 		t.Fatal("recovery did not use a different active MGR GID", recoveryGID, originalGID)
 	}
@@ -248,7 +248,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		if observed.Type != msgr.MgrCommandMessage || observed.Connection == submitted.Connection || observed.Peer != "mgr."+recoveryName {
 			t.Fatal("recovery read did not use the replacement MGR connection", observed.Peer, recoveryName)
 		}
-		identity.Recovery, identity.RecoveryGlobalID = &observed, c.snapshotAuth().GlobalID
+		identity.Recovery, identity.RecoveryGlobalID = &observed, c.core.SnapshotAuth().GlobalID
 		t.Logf("recovery CRC MGR read: peer=%s connection=%d client_global_id=%d tid=%d sequence=%d; original local mutation writes=1",
 			observed.Peer, observed.Connection, identity.RecoveryGlobalID, observed.Transaction, observed.Sequence)
 	} else {

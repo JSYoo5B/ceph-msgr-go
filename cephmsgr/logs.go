@@ -125,7 +125,7 @@ func (c *Client) WatchLogs(ctx context.Context, options LogOptions) (*LogStream,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	if options.StartVersion == math.MaxUint64 {
@@ -155,20 +155,20 @@ func (c *Client) WatchLogs(ctx context.Context, options LogOptions) (*LogStream,
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	s := &LogStream{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), level: level, startVersion: options.StartVersion, limit: uint64(limit), changed: make(chan struct{})}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrClosed
 	}
-	if c.logWatch != nil {
-		c.mu.Unlock()
+	if c.monWatches().log != nil {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrLogWatchActive
 	}
-	c.logWatch = s
-	c.wg.Add(1) // Close cannot begin waiting before this worker is owned.
-	c.mu.Unlock()
+	c.monWatches().log = s
+	c.core.WG.Add(1) // Close cannot begin waiting before this worker is owned.
+	c.core.Mu.Unlock()
 	go s.run()
 	return s, nil
 }
@@ -183,17 +183,17 @@ func (s *LogStream) stopLocked(err error) bool {
 		return false
 	}
 	s.terminal, s.source, s.observed = err, nil, nil
-	if s.client.logWatch == s {
-		s.client.logWatch = nil
+	if s.client.monWatches().log == s {
+		s.client.monWatches().log = nil
 	}
 	s.signalLocked()
 	return true
 }
 
 func (s *LogStream) stop(err error) {
-	s.client.mu.Lock()
+	s.client.core.Mu.Lock()
 	s.stopLocked(err)
-	s.client.mu.Unlock()
+	s.client.core.Mu.Unlock()
 	s.cancel()
 }
 
@@ -201,9 +201,9 @@ func (s *LogStream) stop(err error) {
 // Accepted batches remain readable. Closing an active watch sets its terminal
 // cause to ErrLogStreamClosed; an existing terminal cause remains unchanged.
 func (s *LogStream) Close() error {
-	s.client.mu.Lock()
+	s.client.core.Mu.Lock()
 	source := s.observed
-	s.client.mu.Unlock()
+	s.client.core.Mu.Unlock()
 	if source != nil {
 		err := source.Err()
 		if fatalLogSessionError(err) {
@@ -242,16 +242,16 @@ func (c *Client) stopLogForFailedSession(source *session.Session, err error) {
 	if !fatalLogSessionError(err) {
 		return
 	}
-	c.mu.Lock()
-	watch := c.logWatch
-	if c.mon == source && watch != nil && watch.observed == source {
+	c.core.Mu.Lock()
+	watch := c.monWatches().log
+	if c.core.Mon == source && watch != nil && watch.observed == source {
 		if !watch.stopLocked(err) {
 			watch = nil
 		}
 	} else {
 		watch = nil
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if watch != nil {
 		watch.cancel()
 	}
@@ -259,12 +259,12 @@ func (c *Client) stopLogForFailedSession(source *session.Session, err error) {
 
 func (s *LogStream) failCurrent(source *session.Session, err error) bool {
 	c := s.client
-	c.mu.Lock()
-	current := s.terminal == nil && c.logWatch == s && c.mon == source && s.observed == source && !c.closed && c.authErr == nil
+	c.core.Mu.Lock()
+	current := s.terminal == nil && c.monWatches().log == s && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
 	if current {
 		s.stopLocked(err)
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if current {
 		s.cancel()
 	}
@@ -272,7 +272,7 @@ func (s *LogStream) failCurrent(source *session.Session, err error) bool {
 }
 
 func (s *LogStream) run() {
-	defer s.client.wg.Done()
+	defer s.client.core.WG.Done()
 	defer close(s.done)
 	for {
 		if err := s.ctx.Err(); err != nil {
@@ -280,14 +280,14 @@ func (s *LogStream) run() {
 			return
 		}
 		c := s.client
-		c.mu.Lock()
-		terminal, closed, authErr := s.terminal, c.closed, c.authErr
-		mon, ready, changed := c.mon, c.monReady, c.changed
+		c.core.Mu.Lock()
+		terminal, closed, authErr := s.terminal, c.core.Closed, c.core.AuthErr
+		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
 		previous := s.observed
 		if mon != previous || !ready {
 			s.source = nil
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if terminal != nil {
 			return
 		}
@@ -306,8 +306,8 @@ func (s *LogStream) run() {
 			continue
 		}
 		if mon != nil && ready && mon.Err() == nil {
-			c.mu.Lock()
-			register := s.terminal == nil && c.mon == mon && c.monReady && !c.closed && c.authErr == nil && s.source != mon
+			c.core.Mu.Lock()
+			register := s.terminal == nil && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != mon
 			next := s.startVersion
 			if register {
 				if s.hasVersion {
@@ -315,7 +315,7 @@ func (s *LogStream) run() {
 				}
 				s.source, s.observed = mon, mon
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if register {
 				if err := mon.Send(s.ctx, msgr.LogSubscribe(s.level, next, c.options.Hostname)); err != nil {
 					if watchErr := s.ctx.Err(); watchErr != nil {
@@ -328,7 +328,7 @@ func (s *LogStream) run() {
 						}
 						continue
 					}
-					c.wakeMonitor()
+					c.core.WakeMonitor()
 				}
 			}
 		}
@@ -349,30 +349,30 @@ func (s *LogStream) run() {
 			select {
 			case <-changed:
 			case <-s.ctx.Done():
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 			}
 		case <-s.ctx.Done():
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 		}
 	}
 }
 
 func (c *Client) handleLog(source *session.Session, m msgr.MessageData) error {
-	c.mu.Lock()
-	s := c.logWatch
-	accept := s != nil && s.terminal == nil && s.source == source && c.mon == source && c.monReady && !c.closed && c.authErr == nil
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	s := c.monWatches().log
+	accept := s != nil && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
 	decoded, err := msgr.DecodeLog(m, c.options.MaxFrameSize)
 	if err != nil {
-		c.mu.Lock()
-		current := c.logWatch == s && s.terminal == nil && s.source == source && c.mon == source && c.monReady && !c.closed && c.authErr == nil
+		c.core.Mu.Lock()
+		current := c.monWatches().log == s && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 		if current {
 			s.stopLocked(err)
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if !current {
 			return nil
 		}
@@ -389,27 +389,27 @@ func (c *Client) handleLog(source *session.Session, m msgr.MessageData) error {
 		}
 		batch.Entries = append(batch.Entries, item)
 	}
-	c.mu.Lock()
-	if c.logWatch != s || s.terminal != nil || s.source != source || c.mon != source || !c.monReady || c.closed || c.authErr != nil {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.monWatches().log != s || s.terminal != nil || s.source != source || c.core.Mon != source || !c.core.MonReady || c.core.Closed || c.core.AuthErr != nil {
+		c.core.Mu.Unlock()
 		return nil
 	}
-	if decoded.FSID != c.fsid {
+	if decoded.FSID != c.core.FSID {
 		err = fmt.Errorf("%w: log FSID mismatch", msgr.ErrFrame)
 	} else if decoded.Version == math.MaxUint64 {
 		err = ErrLogCursorOverflow
 	} else if decoded.Version < s.startVersion {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	} else if s.hasVersion && decoded.Version <= s.lastVersion {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	} else if len(s.queue) == 64 || bytes > s.limit-s.bufferedBytes {
 		err = ErrLogOverflow
 	}
 	if err != nil {
 		s.stopLocked(err)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.cancel()
 		if errors.Is(err, msgr.ErrFrame) {
 			return err
@@ -420,6 +420,6 @@ func (c *Client) handleLog(source *session.Session, m msgr.MessageData) error {
 	s.bufferedBytes += bytes
 	s.lastVersion, s.hasVersion = decoded.Version, true
 	s.signalLocked()
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	return nil
 }

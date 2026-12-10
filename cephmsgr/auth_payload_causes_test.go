@@ -96,10 +96,10 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				if err != nil {
 					t.Fatal("healthy primary bootstrap failed", err)
 				}
-				before := c.snapshotAuth()
+				before := c.core.SnapshotAuth()
 				result, callErr := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 				err = callErr
-				if !reflect.DeepEqual(c.snapshotAuth(), before) {
+				if !reflect.DeepEqual(c.core.SnapshotAuth(), before) {
 					t.Fatal("MGR setup changed primary identity or tickets")
 				}
 				if test.field == "valid" && (err != nil || result.Code != 0 || !bytes.Equal(result.Data, []byte(`{"ok":true}`))) {

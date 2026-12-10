@@ -55,13 +55,13 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 					call, prefix = c.MgrCommand, "pg stat"
 				}
 				encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
-				for c.ctx.Err() == nil && ctx.Err() == nil {
+				for c.core.Ctx.Err() == nil && ctx.Err() == nil {
 					callCtx, stop := context.WithTimeout(ctx, 2*time.Second)
 					result, err := call(callCtx, Command{JSON: encoded})
 					stop()
 					if err != nil {
 						var network *net.OpError
-						closing := c.ctx.Err() != nil
+						closing := c.core.Ctx.Err() != nil
 						if !errors.Is(err, ErrClosed) && !(closing && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, net.ErrClosed) || errors.As(err, &network))) {
 							t.Errorf("shutdown request: %v", err)
 						}

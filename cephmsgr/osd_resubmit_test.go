@@ -124,8 +124,8 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 	} {
 		r := good
 		edit(&r)
-		before := c.osdNext.Load()
-		if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		before := c.osdConns().next.Load()
+		if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatal("invalid resubmission accepted", name, err)
 		}
 	}

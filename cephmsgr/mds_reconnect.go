@@ -149,16 +149,16 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 	acquired := 0
 	for range resends {
 		select {
-		case c.calls <- struct{}{}:
+		case c.core.Calls <- struct{}{}:
 			acquired++
 			continue
 		case <-ctx.Done():
 			err = ctx.Err()
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 			err = ErrClosed
 		}
 		for range acquired {
-			<-c.calls
+			<-c.core.Calls
 		}
 		return nil, nil, err
 	}
@@ -170,7 +170,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 			call, err := session.submit(ctx, r.request, features, r.transaction)
 			if err != nil {
 				for range len(resends) - i - 1 {
-					<-c.calls
+					<-c.core.Calls
 				}
 				return err
 			}
@@ -187,7 +187,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 			// beginSession can refuse before prepare transfers these slots
 			// to tracked calls. No call resolver owns them in that case.
 			for range acquired {
-				<-c.calls
+				<-c.core.Calls
 			}
 		}
 		var unknown *OutcomeUnknownError

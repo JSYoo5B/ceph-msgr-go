@@ -101,7 +101,7 @@ type ServiceMapStream struct {
 
 func newServiceMapStream(c *Client, ctx context.Context, cancel context.CancelFunc, limit uint64) *ServiceMapStream {
 	s := &ServiceMapStream{}
-	s.watch = newMonSnapshotWatch(c, ctx, cancel, limit, &c.serviceMapWatch, s, s.registerSource)
+	s.watch = newMonSnapshotWatch(c, ctx, cancel, limit, &c.monWatches().serviceMap, s, s.registerSource)
 	return s
 }
 
@@ -121,7 +121,7 @@ func (c *Client) WatchServiceMap(ctx context.Context, options ServiceMapOptions)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	limit := options.MaxBufferedBytes
@@ -133,20 +133,20 @@ func (c *Client) WatchServiceMap(ctx context.Context, options ServiceMapOptions)
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	s := newServiceMapStream(c, watchCtx, cancel, uint64(limit))
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrClosed
 	}
-	if c.serviceMapWatch != nil {
-		c.mu.Unlock()
+	if c.monWatches().serviceMap != nil {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrServiceMapWatchActive
 	}
-	c.serviceMapWatch = s
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.monWatches().serviceMap = s
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
 	go s.watch.run()
 	return s, nil
 }
@@ -174,35 +174,35 @@ func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
 }
 
 func (c *Client) handleServiceMap(source *session.Session, m msgr.MessageData) error {
-	c.mu.Lock()
-	s := c.serviceMapWatch
+	c.core.Mu.Lock()
+	s := c.monWatches().serviceMap
 	accept := s != nil && s.watch.acceptsLocked(source)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
 	decoded, err := msgr.DecodeServiceMap(m, c.options.MaxFrameSize)
 	bytes := uint64(512) + uint64(len(decoded.Raw))
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if !s.watch.acceptsLocked(source) {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	}
 	if err != nil {
 		s.watch.stopLocked(err)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return err
 	}
 	if bytes > s.watch.limit {
 		s.watch.stopLocked(ErrServiceMapOverflow)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return nil
 	}
 	published := publicServiceMap(decoded)
 	s.pending = &published
 	s.watch.signalLocked()
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	return nil
 }

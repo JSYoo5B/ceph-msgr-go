@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -124,17 +125,17 @@ func TestLogWatchSourceGuardsAndCursorOverflow(t *testing.T) {
 	if err := c.handleLog(new(session.Session), bad); err != nil {
 		t.Fatal("retired source was decoded before identity guard", err)
 	}
-	c.mu.Lock()
-	current := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current := c.core.Mon
+	c.core.Mu.Unlock()
 	// Isolate the admission guard without racing the real recovery worker.
-	unadmitted := &Client{mon: current, options: c.options}
-	unadmitted.logWatch = &LogStream{client: unadmitted, source: current, changed: make(chan struct{}), cancel: func() {}}
+	unadmitted := &Client{options: c.options, core: &client.Core{Mon: current}}
+	unadmitted.monWatches().log = &LogStream{client: unadmitted, source: current, changed: make(chan struct{}), cancel: func() {}}
 	if err := unadmitted.handleLog(current, bad); err != nil {
 		t.Fatal("unadmitted MON log was decoded", err)
 	}
-	unadmitted.monReady = true
-	unadmitted.logWatch.source = new(session.Session)
+	unadmitted.core.MonReady = true
+	unadmitted.monWatches().log.source = new(session.Session)
 	if err := unadmitted.handleLog(current, bad); err != nil {
 		t.Fatal("watch belonging to another MON decoded this source", err)
 	}
@@ -408,11 +409,11 @@ func TestLogWatchRestoredMonitorReregistersWhenWorkerMissedCandidate(t *testing.
 	// gate instead of a production hook. The worker cannot observe the temporary
 	// candidate and restoration while paused at its next Err check.
 	stream := &LogStream{client: c, ctx: gate, cancel: cancel, done: make(chan struct{}), level: "info", limit: uint64(c.options.MaxFrameSize), changed: make(chan struct{})}
-	c.mu.Lock()
-	c.logWatch = stream
-	c.wg.Add(1)
-	old := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.monWatches().log = stream
+	c.core.WG.Add(1)
+	old := c.core.Mon
+	c.core.Mu.Unlock()
 	go stream.run()
 	t.Cleanup(func() { gate.unblock(); stream.Close() })
 	p.subscription(t, ctx, "log-info", 0)
@@ -420,21 +421,21 @@ func TestLogWatchRestoredMonitorReregistersWhenWorkerMissedCandidate(t *testing.
 	p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
 	logTestBarrier(t, ctx, c) // Initial registration has left the writer too.
 	gate.armed.Store(true)
-	c.mu.Lock()
-	c.signal()
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.Signal()
+	c.core.Mu.Unlock()
 	select {
 	case <-gate.entered:
 	case <-ctx.Done():
 		t.Fatal("log worker did not reach the controlled admission boundary", ctx.Err())
 	}
 	operation := context.WithValue(ctx, logTestOwnerKey{}, owner)
-	if err := c.connectMonitor(operation); !errors.Is(err, maps.ErrRelease) {
+	if err := c.core.ConnectMonitor(operation); !errors.Is(err, maps.ErrRelease) {
 		t.Fatal("candidate did not fail its explicit release admission", err)
 	}
-	c.mu.Lock()
-	restored := c.mon == old && c.monReady
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	restored := c.core.Mon == old && c.core.MonReady
+	c.core.Mu.Unlock()
 	if !restored || old.Err() != nil {
 		t.Fatal("candidate failure did not preserve the healthy old MON", restored, old.Err())
 	}

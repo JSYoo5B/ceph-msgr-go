@@ -170,9 +170,9 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.mu.Lock()
-	primary := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	primary := c.core.Mon
+	c.core.Mu.Unlock()
 	if current {
 		_, peer, err := testcluster.SplitPeer(primary.RemoteAddr().String())
 		if err != nil || peer != role {
@@ -180,10 +180,10 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		}
 	}
 	probe.enabled.Store(options.ConnectionMode == CRCMode)
-	c.mu.Lock()
-	fsid := c.fsid
-	c.mu.Unlock()
-	identity := monTellOutcomeIdentity{PrimaryGlobalID: c.snapshotAuth().GlobalID, Target: role, Baseline: original}
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
+	identity := monTellOutcomeIdentity{PrimaryGlobalID: c.core.SnapshotAuth().GlobalID, Target: role, Baseline: original}
 	writeIdentity := func() {
 		if current {
 			writeCurrentMonTellOutcomeIdentity(t, control, identity)
@@ -247,9 +247,9 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		t.Fatal("the exact-target gate never recorded its withheld connection")
 	}
 	if current {
-		c.mu.Lock()
-		stillPrimary := c.mon == primary && c.monReady
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		stillPrimary := c.core.Mon == primary && c.core.MonReady
+		c.core.Mu.Unlock()
 		if !stillPrimary || primary.Err() != nil {
 			t.Fatal("the original primary changed before the controlled current-Tell loss")
 		}
@@ -287,9 +287,9 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		if err := c.WaitMonReady(ctx); err != nil {
 			t.Fatal("current-MON client did not recover after its unanswered Tell", err)
 		}
-		c.mu.Lock()
-		recoveredPrimary := c.mon
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		recoveredPrimary := c.core.Mon
+		c.core.Mu.Unlock()
 		if recoveredPrimary == primary || recoveredPrimary == nil || recoveredPrimary.Err() != nil {
 			t.Fatal("recovery reused the terminated primary MON session")
 		}
@@ -320,7 +320,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		if observed.Type != msgr.TellCommandMessage || observed.Connection == submitted.Connection || observed.Peer != role {
 			t.Fatal("fresh read did not use another exact-target Tell connection", observed.Type, observed.Connection, observed.Peer)
 		}
-		identity.Recovery, identity.RecoveryPrimaryGlobalID = &observed, c.snapshotAuth().GlobalID
+		identity.Recovery, identity.RecoveryPrimaryGlobalID = &observed, c.core.SnapshotAuth().GlobalID
 		t.Logf("fresh CRC Tell read: peer=%s connection=%d tid=%d sequence=%d; original local mutation writes=1", observed.Peer, observed.Connection, observed.Transaction, observed.Sequence)
 	} else {
 		t.Log("secure mode: native state and padded local write count checked; CRC transaction receipt is unavailable")
