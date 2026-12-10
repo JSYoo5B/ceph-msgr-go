@@ -347,10 +347,17 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 	var authorizedMu sync.Mutex
 	var authorized []cephmsgr.MonPeerIdentity
+	// A full MMonSync chunk carries a store value whole however large it is
+	// (Monitor::handle_sync_get_chunk and the store synchronizer admit one
+	// value past mon_sync_max_payload_size), and a stock requester has no
+	// frame bound. In the broad rows the audit record of
+	// TestCephLargeMonitorReplyIntegration's 16 MiB command is such a value
+	// (over the 16 MiB default), and the Paxos version committing it holds
+	// it twice (about 32 MiB).
 	options := cephmsgr.MonEndpointOptions{
 		Rank: 7, Addresses: []cephmsgr.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
 		MonSecret: func() (cephmsgr.Key, bool) { return monSecret, true }, MonPeerCaps: cephmsgr.MonPeerCaps{AllowAll: true},
-		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second,
+		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
 		Authorize: func(_ context.Context, id cephmsgr.MonPeerIdentity) error {
 			authorizedMu.Lock()
 			defer authorizedMu.Unlock()
