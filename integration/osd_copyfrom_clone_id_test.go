@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDCopyFromCloneIDIntegration crosses both copy opcodes with
@@ -35,7 +36,7 @@ import (
 // and rados listsnaps. A clone id at the head is refused before submission.
 // Sources: ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc (do_osd_ops
 // COPY_FROM, _copy_some, do_op, find_object_context). Not verified: the
-// FLUSH and RWORDERED copy flags (refused, see internal/osd/copyfrom.go), a
+// FLUSH and RWORDERED copy flags (refused, see internal/proto/osd/copyfrom.go), a
 // missing or degraded clone, an erasure-coded pool and other profiles.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdcopyfromcloneid key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8
@@ -55,14 +56,14 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		List snapToolResult `json:"list_snaps"`
 	}
 	type cell struct {
-		Name     string                    `json:"name"`
-		Input    cephmsgr.OSDCopyFromInput `json:"input"`
-		MapEpoch uint32                    `json:"map_epoch"`
-		Seed     cephmsgr.OSDReply         `json:"seed_reply"`
-		Before   state                     `json:"before"`
-		Reply    cephmsgr.OSDReply         `json:"reply"`
-		Error    string                    `json:"error,omitempty"`
-		After    state                     `json:"after"`
+		Name     string            `json:"name"`
+		Input    osd.CopyFromInput `json:"input"`
+		MapEpoch uint32            `json:"map_epoch"`
+		Seed     osd.Reply         `json:"seed_reply"`
+		Before   state             `json:"before"`
+		Reply    osd.Reply         `json:"reply"`
+		Error    string            `json:"error,omitempty"`
+		After    state             `json:"after"`
 	}
 	receipt := struct {
 		Snaps       []uint64                  `json:"snaps"`
@@ -70,7 +71,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		Head        snapOracleRead            `json:"source_head"`
 		Source      snapToolResult            `json:"source_list_snaps"`
 		NativeReads map[string]snapOracleRead `json:"native_snap_reads"`
-		Removal     cephmsgr.PoolOpResult     `json:"snap_removal"`
+		Removal     control.PoolOpResult      `json:"snap_removal"`
 		Pending     snapToolResult            `json:"source_list_snaps_pending"`
 		Trimmed     snapToolResult            `json:"source_list_snaps_trimmed"`
 		Cells       []cell                    `json:"cells"`
@@ -112,7 +113,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
 	defer sourceConn.Close()
-	if _, err := sourceConn.Request(ctx, request(srcRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: []byte("header")}})); err != nil {
+	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("header")}})); err != nil {
 		t.Fatal(err)
 	}
 	snaps := nativeSnapCreate(t, ctx, base, 3)
@@ -125,21 +126,21 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	// the second clones its bytes as clone s3 covering s3 alone.
 	for i, w := range []struct {
 		data  string
-		snapc cephmsgr.OSDSnapContext
+		snapc osd.SnapContext
 	}{
-		{"clone-s3-bytes", cephmsgr.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}},
-		{"head-data", cephmsgr.OSDSnapContext{Sequence: s3, Snapshots: []uint64{s3, s2, s1}}},
+		{"clone-s3-bytes", osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}},
+		{"head-data", osd.SnapContext{Sequence: s3, Snapshots: []uint64{s3, s2, s1}}},
 	} {
 		marker := "clone-s3"
 		if i == 1 {
 			marker = "head"
 		}
 		overwrite := request(srcRoute,
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(w.data)), Data: []byte(w.data)},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: []byte(marker)})
+			osd.Operation{Code: osd.WriteFull, Length: uint64(len(w.data)), Data: []byte(w.data)},
+			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte(marker)})
 		overwrite.SnapContext = w.snapc
-		overwrite.ModificationTime = cephmsgr.OSDTime{Seconds: 1700093000 + uint32(i), Nanoseconds: 7}
-		if reply, err := sourceConn.Request(ctx, overwrite); err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		overwrite.ModificationTime = osd.Time{Seconds: 1700093000 + uint32(i), Nanoseconds: 7}
+		if reply, err := sourceConn.Request(ctx, overwrite); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("source overwrite", i, reply, err)
 		}
 	}
@@ -172,8 +173,8 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	}
 
 	mtime := uint32(0)
-	codes := []cephmsgr.OSDOpcode{cephmsgr.OSDCopyFrom, cephmsgr.OSDCopyFrom2}
-	routes, conns := map[string]osdFixtureOracle{}, map[string]*cephmsgr.OSDConnection{}
+	codes := []osd.Opcode{osd.CopyFrom, osd.CopyFrom2}
+	routes, conns := map[string]osdFixtureOracle{}, map[string]*osd.Connection{}
 	for _, name := range owned.Objects[1:] {
 		routes[name] = place(name)
 		conns[name] = mutationConnection(t, c, ctx, routes[name])
@@ -187,20 +188,20 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		aggregate int32
 		source    *snapOracleRead // the copied object on success
 	}
-	cells := func(t *testing.T, code cephmsgr.OSDOpcode, dst string, epoch uint32, list []sourceCell) {
+	cells := func(t *testing.T, code osd.Opcode, dst string, epoch uint32, list []sourceCell) {
 		t.Helper()
 		o, route := conns[dst], routes[dst]
 		for _, tc := range list {
 			label := fmt.Sprintf("sentinel-%x-%s", code, tc.name)
 			data := []byte(label)
 			seedReq := request(route,
-				cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-				cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: data},
-				cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "destination-only"}, Data: data})
+				osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+				osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: data},
+				osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "destination-only"}, Data: data})
 			mtime++
-			seedReq.ModificationTime = cephmsgr.OSDTime{Seconds: 1700094000, Nanoseconds: mtime}
+			seedReq.ModificationTime = osd.Time{Seconds: 1700094000, Nanoseconds: mtime}
 			seedReply, err := o.Request(ctx, seedReq)
-			if err != nil || seedReply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if err != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatal("destination seed", label, seedReply, err)
 			}
 			before := observe(t, dst)
@@ -208,12 +209,12 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				!reflect.DeepEqual(copyClassificationXattrs(before.Read.Xattrs()), map[string]string{"marker": label, "destination-only": label}) {
 				t.Fatalf("%s: native seed differs: %+v", tc.name, before.Read.Operations[:3])
 			}
-			op := cephmsgr.OSDOperation{Code: code, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: tc.snap, SourceVersion: tc.version, SourceCloneID: tc.cloneID}}
+			op := osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: tc.snap, SourceVersion: tc.version, SourceCloneID: tc.cloneID}}
 			r := request(route, op)
 			if epoch > r.MapEpoch {
 				r.MapEpoch = epoch
 			}
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700095000}
+			r.ModificationTime = osd.Time{Seconds: 1700095000}
 			reply, err := o.Request(ctx, r)
 			entry := cell{Name: fmt.Sprintf("%x/%s", code, tc.name), Input: op.CopyFrom, MapEpoch: r.MapEpoch, Seed: seedReply, Before: before, Reply: reply, After: observe(t, dst)}
 			if err != nil {
@@ -221,9 +222,9 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			}
 			receipt.Cells = append(receipt.Cells, entry)
 			t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Name, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
-			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
-			if tc.aggregate == 0 && (err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0) ||
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
+			if tc.aggregate == 0 && (err != nil || reply.Flags&osd.ReplyOnDisk == 0) ||
 				tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate || errors.As(err, &unknown)) {
 				t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)
 			}
@@ -266,7 +267,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				{"clone-s3", s3, true, 0, 0, &cloneS3},
 				{"covered-not-clone", s1, true, 0, -2, nil},
 				{"covered-resolved", s1, false, 0, 0, &cloneS2},
-				{"above-seq", cephmsgr.OSDMaxSnapshot, true, 0, 0, &head},
+				{"above-seq", osd.MaxSnapshot, true, 0, 0, &head},
 				{"clone-s2-version", s2, true, cloneS2.Version, 0, &cloneS2},
 				{"clone-s2-newer-version", s2, true, cloneS3.Version, -75, nil},
 			})
@@ -275,18 +276,18 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			}
 			// Known-unsent: a clone id at the head. TIDs stay consecutive.
 			o, route := conns[dst], routes[dst]
-			readReq := request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 64})
+			readReq := request(route, osd.Operation{Code: osd.Read, Length: 64})
 			first, err := o.Request(ctx, readReq)
 			if err != nil {
 				t.Fatal(err)
 			}
 			before := observe(t, dst)
-			for _, snap := range []uint64{0, cephmsgr.OSDHeadSnapshot} {
-				in := cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: snap, SourceCloneID: true}
-				reply, err := o.Request(ctx, request(route, cephmsgr.OSDOperation{Code: code, CopyFrom: in}))
-				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
-				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
+			for _, snap := range []uint64{0, osd.HeadSnapshot} {
+				in := osd.CopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: snap, SourceCloneID: true}
+				reply, err := o.Request(ctx, request(route, osd.Operation{Code: code, CopyFrom: in}))
+				var server *osd.Error
+				var unknown *messenger.OutcomeUnknownError
+				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
 					t.Fatal("local refusal was submitted", snap, reply, err)
 				}
 				receipt.Refusals = append(receipt.Refusals, fmt.Sprintf("%x/clone-id-head-%x", code, snap))
@@ -305,7 +306,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	// in its snap_trimq and clone s3, now covering only a removed snapshot,
 	// stays on disk.
 	snapTrim := holdSnapTrim(t, ctx, c)
-	removed, err := c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(base.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: s3})
+	removed, err := c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(base.Pool), Op: control.SelfManagedSnapshotRemove, Snapshot: s3})
 	receipt.Removal = removed
 	if err != nil || removed.Code != 0 || removed.Epoch == 0 {
 		t.Fatal("remove self-managed snap", s3, removed, err)

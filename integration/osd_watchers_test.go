@@ -5,15 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativeWatchers struct {
@@ -85,7 +86,7 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 	}
 	main, absent := owned.Objects[0], owned.Objects[1]
 	routes := map[string]osdFixtureOracle{}
-	connections := map[string]*cephmsgr.OSDConnection{}
+	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, conn := range connections {
 			conn.Close()
@@ -96,9 +97,9 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 		routes[name] = route
 		connections[name] = mutationConnection(t, c, ctx, route)
 	}
-	var evidence []cephmsgr.OSDReply
-	list := func(name string, budget uint32) (cephmsgr.OSDReply, error) {
-		reply, err := connections[name].Request(ctx, osdObjectRequest(routes[name], cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: budget}}))
+	var evidence []osd.Reply
+	list := func(name string, budget uint32) (osd.Reply, error) {
+		reply, err := connections[name].Request(ctx, osdObjectRequest(routes[name], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: budget}}))
 		evidence = append(evidence, reply)
 		return reply, err
 	}
@@ -110,7 +111,7 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 	})
 	t.Run("absent object signed ENOENT", func(t *testing.T) {
 		reply, err := list(absent, 4096)
-		var server *cephmsgr.OSDError
+		var server *osd.Error
 		if !errors.As(err, &server) || server.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 {
 			t.Fatal("absent watcher listing", reply, err)
 		}
@@ -164,15 +165,15 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 	t.Run("populated output over local budget fails only its connection", func(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
-		independent, err := cephmsgr.Dial(ctx, options)
+		independent, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer independent.Close()
 		limited := mutationConnection(t, independent, ctx, routes[main])
 		defer limited.Close()
-		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 10}}))
-		var unknown *cephmsgr.OutcomeUnknownError
+		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 10}}))
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 10 {
 			t.Fatal("populated listing escaped local budget", err)
 		}

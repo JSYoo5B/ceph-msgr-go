@@ -3,11 +3,12 @@ package cephx
 import (
 	"crypto/rand"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"math"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Ticket issuance, the sealing half of decodeTicketInfo and parseReplies,
@@ -17,7 +18,7 @@ import (
 //   - CryptoKey (ceph/ceph/blob/v20.2.4/src/auth/Crypto.cc CryptoKey::encode):
 //     u16 type, utime_t created, u16 length and the secret.
 //   - AuthTicket (ceph/ceph/blob/v20.2.4/src/auth/Auth.cc AuthTicket::encode):
-//     version 2, EntityName (u32 type, string ID), u64 global ID, the
+//     version 2, ceph.EntityName (u32 type, string ID), u64 global ID, the
 //     retired u64 auid written as CEPH_AUTH_UID_DEFAULT (all ones), utime_t
 //     created and expires, AuthCapsInfo (version 1, u8 allow_all, caps
 //     bufferlist) and u32 flags. renew_after is not encoded.
@@ -112,21 +113,14 @@ func encodeDuration(e *wire.Encoder, d time.Duration) error {
 	return nil
 }
 
-// EntityName is a CephX entity: its CEPH_ENTITY_TYPE and ID ("" for the
-// shared mon. name).
-type EntityName struct {
-	Type uint32
-	ID   string
-}
+func encodeEntityName(e *wire.Encoder, n ceph.EntityName) { e.U32(n.Type); e.String(n.ID) }
 
-func (n EntityName) encode(e *wire.Encoder) { e.U32(n.Type); e.String(n.ID) }
-
-func decodeEntityName(d *wire.Decoder) EntityName {
-	n := EntityName{Type: d.U32()}
+func decodeEntityName(d *wire.Decoder) ceph.EntityName {
+	n := ceph.EntityName{Type: d.U32()}
 	id := d.Bytes()
 	if len(id) > maxEntityID {
 		d.Fail(wire.ErrLimit)
-		return EntityName{}
+		return ceph.EntityName{}
 	}
 	n.ID = string(id)
 	return n
@@ -134,7 +128,7 @@ func decodeEntityName(d *wire.Decoder) EntityName {
 
 // issuedTicket is an AuthTicket to seal.
 type issuedTicket struct {
-	Name             EntityName
+	Name             ceph.EntityName
 	GlobalID         uint64
 	Created, Expires time.Time
 	AllowAll         bool
@@ -147,7 +141,7 @@ func (t issuedTicket) encode(e *wire.Encoder) error {
 		return ErrTicketIssue
 	}
 	e.U8(issuedTicketVersion)
-	t.Name.encode(e)
+	encodeEntityName(e, t.Name)
 	e.U64(t.GlobalID)
 	e.U64(authUIDDefault)
 	if err := encodeUtime(e, t.Created); err != nil {

@@ -5,16 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Held FCNTL byte-range locks across an owned MDS restart (issue #10). The
 // recipe and the expected native results below are test-only consumer code:
-// the product carries MDSCapReconnect.Flock as opaque bytes, and the lock
+// the product carries mds.CapReconnect.Flock as opaque bytes, and the lock
 // requests are raw SETFILELOCK/GETFILELOCK arguments.
 
 // cephFlockGoThirdOwner is the owner of the whole-file FLOCK lock of the FCNTL
@@ -344,7 +343,7 @@ func TestCephFSFcntlRecipeBlobAndChecks(t *testing.T) {
 			kind = cephFlockUnlock
 		}
 		h.acceptFlock(fmt.Sprint(i), l, kind)(uint64(10 + i))
-		h.settleFlock(cephmsgr.MDSReply{}, nil)
+		h.settleFlock(mds.Reply{}, nil)
 	}
 	if err := heldFlockCallsExact(h.Calls, locks); err != nil {
 		t.Fatal("the FCNTL recipe's SETFILELOCK calls were refused", err, h.Calls)

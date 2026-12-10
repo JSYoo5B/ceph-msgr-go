@@ -1,11 +1,10 @@
 package integration_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // rbdJournalForcedPendingSample is a consistent record of one pending
@@ -48,8 +47,8 @@ func rbdJournalForcedPendingSample() *rbdJournalLostAppendRecord {
 	for _, v := range r.Views {
 		v.Clients = []rbdJournalClientView{{"", "connected", slices.Clone(v.ImageCommit)}, {oracle, "connected", []rbdJournalPosition{}}}
 	}
-	submission := func(tid uint64, epoch uint32) cephmsgr.OSDSubmission {
-		return cephmsgr.OSDSubmission{Transaction: tid, GlobalID: r.SubjectGlobalID, MapEpoch: epoch}
+	submission := func(tid uint64, epoch uint32) osd.Submission {
+		return osd.Submission{Transaction: tid, GlobalID: r.SubjectGlobalID, MapEpoch: epoch}
 	}
 	applied := func(label string, tid uint64) *rbdLockOwnerLossAttempt {
 		a := &rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: submission(tid, 52), ReplyTransaction: tid, ReplyMapEpoch: 52}
@@ -83,7 +82,7 @@ func rbdJournalForcedPendingSample() *rbdJournalLostAppendRecord {
 		FreshGlobalID: 4400, FreshNonce: 12, NewWatchObject: r.Entry.ObjectName, NewWatchCookie: r.WatchCookie, NewAddress: "10.0.0.9:0/12",
 		NewWatch: applied("new_watch_register", 1), NewUnwatch: applied("new_watch_unwatch", 3),
 		Probe: &rbdJournalLostAppendEntry{Tag: 2, EntryTID: 1, Object: 1, ObjectName: "journal_data.3.ab.1", Offset: 8269, Length: 4173, SHA256: hash("d"), ImageOffset: 100 << 10,
-			ImageLength: 4 << 10, Timestamp: cephmsgr.OSDTime{Seconds: 1700000010, Nanoseconds: 5000}},
+			ImageLength: 4 << 10, Timestamp: osd.Time{Seconds: 1700000010, Nanoseconds: 5000}},
 		ProbeObjectSHA256: hash("7"), ProbeOutcome: applied("journal_append_new_client", 2),
 		TakeoverEvents:       []rbdJournalLostAppendEvent{{Type: "AioWrite", Offset: 40 << 10, Length: 2 << 10}},
 		ExpectedHeadTakeover: tk.ImageHeadSHA256, ExpectedCommitTakeover: slices.Clone(tk.ImageCommit), Takeover: takeover}

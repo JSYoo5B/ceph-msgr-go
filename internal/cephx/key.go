@@ -1,7 +1,7 @@
 // Package cephx implements Tentacle credential and ticket cryptography.
 //
 // The exchanges ride Messenger AuthRequest/ReplyMore/RequestMore/Done frames
-// (the session's MonAuth and ServiceAuth adapters). A client.* identity's
+// (the session's MonAuth and ceph.EntityTypeAuth adapters). A client.* identity's
 // tickets are renewed by a new handshake. A daemon identity, a
 // NewMgrDaemon mgr.<id> or NewMDSDaemon mds.<name> principal, names its MGR
 // or MDS entity type, requests the fixed native mask of that daemon (MON,
@@ -14,7 +14,7 @@
 // separate principal-session-key request). A MON ticket reply is parsed
 // completely before GlobalID and tickets are replaced, so an invalid later
 // entry publishes nothing, and an explicit server result is kept in
-// AuthenticationError. Secure mode requires a connection secret of at least
+// ceph.AuthenticationError. Secure mode requires a connection secret of at least
 // 40 bytes from the MON and a v2 AuthorizeReply with such a secret from a
 // service; CRC accepts an absent secret or a v1 reply, but a nonempty short
 // secret fails in both modes and CRC never skips verification of extra
@@ -46,7 +46,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const (
@@ -68,20 +69,26 @@ func (k Key) Type() uint16     { return k.kind }
 func (k Key) String() string   { return fmt.Sprintf("CephX key(type=%d)", k.kind) }
 func (k Key) GoString() string { return k.String() }
 
+// ParseKey is ceph.ParseKey for callers that work with the credential
+// itself; a refusal is ErrKey.
 func ParseKey(encoded string) (Key, error) {
-	if len(encoded) > 128 {
-		return Key{}, ErrKey
-	}
-	p, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	k, err := ceph.ParseKey(encoded)
 	if err != nil {
 		return Key{}, ErrKey
 	}
+	return FromKey(k), nil
+}
+
+// FromKey is the credential of a key that ceph.ParseKey accepted; the zero
+// ceph.Key gives the zero Key, which every handshake refuses.
+func FromKey(k ceph.Key) Key {
+	p, _ := k.MarshalBinary()
 	d := wire.NewDecoder(p)
-	k := DecodeKey(d)
+	key := DecodeKey(d)
 	if d.Done() != nil {
-		return Key{}, ErrKey
+		return Key{}
 	}
-	return k, nil
+	return key
 }
 
 func DecodeKey(d *wire.Decoder) Key {

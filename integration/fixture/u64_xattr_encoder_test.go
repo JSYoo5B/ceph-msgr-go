@@ -12,7 +12,7 @@ import (
 )
 
 func TestU64XattrFreshNativeProofMatchesStoredSegments(t *testing.T) {
-	raw, err := os.ReadFile("../../internal/osd/testdata/u64-xattr-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/osd/testdata/u64-xattr-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestU64XattrFreshNativeProofMatchesStoredSegments(t *testing.T) {
 	for _, name := range u64XattrEncoderSpec.names {
 		fixture := fixtures[name].(map[string]any)
 		for _, segment := range []string{"header", "front", "data"} {
-			raw, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+			raw, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 			if err != nil {
 				t.Fatal(err)
 			}

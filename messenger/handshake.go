@@ -1,0 +1,872 @@
+package messenger
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"io"
+	"net"
+	"net/netip"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
+
+// RequiredFeatures is MSG_ADDR2 (bit 59), which msgr2 itself requires of
+// every peer (ProtocolV2 msgr2_required): every required mask a dialing or
+// accepting side sends contains it.
+const RequiredFeatures uint64 = 1 << 59
+
+const sessionFlagLossy uint64 = 1 // CEPH_MSG_CONNECT_LOSSY
+
+// ConnectionMode is the msgr2 connection mode, as AUTH_REQUEST offers and
+// AUTH_DONE selects it. Only one mode is offered; authentication may not
+// substitute a different mode. Zero is no mode: a configuration of this
+// package refuses it, while an options field of a client or daemon package
+// documents zero as SecureMode.
+type ConnectionMode uint32
+
+const (
+	// CRCMode uses unencrypted frames protected by CRC32C after
+	// authentication and transcript verification. CRC32C detects
+	// corruption; it does not provide cryptographic integrity for subsequent
+	// traffic.
+	CRCMode ConnectionMode = 1
+	// SecureMode encrypts and authenticates frames with AES-GCM.
+	SecureMode ConnectionMode = 2
+)
+
+// This optional internal seam reports only local protocol-write facts. A full
+// write is not server acceptance. No frame bytes or errors reach the observer.
+type authWriteObserver interface {
+	AuthWriteObserved(transport.Tag, int, bool)
+}
+
+func authPayloadError(err error) error {
+	// Authenticators can also fail while generating local proofs. Mark only
+	// peer encoding failures whose EOF could otherwise resemble network loss;
+	// explicit rejection and local/cryptographic errors retain their classes.
+	var rejection *ceph.AuthenticationError
+	if !errors.As(err, &rejection) && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, wire.ErrVersion)) {
+		return fmt.Errorf("%w: %w", message.ErrFrame, err)
+	}
+	return err
+}
+
+type recordingReader struct {
+	io.Reader
+	active bool
+	data   bytes.Buffer
+	err    error
+}
+
+func (r *recordingReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	if r.active {
+		remaining := (1 << 20) - r.data.Len()
+		if len(p) > remaining {
+			if remaining == 0 {
+				r.err = wire.ErrLimit
+				return 0, r.err
+			}
+			// io.ReadFull discards errors when n fills its request. Read only
+			// bytes that fit, then fail the next read before consuming any
+			// bytes omitted from the signed authentication transcript.
+			p = p[:remaining]
+		}
+	}
+	n, err := r.Reader.Read(p)
+	if r.active && n > 0 {
+		r.data.Write(p[:n])
+	}
+	return n, err
+}
+
+type recordingWriter struct {
+	io.Writer
+	active bool
+	data   bytes.Buffer
+}
+
+func (w *recordingWriter) Write(p []byte) (int, error) {
+	if w.active && w.data.Len()+len(p) > 1<<20 {
+		return 0, wire.ErrLimit
+	}
+	n, err := w.Writer.Write(p)
+	if w.active && n > 0 {
+		w.data.Write(p[:n])
+	}
+	return n, err
+}
+
+// Transport is an established connection: the socket, its frame reader and
+// writer in the selected mode, the authenticated global ID and the
+// negotiated features. Its owner closes Conn.
+type Transport struct {
+	Conn     net.Conn
+	Reader   *transport.Reader
+	Writer   *transport.Writer
+	GlobalID uint64
+	Features uint64 // Intersection of local and peer Messenger feature sets.
+	// Resume is the stateful Messenger identity of a fresh MDS/CephFS
+	// connection: what a later SESSION_RECONNECT must present.
+	Resume ResumeState
+	// PeerSequence is the peer's last received message sequence reported by
+	// SESSION_RECONNECT_OK on a resumed transport.
+	PeerSequence uint64
+	// Compression is the negotiated onwire method (CompAlgNone when none). The
+	// Reader/Writer already carry it; this is for observation.
+	Compression transport.CompressionAlgorithm
+}
+
+// ResumeState identifies a stateful Messenger session for SESSION_RECONNECT
+// (pinned msg/async/frames_v2.h ReconnectFrame; ProtocolV2.cc send_reconnect,
+// handle_reconnect). The server finds the existing connection by Addresses,
+// which must be exactly the original ClientIdent address vector (same nonce).
+type ResumeState struct {
+	Addresses                  []ceph.Address
+	ClientCookie, ServerCookie uint64
+	GlobalSeq, ConnectSeq      uint64
+	// InSeq is the last message sequence this side received; Features and
+	// GlobalID are the original session's and cannot change on resume.
+	InSeq, Features, GlobalID uint64
+	// instance is the client instance that identified the session. Every
+	// resume attempt takes its global sequence from it, as fresh
+	// identifications of the same instance do.
+	instance *Instance
+}
+
+// ErrSessionReset reports a SESSION_RESET answer to SESSION_RECONNECT: the
+// server holds no resumable session, so message continuity is lost.
+var ErrSessionReset = errors.New("ceph messenger: peer reset the stateful session")
+
+// Instance is one client Messenger instance's address identity: the nonzero
+// address nonce every transport identified through it presents in
+// ClientIdent, and the global sequence those identifications take. A native
+// client has one Messenger, with one random nonce for its lifetime
+// (src/msg/Messenger.cc create_client_messenger and get_random_nonce at the
+// pinned tag), and each new connection takes the next value of that
+// Messenger's global sequence (ProtocolV2::send_client_ident). A stateful
+// resume attempt takes the next value of the same sequence
+// (ProtocolV2::start_client_banner_exchange), and a SESSION_RETRY_GLOBAL
+// answer raises it above the peer's value
+// (ProtocolV2::handle_session_retry_global, AsyncMessenger::get_global_seq).
+// A daemon replaces an existing connection from the same address only when
+// the new connection's global sequence is not below the existing one's;
+// otherwise it drops the new connection as stale
+// (ProtocolV2::handle_existing_connection). The sequence here therefore
+// increases across every fresh identification and resume attempt of the
+// instance. An Instance is safe for concurrent use; its nonce never changes.
+type Instance struct {
+	nonce     uint32
+	globalSeq atomic.Uint64
+}
+
+// NewInstance samples a random nonzero nonce and a random starting global
+// sequence with room to increase.
+func NewInstance() (*Instance, error) {
+	var random [12]byte
+	instance := &Instance{}
+	for instance.nonce == 0 {
+		if _, err := rand.Read(random[:]); err != nil {
+			return nil, err
+		}
+		instance.nonce = binary.LittleEndian.Uint32(random[:4])
+	}
+	instance.globalSeq.Store(binary.LittleEndian.Uint64(random[4:]) >> 2)
+	return instance, nil
+}
+
+// Nonce is the instance's address nonce; zero for a nil instance.
+func (i *Instance) Nonce() uint32 {
+	if i == nil {
+		return 0
+	}
+	return i.nonce
+}
+
+// errGlobalSeqExhausted reports an instance global sequence at its maximum.
+var errGlobalSeqExhausted = errors.New("ceph messenger: client global sequence exhausted")
+
+// nextGlobalSeq takes the instance's next global sequence, above floor as
+// well: like the pinned AsyncMessenger::get_global_seq(old), it first raises
+// the sequence to floor when floor is greater, then increments it.
+func (i *Instance) nextGlobalSeq(floor uint64) (uint64, error) {
+	for {
+		current := i.globalSeq.Load()
+		base := max(current, floor)
+		if base == ^uint64(0) {
+			return 0, errGlobalSeqExhausted
+		}
+		if i.globalSeq.CompareAndSwap(current, base+1) {
+			return base + 1, nil
+		}
+	}
+}
+
+// SessionPolicy is the session a connecting side asks for in CLIENT_IDENT
+// and the SERVER_IDENT answer it admits (src/msg/Policy.h and
+// ProtocolV2::send_client_ident and handle_server_ident at the pinned tag).
+type SessionPolicy uint8
+
+const (
+	// LossyClient is native Policy::lossy_client: CLIENT_IDENT carries flag
+	// LOSSY and a zero cookie, and only a LOSSY SERVER_IDENT is admitted, as
+	// every stateless_server policy answers.
+	LossyClient SessionPolicy = iota
+	// StatefulClient is a fresh connection toward a stateful_server: flags
+	// 0 and a nonzero random cookie, admitted only by a SERVER_IDENT with
+	// flags 0 and a nonzero server cookie. The Transport records the
+	// session's ResumeState for a later SESSION_RECONNECT (DialConfig.Resume).
+	StatefulClient
+	// DefaultClient is native default Policy() (not lossy, reset check)
+	// toward a server that answers it lossy: flags 0 and a nonzero cookie,
+	// admitted only by a LOSSY SERVER_IDENT, after which the session is
+	// lossy, as native handle_server_ident makes it.
+	DefaultClient
+)
+
+// DialConfig is what a connecting side presents and admits on one
+// connection.
+type DialConfig struct {
+	// Target is the peer's msgr2 address, sent in HELLO and CLIENT_IDENT;
+	// SERVER_IDENT's address vector must contain it. PeerType is the entity
+	// type the peer's HELLO must carry.
+	Target   ceph.Address
+	PeerType uint8
+	// CheckPeerID requires SERVER_IDENT's numeric name to be PeerID.
+	PeerID      uint64
+	CheckPeerID bool
+	// Self is this side's HELLO entity type; zero is CLIENT (8).
+	Self uint8
+	// Name is the CLIENT_IDENT numeric name when PresentName is set;
+	// otherwise it is the global ID authentication returned (AUTH_DONE), as
+	// a native client names itself once authenticated.
+	Name        uint64
+	PresentName bool
+	// Addresses is the CLIENT_IDENT address vector. Nil presents the
+	// instance address: the address the peer's HELLO reports for this side,
+	// with port 0 and the instance nonce.
+	Addresses []ceph.Address
+	// Supported and Required are the CLIENT_IDENT feature masks. Required
+	// contains RequiredFeatures and lies within Supported; SERVER_IDENT must
+	// support every required bit, and this side must support every bit the
+	// peer requires.
+	Supported, Required uint64
+	Policy              SessionPolicy
+	// Instance supplies the CLIENT_IDENT global sequence (its next value)
+	// and the nonce of the instance address. Nil samples both for this
+	// connection alone.
+	Instance *Instance
+	// Resume, when set, resumes that stateful session with
+	// SESSION_RECONNECT instead of CLIENT_IDENT: the authenticated global ID
+	// must be the session's, RETRY and RETRY_GLOBAL are answered within a
+	// fixed bound, RESET returns ErrSessionReset and WAIT is terminal. Every
+	// attempt advances the global sequence of the instance that identified
+	// the session. Name, Addresses, the masks, Policy and Instance are then
+	// unused; the Transport reports the peer's last received sequence
+	// (PeerSequence).
+	Resume *ResumeState
+	// Auth authenticates the connection in Mode, the one mode offered.
+	Auth Authenticator
+	Mode ConnectionMode
+	// Limit bounds every frame, during setup and on the Transport.
+	Limit uint32
+	// Timeout bounds the setup, as does the context.
+	Timeout time.Duration
+}
+
+// Dial takes ownership of conn, closing it on failure, and runs the
+// connecting msgr2.1 handshake under config: banner, HELLO, the
+// authenticator's exchange in the requested mode, the transcript
+// signatures, compression negotiation, then CLIENT_IDENT and SERVER_IDENT
+// (or SESSION_RECONNECT). The context and Timeout govern only setup; a
+// successful connection has its deadline cleared and its owner closes it.
+func Dial(ctx context.Context, conn net.Conn, config DialConfig) (*Transport, error) {
+	if state := config.Resume; state != nil && (len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 || state.instance == nil) {
+		conn.Close()
+		return nil, errors.New("ceph messenger: incomplete stateful resume state")
+	}
+	if config.Policy > DefaultClient || (config.Resume == nil && (config.Required&RequiredFeatures != RequiredFeatures || config.Required&^config.Supported != 0)) {
+		conn.Close()
+		return nil, errors.New("ceph messenger: invalid dial configuration")
+	}
+	config.Addresses = slices.Clone(config.Addresses)
+	return dial(ctx, conn, config)
+}
+
+// dial is the single owner of conn during setup. It alone installs and
+// removes the cancellation hook, sets and clears the socket deadline, closes
+// the socket on failure and labels the failing stage. The phases below see only
+// an io.ReadWriter and return no transport: a Transport is constructed once,
+// here, after the final phase has succeeded and setup ownership has ended.
+func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, err error) {
+	target := config.Target
+	if target.Endpoint.IsValid() {
+		// Retain the target's wire family, including mapped IPv6. IPv6 scope
+		// is carried by ScopeID rather than a Go address zone.
+		target.Endpoint = netip.AddrPortFrom(target.Endpoint.Addr().WithZone(""), target.Endpoint.Port())
+	}
+	stage := "banner"
+	cancelDone := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(cancelDone)
+		conn.Close()
+	})
+	stopped := false
+	defer func() {
+		// A completed refusal must not become a retryable timeout while Close
+		// finishes its cleanup. Network errors still map to a context that ends
+		// during cleanup, including a socket deadline preceding its timer.
+		preserveFailure := err != nil && ctx.Err() == nil && !setupTransportError(err, true)
+		if !stopped && !stop() {
+			// A repeated Conn.Close need not wait for another Close's cleanup.
+			// Keep cancellation-owned cleanup within this handshake's lifetime.
+			<-cancelDone
+		}
+		if err != nil {
+			conn.Close()
+		}
+		if ctx.Err() != nil && !preserveFailure {
+			err = ctx.Err()
+			conn.Close()
+		}
+		if err != nil {
+			err = fmt.Errorf("ceph messenger %s: %w", stage, err)
+		}
+	}()
+	if config.Mode != SecureMode && config.Mode != CRCMode {
+		return nil, errors.New("ceph messenger: invalid connection mode")
+	}
+	deadline := time.Now().Add(config.Timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err = conn.SetDeadline(deadline); err != nil {
+		return nil, err
+	}
+	channel, err := authenticateChannel(conn, &stage, target, config.PeerType, config.Auth, config.Mode, config.Limit, config.Self)
+	if err != nil {
+		return nil, err
+	}
+	var admitted admission
+	if config.Resume != nil {
+		admitted, err = channel.resume(&stage, *config.Resume)
+	} else {
+		admitted, err = channel.identify(&stage, target, config)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Publication: end cancellation ownership, then clear the setup deadline.
+	// Either failure still closes conn through the deferred cleanup above.
+	stopped = stop()
+	if !stopped || ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err = conn.SetDeadline(time.Time{}); err != nil {
+		return nil, err
+	}
+	return &Transport{
+		Conn: conn, Reader: channel.r, Writer: channel.w, GlobalID: channel.globalID,
+		Features: admitted.features, Resume: admitted.resume, PeerSequence: admitted.peerSequence,
+		Compression: channel.compression,
+	}, nil
+}
+
+// authenticatedChannel is the success boundary of the authenticated-channel
+// phase: authentication completed with AUTH_DONE in the requested mode, both transcript
+// signatures verified, the selected frame mode installed and compression
+// negotiated. It holds no socket ownership; its owner is handshake.
+type authenticatedChannel struct {
+	r *transport.Reader
+	w *transport.Writer
+	// globalID is the authenticated global ID from AUTH_DONE. localAddr is this client's
+	// address as reported by the peer's HELLO.
+	globalID    uint64
+	localAddr   ceph.Address
+	compression transport.CompressionAlgorithm
+}
+
+func (c *authenticatedChannel) write(tag transport.Tag, p []byte) error {
+	return c.w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
+}
+
+// admission is what identification or resume adds to an authenticated
+// channel. It is not a transport; only handshake publishes one.
+type admission struct {
+	features     uint64
+	resume       ResumeState
+	peerSequence uint64
+}
+
+// authenticateChannel runs banner, HELLO, the authenticator's exchange, transcript
+// authentication, frame-mode transition and compression negotiation. Every
+// frame from the banner through AUTH_DONE is recorded, within 1 MiB per
+// direction, for the AUTH_SIGNATURE exchange. On failure the channel is
+// discarded and its owner closes the socket.
+func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, self uint8) (*authenticatedChannel, error) {
+	rx := &recordingReader{Reader: conn, active: true}
+	tx := &recordingWriter{Writer: conn, active: true}
+	c := &authenticatedChannel{r: transport.NewReader(rx, limit), w: transport.NewWriter(tx, limit)}
+	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+	if err := transport.WriteFull(tx, local.Encode()); err != nil {
+		return nil, err
+	}
+	peer, err := transport.ReadBanner(rx, local)
+	if err != nil {
+		return nil, err
+	}
+	*stage = "hello"
+	if self == 0 {
+		self = uint8(ceph.EntityTypeClient)
+	}
+	if c.localAddr, err = c.exchangeHello(target, self, role); err != nil {
+		return nil, err
+	}
+	*stage = "authentication"
+	sessionKey, secret, err := c.exchangeAuth(tx, auth, mode)
+	if err != nil {
+		return nil, err
+	}
+	*stage = "signature"
+	if err := c.verifyTranscripts(rx, tx, sessionKey, secret, mode); err != nil {
+		return nil, err
+	}
+	if peer.Supported&transport.Compression != 0 {
+		*stage = "compression negotiation"
+		if c.compression, err = c.negotiateCompression(mode); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// exchangeHello sends this identity's entity type and returns its address as
+// reported by the peer.
+func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uint8) (ceph.Address, error) {
+	hello := wire.Encoder{}
+	hello.U8(self)
+	target.Encode(&hello)
+	if err := c.write(transport.Hello, hello.Data); err != nil {
+		return ceph.Address{}, err
+	}
+	f, err := c.r.Read()
+	if err != nil {
+		return ceph.Address{}, err
+	}
+	if f.Tag != transport.Hello || len(f.Segments) != 1 {
+		return ceph.Address{}, message.ErrFrame
+	}
+	hd := wire.NewDecoder(f.Segments[0])
+	peerRole := hd.U8()
+	myAddr := ceph.DecodeAddress(hd)
+	if err = hd.Done(); err != nil {
+		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	}
+	if peerRole != role {
+		return ceph.Address{}, errors.New("ceph messenger: unexpected daemon role")
+	}
+	return myAddr, nil
+}
+
+// exchangeAuth offers exactly the authenticator's method and one connection
+// mode, follows at most eight server replies and completes only on AUTH_DONE
+// selecting that mode. Secure mode additionally requires a 40-byte connection
+// secret.
+func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authenticator, mode ConnectionMode) (SessionKey, []byte, error) {
+	payload, err := auth.Initial()
+	if err != nil {
+		return nil, nil, err
+	}
+	authReq := wire.Encoder{}
+	authReq.U32(auth.Method())
+	authReq.U32(1)
+	authReq.U32(uint32(mode))
+	authReq.Bytes(payload)
+	writeAuth := func(tag transport.Tag, payload []byte) error {
+		before := tx.data.Len()
+		err := c.write(tag, payload)
+		if observer, ok := auth.(authWriteObserver); ok {
+			observer.AuthWriteObserved(tag, tx.data.Len()-before, err == nil)
+		}
+		return err
+	}
+	if err = writeAuth(transport.AuthRequest, authReq.Data); err != nil {
+		return nil, nil, err
+	}
+	for round := 0; round < 8; round++ {
+		f, err := c.r.Read()
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(f.Segments) != 1 {
+			return nil, nil, message.ErrFrame
+		}
+		d := wire.NewDecoder(f.Segments[0])
+		switch f.Tag {
+		case transport.AuthReplyMore:
+			payload = d.Bytes()
+			if err = d.Done(); err != nil {
+				return nil, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			}
+			reply, err := auth.More(payload)
+			if err != nil {
+				return nil, nil, authPayloadError(err)
+			}
+			e := wire.Encoder{}
+			e.Bytes(reply)
+			if err = writeAuth(transport.AuthRequestMore, e.Data); err != nil {
+				return nil, nil, err
+			}
+		case transport.AuthBadMethod:
+			method, code := d.U32(), int32(d.U32())
+			for field := 0; field < 2; field++ {
+				n := d.Count(4, 32) // allowed methods and allowed connection modes
+				for i := 0; i < n; i++ {
+					d.U32()
+				}
+			}
+			if err := d.Done(); err != nil {
+				return nil, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			}
+			return nil, nil, &ceph.AuthenticationError{Method: method, Code: code}
+		case transport.AuthDone:
+			globalID := d.U64()
+			selectedMode := d.U32()
+			payload = d.Bytes()
+			if err = d.Done(); err != nil {
+				return nil, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			}
+			if selectedMode != uint32(mode) {
+				return nil, nil, fmt.Errorf("ceph messenger: server selected connection mode %d, requested %d", selectedMode, mode)
+			}
+			sessionKey, secret, err := auth.Done(globalID, payload, mode == SecureMode)
+			if err != nil {
+				return nil, nil, authPayloadError(err)
+			}
+			if sessionKey == nil || mode == SecureMode && len(secret) < 40 {
+				return nil, nil, errors.New("ceph messenger: incomplete authentication")
+			}
+			c.globalID = globalID
+			return sessionKey, secret, nil
+		default:
+			return nil, nil, fmt.Errorf("%w: tag %d during authentication", message.ErrFrame, f.Tag)
+		}
+	}
+	return nil, nil, errors.New("ceph messenger: incomplete authentication")
+}
+
+// verifyTranscripts installs the selected frame mode, then exchanges and
+// checks AUTH_SIGNATURE over the exact recorded transcripts. CRC keeps the
+// plaintext frame codec, but still authenticates both transcripts using the
+// session key before admitting a session.
+func (c *authenticatedChannel) verifyTranscripts(rx *recordingReader, tx *recordingWriter, sessionKey SessionKey, secret []byte, mode ConnectionMode) error {
+	if mode == SecureMode {
+		if err := c.r.EnableSecure(secret[:16], secret[16:28]); err != nil {
+			return err
+		}
+		if err := c.w.EnableSecure(secret[:16], secret[28:40]); err != nil {
+			return err
+		}
+	}
+	sig := sessionKey.Signature(rx.data.Bytes())
+	expectedSig := sessionKey.Signature(tx.data.Bytes())
+	rx.active, tx.active = false, false
+	if err := c.write(transport.AuthSignature, sig); err != nil {
+		return err
+	}
+	f, err := c.r.Read()
+	if err != nil {
+		return err
+	}
+	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expectedSig, f.Segments[0]) {
+		return transport.ErrAuthentication
+	}
+	rx.data.Reset()
+	tx.data.Reset()
+	return nil
+}
+
+// negotiateCompression offers compression only on CRC-mode connections for
+// now; the secure frame path is not yet wired for it. CompressionRequest
+// carries is_compress (1 byte) then a u32 count and u32 method ids.
+func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (transport.CompressionAlgorithm, error) {
+	offer := mode == CRCMode && len(transport.SupportedCompressionMethods) > 0
+	e := wire.Encoder{}
+	if offer {
+		e.U8(1)
+		e.U32(uint32(len(transport.SupportedCompressionMethods)))
+		for _, method := range transport.SupportedCompressionMethods {
+			e.U32(uint32(method))
+		}
+	} else {
+		e.U8(0)
+		e.U32(0)
+	}
+	if err := c.write(transport.CompressionRequest, e.Data); err != nil {
+		return transport.CompAlgNone, err
+	}
+	f, err := c.r.Read()
+	if err != nil {
+		return transport.CompAlgNone, err
+	}
+	if f.Tag != transport.CompressionDone || len(f.Segments) != 1 {
+		return transport.CompAlgNone, message.ErrFrame
+	}
+	d := wire.NewDecoder(f.Segments[0])
+	enabled := d.Bool()
+	method := transport.CompressionAlgorithm(d.U32())
+	if err = d.Done(); err != nil {
+		return transport.CompAlgNone, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	}
+	if !enabled {
+		return transport.CompAlgNone, nil
+	}
+	if !offer || !transport.CompressionSupported(method) {
+		return transport.CompAlgNone, fmt.Errorf("ceph messenger: server selected unsupported compression method %d", method)
+	}
+	if err = c.r.EnableCompression(method); err != nil {
+		return transport.CompAlgNone, err
+	}
+	if err = c.w.EnableCompression(method, 0); err != nil {
+		return transport.CompAlgNone, err
+	}
+	return method, nil
+}
+
+// resume presents the original stateful identity with SESSION_RECONNECT. The
+// authenticated identity must be the original session's.
+func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admission, error) {
+	*stage = "session reconnect"
+	if c.globalID != state.GlobalID {
+		return admission{}, fmt.Errorf("%w: resumed MDS authenticated a different client identity", transport.ErrAuthentication)
+	}
+	resumed, peerSequence, err := reconnect(c.r, c.write, state)
+	if err != nil {
+		return admission{}, err
+	}
+	return admission{features: state.Features, resume: resumed, peerSequence: peerSequence}, nil
+}
+
+// identify performs fresh ClientIdent/ServerIdent identification with the
+// configured identity, feature masks and session policy.
+func (c *authenticatedChannel) identify(stage *string, target ceph.Address, config DialConfig) (admission, error) {
+	var random [8]byte
+	*stage = "session identification"
+	if _, err := rand.Read(random[:]); err != nil {
+		return admission{}, err
+	}
+	instance := config.Instance
+	if instance == nil {
+		// A transport of its own: a nonce and a global sequence for this
+		// identification and the resumes of its session alone.
+		instance = &Instance{nonce: binary.LittleEndian.Uint32(random[:4])}
+		instance.globalSeq.Store(binary.LittleEndian.Uint64(random[:]) >> 1) // room to increase on resume
+	}
+	// The client instance's identity: every transport of the instance
+	// presents its one nonce, so one exact blocklist entry fences all of
+	// them, and a global sequence above each earlier identification's and
+	// resume attempt's.
+	globalSeq, err := instance.nextGlobalSeq(0)
+	if err != nil {
+		return admission{}, err
+	}
+	myAddr := c.localAddr
+	myAddr.Type, myAddr.Nonce = 2, instance.nonce
+	if myAddr.Endpoint.IsValid() {
+		myAddr.Endpoint = netip.AddrPortFrom(myAddr.Endpoint.Addr(), 0)
+	}
+	presented, name := []ceph.Address{myAddr}, c.globalID
+	if config.Addresses != nil {
+		presented = config.Addresses
+	}
+	if config.PresentName {
+		name = config.Name
+	}
+	ident := wire.Encoder{}
+	ceph.EncodeAddresses(&ident, presented)
+	target.Encode(&ident)
+	ident.U64(name)
+	ident.U64(globalSeq)
+	supportedFeatures, requiredFeatures := config.Supported, config.Required
+	flags, cookie := sessionFlagLossy, uint64(0)
+	switch config.Policy {
+	case DefaultClient:
+		// Native default Policy(): not lossy, so flags 0 and a cookie.
+		if cookie, err = newCookie(); err != nil {
+			return admission{}, err
+		}
+		flags = 0
+	case StatefulClient:
+		// Pinned ProtocolV2.cc:1963-1980: a fresh stateful connection has a
+		// nonzero client cookie and no LOSSY flag.
+		var cookieRandom [8]byte
+		if _, err := rand.Read(cookieRandom[:]); err != nil {
+			return admission{}, err
+		}
+		cookie = binary.LittleEndian.Uint64(cookieRandom[:])
+		if cookie == 0 {
+			cookie = 1
+		}
+		flags = 0
+	}
+	ident.U64(supportedFeatures)
+	ident.U64(requiredFeatures)
+	ident.U64(flags)
+	ident.U64(cookie)
+	if err := c.write(transport.ClientIdent, ident.Data); err != nil {
+		return admission{}, err
+	}
+	f, err := c.r.Read()
+	if err != nil {
+		return admission{}, err
+	}
+	if len(f.Segments) != 1 {
+		return admission{}, message.ErrFrame
+	}
+	if f.Tag == transport.IdentMissingFeatures {
+		d := wire.NewDecoder(f.Segments[0])
+		missing := d.U64()
+		if err := d.Done(); err != nil {
+			return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
+		}
+		return admission{}, fmt.Errorf("%w: peer requires 0x%016x", transport.ErrFeatures, missing)
+	}
+	if f.Tag != transport.ServerIdent {
+		return admission{}, fmt.Errorf("%w: expected server ident, got %d", message.ErrFrame, f.Tag)
+	}
+	id := wire.NewDecoder(f.Segments[0])
+	serverAddresses := ceph.DecodeAddresses(id)
+	serverID := id.U64()
+	id.U64()
+	supported, required := id.U64(), id.U64()
+	serverFlags := id.U64()
+	serverCookie := id.U64()
+	if err = id.Done(); err != nil {
+		return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	}
+	if !slices.Contains(serverAddresses, target) {
+		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
+	}
+	if config.CheckPeerID && serverID != config.PeerID {
+		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
+	}
+	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
+		return admission{}, transport.ErrFeatures
+	}
+	// SERVER_IDENT is authoritative. A lossy session admits only a lossy
+	// answer. A stateful one admits a single stateful transport, retaining
+	// its identity for a later resume by the caller; any loss of the
+	// transport itself is terminal.
+	switch config.Policy {
+	case DefaultClient:
+		// A MGR's DaemonServer answers a MON lossy_client: the session is
+		// lossy from here, as native handle_server_ident makes it.
+		if serverFlags != sessionFlagLossy {
+			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", transport.ErrFeatures, serverFlags)
+		}
+	case StatefulClient:
+		if serverFlags != 0 || serverCookie == 0 {
+			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", transport.ErrFeatures)
+		}
+	default:
+		if serverFlags != sessionFlagLossy {
+			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", transport.ErrFeatures, serverFlags)
+		}
+	}
+	admitted := admission{features: supported & supportedFeatures}
+	if config.Policy == StatefulClient {
+		admitted.resume = ResumeState{Addresses: slices.Clone(presented), ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
+	}
+	return admitted, nil
+}
+
+// reconnect sends SESSION_RECONNECT with the instance's next global sequence
+// and the next connect sequence and follows bounded RETRY/RETRY_GLOBAL
+// answers. It returns the updated state and the peer's last received message
+// sequence. The global sequence is the instance's, not the session's: a
+// fresh identification after any resume attempt must still exceed it.
+func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, state ResumeState) (ResumeState, uint64, error) {
+	if state.instance == nil {
+		return state, 0, errors.New("ceph messenger: stateful resume has no client instance")
+	}
+	if state.ConnectSeq == ^uint64(0) {
+		return state, 0, errors.New("ceph messenger: stateful resume sequences exhausted")
+	}
+	// The floor keeps the session's own sequence increasing; the state's
+	// sequence came from the instance, so it is already below the next one.
+	globalSeq, err := state.instance.nextGlobalSeq(state.GlobalSeq)
+	if err != nil {
+		return state, 0, err
+	}
+	state.GlobalSeq = globalSeq
+	state.ConnectSeq++
+	for range 8 {
+		e := wire.Encoder{}
+		ceph.EncodeAddresses(&e, state.Addresses)
+		e.U64(state.ClientCookie)
+		e.U64(state.ServerCookie)
+		e.U64(state.GlobalSeq)
+		e.U64(state.ConnectSeq)
+		e.U64(state.InSeq)
+		if err := write(transport.SessionReconnect, e.Data); err != nil {
+			return state, 0, err
+		}
+		f, err := r.Read()
+		if err != nil {
+			return state, 0, err
+		}
+		if len(f.Segments) != 1 {
+			return state, 0, message.ErrFrame
+		}
+		d := wire.NewDecoder(f.Segments[0])
+		switch f.Tag {
+		case transport.SessionReconnectOK:
+			sequence := d.U64()
+			if err := d.Done(); err != nil {
+				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			}
+			return state, sequence, nil
+		case transport.SessionRetry:
+			// The server holds a newer connect sequence: continue above it.
+			seq := d.U64()
+			if err := d.Done(); err != nil || seq == ^uint64(0) {
+				return state, 0, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
+			}
+			state.ConnectSeq = seq + 1
+		case transport.SessionRetryGlobal:
+			seq := d.U64()
+			if err := d.Done(); err != nil || seq == ^uint64(0) {
+				return state, 0, fmt.Errorf("%w: invalid global session retry", message.ErrFrame)
+			}
+			// Pinned handle_session_retry_global: the instance's sequence
+			// moves above the peer's, for this and every later attempt.
+			if state.GlobalSeq, err = state.instance.nextGlobalSeq(seq); err != nil {
+				return state, 0, err
+			}
+		case transport.SessionReset:
+			d.Bool()
+			if err := d.Done(); err != nil {
+				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			}
+			return state, 0, ErrSessionReset
+		case transport.Wait:
+			return state, 0, fmt.Errorf("%w: peer asked to wait during session resume", message.ErrFrame)
+		default:
+			return state, 0, fmt.Errorf("%w: tag %d during session resume", message.ErrFrame, f.Tag)
+		}
+	}
+	return state, 0, errors.New("ceph messenger: stateful session resume retries exhausted")
+}

@@ -3,25 +3,27 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Manager waits under ctx for MON admission and an available active MGR, and
 // returns its session, opening it when needed.
-func (c *Core) Manager(ctx context.Context) (*session.Session, error) {
+func (c *Core) Manager(ctx context.Context) (*messenger.Session, error) {
 	return c.ManagerFor(ctx, nil)
 }
 
 // ManagerFor is Manager for a named tell: a non-nil binding must still match
 // the current MgrMap and identity, or it returns Config.ManagerTargetChanged,
 // and the session it opens refuses writes once the binding changes.
-func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (*session.Session, error) {
+func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (*messenger.Session, error) {
 	release, err := c.BeginManagerSetup(ctx)
 	if err != nil {
 		return nil, err
@@ -54,10 +56,10 @@ retryManager:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-c.Ctx.Done():
-				return nil, session.ErrClosed
+				return nil, messenger.ErrClosed
 			}
 		}
-		authorizer, err := auth.Authorizer(cephx.ServiceMgr)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
 		if errors.Is(err, cephx.ErrTicket) {
 			// No command or MGR handshake has started. Let the coordinator
 			// obtain a current ticket and keep waiting under this context.
@@ -68,7 +70,7 @@ retryManager:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-c.Ctx.Done():
-				return nil, session.ErrClosed
+				return nil, messenger.ErrClosed
 			}
 		}
 		if err != nil {
@@ -80,7 +82,7 @@ retryManager:
 				return nil, err
 			}
 			linked, release := c.LinkedContext(ctx)
-			var attemptAuth session.Authenticator = session.ServiceAuth{Authorizer: authorizer}
+			var attemptAuth messenger.Authenticator = policy.ServiceAuth{Authorizer: authorizer}
 			var finishAttempt func(error)
 			if c.AuthTrace != nil && c.AuthTrace.Manager != nil {
 				cycle := 0
@@ -110,13 +112,13 @@ retryManager:
 				failures = append(failures, err)
 				continue
 			}
-			var s *session.Session
+			var s *messenger.Session
 			config := c.SessionConfig()
 			selected := BindManager(mapSnapshot, auth.GlobalID)
-			config.BeforeWrite = func(msgr.MessageData) error {
+			config.BeforeWrite = func(message.Message) error {
 				return c.ManagerBeforeWrite(s, selected)
 			}
-			s = session.New(transport, config, nil, func(error) {
+			s = messenger.New(transport, config, nil, func(error) {
 				c.Mu.Lock()
 				if c.Mgr == s {
 					c.Mgr = nil
@@ -153,13 +155,13 @@ func (c *Core) BeginManagerSetup(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-c.Ctx.Done():
-		return nil, session.ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	c.Mu.Lock()
 	if c.Closed {
 		c.Mu.Unlock()
 		<-c.MgrGate
-		return nil, session.ErrClosed
+		return nil, messenger.ErrClosed
 	}
 	c.WG.Add(1)
 	c.Mu.Unlock()
@@ -175,13 +177,13 @@ func (c *Core) BeginManagerSetup(ctx context.Context) (func(), error) {
 type ManagerBinding struct {
 	name      string
 	gid       uint64
-	addresses []msgr.Address
+	addresses []ceph.Address
 	clientID  uint64
 }
 
 // BindManager binds the active daemon of m for the authenticated clientID.
 func BindManager(m maps.Mgr, clientID uint64) ManagerBinding {
-	return ManagerBinding{m.Name, m.GlobalID, append([]msgr.Address(nil), m.Addresses...), clientID}
+	return ManagerBinding{m.Name, m.GlobalID, append([]ceph.Address(nil), m.Addresses...), clientID}
 }
 
 // Matches reports whether m still names the bound available active daemon at
@@ -194,11 +196,11 @@ func (b ManagerBinding) Matches(m maps.Mgr, clientID uint64) bool {
 // ManagerBeforeWrite checks the session's immutable binding at the existing
 // single-writer admission boundary. A map can change after this local decision;
 // that cannot establish remote non-execution of a started command.
-func (c *Core) ManagerBeforeWrite(s *session.Session, b ManagerBinding) error {
+func (c *Core) ManagerBeforeWrite(s *messenger.Session, b ManagerBinding) error {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	if c.Closed {
-		return session.ErrClosed
+		return messenger.ErrClosed
 	}
 	if c.AuthErr != nil {
 		return c.AuthErr
@@ -207,7 +209,7 @@ func (c *Core) ManagerBeforeWrite(s *session.Session, b ManagerBinding) error {
 		return c.Config.ManagerChanged
 	}
 	if !c.MonReady || c.Mon == nil || c.Mon.Err() != nil {
-		return session.ErrRetired
+		return messenger.ErrRetired
 	}
 	return nil
 }

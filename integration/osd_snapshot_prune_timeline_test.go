@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // These are observation intervals, not simultaneous cluster snapshots. MgrMap
@@ -106,8 +106,8 @@ func (p *pruneTimeline) sampleManagers(ctx context.Context, bound, cadence time.
 	}()
 	return func() { cancel(); <-done }
 }
-func readPruneManager(ctx context.Context, c *cephmsgr.Client, o *pruneObservation) error {
-	raw, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+func readPruneManager(ctx context.Context, c *control.Client, o *pruneObservation) error {
+	raw, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	if err != nil {
 		return err
 	}
@@ -230,7 +230,7 @@ func (p *pruneTimeline) recordPGMap(s prunePGMapSample) {
 
 // pruneSamplePGMap takes one bracketed sample. manager reads the MgrMap and
 // dump sends the pg dump; keepRaw keeps the reply of a decodable dump too.
-func pruneSamplePGMap(ctx context.Context, label, pgid string, keepRaw bool, manager func(context.Context, *pruneObservation) error, dump func(context.Context) (cephmsgr.Result, error)) prunePGMapSample {
+func pruneSamplePGMap(ctx context.Context, label, pgid string, keepRaw bool, manager func(context.Context, *pruneObservation) error, dump func(context.Context) (ceph.Result, error)) prunePGMapSample {
 	s := prunePGMapSample{Label: label, Before: pruneRead(ctx, "mgr-map", 2*time.Second, manager)}
 	if s.Before.Manager == nil || !*s.Before.Manager.Available {
 		return s
@@ -290,8 +290,8 @@ func (p *pruneTimeline) samplePGMaps(ctx context.Context, cadence time.Duration,
 	return func() { cancel(); <-done }
 }
 
-func readPrunePGMap(ctx context.Context, c *cephmsgr.Client) (cephmsgr.Result, error) {
-	return c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg dump","dumpcontents":["all"],"format":"json"}`)})
+func readPrunePGMap(ctx context.Context, c *control.Client) (ceph.Result, error) {
+	return c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg dump","dumpcontents":["all"],"format":"json"}`)})
 }
 
 // A delayed/missing reply must not outlive its per-read or enclosing deadline.
@@ -420,10 +420,10 @@ func TestPruneSamplePGMapBracketsAndAttribution(t *testing.T) {
 	down := pruneMgrState{Epoch: 9, Available: &no}
 	good := []byte(`{"pg_ready":true,"pg_map":{"version":5,"stamp":"s","last_osdmap_epoch":3,"pg_stats":[{"pgid":"3.0","state":"active+clean","reported_seq":2,"reported_epoch":3,"acting_primary":0,"purged_snaps":[{"start":"4","length":"1"}]}]}}`)
 	sent := 0
-	dump := func(data []byte, err error) func(context.Context) (cephmsgr.Result, error) {
-		return func(context.Context) (cephmsgr.Result, error) {
+	dump := func(data []byte, err error) func(context.Context) (ceph.Result, error) {
+		return func(context.Context) (ceph.Result, error) {
 			sent++
-			return cephmsgr.Result{Data: data, Message: "status"}, err
+			return ceph.Result{Data: data, Message: "status"}, err
 		}
 	}
 

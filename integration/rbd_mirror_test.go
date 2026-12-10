@@ -9,15 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdMirrorPayload restates the fixture's deterministic image content, so
@@ -192,7 +192,7 @@ func rbdMirrorSessionFor(sessions []rbdMirrorSession, address string, globalID u
 // address whose nonzero GlobalID a source MON session of the source peer
 // identity carries: the address alone, or a MON session of another entity
 // from that address, does not attribute a session to the daemon.
-func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, address string) []rbdMirrorSession {
+func rbdMirrorPeerWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSession, address string) []rbdMirrorSession {
 	if address == "" {
 		return nil
 	}
@@ -203,7 +203,7 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 		}
 	}
 	var witness []rbdMirrorSession
-	fromAddress, _ := rbdMirrorSessionFor(osd, address, 0)
+	fromAddress, _ := rbdMirrorSessionFor(osdSessions, address, 0)
 	for _, session := range fromAddress {
 		if session.GlobalID != 0 && peerIDs[session.GlobalID] {
 			witness = append(witness, session)
@@ -360,7 +360,7 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	if r.Schema != 1 || r.Selector != rbdMirrorTestSelector || r.Mode != "snapshot" || r.CephImage == "" || r.NetemImage == "" {
 		t.Fatalf("RBD mirror receipt provenance: %+v", r)
 	}
-	if r.Source.FSID != c.Snapshot().FSID || r.Destination.FSID == "" || r.Destination.FSID == r.Source.FSID ||
+	if r.Source.FSID != c.Snapshot().FSID.String() || r.Destination.FSID == "" || r.Destination.FSID == r.Source.FSID ||
 		r.Source.Network == "" || r.Destination.Network == r.Source.Network || r.Destination.Monitors != 1 || r.Destination.OSDs != 1 || r.Source.OSD != int(oracle.ID) {
 		t.Fatalf("source and destination identities: source %+v destination %+v, Go FSID %s osd.%d", r.Source, r.Destination, c.Snapshot().FSID, oracle.ID)
 	}
@@ -379,15 +379,15 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	}
 
 	// The Go session to the same source OSD exists before the fault.
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("source OSD session", err)
 	}
-	readOracle := func(label string) cephmsgr.OSDReply {
+	readOracle := func(label string) osd.Reply {
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: oracle.Size}))
+		reply, err := o.Request(call, osdObjectRequest(oracle, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: oracle.Size}))
 		if err != nil {
 			t.Fatal(label, "Go read", err)
 		}
@@ -531,7 +531,7 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 // user-namespace sync point snapshot with their OpFinishEvents
 // (tools/rbd_mirror/image_sync/SyncPointCreateRequest.cc and
 // SyncPointPruneRequest.cc).
-func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, summary map[string]any) {
+func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, r rbdMirrorReceipt, summary map[string]any) {
 	t.Helper()
 	g := r.JournalGroupSnapshot
 	if g.Image != "jpath" || g.Group != "msgr-mirror-jgroup" || g.Snapshot != "msgr-mirror-jgsnap" || g.SourceImageID == "" || !slices.Contains(g.Features, "journaling") ||
@@ -689,7 +689,7 @@ func decodeRBDMirrorJournalEvent(data []byte) (rbdMirrorJournalEvent, error) {
 
 // rbdMirrorGoObject reads one object of the mirrored pool whole through the
 // Go session to the source OSD, its stat's size and its bytes agreeing.
-func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, name string) []byte {
+func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, name string) []byte {
 	t.Helper()
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
 	if err != nil {
@@ -697,8 +697,8 @@ func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *cephmsgr.Client, o 
 	}
 	call, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
-	reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: name, Hash: p.Hash},
-		Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: 4 << 20}}})
+	reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: name, Hash: p.Hash},
+		Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 4 << 20}}})
 	if err != nil || len(reply.Operations) != 2 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(reply.Operations[1].Data)) {
 		t.Fatal("Go read of source object", name, err)
 	}
@@ -709,7 +709,7 @@ func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *cephmsgr.Client, o 
 // the Go session to the source OSD, the first set's four objects and any
 // later one up to the first that does not exist, and decodes their entries
 // in tag and entry order.
-func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, poolID int64, imageID string) []rbdJournalEntry {
+func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, poolID int64, imageID string) []rbdJournalEntry {
 	t.Helper()
 	var entries []rbdJournalEntry
 	for n := uint64(0); n < 8; n++ {
@@ -719,10 +719,10 @@ func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *cephmsgr.Client, o
 			t.Fatal("source journal object placement", err)
 		}
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
-		reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: name, Hash: p.Hash},
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: 1 << 20}}})
+		reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: name, Hash: p.Hash},
+			Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 1 << 20}}})
 		stop()
-		var server *cephmsgr.OSDError
+		var server *osd.Error
 		if errors.As(err, &server) && server.Code == -2 {
 			// An object of the first set may stay absent; one beyond the
 			// default splay width of 4 ends the journal.
@@ -843,7 +843,7 @@ func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
 
 // rbdMirrorGoSnapshots reads the source image's snapshot context and each
 // snapshot's record through the Go session to the source OSD.
-func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, imageID string) []rbdMirrorGoSnapshot {
+func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, imageID string) []rbdMirrorGoSnapshot {
 	t.Helper()
 	header := "rbd_header." + imageID
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", header)
@@ -854,8 +854,8 @@ func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *cephmsgr.Client,
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: header, Hash: p.Hash},
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: "rbd", Method: method, Mode: cephmsgr.OSDCallRead, MaxOutputBytes: 8192}}}})
+		reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: header, Hash: p.Hash},
+			Operations: []osd.Operation{{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: "rbd", Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}}}})
 		if err != nil || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatal("Go source", method, err)
 		}
@@ -880,12 +880,12 @@ func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *cephmsgr.Client,
 
 func TestRBDMirrorPeerWitnessRequiresSourceIdentity(t *testing.T) {
 	const daemon = "172.18.0.9"
-	osd := []rbdMirrorSession{
+	osdSessions := []rbdMirrorSession{
 		{PeerType: "client", GlobalID: 4410, Address: daemon, State: "READY", Connected: true},
 		{PeerType: "client", GlobalID: 4207, Address: "172.18.0.4", State: "READY", Connected: true},
 	}
 	peer := []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer, GlobalID: 4410}}
-	if witness := rbdMirrorPeerWitness(osd, peer, daemon); len(witness) != 1 || witness[0].GlobalID != 4410 {
+	if witness := rbdMirrorPeerWitness(osdSessions, peer, daemon); len(witness) != 1 || witness[0].GlobalID != 4410 {
 		t.Fatal("source peer session not attributed", witness)
 	}
 	for name, tc := range map[string]struct {
@@ -894,13 +894,13 @@ func TestRBDMirrorPeerWitnessRequiresSourceIdentity(t *testing.T) {
 		address string
 	}{
 		// The correct address and GlobalID under another CephX identity.
-		"other entity":       {osd, []rbdMirrorMonSession{{Entity: "client.admin", GlobalID: 4410}}, daemon},
-		"destination entity": {osd, []rbdMirrorMonSession{{Entity: "client.rbd-mirror.a", GlobalID: 4410}}, daemon},
+		"other entity":       {osdSessions, []rbdMirrorMonSession{{Entity: "client.admin", GlobalID: 4410}}, daemon},
+		"destination entity": {osdSessions, []rbdMirrorMonSession{{Entity: "client.rbd-mirror.a", GlobalID: 4410}}, daemon},
 		"zero GlobalID":      {[]rbdMirrorSession{{PeerType: "client", Address: daemon}}, []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer}}, daemon},
-		"other GlobalID":     {osd, []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer, GlobalID: 4207}}, daemon},
-		"other address":      {osd, peer, "172.18.0.5"},
-		"no address":         {osd, peer, ""},
-		"no MON session":     {osd, nil, daemon},
+		"other GlobalID":     {osdSessions, []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer, GlobalID: 4207}}, daemon},
+		"other address":      {osdSessions, peer, "172.18.0.5"},
+		"no address":         {osdSessions, peer, ""},
+		"no MON session":     {osdSessions, nil, daemon},
 		"not a client":       {[]rbdMirrorSession{{PeerType: "osd", GlobalID: 4410, Address: daemon}}, peer, daemon},
 	} {
 		if witness := rbdMirrorPeerWitness(tc.osd, tc.mons, tc.address); len(witness) != 0 {
@@ -961,7 +961,7 @@ func TestRBDMirrorJournalEventDecoding(t *testing.T) {
 	if e, err := decodeRBDMirrorJournalEvent(opFinish(7, 7, -16)); err != nil || e.Type != rbdJournalEventOpFinish || e.OpTID != 7 || e.Result != -16 {
 		t.Fatal("OpFinishEvent", e, err)
 	}
-	write := rbdJournalWriteEvent(4096, []byte("abcd"), cephmsgr.OSDTime{Seconds: 1})
+	write := rbdJournalWriteEvent(4096, []byte("abcd"), osd.Time{Seconds: 1})
 	if e, err := decodeRBDMirrorJournalEvent(write); err != nil || e.Type != rbdJournalEventWrite || e.Offset != 4096 || e.Length != 4 {
 		t.Fatal("AioWriteEvent", e, err)
 	}

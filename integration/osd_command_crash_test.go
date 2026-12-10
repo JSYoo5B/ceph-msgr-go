@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A raw OSD command and a PG command to an OSD that was SIGKILLed have one of
@@ -45,11 +47,11 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	version := cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}
-	pg := cephmsgr.OSDCommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: base.ID, MapEpoch: base.Epoch}
-	query := cephmsgr.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"query","pgid":%q}`, base.PGID))}
+	version := ceph.Command{JSON: []byte(`{"prefix":"version"}`)}
+	pg := osd.CommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: base.ID, MapEpoch: base.Epoch}
+	query := ceph.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"query","pgid":%q}`, base.PGID))}
 	forms := []string{"Command", "PGCommand"}
-	call := func(ctx context.Context, o *cephmsgr.OSDConnection, form string) (cephmsgr.OSDCommandResult, error) {
+	call := func(ctx context.Context, o *osd.Connection, form string) (osd.CommandResult, error) {
 		if form == "PGCommand" {
 			return o.PGCommand(ctx, pg, query)
 		}
@@ -58,12 +60,12 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	// The commands of the unaware side are padded, so that their one local
 	// write is told apart from acknowledgements without decoding a frame.
 	// A little over 8 KiB fits the socket buffer of a peer that is gone.
-	padded := func(ctx context.Context, o *cephmsgr.OSDConnection, form string) (cephmsgr.OSDCommandResult, error) {
+	padded := func(ctx context.Context, o *osd.Connection, form string) (osd.CommandResult, error) {
 		padding := strings.Repeat(" ", 8<<10)
 		if form == "PGCommand" {
-			return o.PGCommand(ctx, pg, cephmsgr.Command{JSON: append(append([]byte(nil), query.JSON...), padding...)})
+			return o.PGCommand(ctx, pg, ceph.Command{JSON: append(append([]byte(nil), query.JSON...), padding...)})
 		}
-		return o.Command(ctx, cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), padding...)})
+		return o.Command(ctx, ceph.Command{JSON: append(append([]byte(nil), version.JSON...), padding...)})
 	}
 	o := mutationConnection(t, c, ctx, base)
 	first, err := o.Command(ctx, version)
@@ -76,16 +78,16 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	// single command) parks every read from before the kill.
 	type side struct {
 		hold   *commandHold
-		handle *cephmsgr.OSDConnection
+		handle *osd.Connection
 	}
-	open := func(configure func(*cephmsgr.Options)) side {
+	open := func(configure func(*control.Options)) side {
 		t.Helper()
 		hold := newCommandHold(4096, daemonEndpoint(base.Address))
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		options.DialContext = hold.dialer(options.DialContext)
 		configure(&options)
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +106,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	// end the session first, after the connection had already returned its
 	// error. Should the kill not end the connection, the test's deadline
 	// reports it.
-	idle := func(options *cephmsgr.Options) {
+	idle := func(options *control.Options) {
 		options.KeepaliveInterval, options.KeepaliveTimeout = time.Hour, 2*time.Hour
 	}
 	ended := open(idle)
@@ -138,7 +140,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	for round := 0; round < 2; round++ {
 		for _, form := range forms {
 			result, err := call(ctx, ended.handle, form)
-			if !knownUnsent(result.Result, err) || errors.Is(err, cephmsgr.ErrClosed) || result.Submission.Transaction != 0 {
+			if !knownUnsent(result.Result, err) || errors.Is(err, messenger.ErrClosed) || result.Submission.Transaction != 0 {
 				t.Fatalf("%s after its session had ended was not a known-unsent refusal: %+v %v", form, result.Submission, err)
 			}
 			if !endedWithSessionCause(err, loss) {
@@ -151,7 +153,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	}
 	for _, form := range forms {
 		type outcome struct {
-			result cephmsgr.OSDCommandResult
+			result osd.CommandResult
 			err    error
 		}
 		hold := unaware[form].hold
@@ -187,7 +189,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		}
 		submission := got.result.Submission
 		_, large, _ := hold.counts()
-		if !unknownOutcome(got.result.Result, got.err) || errors.Is(got.err, cephmsgr.ErrClosed) || submission.Transaction == 0 ||
+		if !unknownOutcome(got.result.Result, got.err) || errors.Is(got.err, messenger.ErrClosed) || submission.Transaction == 0 ||
 			(form == "PGCommand") != (submission.PG != nil) || large != 1 {
 			t.Fatalf("%s admitted on a session unaware of the kill was not an unknown outcome with its transaction: %+v %v", form, submission, got.err)
 		}
@@ -212,12 +214,12 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.EnableOSD = true
 	options.DialContext = stale.dialer(options.DialContext)
-	probe, err := cephmsgr.Dial(ctx, options)
+	probe, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer probe.Close()
-	if handle, err := probe.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); err == nil {
+	if handle, err := osd.Open(ctx, probe, osd.Target{ID: base.ID, Address: base.Address}); err == nil {
 		handle.Close()
 		t.Fatal("the target of the killed incarnation was admitted by the restarted OSD")
 	} else if !refusedBeforeSubmission(err) {
@@ -227,13 +229,13 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		dials, _, _ := stale.counts()
 		t.Logf("the target of the killed incarnation %s (restarted at %s, same endpoint %v, connections %d): refused: %v", base.Address, fresh.Address, sameEndpoint, dials, err)
 	}
-	if handle, err := probe.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address}); err != nil {
+	if handle, err := osd.Open(ctx, probe, osd.Target{ID: fresh.ID, Address: fresh.Address}); err != nil {
 		t.Fatal("the restarted incarnation's target did not open after the stale refusal", err)
 	} else if result, err := handle.Command(ctx, version); err != nil || string(result.Data) != string(first.Data) {
 		t.Fatal("the restarted incarnation's target did not answer", err)
 	}
 	// The old handles stay failed after the restart.
-	for _, handle := range []*cephmsgr.OSDConnection{ended.handle, unaware["Command"].handle} {
+	for _, handle := range []*osd.Connection{ended.handle, unaware["Command"].handle} {
 		if result, err := handle.Command(ctx, version); !knownUnsent(result.Result, err) {
 			t.Fatal("an old connection silently recovered", err)
 		}
@@ -270,12 +272,12 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		// growth). 4 KiB blocks are bounded by osd_bench_small_size_max_iops
 		// (100 by default, 12 MiB per bench). The limit is raised in the
 		// target daemon's runtime configuration only; the restart drops it.
-		if r, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"config set","var":"osd_bench_small_size_max_iops","val":["100000"]}`)}); err != nil || r.Code != 0 {
+		if r, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"config set","var":"osd_bench_small_size_max_iops","val":["100000"]}`)}); err != nil || r.Code != 0 {
 			t.Fatal("raise the bench limit", err)
 		}
-		bench := cephmsgr.Command{JSON: []byte(`{"prefix":"bench","count":1073741824,"size":4096,"object_size":4194304,"object_num":1}`)}
+		bench := ceph.Command{JSON: []byte(`{"prefix":"bench","count":1073741824,"size":4096,"object_size":4194304,"object_num":1}`)}
 		type outcome struct {
-			result cephmsgr.OSDCommandResult
+			result osd.CommandResult
 			err    error
 		}
 		done := make(chan outcome, 1)
@@ -307,8 +309,8 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 			}
 		}()
 		r := <-done
-		var unknown *cephmsgr.OutcomeUnknownError
-		var refused *cephmsgr.CommandError
+		var unknown *messenger.OutcomeUnknownError
+		var refused *ceph.CommandError
 		switch {
 		case errors.As(r.err, &unknown) && r.result.Code == 0 && len(r.result.Data) == 0 && r.result.Submission.Transaction != 0:
 			t.Logf("%s: bench in flight for %s ended unknown (transaction %d): %v", action, time.Since(started).Round(time.Millisecond), r.result.Submission.Transaction, r.err)
@@ -321,7 +323,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		fresh := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true}).Placement
 		current = adoptMutationPlacement(t, current, fresh)
 		n := mutationConnection(t, c, ctx, current)
-		if again, err := n.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Code != 0 {
+		if again, err := n.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Code != 0 {
 			t.Fatal(action, "command on a new connection after restart", err)
 		}
 		n.Close()

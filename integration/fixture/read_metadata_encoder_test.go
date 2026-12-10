@@ -22,7 +22,7 @@ func TestReadMetadataNativeProofsMatchStoredSegments(t *testing.T) {
 	} {
 		spec := tc.spec
 		t.Run(tc.receipt, func(t *testing.T) {
-			raw, err := os.ReadFile("../../internal/osd/testdata/" + tc.receipt)
+			raw, err := os.ReadFile("../../internal/proto/osd/testdata/" + tc.receipt)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,7 +50,7 @@ func TestReadMetadataNativeProofsMatchStoredSegments(t *testing.T) {
 			for _, name := range spec.names {
 				fixture := proof["fixtures"].(map[string]any)[name].(map[string]any)
 				for _, segment := range []string{"header", "front", "data"} {
-					raw, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+					raw, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 					if err != nil {
 						t.Fatal(err)
 					}

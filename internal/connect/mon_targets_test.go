@@ -1,16 +1,15 @@
 package connect
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"slices"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestMonitorTargetsPreferHealthyAdmittedTarget(t *testing.T) {
 	seed := "192.0.2.1:3300"
-	learned := []msgr.Address{
+	learned := []ceph.Address{
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
 		{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[2001:db8::3]:3300"), ScopeID: 4},
 	}

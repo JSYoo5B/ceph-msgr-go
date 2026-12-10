@@ -3,10 +3,10 @@ package integration_test
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration sends
@@ -69,26 +69,26 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		t.Fatal("the subject's primary is not on data shard 0 of four", route)
 	}
 	var disable []func()
-	for _, osd := range route.Acting {
-		disable = append(disable, enableReadErrors(t, ctx, osd))
+	for _, osdID := range route.Acting {
+		disable = append(disable, enableReadErrors(t, ctx, osdID))
 	}
 	parity := route.Acting[2:]
 	o := mutationConnection(t, r.c, ctx, route)
 	defer o.Close()
 
 	t.Run("data-shard-eio-decoded", func(t *testing.T) {
-		for _, osd := range parity {
-			if n := ecSubreads(t, ctx, osd, object); n != 0 {
-				t.Fatalf("parity osd.%d already holds %d sub-reads of the head", osd, n)
+		for _, osdID := range parity {
+			if n := ecSubreads(t, ctx, osdID, object); n != 0 {
+				t.Fatalf("parity osd.%d already holds %d sub-reads of the head", osdID, n)
 			}
 		}
 		injectDataError(t, ctx, route.Acting[1], object, 1)
 		ops := []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}
 		reply, err := o.Request(ctx, r.request(route, opsOf(ops)...))
 		asked := 0
-		for _, osd := range parity {
-			n := ecSubreads(t, ctx, osd, object)
-			t.Logf("parity osd.%d holds %d sub-reads of the head after the Go read", osd, n)
+		for _, osdID := range parity {
+			n := ecSubreads(t, ctx, osdID, object)
+			t.Logf("parity osd.%d holds %d sub-reads of the head after the Go read", osdID, n)
 			asked += n
 		}
 		if asked == 0 {
@@ -98,7 +98,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		t.Logf("Go %s; native aggregate %d", rcSummary(ops, reply), native.Native.Aggregate)
 		checkReadCompound(t, "data-shard-eio", ops, 0, -1, model, reply, err, native)
 	})
-	var failed cephmsgr.OSDReply
+	var failed osd.Reply
 	t.Run("three-shard-eio-mid-vector", func(t *testing.T) {
 		injectDataError(t, ctx, route.Acting[0], object, 0)
 		injectDataError(t, ctx, route.Acting[2], object, 2)
@@ -107,8 +107,8 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		native := nativeReadCompoundRun(t, ctx, 1, object, ops)
 		failed = reply
 		t.Logf("Go %s; native aggregate %d", rcSummary(ops, reply), native.Native.Aggregate)
-		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -5 || reply.Code != -5 || native.Native.Aggregate != -5 {
 			t.Fatalf("want a known aggregate -EIO in Go and natively, got Go %d (%v), native %d", reply.Code, err, native.Native.Aggregate)
 		}

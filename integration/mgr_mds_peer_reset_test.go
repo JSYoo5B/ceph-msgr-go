@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -48,12 +49,12 @@ type mgrPeerMDSReceipt struct {
 }
 
 // mgrPeerMDS requests one action of the control and returns its receipt.
-func mgrPeerMDS(ctx context.Context, control, label string, args ...string) (mgrPeerMDSReceipt, error) {
+func mgrPeerMDS(ctx context.Context, controlDir, label string, args ...string) (mgrPeerMDSReceipt, error) {
 	var receipt mgrPeerMDSReceipt
-	if err := testcluster.RequestControl(ctx, control, "mgr-peer-mds", "mgr-peer-mds-completed", append([]string{label}, args...)...); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "mgr-peer-mds", "mgr-peer-mds-completed", append([]string{label}, args...)...); err != nil {
 		return receipt, err
 	}
-	data, err := os.ReadFile(filepath.Join(control, "mgr-peer-mds.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mgr-peer-mds.json"))
 	if err != nil {
 		return receipt, err
 	}
@@ -180,21 +181,21 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds and removes an owned MDS filesystem; fails over, stops and restarts the stock MGRs
 func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Minute)
 	defer cancel()
-	if _, admitted := mgrDaemonDump(t, ctx, control, "mds-reset-admission"); !admitted {
+	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "mds-reset-admission"); !admitted {
 		t.Skip("failing over the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
-	if answer, err := mgrPeerMDS(ctx, control, "mds-admission", "admission"); err != nil || !answer.Admitted {
+	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-admission", "admission"); err != nil || !answer.Admitted {
 		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,13 +218,13 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	time.Sleep(3 * time.Second)
 
 	// The observer's positive control runs before any MDS exists.
-	if base.ConnectionMode == cephmsgr.CRCMode {
-		resetSpecimen(t, ctx, control, admin, base)
+	if base.ConnectionMode == messenger.CRCMode {
+		resetSpecimen(t, ctx, controlDir, admin, base)
 	} else {
-		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")
+		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is daemon/mgr's TestCephMgrSecureResetSpecimenIntegration")
 	}
 
-	started, err := mgrPeerMDS(ctx, control, "mds-start", "start")
+	started, err := mgrPeerMDS(ctx, controlDir, "mds-start", "start")
 	finished := false
 	defer func() {
 		if finished {
@@ -231,7 +232,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 4*time.Minute)
 		defer stop()
-		receipt, err := mgrPeerMDS(cleanup, control, "mds-finish-deferred", "finish")
+		receipt, err := mgrPeerMDS(cleanup, controlDir, "mds-finish-deferred", "finish")
 		if err != nil || receipt.Error != "" || !receipt.Cleanup.Confirmed {
 			t.Errorf("owned filesystem cleanup: %v %+v", err, receipt)
 		}
@@ -249,7 +250,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 		// The control refuses an injection after finish; the injection was
 		// already cleared then (the transport cut clears it itself).
 		if !finished {
-			if receipt, err := mgrPeerMDS(cleanup, control, "mds-inject-cleanup", "inject", "0"); err != nil || receipt.Error != "" {
+			if receipt, err := mgrPeerMDS(cleanup, controlDir, "mds-inject-cleanup", "inject", "0"); err != nil || receipt.Error != "" {
 				t.Error("clear the MDS socket failure injection:", err, receipt.Error)
 			}
 		}
@@ -274,7 +275,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	spec := mdsPairSpec(mdsName)
 	inject := func(label string, period int) {
 		t.Helper()
-		receipt, err := mgrPeerMDS(ctx, control, label, "inject", strconv.Itoa(period))
+		receipt, err := mgrPeerMDS(ctx, controlDir, label, "inject", strconv.Itoa(period))
 		if err != nil || receipt.Error != "" || receipt.Inject == nil || receipt.Inject.Code != 0 || receipt.Inject.Value != uint64(period) {
 			t.Fatalf("%s socket failure injection %s: %v %+v", who, label, err, receipt)
 		}
@@ -284,7 +285,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	mgrNames := []string{}
 	cell := func(label string, fault func(before nativeMgrDump) (nativeMgrDump, time.Time)) {
 		t.Helper()
-		before := waitMgrDump(t, ctx, control, label+"-before", func(d nativeMgrDump) bool { return d.Available && d.ActiveGID != 0 })
+		before := waitMgrDump(t, ctx, controlDir, label+"-before", func(d nativeMgrDump) bool { return d.Available && d.ActiveGID != 0 })
 		fsBefore, _ := fsMap(label + "-fsmap-before")
 		after, since := fault(before)
 		endpoint := v2Endpoint(t, after.ActiveAddrs.Addrvec)
@@ -299,8 +300,8 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Minute)
 		var pair pairSession
 		for attempt := 1; ; attempt++ {
-			mdsLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mds-%d", label, attempt), "mds", mdsName, endpoint)
-			mgrLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mgr-%d", label, attempt), "mgr", after.ActiveName, mdsEndpoint)
+			mdsLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-mds-%d", label, attempt), "mds", mdsName, endpoint)
+			mgrLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-mgr-%d", label, attempt), "mgr", after.ActiveName, mdsEndpoint)
 			var err error
 			if pair, err = freshPair(mdsLog, mgrLog, since, after.ActiveGID, spec); err == nil {
 				break
@@ -329,7 +330,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 		inject("mds-transport-cut-on", 10)
 		var cut time.Time
 		for deadline := time.Now().Add(3 * time.Minute); ; {
-			log := mgrHandshakeLog(t, ctx, control, "mds-transport-cut-inject", "mds", mdsName, endpoint)
+			log := mgrHandshakeLog(t, ctx, controlDir, "mds-transport-cut-inject", "mds", mdsName, endpoint)
 			if at, conn, ok := injectedCut(log, activated); ok {
 				cut = at
 				t.Logf("mds-transport-cut: socket failure injected on %s connection %s to %s at %s, then a fault on that connection", who, conn, endpoint, at.UTC().Format(time.RFC3339Nano))
@@ -341,7 +342,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 			time.Sleep(2 * time.Second)
 		}
 		inject("mds-transport-cut-off", 0)
-		after, _ := mgrDaemonDump(t, ctx, control, "mds-transport-cut-after")
+		after, _ := mgrDaemonDump(t, ctx, controlDir, "mds-transport-cut-after")
 		if after.ActiveGID != before.ActiveGID || !sameAddrvec(after.ActiveAddrs.Addrvec, before.ActiveAddrs.Addrvec) {
 			t.Fatalf("mds-transport-cut changed the MgrMap: %+v -> %+v", before, after)
 		}
@@ -354,7 +355,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 		defer stop()
 		for name, down := range stopped {
 			if down {
-				if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", name); err != nil {
+				if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", name); err != nil {
 					t.Error("restart stock MGR", name, err)
 				}
 			}
@@ -364,11 +365,11 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	// 2. Active-GID change: the standby takes over.
 	cell("mds-active-change", func(before nativeMgrDump) (nativeMgrDump, time.Time) {
 		if len(before.Standbys) == 0 {
-			before = waitMgrDump(t, ctx, control, "mds-active-change-standby", func(d nativeMgrDump) bool { return d.Available && len(d.Standbys) > 0 })
+			before = waitMgrDump(t, ctx, controlDir, "mds-active-change-standby", func(d nativeMgrDump) bool { return d.Available && len(d.Standbys) > 0 })
 		}
 		since := time.Now().Truncate(time.Millisecond)
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": before.ActiveName})
-		return waitMgrDump(t, ctx, control, "mds-active-change-after", func(d nativeMgrDump) bool {
+		return waitMgrDump(t, ctx, controlDir, "mds-active-change-after", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveGID != before.ActiveGID && d.ActiveName != before.ActiveName
 		}), since
 	})
@@ -376,28 +377,28 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	// 3. Restarted listener: the active MGR container restarts while the
 	// other MGR is stopped and failed out.
 	cell("mds-listener-restart", func(before nativeMgrDump) (nativeMgrDump, time.Time) {
-		other := waitMgrDump(t, ctx, control, "mds-listener-restart-standby", func(d nativeMgrDump) bool {
+		other := waitMgrDump(t, ctx, controlDir, "mds-listener-restart-standby", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveGID == before.ActiveGID && len(d.Standbys) > 0
 		}).Standbys[0].Name
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", other); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", other); err != nil {
 			t.Fatal("stop standby MGR", other, err)
 		}
 		stopped[other] = true
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": other})
-		waitMgrDump(t, ctx, control, "mds-listener-restart-alone", func(d nativeMgrDump) bool { return len(d.Standbys) == 0 })
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", before.ActiveName); err != nil {
+		waitMgrDump(t, ctx, controlDir, "mds-listener-restart-alone", func(d nativeMgrDump) bool { return len(d.Standbys) == 0 })
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", before.ActiveName); err != nil {
 			t.Fatal("stop active MGR", before.ActiveName, err)
 		}
 		stopped[before.ActiveName] = true
 		since := time.Now().Truncate(time.Millisecond)
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", before.ActiveName); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", before.ActiveName); err != nil {
 			t.Fatal("start active MGR", before.ActiveName, err)
 		}
 		stopped[before.ActiveName] = false
-		after := waitMgrDump(t, ctx, control, "mds-listener-restart-after", func(d nativeMgrDump) bool {
+		after := waitMgrDump(t, ctx, controlDir, "mds-listener-restart-after", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveName == before.ActiveName && d.ActiveGID != before.ActiveGID
 		})
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", other); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", other); err != nil {
 			t.Fatal("restart standby MGR", other, err)
 		}
 		stopped[other] = false
@@ -406,10 +407,10 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 
 	// No resume event anywhere in either log of the MDS pair, and none on a
 	// connection whose peer the log never named.
-	mdsLog := mgrHandshakeLog(t, ctx, control, "stock-mds-all", "mds", mdsName, pairEndpoints...)
+	mdsLog := mgrHandshakeLog(t, ctx, controlDir, "stock-mds-all", "mds", mdsName, pairEndpoints...)
 	unnamed := mdsLog.absent(t, "stock MDS pair", resumeKinds...)
 	for _, name := range mgrNames {
-		mgrLog := mgrHandshakeLog(t, ctx, control, "stock-mgr-mds-all-"+name, "mgr", name, mdsEndpoint)
+		mgrLog := mgrHandshakeLog(t, ctx, controlDir, "stock-mgr-mds-all-"+name, "mgr", name, mdsEndpoint)
 		n := mgrLog.absent(t, "stock MDS pair", resumeKinds...)
 		t.Logf("mgr.%s: %d processes, %d identification exchanges with %s, no resume event; %d events on connections that never named a peer, none of a resume kind", name, len(mgrLog.Processes), len(mgrLog.kinds("client_ident_received")), who, n)
 	}
@@ -418,7 +419,7 @@ func TestCephMgrMDSPeerResetIntegration(t *testing.T) {
 	finished = true
 	cleanup, stop := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer stop()
-	receipt, err := mgrPeerMDS(cleanup, control, "mds-finish", "finish")
+	receipt, err := mgrPeerMDS(cleanup, controlDir, "mds-finish", "finish")
 	if err != nil || receipt.Error != "" || !receipt.Cleanup.Confirmed {
 		t.Fatalf("owned filesystem cleanup: %v %+v", err, receipt)
 	}

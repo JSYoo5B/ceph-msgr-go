@@ -12,7 +12,7 @@ import (
 )
 
 func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
-	data, err := os.ReadFile("../../internal/osd/testdata/mutation-native-provenance.json")
+	data, err := os.ReadFile("../../internal/proto/osd/testdata/mutation-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	for name, value := range receipt["fixtures"].(map[string]any) {
 		fixture := value.(map[string]any)
 		for _, segment := range []string{"header", "front", "data"} {
-			h, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+			h, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 			if err != nil {
 				t.Fatal(err)
 			}

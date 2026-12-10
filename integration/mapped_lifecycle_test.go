@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -30,17 +32,17 @@ func testMappedAddressLifecycle(t *testing.T) {
 	options.ConnectTimeout = 5 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
 	seedFault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("mapped lifecycle authentication", err)
 	}
 	t.Cleanup(func() { c.Close() })
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		command, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: command})
+		result, err := target.call(ctx, ceph.Command{JSON: command})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatalf("initial mapped %s: code=%d dataBytes=%d err=%v", target.prefix, result.Code, len(result.Data), err)
 		}
@@ -49,9 +51,9 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
 		t.Fatal("mapped lifecycle did not establish MON/MGR sessions", initial)
 	}
-	checkMapped := func(stage string, state cephmsgr.State) {
+	checkMapped := func(stage string, state control.State) {
 		t.Helper()
-		if state.Closed || state.FSID != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
+		if state.Closed || state.FSID.String() != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
 			t.Fatal(stage, "lost authenticated cluster/client identity", state)
 		}
 		mappedOracleEndpoints(t, stage+" MON", state.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")
@@ -70,7 +72,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 			deadline = previous.MgrTicket.Expires
 		}
 		renew, stop := context.WithDeadline(ctx, deadline)
-		state := waitClientState(t, c, renew, func(s cephmsgr.State) bool {
+		state := waitClientState(t, c, renew, func(s control.State) bool {
 			checkMapped("renewal", s)
 			return s.Monitor.Ready && s.Manager.Ready && s.Manager.Available && s.AuthTicket.Expires.After(previous.AuthTicket.Expires) && s.MgrTicket.Expires.After(previous.MgrTicket.Expires)
 		})
@@ -94,7 +96,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err := seedFault.interrupt(); err != nil {
 		t.Fatal("inject mapped client MON TCP connection loss", err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkMapped("learned MON recovery", s)
 		_, peerRole, err := testcluster.SplitPeer(s.Monitor.Endpoint)
 		return s.Monitor.Ready && err == nil && (peerRole == "mon.b" || peerRole == "mon.c")
@@ -111,7 +113,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	observerOptions := options
 	observerOptions.Monitors = strings.Split(os.Getenv("CEPH_MSGR_MONITORS"), ",")
 	observerOptions.DialContext = nil // Independent default dialer has no client fault.
-	observer, err := cephmsgr.Dial(ctx, observerOptions)
+	observer, err := control.Dial(ctx, observerOptions)
 	if err != nil {
 		t.Fatal("independent mapped observer authentication", err)
 	}
@@ -121,18 +123,18 @@ func testMappedAddressLifecycle(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": beforeTakeover.Manager.Name})
 	// Submit this mutation exactly once; never retry an uncertain outcome.
-	result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only mapped MGR fail", result.Code, err)
 	}
-	replacement := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	replacement := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkMapped("MGR takeover", s)
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.MapEpoch > beforeTakeover.Manager.MapEpoch && s.Manager.GlobalID != beforeTakeover.Manager.GlobalID && s.Manager.Name != beforeTakeover.Manager.Name
 	})
 	if replacement.Manager.Ready {
 		t.Fatal("advertised mapped replacement MGR was connected before lazy setup", replacement)
 	}
-	result, err = observer.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	result, err = observer.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	var server struct {
 		Epoch     uint32 `json:"epoch"`
 		GlobalID  uint64 `json:"active_gid"`
@@ -142,7 +144,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &server) != nil || !server.Available || server.Epoch <= beforeTakeover.Manager.MapEpoch || server.GlobalID == 0 || server.GlobalID == beforeTakeover.Manager.GlobalID || server.Name == beforeTakeover.Manager.Name {
 		t.Fatal("independent mapped MgrMap query did not confirm takeover", result.Code, err, server)
 	}
-	replacement = waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	replacement = waitClientState(t, c, ctx, func(s control.State) bool {
 		checkMapped("confirmed MGR takeover", s)
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.MapEpoch >= server.Epoch && s.Manager.GlobalID == server.GlobalID && s.Manager.Name == server.Name
 	})
@@ -166,7 +168,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 		t.Fatal("close mapped lifecycle client", err)
 	}
 	closed := c.Snapshot()
-	if !closed.Closed || closed.Monitor.Ready || closed.Manager.Ready || closed.FSID != fsid || closed.GlobalID != initial.GlobalID || closed.AuthRejection != nil || closed.Manager.GlobalID != final.Manager.GlobalID {
+	if !closed.Closed || closed.Monitor.Ready || closed.Manager.Ready || closed.FSID.String() != fsid || closed.GlobalID != initial.GlobalID || closed.AuthRejection != nil || closed.Manager.GlobalID != final.Manager.GlobalID {
 		t.Fatal("closed mapped lifecycle lost metadata or retained readiness", closed)
 	}
 	mappedOracleEndpoints(t, "closed MON", closed.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")
@@ -174,8 +176,8 @@ func testMappedAddressLifecycle(t *testing.T) {
 	closedWait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *cephmsgr.OutcomeUnknownError
-		if err := wait(closedWait); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if err := wait(closedWait); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("closed mapped readiness lost known non-execution", err)
 		}
 	}

@@ -24,7 +24,7 @@ var retainedToolDigests = map[string]string{
 	checksumEncoderSpec.driver:  "deb6c20da9be732ce95542bd41c79aa8c7112d16b4f551c44176fa82b08cdd44",
 }
 
-// retainedToolReceipts lists, per receipt under internal/osd/testdata, which
+// retainedToolReceipts lists, per receipt under internal/proto/osd/testdata, which
 // tool files it records at their retained digest. The set is closed: the
 // audit below rejects any other receipt that names a retained digest.
 var retainedToolReceipts = map[string][]string{
@@ -84,7 +84,7 @@ func TestRetainedToolDigestsStayBoundToTheirReceipts(t *testing.T) {
 			t.Fatal("retained digest equals the current tool file; the pin no longer documents an earlier revision", file)
 		}
 	}
-	paths, err := filepath.Glob("../../internal/osd/testdata/*.json")
+	paths, err := filepath.Glob("../../internal/proto/osd/testdata/*.json")
 	if err != nil {
 		t.Fatal(err)
 	}

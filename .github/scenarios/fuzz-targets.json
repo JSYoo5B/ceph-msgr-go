@@ -14,111 +14,111 @@
       "test": "FuzzDecrypt"
     },
     {
-      "package": "internal/maps",
+      "package": "internal/proto/maps",
       "test": "FuzzMaps"
     },
     {
-      "package": "internal/maps",
+      "package": "internal/proto/maps",
       "test": "FuzzOSDMessage"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodeCaps"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodeClientInbound"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodeClientSession"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodeCurrentMaps"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodePeerMessage"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodeReclaimReply"
     },
     {
-      "package": "internal/mds",
+      "package": "internal/proto/mds",
       "test": "FuzzDecodeTrace"
     },
     {
-      "package": "internal/msgr",
-      "test": "FuzzCompressedFrameReader"
-    },
-    {
-      "package": "internal/msgr",
-      "test": "FuzzDecodeConfig"
-    },
-    {
-      "package": "internal/msgr",
-      "test": "FuzzDecodeLog"
-    },
-    {
-      "package": "internal/msgr",
-      "test": "FuzzDecodePoolOpReply"
-    },
-    {
-      "package": "internal/msgr",
+      "package": "internal/proto/mgr",
       "test": "FuzzDecodeServiceMap"
     },
     {
-      "package": "internal/msgr",
+      "package": "internal/proto/mon",
+      "test": "FuzzDecodeConfig"
+    },
+    {
+      "package": "internal/proto/mon",
+      "test": "FuzzDecodeLog"
+    },
+    {
+      "package": "internal/proto/mon",
+      "test": "FuzzDecodePoolOpReply"
+    },
+    {
+      "package": "internal/proto/mon",
       "test": "FuzzDecodeStatfsReply"
     },
     {
-      "package": "internal/msgr",
-      "test": "FuzzFrameReader"
-    },
-    {
-      "package": "internal/msgr",
+      "package": "internal/proto/mon",
       "test": "FuzzPingReply"
     },
     {
-      "package": "internal/msgr",
-      "test": "FuzzSecureFramePlaintext"
-    },
-    {
-      "package": "internal/msgr",
-      "test": "FuzzSecureFrameReader"
-    },
-    {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzDecodeReplyV8"
     },
     {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzDecodeWatchEvent"
     },
     {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzDecodeWatchers"
     },
     {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzOmapReplyBounds"
     },
     {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzReplyDecode"
     },
     {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzSparseReadDecodeAndReply"
     },
     {
-      "package": "internal/osd",
+      "package": "internal/proto/osd",
       "test": "FuzzXattrReplyDecode"
     },
     {
-      "package": "internal/wire",
+      "package": "internal/transport",
+      "test": "FuzzCompressedFrameReader"
+    },
+    {
+      "package": "internal/transport",
+      "test": "FuzzFrameReader"
+    },
+    {
+      "package": "internal/transport",
+      "test": "FuzzSecureFramePlaintext"
+    },
+    {
+      "package": "internal/transport",
+      "test": "FuzzSecureFrameReader"
+    },
+    {
+      "package": "wire",
       "test": "FuzzDecoder"
     }
   ]

@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,8 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -70,8 +72,8 @@ func (d *nativeMDSCephFSRanksDaemon) same(o *nativeMDSCephFSRanksDaemon) bool {
 	return d != nil && o != nil && d.Name == o.Name && d.GID == o.GID && d.Rank == o.Rank && d.Incarnation == o.Incarnation && d.Endpoint == o.Endpoint && d.Nonce == o.Nonce
 }
 
-func (d *nativeMDSCephFSRanksDaemon) target(fscid, rank int32) cephmsgr.MDSTarget {
-	return cephmsgr.MDSTarget{FilesystemID: fscid, Rank: rank, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
+func (d *nativeMDSCephFSRanksDaemon) target(fscid, rank int32) mds.Target {
+	return mds.Target{FilesystemID: fscid, Rank: rank, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
 }
 
 type nativeMDSCephFSRanksTopology struct {
@@ -562,9 +564,9 @@ type ranksTakeoverEvidence struct {
 	LostPushSequence         uint64
 	Timeline                 []ranksStatusSample
 	ReconnectState           string
-	ReconnectTarget          cephmsgr.MDSTarget
-	ReconnectCaps            []cephmsgr.MDSCapReconnect
-	ReconnectRealms          []cephmsgr.MDSRealmReconnect
+	ReconnectTarget          mds.Target
+	ReconnectCaps            []mds.CapReconnect
+	ReconnectRealms          []mds.RealmReconnect
 	ReconnectStarted         time.Time
 	ReconnectAfterFireMillis int64
 	ReconnectMicros          int64
@@ -576,7 +578,7 @@ type ranksTakeoverEvidence struct {
 	OldFencing               []nativeMDSSessionsBlock
 	Rank0Before, Rank0After  *nativeMDSSession
 	Rank1Before, Rank1After  *nativeMDSSession
-	Rank1Status              [2]cephmsgr.MDSSessionStatus
+	Rank1Status              [2]mds.SessionStatus
 	Rank1Resumes             [2]uint64
 	Rank1PushDuring          uint64
 	PostReconnect            *ranksRequestEvidence
@@ -600,7 +602,7 @@ type ranksStatusSample struct {
 // standby takeover of rank 0 followed by a CephFS reconnect to the new daemon,
 // against live Tentacle daemons with native oracles. Both sessions share one
 // GlobalID and address instance. A forward resolves the call as
-// MDSRequestForwardedError without ending the session; FLUSHMSG precedes each
+// mds.RequestForwardedError without ending the session; FLUSHMSG precedes each
 // EXPORT, and EXPORT and IMPORT of one cap arrive on different connections in
 // either order.
 //
@@ -675,9 +677,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		topo.Ranks[0].Name != fresh.MDS.Name || topo.Ranks[0].GID != fresh.MDS.GID || topo.Ranks[0].Endpoint != fresh.MDS.Endpoint || topo.Ranks[0].Nonce != fresh.MDS.Nonce {
 		t.Fatal("owned multi-rank CephFS oracle, plan, identity or topology differ")
 	}
-	control := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
+	nativeControl := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-ranks", "root": "/"}
-	options := cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
+	options := mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	dirPath := "/" + plan.Directory
 
 	var (
@@ -685,15 +687,15 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		migrations []*ranksMigrationEvidence
 		takeover   ranksTakeoverEvidence
 		opens      [2]*mdsSessionEvidence
-		conns      [2]*cephmsgr.MDSConnection
-		sessions   [2]*cephmsgr.MDSSession
+		conns      [2]*mds.Connection
+		sessions   [2]*mds.Session
 		agents     = newCephFSRankedAgents()
 		lostAgents []*cephfsCapAgent
 		dials      = newRecoveryDials(false, topo.Ranks[0].Endpoint, topo.Ranks[1].Endpoint, topo.Standbys[0].Endpoint)
 		facts      = map[string]any{}
 		pushes     = map[string][2]uint64{}
 		caseTimes  = map[string]int64{}
-		realms     = map[uint64]cephmsgr.MDSSnapRealm{}
+		realms     = map[uint64]mds.SnapRealm{}
 		started    = time.Now()
 	)
 	agent := func(rank int32) *cephfsCapAgent {
@@ -729,7 +731,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			OSDDials      uint32                         `json:"osd_dials"`
 			CaseMillis    map[string]int64               `json:"case_ms"`
 			ElapsedMillis int64                          `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, opens, requests, migrations, takeover, snapshots(), facts, pushes, control.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
+		}{mdsFreshSource, oracle, opens, requests, migrations, takeover, snapshots(), facts, pushes, nativeControl.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 12<<20 {
 			err = errors.New("MDS CephFS ranks evidence exceeds bound")
@@ -763,7 +765,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	var epoch uint32
 	observe := func(t *testing.T) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		r, err := control.request(ctx, "observe", strconv.FormatUint(control.goGID, 10))
+		r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(nativeControl.goGID, 10))
 		if err != nil {
 			t.Fatal("native observation", err)
 		}
@@ -772,7 +774,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	}
 	native := func(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("native", action, args, err)
 		}
@@ -785,8 +787,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	// rank's agent. A forward is answered, when allowed, by a new request to
 	// the destination rank with the forward count the MDS reported, as the
 	// native client resends (Client::handle_client_request_forward).
-	var send func(t *testing.T, rank int32, name string, request cephmsgr.MDSRequest, forwards int) (cephmsgr.MDSReply, cephmsgr.MDSReply, cephmsgr.MDSTrace, *ranksRequestEvidence)
-	send = func(t *testing.T, rank int32, name string, request cephmsgr.MDSRequest, forwards int) (cephmsgr.MDSReply, cephmsgr.MDSReply, cephmsgr.MDSTrace, *ranksRequestEvidence) {
+	var send func(t *testing.T, rank int32, name string, request mds.Request, forwards int) (mds.Reply, mds.Reply, mds.Trace, *ranksRequestEvidence)
+	send = func(t *testing.T, rank int32, name string, request mds.Request, forwards int) (mds.Reply, mds.Reply, mds.Trace, *ranksRequestEvidence) {
 		t.Helper()
 		s := sessions[rank]
 		request.MDSMapEpoch = epoch
@@ -802,7 +804,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		waitCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 		defer stop()
 		first, err := call.Wait(waitCtx)
-		var forwarded *cephmsgr.MDSRequestForwardedError
+		var forwarded *mds.RequestForwardedError
 		if errors.As(err, &forwarded) {
 			e.ForwardedTo, e.ForwardedCount, e.MustResend, e.ForwardedMicros = forwarded.DestinationMDS, forwarded.Forward, forwarded.MustResend, time.Since(begin).Microseconds()
 			if forwarded.Transaction != call.Transaction() {
@@ -861,8 +863,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	}
 	create := func(t *testing.T, rank int32, parent uint64, name string) uint64 {
 		t.Helper()
-		first, safe, trace, e := send(t, rank, "create "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpCreate, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}, 0)
+		first, safe, trace, e := send(t, rank, "create "+name, mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: parent, Path: name}}, 0)
 		if first.Result != 0 || safe.Result != 0 || trace.Target == nil || !cephfsCreated(first.Extra, trace.Target.Ino) || trace.DentryName != name {
 			t.Fatalf("create %s differs: %+v", name, e)
 		}
@@ -877,8 +879,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	}
 	mkdir := func(t *testing.T, rank int32, parent uint64, name string) uint64 {
 		t.Helper()
-		first, safe, trace, e := send(t, rank, "mkdir "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
-			Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}, 0)
+		first, safe, trace, e := send(t, rank, "mkdir "+name, mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
+			Path: mds.FilePath{Ino: parent, Path: name}}, 0)
 		if first.Result != 0 || safe.Result != 0 || trace.Target == nil || trace.DentryName != name {
 			t.Fatalf("mkdir %s differs: %+v", name, e)
 		}
@@ -888,7 +890,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		var out [2]int64
 		for rank := range out {
 			if v := r.view(int32(rank)); v != nil {
-				if n := v.session(control.goGID); n != nil {
+				if n := v.session(nativeControl.goGID); n != nil {
 					out[rank] = n.Caps
 				}
 			}
@@ -968,9 +970,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			e.PushAfter[rank] = sessions[rank].Status().PushSequence
 			for _, m := range agent(rank).snapshot().Migrations[marks[rank]:] {
 				switch m.Op {
-				case cephmsgr.MDSCapOpExport:
+				case mds.CapOpExport:
 					e.Exports = append(e.Exports, m)
-				case cephmsgr.MDSCapOpImport:
+				case mds.CapOpImport:
 					e.Imports = append(e.Imports, m)
 				}
 			}
@@ -1045,11 +1047,11 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 	}
 
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 		o.EnableMDS, o.EnableCephFS, o.EnableOSD, o.MaxMDSConnections = true, true, false, 2
 	})
 	snapshot := client.Snapshot()
-	control.goGID = snapshot.GlobalID
+	nativeControl.goGID = snapshot.GlobalID
 	gid, cephfsNonce := snapshot.GlobalID, snapshot.AddressNonce
 	if gid == 0 || cephfsNonce == 0 {
 		t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
@@ -1070,7 +1072,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		for _, rank := range []int32{0, 1} {
 			target := topo.Ranks[rank].target(fresh.FSCID, rank)
 			var err error
-			if conns[rank], err = client.OpenMDS(ctx, target); err != nil {
+			if conns[rank], err = mds.Open(ctx, client, target); err != nil {
 				t.Fatal("open explicit MDS target of rank", rank, err)
 			}
 			if sessions[rank], err = conns[rank].OpenSession(ctx, options); err != nil {
@@ -1080,11 +1082,11 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			e := describeMDSSession(fmt.Sprintf("rank%d", rank), identity, sessions[rank])
 			opens[rank] = &e
 			status := sessions[rank].Status()
-			if status.State != cephmsgr.MDSSessionOpen || status.GlobalID != gid || status.Target != target || status.PushSequence != 0 {
+			if status.State != mds.SessionOpen || status.GlobalID != gid || status.Target != target || status.PushSequence != 0 {
 				t.Fatalf("rank %d session differs: %+v", rank, status)
 			}
-			for _, bit := range []uint{7, 9, mds.FeatureMultiReconnect, 18, 19, 20} {
-				if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
+			for _, bit := range []uint{7, 9, ceph.CephFSFeatureMultiReconnect, 18, 19, 20} {
+				if !mds.FeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 					t.Fatal("MDS OPEN lacks a feature this acceptance relies on", rank, bit)
 				}
 			}
@@ -1122,8 +1124,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		before := observe(t)
 		// Rank 0 still holds fwd's inode but not its directory fragment, and a
 		// getattr with CEPH_STAT_RSTAT needs the authority of the target.
-		first, safe, trace, resubmitted := send(t, 0, "lookup "+plan.ForwardFile+" on rank 0", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLookup, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll | cephStatRStat), Path: cephmsgr.MDSFilePath{Ino: fwdIno, Path: plan.ForwardFile}}, 1)
+		first, safe, trace, resubmitted := send(t, 0, "lookup "+plan.ForwardFile+" on rank 0", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll | cephStatRStat), Path: mds.FilePath{Ino: fwdIno, Path: plan.ForwardFile}}, 1)
 		original := requests[len(requests)-2]
 		if original.Rank != 0 || original.ForwardedTo != 1 || original.ForwardedCount != 1 || !original.MustResend || original.ResubmittedAs != resubmitted.Transaction ||
 			resubmitted.Rank != 1 || resubmitted.Forward != 1 || resubmitted.Transaction == original.Transaction {
@@ -1132,7 +1134,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if first.Result != 0 || !first.Safe || !safe.Safe || trace.Target == nil || trace.Target.Ino != targetIno || trace.DentryName != plan.ForwardFile || trace.DirInode == nil || trace.DirInode.Ino != fwdIno {
 			t.Fatalf("resubmitted lookup on rank 1 differs: %+v", resubmitted)
 		}
-		if sessions[0].Status().State != cephmsgr.MDSSessionOpen {
+		if sessions[0].Status().State != mds.SessionOpen {
 			t.Fatal("the forward ended the rank-0 session", sessions[0].Err())
 		}
 		after := observe(t)
@@ -1174,8 +1176,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		checkMigration(t, e, migInos)
 		// The rank-1 MDS recognizes Go's imported cap: a getattr there reports
 		// the same cap ID.
-		first, _, trace, re := send(t, 1, "getattr "+plan.MigrateFiles[0]+" on rank 1", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmsgr.MDSFilePath{Ino: migInos[0]}}, 0)
+		first, _, trace, re := send(t, 1, "getattr "+plan.MigrateFiles[0]+" on rank 1", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll),
+			Path: mds.FilePath{Ino: migInos[0]}}, 0)
 		imported := e.Imports[slices.IndexFunc(e.Imports, func(m cephfsMigrationEvent) bool { return m.Ino == migInos[0] })]
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != migInos[0] || trace.Target.Cap.CapID != imported.CapID {
 			t.Fatalf("rank 1 does not report the imported cap: %+v imported %d", re, imported.CapID)
@@ -1188,7 +1190,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	if !leaf("charmap_directory_on_rank_one", func(t *testing.T) {
 		cp := plan.Charmap
 		wire := ranksCharmapWireNames[cp.Entry]
-		want := cephmsgr.MDSCharmap{CaseSensitive: false, Normalization: cp.Normalization, Encoding: "utf8"}
+		want := mds.Charmap{CaseSensitive: false, Normalization: cp.Normalization, Encoding: "utf8"}
 		wantNative := nativeMDSCephFSCharmapText{CaseSensitive: "0", Normalization: cp.Normalization, Encoding: "utf8"}
 		// A charmap is set only on an empty directory, and an export pin
 		// moves only a nonempty fragment: the stock client sets the charmap
@@ -1215,7 +1217,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		// rank 1 holds a replica of it (and the fragment's authority, proven
 		// by the placement above); neither daemon forwards every request to
 		// the authority.
-		prober := ranksReplicaProber{ctx: ctx, control: control, sessions: &sessions, agent: agent, epoch: func() uint32 { return epoch }, gid: gid,
+		prober := ranksReplicaProber{ctx: ctx, control: nativeControl, sessions: &sessions, agent: agent, epoch: func() uint32 { return epoch }, gid: gid,
 			observeAfter: 10 * time.Second, limit: 60 * time.Second}
 		var placedInode [2]*nativeMDSCephFSRanksInode
 		for _, rank := range []int32{0, 1} {
@@ -1235,8 +1237,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		// Positive control: rank 0 answers with the charmap in its InodeStat
 		// and issues Fs with its filelock in sync. The reply is held, as a
 		// consumer may handle it after later pushes of the session.
-		ctl := prober.start(t, "getattr charmap directory on rank 0", 0, topo.Ranks[0].GID, cmapIno, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr,
-			Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: cmapIno}})
+		ctl := prober.start(t, "getattr charmap directory on rank 0", 0, topo.Ranks[0].GID, cmapIno, mds.Request{Op: mds.OpGetattr,
+			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cmapIno}})
 		ctl.Mask = cephStatAll
 		probes = append(probes, ctl)
 		prober.finish(t, ctl, nil)
@@ -1257,8 +1259,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		// which names a reply it has not applied, and acknowledges it once
 		// the reply is applied; before #273 it dropped the revoke, and the
 		// filelock stayed in sync->mix with every replica request waiting.
-		refused := prober.start(t, "mkdir refused in the charmap directory", 0, topo.Ranks[0].GID, cmapIno, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir,
-			Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: cmapIno, Path: "refused"}})
+		refused := prober.start(t, "mkdir refused in the charmap directory", 0, topo.Ranks[0].GID, cmapIno, mds.Request{Op: mds.OpMkdir,
+			Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: cmapIno, Path: "refused"}})
 		probes = append(probes, refused)
 		deferred := false
 		prober.finish(t, refused, func() {
@@ -1308,27 +1310,27 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 				t.Fatalf("GETATTR of the %s directory on rank %d differs: %+v", plan.Forward, rank, plain)
 			}
 		}
-		var first cephmsgr.MDSReply
+		var first mds.Reply
 		// An opt-in client's session on rank 1 creates the entry there with
 		// the consumer's wire name and the original as the alternate name.
-		optClient := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+		optClient := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 			o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap, o.EnableOSD = true, true, true, false
 		})
 		optGID := optClient.Snapshot().GlobalID
-		optConn, err := optClient.OpenMDS(ctx, topo.Ranks[1].target(fresh.FSCID, 1))
+		optConn, err := mds.Open(ctx, optClient, topo.Ranks[1].target(fresh.FSCID, 1))
 		if err != nil {
 			t.Fatal(err)
 		}
 		optMeta := maps.Clone(metadata)
 		optMeta["hostname"] = "ceph-msgr-go-" + oracle.Token[:8] + "-charmap"
-		optSession, err := optConn.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: optMeta, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		optSession, err := optConn.OpenSession(ctx, mds.SessionOptions{Metadata: optMeta, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal(err)
 		}
 		optAgent := startCephFSCapAgent(ctx, optSession)
 		optObserve := func(t *testing.T) *nativeMDSSession {
 			t.Helper()
-			r, err := control.request(ctx, "observe", strconv.FormatUint(optGID, 10))
+			r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(optGID, 10))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1337,7 +1339,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if err := checkNativeCephFSCharmapSession(optObserve(t), identity, optMeta); err != nil {
 			t.Fatal("rank 1 does not record the opt-in declaration", err)
 		}
-		optSubmit := func(t *testing.T, name string, r cephmsgr.MDSRequest) (cephmsgr.MDSReply, cephmsgr.MDSTrace) {
+		optSubmit := func(t *testing.T, name string, r mds.Request) (mds.Reply, mds.Trace) {
 			t.Helper()
 			r.MDSMapEpoch = epoch
 			call, err := optSession.Submit(ctx, r)
@@ -1365,8 +1367,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			facts["charmap_opt_in_"+name] = map[string]any{"result": first.Result, "dentry": trace.DentryName}
 			return first, trace
 		}
-		first, trace = optSubmit(t, "mkdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
-			Path: cephmsgr.MDSFilePath{Ino: cmapIno, Path: wire}, AlternateName: []byte(cp.Entry)})
+		first, trace = optSubmit(t, "mkdir", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
+			Path: mds.FilePath{Ino: cmapIno, Path: wire}, AlternateName: []byte(cp.Entry)})
 		if first.Result != 0 || trace.Target == nil || trace.DirInode == nil || trace.DirInode.Ino != cmapIno || trace.DentryName != wire || trace.Lease == nil ||
 			string(trace.Lease.AlternateName) != cp.Entry {
 			t.Fatalf("the opt-in MKDIR on rank 1 differs: result %d dentry %q", first.Result, trace.DentryName)
@@ -1398,8 +1400,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}{{0, cmapIno}, {1, subIno}} {
 			got := map[string]string{}
 			for _, name := range []string{"casesensitive", "normalization", "encoding"} {
-				first, _, _, e := send(t, q.rank, fmt.Sprintf("getvxattr ceph.dir.%s of %d on rank %d", name, q.ino, q.rank), cephmsgr.MDSRequest{Op: mds.OpGetVxattr,
-					Path: cephmsgr.MDSFilePath{Ino: q.ino}, Path2: cephmsgr.MDSFilePath{Path: "ceph.dir." + name}}, 1)
+				first, _, _, e := send(t, q.rank, fmt.Sprintf("getvxattr ceph.dir.%s of %d on rank %d", name, q.ino, q.rank), mds.Request{Op: mdsproto.OpGetVxattr,
+					Path: mds.FilePath{Ino: q.ino}, Path2: mds.FilePath{Path: "ceph.dir." + name}}, 1)
 				value, err := decodeCephFSVxattrExtra(first.Extra)
 				if first.Result != 0 || err != nil {
 					t.Fatalf("GETVXATTR ceph.dir.%s differs: %+v %v", name, e, err)
@@ -1411,7 +1413,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			}
 		}
 		for _, name := range []string{wire, ranksCharmapWireNames[cp.Seed]} {
-			if first, _ := optSubmit(t, "rmdir "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: cmapIno, Path: name}}); first.Result != 0 {
+			if first, _ := optSubmit(t, "rmdir "+name, mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: cmapIno, Path: name}}); first.Result != 0 {
 				t.Fatal("opt-in rmdir on rank 1 differs", name, first.Result)
 			}
 		}
@@ -1424,7 +1426,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		closing, stop := context.WithTimeout(ctx, 15*time.Second)
 		err = optSession.Close(closing)
 		stop()
-		if err != nil || optSession.Status().State != cephmsgr.MDSSessionClosed {
+		if err != nil || optSession.Status().State != mds.SessionClosed {
 			t.Fatal("opt-in close on rank 1 unconfirmed", err)
 		}
 		if optObserve(t) != nil {
@@ -1450,7 +1452,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}()
 		takeover.FireStarted = time.Now()
 		afterFire := func(at time.Time) int64 { return at.Sub(takeover.FireStarted).Milliseconds() }
-		if _, err := control.request(ctx, "takeover-fire"); err != nil {
+		if _, err := nativeControl.request(ctx, "takeover-fire"); err != nil {
 			t.Fatal("native MDS fail", err)
 		}
 		takeover.FireAcked = time.Now()
@@ -1462,7 +1464,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		status := lost.Status()
 		takeover.LostAfterFireMillis, takeover.ResumeError, takeover.ResumesBeforeLost = afterFire(takeover.LostAt), describeRecoveryError(lost.Err()), lostConn.Resumes()
 		takeover.LostGeneration, takeover.LostPushSequence = status.Generation, status.PushSequence
-		if status.State != cephmsgr.MDSSessionLost {
+		if status.State != mds.SessionLost {
 			t.Fatalf("rank-0 session ended %d, not Lost: %v", status.State, lost.Err())
 		}
 		previous := agent(0)
@@ -1476,7 +1478,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		var newRank0 *nativeMDSCephFSRanksDaemon
 		deadline := time.Now().Add(60 * time.Second)
 		for newRank0 == nil {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1521,13 +1523,13 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		takeover.ReconnectStarted = time.Now()
 		takeover.ReconnectAfterFireMillis = afterFire(takeover.ReconnectStarted)
-		conn, err := client.OpenMDS(ctx, takeover.ReconnectTarget)
+		conn, err := mds.Open(ctx, client, takeover.ReconnectTarget)
 		if err != nil {
 			t.Fatal("open the new rank-0 daemon", err)
 		}
 		conns[0] = conn
 		reconnectCtx, stopReconnect := context.WithTimeout(ctx, 30*time.Second)
-		session, calls, err := conn.ReconnectSession(reconnectCtx, lost, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState}, options)
+		session, calls, err := conn.ReconnectSession(reconnectCtx, lost, mds.ReconnectState{Caps: caps, Realms: realmState}, options)
 		stopReconnect()
 		takeover.ReconnectMicros, takeover.ReconnectError = time.Since(takeover.ReconnectStarted).Microseconds(), describeRecoveryError(err)
 		if err != nil {
@@ -1539,12 +1541,12 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		takeover.Reopened = &reopened
 		st := session.Status()
 		takeover.ReconnectedFrom = st.ReconnectedFrom
-		if st.State != cephmsgr.MDSSessionOpen || st.ReconnectedFrom != takeover.LostGeneration || st.GlobalID != gid || st.Target != takeover.ReconnectTarget || len(calls) != 0 {
+		if st.State != mds.SessionOpen || st.ReconnectedFrom != takeover.LostGeneration || st.GlobalID != gid || st.Target != takeover.ReconnectTarget || len(calls) != 0 {
 			t.Fatalf("reconnected rank-0 session differs: %+v", st)
 		}
 		deadline = time.Now().Add(60 * time.Second)
 		for {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1564,7 +1566,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
-		adopted, err := control.request(ctx, "takeover-adopt")
+		adopted, err := nativeControl.request(ctx, "takeover-adopt")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1587,13 +1589,13 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		takeover.Rank1Status[1], takeover.Rank1Resumes[1] = sessions[1].Status(), conns[1].Resumes()
 		takeover.Rank1PushDuring = takeover.Rank1Status[1].PushSequence - takeover.Rank1Status[0].PushSequence
-		if takeover.Rank1After.Caps != takeover.Rank1Before.Caps || takeover.Rank1Status[1].State != cephmsgr.MDSSessionOpen ||
+		if takeover.Rank1After.Caps != takeover.Rank1Before.Caps || takeover.Rank1Status[1].State != mds.SessionOpen ||
 			takeover.Rank1Status[1].Generation != takeover.Rank1Status[0].Generation || takeover.Rank1Resumes[1] != takeover.Rank1Resumes[0] {
 			t.Fatalf("the rank-1 session was affected by the rank-0 takeover: %+v %+v", takeover.Rank1Status, takeover.Rank1After)
 		}
 		// The reconnected session serves requests on the new daemon.
-		first, _, trace, re := send(t, 0, "getattr "+plan.Directory+" after takeover", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmsgr.MDSFilePath{Ino: dirIno}}, 0)
+		first, _, trace, re := send(t, 0, "getattr "+plan.Directory+" after takeover", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll),
+			Path: mds.FilePath{Ino: dirIno}}, 0)
 		takeover.PostReconnect = re
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != dirIno {
 			t.Fatalf("getattr on the new rank-0 daemon differs: %+v", re)
@@ -1609,15 +1611,15 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	// commands) sends "status" to rank 1 and to the daemon that took over
 	// rank 0; each answers as that rank with its own GID.
 	if !leaf("commands_follow_rank_targets", func(t *testing.T) {
-		monAdmin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+		monAdmin, err := control.Dial(ctx, integrationOptions(t))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer monAdmin.Close()
 		const entity = "client.ceph-msgr-ranks-commands"
-		mon := func(call context.Context, fields map[string]any) cephmsgr.Result {
+		mon := func(call context.Context, fields map[string]any) ceph.Result {
 			encoded, _ := json.Marshal(fields)
-			result, err := monAdmin.MonCommand(call, cephmsgr.Command{JSON: encoded})
+			result, err := monAdmin.MonCommand(call, ceph.Command{JSON: encoded})
 			if err != nil {
 				t.Fatal(fields["prefix"], err)
 			}
@@ -1634,26 +1636,26 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			t.Fatal("auth get-or-create output", err)
 		}
 		options := integrationOptions(t)
-		if options.Key, err = cephmsgr.ParseKey(keys[0].Key); err != nil {
+		if options.Key, err = ceph.ParseKey(keys[0].Key); err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = entity
 		options.EnableMDS, options.EnableOSD, options.EnableMDSMaps, options.MaxMDSConnections = true, false, false, 2
-		admin, err := cephmsgr.Dial(ctx, options)
+		admin, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer admin.Close()
 		for _, tc := range []struct {
 			rank   int32
-			target cephmsgr.MDSTarget
+			target mds.Target
 			gid    uint64
 		}{{0, takeover.ReconnectTarget, takeover.Standby.GID}, {1, topo.Ranks[1].target(fresh.FSCID, 1), topo.Ranks[1].GID}} {
-			conn, err := admin.OpenMDS(ctx, tc.target)
+			conn, err := mds.Open(ctx, admin, tc.target)
 			if err != nil {
 				t.Fatal("open the rank target for a command", tc.rank, err)
 			}
-			result, err := conn.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+			result, err := conn.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 			var status struct {
 				Whoami int32  `json:"whoami"`
 				ID     uint64 `json:"id"`
@@ -1678,13 +1680,13 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			}
 		}
 		unlink := func(rank int32, parent uint64, name string) {
-			first, safe, _, e := send(t, rank, "unlink "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}, 2)
+			first, safe, _, e := send(t, rank, "unlink "+name, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: parent, Path: name}}, 2)
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("unlink %s differs: %+v", name, e)
 			}
 		}
 		rmdir := func(rank int32, parent uint64, name string) {
-			first, safe, _, e := send(t, rank, "rmdir "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}, 2)
+			first, safe, _, e := send(t, rank, "rmdir "+name, mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: parent, Path: name}}, 2)
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("rmdir %s differs: %+v", name, e)
 			}
@@ -1730,7 +1732,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			closing, stop := context.WithTimeout(ctx, 15*time.Second)
 			err := sessions[rank].Close(closing)
 			stop()
-			if err != nil || sessions[rank].Status().State != cephmsgr.MDSSessionClosed || !errors.Is(sessions[rank].Err(), cephmsgr.ErrMDSSessionClosed) {
+			if err != nil || sessions[rank].Status().State != mds.SessionClosed || !errors.Is(sessions[rank].Err(), mds.ErrSessionClosed) {
 				t.Fatal("Close was not confirmed by rank", rank, err, sessions[rank].Err())
 			}
 			select {
@@ -1738,7 +1740,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("capability agent did not observe the session end on rank", rank)
 			}
-			if s := agent(rank).snapshot(); len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, cephmsgr.ErrMDSSessionClosed.Error()) {
+			if s := agent(rank).snapshot(); len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, mds.ErrSessionClosed.Error()) {
 				t.Fatal("capability agent ended with errors or unapplied pushes on rank", rank, s.Errors, s.Pending, s.EndError)
 			}
 		}

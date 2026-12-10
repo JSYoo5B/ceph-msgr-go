@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -83,12 +84,12 @@ func catalogDescription(t *testing.T, catalog commandCatalog, prefix string) cat
 	return catalogEntry{}
 }
 
-func fetchNativeCatalogs(t *testing.T, ctx context.Context, c *cephmsgr.Client, control, label string) (commandCatalog, commandCatalog) {
+func fetchNativeCatalogs(t *testing.T, ctx context.Context, c *control.Client, controlDir, label string) (commandCatalog, commandCatalog) {
 	t.Helper()
-	if err := testcluster.ControlDaemon(ctx, control, "verify", "command-descriptions", label); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "verify", "command-descriptions", label); err != nil {
 		t.Fatal("fresh native command catalog", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "command-oracle-summary.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "command-oracle-summary.json"))
 	var summary struct {
 		Label string `json:"label"`
 	}
@@ -107,7 +108,7 @@ func fetchNativeCatalogs(t *testing.T, ctx context.Context, c *cephmsgr.Client, 
 		name    string
 		catalog commandCatalog
 	}{{"mon", mon}, {"mgr", mgr}} {
-		oracle, err := os.ReadFile(filepath.Join(control, "command-oracle-"+route.name+".json"))
+		oracle, err := os.ReadFile(filepath.Join(controlDir, "command-oracle-"+route.name+".json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,9 +120,9 @@ func fetchNativeCatalogs(t *testing.T, ctx context.Context, c *cephmsgr.Client, 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated reads command catalogs, then runs mgr fail; the active MGR is not restored
 func TestCephCommandDescriptionsIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, time.Minute)
-	mon, mgr := fetchNativeCatalogs(t, ctx, c, control, "initial")
+	mon, mgr := fetchNativeCatalogs(t, ctx, c, controlDir, "initial")
 	config := catalogDescription(t, mon, "config get")
 	if config.Module != "config" || config.Permission != "r" || len(config.Signature) != 4 || config.Signature[2].Argument.Name != "who" || config.Signature[3].Argument.Name != "key" || string(config.Signature[3].Argument.Attributes["req"]) != `"false"` {
 		t.Fatal("MON config get argument description", config)
@@ -136,24 +137,24 @@ func TestCephCommandDescriptionsIntegration(t *testing.T) {
 	}
 	// Execute read-only commands using discovered prefixes and named arguments.
 	request, _ := json.Marshal(map[string]any{"prefix": config.Prefix, "who": "client.test", "key": "debug_ms"})
-	if result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: request}); err != nil || len(result.Data) == 0 {
+	if result, err := c.MonCommand(ctx, ceph.Command{JSON: request}); err != nil || len(result.Data) == 0 {
 		t.Fatal("discovered MON command", err)
 	}
 	request, _ = json.Marshal(map[string]any{"prefix": iostat.Prefix, "width": 80, "print_header": true})
-	if result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: request}); err != nil || !strings.Contains(string(result.Data), "Read IOPS") {
+	if result, err := c.MgrCommand(ctx, ceph.Command{JSON: request}); err != nil || !strings.Contains(string(result.Data), "Read IOPS") {
 		t.Fatal("discovered MGR command", err)
 	}
 	manager := c.Snapshot().Manager
 	request, _ = json.Marshal(map[string]string{"prefix": "mgr fail", "who": manager.Name})
 	// Submit this fixture mutation once. A new catalog fetch is a separate read,
 	// never automatic replay of the fail command or any uncertain command.
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: request}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: request}); err != nil {
 		t.Fatal("MGR replacement", err)
 	}
-	replacement := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	replacement := waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Manager.Available && state.Manager.GlobalID != manager.GlobalID
 	})
-	_, fresh := fetchNativeCatalogs(t, ctx, c, control, "mgr-replacement")
+	_, fresh := fetchNativeCatalogs(t, ctx, c, controlDir, "mgr-replacement")
 	_ = catalogDescription(t, fresh, "balancer status")
 	_ = catalogDescription(t, fresh, "pg stat")
 	t.Logf("fresh catalog from replacement MGR %s (global ID %d)", replacement.Manager.Name, replacement.Manager.GlobalID)

@@ -2,18 +2,19 @@ package mgrservice
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The setup admission of dialService ends when the dial returns, and the
 // handle's workers are admitted afterwards. These tests drive the two steps of
 // Open separately, so Client.Close runs exactly between them without
 // a sleep or a hook in the product.
-func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*cephmsgr.Client, *Service) {
+func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*control.Client, *Service) {
 	t.Helper()
 	c, ctx := dialClient(t, mgr)
 	svc := newService(client.Of(c), Options{Service: "svc", Daemon: daemon, DisableBeacon: true})
@@ -29,20 +30,20 @@ func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*cephmsgr.C
 	return c, svc
 }
 
-func reservedMgrServices(c *cephmsgr.Client) int {
+func reservedMgrServices(c *control.Client) int {
 	client.Of(c).Mu.Lock()
 	defer client.Of(c).Mu.Unlock()
 	return registry(client.Of(c)).services.Len()
 }
 
 func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, svc := dialedMgrService(t, mgr, "shutdown-wins")
+	peerMGR := &serviceMGR{ack: true}
+	c, svc := dialedMgrService(t, peerMGR, "shutdown-wins")
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
 	err := startServiceWorkers(client.Of(c), svc)
-	if !errors.Is(err, cephmsgr.ErrClosed) || errors.Is(err, ErrOutcomeUnknown) {
+	if !errors.Is(err, messenger.ErrClosed) || errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatal("workers were admitted after Close returned, or the refusal is not a known local close:", err)
 	}
 	select {
@@ -50,20 +51,20 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 	default:
 		t.Fatal("the refused handle is not terminal")
 	}
-	if got := svc.Err(); !errors.Is(got, cephmsgr.ErrClosed) {
+	if got := svc.Err(); !errors.Is(got, messenger.ErrClosed) {
 		t.Fatal("terminal cause of the refused handle:", got)
 	}
 	if n := reservedMgrServices(c); n != 0 {
 		t.Fatal("the refused open kept its reserved identity:", n)
 	}
-	if opens := mgr.messages(msgr.MgrOpenMessage); len(opens) != 0 {
+	if opens := peerMGR.messages(ceph.MgrOpenMessage); len(opens) != 0 {
 		t.Fatal("a registration reached the MGR:", len(opens))
 	}
 }
 
 func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, svc := dialedMgrService(t, mgr, "admission-wins")
+	peerMGR := &serviceMGR{ack: true}
+	c, svc := dialedMgrService(t, peerMGR, "admission-wins")
 	if err := startServiceWorkers(client.Of(c), svc); err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +79,13 @@ func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
 	default:
 		t.Fatal("Close returned before the admitted handle ended")
 	}
-	if got := svc.Err(); !errors.Is(got, cephmsgr.ErrClosed) {
+	if got := svc.Err(); !errors.Is(got, messenger.ErrClosed) {
 		t.Fatal("terminal cause of the handle:", got)
 	}
 	if n := reservedMgrServices(c); n != 0 {
 		t.Fatal("the closed client kept a reserved identity:", n)
 	}
-	if opens := mgr.messages(msgr.MgrOpenMessage); len(opens) != 0 {
+	if opens := peerMGR.messages(ceph.MgrOpenMessage); len(opens) != 0 {
 		t.Fatal("a registration reached the MGR:", len(opens))
 	}
 }

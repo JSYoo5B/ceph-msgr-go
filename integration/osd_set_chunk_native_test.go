@@ -206,7 +206,7 @@ func TestCephOSDSetChunkNativeIntegration(t *testing.T) {
 		}
 	}()
 	if r.Schema != 1 || r.Source != mdsFreshSource || r.Checkpoint != "set-chunk-native-v1" || !r.NativeOnly || r.ProductClaim ||
-		r.Input.Source != pools.ids[1] || r.Input.Chunk != pools.ids[2] || r.Identity.FSID != client.Snapshot().FSID || r.Identity.Epoch == 0 ||
+		r.Input.Source != pools.ids[1] || r.Input.Chunk != pools.ids[2] || r.Identity.FSID != client.Snapshot().FSID.String() || r.Identity.Epoch == 0 ||
 		r.NativeIdentity.Name != "client.test" || r.NativeIdentity.GlobalID == 0 || r.NativeAPI.RequestFlags != 0 || r.NativeAPI.WithReference != setChunkWithRef ||
 		r.NativeAPI.Symbols["set_chunk"] == "" {
 		t.Fatalf("native SET_CHUNK receipt provenance differs: %+v", r)

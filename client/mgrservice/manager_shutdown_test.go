@@ -3,13 +3,14 @@ package mgrservice
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
@@ -34,7 +35,7 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			c, err := cephmsgr.Dial(ctx, options)
+			c, err := control.Dial(ctx, options)
 			t.Cleanup(func() {
 				finishCleanup()
 				peer.Close()
@@ -83,13 +84,13 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			}
 			select {
 			case err := <-called:
-				want := cephmsgr.ErrClosed
+				want := messenger.ErrClosed
 				if kind == "service" {
 					// Service setup preserves the canceled handshake error;
 					// command setup rechecks the closed client before returning.
 					want = context.Canceled
 				}
-				var unknown *cephmsgr.OutcomeUnknownError
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, want) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
 					t.Fatal("unsubmitted MGR call lost its known closed outcome", err)
 				}

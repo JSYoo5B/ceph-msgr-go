@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,9 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // What a nonprimary data shard of an optimized erasure-coded PG holds after
@@ -501,7 +500,7 @@ func shardLogRecovered(writes []shardWrite, shards int) (shardLogState, error) {
 // readVersion sends one Go read of the whole object exactly once and requires
 // the expected bytes and the user version of the acknowledged write that
 // produced them.
-func (r *partialWriteRun) readVersion(label string, incarnation uint32, write cephmsgr.OSDReply) {
+func (r *partialWriteRun) readVersion(label string, incarnation uint32, write osd.Reply) {
 	r.t.Helper()
 	if read := r.read(label, incarnation); read.UserVersion != write.UserVersion {
 		r.t.Fatalf("%s returned user version %d; the acknowledged write's is %d", label, read.UserVersion, write.UserVersion)

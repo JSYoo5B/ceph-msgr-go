@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A watcher's exact address (from the independent native watcher list) is
@@ -20,7 +22,7 @@ import (
 //fixture:isolated adds an OSD blocklist entry before its cleanup is registered; blocklist is not in the start-state check
 func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -35,7 +37,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -67,17 +69,17 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	if modern {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	watcher, err := cephmsgr.Dial(ctx, options)
+	watcher, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer watcher.Close()
-	o, err := watcher.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := osd.Open(ctx, watcher, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
-	w, _, err := o.WatchObject(ctx, requestFor(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -92,7 +94,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		// The default expiry (one hour) applies; cleanup removes the entry.
 		fields := map[string]any{"prefix": "osd blocklist", "blocklistop": op, "addr": address}
 		encoded, _ := json.Marshal(fields)
-		_, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		_, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		return err
 	}
 	if err := blocklist(ctx, "add"); err != nil {
@@ -110,11 +112,11 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	wait, stop := context.WithTimeout(ctx, 60*time.Second)
 	event, err := w.Next(wait)
 	stop()
-	if err != nil || event.Opcode != cephmsgr.OSDWatchDisconnect || event.Cookie != w.Cookie() {
+	if err != nil || event.Opcode != osd.WatchDisconnect || event.Cookie != w.Cookie() {
 		t.Fatalf("expected a DISCONNECT for the blocklisted watch: %+v %v", event, err)
 	}
 	t.Logf("DISCONNECT %s after the blocklist", time.Since(blocked).Round(time.Millisecond))
-	if _, err := w.Next(ctx); !errors.Is(err, cephmsgr.ErrOSDWatchDisconnected) {
+	if _, err := w.Next(ctx); !errors.Is(err, osd.ErrWatchDisconnected) {
 		t.Fatal("the handle did not end after DISCONNECT", err)
 	}
 	for deadline := time.Now().Add(60 * time.Second); ; {
@@ -128,10 +130,10 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	call, stopCall := context.WithTimeout(ctx, 10*time.Second)
-	reply, err := o.Request(call, requestFor(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+	reply, err := o.Request(call, requestFor(route, osd.Operation{Code: osd.Stat}))
 	stopCall()
-	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var server *osd.Error
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -108 || reply.Code != -108 {
 		t.Fatal("a blocklisted client's STAT must be a known -108 (ESHUTDOWN)", reply.Code, err)
 	}

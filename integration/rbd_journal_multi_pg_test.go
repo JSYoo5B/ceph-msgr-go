@@ -3,12 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The multi-PG cells hold appends of the one Go lock owner in two PGs at
@@ -52,7 +51,7 @@ import (
 // objecter shares one messenger and so one address across all its OSD
 // sessions (librados/RadosClient.cc connect, msg/Messenger.cc
 // create_client_messenger), the subject presents one address nonce on every
-// OSD connection (cephmsgr State.AddressNonce), and the lock record's
+// OSD connection (control State.AddressNonce), and the lock record's
 // address carries it. The entry of that address covers every connection of
 // the subject: A's and B's primaries both refuse its stats with -108 once
 // their PGs have the fenced map. A new Go client of the same identity, with
@@ -362,7 +361,7 @@ type rbdJournalMultiPG struct {
 
 // rbdJournalMultiPGProbe finds an object name of the journal pool in pgid,
 // by the OSDMap, for the fenced mode's stats.
-func rbdJournalMultiPGProbe(t *testing.T, ctx context.Context, c *cephmsgr.Client, pool, token, pgid string) string {
+func rbdJournalMultiPGProbe(t *testing.T, ctx context.Context, c *control.Client, pool, token, pgid string) string {
 	t.Helper()
 	for i := 0; i < 64; i++ {
 		name := fmt.Sprintf("ceph-msgr-probe-%s-%d", token[:8], i)

@@ -36,8 +36,8 @@ class DeclarationTest(unittest.TestCase):
         self.assertEqual(list(rows[0]["params"])[-2:], ["test_run", "capabilities"])
 
     def test_explicit_selector_must_select_its_owner(self):
-        rows, problems = self.discover({"cephmsgr/x_test.go": source(
-            "//scenario:row mon-mgr.aes.t-suite test_run=^TestCeph(X|Y)Integration$ key=aes", package="cephmsgr")})
+        rows, problems = self.discover({"client/control/x_test.go": source(
+            "//scenario:row mon-mgr.aes.t-suite test_run=^TestCeph(X|Y)Integration$ key=aes", package="control")})
         self.assertEqual(problems, [])
         self.assertEqual(rows[0]["params"], {"key": "aes", "test_run": "^TestCeph(X|Y)Integration$"})
         self.assert_refused({"integration/x_test.go": source("//scenario:row a.b test_run=^TestCephYIntegration$ key=aes")},
@@ -57,7 +57,7 @@ class DeclarationTest(unittest.TestCase):
     def test_rows_are_in_identifier_order_wherever_they_are_declared(self):
         rows, problems = self.discover({
             "integration/b_test.go": source("//scenario:row osd.b key=aes", "//scenario:row osd.a key=aes"),
-            "cephmsgr/a_test.go": source("//scenario:row mon.c key=aes", test="TestCephYIntegration", package="cephmsgr"),
+            "client/control/a_test.go": source("//scenario:row mon.c key=aes", test="TestCephYIntegration", package="control"),
         })
         self.assertEqual(problems, [])
         self.assertEqual([row["id"] for row in rows], ["mon.c", "osd.a", "osd.b"])
@@ -129,14 +129,14 @@ class DeclarationTest(unittest.TestCase):
                 self.assert_refused({"integration/x_test.go": text}, message.strip())
 
     def test_duplicate_identifiers_are_refused(self):
-        _, problems = self.discover({"integration/a_test.go": source(ROW), "cephmsgr/b_test.go": source(ROW, package="cephmsgr")})
+        _, problems = self.discover({"integration/a_test.go": source(ROW), "client/control/b_test.go": source(ROW, package="control")})
         self.assertEqual(problems, ["integration/a_test.go:5: duplicate scenario identifier osd.aes.t-x, also declared at "
-                                    "cephmsgr/b_test.go:5"])
+                                    "client/control/b_test.go:5"])
 
     def test_declarations_outside_the_suites_are_strays(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, text in {"integration/x_test.go": source(ROW), "internal/osd/x_test.go": source(ROW),
+            for name, text in {"integration/x_test.go": source(ROW), "internal/proto/osd/x_test.go": source(ROW),
                                "integration/fixture/profile.go": "package main\n\n" + ROW + "\nfunc TestCephXIntegration() {}\n",
                                "integration/sub/x_test.go": source(ROW)}.items():
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -144,7 +144,7 @@ class DeclarationTest(unittest.TestCase):
             self.assertEqual(declarations.stray_declarations(root), [
                 "integration/fixture/profile.go:3: a scenario declaration outside the native suites' test files",
                 "integration/sub/x_test.go:5: a scenario declaration outside the native suites' test files",
-                "internal/osd/x_test.go:5: a scenario declaration outside the native suites' test files",
+                "internal/proto/osd/x_test.go:5: a scenario declaration outside the native suites' test files",
             ])
             self.assertEqual(list(declarations.tree_sources(root)), ["integration/x_test.go"])
 

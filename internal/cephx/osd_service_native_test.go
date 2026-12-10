@@ -6,15 +6,16 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // osdServiceExchange is one OSD-service exchange of
-// internal/msgr/testdata/osd-role-native-provenance.json: a native
+// internal/proto/osd/testdata/osd-role-native-provenance.json: a native
 // CephXTicketHandler authorizer for osd.3 under OSD service secret 7, the
 // native cephx_verify_authorizer's rounds in both modes, its first-round
 // refusals, and tickets it admits that a stock OSD judges afterwards.
@@ -30,7 +31,7 @@ type osdServiceExchange struct {
 }
 
 // osdServiceVectors loads the OSD-role provenance (written by
-// tools/osd_role_native_encoder.py, see internal/msgr) and checks its
+// tools/osd_role_native_encoder.py, see internal/proto/osd) and checks its
 // producers.
 func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 	t.Helper()
@@ -45,7 +46,7 @@ func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 		Loader       bool                       `json:"matching_native_loader_verified"`
 		Fixtures     map[string]json.RawMessage `json:"fixtures"`
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "msgr", "testdata", "osd-role-native-provenance.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "proto", "osd", "testdata", "osd-role-native-provenance.json"))
 	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("native provenance", err)
 	}
@@ -89,7 +90,7 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 		lookup := func(id uint64) (Key, bool) { return service, id == 7 }
 		for mode, m := range map[string]nativeExchangeMode{"secure": e.Secure, "crc": e.CRC} {
 			secure := mode == "secure"
-			v := NewServiceVerifier(ServiceOSD, lookup, secure)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, secure)
 			// The verifier draws the challenge, the challenge's aes256k
 			// confounder, the connection secret and the reply's confounder.
 			var confounder []byte
@@ -131,7 +132,7 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 				}
 			}
 			ticket, _ := v.Ticket()
-			if ticket.EntityType != ServiceOSD || ticket.EntityID != "3" || ticket.GlobalID != 4242 || ticket.SecretID != 7 || ticket.Caps != "allow profile osd" {
+			if ticket.EntityType != ceph.EntityTypeOSD || ticket.EntityID != "3" || ticket.GlobalID != 4242 || ticket.SecretID != 7 || ticket.Caps != "allow profile osd" {
 				t.Fatalf("%s %s: ticket %+v", name, mode, ticket)
 			}
 			if !bytes.Equal(v.ConnectionSecret(), nativeHex(t, m.ConnectionSecret)) {
@@ -160,13 +161,13 @@ func TestOSDServiceVerifierRefusalsAndAdmissionsFollowNative(t *testing.T) {
 			t.Fatal(name, "native case set")
 		}
 		for c, r := range e.Refusals {
-			v := NewServiceVerifier(ServiceOSD, lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, true)
 			if _, _, err := v.Verify(nativeHex(t, r.Authorizer)); refusalOf(t, err) != refused[c] {
 				t.Errorf("%s %s: %v", name, c, err)
 			}
 		}
 		for c, a := range e.Admitted {
-			v := NewServiceVerifier(ServiceOSD, lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, true)
 			_, done, err := v.Verify(nativeHex(t, a.Authorizer))
 			switch c {
 			case "expired", "empty_caps":

@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Native setup and read-snap selection belong only to this disposable test.
@@ -72,7 +71,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 		t.Logf("native listsnaps %s: %s", object, listing.JSON)
 	}
 	routes := map[string]osdFixtureOracle{}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -94,7 +93,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 		Seed   uint64                 `json:"seed"`
 		Snap   uint64                 `json:"snap"`
 		Native checksumNativeReceipt  `json:"native"`
-		Go     cephmsgr.OSDReply      `json:"go"`
+		Go     osd.Reply              `json:"go"`
 		After  *checksumNativeReceipt `json:"after_go,omitempty"`
 	}
 	var evidence []step
@@ -113,7 +112,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 		name string
 		kind uint8
 		seed uint64
-	}{{"CRC32C", cephmsgr.OSDChecksumCRC32C, 0xffffffff}, {"XXHASH32", cephmsgr.OSDChecksumXXHash32, 0x12345678}, {"XXHASH64", cephmsgr.OSDChecksumXXHash64, 0xfedcba9812345678}} {
+	}{{"CRC32C", osd.ChecksumCRC32C, 0xffffffff}, {"XXHASH32", osd.ChecksumXXHash32, 0x12345678}, {"XXHASH64", osd.ChecksumXXHash64, 0xfedcba9812345678}} {
 		for _, tc := range []struct {
 			name, object         string
 			snap, offset, length uint64
@@ -148,12 +147,12 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 					t.Fatal("native selected state differs from clone/head model", native)
 				}
 				route := routes[tc.object]
-				req := osdObjectRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDChecksum, Offset: tc.offset, Length: tc.length, Checksum: cephmsgr.OSDChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed}})
+				req := osdObjectRequest(route, osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: osd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed}})
 				req.ReadSnapshot = tc.snap
 				reply, err := connections[route.ID].Request(ctx, req)
 				evidence = append(evidence, step{tc.name, algorithm.kind, algorithm.seed, tc.snap, native, reply, nil})
 				if tc.code < 0 {
-					var server *cephmsgr.OSDError
+					var server *osd.Error
 					if !errors.As(err, &server) || server.Code != tc.code {
 						t.Fatal("snapshot checksum signed error differs", reply, err)
 					}

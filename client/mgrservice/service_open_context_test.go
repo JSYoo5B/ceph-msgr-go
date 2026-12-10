@@ -2,11 +2,11 @@ package mgrservice
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // Open's context governs setup and the wait for the configure push
@@ -16,8 +16,8 @@ import (
 func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 	for _, ending := range []string{"cancel", "deadline"} {
 		t.Run(ending, func(t *testing.T) {
-			mgr := &serviceMGR{ack: true, period: 1}
-			c, ctx := dialClient(t, mgr)
+			peerMGR := &serviceMGR{ack: true, period: 1}
+			c, ctx := dialClient(t, peerMGR)
 			open, cancel := context.WithCancel(ctx)
 			if ending == "deadline" {
 				cancel()
@@ -34,9 +34,9 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			<-open.Done()
 			// The beacon loop keeps running at the configured period after
 			// the open context ended.
-			after := len(mgr.messages(msgr.MgrReportMessage))
+			after := len(peerMGR.messages(ceph.MgrReportMessage))
 			clienttest.WaitFor(t, ctx, "two beacons after the open context ended", func() bool {
-				return len(mgr.messages(msgr.MgrReportMessage)) >= after+2
+				return len(peerMGR.messages(ceph.MgrReportMessage)) >= after+2
 			})
 			select {
 			case <-svc.Done():
@@ -52,11 +52,11 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			if err := svc.Report(ctx, map[string]string{"state": "up"}, nil); err != nil {
 				t.Fatal("report after the open context ended", err)
 			}
-			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 })
+			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(peerMGR.messages(ceph.MgrUpdateMessage)) == 1 })
 			if err := svc.Close(ctx); err != nil {
 				t.Fatal("close after the open context ended", err)
 			}
-			if n, connects := len(mgr.messages(msgr.MgrOpenMessage)), mgr.connects; n != 1 || connects != 1 {
+			if n, connects := len(peerMGR.messages(ceph.MgrOpenMessage)), peerMGR.connects; n != 1 || connects != 1 {
 				t.Fatalf("%d opens over %d MGR connections", n, connects)
 			}
 		})

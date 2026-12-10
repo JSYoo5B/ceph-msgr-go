@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,8 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -77,12 +78,12 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	if held != nil && held.MinFragments != 0 {
 		minFragments = held.MinFragments
 	}
-	control := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
-	target := func(d nativeMDSCephFSDaemon) cephmsgr.MDSTarget {
-		return cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
+	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	target := func(d nativeMDSCephFSDaemon) mds.Target {
+		return mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
 	}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
-	var client *cephmsgr.Client
+	var client *control.Client
 	var cut *splitCut
 	if held != nil && held.Cut != nil {
 		// The connection-loss cell dials MDS endpoints through its own cut,
@@ -90,19 +91,19 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		cut = newSplitCut(held.Cut, os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") == "crc")
 		client = splitCutClient(t, ctx, identity, key, dials, cut)
 	} else {
-		client = recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+		client = recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	}
 	snap := client.Snapshot()
-	control.goGIDs[snap.GlobalID] = true
+	nativeControl.goGIDs[snap.GlobalID] = true
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-split", "root": "/"}
-	options := cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
-	var connection *cephmsgr.MDSConnection
-	var session *cephmsgr.MDSSession
+	options := mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
+	var connection *mds.Connection
+	var session *mds.Session
 	var agent *cephfsCapAgent
 	var epoch uint32
 	var dirIno uint64
 	inodes := map[string]uint64{}
-	realms := map[uint64]cephmsgr.MDSSnapRealm{}
+	realms := map[uint64]mds.SnapRealm{}
 	results, debugOn, debugOff := "mds-cephfs-multi-reconnect-results.json", "debug-on", "debug-off"
 	if held != nil {
 		// Level 15 adds the native per-capability reconnect lines.
@@ -119,7 +120,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "facts": facts, "requests": requests, "submitted": submitted, "native": control.receipts, "native_reconnect_lines": nativeLines, "case_ms": caseTimes})
+		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "facts": facts, "requests": requests, "submitted": submitted, "native": nativeControl.receipts, "native_reconnect_lines": nativeLines, "case_ms": caseTimes})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("split reconnect evidence exceeds bound")
 		}
@@ -132,7 +133,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	})
 	req := func(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("split reconnect control", action, err)
 		}
@@ -147,7 +148,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	// submitWith reports an accepted call to accepted before it awaits the
 	// first reply, and the outcome of that wait to settled before any check
 	// on it can fail.
-	submitWith := func(t *testing.T, name string, r cephmsgr.MDSRequest, accepted func(uint64), settled func(cephmsgr.MDSReply, error)) (cephmsgr.MDSReply, cephmsgr.MDSTrace) {
+	submitWith := func(t *testing.T, name string, r mds.Request, accepted func(uint64), settled func(mds.Reply, error)) (mds.Reply, mds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		at := time.Now()
@@ -186,7 +187,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		}
 		return first, trace
 	}
-	submit := func(t *testing.T, name string, r cephmsgr.MDSRequest) (cephmsgr.MDSReply, cephmsgr.MDSTrace) {
+	submit := func(t *testing.T, name string, r mds.Request) (mds.Reply, mds.Trace) {
 		t.Helper()
 		return submitWith(t, name, r, nil, nil)
 	}
@@ -204,7 +205,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	}
 	if !leaf("retain_real_capabilities_beyond_one_frame", func(t *testing.T) {
 		var err error
-		connection, err = client.OpenMDS(ctx, target(current.MDS))
+		connection, err = mds.Open(ctx, client, target(current.MDS))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,13 +217,13 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if err := checkNativeCephFSSession(observe(t), identity, metadata); err != nil {
 			t.Fatal(err)
 		}
-		_, tr := submit(t, "split mkdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		_, tr := submit(t, "split mkdir", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
 		if tr.Target == nil {
 			t.Fatal("mkdir trace missing")
 		}
 		dirIno = tr.Target.Ino
 		for _, name := range names {
-			first, tr := submit(t, "split create "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpCreate, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
+			first, tr := submit(t, "split create "+name, mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: dirIno, Path: name}})
 			if tr.Target == nil || !cephfsCreated(first.Extra, tr.Target.Ino) {
 				t.Fatal("real create inode differs", name)
 			}
@@ -248,7 +249,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	// none.
 	getFlock := func(t *testing.T, name string, l *splitHeldLock) cephfsFilelock {
 		t.Helper()
-		first, _ := submit(t, name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetFileLock, Path: cephmsgr.MDSFilePath{Ino: l.Ino}, Args: heldLockGetTest(l.rule())})
+		first, _ := submit(t, name, mds.Request{Op: mds.OpGetFileLock, Path: mds.FilePath{Ino: l.Ino}, Args: heldLockGetTest(l.rule())})
 		got, err := cephfsDecodeFilelock(first.Extra)
 		_, still := held.fileLocks(l.Member)
 		var stillHeld []heldLock
@@ -267,16 +268,16 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		facts["held_flock"] = held
 		if !leaf("hold_flock_on_split_member", func(t *testing.T) {
 			// The create handles of the lock files are still open read-write.
-			held.Directory, held.MDSBefore = oracle.Plan.Directory, control.mds
+			held.Directory, held.MDSBefore = oracle.Plan.Directory, nativeControl.mds
 			for _, l := range held.Locks {
 				l.File = oracle.Plan.SplitFiles[l.Member]
 				l.Ino, l.Lock = inodes[l.File], l.filelock(snap.GlobalID)
 			}
 			for _, l := range held.Locks {
-				submitWith(t, "split flock acquire "+l.Name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, Path: cephmsgr.MDSFilePath{Ino: l.Ino}, Args: l.args(l.kind())},
-					func(tid uint64) { held.acceptFlock(l, false, tid) }, func(r cephmsgr.MDSReply, err error) { l.settleFlock(false, r, err) })
+				submitWith(t, "split flock acquire "+l.Name, mds.Request{Op: mds.OpSetFileLock, Path: mds.FilePath{Ino: l.Ino}, Args: l.args(l.kind())},
+					func(tid uint64) { held.acceptFlock(l, false, tid) }, func(r mds.Reply, err error) { l.settleFlock(false, r, err) })
 			}
-			errnos, err := splitFlockProbeAll(ctx, control, held, false)
+			errnos, err := splitFlockProbeAll(ctx, nativeControl, held, false)
 			if err != nil {
 				t.Fatal("native nonblocking probes do not see every Go lock on its split file: errnos ", errnos, ": ", err)
 			}
@@ -299,7 +300,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			t.Fatal("split session did not end after restart")
 		}
 		lost := session
-		if lost.Status().State != cephmsgr.MDSSessionLost || !describeRecoveryError(lost.Err()).SessionReset {
+		if lost.Status().State != mds.SessionLost || !describeRecoveryError(lost.Err()).SessionReset {
 			t.Fatal("split session did not become Lost with RESET", lost.Status())
 		}
 		select {
@@ -312,7 +313,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			t.Fatal(err)
 		}
 		for name, ino := range inodes {
-			if !slices.ContainsFunc(caps, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino == ino && c.PathBase == dirIno && c.Path == name }) {
+			if !slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino && c.PathBase == dirIno && c.Path == name }) {
 				t.Fatal("reconnect omitted a real held cap", name, ino)
 			}
 		}
@@ -323,7 +324,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				t.Fatal(err)
 			}
 		}
-		full, err := mds.EncodeReconnect(caps, rs, false)
+		full, err := mdsproto.EncodeReconnect(caps, rs, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -363,14 +364,14 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			// reconnect; its second large frame is refused unsent.
 			cut.arm(next.Endpoint)
 		}
-		connection, err = client.OpenMDS(ctx, target(*next))
+		connection, err = mds.Open(ctx, client, target(*next))
 		if err != nil {
 			t.Fatal(err)
 		}
 		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
-		reopened, calls, err := connection.ReconnectSession(opening, lost, cephmsgr.MDSReconnectState{MaxMessageSize: frameLimit, Caps: caps, Realms: rs}, options)
+		reopened, calls, err := connection.ReconnectSession(opening, lost, mds.ReconnectState{MaxMessageSize: frameLimit, Caps: caps, Realms: rs}, options)
 		cancel()
-		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != cephmsgr.MDSSessionOpen || reopened.Status().ReconnectedFrom != lost.Status().Generation || reopened.Status().GlobalID != snap.GlobalID {
+		if err != nil || len(calls) != 0 || reopened == nil || reopened.Status().State != mds.SessionOpen || reopened.Status().ReconnectedFrom != lost.Status().Generation || reopened.Status().GlobalID != snap.GlobalID {
 			t.Fatal("split reconnect did not OPEN without replay", err)
 		}
 		session = reopened
@@ -455,7 +456,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		return
 	}
 	if held != nil && !leaf("held_flock_restored_then_released", func(t *testing.T) {
-		held.MDSAfter = control.mds
+		held.MDSAfter = nativeControl.mds
 		if held.MDSAfter.GID == held.MDSBefore.GID || held.MDSAfter.Nonce == held.MDSBefore.Nonce || held.MDSAfter.Rank != 0 || held.MDSBefore.Rank != 0 {
 			t.Fatal("held-lock split recovery did not cross to a new rank-0 MDS incarnation", held.MDSBefore, held.MDSAfter)
 		}
@@ -474,7 +475,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		}
 		// Every lock file is probed before any check fails, so a lock that
 		// was not restored is reported beside the state of the others.
-		errnos, err := splitFlockProbeAll(ctx, control, held, true)
+		errnos, err := splitFlockProbeAll(ctx, nativeControl, held, true)
 		if err != nil {
 			t.Fatal("native nonblocking probes do not see every restored lock on its split file: errnos ", errnos, ": ", err)
 		}
@@ -486,10 +487,10 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		// One explicit unlock at a time: the native probe then acquires that
 		// file and is still refused on every file whose lock is still held.
 		for i, l := range held.Locks {
-			submitWith(t, "split flock unlock "+l.Name+" after restart", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, Path: cephmsgr.MDSFilePath{Ino: l.Ino}, Args: l.args(cephFlockUnlock)},
-				func(tid uint64) { held.acceptFlock(l, true, tid) }, func(r cephmsgr.MDSReply, err error) { l.settleFlock(true, r, err) })
+			submitWith(t, "split flock unlock "+l.Name+" after restart", mds.Request{Op: mds.OpSetFileLock, Path: mds.FilePath{Ino: l.Ino}, Args: l.args(cephFlockUnlock)},
+				func(tid uint64) { held.acceptFlock(l, true, tid) }, func(r mds.Reply, err error) { l.settleFlock(true, r, err) })
 			l.released = true
-			errnos, err := splitFlockProbeAll(ctx, control, held, true)
+			errnos, err := splitFlockProbeAll(ctx, nativeControl, held, true)
 			if err != nil {
 				t.Fatal("native probes after the explicit unlock of the ", l.Name, " lock differ: errnos ", errnos, ": ", err)
 			}
@@ -518,7 +519,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		}
 		facts["native_after"] = listing
 		for _, name := range names {
-			_, tr := submit(t, "split lookup "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLookup, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
+			_, tr := submit(t, "split lookup "+name, mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: dirIno, Path: name}})
 			if tr.Target == nil || tr.Target.Ino != inodes[name] {
 				t.Fatal("Go lookup changed native inode after split", name)
 			}
@@ -534,10 +535,10 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			if _, _, err := agent.close(inodes[name], cephFileModeRDWR); err != nil {
 				t.Fatal(err)
 			}
-			submit(t, "split unlink "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
+			submit(t, "split unlink "+name, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: dirIno, Path: name}})
 		}
-		submit(t, "split rmdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
-		native, err := control.stat(ctx, "dir")
+		submit(t, "split rmdir", mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		native, err := nativeControl.stat(ctx, "dir")
 		if err != nil || native.Exists || native.Errno != 2 {
 			t.Fatal("native split directory remained", native, err)
 		}
@@ -550,7 +551,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		closing, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err = session.Close(closing)
 		cancel()
-		if err != nil || session.Status().State != cephmsgr.MDSSessionClosed {
+		if err != nil || session.Status().State != mds.SessionClosed {
 			t.Fatal("split close unconfirmed", err)
 		}
 		if observe(t) != nil {

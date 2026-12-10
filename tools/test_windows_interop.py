@@ -100,7 +100,7 @@ class RequiredPassesTest(unittest.TestCase):
 
     def test_malformed_or_foreign_events_invalidate_otherwise_passing_run(self):
         foreign = json.loads(event("pass", REQUIRED[0]))
-        foreign["Package"] = "github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+        foreign["Package"] = "github.com/JSYoo5B/ceph-msgr-go/client/control"
         missing_package = json.loads(event("output", REQUIRED[0]))
         del missing_package["Package"]
         for invalid in ("", "not JSON", "{", "[]", "null", '"pass"',

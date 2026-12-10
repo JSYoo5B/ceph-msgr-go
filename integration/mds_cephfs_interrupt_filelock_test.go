@@ -4,17 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // This leaf observes separate safe replies to an explicit FLOCK interrupt
 // and the original acquire. The ordered barrier and local timeout do not
 // directly observe a native wait-queue entry. A stays held until B returns
 // -EINTR, excluding the grant race from the successful path.
-func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsgr.MDSConnection, s *cephmsgr.MDSSession,
+func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *mds.Connection, s *mds.Session,
 	agent *cephfsCapAgent, control *mdsCephFSControl, ino uint64, epoch uint32, facts map[string]any) {
 	t.Helper()
 	e := &pendingFlockEvidence{Source: mdsFreshSource,
@@ -29,9 +28,9 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 	copyNative := *previousNative
 	e.NativeBefore = &copyNative
 
-	request := func(name string, r cephmsgr.MDSRequest, admission context.Context) (*cephmsgr.MDSRequestCall, *pendingFlockRequest, error) {
+	request := func(name string, r mds.Request, admission context.Context) (*mds.RequestCall, *pendingFlockRequest, error) {
 		r.MDSMapEpoch = epoch
-		r.Path = cephmsgr.MDSFilePath{Ino: ino}
+		r.Path = mds.FilePath{Ino: ino}
 		step := &pendingFlockRequest{Name: name, Request: r, Selected: time.Now()}
 		e.Requests = append(e.Requests, step)
 		call, err := s.Submit(admission, r)
@@ -42,9 +41,9 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 		step.Admitted, step.Transaction = time.Now(), call.Transaction()
 		return call, step, nil
 	}
-	wait := func(call *cephmsgr.MDSRequestCall, step *pendingFlockRequest, local context.Context, safe bool) (cephmsgr.MDSReply, error) {
+	wait := func(call *mds.RequestCall, step *pendingFlockRequest, local context.Context, safe bool) (mds.Reply, error) {
 		w := pendingFlockWait{Safe: safe, Started: time.Now()}
-		var reply cephmsgr.MDSReply
+		var reply mds.Reply
 		var err error
 		if safe {
 			reply, err = call.WaitSafe(local)
@@ -69,7 +68,7 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 		step.Waits = append(step.Waits, w)
 		return reply, err
 	}
-	complete := func(name string, r cephmsgr.MDSRequest) cephmsgr.MDSReply {
+	complete := func(name string, r mds.Request) mds.Reply {
 		t.Helper()
 		call, step, err := request(name, r, ctx)
 		if err != nil {
@@ -87,7 +86,7 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 	// timeout re-waits that call; it never creates another unlock request.
 	type chosenUnlock struct {
 		selected bool
-		call     *cephmsgr.MDSRequestCall
+		call     *mds.RequestCall
 		step     *pendingFlockRequest
 		err      error
 	}
@@ -97,7 +96,7 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 		defer cancel()
 		if !choice.selected {
 			choice.selected = true
-			choice.call, choice.step, choice.err = request(name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock,
+			choice.call, choice.step, choice.err = request(name, mds.Request{Op: mds.OpSetFileLock,
 				Args: cephfsFlockArgs(cephFlockUnlock, owner)}, bounded)
 		}
 		if choice.call == nil {
@@ -110,9 +109,9 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 		return err
 	}
 	ownerB := cephFlockGoOwner + 1
-	var bCall *cephmsgr.MDSRequestCall
+	var bCall *mds.RequestCall
 	var bStep *pendingFlockRequest
-	var iCall *cephmsgr.MDSRequestCall
+	var iCall *mds.RequestCall
 	var iStep *pendingFlockRequest
 	var aAttempted, aReleased, bResolved, bGranted, bReleased, iAttempted, iResolved bool
 	agent.open(ino, cephFileModeRDWR)
@@ -167,24 +166,24 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 		e.AfterSession, e.ResumesAfter = s.Status(), conn.Resumes()
 		e.CleanupComplete = len(e.CleanupErrors) == 0 && (!aAttempted || aReleased) && (bCall == nil || bResolved) && (!bGranted || bReleased) && (!iAttempted || iResolved)
 	})
-	openedReply := complete("interrupt-flock-open", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0)})
+	openedReply := complete("interrupt-flock-open", mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0)})
 	before, err := openedReply.DecodeTrace()
 	if err != nil || before.Target == nil || before.Target.Ino != ino {
 		t.Fatal("interrupt flock OPEN omitted the owned inode", err)
 	}
 	e.BeforeInode = before.Target
 	aAttempted = true
-	complete("interrupt-flock-acquire-a", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
+	complete("interrupt-flock-acquire-a", mds.Request{Op: mds.OpSetFileLock, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
 	bArgs := cephfsFlockArgs(cephFlockExclusive, ownerB)
 	bArgs[34] = 1 // wait on conflict; only the following local wait expires.
-	bCall, bStep, err = request("interrupt-flock-acquire-b-once", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, Args: bArgs}, ctx)
+	bCall, bStep, err = request("interrupt-flock-acquire-b-once", mds.Request{Op: mds.OpSetFileLock, Args: bArgs}, ctx)
 	if err != nil {
 		t.Fatal("interrupt B Submit", err)
 	}
 	originalTID := bCall.Transaction()
 	// This reply proves progress of an application request queued after B on
 	// the same ordered writer, not direct observation of the MDS wait queue.
-	complete("interrupt-flock-getattr-barrier", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
+	complete("interrupt-flock-getattr-barrier", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
 	local, cancel := context.WithTimeout(ctx, time.Duration(e.WaitTimeoutMillis)*time.Millisecond)
 	_, err = wait(bCall, bStep, local, false)
 	cancel()
@@ -219,7 +218,7 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 	if err != nil || reply.Result != -4 || bCall.Transaction() != originalTID || reply.Transaction != originalTID {
 		t.Fatal("original B call did not return safe EINTR", reply, err)
 	}
-	query := complete("interrupt-flock-query-a-still-held", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetFileLock,
+	query := complete("interrupt-flock-query-a-still-held", mds.Request{Op: mds.OpGetFileLock,
 		Args: cephfsFlockArgs(cephFlockExclusive, ownerB)})
 	lock, err := cephfsDecodeFilelock(query.Extra)
 	if err != nil || lock != (cephfsFilelock{Client: e.GlobalID, Owner: cephFlockGoOwner, Type: cephFlockExclusive}) {
@@ -239,7 +238,7 @@ func cephfsInterruptFlockWaiter(t *testing.T, ctx context.Context, conn *cephmsg
 		p.Owner != cephFlockNativeOwner || p.ElapsedNS <= 0 || p.Before != p.After || p.Before != *e.NativeBefore {
 		t.Fatal("interrupt flock left a native conflict or changed the file", native.Native, native.Mutation)
 	}
-	afterReply := complete("interrupt-flock-getattr-after", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
+	afterReply := complete("interrupt-flock-getattr-after", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
 	after, err := afterReply.DecodeTrace()
 	e.AfterInode = after.Target
 	if err != nil || after.Target == nil || after.Target.Ino != ino || after.Target.Size != e.BeforeInode.Size ||

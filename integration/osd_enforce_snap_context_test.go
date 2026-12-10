@@ -7,14 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const enforceSnapshotName = "enforce-snap-S"
@@ -96,7 +98,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	for _, name := range heads {
 		record("native seed "+name, poolSeed(t, ctx, 1, name, "", enforceSnapshotA, nil))
 	}
-	made, err := client.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: cephmsgr.PoolSnapshotCreate, Name: enforceSnapshotName})
+	made, err := client.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: control.PoolSnapshotCreate, Name: enforceSnapshotName})
 	record("public MON pool snapshot create", made)
 	if err != nil || made.Code != 0 {
 		t.Fatal("create owned pool snapshot", err)
@@ -104,7 +106,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		clean, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		removed, err := client.PoolOp(clean, cephmsgr.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: cephmsgr.PoolSnapshotRemove, Name: enforceSnapshotName})
+		removed, err := client.PoolOp(clean, control.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: control.PoolSnapshotRemove, Name: enforceSnapshotName})
 		record("public MON pool snapshot remove", removed)
 		if err != nil || removed.Code != 0 {
 			t.Error("remove owned pool snapshot", err)
@@ -127,22 +129,22 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil || len(raw) > 512<<10 || json.Unmarshal(raw, &value) != nil {
 			t.Fatal("bounded native snapshot receipt", err)
 		}
-		if value.Schema != 1 || value.Source != mdsFreshSource || value.Identity.Source != mdsFreshSource || value.Identity.Pool != pools.ids[1] || value.Identity.Object != name || value.Identity.Snap != snap || value.Identity.FSID != client.Snapshot().FSID || value.Action != action || value.NativeEnforceFlag || value.NativeIdentity.Name != "client.test" || value.NativeIdentity.GlobalID == 0 || value.Epoch == 0 {
+		if value.Schema != 1 || value.Source != mdsFreshSource || value.Identity.Source != mdsFreshSource || value.Identity.Pool != pools.ids[1] || value.Identity.Object != name || value.Identity.Snap != snap || value.Identity.FSID != client.Snapshot().FSID.String() || value.Action != action || value.NativeEnforceFlag || value.NativeIdentity.Name != "client.test" || value.NativeIdentity.GlobalID == 0 || value.Epoch == 0 {
 			t.Fatal("native receipt identity differs", value)
 		}
 		record("native "+action+" "+name, map[string]any{"receipt": value, "sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "bytes": len(raw)})
 		return value
 	}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
 		}
 	}()
-	send := func(t *testing.T, c *cephmsgr.Client, name string, data []byte, enforce bool, snapc cephmsgr.OSDSnapContext, tick uint32) (cephmsgr.OSDReply, error) {
+	send := func(t *testing.T, c *control.Client, name string, data []byte, enforce bool, snapc osd.SnapContext, tick uint32) (osd.Reply, error) {
 		t.Helper()
 		route := poolPlace(t, ctx, 1, name, "")
-		var o *cephmsgr.OSDConnection
+		var o *osd.Connection
 		if c == client {
 			o = connections[route.ID]
 			if o == nil {
@@ -153,18 +155,18 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 			o = mutationConnection(t, c, ctx, route)
 			defer o.Close()
 		}
-		request := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
+		request := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		request.EnforceSnapContext = enforce
 		request.OrderSnapshots = true
 		request.SnapContext = snapc
-		request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000900 + tick, Nanoseconds: tick * 11}
+		request.ModificationTime = osd.Time{Seconds: 1700000900 + tick, Nanoseconds: tick * 11}
 		reply, err := o.Request(ctx, request)
 		text := ""
 		if err != nil {
 			text = err.Error()
 		}
 		record("Go WRITEFULL "+name, map[string]any{"request": request, "reply": reply, "error": text, "route": route})
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		expectedSeed := route.Hash
 		if request.Placement != nil {
 			expectedSeed = request.Placement.PG.Seed
@@ -174,15 +176,15 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		}
 		return reply, err
 	}
-	requireSuccess := func(t *testing.T, r cephmsgr.OSDReply, err error) {
+	requireSuccess := func(t *testing.T, r osd.Reply, err error) {
 		t.Helper()
-		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&uint64(cephmsgr.OSDReplyOnDisk) == 0 {
+		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&uint64(osd.ReplyOnDisk) == 0 {
 			t.Fatal("expected known ONDISK write", r.Code, err)
 		}
 	}
-	requireRefusal := func(t *testing.T, r cephmsgr.OSDReply, err error, code int32) {
+	requireRefusal := func(t *testing.T, r osd.Reply, err error, code int32) {
 		t.Helper()
-		var remote *cephmsgr.OSDError
+		var remote *osd.Error
 		if !errors.As(err, &remote) || remote.Code != code || r.Code != code || len(r.Operations) != 1 || r.Operations[0].Result != code && r.Operations[0].Result != 0 {
 			t.Fatal("raw signed server refusal differs", code, r.Code, err)
 		}
@@ -212,7 +214,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	baseline := map[string]enforceSnapNative{}
 	if !t.Run("ordinary_empty_context_uses_pool_snapshot", func(t *testing.T) {
 		for _, name := range heads {
-			r, err := send(t, client, name, enforceSnapshotB, false, cephmsgr.OSDSnapContext{}, 1)
+			r, err := send(t, client, name, enforceSnapshotB, false, osd.SnapContext{}, 1)
 			requireSuccess(t, r, err)
 			n := native(t, "observe", name)
 			checkClone(t, n)
@@ -231,14 +233,14 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 			t.Fatal("native ordinary control differs")
 		}
 		before := n
-		r, err := send(t, client, controlHead, enforceSnapshotC, false, cephmsgr.OSDSnapContext{}, 3)
+		r, err := send(t, client, controlHead, enforceSnapshotC, false, osd.SnapContext{}, 3)
 		requireSuccess(t, r, err)
 		n = native(t, "observe", controlHead)
 		checkClone(t, n)
 		if r.UserVersion != n.Head.Version || n.Head.Version <= before.Head.Version || !bytes.Equal(n.Head.Data, enforceSnapshotC) || n.Head.Seconds != 1700000903 || n.Head.Nanos != 33 || !reflect.DeepEqual(n.Snapshot, baseline[controlHead].Snapshot) {
 			t.Fatal("Go ordinary control differs")
 		}
-		r, err = send(t, client, enforcedHead, enforceSnapshotC, true, cephmsgr.OSDSnapContext{}, 4)
+		r, err = send(t, client, enforcedHead, enforceSnapshotC, true, osd.SnapContext{}, 4)
 		requireRefusal(t, r, err, -85)
 		n = native(t, "observe", enforcedHead)
 		if !reflect.DeepEqual(n.Head, baseline[enforcedHead].Head) || !reflect.DeepEqual(n.Snapshot, baseline[enforcedHead].Snapshot) || !reflect.DeepEqual(n.List, baseline[enforcedHead].List) {
@@ -248,7 +250,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		return
 	}
 	if !t.Run("explicit_current_context_commits_and_readonly_refusal_preserves_state", func(t *testing.T) {
-		r, err := send(t, client, enforcedHead, enforceSnapshotC, true, cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}, 5)
+		r, err := send(t, client, enforcedHead, enforceSnapshotC, true, osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}, 5)
 		requireSuccess(t, r, err)
 		n := native(t, "observe", enforcedHead)
 		checkClone(t, n)
@@ -265,16 +267,16 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(string(bytes.TrimSpace(key)))
+		options.Key, err = ceph.ParseKey(string(bytes.TrimSpace(key)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		ro, err := cephmsgr.Dial(ctx, options)
+		ro, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer ro.Close()
-		r, err = send(t, ro, enforcedHead, []byte("forbidden"), true, cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}, 6)
+		r, err = send(t, ro, enforcedHead, []byte("forbidden"), true, osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}, 6)
 		requireRefusal(t, r, err, -1)
 		after := native(t, "observe", enforcedHead)
 		if !reflect.DeepEqual(after.Head, n.Head) || !reflect.DeepEqual(after.Snapshot, n.Snapshot) || !reflect.DeepEqual(after.List, n.List) {

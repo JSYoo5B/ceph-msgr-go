@@ -3,14 +3,14 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A replica of the watched object's PG is SIGKILLed, which starts a new PG
@@ -51,12 +51,12 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	if len(route.Acting) != 3 {
 		t.Fatalf("expected a three-OSD acting set: %+v", route)
 	}
-	target := cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}
-	o, err := c.OpenOSD(ctx, target)
+	target := osd.Target{ID: route.ID, Address: route.Address}
+	o, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, _, err := o.WatchObject(ctx, osdObjectRequest(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	watch, _, err := o.WatchObject(ctx, osdObjectRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -106,8 +106,8 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 		t.Logf("the watch handle ended after the interval change: %v", err)
 	}
 	ping, err := watch.Ping(ctx, moved.Epoch)
-	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var server *osd.Error
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -110 || ping.Code != -110 {
 		t.Fatal("ping after the interval change must be a known -110 (ETIMEDOUT)", ping.Code, err)
 	}
@@ -117,7 +117,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	}
 
 	o.Close()
-	n, err := c.OpenOSD(ctx, target)
+	n, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}

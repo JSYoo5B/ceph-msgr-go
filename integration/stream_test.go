@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -33,9 +35,9 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	input := bytes.Repeat([]byte{0, 255, 13, 10}, 10<<10)
 	marker := fmt.Sprintf("native-stream-marker-%d", time.Now().UnixNano())
 	mutation := marker + "-canceled"
-	command := func(prefix, key string) cephmsgr.Command {
+	command := func(prefix, key string) ceph.Command {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
-		return cephmsgr.Command{JSON: encoded}
+		return ceph.Command{JSON: encoded}
 	}
 	if !mgr {
 		seed := command("config-key set", marker)
@@ -68,13 +70,13 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 		}
 		return conn, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	call, warm := c.MonCommand, c.WaitMonReady
-	query := cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
+	query := ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
 	if mgr {
 		call, warm = c.MgrCommand, c.WaitMgrReady
 		query.JSON = []byte(`{"prefix":"pg stat","format":"json"}`)
@@ -107,7 +109,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	stop()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) {
 			t.Fatal("partial-write cancellation lost uncertainty", err)
 		}
@@ -117,13 +119,13 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
 	_, err = call(short, query)
 	cancel()
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
 		t.Fatal("queued untransmitted call lost its known outcome", err)
 	}
 	if !mgr {
 		result, err := observer.MonCommand(ctx, command("config-key get", mutation))
-		var missing *cephmsgr.CommandError
+		var missing *ceph.CommandError
 		if !errors.As(err, &missing) || missing.Code != -2 || result.Code != -2 {
 			t.Fatal("incomplete frame already applied the mutation", err)
 		}
@@ -191,7 +193,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 				}
 				break
 			}
-			var missing *cephmsgr.CommandError
+			var missing *ceph.CommandError
 			if !errors.As(err, &missing) || missing.Code != -2 {
 				t.Fatal("independent canceled mutation query", err)
 			}

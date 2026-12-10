@@ -4,21 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephTellRecoveryIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
 	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
@@ -31,7 +33,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	}
 	oracles := make(map[string]tellVersion)
 	for _, role := range []string{"mon", "mgr"} {
-		data, err := os.ReadFile(filepath.Join(control, "tell-oracle-"+role+".json"))
+		data, err := os.ReadFile(filepath.Join(controlDir, "tell-oracle-"+role+".json"))
 		var version tellVersion
 		if err != nil || json.Unmarshal(data, &version) != nil || !strings.HasPrefix(version.Version, "20.2.") || version.Release != "tentacle" || version.ReleaseType == "" {
 			t.Fatal("independent native tell version oracle failed", role, err)
@@ -40,19 +42,19 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	prepareNativeManagerFailover(t, ctx, control)
+	prepareNativeManagerFailover(t, ctx, controlDir)
 	options := integrationOptions(t)
 	options.Monitors = options.Monitors[:1] // Fixture MON a; b/c must be learned.
 	options.ConnectTimeout = 2 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
 	fault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate tell recovery client", err)
 	}
 	fault.cleanupAfterClientClose(t, c)
-	versionCommand := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
-	checkTell := func(role string, call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)) {
+	versionCommand := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	checkTell := func(role string, call func(context.Context, ceph.Command) (ceph.Result, error)) {
 		t.Helper()
 		result, err := call(ctx, versionCommand)
 		var version tellVersion
@@ -63,10 +65,10 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	checkTell("mon", c.MonTell)
 	checkTell("mgr", c.MgrTell)
 	initial := c.Snapshot()
-	if initial.GlobalID == 0 || initial.FSID == "" || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
+	if initial.GlobalID == 0 || initial.FSID == (ceph.FSID{}) || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
 		t.Fatal("tell recovery did not establish MON/MGR sessions", initial)
 	}
-	checkIdentity := func(state cephmsgr.State) {
+	checkIdentity := func(state control.State) {
 		t.Helper()
 		if state.Closed || state.FSID != initial.FSID || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
 			t.Fatal("tell recovery lost admitted cluster/client identity", state)
@@ -79,7 +81,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 			deadline = previous.MgrTicket.Expires
 		}
 		renew, stop := context.WithDeadline(ctx, deadline)
-		state := waitClientState(t, c, renew, func(s cephmsgr.State) bool {
+		state := waitClientState(t, c, renew, func(s control.State) bool {
 			checkIdentity(s)
 			return s.Monitor.Ready && s.Manager.Ready && s.Manager.Available && s.AuthTicket.Expires.After(previous.AuthTicket.Expires) && s.MgrTicket.Expires.After(previous.MgrTicket.Expires)
 		})
@@ -101,7 +103,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	if err := fault.interrupt(); err != nil {
 		t.Fatal("interrupt tell recovery seed TCP path", err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkIdentity(s)
 		_, peerRole, err := testcluster.SplitPeer(s.Monitor.Endpoint)
 		return s.Monitor.Ready && err == nil && (peerRole == "mon.b" || peerRole == "mon.c")
@@ -114,11 +116,11 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal("prepare current MGR before tell takeover", err)
 	}
-	before := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	before := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkIdentity(s)
 		return s.Monitor.Ready && s.Manager.Ready && s.Manager.Available
 	})
-	observer, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	observer, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal("authenticate independent tell recovery observer", err)
 	}
@@ -128,18 +130,18 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": before.Manager.Name})
 	// The observer submits this mutation exactly once; never replay it.
-	result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only tell recovery MGR fail", result.Code, err)
 	}
-	replacement := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	replacement := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkIdentity(s)
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.MapEpoch > before.Manager.MapEpoch && s.Manager.GlobalID != before.Manager.GlobalID && s.Manager.Name != before.Manager.Name
 	})
 	if replacement.Manager.Ready {
 		t.Fatal("advertised replacement MGR was connected before lazy preparation", replacement)
 	}
-	result, err = observer.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	result, err = observer.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	var server struct {
 		Epoch     uint32 `json:"epoch"`
 		GlobalID  uint64 `json:"active_gid"`
@@ -149,7 +151,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &server) != nil || !server.Available || server.Epoch <= before.Manager.MapEpoch || server.GlobalID == 0 || server.GlobalID == before.Manager.GlobalID || server.Name == before.Manager.Name {
 		t.Fatal("independent MgrMap query did not confirm tell takeover", result.Code, err, server)
 	}
-	confirmed := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	confirmed := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkIdentity(s)
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.MapEpoch >= server.Epoch && s.Manager.GlobalID == server.GlobalID && s.Manager.Name == server.Name
 	})
@@ -179,9 +181,9 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	}
 	closedWait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
-	for _, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MonTell, c.MgrTell} {
-		var unknown *cephmsgr.OutcomeUnknownError
-		if _, err := call(closedWait, versionCommand); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
+		var unknown *messenger.OutcomeUnknownError
+		if _, err := call(closedWait, versionCommand); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("tell after recovered Close lost known non-execution", err)
 		}
 	}

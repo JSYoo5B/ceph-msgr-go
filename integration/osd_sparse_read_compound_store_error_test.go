@@ -3,12 +3,11 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration sends the
@@ -63,9 +62,9 @@ func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
 	for i, offset := range []uint64{0, 0x10000, 0x24000} {
-		write := cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: offset, Length: 64, Data: bytes.Repeat([]byte{'e', byte(i), 0, 255}, 16)}
+		write := osd.Operation{Code: osd.Write, Offset: offset, Length: 64, Data: bytes.Repeat([]byte{'e', byte(i), 0, 255}, 16)}
 		q := pools.request(route, write)
-		q.ModificationTime = cephmsgr.OSDTime{Seconds: 1700013000 + uint32(i)}
+		q.ModificationTime = osd.Time{Seconds: 1700013000 + uint32(i)}
 		if reply, err := o.Request(ctx, q); err != nil || reply.Code != 0 {
 			t.Fatal("owned subject write", offset, reply.Code, err)
 		}
@@ -82,11 +81,11 @@ func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
 	if before.State != "active+clean" {
 		t.Fatalf("the subject's PG is %q before the inject; the repair path needs a clean PG", before.State)
 	}
-	sr := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Offset: offset, Length: length, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
+	sr := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.SparseRead, Offset: offset, Length: length, SparseRead: osd.SparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
 	}
-	librbd := []cephmsgr.OSDOperation{sr(0, 0x10000), {Code: cephmsgr.OSDRead, Offset: 0x10000, Length: 0x1000}, sr(0x11000, 0x20000)}
-	served := func(t *testing.T, conn *cephmsgr.OSDConnection, label string) cephmsgr.OSDReply {
+	librbd := []osd.Operation{sr(0, 0x10000), {Code: osd.Read, Offset: 0x10000, Length: 0x1000}, sr(0x11000, 0x20000)}
+	served := func(t *testing.T, conn *osd.Connection, label string) osd.Reply {
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 90*time.Second)
 		defer stop()
@@ -103,8 +102,8 @@ func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
 			if got.Code != op.Code || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 				t.Fatal(label, "per-op union/result differs from the native model", i, got.Length, length, got.Result)
 			}
-			if op.Code == cephmsgr.OSDRead && !bytes.Equal(got.Data, want) ||
-				op.Code == cephmsgr.OSDSparseRead && (!reflect.DeepEqual(got.SparseRead.Extents, extents) || !bytes.Equal(got.SparseRead.Data, want)) {
+			if op.Code == osd.Read && !bytes.Equal(got.Data, want) ||
+				op.Code == osd.SparseRead && (!reflect.DeepEqual(got.SparseRead.Extents, extents) || !bytes.Equal(got.SparseRead.Data, want)) {
 				t.Fatal(label, "per-op map or bytes differ from the native map and bytes", i)
 			}
 			raw = append(raw, got.Data...)

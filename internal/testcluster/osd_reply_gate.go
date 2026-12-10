@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
 	"net"
 	"sync"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // OSDReplyGate is a development-only fault for one object request of one
@@ -196,16 +198,16 @@ func (g *OSDReplyGate) written(c *osdReplyGateConn, p []byte) {
 		return
 	}
 	// The session writes one complete frame per Write call.
-	if !g.armed || len(p) < 32 || p[0] != byte(msgr.Message) || msgr.CRC(0, p[:28]) != binary.LittleEndian.Uint32(p[28:32]) {
+	if !g.armed || len(p) < 32 || p[0] != byte(transport.Message) || wire.CRC(0, p[:28]) != binary.LittleEndian.Uint32(p[28:32]) {
 		return
 	}
 	reader := bytes.NewReader(p)
-	frame, err := msgr.NewReader(reader, osdReplyGateFrameLimit).Read()
+	frame, err := transport.NewReader(reader, osdReplyGateFrameLimit).Read()
 	if err != nil || reader.Len() != 0 {
 		return
 	}
-	message, err := msgr.DecodeMessage(frame)
-	if err != nil || message.Type != msgr.OSDOpMessage ||
+	message, err := transport.DecodeMessage(frame)
+	if err != nil || message.Type != ceph.OSDOpMessage ||
 		!bytes.Contains(message.Front, g.marker) && !bytes.Contains(message.Middle, g.marker) && !bytes.Contains(message.Data, g.marker) {
 		return
 	}
@@ -224,10 +226,10 @@ func (g *OSDReplyGate) bind(c *osdReplyGateConn, size int) {
 	g.boundOnce.Do(func() { close(g.boundCh) })
 }
 
-func (g *OSDReplyGate) withholds(c *osdReplyGateConn, message msgr.MessageData, frameBytes int) bool {
+func (g *OSDReplyGate) withholds(c *osdReplyGateConn, message message.Message, frameBytes int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.bound || g.holder != c || message.Type != msgr.OSDOpReplyMessage || message.Transaction != *g.state.Transaction {
+	if !g.bound || g.holder != c || message.Type != ceph.OSDOpReplyMessage || message.Transaction != *g.state.Transaction {
 		return false
 	}
 	g.state.Held = &OSDHeldReply{c.index, message.Type, message.Transaction, message.Sequence, frameBytes}
@@ -335,14 +337,14 @@ func (c *osdReplyGateConn) Read(p []byte) (int, error) {
 func (c *osdReplyGateConn) parse() (progressed, withheld bool) {
 	for len(c.pending) > 0 {
 		if !c.bannerDone {
-			if len(c.pending) < len(msgr.BannerPrefix)+2 {
+			if len(c.pending) < len(transport.BannerPrefix)+2 {
 				return progressed, false
 			}
-			if !bytes.HasPrefix(c.pending, []byte(msgr.BannerPrefix)) {
+			if !bytes.HasPrefix(c.pending, []byte(transport.BannerPrefix)) {
 				c.abandon(errors.New("gated stream does not start with a msgr2 banner"))
 				return true, false
 			}
-			size := len(msgr.BannerPrefix) + 2 + int(binary.LittleEndian.Uint16(c.pending[len(msgr.BannerPrefix):]))
+			size := len(transport.BannerPrefix) + 2 + int(binary.LittleEndian.Uint16(c.pending[len(transport.BannerPrefix):]))
 			if len(c.pending) < size {
 				return progressed, false
 			}
@@ -351,7 +353,7 @@ func (c *osdReplyGateConn) parse() (progressed, withheld bool) {
 			continue
 		}
 		input := bytes.NewReader(c.pending)
-		frame, err := msgr.NewReader(input, osdReplyGateFrameLimit).Read()
+		frame, err := transport.NewReader(input, osdReplyGateFrameLimit).Read()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return progressed, false
 		}
@@ -360,8 +362,8 @@ func (c *osdReplyGateConn) parse() (progressed, withheld bool) {
 			return true, false
 		}
 		consumed := len(c.pending) - input.Len()
-		if frame.Tag == msgr.Message {
-			message, err := msgr.DecodeMessage(frame)
+		if frame.Tag == transport.Message {
+			message, err := transport.DecodeMessage(frame)
 			if err != nil {
 				c.abandon(err)
 				return true, false

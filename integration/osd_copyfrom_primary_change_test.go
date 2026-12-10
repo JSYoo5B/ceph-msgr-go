@@ -9,6 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -20,9 +25,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Destination primary changes around COPY_FROM and COPY_FROM2. The pinned
@@ -91,10 +93,10 @@ type objecterRequestsSnapshot struct {
 
 // copySnapshotInput names the observed object and which OSD a bracketed
 // snapshot asks: nil is the object's primary, anything else that OSD.
-func copySnapshotInput(slot int, object string, osd *int32) map[string]any {
+func copySnapshotInput(slot int, object string, osdID *int32) map[string]any {
 	in := map[string]any{"slot": slot, "object": object}
-	if osd != nil {
-		in["osd"] = *osd
+	if osdID != nil {
+		in["osd"] = *osdID
 	}
 	return in
 }
@@ -102,9 +104,9 @@ func copySnapshotInput(slot int, object string, osd *int32) map[string]any {
 // copyObjecterRequests takes one bracketed snapshot of the internal Objecter
 // of the destination's primary (or of osd) and rechecks a complete receipt's
 // raw bytes. An incomplete receipt is returned for the caller to judge.
-func copyObjecterRequests(t *testing.T, ctx context.Context, slot int, object string, osd *int32, sourcePool int64, source string) objecterRequestsSnapshot {
+func copyObjecterRequests(t *testing.T, ctx context.Context, slot int, object string, osdID *int32, sourcePool int64, source string) objecterRequestsSnapshot {
 	t.Helper()
-	in := copySnapshotInput(slot, object, osd)
+	in := copySnapshotInput(slot, object, osdID)
 	in["source"] = map[string]any{"pool": sourcePool, "name": source}
 	s := nativePool(t, ctx, "objecterrequests", in).ObjecterRequests
 	if s.Complete {
@@ -122,9 +124,9 @@ func copyObjecterRequests(t *testing.T, ctx context.Context, slot int, object st
 
 // copyOpsInFlight is the same for the op tracker of that OSD and one client
 // entity and incarnation.
-func copyOpsInFlight(t *testing.T, ctx context.Context, slot int, object string, osd *int32, gid uint64, incarnation int32) opsInFlightSnapshot {
+func copyOpsInFlight(t *testing.T, ctx context.Context, slot int, object string, osdID *int32, gid uint64, incarnation int32) opsInFlightSnapshot {
 	t.Helper()
-	in := copySnapshotInput(slot, object, osd)
+	in := copySnapshotInput(slot, object, osdID)
 	in["entity"] = map[string]any{"type": "client", "num": gid, "inc": incarnation}
 	s := nativePool(t, ctx, "opsinflight", in).OpsInFlight
 	if s.Complete {
@@ -293,7 +295,7 @@ func checkPrimaryRestarted(original, now osdFixtureOracle) error {
 // from running; after a restart it republishes the fixture's routing. It is
 // idempotent and runs from t.Cleanup of each subtest and of the test.
 type copyPrimaryRecovery struct {
-	c       *cephmsgr.Client
+	c       *control.Client
 	base    osdFixtureOracle
 	dir     string
 	out     map[int32]bool
@@ -311,19 +313,19 @@ type copyPrimaryRecovery struct {
 	// before any second source write or resubmission, and at stage
 	// "resubmitted" with the resubmission's reply, before recovery. It may
 	// only observe.
-	degraded func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply)
+	degraded func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.Reply)
 }
 
-func copyMonCommand(ctx context.Context, c *cephmsgr.Client, command string) error {
-	_, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(command)})
+func copyMonCommand(ctx context.Context, c *control.Client, command string) error {
+	_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
 	return err
 }
 
-func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osd int32) {
+func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osdID int32) {
 	t.Helper()
 	// Recorded before the command: an unknown outcome may still have applied.
-	r.out[osd] = true
-	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd out","ids":["%d"]}`, osd)); err != nil {
+	r.out[osdID] = true
+	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd out","ids":["%d"]}`, osdID)); err != nil {
 		t.Fatal("mark the destination primary out", err)
 	}
 }
@@ -333,16 +335,16 @@ func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osd int
 // recorded before the pause is published, so an uncertain pause is still
 // ended and the OSD restarted (restore); the fixture resumes it at the
 // deadline even while an observation of the paused cluster is outstanding.
-func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osd int32, deadline time.Time) {
+func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osdID int32, deadline time.Time) {
 	t.Helper()
-	r.frozen[osd] = true
+	r.frozen[osdID] = true
 	if r.leases == nil {
 		r.leases = map[int32]*testcluster.DaemonLease{}
 	}
-	lease := leaseDaemon(t, r.dir, "osd", strconv.Itoa(int(osd)), deadline)
-	r.leases[osd] = lease
+	lease := leaseDaemon(t, r.dir, "osd", strconv.Itoa(int(osdID)), deadline)
+	r.leases[osdID] = lease
 	if _, err := lease.Pause(ctx); err != nil {
-		t.Fatal("pause", osd, err)
+		t.Fatal("pause", osdID, err)
 	}
 }
 
@@ -350,15 +352,15 @@ func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osd int3
 // inside its heartbeat grace. It fails unless this resume ended the lease
 // before its deadline; the OSD then stays recorded as frozen, so restore
 // restarts it.
-func (r *copyPrimaryRecovery) thaw(osd int32) error {
-	lease := r.leases[osd]
+func (r *copyPrimaryRecovery) thaw(osdID int32) error {
+	lease := r.leases[osdID]
 	if lease == nil {
-		return fmt.Errorf("osd.%d has no pause lease", osd)
+		return fmt.Errorf("osd.%d has no pause lease", osdID)
 	}
 	if _, err := resumeDaemon(context.Background(), lease); err != nil {
 		return err
 	}
-	delete(r.frozen, osd)
+	delete(r.frozen, osdID)
 	return nil
 }
 
@@ -366,28 +368,28 @@ func (r *copyPrimaryRecovery) thaw(osd int32) error {
 // for the fixture's ended acknowledgement before it kills the OSD, so no
 // pause of that lease can run after the kill. A thaw that was not
 // acknowledged may already have resumed it.
-func (r *copyPrimaryRecovery) recoverFrozen(ctx context.Context, osd int32) error {
-	name := strconv.Itoa(int(osd))
-	if lease := r.leases[osd]; lease != nil {
+func (r *copyPrimaryRecovery) recoverFrozen(ctx context.Context, osdID int32) error {
+	name := strconv.Itoa(int(osdID))
+	if lease := r.leases[osdID]; lease != nil {
 		if err := endDaemonLease(ctx, lease); err != nil {
 			return err
 		}
 	}
-	delete(r.frozen, osd)
-	r.killed[osd] = true
+	delete(r.frozen, osdID)
+	r.killed[osdID] = true
 	if err := testcluster.ControlDaemon(ctx, r.dir, "kill", "osd", name); err != nil {
-		return fmt.Errorf("kill thawed osd.%d: %w", osd, err)
+		return fmt.Errorf("kill thawed osd.%d: %w", osdID, err)
 	}
 	return nil
 }
 
 // kill SIGKILLs one OSD and returns the fixture's receipt of its exit code,
 // which must be 137 and not an orderly shutdown or OOM.
-func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32) int {
+func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osdID int32) int {
 	t.Helper()
-	r.killed[osd] = true
-	if err := testcluster.ControlDaemon(ctx, r.dir, "kill", "osd", strconv.Itoa(int(osd))); err != nil {
-		t.Fatal("kill", osd, err)
+	r.killed[osdID] = true
+	if err := testcluster.ControlDaemon(ctx, r.dir, "kill", "osd", strconv.Itoa(int(osdID))); err != nil {
+		t.Fatal("kill", osdID, err)
 	}
 	var crash struct {
 		Daemon    string `json:"daemon"`
@@ -398,8 +400,8 @@ func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32)
 	if err == nil {
 		err = json.Unmarshal(data, &crash)
 	}
-	if err != nil || crash.Daemon != fmt.Sprintf("osd.%d", osd) || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
-		t.Fatalf("expected SIGKILL evidence for osd.%d: %+v %v", osd, crash, err)
+	if err != nil || crash.Daemon != fmt.Sprintf("osd.%d", osdID) || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
+		t.Fatalf("expected SIGKILL evidence for osd.%d: %+v %v", osdID, crash, err)
 	}
 	return *crash.ExitCode
 }
@@ -407,29 +409,29 @@ func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32)
 // killFrozen SIGKILLs a frozen OSD while it is still paused: its lease ends
 // with kill (integration/fixture/daemon_lease.go), so the OSD runs none of
 // its own code again until restore starts it. It returns the exit code.
-func (r *copyPrimaryRecovery) killFrozen(t *testing.T, ctx context.Context, osd int32) int {
+func (r *copyPrimaryRecovery) killFrozen(t *testing.T, ctx context.Context, osdID int32) int {
 	t.Helper()
-	lease := r.leases[osd]
-	if lease == nil || !r.frozen[osd] {
-		t.Fatalf("osd.%d is not frozen under a lease", osd)
+	lease := r.leases[osdID]
+	if lease == nil || !r.frozen[osdID] {
+		t.Fatalf("osd.%d is not frozen under a lease", osdID)
 	}
 	// Recorded before the request: an uncertain kill still gets a start.
-	r.killed[osd] = true
+	r.killed[osdID] = true
 	end, stop := context.WithDeadline(ctx, lease.Deadline)
 	defer stop()
 	record, err := lease.End(end, "kill")
 	if err != nil || record.Reason != testcluster.DaemonLeaseKilled || record.ExitCode == nil || *record.ExitCode != 137 {
-		t.Fatalf("SIGKILL the frozen osd.%d under its lease: %+v %v", osd, record, err)
+		t.Fatalf("SIGKILL the frozen osd.%d under its lease: %+v %v", osdID, record, err)
 	}
-	delete(r.frozen, osd)
+	delete(r.frozen, osdID)
 	return *record.ExitCode
 }
 
 // markDown marks a killed OSD down instead of waiting for failure reports.
 // Starting the OSD again brings it back up; nothing else undoes it.
-func (r *copyPrimaryRecovery) markDown(t *testing.T, ctx context.Context, osd int32) {
+func (r *copyPrimaryRecovery) markDown(t *testing.T, ctx context.Context, osdID int32) {
 	t.Helper()
-	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd down","ids":["%d"]}`, osd)); err != nil {
+	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd down","ids":["%d"]}`, osdID)); err != nil {
 		t.Fatal("mark the killed OSD down", err)
 	}
 }
@@ -462,8 +464,8 @@ func (r *copyPrimaryRecovery) clearPauseReads(t *testing.T, ctx context.Context)
 
 func sortedOSDs(set map[int32]bool) []int32 {
 	return slices.Sorted(func(yield func(int32) bool) {
-		for osd := range set {
-			if !yield(osd) {
+		for osdID := range set {
+			if !yield(osdID) {
 				return
 			}
 		}
@@ -481,16 +483,16 @@ func (r *copyPrimaryRecovery) restore(t *testing.T) {
 	// An OSD still paused here may have been frozen past its heartbeat grace
 	// (a test failed before thawing it), so it is restarted rather than
 	// thawed in place, as in the source failover test.
-	for _, osd := range sortedOSDs(r.frozen) {
-		if err := r.recoverFrozen(ctx, osd); err != nil {
+	for _, osdID := range sortedOSDs(r.frozen) {
+		if err := r.recoverFrozen(ctx, osdID); err != nil {
 			failed = append(failed, err)
 		}
 	}
-	for _, osd := range sortedOSDs(r.killed) {
-		if err := testcluster.ControlDaemon(ctx, r.dir, "start", "osd", strconv.Itoa(int(osd))); err != nil {
-			failed = append(failed, fmt.Errorf("start osd.%d: %w", osd, err))
+	for _, osdID := range sortedOSDs(r.killed) {
+		if err := testcluster.ControlDaemon(ctx, r.dir, "start", "osd", strconv.Itoa(int(osdID))); err != nil {
+			failed = append(failed, fmt.Errorf("start osd.%d: %w", osdID, err))
 		} else {
-			delete(r.killed, osd)
+			delete(r.killed, osdID)
 			r.restarted = true
 		}
 	}
@@ -501,11 +503,11 @@ func (r *copyPrimaryRecovery) restore(t *testing.T) {
 			r.pauserd = false
 		}
 	}
-	for _, osd := range sortedOSDs(r.out) {
-		if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd in","ids":["%d"]}`, osd)); err != nil {
-			failed = append(failed, fmt.Errorf("osd in %d: %w", osd, err))
+	for _, osdID := range sortedOSDs(r.out) {
+		if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd in","ids":["%d"]}`, osdID)); err != nil {
+			failed = append(failed, fmt.Errorf("osd in %d: %w", osdID, err))
 		} else {
-			delete(r.out, osd)
+			delete(r.out, osdID)
 		}
 	}
 	if len(failed) != 0 {
@@ -529,10 +531,10 @@ func (r *copyPrimaryRecovery) restore(t *testing.T) {
 // copyPrimaryChangeCase is one opcode of a primary-change cell.
 type copyPrimaryChangeCase struct {
 	name string
-	code cephmsgr.OSDOpcode
+	code osd.Opcode
 }
 
-var copyPrimaryChangeCases = []copyPrimaryChangeCase{{"COPY_FROM", cephmsgr.OSDCopyFrom}, {"COPY_FROM2", cephmsgr.OSDCopyFrom2}}
+var copyPrimaryChangeCases = []copyPrimaryChangeCase{{"COPY_FROM", osd.CopyFrom}, {"COPY_FROM2", osd.CopyFrom2}}
 
 // copyPrimaryChangeRun is the shared state of one subtest: one client for
 // every request (resubmission is bound to its GlobalID), the owned pools,
@@ -546,7 +548,7 @@ var copyPrimaryChangeCases = []copyPrimaryChangeCase{{"COPY_FROM", cephmsgr.OSDC
 type copyPrimaryChangeRun struct {
 	t        *testing.T
 	ctx      context.Context
-	client   *cephmsgr.Client
+	client   *control.Client
 	gid      uint64
 	pools    ownedPools
 	recovery *copyPrimaryRecovery
@@ -620,7 +622,7 @@ func newCopyPrimaryChangeRun(t *testing.T, ctx context.Context, pools ownedPools
 			}
 		}}, nil
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -654,12 +656,12 @@ func (r *copyPrimaryChangeRun) fault(endpoint string) *atomic.Bool {
 
 // send issues one Go request once on a new connection to route and requires
 // a committed success with a reply that names its own submission.
-func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, request cephmsgr.OSDRequest) cephmsgr.OSDReply {
+func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, request osd.Request) osd.Reply {
 	r.t.Helper()
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	defer o.Close()
 	reply, err := o.Request(r.ctx, request)
-	if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 	}
 	if reply.Transaction == 0 || reply.GlobalID != r.gid || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != request.ClientIncarnation ||
@@ -674,12 +676,12 @@ func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, reques
 
 // writeSource replaces the source head with one Go WRITEFULL and SETXATTR,
 // routed by the source's current placement.
-func (r *copyPrimaryChangeRun) writeSource(label string, seconds uint32, data, attr []byte) (cephmsgr.OSDReply, nativeXattrSnapshot) {
+func (r *copyPrimaryChangeRun) writeSource(label string, seconds uint32, data, attr []byte) (osd.Reply, nativeXattrSnapshot) {
 	r.t.Helper()
 	r.srcRoute = poolPlace(r.t, r.ctx, 1, r.source, "")
-	request := r.pools.request(r.srcRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "copy-primary-attr"}, Data: attr})
-	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, cephmsgr.OSDTime{Seconds: seconds}
+	request := r.pools.request(r.srcRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: attr})
+	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: seconds}
 	reply := r.send(label, r.srcRoute, request)
 	native := poolObserve(r.t, r.ctx, 1, r.source, "", "")
 	if native.Code != 0 || !bytes.Equal(native.Data, data) || attrNames(native)["copy-primary-attr"] != string(attr) || native.Version != reply.UserVersion {
@@ -691,9 +693,9 @@ func (r *copyPrimaryChangeRun) writeSource(label string, seconds uint32, data, a
 // copyRequest is the copy of the source onto the destination under the copy
 // incarnation, routed to route; a resubmission keeps its operations and
 // modification time.
-func (r *copyPrimaryChangeRun) copyRequest(code cephmsgr.OSDOpcode, route osdFixtureOracle) cephmsgr.OSDRequest {
-	request := r.pools.request(route, cephmsgr.OSDOperation{Code: code, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: r.pools.ids[1], SourceName: r.source}})
-	request.ClientIncarnation, request.ModificationTime = copyPrimaryCopyIncarnation, cephmsgr.OSDTime{Seconds: 1700009100}
+func (r *copyPrimaryChangeRun) copyRequest(code osd.Opcode, route osdFixtureOracle) osd.Request {
+	request := r.pools.request(route, osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: r.pools.ids[1], SourceName: r.source}})
+	request.ClientIncarnation, request.ModificationTime = copyPrimaryCopyIncarnation, osd.Time{Seconds: 1700009100}
 	return request
 }
 
@@ -783,7 +785,7 @@ func (r *copyPrimaryChangeRun) finish(want nativeXattrSnapshot, last uint64, cop
 		r.t.FailNow()
 	}
 	route := r.waitReturned()
-	read := r.pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want.Data) + 64)})
+	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	reply, err := o.Request(r.ctx, read)
 	o.Close()
@@ -860,7 +862,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 			call, cancel := context.WithCancel(ctx)
 			defer cancel()
 			type outcome struct {
-				reply cephmsgr.OSDReply
+				reply osd.Reply
 				err   error
 			}
 			done := make(chan outcome, 1)
@@ -890,7 +892,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 			}
 			cancel()
 			lost := <-done
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(lost.err, &unknown) || !errors.Is(lost.err, context.Canceled) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction == 0 ||
 				lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != r.dstRoute.Epoch {
 				t.Fatalf("lost reply metadata: %+v %v", lost.reply, lost.err)
@@ -974,7 +976,7 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 			call, cancel := context.WithCancel(ctx)
 			defer cancel()
 			type outcome struct {
-				reply cephmsgr.OSDReply
+				reply osd.Reply
 				err   error
 			}
 			done := make(chan outcome, 1)
@@ -1032,7 +1034,7 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 			}
 			cancel()
 			lost := <-done
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(lost.err, &unknown) || !errors.Is(lost.err, context.Canceled) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != held.TID ||
 				lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != route.Epoch {
 				t.Fatalf("held copy metadata (barrier tid %d): %+v %v", held.TID, lost.reply, lost.err)

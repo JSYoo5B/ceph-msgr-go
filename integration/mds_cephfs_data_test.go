@@ -9,6 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"math"
 	"os"
@@ -21,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -130,7 +132,7 @@ func (l cephfsStriping) objectTruncateSize(objectno, size uint64) uint64 {
 // wire is the pair the Go client sends for one object. A never-truncated
 // inode carries truncate_size all ones and truncate_seq 1 (Server.cc
 // 3639-3640), which the native client sends unchanged and the OSD rewrites
-// to (0, 0) before executing (PrimaryLogPG.cc 6088-6093). cephmsgr refuses
+// to (0, 0) before executing (PrimaryLogPG.cc 6088-6093). Package client/osd refuses
 // that pair, so the test sends the rewritten (0, 0) the OSD executes.
 func (c cephfsTrunc) wire(l cephfsStriping, objectno uint64) (uint64, uint32) {
 	if c.Seq == 1 && c.Size == math.MaxUint64 {
@@ -155,12 +157,12 @@ func cephfsDataStream(seed string, n uint64) []byte {
 // cephfsSnapContext restates the client SnapRealm::build_snap_context over
 // decoded realms: prior parent snaps, the parent's snaps since parent_since
 // and the realm's own snaps, descending, with the larger sequence.
-func cephfsSnapContext(realms map[uint64]cephmsgr.MDSSnapRealm, ino uint64) (cephmsgr.OSDSnapContext, error) {
-	var walk func(ino uint64, depth int) (cephmsgr.OSDSnapContext, error)
-	walk = func(ino uint64, depth int) (cephmsgr.OSDSnapContext, error) {
+func cephfsSnapContext(realms map[uint64]mds.SnapRealm, ino uint64) (osd.SnapContext, error) {
+	var walk func(ino uint64, depth int) (osd.SnapContext, error)
+	walk = func(ino uint64, depth int) (osd.SnapContext, error) {
 		r, ok := realms[ino]
 		if !ok || depth > 16 {
-			return cephmsgr.OSDSnapContext{}, fmt.Errorf("no snap trace describes realm %#x", ino)
+			return osd.SnapContext{}, fmt.Errorf("no snap trace describes realm %#x", ino)
 		}
 		set := map[uint64]bool{}
 		seq := r.Seq
@@ -187,7 +189,7 @@ func cephfsSnapContext(realms map[uint64]cephmsgr.MDSSnapRealm, ino uint64) (cep
 			snaps = append(snaps, s)
 		}
 		slices.SortFunc(snaps, func(a, b uint64) int { return -compareUint64(a, b) })
-		return cephmsgr.OSDSnapContext{Sequence: seq, Snapshots: snaps}, nil
+		return osd.SnapContext{Sequence: seq, Snapshots: snaps}, nil
 	}
 	return walk(ino, 0)
 }
@@ -212,8 +214,8 @@ func cephfsDataDigest(data []byte) nativeMDSCephFSDataDigest {
 	return d
 }
 
-func cephfsMDSTime(t time.Time) cephmsgr.MDSTime {
-	return cephmsgr.MDSTime{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
+func cephfsMDSTime(t time.Time) mds.Time {
+	return mds.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
 }
 
 func TestCephFSStriperRestatement(t *testing.T) {
@@ -298,7 +300,7 @@ func TestCephFSStriperRestatement(t *testing.T) {
 	if s := cephfsDataStream("seed", 70); len(s) != 70 || !bytes.Equal(s[32:64], func() []byte { b := sha256.Sum256(s[:32]); return b[:] }()) {
 		t.Fatal("payload chain differs")
 	}
-	realms := map[uint64]cephmsgr.MDSSnapRealm{
+	realms := map[uint64]mds.SnapRealm{
 		1:     {Ino: 1, Seq: 1},
 		0x100: {Ino: 0x100, Parent: 1, ParentSince: 2, Seq: 4, Snaps: []uint64{4, 2}, PriorParentSnaps: []uint64{1}},
 	}
@@ -726,26 +728,26 @@ type cephfsDataObjectIO struct {
 	TruncateSeq   uint32  `json:",omitempty"`
 	ReplyLength   *uint64 `json:",omitempty"`
 	ReadSnapshot  uint64  `json:",omitempty"`
-	SnapContext   *cephmsgr.OSDSnapContext
+	SnapContext   *osd.SnapContext
 	MapEpoch      uint32
 	Hash          uint32
 	Code          int32
 	OSDError      int32  `json:",omitempty"`
 	Error         string `json:",omitempty"`
 	Transaction   uint64
-	ReplayVersion cephmsgr.OSDVersion
+	ReplayVersion osd.Version
 	ReplyFlags    uint64
 	Started       time.Time
 	Completed     time.Time
 	RequestBytes  int    `json:",omitempty"`
 	RequestSHA256 string `json:",omitempty"`
 	UserVersion   uint64
-	DataBytes     int                       `json:",omitempty"`
-	StatSize      uint64                    `json:",omitempty"`
-	Snapshots     *cephmsgr.OSDSnapshotList `json:",omitempty"`
+	DataBytes     int               `json:",omitempty"`
+	StatSize      uint64            `json:",omitempty"`
+	Snapshots     *osd.SnapshotList `json:",omitempty"`
 	// Submission is the local request identity kept when a request ends
 	// with an error (not proof of execution).
-	Submission *cephmsgr.OSDSubmission `json:",omitempty"`
+	Submission *osd.Submission `json:",omitempty"`
 	Micros     int64
 }
 
@@ -755,11 +757,11 @@ type cephfsDataObjectIO struct {
 // the legacy single-OSD fixture).
 type cephfsDataIO struct {
 	ctx       context.Context
-	client    *cephmsgr.Client
+	client    *control.Client
 	pool      int64
 	poolName  string
 	addresses map[int32]string
-	osd       *cephmsgr.OSDConnection
+	osd       *osd.Connection
 	osdID     int32
 	leaf      string
 	// wait bounds one request's local wait (30 s when zero). A bounded
@@ -773,7 +775,7 @@ type cephfsDataIO struct {
 	log        []cephfsDataObjectIO
 }
 
-func (d *cephfsDataIO) request(name string, objectno uint64, op string, request cephmsgr.OSDRequest) (cephmsgr.OSDReply, cephfsDataObjectIO, error) {
+func (d *cephfsDataIO) request(name string, objectno uint64, op string, request osd.Request) (osd.Reply, cephfsDataObjectIO, error) {
 	e := cephfsDataObjectIO{Leaf: d.leaf, Op: op, Object: name, ObjectNo: objectno, ReadSnapshot: request.ReadSnapshot}
 	if len(request.Operations) == 1 {
 		e.Offset, e.Length, e.TruncateSize, e.TruncateSeq = request.Operations[0].Offset, request.Operations[0].Length, request.Operations[0].TruncateSize, request.Operations[0].TruncateSequence
@@ -793,7 +795,7 @@ func (d *cephfsDataIO) request(name string, objectno uint64, op string, request 
 		err = fmt.Errorf("object %s placement differs: %+v", name, p)
 	}
 	if err == nil && d.osd == nil {
-		d.osd, err = d.client.OpenOSD(d.ctx, cephmsgr.OSDTarget{ID: p.Primary, Address: d.addresses[p.Primary]})
+		d.osd, err = osd.Open(d.ctx, d.client, osd.Target{ID: p.Primary, Address: d.addresses[p.Primary]})
 		d.osdID = p.Primary
 	}
 	if err == nil && p.Primary != d.osdID {
@@ -801,9 +803,9 @@ func (d *cephfsDataIO) request(name string, objectno uint64, op string, request 
 	}
 	if err != nil {
 		e.Error = err.Error()
-		return cephmsgr.OSDReply{}, e, err
+		return osd.Reply{}, e, err
 	}
-	request.MapEpoch, request.Object = p.Epoch, cephmsgr.OSDObject{Pool: d.pool, Name: name, Hash: p.Hash}
+	request.MapEpoch, request.Object = p.Epoch, osd.Object{Pool: d.pool, Name: name, Hash: p.Hash}
 	if len(request.SnapContext.Snapshots) != 0 || request.SnapContext.Sequence != 0 {
 		snapc := request.SnapContext
 		e.SnapContext = &snapc
@@ -832,7 +834,7 @@ func (d *cephfsDataIO) request(name string, objectno uint64, op string, request 
 		e.Error = err.Error()
 		submission := reply.Submission
 		e.Submission = &submission
-		var osdErr *cephmsgr.OSDError
+		var osdErr *osd.Error
 		if errors.As(err, &osdErr) {
 			e.OSDError = osdErr.Code
 		}
@@ -858,7 +860,7 @@ func (d *cephfsDataIO) reset() {
 // write writes data at a file offset: one request per object extent with the
 // caller's snap context, modification time and the inode's truncate state
 // (Filer::write_trunc). A reply whose extent the OSD trimmed is an error here.
-func (d *cephfsDataIO) write(ino uint64, l cephfsStriping, offset uint64, data []byte, snapc cephmsgr.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc) error {
+func (d *cephfsDataIO) write(ino uint64, l cephfsStriping, offset uint64, data []byte, snapc osd.SnapContext, mtime mds.Time, trunc cephfsTrunc) error {
 	for _, ext := range l.fileToExtents(offset, uint64(len(data))) {
 		buf := make([]byte, 0, ext.Length)
 		for _, b := range ext.Buffers {
@@ -866,8 +868,8 @@ func (d *cephfsDataIO) write(ino uint64, l cephfsStriping, offset uint64, data [
 		}
 		name := cephfsObjectName(ino, ext.ObjectNo)
 		size, seq := trunc.wire(l, ext.ObjectNo)
-		reply, e, err := d.request(name, ext.ObjectNo, "write", cephmsgr.OSDRequest{ModificationTime: cephmsgr.OSDTime{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds},
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWrite, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}, SnapContext: snapc})
+		reply, e, err := d.request(name, ext.ObjectNo, "write", osd.Request{ModificationTime: osd.Time{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds},
+			Operations: []osd.Operation{{Code: osd.Write, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}, SnapContext: snapc})
 		if err != nil || e.Code != 0 {
 			return fmt.Errorf("write %s at %d+%d: %w", name, ext.Offset, ext.Length, err)
 		}
@@ -887,8 +889,8 @@ func (d *cephfsDataIO) read(ino uint64, l cephfsStriping, offset, length, snap u
 	for _, ext := range l.fileToExtents(offset, length) {
 		name := cephfsObjectName(ino, ext.ObjectNo)
 		size, seq := trunc.wire(l, ext.ObjectNo)
-		reply, e, err := d.request(name, ext.ObjectNo, "read", cephmsgr.OSDRequest{ReadSnapshot: snap,
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDRead, Offset: ext.Offset, Length: ext.Length, TruncateSize: size, TruncateSequence: seq}}})
+		reply, e, err := d.request(name, ext.ObjectNo, "read", osd.Request{ReadSnapshot: snap,
+			Operations: []osd.Operation{{Code: osd.Read, Offset: ext.Offset, Length: ext.Length, TruncateSize: size, TruncateSequence: seq}}})
 		var data []byte
 		switch {
 		case e.OSDError == -2:
@@ -918,7 +920,7 @@ func (d *cephfsDataIO) read(ino uint64, l cephfsStriping, offset, length, snap u
 // stat returns whether an object exists and its size.
 func (d *cephfsDataIO) stat(ino, objectno uint64) (bool, uint64, error) {
 	name := cephfsObjectName(ino, objectno)
-	reply, e, err := d.request(name, objectno, "stat", cephmsgr.OSDRequest{Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}}})
+	reply, e, err := d.request(name, objectno, "stat", osd.Request{Operations: []osd.Operation{{Code: osd.Stat}}})
 	if e.OSDError == -2 {
 		return false, 0, nil
 	}
@@ -933,11 +935,11 @@ func (d *cephfsDataIO) stat(ino, objectno uint64) (bool, uint64, error) {
 }
 
 // listSnaps returns an object's clones.
-func (d *cephfsDataIO) listSnaps(ino, objectno uint64) (cephmsgr.OSDSnapshotList, error) {
+func (d *cephfsDataIO) listSnaps(ino, objectno uint64) (osd.SnapshotList, error) {
 	name := cephfsObjectName(ino, objectno)
-	reply, _, err := d.request(name, objectno, "list-snaps", cephmsgr.OSDRequest{Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDListSnapshots, ListSnapshots: cephmsgr.OSDListSnapshotsInput{MaxOutputBytes: 4096}}}})
+	reply, _, err := d.request(name, objectno, "list-snaps", osd.Request{Operations: []osd.Operation{{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}}}})
 	if err != nil || len(reply.Operations) != 1 {
-		return cephmsgr.OSDSnapshotList{}, fmt.Errorf("list snaps %s: %w", name, err)
+		return osd.SnapshotList{}, fmt.Errorf("list snaps %s: %w", name, err)
 	}
 	list := reply.Operations[0].Snapshots
 	d.mu.Lock()
@@ -971,7 +973,7 @@ type cephfsDataReply struct {
 	MDSMapEpoch  uint32
 	ExtraHex     string `json:",omitempty"`
 	Target       *mdsCephFSInode
-	Realms       []cephmsgr.MDSSnapRealm `json:",omitempty"`
+	Realms       []mds.SnapRealm `json:",omitempty"`
 	FirstMicros  int64
 	SafeMicros   int64 `json:",omitempty"`
 	PushesBefore uint64
@@ -981,20 +983,20 @@ type cephfsDataReply struct {
 type cephfsDataFileEvidence struct {
 	Name           string
 	Ino            uint64
-	Layout         cephmsgr.MDSFileLayout
+	Layout         mds.FileLayout
 	ReplyCaps      string
-	ReplyCap       cephmsgr.MDSReplyCap
+	ReplyCap       mds.ReplyCap
 	ReplyMaxSize   uint64
-	SnapContext    cephmsgr.OSDSnapContext
-	MaxSizeRequest *cephmsgr.MDSCaps           `json:",omitempty"`
+	SnapContext    osd.SnapContext
+	MaxSizeRequest *mds.Caps                   `json:",omitempty"`
 	MaxSizeGrants  []cephfsMaxSizeEvent        `json:",omitempty"`
-	MTime          cephmsgr.MDSTime            `json:",omitempty"`
-	FlushMessage   *cephmsgr.MDSCaps           `json:",omitempty"`
+	MTime          mds.Time                    `json:",omitempty"`
+	FlushMessage   *mds.Caps                   `json:",omitempty"`
 	FlushTID       uint64                      `json:",omitempty"`
 	FlushAck       *cephfsFlushAck             `json:",omitempty"`
 	FlushAckMicros int64                       `json:",omitempty"`
 	GetattrSize    uint64                      `json:",omitempty"`
-	GetattrMTime   cephmsgr.MDSTime            `json:",omitempty"`
+	GetattrMTime   mds.Time                    `json:",omitempty"`
 	GetattrChange  uint64                      `json:",omitempty"`
 	ObjectSizes    map[string]uint64           `json:",omitempty"`
 	Holes          map[uint64]string           `json:",omitempty"`
@@ -1002,7 +1004,7 @@ type cephfsDataFileEvidence struct {
 	NativeLayout   string                      `json:",omitempty"`
 	NativeRead     *nativeMDSCephFSDataDigest  `json:",omitempty"`
 	NativeObjects  []nativeMDSCephFSDataObject `json:",omitempty"`
-	CloseUpdate    *cephmsgr.MDSCaps           `json:",omitempty"`
+	CloseUpdate    *mds.Caps                   `json:",omitempty"`
 	// Truncate is the inode truncate state the Go client sent with its
 	// extent operations.
 	Truncate *cephfsTrunc `json:",omitempty"`
@@ -1235,23 +1237,23 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	snapHead := append(slices.Clone(snapV1[:plan.SnapV2Offset]), snapV2...)
 
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-data", "root": "/"}
-	target := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
+	target := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
 	dials := newRecoveryDials(true, fresh.MDS.Endpoint)
 	// fault wraps the client's connections for the two-writer recipe only.
 	fault := newCephFSWritebackFault()
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 		o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
 		if recipe == cephfsDataWritebackOutcomes {
 			fault.wrap(o)
 		}
 	})
 	gid := client.Snapshot().GlobalID
-	control := &mdsCephFSDataControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: gid}
+	nativeControl := &mdsCephFSDataControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: gid}
 	osdIO := &cephfsDataIO{ctx: ctx, client: client, pool: oracle.DataPool, poolName: oracle.DataPoolName}
 
 	var (
-		connection *cephmsgr.MDSConnection
-		session    *cephmsgr.MDSSession
+		connection *mds.Connection
+		session    *mds.Session
 		agent      *cephfsCapAgent
 		epoch      uint32
 		dirIno     uint64
@@ -1260,7 +1262,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		facts      = map[string]any{}
 		findings   []string
 		caseTimes  = map[string]int64{}
-		realms     = map[uint64]cephmsgr.MDSSnapRealm{}
+		realms     = map[uint64]mds.SnapRealm{}
 		started    = time.Now()
 		// truncExpected is the object size the native truncate leaves on each
 		// object of trunc-file (after the MDS trimmed them).
@@ -1278,7 +1280,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		data, err := json.Marshal(struct {
 			Source       string                             `json:"source_commit"`
 			Oracle       nativeMDSCephFSDataOracle          `json:"oracle"`
-			Target       cephmsgr.MDSTarget                 `json:"target"`
+			Target       mds.Target                         `json:"target"`
 			GlobalID     uint64                             `json:"global_id"`
 			AddressNonce uint32                             `json:"cephfs_nonce"`
 			Requests     []cephfsDataReply                  `json:"requests"`
@@ -1291,7 +1293,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, control.receipts,
+		}{mdsFreshSource, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, nativeControl.receipts,
 			[2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")
@@ -1324,7 +1326,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	}
 	req := func(t *testing.T, action, arg string) nativeMDSCephFSDataReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, arg)
+		r, err := nativeControl.request(ctx, action, arg)
 		if err != nil {
 			t.Fatal("native control", action, arg, err)
 		}
@@ -1338,7 +1340,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	}
 	// submit sends one request, applies its first reply to the agent and
 	// waits for the safe reply (asking the MDS to flush its journal).
-	submit := func(t *testing.T, name string, request cephmsgr.MDSRequest) (cephmsgr.MDSReply, cephmsgr.MDSTrace) {
+	submit := func(t *testing.T, name string, request mds.Request) (mds.Reply, mds.Trace) {
 		t.Helper()
 		request.MDSMapEpoch = epoch
 		e := cephfsDataReply{Name: name, PushesBefore: session.Status().PushSequence}
@@ -1382,10 +1384,10 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		requests = append(requests, e)
 		return first, trace
 	}
-	lookup := func(t *testing.T, parent uint64, name string) *cephmsgr.MDSInodeStat {
+	lookup := func(t *testing.T, parent uint64, name string) *mds.InodeStat {
 		t.Helper()
-		first, trace := submit(t, "lookup "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLookup, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}})
+		first, trace := submit(t, "lookup "+name, mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+			Path: mds.FilePath{Ino: parent, Path: name}})
 		if first.Result != 0 || trace.Target == nil {
 			t.Fatalf("lookup %s: %d", name, first.Result)
 		}
@@ -1393,23 +1395,23 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	}
 	// open restates the native open: the agent records the open file mode
 	// before the request (get_open_ref), as the revoke acceptance does.
-	open := func(t *testing.T, ino uint64, mode int, name string) *cephmsgr.MDSInodeStat {
+	open := func(t *testing.T, ino uint64, mode int, name string) *mds.InodeStat {
 		t.Helper()
 		agent.open(ino, mode)
 		flags := uint32(cephOpenReadOnly)
 		if mode == cephFileModeRDWR {
 			flags = cephOpenReadWrite
 		}
-		first, trace := submit(t, "open "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpOpen, Args: cephfsOpenArgs(flags, 0, 0), Path: cephmsgr.MDSFilePath{Ino: ino}})
+		first, trace := submit(t, "open "+name, mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(flags, 0, 0), Path: mds.FilePath{Ino: ino}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != ino {
 			t.Fatalf("open %s differs: %d", name, first.Result)
 		}
 		return trace.Target
 	}
-	create := func(t *testing.T, name string) *cephmsgr.MDSInodeStat {
+	create := func(t *testing.T, name string) *mds.InodeStat {
 		t.Helper()
-		first, trace := submit(t, "create "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpCreate, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
+		first, trace := submit(t, "create "+name, mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: dirIno, Path: name}})
 		st := trace.Target
 		if first.Result != 0 || st == nil || trace.DentryName != name || !cephfsCreated(first.Extra, st.Ino) {
 			t.Fatalf("create %s differs: %d", name, first.Result)
@@ -1433,7 +1435,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	}
 	// snapc is the snap context of the file's cap realm, from the newest
 	// realm records of replies and snap pushes.
-	snapc := func(t *testing.T, ino uint64) cephmsgr.OSDSnapContext {
+	snapc := func(t *testing.T, ino uint64) osd.SnapContext {
 		t.Helper()
 		c, _ := agent.cap(ino)
 		known := maps.Clone(realms)
@@ -1476,11 +1478,11 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	}
 	// newMTime is the writer's clock for a write, kept after the inode's
 	// current mtime so the MDS takes it (_update_cap_fields).
-	newMTime := func(ino uint64) cephmsgr.MDSTime {
+	newMTime := func(ino uint64) mds.Time {
 		c, _ := agent.cap(ino)
 		m := cephfsMDSTime(time.Now())
 		if !cephfsTimeAfter(m, c.MTime) {
-			m = cephmsgr.MDSTime{Seconds: c.MTime.Seconds + 1}
+			m = mds.Time{Seconds: c.MTime.Seconds + 1}
 		}
 		return m
 	}
@@ -1508,7 +1510,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			time.Sleep(10 * time.Millisecond)
 		}
 		a := f.FlushAck.Caps
-		if a.Op != cephmsgr.MDSCapOpFlushAck || a.Ino != f.Ino || a.Dirty != cephCapFileWR || a.CapID != msg.CapID {
+		if a.Op != mds.CapOpFlushAck || a.Ino != f.Ino || a.Dirty != cephCapFileWR || a.CapID != msg.CapID {
 			t.Fatalf("FLUSH_ACK differs: %+v", f.FlushAck)
 		}
 	}
@@ -1569,7 +1571,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			f.CloseUpdate = &msg
 		}
 	}
-	checkLayout := func(t *testing.T, f *cephfsDataFileEvidence, st *cephmsgr.MDSInodeStat) {
+	checkLayout := func(t *testing.T, f *cephfsDataFileEvidence, st *mds.InodeStat) {
 		t.Helper()
 		l := st.Layout
 		f.Layout = l
@@ -1587,11 +1589,11 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 
 	if !leaf("open_data_session_and_layout", func(t *testing.T) {
 		var err error
-		connection, err = client.OpenMDS(ctx, target)
+		connection, err = mds.Open(ctx, client, target)
 		if err != nil {
 			t.Fatal("open explicit MDS target", err)
 		}
-		session, err = connection.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal("open CephFS session", err)
 		}
@@ -1645,11 +1647,11 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatal(err)
 		}
 		flush(t, f)
-		if m := f.FlushMessage; m.Op != cephmsgr.MDSCapOpUpdate || m.Dirty != cephCapFileWR || m.Size != plan.GoFileSize || m.MTime != f.MTime || m.SnapFollows != f.SnapContext.Sequence ||
+		if m := f.FlushMessage; m.Op != mds.CapOpUpdate || m.Dirty != cephCapFileWR || m.Size != plan.GoFileSize || m.MTime != f.MTime || m.SnapFollows != f.SnapContext.Sequence ||
 			m.Flags != 1 || m.OldestFlushTID != f.FlushTID {
 			t.Fatalf("flush message differs: %+v", m)
 		}
-		first, trace := submit(t, "getattr go-file", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: f.Ino}})
+		first, trace := submit(t, "getattr go-file", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: f.Ino}})
 		if first.Result != 0 || trace.Target == nil {
 			t.Fatal("getattr after the flush", first.Result)
 		}
@@ -1914,7 +1916,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if m := f.FlushMessage; m.Size != newSize || m.Dirty != cephCapFileWR || m.TruncateSeq != trunc.Seq {
 			t.Fatalf("flush message differs: %+v", m)
 		}
-		first, tr := submit(t, "getattr trunc-file after the sequenced write", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: f.Ino}})
+		first, tr := submit(t, "getattr trunc-file after the sequenced write", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: f.Ino}})
 		if first.Result != 0 || tr.Target == nil || tr.Target.Size != newSize || tr.Target.TruncateSeq != trunc.Seq || tr.Target.TruncateSize != trunc.Size {
 			t.Fatal("MDS size or truncate state after the sequenced write differ", first.Result)
 		}
@@ -1955,8 +1957,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		payload := cephfsDataStream("ceph-msgr-cephfs-data-stale:"+oracle.Token, staleBytes)
 		f.SnapContext, f.MTime = snapc(t, f.Ino), newMTime(f.Ino)
 		name := cephfsObjectName(f.Ino, truncObject)
-		reply, e, err := osdIO.request(name, truncObject, "write", cephmsgr.OSDRequest{ModificationTime: cephmsgr.OSDTime{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds},
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWrite, Offset: ext[0].Offset, Length: staleBytes, Data: payload, TruncateSize: size, TruncateSequence: seq}}, SnapContext: f.SnapContext})
+		reply, e, err := osdIO.request(name, truncObject, "write", osd.Request{ModificationTime: osd.Time{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds},
+			Operations: []osd.Operation{{Code: osd.Write, Offset: ext[0].Offset, Length: staleBytes, Data: payload, TruncateSize: size, TruncateSequence: seq}}, SnapContext: f.SnapContext})
 		kept := truncObjectSize - ext[0].Offset
 		facts["stale_truncate_seq_write"] = map[string]any{"object": name, "object_offset": ext[0].Offset, "requested": staleBytes, "kept": kept, "truncate_size": size, "truncate_seq": seq,
 			"object_truncate_seq": trunc.Seq, "request": e}
@@ -1969,7 +1971,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		copy(truncImage[offset:], payload[:kept])
 		checkTruncFile(t, f)
-		findings = append(findings, fmt.Sprintf("A Go WRITE of %d bytes to %s with the previous truncate_seq %d (object truncate_seq %d) was trimmed by the OSD to %d bytes at the object size %d; cephmsgr returned success (result 0, user version %d) with the shortened Length %d. A caller must compare the reply Length with the request to see the trim.",
+		findings = append(findings, fmt.Sprintf("A Go WRITE of %d bytes to %s with the previous truncate_seq %d (object truncate_seq %d) was trimmed by the OSD to %d bytes at the object size %d; client/osd returned success (result 0, user version %d) with the shortened Length %d. A caller must compare the reply Length with the request to see the trim.",
 			staleBytes, name, seq, trunc.Seq, kept, truncObjectSize, reply.UserVersion, op.Length))
 		closeFile(t, f, cephFileModeRDWR)
 	}) {
@@ -1998,7 +2000,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				if seq == trunc.Seq {
 					size, seq = trunc.wire(layout, tc.objectno)
 				}
-				reply, e, err := osdIO.request(name, tc.objectno, "read", cephmsgr.OSDRequest{Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDRead, Length: tc.size, TruncateSize: size, TruncateSequence: seq}}})
+				reply, e, err := osdIO.request(name, tc.objectno, "read", osd.Request{Operations: []osd.Operation{{Code: osd.Read, Length: tc.size, TruncateSize: size, TruncateSequence: seq}}})
 				records = append(records, e)
 				if err != nil || len(reply.Operations) != 1 {
 					t.Fatalf("read of %s with truncate_seq %d failed: %v", name, seq, err)
@@ -2030,13 +2032,13 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		trunc := truncOf(f.Ino)
 		f.Truncate = &trunc
 		f.SnapContext, f.MTime = snapc(t, f.Ino), newMTime(f.Ino)
-		mtime := cephmsgr.OSDTime{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds}
+		mtime := osd.Time{Seconds: f.MTime.Seconds, Nanoseconds: f.MTime.Nanoseconds}
 		var records []any
-		truncate := func(objectno, offset uint64, seq uint32) cephmsgr.OSDReply {
+		truncate := func(objectno, offset uint64, seq uint32) osd.Reply {
 			t.Helper()
 			name := cephfsObjectName(f.Ino, objectno)
-			reply, e, err := osdIO.request(name, objectno, "truncate", cephmsgr.OSDRequest{ModificationTime: mtime, SnapContext: f.SnapContext,
-				Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDTruncate, Offset: offset, TruncateSize: offset, TruncateSequence: seq}}})
+			reply, e, err := osdIO.request(name, objectno, "truncate", osd.Request{ModificationTime: mtime, SnapContext: f.SnapContext,
+				Operations: []osd.Operation{{Code: osd.Truncate, Offset: offset, TruncateSize: offset, TruncateSequence: seq}}})
 			records = append(records, e)
 			if err != nil || reply.Code != 0 || len(reply.Operations) != 1 {
 				t.Fatalf("sequenced TRUNCATE of %s failed: %v", name, err)
@@ -2060,8 +2062,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		truncate(last, 0, trunc.Seq+1)
 		name := cephfsObjectName(f.Ino, last)
-		reply, e, err := osdIO.request(name, last, "write", cephmsgr.OSDRequest{ModificationTime: mtime, SnapContext: f.SnapContext,
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWrite, Length: 100, Data: make([]byte, 100), TruncateSize: 0, TruncateSequence: trunc.Seq}}})
+		reply, e, err := osdIO.request(name, last, "write", osd.Request{ModificationTime: mtime, SnapContext: f.SnapContext,
+			Operations: []osd.Operation{{Code: osd.Write, Length: 100, Data: make([]byte, 100), TruncateSize: 0, TruncateSequence: trunc.Seq}}})
 		records = append(records, e)
 		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Length != 0 {
 			t.Fatalf("the write after the newer TRUNCATE was not cut to nothing: %v %+v", err, reply.Operations)
@@ -2206,14 +2208,14 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		closeFile(t, f, cephFileModeRDWR)
 		touched := cephfsObjectSizes(layout, [][2]uint64{{plan.SnapV2Offset, plan.SnapV2Size}})
 		oldSizes := cephfsObjectSizes(layout, [][2]uint64{{0, plan.SnapV1Size}})
-		preLists := map[uint64]cephmsgr.OSDSnapshotList{}
+		preLists := map[uint64]osd.SnapshotList{}
 		for objno := range oldSizes {
 			list, err := osdIO.listSnaps(f.Ino, objno)
 			if err != nil {
 				t.Fatal(err)
 			}
 			preLists[objno] = list
-			if len(list.Clones) != 1 || list.Clones[0].ID != cephmsgr.OSDHeadSnapshot || list.Sequence != before.Sequence {
+			if len(list.Clones) != 1 || list.Clones[0].ID != osd.HeadSnapshot || list.Sequence != before.Sequence {
 				t.Fatalf("object %d already has clones before the snapshot: %+v", objno, list)
 			}
 		}
@@ -2227,7 +2229,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		deadline := time.Now().Add(15 * time.Second)
 		for split.Received.IsZero() {
 			for _, ev := range agent.snapshot().Snaps[len(snapsBefore.Snaps):] {
-				if ev.Op == cephmsgr.MDSSnapOpSplit && ev.Split == dirIno {
+				if ev.Op == mds.SnapOpSplit && ev.Split == dirIno {
 					split = ev
 				}
 			}
@@ -2274,7 +2276,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			lists[cephfsObjectName(f.Ino, objno)] = list
 			newSize := max(oldSize, touched[objno])
 			if _, rewritten := touched[objno]; !rewritten {
-				if len(list.Clones) != 1 || list.Clones[0].ID != cephmsgr.OSDHeadSnapshot {
+				if len(list.Clones) != 1 || list.Clones[0].ID != osd.HeadSnapshot {
 					t.Fatalf("untouched object %d was cloned: %+v", objno, list)
 				}
 				continue
@@ -2285,19 +2287,19 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					modified = [2]uint64{e.Offset, e.Length}
 				}
 			}
-			var overlap []cephmsgr.OSDExtent
+			var overlap []osd.Extent
 			if modified[0] > 0 {
-				overlap = append(overlap, cephmsgr.OSDExtent{Offset: 0, Length: min(modified[0], oldSize)})
+				overlap = append(overlap, osd.Extent{Offset: 0, Length: min(modified[0], oldSize)})
 			}
 			if end := modified[0] + modified[1]; end < oldSize {
-				overlap = append(overlap, cephmsgr.OSDExtent{Offset: end, Length: oldSize - end})
+				overlap = append(overlap, osd.Extent{Offset: end, Length: oldSize - end})
 			}
 			if len(list.Clones) != 2 || list.Sequence != snapID {
 				t.Fatalf("object %d clones differ: %+v", objno, list)
 			}
 			clone, head := list.Clones[0], list.Clones[1]
 			if clone.ID != snapID || !slices.Equal(clone.Snapshots, []uint64{snapID}) || clone.Size != oldSize || !slices.Equal(clone.Overlap, overlap) ||
-				head.ID != cephmsgr.OSDHeadSnapshot || head.Size != newSize {
+				head.ID != osd.HeadSnapshot || head.Size != newSize {
 				t.Fatalf("object %d clone differs: %+v (want clone %d size %d overlap %+v, head size %d)", objno, list, snapID, oldSize, overlap, newSize)
 			}
 		}
@@ -2317,7 +2319,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		native := nativeObjects(t, f.Name, f.Ino)
 		f.NativeObjects = native
 		for i, n := range native {
-			goList := lists[cephfsObjectName(f.Ino, uint64(i))].(cephmsgr.OSDSnapshotList)
+			goList := lists[cephfsObjectName(f.Ino, uint64(i))].(osd.SnapshotList)
 			if n.Snaps == nil || n.Snaps.Seq != goList.Sequence || len(n.Snaps.Clones) != len(goList.Clones) {
 				t.Fatalf("native listsnaps of object %d differs: %+v vs %+v", i, n.Snaps, goList)
 			}
@@ -2327,7 +2329,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				for _, o := range g.Overlap {
 					overlap = append(overlap, [2]uint64{o.Offset, o.Length})
 				}
-				if c.Head != (g.ID == cephmsgr.OSDHeadSnapshot) || !c.Head && c.ID != g.ID || c.Size != g.Size || !slices.Equal(c.Snapshots, g.Snapshots) ||
+				if c.Head != (g.ID == osd.HeadSnapshot) || !c.Head && c.ID != g.ID || c.Size != g.Size || !slices.Equal(c.Snapshots, g.Snapshots) ||
 					len(c.Overlaps) != len(overlap) || len(overlap) != 0 && !slices.Equal(c.Overlaps, overlap) {
 					t.Fatalf("native clone %d of object %d differs: %+v vs %+v", j, i, c, g)
 				}
@@ -2356,7 +2358,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		gen1 := cephfsDataStream(plan.Seeds["capsnap-file-a"], sizes[0])
 		gen2 := cephfsDataStream(plan.Seeds["capsnap-file-b"], sizes[1])
 		image := append(slices.Clone(gen1), gen2[sizes[0]:]...)
-		var times [2]cephmsgr.MDSTime
+		var times [2]mds.Time
 		// Each data write completes (ONDISK) before its metadata flush is
 		// prepared; recovery never repeats it.
 		times[0] = newMTime(f.Ino)
@@ -2380,7 +2382,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		osdIO.mu.Lock()
 		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf && (op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephmsgr.OSDReplyOnDisk == 0) {
+			if op.Leaf == osdIO.leaf && (op.Op != "write" || op.Code != 0 || op.ReplyFlags&osd.ReplyOnDisk == 0) {
 				osdIO.mu.Unlock()
 				t.Fatal("first data generation lacks ONDISK completion", op)
 			}
@@ -2389,7 +2391,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		recoveryFacts := map[string]any{"context": context, "sizes": sizes}
 		facts["cap_send_recovery"] = recoveryFacts
 		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
+		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
 		osdIO.mu.Lock()
 		var written []cephfsDataObjectIO
 		for _, op := range osdIO.log {
@@ -2400,7 +2402,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		osdIO.mu.Unlock()
 		recoveryFacts["writeback"] = written
 		for _, op := range written {
-			if op.Code != 0 || op.ReplyFlags&cephmsgr.OSDReplyOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
+			if op.Code != 0 || op.ReplyFlags&osd.ReplyOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
 				t.Fatal("data generation lacks independent ONDISK completion metadata", op)
 			}
 		}
@@ -2424,7 +2426,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
 			last := flush.Attempts[len(flush.Attempts)-1]
 			a := acks[i]
-			if a.Caps.Op != cephmsgr.MDSCapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
+			if a.Caps.Op != mds.CapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
 				!last.Admitted || last.Generation != session.Status().Generation || a.Received.Before(last.Started) {
 				t.Fatalf("FLUSH_ACK %d does not correlate with its explicit recovery send: %+v %+v", i, a, last)
 			}
@@ -2440,7 +2442,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		recoveryFacts["acks"] = acks
 		f.MTime = times[1]
 		closeFile(t, f, cephFileModeRDWR)
-		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[1], cephmsgr.OSDHeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[1], osd.HeadSnapshot, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, image) {
 			t.Fatal("Go head bytes differ after cap-send recovery", err, holes)
 		}
@@ -2582,7 +2584,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		deadline = time.Now().Add(15 * time.Second)
 		for {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -2649,7 +2651,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 6. Independent observation: native object sizes and Go head bytes
 		// show A landed and B did not.
 		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{{0, plan.SharedSize}}))
-		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.SharedSize, cephmsgr.OSDHeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.SharedSize, osd.HeadSnapshot, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, imageA) {
 			t.Fatal("Go head bytes differ from the A branch", err, holes)
 		}
@@ -2756,7 +2758,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		deadline := time.Now().Add(15 * time.Second)
 		for {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -2789,7 +2791,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		restartFacts := map[string]any{}
 		wb["restart"] = restartFacts
 		preRestart := agent
-		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
+		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
 		after := req(t, "stat", f.Name).Native.Stat
 		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != sizes[0] || after.MTime != int64(timeA.Seconds) {
 			t.Fatal("the accepted flush did not survive the restart", after)
@@ -2818,12 +2820,12 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 5. Eviction fences this address instance: the client's later object
 		// write is refused by the OSD and is known not applied.
 		lostSeen := make(chan time.Time, 1)
-		go func(s *cephmsgr.MDSSession) {
+		go func(s *mds.Session) {
 			<-s.Done()
 			lostSeen <- time.Now()
 		}(session)
 		evictedAt := time.Now()
-		evicted, err := control.request(ctx, "evict", gidArg)
+		evicted, err := nativeControl.request(ctx, "evict", gidArg)
 		if err != nil {
 			t.Fatal("evict the Go session", err)
 		}
@@ -2847,7 +2849,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatal("evicted CephFS session did not end")
 		}
 		wb["evicted_session"], wb["evicted_session_error"] = session.Status(), describeRecoveryError(session.Err())
-		if session.Status().State != cephmsgr.MDSSessionLost {
+		if session.Status().State != mds.SessionLost {
 			t.Fatal("evicted session did not end Lost", session.Status(), session.Err())
 		}
 		select {
@@ -2857,7 +2859,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		timeC := cephfsMDSTime(time.Now())
 		if !cephfsTimeAfter(timeC, timeB) {
-			timeC = cephmsgr.MDSTime{Seconds: timeB.Seconds + 1}
+			timeC = mds.Time{Seconds: timeB.Seconds + 1}
 		}
 		out = ledger.writeback(osdIO, "c", f.Ino, layout, sizes[1], genC[sizes[1]:], context, timeC, trunc, 30*time.Second)
 		if !slices.Equal(out, []string{cephfsWriteFenced}) {
@@ -2890,20 +2892,20 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if err := connection.Close(); err != nil {
 			t.Fatal(err)
 		}
-		dials = newRecoveryDials(true, control.fresh.MDS.Endpoint)
-		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+		dials = newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
+		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		replacement := client.Snapshot()
 		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
 			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
 		}
-		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
+		gid, nativeControl.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
 		wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.AddressNonce}
 		wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
-		connection, err = client.OpenMDS(ctx, target)
+		connection, err = mds.Open(ctx, client, target)
 		if err != nil {
 			t.Fatal("open the replacement client's MDS", err)
 		}
-		session, err = connection.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal("open the replacement CephFS session", err)
 		}
@@ -2919,7 +2921,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
 		}
 		// The inode was never truncated: the replacement sends the same state.
-		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[0], cephmsgr.OSDHeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[0], osd.HeadSnapshot, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, genA) {
 			t.Fatal("Go head bytes after recovery differ", err, holes)
 		}
@@ -2932,7 +2934,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if revoke != nil {
 			// Neither the evicted B nor the fenced probe reached shared-file.
 			wb["revoke_native_after_recovery"] = nativeRead(t, nil, "shared-file", revoke.ImageA).Native.Read
-			head, holes, err := osdIO.read(revoke.Ino, layout, 0, uint64(len(revoke.ImageA)), cephmsgr.OSDHeadSnapshot, revoke.Trunc)
+			head, holes, err := osdIO.read(revoke.Ino, layout, 0, uint64(len(revoke.ImageA)), osd.HeadSnapshot, revoke.Trunc)
 			if err != nil || len(holes) != 0 || !bytes.Equal(head, revoke.ImageA) {
 				t.Fatal("Go head bytes of the revoke-time file differ after recovery", err, holes)
 			}
@@ -3019,7 +3021,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		deadline := time.Now().Add(15 * time.Second)
 		for {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -3074,7 +3076,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		restartFacts := map[string]any{}
 		mx["restart"] = restartFacts
 		preRestart := agent
-		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
+		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
 		after := req(t, "stat", f.Name).Native.Stat
 		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != committed || after.MTime != int64(timeC.Seconds) {
 			t.Fatal("the accepted prefix flush did not survive the restart", after)
@@ -3097,7 +3099,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeC {
 			t.Fatalf("MDS metadata after the restart differs: size %d mtime %+v", found.Size, found.MTime)
 		}
-		head, holes, err := osdIO.read(f.Ino, layout, 0, m.end(), cephmsgr.OSDHeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, trunc)
 		if err != nil || len(holes) != 1 || holes[extB.ObjectNo] != "missing" || !bytes.Equal(head[:m.A[1]], dataA) ||
 			!bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) || !bytes.Equal(head[m.C[0]:], dataC) {
 			t.Fatal("Go head bytes differ from A, a hole at B and C", err, holes)
@@ -3214,8 +3216,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 2. Writer 2, a second client instance of the owned identity, opens
 		// the same file for writing; the MDS issues Fw to both writers.
 		fault2 := newCephFSWritebackFault()
-		dials2 := newRecoveryDials(true, control.fresh.MDS.Endpoint)
-		client2 := recoveryClient(top, ctx, identity, keyFile, dials2, func(o *cephmsgr.Options) {
+		dials2 := newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
+		client2 := recoveryClient(top, ctx, identity, keyFile, dials2, func(o *control.Options) {
 			o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
 			fault2.wrap(o)
 		})
@@ -3223,14 +3225,14 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if identity2.GlobalID == identity1.GlobalID || identity2.AddressNonce == 0 || identity2.AddressNonce == identity1.AddressNonce {
 			t.Fatal("writer 2 shares writer 1's client identity", identity2.GlobalID, identity2.AddressNonce)
 		}
-		control.writers = map[uint64]bool{identity2.GlobalID: true}
+		nativeControl.writers = map[uint64]bool{identity2.GlobalID: true}
 		ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.AddressNonce},
 			"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.AddressNonce}}
-		connection2, err := client2.OpenMDS(ctx, target)
+		connection2, err := mds.Open(ctx, client2, target)
 		if err != nil {
 			t.Fatal("open writer 2's MDS", err)
 		}
-		session2, err := connection2.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		session2, err := connection2.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal("open writer 2's CephFS session", err)
 		}
@@ -3250,7 +3252,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		ox["writer2_session_address"] = n2.Address
 		agent2.open(f.Ino, cephFileModeRDWR)
-		opened, err := session2.Submit(ctx, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0), Path: cephmsgr.MDSFilePath{Ino: f.Ino}, MDSMapEpoch: epoch})
+		opened, err := session2.Submit(ctx, mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0), Path: mds.FilePath{Ino: f.Ino}, MDSMapEpoch: epoch})
 		if err != nil {
 			t.Fatal("submit writer 2's open", err)
 		}
@@ -3284,7 +3286,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			}
 		}
 		writer2Cap("Fw", hasFw)
-		var maxSizeRequest2 *cephmsgr.MDSCaps
+		var maxSizeRequest2 *mds.Caps
 		if msg, sent, err := agent2.requestMaxSize(f.Ino, m.end()); err != nil {
 			t.Fatal(err)
 		} else if sent {
@@ -3392,14 +3394,14 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// (PrimaryLogPG::prepare_transaction keeps only the error log entry).
 		size, seq := trunc.wire(layout, extD.ObjectNo)
 		timeX := newMTime(f.Ino)
-		_, ex, err := osdIO.request(cephfsObjectName(f.Ino, extD.ObjectNo), extD.ObjectNo, "write", cephmsgr.OSDRequest{
-			ModificationTime: cephmsgr.OSDTime{Seconds: timeX.Seconds, Nanoseconds: timeX.Nanoseconds}, SnapContext: snapContext,
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWrite, Offset: extD.Offset, Length: extD.Length, Data: dataX, TruncateSize: size, TruncateSequence: seq},
-				{Code: cephmsgr.OSDAssertVersion, Version: versionB + 1<<40}}})
+		_, ex, err := osdIO.request(cephfsObjectName(f.Ino, extD.ObjectNo), extD.ObjectNo, "write", osd.Request{
+			ModificationTime: osd.Time{Seconds: timeX.Seconds, Nanoseconds: timeX.Nanoseconds}, SnapContext: snapContext,
+			Operations: []osd.Operation{{Code: osd.Write, Offset: extD.Offset, Length: extD.Length, Data: dataX, TruncateSize: size, TruncateSequence: seq},
+				{Code: osd.AssertVersion, Version: versionB + 1<<40}}})
 		outcomeX := cephfsWriteOutcome(ex, err)
 		w1.Writes = append(w1.Writes, cephfsWritebackWrite{Phase: "x", Spans: [][2]uint64{m.D}, Outcome: outcomeX, IO: ex})
-		var osdErr *cephmsgr.OSDError
-		if !errors.As(err, &osdErr) || osdErr.Code != -75 || ex.Code != -75 || ex.ReplyFlags&cephmsgr.OSDReplyOnDisk == 0 || outcomeX != cephfsWriteRefused {
+		var osdErr *osd.Error
+		if !errors.As(err, &osdErr) || osdErr.Code != -75 || ex.Code != -75 || ex.ReplyFlags&osd.ReplyOnDisk == 0 || outcomeX != cephfsWriteRefused {
 			t.Fatal("the guarded two-operation write was not refused whole", err, ex.Code, outcomeX)
 		}
 		ox["guarded_write"] = ex
@@ -3438,7 +3440,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeP {
 			t.Fatalf("MDS metadata differs: size %d mtime %+v", found.Size, found.MTime)
 		}
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephmsgr.OSDHeadSnapshot, trunc)
+		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, trunc)
 		if err != nil || !bytes.Equal(head[:m.A[1]], dataA) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], dataB) || !bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], dataC) ||
 			!bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
 			t.Fatal("Go head bytes differ from A, B, C and no D", err)
@@ -3480,7 +3482,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if beyond := cephfsCapUpdatesBeyond(capUpdates, committed); len(capUpdates) == 0 || len(beyond) != 0 {
 			t.Fatalf("a cap update reported a size beyond the bound: %d updates, %+v", len(capUpdates), beyond)
 		}
-		for _, r := range []*cephmsgr.MDSCaps{f.MaxSizeRequest, maxSizeRequest2} {
+		for _, r := range []*mds.Caps{f.MaxSizeRequest, maxSizeRequest2} {
 			if r != nil && r.Size > committed {
 				t.Fatalf("a max_size request reported a size beyond the bound: %+v", r)
 			}
@@ -3502,12 +3504,12 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		goAddress := n.Address
 		lostSeen := make(chan time.Time, 1)
-		go func(s *cephmsgr.MDSSession) {
+		go func(s *mds.Session) {
 			<-s.Done()
 			lostSeen <- time.Now()
 		}(session)
 		evictedAt := time.Now()
-		evicted, err := control.request(ctx, "evict", gidArg)
+		evicted, err := nativeControl.request(ctx, "evict", gidArg)
 		if err != nil {
 			t.Fatal("evict writer 1", err)
 		}
@@ -3527,7 +3529,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		case <-time.After(40 * time.Second):
 			t.Fatal("evicted CephFS session did not end")
 		}
-		if session.Status().State != cephmsgr.MDSSessionLost {
+		if session.Status().State != mds.SessionLost {
 			t.Fatal("evicted session did not end Lost", session.Status(), session.Err())
 		}
 		select {
@@ -3541,7 +3543,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// (never D's unknown write again), is refused with -EBLOCKLISTED.
 		timeF := cephfsMDSTime(time.Now())
 		if !cephfsTimeAfter(timeF, o.MTime) {
-			timeF = cephmsgr.MDSTime{Seconds: o.MTime.Seconds + 1}
+			timeF = mds.Time{Seconds: o.MTime.Seconds + 1}
 		}
 		dataF := cephfsDataStream("ceph-msgr-cephfs-data-outcomes-f:"+oracle.Token, m.D[1])
 		out := o.Writer1.writeback(osdIO, "f", f.Ino, layout, m.D[0], dataF, o.Context, timeF, o.Trunc, 30*time.Second)
@@ -3562,19 +3564,19 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if err := connection.Close(); err != nil {
 			t.Fatal(err)
 		}
-		dials = newRecoveryDials(true, control.fresh.MDS.Endpoint)
-		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+		dials = newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
+		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		replacement := client.Snapshot()
 		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
 			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
 		}
-		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
+		gid, nativeControl.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
 		ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
-		connection, err = client.OpenMDS(ctx, target)
+		connection, err = mds.Open(ctx, client, target)
 		if err != nil {
 			t.Fatal("open the replacement client's MDS", err)
 		}
-		session, err = connection.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		session, err = connection.OpenSession(ctx, mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal("open the replacement CephFS session", err)
 		}
@@ -3601,7 +3603,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
 		}
 		nativeRead(t, f, f.Name, o.Images[0][:o.Committed])
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephmsgr.OSDHeadSnapshot, o.Trunc)
+		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, o.Trunc)
 		if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], o.Images[1]) ||
 			!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
 			t.Fatal("Go head bytes after recovery differ", err)
@@ -3680,7 +3682,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -3714,7 +3716,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if err != nil {
 			t.Fatal("prepare the prefix UPDATE", err)
 		}
-		var timeD cephmsgr.MDSTime
+		var timeD mds.Time
 		prepareRefused := func() *cephfsHeadFlush {
 			timeD = newMTime(f.Ino)
 			if out := ledger.writeback(osdIO, "d", f.Ino, layout, m.D[0], dataD, snapContext, timeD, trunc, 30*time.Second); !slices.Equal(out, []string{cephfsWriteCompleted}) {
@@ -3733,7 +3735,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		px["cap_send_recovery"] = recoveryFacts
 		preRestart := agent
 		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
+		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
 		var acks [2]*cephfsFlushAck
 		for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; time.Sleep(10 * time.Millisecond) {
 			for _, ack := range agent.snapshot().FlushAcks {
@@ -3752,7 +3754,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		for i, flush := range []*cephfsHeadFlush{uncertain, refused} {
 			last := flush.Attempts[len(flush.Attempts)-1]
 			a := acks[i]
-			if a.Caps.Op != cephmsgr.MDSCapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
+			if a.Caps.Op != mds.CapOpFlushAck || a.Caps.Ino != f.Ino || a.Caps.Dirty != cephCapFileWR || a.Caps.CapID != current.CapID ||
 				!last.Admitted || last.Generation != session.Status().Generation || a.Received.Before(last.Started) || flush.Caps.Size != committed {
 				t.Fatalf("FLUSH_ACK %d does not correlate with its explicit recovery send of the prefix: %+v %+v", i, a, last)
 			}
@@ -3880,7 +3882,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// same bytes with a request epoch at or after the OSD's new up_from.
 		osdIO.reset()
 		osdIO.addresses = osdDumpAddresses(t, ctx, client)
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephmsgr.OSDHeadSnapshot, o.Trunc)
+		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, o.Trunc)
 		if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) ||
 			!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], o.Images[1][m.B[1]:]) {
 			t.Fatal("Go head bytes after the OSD restart differ", err)
@@ -3919,8 +3921,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		agent.enableCapSnaps(realms)
 		var images [3][]byte
-		var times [3]cephmsgr.MDSTime
-		var contexts [3]cephmsgr.OSDSnapContext
+		var times [3]mds.Time
+		var contexts [3]osd.SnapContext
 		var ids [2]uint64
 		trunc := truncOf(f.Ino)
 		for generation, letter := range []string{"a", "b"} {
@@ -3989,13 +3991,13 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatal("expected two object writes per prepared snapshot generation", written)
 		}
 		for _, op := range written {
-			if op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephmsgr.OSDReplyOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
+			if op.Op != "write" || op.Code != 0 || op.ReplyFlags&osd.ReplyOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
 				t.Fatal("prepared generation lacks independent ONDISK completion metadata", op)
 			}
 		}
 		recoveryFacts := map[string]any{"writeback": written}
 		facts["capsnap_recovery"] = recoveryFacts
-		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
+		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
 		_, nativeSession := observe(t)
 		if err := checkNativeCephFSSession(nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
 			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().AddressNonce), 10)) {
@@ -4042,14 +4044,14 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		f.MTime = times[2]
 		flush(t, f)
 		closeFile(t, f, cephFileModeRDWR)
-		lists := map[uint64]cephmsgr.OSDSnapshotList{}
+		lists := map[uint64]osd.SnapshotList{}
 		for objno := uint64(0); objno < 2; objno++ {
 			list, err := osdIO.listSnaps(f.Ino, objno)
 			if err != nil || len(list.Clones) != 3 || list.Sequence != context.Sequence {
 				t.Fatal("two-snapshot clone list differs", objno, list, err)
 			}
 			for i, clone := range list.Clones {
-				expectedID := cephmsgr.OSDHeadSnapshot
+				expectedID := osd.HeadSnapshot
 				if i < 2 {
 					expectedID = ids[i]
 				}
@@ -4069,7 +4071,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			}
 			for i, clone := range obj.Snaps.Clones {
 				g := list.Clones[i]
-				if clone.Head != (g.ID == cephmsgr.OSDHeadSnapshot) || !clone.Head && clone.ID != g.ID || clone.Size != g.Size || !slices.Equal(clone.Snapshots, g.Snapshots) || len(clone.Overlaps) != 0 {
+				if clone.Head != (g.ID == osd.HeadSnapshot) || !clone.Head && clone.ID != g.ID || clone.Size != g.Size || !slices.Equal(clone.Snapshots, g.Snapshots) || len(clone.Overlaps) != 0 {
 					t.Fatal("native cap-snap clone differs", obj.ObjNo, i, clone, g)
 				}
 			}
@@ -4086,7 +4088,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				t.Fatal("native cap-snap metadata differs", letter, stat)
 			}
 		}
-		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.CapSnapSizes[2], cephmsgr.OSDHeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.CapSnapSizes[2], osd.HeadSnapshot, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, images[2]) {
 			t.Fatal("Go cap-snap head differs", err, holes)
 		}
@@ -4099,7 +4101,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	t.Run("cleanup_unlink_release_close", func(t *testing.T) {
 		begin := time.Now()
 		defer func() { caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
-		if session == nil || session.Status().State != cephmsgr.MDSSessionOpen {
+		if session == nil || session.Status().State != mds.SessionOpen {
 			t.Fatal("the Go session is not open for cleanup")
 		}
 		for i, letter := range []string{"a", "b"} {
@@ -4120,7 +4122,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if files[name] == nil {
 				continue
 			}
-			first, _ := submit(t, "unlink "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
+			first, _ := submit(t, "unlink "+name, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: dirIno, Path: name}})
 			if first.Result != 0 {
 				t.Fatalf("unlink %s: %d", name, first.Result)
 			}
@@ -4130,7 +4132,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if cleared.Mutation == nil || cleared.Mutation.State != "applied" || !cleared.Native.LayoutAbsent {
 			t.Fatal("the directory layout was not removed natively", cleared.Mutation)
 		}
-		first, _ := submit(t, "rmdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: 1, Path: plan.Directory}})
+		first, _ := submit(t, "rmdir", mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: 1, Path: plan.Directory}})
 		if first.Result != 0 {
 			t.Fatal("rmdir", first.Result)
 		}
@@ -4164,7 +4166,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
 		closeErr := session.Close(closing)
 		stopClose()
-		if closeErr != nil || session.Status().State != cephmsgr.MDSSessionClosed {
+		if closeErr != nil || session.Status().State != mds.SessionClosed {
 			t.Fatal("Close was not confirmed by the MDS", closeErr, session.Err())
 		}
 		select {

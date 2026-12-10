@@ -25,7 +25,7 @@ WORKFLOWS = ("ci.yml", "platform-checks.yml", "native-scenarios.yml")
 
 def declared_tests(directory, root=ROOT):
     """The names of the top-level tests Go lists for one native suite package
-    (integration or cephmsgr), each once.
+    (integration, client/control or daemon/mgr), each once.
 
     The row tests compare names only. A row that selects a name Go lists more
     than once is refused by scenario_plan.selector_problems (validate) and by
@@ -51,7 +51,7 @@ class RowsTestCase(unittest.TestCase):
         self.assertEqual(native_env.environment({param: "x"})[name], "x")
 
     def client_tests(self):
-        return declared_tests("cephmsgr")
+        return declared_tests("client/control")
 
     def assert_client_row(self, selector, params, tests, *further):
         # One row with exactly these parameters, and one for each further

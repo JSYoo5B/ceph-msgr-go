@@ -16,10 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // nativeOSDEntry is one OSD of the native `osd dump --format json`.
@@ -30,7 +35,7 @@ type nativeOSDEntry struct {
 	} `json:"public_addrs"`
 }
 
-func formatAddress(a cephmsgr.ManagerAddress) string {
+func formatAddress(a presence.ManagerAddress) string {
 	return fmt.Sprintf("v2:%s/%d", a.Endpoint, a.Nonce)
 }
 
@@ -38,12 +43,12 @@ func formatAddress(a cephmsgr.ManagerAddress) string {
 // overflows, keeping the first message and a count per type.
 type peerLog struct {
 	mu     sync.Mutex
-	first  *cephmsgr.MgrInboundMessage
+	first  *presence.InboundMessage
 	counts map[uint16]int
 	done   chan struct{}
 }
 
-func drainPeer(peer *cephmsgr.MgrPeer) *peerLog {
+func drainPeer(peer *presence.Peer) *peerLog {
 	l := &peerLog{counts: map[uint16]int{}, done: make(chan struct{})}
 	go func() {
 		defer close(l.done)
@@ -63,7 +68,7 @@ func drainPeer(peer *cephmsgr.MgrPeer) *peerLog {
 	return l
 }
 
-func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) cephmsgr.MgrInboundMessage {
+func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) presence.InboundMessage {
 	t.Helper()
 	for {
 		l.mu.Lock()
@@ -84,7 +89,7 @@ func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) cephmsgr.MgrIn
 
 // acceptOSD waits for the next published session and checks what does not
 // change between sessions of the stock osd.0.
-func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener, label string, gid uint64, advertised cephmsgr.ManagerAddress, mode cephmsgr.ConnectionMode, native []nativeMgrAddress) (*cephmsgr.MgrPeer, *peerLog) {
+func acceptOSD(t *testing.T, ctx context.Context, listener *presence.Listener, label string, gid uint64, advertised presence.ManagerAddress, mode messenger.ConnectionMode, native []nativeMgrAddress) (*presence.Peer, *peerLog) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -94,7 +99,7 @@ func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener
 	}
 	id := peer.Identity()
 	if id.Entity != "osd.0" || id.PeerID != 0 || id.MgrGlobalID != gid || id.Target != advertised || id.ConnectionMode != mode ||
-		id.Features != id.PeerSupported&session.MgrOSDPeerFeatures || id.PeerFlags != 1 || id.GlobalID == 0 || id.Generation == 0 {
+		id.Features != id.PeerSupported&policy.MgrOSDPeerFeatures || id.PeerFlags != 1 || id.GlobalID == 0 || id.Generation == 0 {
 		t.Fatalf("%s: identity %+v", label, id)
 	}
 	if len(id.Addresses) != len(native) {
@@ -137,7 +142,7 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 }
 
 // TestCephMgrAcceptorIntegration accepts the stock osd.0's own MGR
-// connections on a Go MGR endpoint (MgrDaemon.Listen) on a disposable
+// connections on a Go MGR endpoint (mgr.Daemon.Listen) on a disposable
 // one-OSD fixture, with the row's key type and connection mode.
 //
 // As in TestCephMgrDaemonControlIntegration, a scoped mgr.<id> daemon
@@ -183,7 +188,7 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 // service or secret ID, a replayed challenge response, a tampered
 // authorizer or signature, a refused feature mask and a partial write.
 // Those are synthetic tests (internal/cephx service tests,
-// internal/session accept tests, cephmsgr listener tests), the authorizer
+// messenger accept tests, daemon/presence listener tests), the authorizer
 // cases also against the native verifier's own refusals
 // (internal/cephx/testdata/mgr-acceptor-native-provenance.json). MDS and
 // CLIENT peers, messages sent to the peer, IPv6 and VIP addresses are not
@@ -201,18 +206,18 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops both stock MGRs, makes a test MGR active and changes osd.0 messenger options; restarts the MGRs
 func TestCephMgrAcceptorIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	if _, admitted := mgrDaemonDump(t, ctx, control, "acceptor-admission"); !admitted {
+	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "acceptor-admission"); !admitted {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,13 +237,13 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := cephmsgr.ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var localMu sync.Mutex
 	var local netip.Addr
-	daemon, err := cephmsgr.DialMgrDaemon(ctx, cephmsgr.MgrDaemonOptions{
+	daemon, err := mgr.Dial(ctx, mgr.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -304,12 +309,12 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
 	var authorizedMu sync.Mutex
-	var authorized []cephmsgr.MgrPeerIdentity
-	listenerOptions := cephmsgr.MgrListenerOptions{
+	var authorized []presence.PeerIdentity
+	listenerOptions := presence.ListenerOptions{
 		Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id cephmsgr.MgrPeerIdentity) error {
+		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			authorizedMu.Lock()
 			defer authorizedMu.Unlock()
 			authorized = append(authorized, id)
@@ -327,14 +332,14 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	defer func() { listener.Close() }()
 
 	// Become the active MGR (as in TestCephMgrDaemonControlIntegration).
-	beacons := startBeaconLoop(daemon, cephmsgr.MgrBeacon{Metadata: map[string]string{"gotest": "standby"}})
+	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}})
 	defer func() {
 		if err := beacons.close(); err != nil {
 			t.Error("beacon loop", err)
 		}
 	}()
-	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
-	stock := waitMgrDump(t, ctx, control, "acceptor-standby", func(d nativeMgrDump) bool {
+	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
+	stock := waitMgrDump(t, ctx, controlDir, "acceptor-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
 	})
 	stockNames := []string{stock.ActiveName}
@@ -351,29 +356,29 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()
 		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", n); err != nil {
+			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
 				t.Error("restart stock MGR", n, err)
 			}
 		}
 	}()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
 			t.Fatal("stop stock MGR", n, err)
 		}
 	}
 	for _, n := range append(stockNames[1:], stockNames[0]) {
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
 	}
-	nextMgrEvent(t, ctx, daemon, "selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
-	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "acceptor"}})
-	published := waitMgrDump(t, ctx, control, "acceptor-available", func(d nativeMgrDump) bool {
+	nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
+	beacons.set(mgr.Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "acceptor"}})
+	published := waitMgrDump(t, ctx, controlDir, "acceptor-available", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
 	t.Logf("native mgr dump epoch %d: %s/%d active at %v", published.Epoch, name, gid, published.ActiveAddrs.Addrvec)
 
 	mode := base.ConnectionMode
-	var sessions []cephmsgr.MgrPeerIdentity
-	accept := func(l *cephmsgr.MgrListener, label string) (*cephmsgr.MgrPeer, *peerLog) {
+	var sessions []presence.PeerIdentity
+	accept := func(l *presence.Listener, label string) (*presence.Peer, *peerLog) {
 		peer, log := acceptOSD(t, ctx, l, label, gid, advertised[0], mode, osdAddrs)
 		id := peer.Identity()
 		if len(sessions) > 0 {
@@ -434,7 +439,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	peer, log = accept(listener, "beside-a-stalled-peer")
 	admitted := time.Now()
 	stallAddress := stall.LocalAddr().(*net.TCPAddr).AddrPort()
-	stalled := waitRefusalFrom(t, ctx, listener, before.Refused+before.Failed, func(r cephmsgr.MgrListenerRefusal) bool {
+	stalled := waitRefusalFrom(t, ctx, listener, before.Refused+before.Failed, func(r presence.ListenerRefusal) bool {
 		return r.Remote == netip.AddrPortFrom(stallAddress.Addr().Unmap(), stallAddress.Port())
 	})
 	if stalled.Refused || stalled.Stage != "banner" || !stalled.Time.After(admitted) {
@@ -445,7 +450,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 
 	// 4. A refused connection mode, then a retry in the accepted mode.
 	other := "crc"
-	if mode == cephmsgr.CRCMode {
+	if mode == messenger.CRCMode {
 		other = "secure"
 	}
 	setOSD("ms_mon_cluster_mode", other)
@@ -475,7 +480,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 				continue // records of stock MON peers are refused at HELLO
 			}
 			after = r.Sequence
-			if r.Refused && r.Stage == "authentication" && errors.Is(r.Err, session.ErrModeRefused) {
+			if r.Refused && r.Stage == "authentication" && errors.Is(r.Err, messenger.ErrModeRefused) {
 				t.Logf("%s osd.0 offering only %s refused at %s: %s", r.Time.Format("15:04:05.000"), other, r.Stage, r.Reason)
 				refused = true
 				break
@@ -491,7 +496,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	monRefusals, recentRecords := 0, 0
 	for _, r := range listener.State().Recent {
 		recentRecords++
-		if r.Stage == "hello" && r.Refused && errors.Is(r.Err, session.ErrPeerIdentity) && r.Remote.Addr() != osdHost {
+		if r.Stage == "hello" && r.Refused && errors.Is(r.Err, messenger.ErrPeerIdentity) && r.Remote.Addr() != osdHost {
 			monRefusals++
 		}
 	}
@@ -501,7 +506,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("session survived its listener")
 	}
-	if !errors.Is(peer.Err(), cephmsgr.ErrClosed) {
+	if !errors.Is(peer.Err(), messenger.ErrClosed) {
 		t.Fatal("session cause after listener Close", peer.Err())
 	}
 	var again net.Listener
@@ -518,7 +523,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 
 	// The OSD's own log, read by the fixture, for every published session:
 	// connections to the exact advertised endpoint and nonce.
-	osdLog := mgrHandshakeLog(t, ctx, control, "acceptor-sessions", "osd", "0", fmt.Sprintf("%s/%d", advertised[0].Endpoint, advertised[0].Nonce))
+	osdLog := mgrHandshakeLog(t, ctx, controlDir, "acceptor-sessions", "osd", "0", fmt.Sprintf("%s/%d", advertised[0].Endpoint, advertised[0].Nonce))
 	idents := osdLog.kinds("client_ident_sent", "server_ident_received")
 	for _, s := range sessions {
 		// The CLIENT_IDENT line is the OSD's write attempt; its delivery is
@@ -532,7 +537,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		// (entity_addrvec_t's operator<<).
 		if c.GID != "0" || c.Supported != strconv.FormatUint(s.PeerSupported, 16) || c.Required != strconv.FormatUint(s.PeerRequired, 16) ||
 			v.GID != strconv.FormatUint(gid, 10) || v.Addrs != formatAddress(advertised[0]) ||
-			v.Supported != strconv.FormatUint(session.MgrOSDPeerFeatures, 16) || v.Required != "800000000200000" || v.Flags != "1" || v.Cookie != "0" {
+			v.Supported != strconv.FormatUint(policy.MgrOSDPeerFeatures, 16) || v.Required != "800000000200000" || v.Flags != "1" || v.Cookie != "0" {
 			t.Fatalf("generation %d: osd.0 logged CLIENT_IDENT %v and SERVER_IDENT %v", s.Generation, c, v)
 		}
 	}
@@ -554,13 +559,13 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	}
 	daemon.Close()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)
 		}
 	}
 	restored = true
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := waitMgrDump(t, ctx, control, "acceptor-restored", func(d nativeMgrDump) bool {
+	back := waitMgrDump(t, ctx, controlDir, "acceptor-restored", func(d nativeMgrDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
@@ -569,7 +574,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 // waitRefusalFrom returns the first refusal record after after that ok
 // selects. Stock MONs also open MGR sessions (their MgrClient) and are
 // refused at HELLO; their records are skipped here and counted at the end.
-func waitRefusalFrom(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener, after uint64, ok func(cephmsgr.MgrListenerRefusal) bool) cephmsgr.MgrListenerRefusal {
+func waitRefusalFrom(t *testing.T, ctx context.Context, listener *presence.Listener, after uint64, ok func(presence.ListenerRefusal) bool) presence.ListenerRefusal {
 	t.Helper()
 	for {
 		r, err := listener.WaitRefusal(ctx, after)

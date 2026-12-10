@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"os"
 	"slices"
@@ -13,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Which native path brings an OSD that missed writes up to date: log-based
@@ -104,7 +104,7 @@ type pgRecoveryQuery struct {
 // pgShardOSD returns the OSD of a PG shard as the query names it: "1" in a
 // replicated pool, "1(2)" for shard 2 in an erasure-coded one; the shard,
 // -1 for a replicated peer.
-func pgShardOSD(name string) (osd int32, shard int, err error) {
+func pgShardOSD(name string) (osdID int32, shard int, err error) {
 	id, rest, hasShard := strings.Cut(name, "(")
 	n, err := strconv.ParseInt(id, 10, 32)
 	if err != nil || n < 0 {
@@ -145,8 +145,8 @@ func recoveryPath(q pgRecoveryQuery, victim int32, shard int, stoppedAt recovery
 		return "", fmt.Errorf("the primary's last_update %s is not past %s: nothing to recover", last, stoppedAt)
 	}
 	isVictim := func(name string) bool {
-		osd, s, err := pgShardOSD(name)
-		return err == nil && osd == victim && s == shard
+		osdID, s, err := pgShardOSD(name)
+		return err == nil && osdID == victim && s == shard
 	}
 	index := slices.IndexFunc(q.Peers, func(p pgRecoveryPeer) bool { return isVictim(p.Peer) })
 	if index < 0 {
@@ -208,8 +208,8 @@ type recoveryPhaseReceipt struct {
 type recoveryRun struct {
 	t       *testing.T
 	ctx     context.Context
-	c       *cephmsgr.Client
-	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
+	c       *control.Client
+	request func(osdFixtureOracle, ...osd.Operation) osd.Request
 	erasure bool
 	width   int
 	pgid    string
@@ -246,7 +246,7 @@ func (r *recoveryRun) fromPrimary(q pgRecoveryQuery) bool {
 	}
 	// The run's erasure-coded pool is not optimized, so its primary is the
 	// first acting member (src/osd/OSDMap.cc _pick_primary).
-	position := slices.IndexFunc(q.Acting, func(osd int32) bool { return osd != crushItemNone })
+	position := slices.IndexFunc(q.Acting, func(osdID int32) bool { return osdID != crushItemNone })
 	return position >= 0 && q.Acting[position] == q.OSD && q.Info.PGID == fmt.Sprintf("%ss%d", r.pgid, position)
 }
 
@@ -360,10 +360,10 @@ func (r *recoveryRun) write(name string) {
 	route := poolPlace(r.t, r.ctx, 1, name, "")
 	o := mutationConnection(r.t, r.c, r.ctx, route)
 	defer o.Close()
-	req := r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
-	req.ModificationTime = cephmsgr.OSDTime{Seconds: 1700030400}
+	req := r.request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+	req.ModificationTime = osd.Time{Seconds: 1700030400}
 	reply, err := o.Request(r.ctx, req)
-	if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 		r.t.Fatalf("Go write of %s through osd.%d: err=%v code=%d flags=%#x; not resent", name, route.ID, err, reply.Code, reply.Flags)
 	}
 	r.contents[name] = data
@@ -378,7 +378,7 @@ func (r *recoveryRun) readAll(label string) {
 		want := r.contents[name]
 		route := poolPlace(r.t, r.ctx, 1, name, "")
 		o := mutationConnection(r.t, r.c, r.ctx, route)
-		reply, err := o.Request(r.ctx, r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want)) + 64}))
+		reply, err := o.Request(r.ctx, r.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want)) + 64}))
 		o.Close()
 		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || !bytes.Equal(reply.Operations[0].Data, want) {
 			r.t.Fatalf("%s: Go read of %s through osd.%d: err=%v code=%d", label, name, route.ID, err, reply.Code)
@@ -408,9 +408,9 @@ func (r *recoveryRun) lowerLogBounds() {
 	if !set.Bounds.Lowered || len(set.Bounds.Failures) != 0 || len(set.Bounds.Effective) < r.width {
 		r.t.Fatalf("PG-log bounds were not lowered: %q", set.Bounds.Failures)
 	}
-	for osd, values := range set.Bounds.Effective {
+	for osdName, values := range set.Bounds.Effective {
 		if !maps.Equal(values, dupHistoryBounds) {
-			r.t.Fatalf("osd.%s applies %v; want %v", osd, values, dupHistoryBounds)
+			r.t.Fatalf("osd.%s applies %v; want %v", osdName, values, dupHistoryBounds)
 		}
 	}
 }
@@ -494,9 +494,9 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 	// The victim is the last acting member that is not the primary; in the
 	// erasure-coded pool its position is its shard.
 	shard, victim := -1, int32(-1)
-	for i, osd := range healthy.Acting {
-		if osd != primary {
-			victim = osd
+	for i, osdID := range healthy.Acting {
+		if osdID != primary {
+			victim = osdID
 			if erasure {
 				shard = i
 			}
@@ -567,7 +567,7 @@ func recoveryBackfillScenario(t *testing.T, erasure bool) {
 		receipt := recoveryPhaseReceipt{Path: path, Victim: victimName, GoWritten: phase.writes, StoppedAt: stoppedAt.String(), HeldState: held.State, HeldEpoch: held.Epoch,
 			HeldUp: held.Up, HeldActing: held.Acting, LogTail: held.Info.LogTail, BackfillTargets: held.BackfillTargets, Recovered: recovered, CleanEpoch: after.Epoch, CleanActing: after.Acting}
 		for _, peer := range held.Peers {
-			if osd, s, err := pgShardOSD(peer.Peer); err == nil && osd == victim && s == shard {
+			if osdID, s, err := pgShardOSD(peer.Peer); err == nil && osdID == victim && s == shard {
 				receipt.PeerLastUpdate, receipt.PeerComplete, receipt.PeerBackfill = peer.LastUpdate, peer.LastComplete, peer.LastBackfill
 			}
 		}
@@ -713,8 +713,8 @@ func TestRecoveryPathClassifiesHeldQueries(t *testing.T) {
 		t.Errorf("osd.0 of shard 2 classified as %q", path)
 	}
 	for name, want := range map[string][2]int{"0": {0, -1}, "2(1)": {2, 1}, "12(0)": {12, 0}} {
-		if osd, shard, err := pgShardOSD(name); err != nil || int(osd) != want[0] || shard != want[1] {
-			t.Errorf("pgShardOSD(%q) = %d, %d, %v", name, osd, shard, err)
+		if osdID, shard, err := pgShardOSD(name); err != nil || int(osdID) != want[0] || shard != want[1] {
+			t.Errorf("pgShardOSD(%q) = %d, %d, %v", name, osdID, shard, err)
 		}
 	}
 	for _, name := range []string{"(1)", "1(", "1(x)", "-1", "osd.1"} {

@@ -5,15 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // copyErasurePairLossReceipt adds both pool identities and independently
@@ -184,7 +183,7 @@ type copyErasurePairLossAfter func(*testing.T, context.Context, *copyPrimaryChan
 // copyErasurePairLossDegraded runs inside settleDestinationLoss while the
 // destination PG is degraded (copyPrimaryRecovery.degraded), with the cell's
 // destination facts and receipt.
-type copyErasurePairLossDegraded func(*testing.T, context.Context, *copyPrimaryChangeRun, *copyChunkHold, erasureFacts, *copyErasurePairLossReceipt, string, osdFixtureOracle, *cephmsgr.OSDReply)
+type copyErasurePairLossDegraded func(*testing.T, context.Context, *copyPrimaryChangeRun, *copyChunkHold, erasureFacts, *copyErasurePairLossReceipt, string, osdFixtureOracle, *osd.Reply)
 
 // copyErasurePairLossHooks are a row's additions to its cells; nil hooks add
 // nothing.
@@ -228,7 +227,7 @@ func runCopyErasurePairLoss(t *testing.T, pair erasureCopyPair, name string, cel
 				mu.Unlock()
 			})
 			if hooks.degraded != nil {
-				recovery.degraded = func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply) {
+				recovery.degraded = func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.Reply) {
 					hooks.degraded(t, ctx, r, h, dstFacts, &receipt, stage, route, answered)
 				}
 				t.Cleanup(func() { recovery.degraded = nil })
@@ -281,7 +280,7 @@ func (r *copyPrimaryChangeRun) snapshotWant(source nativeXattrSnapshot, data []b
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	var want copySnapshotLossWant
-	var cloning cephmsgr.OSDReply
+	var cloning osd.Reply
 	want.snap, _, cloning = r.cloneSource(source)
 	want.clone, want.head = source, poolObserve(t, ctx, 1, r.source, "", "")
 	if want.head.Code != 0 || !bytes.Equal(want.head.Data, data) || want.head.Version != cloning.UserVersion || want.head.Version <= source.Version {
@@ -390,11 +389,11 @@ func copyErasurePairLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	} else if after.Code != 0 || !sameCopy(dest, after, after.Version) || cell.lost != "destination" && !sameNative(after, source) {
 		t.Fatalf("native EC source/destination mismatch after recovery: source %s, destination %s", nativeDigest(after), nativeDigest(dest))
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	return r, h
 }
@@ -432,8 +431,8 @@ func checkErasureCopySourceMoved(before osdFixtureOracle, observation copyInterv
 		return copyErasureSourceMove{}, fmt.Errorf("replacement source primary does not name its shard: primary %d shard %d acting %v", now.ID, now.Shard, now.Acting)
 	}
 	want := slices.Clone(before.Acting)
-	for i, osd := range want {
-		if osd == before.ID {
+	for i, osdID := range want {
+		if osdID == before.ID {
 			want[i] = crushItemNone
 		}
 	}

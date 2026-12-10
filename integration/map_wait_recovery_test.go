@@ -2,23 +2,23 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephMapWaitRecoveryIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	prepareNativeManagerFailover(t, ctx, control)
+	prepareNativeManagerFailover(t, ctx, controlDir)
 	options := integrationOptions(t)
 	options.Monitors = options.Monitors[:1]
 	options.ConnectTimeout = 2 * time.Second
@@ -46,18 +46,18 @@ func TestCephMapWaitRecoveryIntegration(t *testing.T) {
 		return dial(ctx, network, address)
 	}
 	fault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
 	fault.cleanupAfterClientClose(t, c)
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	original := nativeManagerSnapshot(t, ctx, c, control, "initial")
+	original := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	armed.Store(true)
 	if err := fault.interrupt(); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestCephMapWaitRecoveryIntegration(t *testing.T) {
 	}
 	observed := &mapWaitObservedContext{Context: ctx, waiting: make(chan struct{})}
 	type result struct {
-		state cephmsgr.ManagerState
+		state control.ManagerState
 		err   error
 	}
 	waited := make(chan result, 1)
@@ -100,7 +100,7 @@ func TestCephMapWaitRecoveryIntegration(t *testing.T) {
 	default:
 	}
 	unblock()
-	var updated cephmsgr.ManagerState
+	var updated control.ManagerState
 	select {
 	case got := <-waited:
 		updated = got.state
@@ -116,10 +116,10 @@ func TestCephMapWaitRecoveryIntegration(t *testing.T) {
 			t.Fatal("wait recovered active manager", err)
 		}
 	}
-	recovered := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Monitor.Ready && state.Monitor.Endpoint != original.Monitor.Endpoint
 	})
-	verified := nativeManagerSnapshot(t, ctx, c, control, "replacement")
+	verified := nativeManagerSnapshot(t, ctx, c, controlDir, "replacement")
 	if verified.Manager.Name != updated.Name || recovered.Manager.Ready || managerDials.Load() != 0 {
 		t.Fatal("recovery lost map or opened MGR", verified.Manager, managerDials.Load())
 	}

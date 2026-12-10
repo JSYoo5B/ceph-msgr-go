@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Service-side verification of an incoming CephX service authorizer, the
@@ -21,7 +22,7 @@ import (
 // ID under TICKET_INFO usage 0x30), then a length-prefixed CephXAuthorize
 // (version 2: nonce, have_challenge, server_challenge_plus_one) encrypted
 // with the ticket's session key under AUTHORIZE usage 0x10. The ticket info
-// is version 1, an AuthTicket (version 2: EntityName as u32 type and string
+// is version 1, an AuthTicket (version 2: ceph.EntityName as u32 type and string
 // ID, global ID, a retired u64 auid, created and expires utime_t, an
 // AuthCapsInfo of version 1, allow_all byte and caps bufferlist, and u32
 // flags) and the session key.
@@ -177,7 +178,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 	var serviceKey Key
 	var ok bool
 	if secretID == allOnesSecretID {
-		if v.general == nil || v.service != ServiceMon {
+		if v.general == nil || v.service != ceph.EntityTypeMon {
 			return nil, false, refuse(RefusedGeneralSecret)
 		}
 		serviceKey, ok = v.general()

@@ -21,9 +21,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MDS daemon states (MDSMap::DaemonState, include/ceph_fs.h).
@@ -56,12 +62,12 @@ type mdsRoleReceipt struct {
 	Error   string          `json:"error"`
 }
 
-func mdsRole(t *testing.T, ctx context.Context, control, label string, args ...string) mdsRoleReceipt {
+func mdsRole(t *testing.T, ctx context.Context, controlDir, label string, args ...string) mdsRoleReceipt {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "mds-role", "mds-role-completed", append([]string{label}, args...)...); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "mds-role", "mds-role-completed", append([]string{label}, args...)...); err != nil {
 		t.Fatal("MDS role control", label, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "mds-role.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mds-role.json"))
 	var receipt mdsRoleReceipt
 	if err != nil || json.Unmarshal(data, &receipt) != nil || receipt.Label != label || receipt.Action != args[0] {
 		t.Fatal("MDS role receipt", label, err, string(data))
@@ -117,9 +123,9 @@ func (d nativeFSDump) find(gid uint64) (nativeMDSInfo, int64, bool) {
 	return nativeMDSInfo{}, 0, false
 }
 
-func fsDump(t *testing.T, ctx context.Context, control, label string) nativeFSDump {
+func fsDump(t *testing.T, ctx context.Context, controlDir, label string) nativeFSDump {
 	t.Helper()
-	receipt := mdsRole(t, ctx, control, label, "fs-dump")
+	receipt := mdsRole(t, ctx, controlDir, label, "fs-dump")
 	var dump nativeFSDump
 	if receipt.Error != "" || json.Unmarshal(receipt.Output, &dump) != nil || dump.Epoch == 0 {
 		t.Fatal("native fs dump", label, receipt.Error, string(receipt.Output))
@@ -128,10 +134,10 @@ func fsDump(t *testing.T, ctx context.Context, control, label string) nativeFSDu
 }
 
 // awaitFSDump repeats native fs dumps until ok holds.
-func awaitFSDump(t *testing.T, ctx context.Context, control, label string, ok func(nativeFSDump) bool) nativeFSDump {
+func awaitFSDump(t *testing.T, ctx context.Context, controlDir, label string, ok func(nativeFSDump) bool) nativeFSDump {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
-		dump := fsDump(t, ctx, control, fmt.Sprintf("%s-%d", label, attempt))
+		dump := fsDump(t, ctx, controlDir, fmt.Sprintf("%s-%d", label, attempt))
 		if ok(dump) {
 			return dump
 		}
@@ -145,18 +151,18 @@ func awaitFSDump(t *testing.T, ctx context.Context, control, label string, ok fu
 
 // nativeFeatureSet converts a native CompatSet feature map ("feature_<id>":
 // name) into the beacon form.
-func nativeFeatureSet(t *testing.T, m map[string]string) cephmsgr.MDSFeatureSet {
+func nativeFeatureSet(t *testing.T, m map[string]string) mds.FeatureSet {
 	t.Helper()
-	set := cephmsgr.MDSFeatureSet{Names: []cephmsgr.MDSNamedFeature{}}
+	set := mds.FeatureSet{Names: []mds.NamedFeature{}}
 	for key, name := range m {
 		id, err := strconv.ParseUint(strings.TrimPrefix(key, "feature_"), 10, 6)
 		if err != nil || !strings.HasPrefix(key, "feature_") || id == 0 {
 			t.Fatal("native compat feature", key)
 		}
 		set.Mask |= 1 << id
-		set.Names = append(set.Names, cephmsgr.MDSNamedFeature{ID: id, Name: name})
+		set.Names = append(set.Names, mds.NamedFeature{ID: id, Name: name})
 	}
-	slices.SortFunc(set.Names, func(a, b cephmsgr.MDSNamedFeature) int { return int(a.ID) - int(b.ID) })
+	slices.SortFunc(set.Names, func(a, b mds.NamedFeature) int { return int(a.ID) - int(b.ID) })
 	return set
 }
 
@@ -166,26 +172,26 @@ func nativeFeatureSet(t *testing.T, m map[string]string) cephmsgr.MDSFeatureSet 
 // arrived. It decides nothing the MON did not publish.
 type mdsRoleConsumer struct {
 	t      *testing.T
-	daemon *cephmsgr.MDSDaemon
-	base   cephmsgr.MDSBeacon
+	daemon *mds.Daemon
+	base   presence.MDSBeacon
 
 	mu       sync.Mutex
-	handle   *cephmsgr.MDSMonitorSession
+	handle   *mds.MonitorSession
 	state    int32
 	seq      uint64
 	epoch    uint32
 	paused   bool
 	replies  map[uint64]uint64 // beacon reply seq -> MON session generation
-	maps     []cephmsgr.MDSRoleMap
-	snaps    []cephmsgr.MDSRemoveSnaps
-	commands map[uint64]cephmsgr.MDSMonCommandReply
+	maps     []mds.RoleMap
+	snaps    []presence.MDSRemoveSnaps
+	commands map[uint64]mds.MonCommandReply
 	output   map[uint64][]byte
-	mgr      *cephmsgr.ManagerMap
+	mgr      *presence.ManagerMap
 	sessions []uint64
 	errors   []error
 }
 
-func (c *mdsRoleConsumer) record(m cephmsgr.MDSControlMessage) {
+func (c *mdsRoleConsumer) record(m mds.ControlMessage) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
@@ -222,13 +228,13 @@ func (c *mdsRoleConsumer) run(ctx context.Context) {
 		c.handle = h
 		c.sessions = append(c.sessions, h.Generation())
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []cephmsgr.MonSubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
+		if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {
 			m, err := h.Next(ctx)
 			if err != nil {
-				if !errors.Is(err, cephmsgr.ErrMDSMonitorExpired) && ctx.Err() == nil {
+				if !errors.Is(err, mds.ErrMonitorExpired) && ctx.Err() == nil {
 					c.fail(err)
 					return
 				}
@@ -242,13 +248,13 @@ func (c *mdsRoleConsumer) run(ctx context.Context) {
 func (c *mdsRoleConsumer) fail(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, cephmsgr.ErrClosed) {
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, messenger.ErrClosed) {
 		c.errors = append(c.errors, err)
 	}
 }
 
 // beat sends one beacon; it returns the seq sent, or 0.
-func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*cephmsgr.MDSBeacon)) uint64 {
+func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*presence.MDSBeacon)) uint64 {
 	c.mu.Lock()
 	h := c.handle
 	c.seq++
@@ -306,7 +312,7 @@ func (c *mdsRoleConsumer) until(t *testing.T, ctx context.Context, what string, 
 }
 
 // lastSelf is the own entry of the newest MDSMap the daemon received.
-func (c *mdsRoleConsumer) lastSelf() (*cephmsgr.MDSMapDaemon, bool) {
+func (c *mdsRoleConsumer) lastSelf() (*mdsclient.MapDaemon, bool) {
 	if len(c.maps) == 0 {
 		return nil, false
 	}
@@ -314,8 +320,8 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmsgr.MDSMapDaemon, bool) {
 	return m.Self, m.NullEpoch
 }
 
-// TestCephMDSRoleControlIntegration runs a Go MDS daemon (cephmsgr
-// DialMDSDaemon) as a consumer above the library beside the owned
+// TestCephMDSRoleControlIntegration runs a Go MDS daemon
+// (mds.Dial) as a consumer above the library beside the owned
 // filesystem of mgr-peer-mds, whose one stock MDS is active, and observes
 // it through the stock MON, MGR and libcephfs (fixture control mds-role).
 //
@@ -361,17 +367,17 @@ func (c *mdsRoleConsumer) lastSelf() (*cephmsgr.MDSMapDaemon, bool) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated adds and removes an owned MDS filesystem; fails its stock MDS and the Go MDS over rank 0 and blocklists both
 func TestCephMDSRoleControlIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, control, "mds-role-mds-admission", "admission"); err != nil || !answer.Admitted {
+	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-role-mds-admission", "admission"); err != nil || !answer.Admitted {
 		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
 	}
-	if !mdsRole(t, ctx, control, "mds-role-admission", "admission").Admitted {
+	if !mdsRole(t, ctx, controlDir, "mds-role-admission", "admission").Admitted {
 		t.Skip("the Go MDS daemon requires this test alone with fixture capability mds-role-control")
 	}
 	base := integrationOptions(t)
@@ -389,14 +395,14 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	admin, err := cephmsgr.Dial(ctx, adminOptions)
+	admin, err := control.Dial(ctx, adminOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
-	started, err := mgrPeerMDS(ctx, control, "mds-role-start", "start")
+	started, err := mgrPeerMDS(ctx, controlDir, "mds-role-start", "start")
 	finished := false
 	defer func() {
 		if finished {
@@ -404,7 +410,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer stop()
-		receipt, err := mgrPeerMDS(cleanup, control, "mds-role-finish-deferred", "finish")
+		receipt, err := mgrPeerMDS(cleanup, controlDir, "mds-role-finish-deferred", "finish")
 		if err != nil || receipt.Error != "" || !receipt.Cleanup.Confirmed {
 			t.Errorf("owned filesystem cleanup: %v %+v", err, receipt)
 		}
@@ -413,7 +419,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		t.Fatalf("owned filesystem with one MDS: %v %+v", err, started)
 	}
 	stockGID := started.MDS[0].GID
-	stock, _, ok := fsDump(t, ctx, control, "mds-role-stock").find(stockGID)
+	stock, _, ok := fsDump(t, ctx, controlDir, "mds-role-stock").find(stockGID)
 	if !ok {
 		t.Fatal("the stock MDS is not in the native FSMap")
 	}
@@ -423,7 +429,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	// key for the first principal.
 	name := fmt.Sprintf("gomds%d", time.Now().UnixNano()%1_000_000)
 	capless := name + "x"
-	keys := map[string]cephmsgr.Key{}
+	keys := map[string]ceph.Key{}
 	for entity, caps := range map[string][]string{
 		"mds." + name:    {"mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds"},
 		"mds." + capless: {"mon", "allow r", "osd", "allow r", "mds", "allow", "mgr", "allow profile mds"},
@@ -434,7 +440,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": caps, "format": "json"}), &created); err != nil || len(created) != 1 {
 			t.Fatal("MDS credential", entity, err)
 		}
-		if keys[entity], err = cephmsgr.ParseKey(created[0].Key); err != nil {
+		if keys[entity], err = ceph.ParseKey(created[0].Key); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
@@ -457,11 +463,11 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	addresses := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+	addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 	var connsMu sync.Mutex
 	var conns []net.Conn
-	options := func(entity string) cephmsgr.MDSDaemonOptions {
-		return cephmsgr.MDSDaemonOptions{
+	options := func(entity string) mds.Options {
+		return mds.Options{
 			Monitors: base.Monitors, Identity: entity, Key: keys[entity], ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses,
 			DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -484,13 +490,13 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrongOptions := options("mds." + name)
-	if wrongOptions.Key, err = cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
+	if wrongOptions.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
 		t.Fatal(err)
 	}
-	if d, err := cephmsgr.DialMDSDaemon(ctx, wrongOptions); err == nil {
+	if d, err := mds.Dial(ctx, wrongOptions); err == nil {
 		d.Close()
 		t.Fatal("wrong MDS key admitted")
-	} else if rejection := (*cephmsgr.AuthenticationError)(nil); !errors.As(err, &rejection) {
+	} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
 		t.Fatal("wrong MDS key was not an explicit MON refusal", err)
 	} else {
 		t.Logf("wrong key for mds.%s: MON refused method %d with code %d", name, rejection.Method, rejection.Code)
@@ -498,43 +504,43 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 
 	fsid := admin.Snapshot().FSID
 	var fsidBytes [16]byte
-	if raw, err := hexUUID(fsid); err != nil {
+	if raw, err := hexUUID(fsid.String()); err != nil {
 		t.Fatal(err)
 	} else {
 		fsidBytes = raw
 	}
 	version := "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)"
-	beaconBase := func(n string) cephmsgr.MDSBeacon {
-		return cephmsgr.MDSBeacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
-			Compat:  cephmsgr.MDSCompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
+	beaconBase := func(n string) presence.MDSBeacon {
+		return presence.MDSBeacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
+			Compat:  mds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
 	}
 
 	// A key without mds caps authenticates, and its boot beacon is ignored.
 	{
-		d, err := cephmsgr.DialMDSDaemon(ctx, options("mds."+capless))
+		d, err := mds.Dial(ctx, options("mds."+capless))
 		if err != nil {
 			t.Fatal("capless MDS key", err)
 		}
-		c := &mdsRoleConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot, replies: map[uint64]uint64{}, commands: map[uint64]cephmsgr.MDSMonCommandReply{}, output: map[uint64][]byte{}}
+		c := &mdsRoleConsumer{t: t, daemon: d, base: beaconBase(capless), state: mdsStateBoot, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
 		c.base.GlobalID = d.Identity().GlobalID
 		run, stop := context.WithCancel(ctx)
 		go c.run(run)
 		go c.beacons(run)
 		time.Sleep(8 * time.Second)
 		c.mu.Lock()
-		replies, maps := len(c.replies), slices.ContainsFunc(c.maps, func(m cephmsgr.MDSRoleMap) bool { return m.Self != nil })
+		replies, maps := len(c.replies), slices.ContainsFunc(c.maps, func(m mds.RoleMap) bool { return m.Self != nil })
 		c.mu.Unlock()
 		stop()
 		d.Close()
-		dump := fsDump(t, ctx, control, "mds-role-capless")
+		dump := fsDump(t, ctx, controlDir, "mds-role-capless")
 		if _, _, present := dump.find(d.Identity().GlobalID); replies != 0 || maps || present {
 			t.Fatalf("a beacon without mds caps was not ignored: %d replies, own map entry %t, in fs dump %t", replies, maps, present)
 		}
 		t.Logf("mds.%s (GID %d, no mds caps): boot beacons ignored, absent from FSMap epoch %d", capless, d.Identity().GlobalID, dump.Epoch)
 	}
 
-	daemon, err := cephmsgr.DialMDSDaemon(ctx, options("mds."+name))
+	daemon, err := mds.Dial(ctx, options("mds."+name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +554,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	for _, ticket := range state.Tickets {
 		services = append(services, ticket.Service)
 	}
-	if !slices.Equal(services, []string{"auth", "mon", "osd", "mds", "mgr"}) || state.MessengerName != cephmsgr.MDSRankNone {
+	if !slices.Equal(services, []string{"auth", "mon", "osd", "mds", "mgr"}) || state.MessengerName != mds.RankNone {
 		t.Fatal("native MDS ticket set or messenger name", services, state.MessengerName)
 	}
 	gid := identity.GlobalID
@@ -562,8 +568,8 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	// CLIENT session.
 	var tellsMu sync.Mutex
 	var tells []string
-	messenger, err := daemon.Serve(cephmsgr.MDSMessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
-		AuthorizeClient: func(_ context.Context, id cephmsgr.MDSClientIdentity) error {
+	messenger, err := daemon.Serve(mds.MessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
+		AuthorizeClient: func(_ context.Context, id mds.ClientIdentity) error {
 			if !strings.HasPrefix(id.Entity, "client.") {
 				return errors.New("only clients are expected")
 			}
@@ -596,7 +602,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		}
 	}()
 
-	consumer := &mdsRoleConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot, replies: map[uint64]uint64{}, commands: map[uint64]cephmsgr.MDSMonCommandReply{}, output: map[uint64][]byte{}}
+	consumer := &mdsRoleConsumer{t: t, daemon: daemon, base: beaconBase(name), state: mdsStateBoot, replies: map[uint64]uint64{}, commands: map[uint64]mds.MonCommandReply{}, output: map[uint64][]byte{}}
 	consumer.base.GlobalID = gid
 	run, stopRun := context.WithCancel(ctx)
 	defer stopRun()
@@ -604,7 +610,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	go consumer.beacons(run)
 
 	// Boot to standby, seen by the MON and by the daemon.
-	dump := awaitFSDump(t, ctx, control, "mds-role-standby", func(d nativeFSDump) bool {
+	dump := awaitFSDump(t, ctx, controlDir, "mds-role-standby", func(d nativeFSDump) bool {
 		info, fs, ok := d.find(gid)
 		return ok && fs == 0 && info.State == "up:standby"
 	})
@@ -629,7 +635,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	consumer.paused = true
 	consumer.mu.Unlock()
-	foreign := consumer.beat(ctx, func(b *cephmsgr.MDSBeacon) { b.FSID[0] ^= 0xff })
+	foreign := consumer.beat(ctx, func(b *presence.MDSBeacon) { b.FSID[0] ^= 0xff })
 	if foreign == 0 {
 		t.Fatal("foreign-FSID beacon not sent")
 	}
@@ -646,7 +652,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 
 	// The MGR loaded the boot sys_info as this daemon's metadata.
 	for attempt := 1; ; attempt++ {
-		status := mdsRole(t, ctx, control, fmt.Sprintf("mds-role-status-%d", attempt), "fs-status")
+		status := mdsRole(t, ctx, controlDir, fmt.Sprintf("mds-role-status-%d", attempt), "fs-status")
 		if status.Error == "" && bytes.Contains(status.Output, []byte(version)) && bytes.Contains(status.Output, []byte(name)) {
 			t.Logf("fs status reports mds.%s with %q", name, version)
 			break
@@ -662,7 +668,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	mgrMap := *consumer.mgr
 	consumer.mu.Unlock()
-	var mgr *cephmsgr.MDSManagerSession
+	var mgr *mds.ManagerSession
 	for attempt := 1; mgr == nil; attempt++ {
 		s, err := daemon.DialManager(ctx, mgrMap.ActiveGlobalID, mgrMap.ActiveAddresses)
 		if err != nil {
@@ -695,7 +701,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		e.Struct(1, 1, p.Data)
 		return e.Data
 	}
-	if err := mgr.SendReport(ctx, cephmsgr.MgrDaemonReport{DaemonName: name, Declare: []cephmsgr.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
+	if err := mgr.SendReport(ctx, presence.MgrDaemonReport{DaemonName: name, Declare: []presence.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
 		t.Fatal("MMgrReport", err)
 	}
 	time.Sleep(3 * time.Second)
@@ -706,7 +712,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	}
 
 	// `ceph tell mds.<name>` through libcephfs.
-	tell := mdsRole(t, ctx, control, "mds-role-tell", "tell", name)
+	tell := mdsRole(t, ctx, controlDir, "mds-role-tell", "tell", name)
 	tellsMu.Lock()
 	received := slices.Clone(tells)
 	tellsMu.Unlock()
@@ -719,7 +725,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	h := consumer.handle
 	consumer.mu.Unlock()
-	snaps := cephmsgr.MDSRemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
+	snaps := presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
 	if err := h.SendRemoveSnaps(ctx, snaps); err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +739,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	snapReply, commandReply, commandOutput := consumer.snaps[0], consumer.commands[77], string(consumer.output[77])
 	consumer.mu.Unlock()
-	if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid) {
+	if !slices.Equal(snapReply.Snaps[math.MaxInt32-7], []uint64{9, 4}) || len(snapReply.Snaps) != 1 || commandReply.Result != 0 || !strings.Contains(commandOutput, fsid.String()) {
 		t.Fatalf("MON replies: snaps %+v, command %+v %q", snapReply, commandReply, commandOutput)
 	}
 
@@ -769,17 +775,17 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if daemon.Identity().GlobalID != gid || daemon.State().Err != nil {
 		t.Fatal("reconnection changed the daemon", daemon.Identity(), daemon.State().Err)
 	}
-	awaitFSDump(t, ctx, control, "mds-role-reconnected", func(d nativeFSDump) bool {
+	awaitFSDump(t, ctx, controlDir, "mds-role-reconnected", func(d nativeFSDump) bool {
 		info, fs, ok := d.find(gid)
 		return ok && fs == 0 && info.State == "up:standby"
 	})
 	t.Logf("MON session %d replaced by %d under GID %d; still up:standby", firstSession, daemon.State().Monitor.Generation, gid)
 
 	// Rank identity: the MON assigns rank 0 to the Go GID.
-	if r := mdsRole(t, ctx, control, "mds-role-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
+	if r := mdsRole(t, ctx, controlDir, "mds-role-fail-stock", "fail", strconv.FormatUint(stockGID, 10)); r.Error != "" {
 		t.Fatal("fail the stock MDS", r.Error)
 	}
-	var ranked cephmsgr.MDSRoleMap
+	var ranked mds.RoleMap
 	consumer.until(t, ctx, "rank 0", func() bool {
 		for _, m := range consumer.maps {
 			if m.Self != nil && m.Self.GID == gid && m.Self.Rank == 0 {
@@ -799,10 +805,10 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	h = consumer.handle
 	consumer.mu.Unlock()
-	if err := h.SendLoadTargets(ctx, cephmsgr.MDSLoadTargets{GlobalID: gid, Targets: []int32{0}}); err != nil {
+	if err := h.SendLoadTargets(ctx, mds.LoadTargets{GlobalID: gid, Targets: []int32{0}}); err != nil {
 		t.Fatal(err)
 	}
-	dump = awaitFSDump(t, ctx, control, "mds-role-ranked", func(d nativeFSDump) bool {
+	dump = awaitFSDump(t, ctx, controlDir, "mds-role-ranked", func(d nativeFSDump) bool {
 		info, fs, ok := d.find(gid)
 		return ok && fs == started.FSCID && info.Rank == 0 && info.State == "up:replay" && slices.Equal(info.ExportTargets, []int{0})
 	})
@@ -810,17 +816,17 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 
 	// The Go GID is failed; a non-boot beacon from it is then answered with
 	// the null map.
-	if r := mdsRole(t, ctx, control, "mds-role-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
+	if r := mdsRole(t, ctx, controlDir, "mds-role-fail-go", "fail", strconv.FormatUint(gid, 10)); r.Error != "" {
 		t.Fatal("fail the Go MDS", r.Error)
 	}
 	consumer.until(t, ctx, "the null MDSMap of the largest epoch", func() bool {
-		return slices.ContainsFunc(consumer.maps, func(m cephmsgr.MDSRoleMap) bool {
+		return slices.ContainsFunc(consumer.maps, func(m mds.RoleMap) bool {
 			return m.NullEpoch && m.Update.Epoch == math.MaxUint32 && m.Self == nil
 		})
 	})
 	t.Log("the MON answered the failed GID's beacon with the null MDSMap")
 	stopRun()
-	if restored := mdsRole(t, ctx, control, "mds-role-restore", "restore"); restored.Error != "" {
+	if restored := mdsRole(t, ctx, controlDir, "mds-role-restore", "restore"); restored.Error != "" {
 		t.Fatal("the stock MDS did not take rank 0 back", restored.Error)
 	} else {
 		t.Logf("stock MDS active again: %v", restored.Active)
@@ -830,7 +836,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	}
 	daemon.Close()
 
-	finish, err := mgrPeerMDS(ctx, control, "mds-role-finish", "finish")
+	finish, err := mgrPeerMDS(ctx, controlDir, "mds-role-finish", "finish")
 	finished = true
 	if err != nil || finish.Error != "" || !finish.Cleanup.Confirmed {
 		t.Fatalf("owned filesystem cleanup: %v %+v", err, finish)

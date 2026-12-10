@@ -14,7 +14,7 @@ import (
 // The control service-map-report-freeze keeps the active MGR's next
 // ServiceMap from reaching the MONs while every MGR keeps serving clients,
 // for the failure-report control of the ServiceMap lifecycle cell
-// (cephmsgr/integration_service_map_failure_report_test.go).
+// (client/control/integration_service_map_failure_report_test.go).
 //
 // In the pinned ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc the active
 // MGR sends its pending ServiceMap to the MONs only in send_report, which its

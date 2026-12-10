@@ -26,10 +26,11 @@ PROJECT = Path(__file__).resolve().parent.parent
 MODULE = "github.com/JSYoo5B/ceph-msgr-go"
 DAEMON_VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
 IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
-# The package of each native suite, in the order a fixture runs them: the
-# fixture's own runSuites runs api before client, whose final recovery test
-# leaves MON a down.
-SUITE_PACKAGES = {"api": "integration", "client": "cephmsgr"}
+# The package of each native suite the Windows profiles run, in the order a
+# fixture runs them: the fixture's own runSuites runs api before client, whose
+# final recovery test leaves MON a down. No profile runs the daemon suite
+# (daemon/mgr).
+SUITE_PACKAGES = {"api": "integration", "client": "client/control"}
 API_TESTS = (
     "TestCephContextAdmissionIntegration", "TestCephTellIntegration",
     "TestCephNamedMonitorTellIntegration", "TestCephReadinessIntegration",

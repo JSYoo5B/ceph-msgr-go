@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -47,13 +48,13 @@ type authFirstFailureRequest struct {
 
 // freezeAuthFirstFailure records the rejection and the identities the client
 // last saw, before any diagnostic runs.
-func freezeAuthFirstFailure(t *testing.T, label string, state cephmsgr.State, cycle int, at time.Time, err error) authFirstFailureRequest {
+func freezeAuthFirstFailure(t *testing.T, label string, state control.State, cycle int, at time.Time, err error) authFirstFailureRequest {
 	var request authFirstFailureRequest
 	request.Label = label
 	request.Provenance.Producer = "ceph-msgr-go integration/fixture"
 	request.Provenance.Subject = "ceph-msgr-go cephmsgr client"
 	request.Provenance.Run = t.Name()
-	request.Expected.FSID = state.FSID
+	request.Expected.FSID = state.FSID.String()
 	for _, member := range state.Monitor.Members {
 		request.Expected.Monitors = append(request.Expected.Monitors, member.Name)
 	}
@@ -65,7 +66,7 @@ func freezeAuthFirstFailure(t *testing.T, label string, state cephmsgr.State, cy
 		rejection.Target = "mgr." + state.Manager.Name
 	}
 	rejection.TargetGID, rejection.ClientID, rejection.Error = state.Manager.GlobalID, state.GlobalID, fmt.Sprint(err)
-	var auth *cephmsgr.AuthenticationError
+	var auth *ceph.AuthenticationError
 	if errors.As(err, &auth) {
 		rejection.Result = int(auth.Code)
 	}

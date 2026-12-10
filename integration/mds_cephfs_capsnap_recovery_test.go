@@ -3,13 +3,13 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // reconnectPreparedCapSnaps is a test consumer decision: data writeback has
@@ -18,10 +18,10 @@ import (
 // explicitly resubmits the first, proves completed-flush deduplication, and
 // first-sends the second, without repeating either data writeback.
 func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
-	client *cephmsgr.Client, dials *recoveryDials, oldConnection *cephmsgr.MDSConnection,
-	oldSession *cephmsgr.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]cephmsgr.MDSSnapRealm,
+	client *control.Client, dials *recoveryDials, oldConnection *mds.Connection,
+	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]mds.SnapRealm,
 	metadata map[string]string, io *cephfsDataIO, ino, replaySnapshot uint64, facts map[string]any,
-) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, cephmsgr.MDSTarget) {
+) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target) {
 	t.Helper()
 	request := func(action string, args ...string) nativeMDSCephFSDataReceipt {
 		t.Helper()
@@ -96,7 +96,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	lost := oldSession.Status()
 	facts["lost"] = lost
 	facts["resume_error"] = describeRecoveryError(oldSession.Err())
-	if lost.State != cephmsgr.MDSSessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
+	if lost.State != mds.SessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
 		t.Fatal("cap-snap session did not end with the restarted MDS's RESET", lost)
 	}
 	select {
@@ -143,7 +143,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	if err != nil {
 		t.Fatal("cap-snap reconnect state", err)
 	}
-	i := slices.IndexFunc(caps, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino == ino })
+	i := slices.IndexFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino })
 	if i < 0 || len(before.CapSnaps) != 2 || caps[i].SnapFollows != before.CapSnaps[0].Context.Sequence {
 		t.Fatal("reconnect omitted the first pending cap-snap follows", caps, before.CapSnaps)
 	}
@@ -152,14 +152,14 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 		t.Fatal(err)
 	}
 	dials.allowMDS(next.Endpoint)
-	target := cephmsgr.MDSTarget{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := client.OpenMDS(ctx, target)
+	target := mds.Target{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
+	connection, err := mds.Open(ctx, client, target)
 	if err != nil {
 		t.Fatal("open cap-snap replacement MDS", err)
 	}
 	opening, stop := context.WithTimeout(ctx, 30*time.Second)
-	s, calls, err := connection.ReconnectSession(opening, oldSession, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState},
-		cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.ReconnectState{Caps: caps, Realms: realmState},
+		mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 	stop()
 	if err != nil || len(calls) != 0 || s.Status().ReconnectedFrom != lost.Generation || s.Status().GlobalID != identity.GlobalID {
 		t.Fatal("reconnect prepared cap-snaps", err)

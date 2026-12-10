@@ -8,6 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"io"
 	"maps"
 	"net"
@@ -23,11 +27,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeMDSCephFSRecoveryPlan struct {
@@ -303,8 +305,8 @@ type recoveryDials struct {
 	holding  chan struct{}
 }
 
-func newRecoveryDials(osd bool, endpoints ...string) *recoveryDials {
-	d := &recoveryDials{osd: osd, mds: map[string]bool{}}
+func newRecoveryDials(withOSD bool, endpoints ...string) *recoveryDials {
+	d := &recoveryDials{osd: withOSD, mds: map[string]bool{}}
 	for _, e := range endpoints {
 		d.mds[e] = true
 	}
@@ -337,7 +339,7 @@ func (d *recoveryDials) attempts() []recoveryDial {
 // recoveryClient dials one client of the owned recovery identity. MDS
 // endpoints pass through counted, closable relays; OSD dials are admitted only
 // when the client is meant to reach an OSD. A setup failure ends the test.
-func recoveryClient(t *testing.T, ctx context.Context, identity, keyPath string, dials *recoveryDials, configure func(*cephmsgr.Options)) *cephmsgr.Client {
+func recoveryClient(t *testing.T, ctx context.Context, identity, keyPath string, dials *recoveryDials, configure func(*control.Options)) *control.Client {
 	t.Helper()
 	c, release, err := dialRecoveryClient(ctx, integrationOptions(t), identity, keyPath, dials, configure)
 	if err != nil {
@@ -351,7 +353,7 @@ func recoveryClient(t *testing.T, ctx context.Context, identity, keyPath string,
 // after a setup failure (the reconciliation of a failed restart leaf): a
 // credential or MON authentication error is returned, never raised through
 // the test. release closes the client and its MDS relays.
-func dialRecoveryClient(ctx context.Context, options cephmsgr.Options, identity, keyPath string, dials *recoveryDials, configure func(*cephmsgr.Options)) (*cephmsgr.Client, func(), error) {
+func dialRecoveryClient(ctx context.Context, options control.Options, identity, keyPath string, dials *recoveryDials, configure func(*control.Options)) (*control.Client, func(), error) {
 	encoded, err := os.ReadFile(keyPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read recovery credential: %w", err)
@@ -361,7 +363,7 @@ func dialRecoveryClient(ctx context.Context, options cephmsgr.Options, identity,
 	if err != nil || profileErr != nil || private.Type() != want {
 		return nil, nil, errors.New("recovery credential does not match selected key profile")
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 		return nil, nil, fmt.Errorf("parse recovery credential: %w", err)
 	}
 	options.Identity, options.MaxMDSConnections = identity, 1
@@ -414,7 +416,7 @@ func dialRecoveryClient(ctx context.Context, options cephmsgr.Options, identity,
 		dials.log = append(dials.log, record)
 		return relay, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		return nil, nil, fmt.Errorf("authenticate recovery client: %w", err)
 	}
@@ -443,10 +445,10 @@ type recoveryPlacement struct {
 	Hash    uint32  `json:"-"`
 }
 
-func recoveryObjectPlacement(ctx context.Context, c *cephmsgr.Client, pool, object string) (recoveryPlacement, error) {
+func recoveryObjectPlacement(ctx context.Context, c *control.Client, pool, object string) (recoveryPlacement, error) {
 	var p recoveryPlacement
 	command, _ := json.Marshal(map[string]string{"prefix": "osd map", "pool": pool, "object": object, "format": "json"})
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: command})
 	if err != nil {
 		return p, err
 	}
@@ -504,10 +506,10 @@ func describeRecoveryError(err error) recoveryErrorChain {
 	if err == nil {
 		return recoveryErrorChain{}
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
-	return recoveryErrorChain{Error: err.Error(), SessionReset: errors.Is(err, session.ErrSessionReset), EOF: errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF),
+	var unknown *messenger.OutcomeUnknownError
+	return recoveryErrorChain{Error: err.Error(), SessionReset: errors.Is(err, messenger.ErrSessionReset), EOF: errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF),
 		ConnectionRefused: errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(err.Error(), "connection refused"), ResumeDeadline: errors.Is(err, context.DeadlineExceeded),
-		OutcomeUnknown: errors.As(err, &unknown), MDSSessionClosed: errors.Is(err, cephmsgr.ErrMDSSessionClosed), MDSSessionReconnectDenied: errors.Is(err, cephmsgr.ErrMDSSessionReconnectDenied)}
+		OutcomeUnknown: errors.As(err, &unknown), MDSSessionClosed: errors.Is(err, mds.ErrSessionClosed), MDSSessionReconnectDenied: errors.Is(err, mds.ErrSessionReconnectDenied)}
 }
 
 type recoveryRestartEvidence struct {
@@ -542,8 +544,8 @@ type recoveryRestartEvidence struct {
 	ReconnectAfterLostMicros             int64
 	ReconnectMicros                      int64
 	ReconnectError                       recoveryErrorChain
-	ReconnectCaps                        []cephmsgr.MDSCapReconnect
-	ReconnectRealms                      []cephmsgr.MDSRealmReconnect
+	ReconnectCaps                        []mds.CapReconnect
+	ReconnectRealms                      []mds.RealmReconnect
 	Reopened                             *mdsSessionEvidence
 	ReconnectedFrom                      uint64
 	LostGeneration                       uint64
@@ -703,7 +705,7 @@ type recoveryFencingEvidence struct {
 	ReadBefore                     recoveryOSDResult
 	EvictionMutation               any
 	NewBlocklist                   []nativeMDSSessionsBlock
-	SessionState                   cephmsgr.MDSSessionState
+	SessionState                   mds.SessionState
 	SessionError                   recoveryErrorChain
 	LostAfterEvictMillis           int64
 	EvictAckMillis                 int64
@@ -730,7 +732,7 @@ type recoveryOSDResult struct {
 	Micros      int64
 }
 
-func recoveryOSDRead(ctx context.Context, o *cephmsgr.OSDConnection, request cephmsgr.OSDRequest, payload []byte) recoveryOSDResult {
+func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request, payload []byte) recoveryOSDResult {
 	begin := time.Now()
 	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
@@ -738,7 +740,7 @@ func recoveryOSDRead(ctx context.Context, o *cephmsgr.OSDConnection, request cep
 	r := recoveryOSDResult{Code: reply.Code, Transaction: reply.Transaction, GlobalID: reply.GlobalID, MapEpoch: reply.MapEpoch, PGPool: reply.PG.Pool, PGSeed: reply.PG.Seed, Micros: time.Since(begin).Microseconds()}
 	if err != nil {
 		r.Error = err.Error()
-		var osdErr *cephmsgr.OSDError
+		var osdErr *osd.Error
 		if errors.As(err, &osdErr) {
 			r.OSDErrCode = osdErr.Code
 		}
@@ -768,7 +770,7 @@ func recoveryOSDRead(ctx context.Context, o *cephmsgr.OSDConnection, request cep
 // early-kick selection.
 //
 // One whole-file FLOCK crosses the restart in the caller's
-// MDSCapReconnect.Flock blob (Client::_encode_filelocks layout) without a
+// mds.CapReconnect.Flock blob (Client::_encode_filelocks layout) without a
 // second SETFILELOCK; there is no restart-without-blob control.
 // runCephFSRecovery is the recipe and heldFlockRecipe its lock-set parameter.
 // Not exercised: reconnect denial or a missed window, standby or multiple
@@ -820,8 +822,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		plan.Boundary != "boundary" || plan.Replayed != "replayed" || plan.Unanswered != "unanswered" || payloadErr != nil || len(payload) != 5000 || oracle.DataPoolName != fsName+"-data" || oracle.DataPool < 0 {
 		t.Fatal("owned CephFS recovery oracle, plan or identity differ")
 	}
-	mdsTarget := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
-	control := &mdsCephFSRecoveryControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	mdsTarget := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
+	nativeControl := &mdsCephFSRecoveryControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
 	metadata := func(role string) map[string]string {
 		return map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-" + role, "root": "/"}
 	}
@@ -835,25 +837,25 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		agentR2   *cephfsCapAgent
 		agentF    *cephfsCapAgent
 		dialsR    *recoveryDials
-		sessionR  *cephmsgr.MDSSession
-		active    *cephmsgr.MDSSession
-		connR     *cephmsgr.MDSConnection
+		sessionR  *mds.Session
+		active    *mds.Session
+		connR     *mds.Connection
 		openR     *mdsSessionEvidence
 		facts     = map[string]any{}
 		caseTimes = map[string]int64{}
-		realms    = map[uint64]cephmsgr.MDSSnapRealm{}
+		realms    = map[uint64]mds.SnapRealm{}
 		started   = time.Now()
 	)
 	// A cell's second client session and waiting acquire
 	// (mds_cephfs_heldlock_cells_test.go).
 	var (
-		clientS             *cephmsgr.Client
-		connS               *cephmsgr.MDSConnection
-		sessionS, sessionS2 *cephmsgr.MDSSession
+		clientS             *control.Client
+		connS               *mds.Connection
+		sessionS, sessionS2 *mds.Session
 		agentS, agentS2     *cephfsCapAgent
 		dialsS              *recoveryDials
 		gidS                uint64
-		waiterCall          *cephmsgr.MDSRequestCall
+		waiterCall          *mds.RequestCall
 		waiterLock          heldLock
 	)
 	outer := t
@@ -886,7 +888,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			Native       []nativeMDSCephFSReceipt   `json:"native"`
 			CaseMillis   map[string]int64           `json:"case_ms"`
 			ElapsedMilli int64                      `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, current, requests, flushes, fencing, restart, openR, snapshot(agentR), snapshot(agentR2), snapshot(agentF), dialLog, facts, control.receipts, caseTimes,
+		}{mdsFreshSource, oracle, current, requests, flushes, fencing, restart, openR, snapshot(agentR), snapshot(agentR2), snapshot(agentF), dialLog, facts, nativeControl.receipts, caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS recovery evidence exceeds bound")
@@ -915,7 +917,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	var epoch uint32
 	observe := func(t *testing.T, gid uint64) (nativeMDSCephFSReceipt, *nativeMDSSession) {
 		t.Helper()
-		r, err := control.request(ctx, "observe", strconv.FormatUint(gid, 10))
+		r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(gid, 10))
 		if err != nil {
 			t.Fatal("native observation", err)
 		}
@@ -925,8 +927,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	// submitFirstHooked sends one request and applies its first reply to the
 	// agent. accepted receives the TID as soon as Submit accepted the call,
 	// before the reply is awaited; settled receives the outcome of that wait.
-	submitFirstHooked := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, label, name string, request cephmsgr.MDSRequest,
-		accepted func(uint64), settled func(cephmsgr.MDSReply, error)) (*cephmsgr.MDSRequestCall, cephmsgr.MDSReply, cephmsgr.MDSTrace, *recoveryRequestEvidence) {
+	submitFirstHooked := func(t *testing.T, s *mds.Session, a *cephfsCapAgent, label, name string, request mds.Request,
+		accepted func(uint64), settled func(mds.Reply, error)) (*mds.RequestCall, mds.Reply, mds.Trace, *recoveryRequestEvidence) {
 		t.Helper()
 		request.MDSMapEpoch = epoch
 		e := &recoveryRequestEvidence{Name: name, Session: label, Op: request.Op, MDSMapEpoch: epoch, submitted: time.Now()}
@@ -965,13 +967,13 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		return call, first, trace, e
 	}
-	submitFirst := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, label, name string, request cephmsgr.MDSRequest) (*cephmsgr.MDSRequestCall, cephmsgr.MDSReply, cephmsgr.MDSTrace, *recoveryRequestEvidence) {
+	submitFirst := func(t *testing.T, s *mds.Session, a *cephfsCapAgent, label, name string, request mds.Request) (*mds.RequestCall, mds.Reply, mds.Trace, *recoveryRequestEvidence) {
 		t.Helper()
 		return submitFirstHooked(t, s, a, label, name, request, nil, nil)
 	}
 	// waitSafe waits for the safe reply; flush sends REQUEST_FLUSH_MDLOG right
 	// after an unsafe first reply.
-	waitSafe := func(t *testing.T, s *cephmsgr.MDSSession, call *cephmsgr.MDSRequestCall, first cephmsgr.MDSReply, e *recoveryRequestEvidence, flush bool) cephmsgr.MDSReply {
+	waitSafe := func(t *testing.T, s *mds.Session, call *mds.RequestCall, first mds.Reply, e *recoveryRequestEvidence, flush bool) mds.Reply {
 		t.Helper()
 		safe := first
 		if !first.Safe {
@@ -996,18 +998,18 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		return safe
 	}
-	create := func(dirIno uint64, name string) cephmsgr.MDSRequest {
-		return cephmsgr.MDSRequest{Op: cephmsgr.MDSOpCreate, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0),
-			Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}}
+	create := func(dirIno uint64, name string) mds.Request {
+		return mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0),
+			Path: mds.FilePath{Ino: dirIno, Path: name}}
 	}
-	createdIno := func(t *testing.T, name string, first cephmsgr.MDSReply, trace cephmsgr.MDSTrace) uint64 {
+	createdIno := func(t *testing.T, name string, first mds.Reply, trace mds.Trace) uint64 {
 		t.Helper()
 		if first.Result != 0 || trace.Target == nil || !cephfsCreated(first.Extra, trace.Target.Ino) || trace.DentryName != name {
 			t.Fatalf("create %s reply differs: result %d extra %x", name, first.Result, first.Extra)
 		}
 		return trace.Target.Ino
 	}
-	var clientR *cephmsgr.Client
+	var clientR *control.Client
 	var gidR uint64
 	var nonceR uint32
 	var addressR string
@@ -1029,7 +1031,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	// FLOCK) with the whole-file exclusive test lock and checks each answer
 	// against the locks still held (heldLockGetCheck). It returns every
 	// answer it decoded.
-	heldLockGets := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, label, when string, held []heldLock) ([]cephfsFilelock, error) {
+	heldLockGets := func(t *testing.T, s *mds.Session, a *cephfsCapAgent, label, when string, held []heldLock) ([]cephfsFilelock, error) {
 		t.Helper()
 		var got []cephfsFilelock
 		for _, rule := range recipe.rules() {
@@ -1037,8 +1039,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if rule == cephLockRuleFcntl {
 				prefix = "fcntl"
 			}
-			call, first, _, _ := submitFirst(t, s, a, label, prefix+"-get-"+when, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetFileLock,
-				Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Args: heldLockGetTest(rule)})
+			call, first, _, _ := submitFirst(t, s, a, label, prefix+"-get-"+when, mds.Request{Op: mds.OpGetFileLock,
+				Path: mds.FilePath{Ino: hf.Ino}, Args: heldLockGetTest(rule)})
 			lock, err := cephfsDecodeFilelock(first.Extra)
 			if first.Result != 0 || err != nil {
 				return got, fmt.Errorf("%s GETFILELOCK (tid %d) result %d: %v", prefix, call.Transaction(), first.Result, err)
@@ -1056,28 +1058,28 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	// The reconciliation of a failed restart leaf dials its own client from
 	// these options and reports a setup failure in its receipt.
 	baseOptions := integrationOptions(t)
-	clientR = recoveryClient(t, ctx, identity, keyFile, dialsR, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, false })
+	clientR = recoveryClient(t, ctx, identity, keyFile, dialsR, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, false })
 
 	// openSecond opens the second client session of a two-client cell and the
 	// lock file through it. The client outlives the leaf.
 	openSecond := func(t *testing.T) {
 		t.Helper()
 		dialsS = newRecoveryDials(false, current.MDS.Endpoint)
-		client, release, err := dialRecoveryClient(ctx, baseOptions, identity, keyFile, dialsS, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, false })
+		client, release, err := dialRecoveryClient(ctx, baseOptions, identity, keyFile, dialsS, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, false })
 		if err != nil {
 			t.Fatal("dial the second client", err)
 		}
 		outer.Cleanup(release)
 		clientS, gidS = client, client.Snapshot().GlobalID
-		control.goGIDs[gidS] = true
+		nativeControl.goGIDs[gidS] = true
 		cell.SecondGlobalID = gidS
 		if gidS == 0 || gidS == gidR || client.Snapshot().AddressNonce == 0 || client.Snapshot().AddressNonce == nonceR {
 			t.Fatal("the second client lacks its own GlobalID or shared nonce", client.Snapshot())
 		}
-		if connS, err = clientS.OpenMDS(ctx, mdsTarget); err != nil {
+		if connS, err = mds.Open(ctx, clientS, mdsTarget); err != nil {
 			t.Fatal("open the second client's MDS", err)
 		}
-		if sessionS, err = connS.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata("second"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+		if sessionS, err = connS.OpenSession(ctx, mds.SessionOptions{Metadata: metadata("second"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
 			t.Fatal("open the second client's CephFS session", err)
 		}
 		outer.Cleanup(func() {
@@ -1095,8 +1097,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal(err)
 		}
 		agentS.open(hf.Ino, cephFileModeRDWR)
-		_, opened, _, oe := submitFirst(t, sessionS, agentS, "second", "second-open", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0),
-			Path: cephmsgr.MDSFilePath{Ino: hf.Ino}})
+		_, opened, _, oe := submitFirst(t, sessionS, agentS, "second", "second-open", mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0),
+			Path: mds.FilePath{Ino: hf.Ino}})
 		if opened.Result != 0 || !opened.Safe {
 			t.Fatalf("second client open differs: %+v", oe)
 		}
@@ -1105,12 +1107,12 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	// daemon's op tracker: waiting, or no longer tracked.
 	inflightCheck := func(t *testing.T, when string, waiting bool) {
 		t.Helper()
-		r, err := control.request(ctx, "lock-inflight", fmt.Sprintf("%d:%d", gidR, cell.WaiterTID))
+		r, err := nativeControl.request(ctx, "lock-inflight", fmt.Sprintf("%d:%d", gidR, cell.WaiterTID))
 		cell.InFlight = append(cell.InFlight, heldLockInFlightRead{When: when, Receipt: r.LockInFlight})
 		if err != nil {
 			t.Fatal("native in-flight lock read", when, err)
 		}
-		if err := checkHeldLockInFlight(r, gidR, cell.WaiterTID, control.mds.GID, waiting); err != nil {
+		if err := checkHeldLockInFlight(r, gidR, cell.WaiterTID, nativeControl.mds.GID, waiting); err != nil {
 			t.Fatal(when, err)
 		}
 	}
@@ -1129,7 +1131,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	}
 	// settleWaiter records the outcome of the waiting acquire's reply on its
 	// accepted call.
-	settleWaiter := func(reply cephmsgr.MDSReply, err error) {
+	settleWaiter := func(reply mds.Reply, err error) {
 		for i := range hf.Calls {
 			if c := &hf.Calls[i]; c.TID == cell.WaiterTID && c.Rule == waiterLock.Rule && c.Type == waiterLock.Type && c.Client == gidR {
 				c.Outcome = "reply result " + strconv.FormatInt(int64(reply.Result), 10)
@@ -1140,13 +1142,13 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 	}
 	// awaitWaiter waits for the waiting acquire's (resubmitted) reply.
-	awaitWaiter := func(t *testing.T) cephmsgr.MDSReply {
+	awaitWaiter := func(t *testing.T) mds.Reply {
 		t.Helper()
 		wait, stop := context.WithTimeout(ctx, 15*time.Second)
 		reply, err := waiterCall.Wait(wait)
 		stop()
 		settleWaiter(reply, err)
-		if err != nil || reply.Transaction != cell.WaiterTID || reply.Op != cephmsgr.MDSOpSetFileLock {
+		if err != nil || reply.Transaction != cell.WaiterTID || reply.Op != mds.OpSetFileLock {
 			t.Fatal("the waiting acquire's reply differs", reply.Transaction, err)
 		}
 		if _, _, err := agentR2.applyReply("waiter-acquire", reply); err != nil {
@@ -1160,7 +1162,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		w := recipe.Waiter
 		waiterLock = w.Lock.held(gidR, gidS)
 		name := "waiter-acquire"
-		request := cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, MDSMapEpoch: epoch, Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Args: w.args(waiterLock)}
+		request := mds.Request{Op: mds.OpSetFileLock, MDSMapEpoch: epoch, Path: mds.FilePath{Ino: hf.Ino}, Args: w.args(waiterLock)}
 		e := &recoveryRequestEvidence{Name: name, Session: "restart", Op: request.Op, MDSMapEpoch: epoch, submitted: time.Now()}
 		requests = append(requests, e)
 		call, err := sessionR.Submit(ctx, request)
@@ -1177,15 +1179,15 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	if !leaf("open_recovery_session", func(t *testing.T) {
 		snapshot := clientR.Snapshot()
 		gidR, nonceR = snapshot.GlobalID, snapshot.AddressNonce
-		control.goGIDs[gidR] = true
+		nativeControl.goGIDs[gidR] = true
 		if gidR == 0 || nonceR == 0 {
 			t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
 		}
 		var err error
-		if connR, err = clientR.OpenMDS(ctx, mdsTarget); err != nil {
+		if connR, err = mds.Open(ctx, clientR, mdsTarget); err != nil {
 			t.Fatal("open explicit MDS target", err)
 		}
-		if sessionR, err = connR.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata("recovery"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+		if sessionR, err = connR.OpenSession(ctx, mds.SessionOptions{Metadata: metadata("recovery"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
 			t.Fatal("open CephFS session", err)
 		}
 		active = sessionR
@@ -1193,8 +1195,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		e := describeMDSSession("recovery", identity, sessionR)
 		openR = &e
 		status := sessionR.Status()
-		for _, bit := range []uint{7, 9, mds.FeatureMultiReconnect, 18, 19, 20} {
-			if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
+		for _, bit := range []uint{7, 9, ceph.CephFSFeatureMultiReconnect, 18, 19, 20} {
+			if !mds.FeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 				t.Fatal("MDS OPEN lacks a feature this acceptance relies on", bit)
 			}
 		}
@@ -1220,8 +1222,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	})
 
 	if !leaf("journal_flush_unsafe_to_safe", func(t *testing.T) {
-		call, first, trace, e := submitFirst(t, sessionR, agentR, "restart", "mkdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: 1, Path: plan.Directory}})
+		call, first, trace, e := submitFirst(t, sessionR, agentR, "restart", "mkdir", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: plan.Directory}})
 		waitSafe(t, sessionR, call, first, e, true)
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Directory {
 			t.Fatalf("mkdir reply differs: %+v", e)
@@ -1261,7 +1263,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			summary[key] = append(summary[key], e.UnsafeToSafeMicros)
 		}
 		facts["journal_flush"] = summary
-		listing, err := control.request(ctx, "recovery-list", "")
+		listing, err := nativeControl.request(ctx, "recovery-list", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1282,7 +1284,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	}
 
 	if !leaf("eviction_fences_shared_nonce", func(t *testing.T) {
-		write, err := control.request(ctx, "recovery-write", "")
+		write, err := nativeControl.request(ctx, "recovery-write", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1294,18 +1296,18 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		inos[plan.Fenced] = st.Ino
 		fencing.Object = fmt.Sprintf("%x.%08x", st.Ino, 0)
 		dialsF := newRecoveryDials(true, current.MDS.Endpoint)
-		clientF := recoveryClient(t, ctx, identity, keyFile, dialsF, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+		clientF := recoveryClient(t, ctx, identity, keyFile, dialsF, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		snapshot := clientF.Snapshot()
 		fencing.ClientGlobalID, fencing.AddressNonce = snapshot.GlobalID, snapshot.AddressNonce
-		control.goGIDs[snapshot.GlobalID] = true
+		nativeControl.goGIDs[snapshot.GlobalID] = true
 		if snapshot.AddressNonce == 0 || snapshot.AddressNonce == nonceR || snapshot.OSDTicket.Expires.IsZero() {
 			t.Fatal("fenced client lacks its own shared nonce or OSD ticket", snapshot)
 		}
-		connF, err := clientF.OpenMDS(ctx, mdsTarget)
+		connF, err := mds.Open(ctx, clientF, mdsTarget)
 		if err != nil {
 			t.Fatal("open fenced client's MDS", err)
 		}
-		sessionF, err := connF.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata("fenced"), RenewInterval: 2 * time.Second, MaxEvents: 1024})
+		sessionF, err := connF.OpenSession(ctx, mds.SessionOptions{Metadata: metadata("fenced"), RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		if err != nil {
 			t.Fatal("open fenced client's CephFS session", err)
 		}
@@ -1327,15 +1329,15 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("data object placement names another pool", fencing.Placement)
 		}
 		fencing.OSDAddress = osdDumpAddresses(t, ctx, clientF)[fencing.Placement.Primary]
-		osd, err := clientF.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
+		primary, err := osd.Open(ctx, clientF, osd.Target{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the CephFS client", err)
 		}
-		request := func(p recoveryPlacement) cephmsgr.OSDRequest {
-			return cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: oracle.DataPool, Name: fencing.Object, Hash: p.Hash},
-				Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: uint64(len(payload))}}}
+		request := func(p recoveryPlacement) osd.Request {
+			return osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: oracle.DataPool, Name: fencing.Object, Hash: p.Hash},
+				Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: uint64(len(payload))}}}
 		}
-		fencing.ReadBefore = recoveryOSDRead(ctx, osd, request(fencing.Placement), payload)
+		fencing.ReadBefore = recoveryOSDRead(ctx, primary, request(fencing.Placement), payload)
 		if r := fencing.ReadBefore; r.Error != "" || r.Code != 0 || !r.DataEqual || r.StatSize != uint64(len(payload)) || r.GlobalID != fencing.ClientGlobalID {
 			t.Fatalf("data object read before eviction differs from the native write: %+v", r)
 		}
@@ -1345,7 +1347,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			lostSeen <- time.Now()
 		}()
 		evictedAt := time.Now()
-		evicted, err := control.request(ctx, "evict", strconv.FormatUint(fencing.ClientGlobalID, 10))
+		evicted, err := nativeControl.request(ctx, "evict", strconv.FormatUint(fencing.ClientGlobalID, 10))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1372,7 +1374,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		fencing.SessionState, fencing.SessionError, fencing.MDSResumes = status.State, describeRecoveryError(sessionF.Err()), connF.Resumes()
 		fencing.LostAfterEvictMillis, fencing.EvictAckMillis = lostAt.Sub(evictedAt).Milliseconds(), acked.Sub(evictedAt).Milliseconds()
 		fencing.MDSDials = dialsF.attempts()
-		if status.State != cephmsgr.MDSSessionLost {
+		if status.State != mds.SessionLost {
 			t.Fatalf("evicted session ended %d, not Lost: %v", status.State, sessionF.Err())
 		}
 		if fencing.PlacementAfter, err = recoveryObjectPlacement(ctx, clientF, oracle.DataPoolName, fencing.Object); err != nil {
@@ -1380,15 +1382,15 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		// The request names an OSDMap epoch that includes the blocklist entry,
 		// so the OSD evaluates it with that map.
-		fencing.ReadAfter = recoveryOSDRead(ctx, osd, request(fencing.PlacementAfter), payload)
+		fencing.ReadAfter = recoveryOSDRead(ctx, primary, request(fencing.PlacementAfter), payload)
 		if r := fencing.ReadAfter; r.Error == "" || r.DataBytes != 0 || r.OSDErrCode != 0 && r.OSDErrCode != -108 {
 			t.Fatalf("fenced address instance still read object data or failed differently: %+v", r)
 		}
 		dialsP := newRecoveryDials(true)
-		reader := recoveryClient(t, ctx, identity, keyFile, dialsP, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
+		reader := recoveryClient(t, ctx, identity, keyFile, dialsP, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 		fencing.ReaderGlobalID, fencing.ReaderNonce = reader.Snapshot().GlobalID, reader.Snapshot().AddressNonce
-		control.goGIDs[fencing.ReaderGlobalID] = true
-		readerOSD, err := reader.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
+		nativeControl.goGIDs[fencing.ReaderGlobalID] = true
+		readerOSD, err := osd.Open(ctx, reader, osd.Target{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the separate client", err)
 		}
@@ -1410,9 +1412,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 
 	if !leaf("held_flock_acquired_before_restart", func(t *testing.T) {
 		hf.Directory, hf.File, hf.GlobalID, hf.AddressNonce, hf.NativeAddress = oracle.Plan.Directory, oracle.Plan.GoFile, gidR, nonceR, addressR
-		hf.MDSBefore = control.mds
-		call, first, trace, e := submitFirst(t, sessionR, agentR, "restart", "mkdir flock directory", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		hf.MDSBefore = nativeControl.mds
+		call, first, trace, e := submitFirst(t, sessionR, agentR, "restart", "mkdir flock directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
 		waitSafe(t, sessionR, call, first, e, true)
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != oracle.Plan.Directory {
 			t.Fatalf("flock directory mkdir reply differs: %+v", e)
@@ -1436,18 +1438,18 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if err != nil || len(xattrValue) == 0 {
 			t.Fatal("plan xattr value is not usable", err)
 		}
-		call, first, _, e = submitFirst(t, sessionR, agentR, "restart", "flock-file-setxattr", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetxattr, Args: cephfsSetxattrArgs(0, 0),
-			Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Path2: cephmsgr.MDSFilePath{Path: oracle.Plan.XattrName}, Data: xattrValue})
+		call, first, _, e = submitFirst(t, sessionR, agentR, "restart", "flock-file-setxattr", mds.Request{Op: mds.OpSetxattr, Args: cephfsSetxattrArgs(0, 0),
+			Path: mds.FilePath{Ino: hf.Ino}, Path2: mds.FilePath{Path: oracle.Plan.XattrName}, Data: xattrValue})
 		if safe := waitSafe(t, sessionR, call, first, e, true); first.Result != 0 || safe.Result != 0 {
 			t.Fatalf("flock file setxattr failed: %d %d", first.Result, safe.Result)
 		}
-		nativeXattr, err := control.request(ctx, "getxattr", "go-file")
-		if err != nil || nativeXattr.Native == nil || nativeXattr.Native.ValueHex != oracle.Plan.XattrValueHex || control.goGIDs[nativeXattr.Native.NativeGlobalID] {
+		nativeXattr, err := nativeControl.request(ctx, "getxattr", "go-file")
+		if err != nil || nativeXattr.Native == nil || nativeXattr.Native.ValueHex != oracle.Plan.XattrValueHex || nativeControl.goGIDs[nativeXattr.Native.NativeGlobalID] {
 			t.Fatal("native getxattr does not return the xattr just set by Go", err)
 		}
 		agentR.open(hf.Ino, cephFileModeRDWR)
-		_, opened, _, oe := submitFirst(t, sessionR, agentR, "restart", "flock-open", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0),
-			Path: cephmsgr.MDSFilePath{Ino: hf.Ino}})
+		_, opened, _, oe := submitFirst(t, sessionR, agentR, "restart", "flock-open", mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0),
+			Path: mds.FilePath{Ino: hf.Ino}})
 		if opened.Result != 0 || !opened.Safe {
 			t.Fatalf("flock file open differs: %+v", oe)
 		}
@@ -1467,8 +1469,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if st.Lock.Second {
 				s, a, label = sessionS, agentS, "second"
 			}
-			call, first, _, e := submitFirstHooked(t, s, a, label, name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock,
-				Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Args: l.args(kind)}, hf.acceptFlock(name, l, kind), hf.settleFlock)
+			call, first, _, e := submitFirstHooked(t, s, a, label, name, mds.Request{Op: mds.OpSetFileLock,
+				Path: mds.FilePath{Ino: hf.Ino}, Args: l.args(kind)}, hf.acceptFlock(name, l, kind), hf.settleFlock)
 			safe := waitSafe(t, s, call, first, e, false)
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("Go %s failed: %d %d", name, first.Result, safe.Result)
@@ -1478,7 +1480,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if recipe.Waiter != nil {
 			submitWaiter(t)
 		}
-		err = heldFlockObserve(ctx, control, recipe.probesFor(hf.Locks, 0), hf.Ino, &heldNativeBaseline, &hf.ProbeBefore)
+		err = heldFlockObserve(ctx, nativeControl, recipe.probesFor(hf.Locks, 0), hf.Ino, &heldNativeBaseline, &hf.ProbeBefore)
 		hf.NativeBefore = heldNativeBaseline
 		if err != nil {
 			t.Fatal("native nonblocking probes do not see the Go locks", err)
@@ -1524,7 +1526,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			// Never fired: the armed incarnation still serves, so only a
 			// journal pause has to be lifted before the namespace removal.
 			if p := restart.Pause; p != nil && p.State == "applied" {
-				resumed, err := control.request(rc, "restart-resume", "")
+				resumed, err := nativeControl.request(rc, "restart-resume", "")
 				if err != nil {
 					failf("lift the journal pause: %v", err)
 					return
@@ -1538,7 +1540,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			// active new incarnation before any other action.
 			connR.Close()
 			for {
-				status, err := control.request(rc, "restart-status", "")
+				status, err := nativeControl.request(rc, "restart-status", "")
 				if err != nil {
 					failf("read the restart status: %v", err)
 					return
@@ -1556,7 +1558,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				case <-time.After(time.Second):
 				}
 			}
-			adopted, err := control.request(rc, "restart-adopt", "")
+			adopted, err := nativeControl.request(rc, "restart-adopt", "")
 			if err != nil {
 				failf("adopt the new incarnation: %v", err)
 				return
@@ -1572,26 +1574,26 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if active != nil && active != sessionR {
 			agent = agentR2
 		}
-		if session == nil || session.Status().State != cephmsgr.MDSSessionOpen {
+		if session == nil || session.Status().State != mds.SessionOpen {
 			r.CleanupSession = "fresh"
-			dials := newRecoveryDials(false, control.mds.Endpoint)
+			dials := newRecoveryDials(false, nativeControl.mds.Endpoint)
 			// A setup failure is an error of this receipt, not a t.Fatal: the
 			// remaining terminal checks are then not run and finish records
 			// the reconciliation as incomplete.
-			client, release, err := dialRecoveryClient(rc, baseOptions, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, false })
+			client, release, err := dialRecoveryClient(rc, baseOptions, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, false })
 			if err != nil {
 				failf("set up a fresh cleanup client: %v", err)
 				return
 			}
 			defer release()
 			r.FreshGlobalID = client.Snapshot().GlobalID
-			control.goGIDs[r.FreshGlobalID] = true
-			conn, err := client.OpenMDS(rc, cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", control.mds.Endpoint, control.mds.Nonce)})
+			nativeControl.goGIDs[r.FreshGlobalID] = true
+			conn, err := mds.Open(rc, client, mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", nativeControl.mds.Endpoint, nativeControl.mds.Nonce)})
 			if err != nil {
 				failf("open the current incarnation: %v", err)
 				return
 			}
-			if session, err = conn.OpenSession(rc, cephmsgr.MDSSessionOptions{Metadata: metadata("reconcile"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+			if session, err = conn.OpenSession(rc, mds.SessionOptions{Metadata: metadata("reconcile"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
 				failf("open a cleanup session: %v", err)
 				return
 			}
@@ -1601,7 +1603,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		remove := func(op uint32, parent uint64, name string) {
 			removal := recoveryRemoval{Op: "unlink", Parent: parent, Name: name}
-			if op == cephmsgr.MDSOpRmdir {
+			if op == mds.OpRmdir {
 				removal.Op = "rmdir"
 			}
 			defer func() { r.Removals = append(r.Removals, removal) }()
@@ -1610,7 +1612,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				removal.Absent = true
 				return
 			}
-			call, err := session.Submit(rc, cephmsgr.MDSRequest{Op: op, Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}})
+			call, err := session.Submit(rc, mds.Request{Op: op, Path: mds.FilePath{Ino: parent, Path: name}})
 			if err != nil {
 				removal.Error = err.Error()
 				failf("%s %s: %v", removal.Op, name, err)
@@ -1651,17 +1653,17 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			}
 			removal.Absent = true
 		}
-		remove(cephmsgr.MDSOpUnlink, boundaryIno, plan.Replayed)
-		remove(cephmsgr.MDSOpRmdir, dirIno, plan.Boundary)
+		remove(mds.OpUnlink, boundaryIno, plan.Replayed)
+		remove(mds.OpRmdir, dirIno, plan.Boundary)
 		for _, name := range slices.Concat(plan.FlushPlain, plan.FlushRequested, []string{plan.Fenced, plan.Held, plan.Unanswered}) {
-			remove(cephmsgr.MDSOpUnlink, dirIno, name)
+			remove(mds.OpUnlink, dirIno, name)
 		}
 		if dirIno != 0 {
-			remove(cephmsgr.MDSOpRmdir, 1, plan.Directory)
+			remove(mds.OpRmdir, 1, plan.Directory)
 		}
 		if heldDirIno != 0 {
-			remove(cephmsgr.MDSOpUnlink, heldDirIno, hf.File)
-			remove(cephmsgr.MDSOpRmdir, 1, hf.Directory)
+			remove(mds.OpUnlink, heldDirIno, hf.File)
+			remove(mds.OpRmdir, 1, hf.Directory)
 		}
 		items, barrier := agent.releaseAll()
 		if err := session.ReleaseCaps(rc, items, barrier); err != nil {
@@ -1670,21 +1672,21 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		closing, stopClose := context.WithTimeout(rc, 15*time.Second)
 		err := session.Close(closing)
 		stopClose()
-		if r.SessionClosed = err == nil && session.Status().State == cephmsgr.MDSSessionClosed; !r.SessionClosed {
+		if r.SessionClosed = err == nil && session.Status().State == mds.SessionClosed; !r.SessionClosed {
 			failf("close the cleanup session: %v", err)
 		}
 		// Native readback of the namespace and of every owned session.
-		if st, err := control.stat(rc, "dir"); err != nil {
+		if st, err := nativeControl.stat(rc, "dir"); err != nil {
 			failf("native stat of the recovery directory: %v", err)
 		} else if r.RecoveryDirAbsent = !st.Exists && st.Errno == 2; !r.RecoveryDirAbsent {
 			failf("the recovery directory remains natively: %+v", st)
 		}
-		if st, err := control.request(rc, "stat", "dir"); err != nil || st.Native == nil || st.Native.Stat == nil {
+		if st, err := nativeControl.request(rc, "stat", "dir"); err != nil || st.Native == nil || st.Native.Stat == nil {
 			failf("native stat of the metadata plan directory: %v", err)
 		} else if r.PlanDirAbsent = !st.Native.Stat.Exists && st.Native.Stat.Errno == 2; !r.PlanDirAbsent {
 			failf("the metadata plan directory remains natively: %+v", st.Native.Stat)
 		}
-		observed, err := control.request(rc, "observe", strconv.FormatUint(gidR, 10))
+		observed, err := nativeControl.request(rc, "observe", strconv.FormatUint(gidR, 10))
 		if err != nil {
 			failf("native session listing: %v", err)
 			return
@@ -1701,7 +1703,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	}
 
 	if !leaf("mds_restart_reconnect_replay", func(t *testing.T) {
-		armed, err := control.request(ctx, "restart-arm", "")
+		armed, err := nativeControl.request(ctx, "restart-arm", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1728,8 +1730,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		// Hold both handles across the restart. A caller-owned pending size
 		// flush will extend this empty file sparsely, without object writes.
 		agentR.open(heldIno, cephFileModeRD)
-		_, opened, _, oe := submitFirst(t, sessionR, agentR, "restart", "open "+plan.Held, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpOpen, Args: cephfsOpenArgs(cephOpenReadOnly, 0, 0),
-			Path: cephmsgr.MDSFilePath{Ino: heldIno}})
+		_, opened, _, oe := submitFirst(t, sessionR, agentR, "restart", "open "+plan.Held, mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadOnly, 0, 0),
+			Path: mds.FilePath{Ino: heldIno}})
 		if opened.Result != 0 || !opened.Safe {
 			t.Fatalf("open for read differs: %+v", oe)
 		}
@@ -1743,8 +1745,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		// journaled and keeps the lock unstable until that entry commits. A
 		// fresh directory carries no aged dirty scatter state, so no writebehind
 		// can hold its locks while the journal is paused.
-		call, first, trace, e = submitFirst(t, sessionR, agentR, "restart", "mkdir "+plan.Boundary, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: plan.Boundary}})
+		call, first, trace, e = submitFirst(t, sessionR, agentR, "restart", "mkdir "+plan.Boundary, mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: dirIno, Path: plan.Boundary}})
 		waitSafe(t, sessionR, call, first, e, true)
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Boundary {
 			t.Fatalf("boundary directory mkdir reply differs: %+v", e)
@@ -1754,7 +1756,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		restart.Phase = "boundary-directory"
 		// The fault boundary: the armed incarnation's journal submitter stops
 		// appending entries. The fixture confirms that the daemon applied it.
-		paused, err := control.request(ctx, "restart-pause", "")
+		paused, err := nativeControl.request(ctx, "restart-pause", "")
 		if err != nil {
 			t.Fatal("pause the armed incarnation's journal", err)
 		}
@@ -1764,7 +1766,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		// armed incarnation.
 		callA, firstA, traceA, eA := submitFirst(t, sessionR, agentR, "restart", plan.Replayed, create(boundaryIno, plan.Replayed))
 		restart.ReplayedIno = createdIno(t, plan.Replayed, firstA, traceA)
-		restart.ReplayedTID, restart.ReplayedUnsafeMDS = callA.Transaction(), control.mds
+		restart.ReplayedTID, restart.ReplayedUnsafeMDS = callA.Transaction(), nativeControl.mds
 		restart.ReplayedUnsafeAfterTickMicros = firstA.Received.Sub(tick).Microseconds()
 		if firstA.Safe {
 			t.Fatalf("the replayed create was answered safe at once: %+v", eA)
@@ -1778,7 +1780,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("request a journal flush inside the boundary", err)
 		}
 		restart.ForcedFlushAfterUnsafeMicros = time.Since(firstA.Received).Microseconds()
-		inflight, err := control.request(ctx, "restart-inflight", fmt.Sprintf("%d:%d", gidR, callA.Transaction()))
+		inflight, err := nativeControl.request(ctx, "restart-inflight", fmt.Sprintf("%d:%d", gidR, callA.Transaction()))
 		if err != nil {
 			t.Fatal("read the armed incarnation's op tracker", err)
 		}
@@ -1795,7 +1797,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		holding, release := dialsR.armHold()
 		defer release()
 		lostSeen := make(chan time.Time, 1)
-		go func(s *cephmsgr.MDSSession) {
+		go func(s *mds.Session) {
 			<-s.Done()
 			lostSeen <- time.Now()
 		}(sessionR)
@@ -1805,7 +1807,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		go func() {
 			defer close(fireDone)
 			var fired nativeMDSCephFSReceipt
-			fired, fireErr = control.request(ctx, "restart-fire", "")
+			fired, fireErr = nativeControl.request(ctx, "restart-fire", "")
 			restart.FireAcked = time.Now()
 			if fired.Restart != nil {
 				restart.FireState = fired.Restart.State
@@ -1817,7 +1819,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		afterFire := func(at time.Time) int64 { return at.Sub(restart.FireStarted).Microseconds() }
 		// The first redial after the transport fault is held while a request
 		// that never reaches any MDS is submitted.
-		var callB *cephmsgr.MDSRequestCall
+		var callB *mds.RequestCall
 		select {
 		case <-holding:
 			restart.RedialHeldAt = time.Now()
@@ -1827,7 +1829,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if _, err := callA.WaitSafe(probe); err == nil {
 				t.Fatal("the replayed create became safe before the MDS failed although the armed incarnation's journal was paused")
 			}
-			eB := &recoveryRequestEvidence{Name: plan.Unanswered, Session: "restart", Op: cephmsgr.MDSOpCreate, MDSMapEpoch: epoch, submitted: time.Now()}
+			eB := &recoveryRequestEvidence{Name: plan.Unanswered, Session: "restart", Op: mds.OpCreate, MDSMapEpoch: epoch, submitted: time.Now()}
 			requests = append(requests, eB)
 			requestB := create(dirIno, plan.Unanswered)
 			requestB.MDSMapEpoch = epoch
@@ -1876,7 +1878,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			_, errB := callB.Wait(probe)
 			restart.UnansweredBeforeLost = describeRecoveryError(errB)
 		}
-		if lostStatus.State != cephmsgr.MDSSessionLost || !restart.ReplayedBeforeLost.OutcomeUnknown || !restart.ReplayedFirstStillUnsafe {
+		if lostStatus.State != mds.SessionLost || !restart.ReplayedBeforeLost.OutcomeUnknown || !restart.ReplayedFirstStillUnsafe {
 			t.Fatalf("session or replay candidate did not end with an unknown outcome: %+v", restart)
 		}
 		select {
@@ -1890,7 +1892,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			case <-time.After(45 * time.Second):
 				t.Fatal("the second client's session did not end after the MDS restart")
 			}
-			if sessionS.Status().State != cephmsgr.MDSSessionLost {
+			if sessionS.Status().State != mds.SessionLost {
 				t.Fatal("the second client's session did not end Lost", sessionS.Status(), sessionS.Err())
 			}
 			select {
@@ -1903,7 +1905,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		var newRank *nativeMDSCephFSDaemon
 		deadline := time.Now().Add(60 * time.Second)
 		for newRank == nil {
-			r, err := control.request(ctx, "restart-status", "")
+			r, err := nativeControl.request(ctx, "restart-status", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1924,7 +1926,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("the restarted MDS is not a new incarnation waiting in up:reconnect", newRank)
 		}
 		dialsR.allowMDS(newRank.Endpoint)
-		newTarget := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", newRank.Endpoint, newRank.Nonce)}
+		newTarget := mds.Target{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", newRank.Endpoint, newRank.Nonce)}
 		if err := connR.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -1935,7 +1937,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		// The held locks are carried only by this explicit, caller-selected
 		// reconnect record. SETFILELOCK is not submitted again. The
 		// counterfactual cell sends the record without the blob.
-		heldCap := slices.IndexFunc(caps, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino == hf.Ino })
+		heldCap := slices.IndexFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == hf.Ino })
 		if heldCap < 0 || len(caps[heldCap].Flock) != 0 {
 			t.Fatal("the held-lock inode has no capability to reconnect, or already carries a lock blob")
 		}
@@ -1960,7 +1962,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		agentR.flushTID++
 		flushTID := agentR.flushTID
 		agentR.flushing[flushTID] = heldIno
-		pendingFlush := cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpUpdate, Ino: held.Ino, CapID: held.CapID,
+		pendingFlush := mds.Caps{Op: mds.CapOpUpdate, Ino: held.Ino, CapID: held.CapID,
 			Caps: held.Implemented, Wanted: held.fileWanted() | held.Wanted, Dirty: cephCapFileWR,
 			UID: held.UID, GID: held.GID, Mode: held.Mode, NLink: held.NLink,
 			Size: held.Size, MaxSize: held.MaxSize, TruncateSize: held.TruncateSize, TruncateSeq: held.TruncateSeq,
@@ -1968,7 +1970,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			InlineVersion: held.InlineVersion, BTime: held.BTime, ChangeAttr: held.ChangeAttr,
 			OldestFlushTID: agentR.oldestFlushTIDLocked(), SnapFollows: heldRealm.Seq, OSDEpochBarrier: agentR.barrier,
 			CallerUID: ^uint32(0), CallerGID: ^uint32(0), Files: -1, Subdirs: -1}
-		pending := []cephmsgr.MDSReconnectCapFlush{{Caps: pendingFlush, FlushTID: flushTID}}
+		pending := []mds.ReconnectCapFlush{{Caps: pendingFlush, FlushTID: flushTID}}
 		if recipe.DirtySize != 0 {
 			// The dirty cell: the lock inode itself carries a size-only flush.
 			lc := agentR.caps[hf.Ino]
@@ -1985,7 +1987,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			agentR.flushTID++
 			cell.DirtyFlushTID = agentR.flushTID
 			agentR.flushing[cell.DirtyFlushTID] = hf.Ino
-			dirty := cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpUpdate, Ino: lc.Ino, CapID: lc.CapID,
+			dirty := mds.Caps{Op: mds.CapOpUpdate, Ino: lc.Ino, CapID: lc.CapID,
 				Caps: lc.Implemented, Wanted: lc.fileWanted() | lc.Wanted, Dirty: cephCapFileWR,
 				UID: lc.UID, GID: lc.GID, Mode: lc.Mode, NLink: lc.NLink,
 				Size: lc.Size, MaxSize: lc.MaxSize, TruncateSize: lc.TruncateSize, TruncateSeq: lc.TruncateSeq,
@@ -1993,7 +1995,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				InlineVersion: lc.InlineVersion, BTime: lc.BTime, ChangeAttr: lc.ChangeAttr,
 				OldestFlushTID: agentR.oldestFlushTIDLocked(), SnapFollows: lockRealm.Seq, OSDEpochBarrier: agentR.barrier,
 				CallerUID: ^uint32(0), CallerGID: ^uint32(0), Files: -1, Subdirs: -1}
-			pending = append(pending, cephmsgr.MDSReconnectCapFlush{Caps: dirty, FlushTID: cell.DirtyFlushTID})
+			pending = append(pending, mds.ReconnectCapFlush{Caps: dirty, FlushTID: cell.DirtyFlushTID})
 		}
 		agentR.mu.Unlock()
 		flushEvidence := map[string]any{"message": pendingFlush, "flush_tid": flushTID, "sparse_metadata_only": true}
@@ -2001,11 +2003,11 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		restart.ReconnectCaps, restart.ReconnectRealms = caps, realmState
 		restart.ReconnectStarted = time.Now()
 		restart.ReconnectAfterFireMicros, restart.ReconnectAfterLostMicros = afterFire(restart.ReconnectStarted), restart.ReconnectStarted.Sub(restart.LostAt).Microseconds()
-		connR2, err := clientR.OpenMDS(ctx, newTarget)
+		connR2, err := mds.Open(ctx, clientR, newTarget)
 		if err != nil {
 			t.Fatal("open the new MDS incarnation", err)
 		}
-		resubmit := []*cephmsgr.MDSRequestCall{callA}
+		resubmit := []*mds.RequestCall{callA}
 		if callB != nil {
 			resubmit = append(resubmit, callB)
 		}
@@ -2016,9 +2018,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			resubmit = append(resubmit, waiterCall)
 		}
 		reconnectCtx, stopReconnect := context.WithTimeout(ctx, 30*time.Second)
-		sessionR2, calls, err := connR2.ReconnectSession(reconnectCtx, lost, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState, Resubmit: resubmit,
+		sessionR2, calls, err := connR2.ReconnectSession(reconnectCtx, lost, mds.ReconnectState{Caps: caps, Realms: realmState, Resubmit: resubmit,
 			PendingCapFlushes: pending},
-			cephmsgr.MDSSessionOptions{Metadata: metadata("recovery"), RenewInterval: 2 * time.Second, MaxEvents: 1024})
+			mds.SessionOptions{Metadata: metadata("recovery"), RenewInterval: 2 * time.Second, MaxEvents: 1024})
 		stopReconnect()
 		restart.ReconnectMicros = time.Since(restart.ReconnectStarted).Microseconds()
 		restart.ReconnectError = describeRecoveryError(err)
@@ -2040,21 +2042,21 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			at := slices.IndexFunc(capsS, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino == hf.Ino })
+			at := slices.IndexFunc(capsS, func(c mds.CapReconnect) bool { return c.Ino == hf.Ino })
 			if at < 0 || len(capsS[at].Flock) != 0 {
 				t.Fatal("the second client has no capability of the lock inode to reconnect, or it already carries a lock blob")
 			}
 			blob := heldLockBlob(heldLocksOfSession(hf.Locks, recipe, true))
 			capsS[at].Flock, cell.SecondBlobHex = blob, hex.EncodeToString(blob)
-			connS2, err := clientS.OpenMDS(ctx, newTarget)
+			connS2, err := mds.Open(ctx, clientS, newTarget)
 			if err != nil {
 				t.Fatal("open the new MDS incarnation from the second client", err)
 			}
 			reconnecting, stop := context.WithTimeout(ctx, 30*time.Second)
-			s2, callsS, err := connS2.ReconnectSession(reconnecting, sessionS, cephmsgr.MDSReconnectState{Caps: capsS, Realms: realmsS},
-				cephmsgr.MDSSessionOptions{Metadata: metadata("second"), RenewInterval: 2 * time.Second, MaxEvents: 1024})
+			s2, callsS, err := connS2.ReconnectSession(reconnecting, sessionS, mds.ReconnectState{Caps: capsS, Realms: realmsS},
+				mds.SessionOptions{Metadata: metadata("second"), RenewInterval: 2 * time.Second, MaxEvents: 1024})
 			stop()
-			if err != nil || len(callsS) != 0 || s2.Status().State != cephmsgr.MDSSessionOpen || s2.Status().GlobalID != gidS {
+			if err != nil || len(callsS) != 0 || s2.Status().State != mds.SessionOpen || s2.Status().GlobalID != gidS {
 				t.Fatal("the second client's reconnect to the new incarnation differs", err)
 			}
 			sessionS2 = s2
@@ -2064,7 +2066,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		restart.Reopened = &reopened
 		status := sessionR2.Status()
 		restart.ReconnectedFrom = status.ReconnectedFrom
-		if status.State != cephmsgr.MDSSessionOpen || status.ReconnectedFrom != restart.LostGeneration || status.GlobalID != gidR || len(calls) != len(resubmit) {
+		if status.State != mds.SessionOpen || status.ReconnectedFrom != restart.LostGeneration || status.GlobalID != gidR || len(calls) != len(resubmit) {
 			t.Fatalf("reconnected session differs: %+v", status)
 		}
 		// The resubmitted calls keep their TIDs.
@@ -2073,7 +2075,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if i == 1 {
 				name = plan.Unanswered
 			}
-			e := &recoveryRequestEvidence{Name: name + " resubmitted", Session: "reconnected", Op: cephmsgr.MDSOpCreate, Transaction: call.Transaction(), ResubmittedFrom: resubmit[i].Transaction(), submitted: restart.ReconnectStarted}
+			e := &recoveryRequestEvidence{Name: name + " resubmitted", Session: "reconnected", Op: mds.OpCreate, Transaction: call.Transaction(), ResubmittedFrom: resubmit[i].Transaction(), submitted: restart.ReconnectStarted}
 			requests = append(requests, e)
 			if call.Transaction() != resubmit[i].Transaction() {
 				t.Fatal("resubmitted call changed its TID", call.Transaction(), resubmit[i].Transaction())
@@ -2113,7 +2115,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		facts["resubmitted_replies"] = requests[len(requests)-creates:]
 		if waiterCall != nil {
 			waiterCall = calls[creates]
-			requests = append(requests, &recoveryRequestEvidence{Name: "waiter-acquire resubmitted", Session: "reconnected", Op: cephmsgr.MDSOpSetFileLock,
+			requests = append(requests, &recoveryRequestEvidence{Name: "waiter-acquire resubmitted", Session: "reconnected", Op: mds.OpSetFileLock,
 				Transaction: waiterCall.Transaction(), ResubmittedFrom: cell.WaiterTID, submitted: restart.ReconnectStarted})
 			if waiterCall.Transaction() != cell.WaiterTID {
 				t.Fatal("the resubmitted waiting acquire changed its TID", waiterCall.Transaction(), cell.WaiterTID)
@@ -2123,7 +2125,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		// replay finish; then the fixture adopts it.
 		deadline = time.Now().Add(60 * time.Second)
 		for {
-			r, err := control.request(ctx, "restart-status", "")
+			r, err := nativeControl.request(ctx, "restart-status", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2139,7 +2141,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
-		adopted, err := control.request(ctx, "restart-adopt", "")
+		adopted, err := nativeControl.request(ctx, "restart-adopt", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2153,7 +2155,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		// replayed create (an MDRequest with REPLAY) or answered it from the
 		// session's completed-request record (no MDRequest at all). It is read
 		// first, before native oracles add their own requests to the history.
-		ops, err := control.request(ctx, "recovery-ops", strconv.FormatUint(gidR, 10))
+		ops, err := nativeControl.request(ctx, "recovery-ops", strconv.FormatUint(gidR, 10))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2200,7 +2202,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				time.Sleep(20 * time.Millisecond)
 			}
 		}
-		heldStat, err := control.stat(ctx, plan.Held)
+		heldStat, err := nativeControl.stat(ctx, plan.Held)
 		if err != nil || !heldStat.Exists || heldStat.Ino != heldIno || heldStat.Size != pendingFlush.Size {
 			t.Fatal("native stat did not observe the pre-reconnect size flush", heldStat, err)
 		}
@@ -2245,7 +2247,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if n.Address != addressR || n.Caps <= 0 {
 			t.Fatalf("reconnected session changed address or holds no caps: %+v", n)
 		}
-		replayed, err := control.stat(ctx, plan.Replayed)
+		replayed, err := nativeControl.stat(ctx, plan.Replayed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2254,7 +2256,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatalf("replayed file differs natively: %+v (ino %d)", replayed, restart.ReplayedIno)
 		}
 		if callB != nil {
-			unanswered, err := control.stat(ctx, plan.Unanswered)
+			unanswered, err := nativeControl.stat(ctx, plan.Unanswered)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2263,7 +2265,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				t.Fatalf("resubmitted unanswered create differs natively: %+v", unanswered)
 			}
 		}
-		listing, err := control.request(ctx, "recovery-list", "")
+		listing, err := nativeControl.request(ctx, "recovery-list", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2299,7 +2301,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		observeHeld := func(t *testing.T, what string, afterTID uint64) {
 			t.Helper()
 			start := len(hf.ProbeAfter)
-			err := heldFlockObserve(ctx, control, recipe.probesFor(still, recipe.DirtySize), hf.Ino, &heldNativeBaseline, &hf.ProbeAfter)
+			err := heldFlockObserve(ctx, nativeControl, recipe.probesFor(still, recipe.DirtySize), hf.Ino, &heldNativeBaseline, &hf.ProbeAfter)
 			for j := start; j < len(hf.ProbeAfter); j++ {
 				hf.ProbeAfter[j].AfterUnlockTID = afterTID
 			}
@@ -2319,8 +2321,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				intr := waiterLock
 				intr.Rule += 2
 				name := "waiter-interrupt"
-				call, first, _, e := submitFirstHooked(t, sessionR2, agentR2, "reconnected", name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock,
-					Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Args: w.interruptArgs(waiterLock)}, hf.acceptFlock(name, intr, cephFlockUnlock), hf.settleFlock)
+				call, first, _, e := submitFirstHooked(t, sessionR2, agentR2, "reconnected", name, mds.Request{Op: mds.OpSetFileLock,
+					Path: mds.FilePath{Ino: hf.Ino}, Args: w.interruptArgs(waiterLock)}, hf.acceptFlock(name, intr, cephFlockUnlock), hf.settleFlock)
 				cell.InterruptTID = call.Transaction()
 				if safe := waitSafe(t, sessionR2, call, first, e, false); first.Result != 0 || safe.Result != 0 {
 					t.Fatalf("the interrupt of the waiting acquire failed: %d %d", first.Result, safe.Result)
@@ -2346,8 +2348,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if recipe.Locks[i].Second {
 				s, a, label = sessionS2, agentS2, "second-reconnected"
 			}
-			unlockCall, unlockFirst, _, unlockE := submitFirstHooked(t, s, a, label, name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock,
-				Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Args: l.args(cephFlockUnlock)}, hf.acceptFlock(name, l, cephFlockUnlock), hf.settleFlock)
+			unlockCall, unlockFirst, _, unlockE := submitFirstHooked(t, s, a, label, name, mds.Request{Op: mds.OpSetFileLock,
+				Path: mds.FilePath{Ino: hf.Ino}, Args: l.args(cephFlockUnlock)}, hf.acceptFlock(name, l, cephFlockUnlock), hf.settleFlock)
 			if unlockSafe := waitSafe(t, s, unlockCall, unlockFirst, unlockE, false); unlockFirst.Result != 0 || unlockSafe.Result != 0 {
 				t.Fatalf("explicit %s after restart failed: %d %d", name, unlockFirst.Result, unlockSafe.Result)
 			}
@@ -2370,8 +2372,8 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		if granted {
 			name := "waiter-unlock"
-			call, first, _, e := submitFirstHooked(t, sessionR2, agentR2, "reconnected", name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock,
-				Path: cephmsgr.MDSFilePath{Ino: hf.Ino}, Args: waiterLock.args(cephFlockUnlock)}, hf.acceptFlock(name, waiterLock, cephFlockUnlock), hf.settleFlock)
+			call, first, _, e := submitFirstHooked(t, sessionR2, agentR2, "reconnected", name, mds.Request{Op: mds.OpSetFileLock,
+				Path: mds.FilePath{Ino: hf.Ino}, Args: waiterLock.args(cephFlockUnlock)}, hf.acceptFlock(name, waiterLock, cephFlockUnlock), hf.settleFlock)
 			if safe := waitSafe(t, sessionR2, call, first, e, false); first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("the granted waiter's unlock failed: %d %d", first.Result, safe.Result)
 			}
@@ -2403,10 +2405,10 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
 			err = sessionS2.Close(closing)
 			stopClose()
-			if err != nil || sessionS2.Status().State != cephmsgr.MDSSessionClosed {
+			if err != nil || sessionS2.Status().State != mds.SessionClosed {
 				t.Fatal("the second client's Close was not confirmed", err)
 			}
-			if r, err := control.request(ctx, "observe", strconv.FormatUint(gidS, 10)); err != nil || r.session(gidS) != nil {
+			if r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(gidS, 10)); err != nil || r.session(gidS) != nil {
 				t.Fatal("the second client's session remains natively", err)
 			}
 		}
@@ -2427,19 +2429,19 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 	t.Run("cleanup_unlink_release_close", func(t *testing.T) {
 		begin := time.Now()
 		defer func() { caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
-		call, first, _, e := submitFirst(t, active, agentR2, "reconnected", "unlink "+hf.File, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: heldDirIno, Path: hf.File}})
+		call, first, _, e := submitFirst(t, active, agentR2, "reconnected", "unlink "+hf.File, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: heldDirIno, Path: hf.File}})
 		if safe := waitSafe(t, active, call, first, e, true); safe.Result != 0 || first.Result != 0 {
 			t.Fatalf("flock file unlink differs: %+v", e)
 		}
-		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "rmdir "+hf.Directory, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: 1, Path: hf.Directory}})
+		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "rmdir "+hf.Directory, mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: 1, Path: hf.Directory}})
 		if safe := waitSafe(t, active, call, first, e, true); safe.Result != 0 || first.Result != 0 {
 			t.Fatalf("flock directory rmdir differs: %+v", e)
 		}
-		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "unlink "+plan.Replayed, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: boundaryIno, Path: plan.Replayed}})
+		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "unlink "+plan.Replayed, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: boundaryIno, Path: plan.Replayed}})
 		if safe := waitSafe(t, active, call, first, e, true); safe.Result != 0 || first.Result != 0 {
 			t.Fatalf("unlink differs: %+v", e)
 		}
-		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "rmdir "+plan.Boundary, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: plan.Boundary}})
+		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "rmdir "+plan.Boundary, mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: dirIno, Path: plan.Boundary}})
 		if safe := waitSafe(t, active, call, first, e, true); safe.Result != 0 || first.Result != 0 {
 			t.Fatalf("boundary directory rmdir differs: %+v", e)
 		}
@@ -2447,16 +2449,16 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			if name == plan.Boundary {
 				continue
 			}
-			call, first, _, e := submitFirst(t, active, agentR2, "reconnected", "unlink "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
+			call, first, _, e := submitFirst(t, active, agentR2, "reconnected", "unlink "+name, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: dirIno, Path: name}})
 			if safe := waitSafe(t, active, call, first, e, true); safe.Result != 0 || first.Result != 0 {
 				t.Fatalf("unlink differs: %+v", e)
 			}
 		}
-		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "rmdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: 1, Path: plan.Directory}})
+		call, first, _, e = submitFirst(t, active, agentR2, "reconnected", "rmdir", mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: 1, Path: plan.Directory}})
 		if safe := waitSafe(t, active, call, first, e, true); safe.Result != 0 || first.Result != 0 {
 			t.Fatalf("rmdir differs: %+v", e)
 		}
-		st, err := control.stat(ctx, "dir")
+		st, err := nativeControl.stat(ctx, "dir")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2492,7 +2494,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
 		closeErr := active.Close(closing)
 		stopClose()
-		if closeErr != nil || active.Status().State != cephmsgr.MDSSessionClosed {
+		if closeErr != nil || active.Status().State != mds.SessionClosed {
 			t.Fatal("Close was not confirmed by the MDS", closeErr, active.Err())
 		}
 		select {
@@ -2500,7 +2502,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("capability agent did not observe the session end")
 		}
-		r, err := control.request(ctx, "observe", strconv.FormatUint(gidR, 10))
+		r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(gidR, 10))
 		if err != nil {
 			t.Fatal(err)
 		}

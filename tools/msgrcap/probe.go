@@ -5,18 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // probe drives one disposable MON through bounded phases while recording the
 // client-side identities needed to correlate a packet capture. It uses only
-// the public cephmsgr API and read-only MON commands (mon dump).
+// the public API of package control and read-only MON commands (mon dump).
 
 type probeOptions struct {
 	Monitor       string
@@ -114,9 +115,9 @@ func (r *recorder) end(name string, start time.Time, result string) {
 	r.trace.Phases = append(r.trace.Phases, tracePhase{name, start, time.Now().UTC(), result})
 }
 
-func (r *recorder) command(ctx context.Context, c *cephmsgr.Client, phase, prefix string, attempt int) error {
+func (r *recorder) command(ctx context.Context, c *control.Client, phase, prefix string, attempt int) error {
 	start := time.Now().UTC()
-	res, err := c.MonCommand(ctx, cephmsgr.Command{JSON: json.RawMessage(fmt.Sprintf(`{"prefix":%q,"format":"json"}`, prefix))})
+	res, err := c.MonCommand(ctx, ceph.Command{JSON: json.RawMessage(fmt.Sprintf(`{"prefix":%q,"format":"json"}`, prefix))})
 	tc := traceCommand{Phase: phase, Prefix: prefix, Attempt: attempt, Started: start, Ended: time.Now().UTC(), Code: res.Code, Bytes: len(res.Data)}
 	if err != nil {
 		tc.Error = err.Error()
@@ -132,22 +133,22 @@ func runProbe(o probeOptions) error {
 	if err != nil {
 		return err
 	}
-	key, err := cephmsgr.ParseKey(strings.TrimSpace(string(raw)))
+	key, err := ceph.ParseKey(strings.TrimSpace(string(raw)))
 	if err != nil {
 		return err
 	}
-	mode := cephmsgr.SecureMode
+	mode := messenger.SecureMode
 	switch o.Mode {
 	case "secure":
 	case "crc":
-		mode = cephmsgr.CRCMode
+		mode = messenger.CRCMode
 	default:
 		return errors.New("mode must be crc or secure")
 	}
 	rec := &recorder{trace: traceFile{Tool: "msgrcap probe (development-only)", Substitute: o.Substitute,
 		Mode: o.Mode, Entity: o.Entity, Monitor: o.Monitor, Started: time.Now().UTC()}}
-	options := func(monitor string, timeout time.Duration) cephmsgr.Options {
-		return cephmsgr.Options{Monitors: []string{monitor}, Identity: o.Entity, Key: key, ConnectionMode: mode,
+	options := func(monitor string, timeout time.Duration) control.Options {
+		return control.Options{Monitors: []string{monitor}, Identity: o.Entity, Key: key, ConnectionMode: mode,
 			ConnectTimeout: timeout, DialContext: rec.dialer(o.DialHold)}
 	}
 	write := func() error {
@@ -167,7 +168,7 @@ func runProbe(o probeOptions) error {
 	if o.Closed != "" {
 		start := rec.begin("refused")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c, err := cephmsgr.Dial(ctx, options(o.Closed, 2*time.Second))
+		c, err := control.Dial(ctx, options(o.Closed, 2*time.Second))
 		cancel()
 		result := "expected failure: " + fmt.Sprint(err)
 		if err == nil {
@@ -180,7 +181,7 @@ func runProbe(o probeOptions) error {
 	// Phase 2: one authenticated MON session and one read-only command.
 	start := rec.begin("command")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	client, err := cephmsgr.Dial(ctx, options(o.Monitor, 10*time.Second))
+	client, err := control.Dial(ctx, options(o.Monitor, 10*time.Second))
 	cancel()
 	if err != nil {
 		rec.end("command", start, "dial failed: "+err.Error())

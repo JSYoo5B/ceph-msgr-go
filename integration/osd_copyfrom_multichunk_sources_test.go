@@ -7,14 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 sources held at any chunk: a
@@ -99,7 +99,7 @@ const copyThreeChunkCursorKey = "-cursor"
 // starts at the first OMAP entry stops on (do_copy_get, counted as its key
 // and value with their 4-byte lengths, the entry that spends the budget
 // included), or -1 when the entries fit.
-func copyOmapStop(limit int, entries []cephmsgr.OSDOmapEntry) int {
+func copyOmapStop(limit int, entries []osd.OmapEntry) int {
 	left := limit
 	for i, entry := range entries {
 		left -= len(entry.Key) + 4 + len(entry.Value) + 4
@@ -114,14 +114,14 @@ func copyOmapStop(limit int, entries []cephmsgr.OSDOmapEntry) int {
 // position each of its three copy-gets carries: none for the data chunk,
 // none for the chunk that starts the OMAP, and the stop entry's key for the
 // third.
-func copyThreeChunkSource() ([]cephmsgr.OSDOmapEntry, []int) {
-	entries := make([]cephmsgr.OSDOmapEntry, copyThreeChunkEntries)
+func copyThreeChunkSource() ([]osd.OmapEntry, []int) {
+	entries := make([]osd.OmapEntry, copyThreeChunkEntries)
 	for i := range entries {
 		value := make([]byte, 1000)
 		for j := range value {
 			value[j] = byte(i*7 + j)
 		}
-		entries[i] = cephmsgr.OSDOmapEntry{Key: fmt.Sprintf("omap-key-%02d", i), Value: value}
+		entries[i] = osd.OmapEntry{Key: fmt.Sprintf("omap-key-%02d", i), Value: value}
 	}
 	stop := copyOmapStop(multiChunkLimit, entries)
 	if stop >= 0 {
@@ -285,8 +285,8 @@ func (r *copyPrimaryChangeRun) seedDestination() nativeXattrSnapshot {
 	if seeded.Code != 0 || seeded.Version == 0 {
 		t.Fatal("native destination seed", seeded.Code)
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("before the copy:", err)
 		}
 	}
@@ -335,7 +335,7 @@ func (r *copyPrimaryChangeRun) waitChunkSent(work context.Context, h *copyChunkH
 // (copyCursorInput). After each chunk the next copy-get must be held paused
 // and never sent, with one temporary object of the same name listed on every
 // OSD of the destination PG, all in the interval the copy was sent in.
-func (r *copyPrimaryChangeRun) holdAtChunk(request cephmsgr.OSDRequest, route, source osdFixtureOracle, held int, first, later uint64, cursors []int, steps *[]copyChunkStep) *copyChunkHold {
+func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source osdFixtureOracle, held int, first, later uint64, cursors []int, steps *[]copyChunkStep) *copyChunkHold {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	if len(cursors) != held || slices.Min(cursors) < 0 {
@@ -404,17 +404,17 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request cephmsgr.OSDRequest, route, s
 		// The chunk's write is replicated asynchronously; the hold keeps the
 		// copy from going further, so the listings converge on one object,
 		// the same one as after the earlier chunks.
-		for _, osd := range route.Acting {
+		for _, osdID := range route.Acting {
 			for deadline := time.Now().Add(30 * time.Second); ; {
-				s := copyStaging(t, ctx, osd, route)
-				temp, err := checkCopyTemp(s, osd, route, 1)
+				s := copyStaging(t, ctx, osdID, route)
+				temp, err := checkCopyTemp(s, osdID, route, 1)
 				if err == nil && (h.temp == "" || temp == h.temp) {
 					h.temp = temp
 					step.StagingSHA256 = append(step.StagingSHA256, s.SHA256)
 					break
 				}
 				if err == nil {
-					err = fmt.Errorf("osd.%d lists %q, not %q", osd, temp, h.temp)
+					err = fmt.Errorf("osd.%d lists %q, not %q", osdID, temp, h.temp)
 				}
 				if time.Now().After(deadline) {
 					t.Fatalf("the chunk %d staging is not listed on every OSD: %v", chunk, err)
@@ -528,15 +528,15 @@ func TestCephOSDCopyFromThreeChunkLossIntegration(t *testing.T) {
 
 // writeOmapSource writes the three-chunk source with one Go request: data,
 // the xattr observeWritten expects, the OMAP header and the entries.
-func (r *copyPrimaryChangeRun) writeOmapSource(data, header []byte, entries []cephmsgr.OSDOmapEntry) (cephmsgr.OSDReply, omapWriteState) {
+func (r *copyPrimaryChangeRun) writeOmapSource(data, header []byte, entries []osd.OmapEntry) (osd.Reply, omapWriteState) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	r.srcRoute = poolPlace(t, ctx, 1, r.source, "")
-	request := r.pools.request(r.srcRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: header}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: entries}})
-	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, cephmsgr.OSDTime{Seconds: 1700009050}
+	request := r.pools.request(r.srcRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}},
+		osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}},
+		osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: entries}})
+	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: 1700009050}
 	reply := r.send("three-chunk source write", r.srcRoute, request)
 	native := poolOmapState(t, ctx, 1, r.source)
 	model := map[string][]byte{}
@@ -588,11 +588,11 @@ func copyThreeChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, rec
 		t.Fatalf("the destination OMAP is not the source's: header %v / %v", final.Header != nil, now.Header != nil)
 	}
 	receipt.FinalOmap = omapDigest(t, final)
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	t.Logf("destination OMAP %s equals the source's (%d entries, %d-byte header)", receipt.FinalOmap, len(entries), len(header))
 }
@@ -655,7 +655,7 @@ type copySourceChangeReceipt struct {
 // -EINPROGRESS, and the destination keeps its seed; a snapshot source reads
 // the unchanged clone, so the copy succeeds with the clone's user version
 // and the destination becomes the clone.
-func judgeSourceChange(snapshot bool, reply cephmsgr.OSDReply, tid, cloneUser uint64) error {
+func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) error {
 	if snapshot {
 		return judgeChunkAnswer(0, reply, tid, cloneUser)
 	}
@@ -726,12 +726,12 @@ func TestCephOSDCopyFromChunkSourceChangeIntegration(t *testing.T) {
 
 // writeSourceHead writes the source head with one Go WRITEFULL and SETXATTR
 // under snapc and returns the reply.
-func (r *copyPrimaryChangeRun) writeSourceHead(label string, seconds uint32, data, attr []byte, snapc cephmsgr.OSDSnapContext) cephmsgr.OSDReply {
+func (r *copyPrimaryChangeRun) writeSourceHead(label string, seconds uint32, data, attr []byte, snapc osd.SnapContext) osd.Reply {
 	r.t.Helper()
 	r.srcRoute = poolPlace(r.t, r.ctx, 1, r.source, "")
-	request := r.pools.request(r.srcRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "copy-primary-attr"}, Data: attr})
-	request.ClientIncarnation, request.ModificationTime, request.SnapContext = copyPrimaryWriteIncarnation, cephmsgr.OSDTime{Seconds: seconds}, snapc
+	request := r.pools.request(r.srcRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: attr})
+	request.ClientIncarnation, request.ModificationTime, request.SnapContext = copyPrimaryWriteIncarnation, osd.Time{Seconds: seconds}, snapc
 	return r.send(label, r.srcRoute, request)
 }
 
@@ -749,12 +749,12 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 		data[i] = byte(i*17 + i>>10 + 5)
 	}
 	receipt.SourceBytes = len(data)
-	first := r.writeSourceHead("source write", 1700009300, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	first := r.writeSourceHead("source write", 1700009300, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != first.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, first.UserVersion)
 	}
-	var snapc cephmsgr.OSDSnapContext
+	var snapc osd.SnapContext
 	var sourceKeys []pgHistoryTarget
 	sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: first.Transaction})
 	if cell.snapshot {
@@ -763,7 +763,7 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 			t.Fatal("native self-managed snapshot allocation")
 		}
 		receipt.SnapID = snap
-		snapc = cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+		snapc = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 		cloning := r.writeSourceHead("cloning head write", 1700009310, []byte("head after the snapshot"), []byte{5}, snapc)
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: cloning.Transaction})
 		clone := poolObserveSnap(t, ctx, 1, r.source, "", "", snap)
@@ -813,8 +813,8 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 	}
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	var server *osd.Error
+	var unknown *messenger.OutcomeUnknownError
 	if cell.snapshot && got.err != nil || !cell.snapshot && (!errors.As(got.err, &server) || server.Code != got.reply.Code || errors.As(got.err, &unknown)) {
 		t.Fatalf("the held copy ended with %v (code %d)", got.err, got.reply.Code)
 	}
@@ -835,9 +835,9 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 	if cell.snapshot {
 		want = copied
 	}
-	for _, osd := range route.Acting {
-		r.waitTempRemoved(osd, route)
-		receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range route.Acting {
+		r.waitTempRemoved(osdID, route)
+		receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 	}
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	receipt.Final = nativeDigest(after)
@@ -859,7 +859,7 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 	}
 
 	// A fresh session reads the same destination, and nothing changes later.
-	read := r.pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want.Data) + 64)})
+	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(t, r.client, ctx, route)
 	reply, err := o.Request(ctx, read)
 	o.Close()
@@ -1043,28 +1043,28 @@ func TestCopyFromMultiChunkSourceJudgements(t *testing.T) {
 		}
 	}
 
-	reply := cephmsgr.OSDReply{Code: -34, Transaction: 7, Operations: []cephmsgr.OSDOperationResult{{Result: -115}}}
+	reply := osd.Reply{Code: -34, Transaction: 7, Operations: []osd.OperationResult{{Result: -115}}}
 	if err := judgeSourceChange(false, reply, 7, 3); err != nil {
 		t.Fatal("head source change refused:", err)
 	}
-	done := cephmsgr.OSDReply{Code: 0, Transaction: 7, Flags: cephmsgr.OSDReplyOnDisk, UserVersion: 3, Operations: []cephmsgr.OSDOperationResult{{Result: 0}}}
+	done := osd.Reply{Code: 0, Transaction: 7, Flags: osd.ReplyOnDisk, UserVersion: 3, Operations: []osd.OperationResult{{Result: 0}}}
 	if err := judgeSourceChange(true, done, 7, 3); err != nil {
 		t.Fatal("snapshot copy refused:", err)
 	}
 	for name, c := range map[string]struct {
 		snapshot bool
-		edit     func(*cephmsgr.OSDReply)
+		edit     func(*osd.Reply)
 	}{
-		"head copied":           {false, func(r *cephmsgr.OSDReply) { r.Code, r.Operations[0].Result = 0, 0 }},
-		"head overflow":         {false, func(r *cephmsgr.OSDReply) { r.Code = -75 }},
-		"head per-op":           {false, func(r *cephmsgr.OSDReply) { r.Operations[0].Result = -34 }},
-		"head another tid":      {false, func(r *cephmsgr.OSDReply) { r.Transaction = 8 }},
-		"head retried":          {false, func(r *cephmsgr.OSDReply) { r.RetryAttempt = 1 }},
-		"snapshot failed":       {true, func(r *cephmsgr.OSDReply) { r.Code, r.Operations[0].Result = -34, -115 }},
-		"snapshot head version": {true, func(r *cephmsgr.OSDReply) { r.UserVersion = 4 }},
-		"snapshot uncommitted":  {true, func(r *cephmsgr.OSDReply) { r.Flags = 0 }},
-		"snapshot per-op":       {true, func(r *cephmsgr.OSDReply) { r.Operations[0].Result = -115 }},
-		"snapshot two ops":      {true, func(r *cephmsgr.OSDReply) { r.Operations = append(r.Operations, r.Operations[0]) }},
+		"head copied":           {false, func(r *osd.Reply) { r.Code, r.Operations[0].Result = 0, 0 }},
+		"head overflow":         {false, func(r *osd.Reply) { r.Code = -75 }},
+		"head per-op":           {false, func(r *osd.Reply) { r.Operations[0].Result = -34 }},
+		"head another tid":      {false, func(r *osd.Reply) { r.Transaction = 8 }},
+		"head retried":          {false, func(r *osd.Reply) { r.RetryAttempt = 1 }},
+		"snapshot failed":       {true, func(r *osd.Reply) { r.Code, r.Operations[0].Result = -34, -115 }},
+		"snapshot head version": {true, func(r *osd.Reply) { r.UserVersion = 4 }},
+		"snapshot uncommitted":  {true, func(r *osd.Reply) { r.Flags = 0 }},
+		"snapshot per-op":       {true, func(r *osd.Reply) { r.Operations[0].Result = -115 }},
+		"snapshot two ops":      {true, func(r *osd.Reply) { r.Operations = append(r.Operations, r.Operations[0]) }},
 	} {
 		r := reply
 		if c.snapshot {

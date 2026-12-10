@@ -3,13 +3,14 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Client.Statfs sends the MStatfs that librados cluster_stat and libcephfs
@@ -36,7 +37,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 	for _, name := range []string{"statfs-a", "statfs-b", "statfs-c"} {
 		poolSeed(t, ctx, 1, name, "", []byte("statfs payload "+name), nil)
 	}
-	agree := func() (cephmsgr.StatfsResult, poolReceipt) {
+	agree := func() (control.StatfsResult, poolReceipt) {
 		deadline := time.Now().Add(120 * time.Second)
 		for {
 			goStat, err := c.Statfs(ctx, nil)
@@ -94,7 +95,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		waitCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()
 		_, err := c.Statfs(waitCtx, &absent)
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) {
 			t.Fatal("a request the MON ignores must end as an unknown outcome", err)
 		}
@@ -110,7 +111,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+		if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = "client.configwatch"
@@ -118,7 +119,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		restricted, err := cephmsgr.Dial(ctx, options)
+		restricted, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,12 +128,12 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 			waitCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 			_, err := restricted.Statfs(waitCtx, pool)
 			stop()
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) {
 				t.Fatal("a capability-denied statfs must end as an unknown outcome", pool, err)
 			}
 		}
-		result, err := restricted.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
+		result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
 		if err != nil || result.Code != 0 {
 			t.Fatal("the restricted session did not survive the ignored requests", result.Code, err)
 		}

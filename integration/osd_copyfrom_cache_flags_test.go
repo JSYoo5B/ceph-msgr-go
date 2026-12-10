@@ -7,15 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type cacheCopyFlagsPair struct {
@@ -45,12 +47,12 @@ type cacheCopyFlagsNative struct {
 }
 
 type cacheCopyFlagsRecord struct {
-	Cell    string              `json:"cell"`
-	Request cephmsgr.OSDRequest `json:"request"`
-	Reply   cephmsgr.OSDReply   `json:"reply"`
-	Error   string              `json:"error,omitempty"`
-	Before  cacheCopyFlagsPair  `json:"destination_before"`
-	After   cacheCopyFlagsPair  `json:"destination_after"`
+	Cell    string             `json:"cell"`
+	Request osd.Request        `json:"request"`
+	Reply   osd.Reply          `json:"reply"`
+	Error   string             `json:"error,omitempty"`
+	Before  cacheCopyFlagsPair `json:"destination_before"`
+	After   cacheCopyFlagsPair `json:"destination_after"`
 }
 
 const (
@@ -98,7 +100,7 @@ func cacheCopyFlagsReadNative(directory string) (cacheCopyFlagsNative, []byte, e
 // removed before the checked finish. Not verified: other profiles, EC tiers,
 // hit sets and the tier agent, a proxied copy read, flags without the opt-in
 // live (refused before submission, unit-tested), FLUSH and RWORDERED
-// (refused, see internal/osd/copyfrom.go).
+// (refused, see internal/proto/osd/copyfrom.go).
 //
 //scenario:row osd-cache-pools.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-osdcopyfromcacheflags key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 osd_cache_pools=1 capabilities=exclusive-osd-cache-pools
 //scenario:covers CLIENT to OSD
@@ -121,7 +123,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	records := []cacheCopyFlagsRecord{}
 	controls := []map[string]any{}
 	receipt := map[string]any{"source_commit": mdsFreshSource, "plan": plan}
-	control := func(wait context.Context, args ...string) (cacheCopyFlagsNative, error) {
+	nativeControl := func(wait context.Context, args ...string) (cacheCopyFlagsNative, error) {
 		err := testcluster.RequestControl(wait, directory, "osd-cache-pools", "osd-cache-pools-completed", append([]string{plan.Token, "copy-flags"}, args...)...)
 		n, raw, readErr := cacheCopyFlagsReadNative(directory)
 		controls = append(controls, map[string]any{"args": args, "native_bytes": len(raw), "native_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "phase": n.Phase, "native_error": n.Error, "error": fmt.Sprint(err)})
@@ -130,7 +132,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		}
 		return n, errors.Join(err, readErr)
 	}
-	var clients []*cephmsgr.Client
+	var clients []*control.Client
 	prepared, overlay := false, false
 	t.Cleanup(func() {
 		for _, c := range clients {
@@ -139,12 +141,12 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
 		if overlay {
-			if _, err := control(clean, "overlay-remove"); err != nil {
+			if _, err := nativeControl(clean, "overlay-remove"); err != nil {
 				t.Error("remove the base pool overlay", err)
 			}
 		}
 		if prepared {
-			final, err := control(clean, "finish")
+			final, err := nativeControl(clean, "finish")
 			receipt["final_native"] = map[string]any{"phase": final.Phase, "cleanup": final.Cleanup}
 			if err != nil || !final.Cleanup.Complete || final.Phase != "finished" {
 				t.Error("owned copy cache-flag head cleanup", err, final.Error)
@@ -159,7 +161,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 			t.Error(e)
 		}
 	})
-	n, err := control(ctx, "prepare")
+	n, err := nativeControl(ctx, "prepare")
 	prepared = err == nil || n.Phase != ""
 	if err != nil || n.Phase != "prepared" || len(n.Placements) != 10 || len(n.Seeded) != 5 {
 		t.Fatal("native copy cache-flag preparation", n.Phase, n.Error, err)
@@ -180,7 +182,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	baseID, tierID := route(plan.Base, cacheCopyDirty).Pool, route(plan.Tier, cacheCopyDirty).Pool
 	observe := func(t *testing.T, name string) cacheCopyFlagsPair {
 		t.Helper()
-		n, err := control(ctx, "observe", name)
+		n, err := nativeControl(ctx, "observe", name)
 		if err != nil || len(n.Labels) == 0 || n.Labels[len(n.Labels)-1].Object != name {
 			t.Fatal("native observation", name, n.Error, err)
 		}
@@ -193,11 +195,11 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key))); err != nil {
 		t.Fatal(err)
 	}
 	options.Identity = plan.Clients["base"]
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,20 +216,20 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		want        tierOpsState // the copied source on success
 	}
 	sentinel := uint32(0)
-	run := func(t *testing.T, code cephmsgr.OSDOpcode, dst string, tc copyCell) {
+	run := func(t *testing.T, code osd.Opcode, dst string, tc copyCell) {
 		t.Helper()
 		r := route(plan.Base, dst)
-		o, err := client.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+		o, err := osd.Open(ctx, client, osd.Target{ID: r.ID, Address: r.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
 		defer o.Close()
-		object := cephmsgr.OSDObject{Pool: r.Pool, Name: r.Name, Namespace: r.Namespace, Hash: r.Hash}
+		object := osd.Object{Pool: r.Pool, Name: r.Name, Namespace: r.Namespace, Hash: r.Hash}
 		label := []byte(fmt.Sprintf("sentinel-%x-%s", code, tc.name))
 		sentinel++
-		seed := cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: object, ModificationTime: cephmsgr.OSDTime{Seconds: 1700098000 + sentinel},
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWriteFull, Length: uint64(len(label)), Data: label}}}
-		if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		seed := osd.Request{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.Time{Seconds: 1700098000 + sentinel},
+			Operations: []osd.Operation{{Code: osd.WriteFull, Length: uint64(len(label)), Data: label}}}
+		if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("destination seed", tc.name, reply, err)
 		}
 		before := observe(t, dst)
@@ -238,9 +240,9 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		if tc.tier {
 			pool = tierID
 		}
-		in := cephmsgr.OSDCopyFromInput{SourcePool: pool, SourceName: tc.object, SourceNamespace: plan.Namespace, SourceIgnoreCache: tc.ignoreCache, SourceIgnoreOverlay: tc.ignoreOver}
-		request := cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: object, ModificationTime: cephmsgr.OSDTime{Seconds: 1700099000},
-			Operations: []cephmsgr.OSDOperation{{Code: code, CopyFrom: in}}}
+		in := osd.CopyFromInput{SourcePool: pool, SourceName: tc.object, SourceNamespace: plan.Namespace, SourceIgnoreCache: tc.ignoreCache, SourceIgnoreOverlay: tc.ignoreOver}
+		request := osd.Request{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.Time{Seconds: 1700099000},
+			Operations: []osd.Operation{{Code: code, CopyFrom: in}}}
 		reply, err := o.Request(ctx, request)
 		entry := cacheCopyFlagsRecord{Cell: fmt.Sprintf("%x/%s", code, tc.name), Request: request, Reply: reply, Before: before}
 		if err != nil {
@@ -249,9 +251,9 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		entry.After = observe(t, dst)
 		records = append(records, entry)
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Cell, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
-		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
-		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0) ||
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
+		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&osd.ReplyOnDisk == 0) ||
 			tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate) {
 			t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)
 		}
@@ -277,7 +279,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 			t.Fatalf("%s: native destination %+v is not the copied source %+v", tc.name, after.Base, tc.want)
 		}
 	}
-	codes := []cephmsgr.OSDOpcode{cephmsgr.OSDCopyFrom, cephmsgr.OSDCopyFrom2}
+	codes := []osd.Opcode{osd.CopyFrom, osd.CopyFrom2}
 	destinations := []string{"go-copy-dst-0", "go-copy-dst-1"}
 	t.Run("no-overlay", func(t *testing.T) {
 		for i, code := range codes {
@@ -308,7 +310,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		return
 	}
 	overlay = true
-	if _, err := control(ctx, "overlay-set"); err != nil {
+	if _, err := nativeControl(ctx, "overlay-set"); err != nil {
 		t.Fatal("set the base pool overlay", err)
 	}
 	t.Run("overlay", func(t *testing.T) {
@@ -322,7 +324,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 			}
 		}
 	})
-	if _, err := control(ctx, "overlay-remove"); err != nil {
+	if _, err := nativeControl(ctx, "overlay-remove"); err != nil {
 		t.Fatal("remove the base pool overlay", err)
 	}
 	overlay = false

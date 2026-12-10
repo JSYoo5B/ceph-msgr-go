@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // An erasure-coded pool (k=2, m=1, OSD failure domain, overwrites enabled)
@@ -142,7 +144,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	profiles := map[string]string{}
 	for _, name := range []string{width.profile, "default"} {
-		got, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd erasure-code-profile get","name":"` + name + `","format":"json"}`)})
+		got, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd erasure-code-profile get","name":"` + name + `","format":"json"}`)})
 		var profile struct {
 			Plugin string `json:"plugin"`
 		}
@@ -163,14 +165,14 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if hash {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		fresh, err := cephmsgr.Dial(ctx, options)
+		fresh, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("MON admission refused the client", err)
 		}
 		defer fresh.Close()
 		o := mutationConnection(t, fresh, ctx, base)
 		defer o.Close()
-		if _, err := o.Request(ctx, request(base, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})); err != nil {
+		if _, err := o.Request(ctx, request(base, osd.Operation{Code: osd.Stat})); err != nil {
 			t.Fatal("replicated-pool I/O after the EC rule appeared", err)
 		}
 	})
@@ -185,10 +187,10 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		route.Epoch, route.PGID, route.Acting, route.Up, route.ID, route.Shard, controlShard)
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
-	send := func(timeout time.Duration, edit func(*cephmsgr.OSDRequest), ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+	send := func(timeout time.Duration, edit func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(route, ops...)
-		if ops[0].Code != cephmsgr.OSDRead && ops[0].Code != cephmsgr.OSDStat && ops[0].Code != cephmsgr.OSDGetXattr {
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700002000}
+		if ops[0].Code != osd.Read && ops[0].Code != osd.Stat && ops[0].Code != osd.GetXattr {
+			r.ModificationTime = osd.Time{Seconds: 1700002000}
 		}
 		if edit != nil {
 			edit(&r)
@@ -197,7 +199,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		defer stop()
 		return o.Request(callCtx, r)
 	}
-	must := func(t *testing.T, name string, ops ...cephmsgr.OSDOperation) cephmsgr.OSDReply {
+	must := func(t *testing.T, name string, ops ...osd.Operation) osd.Reply {
 		t.Helper()
 		reply, err := send(30*time.Second, nil, ops...)
 		if err != nil {
@@ -213,25 +215,25 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	want := bytes.Clone(payload)
 
 	t.Run("object I/O matches the native client", func(t *testing.T) {
-		reply := must(t, "writefull", cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(payload)), Data: payload})
-		if reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		reply := must(t, "writefull", osd.Operation{Code: osd.WriteFull, Length: uint64(len(payload)), Data: payload})
+		if reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("writefull lacks ONDISK")
 		}
 		if n := native(); !bytes.Equal(n.Data, want) || n.Version != reply.UserVersion {
 			t.Fatal("native bytes/version after writefull differ", n.Version, reply.UserVersion)
 		}
-		read := must(t, "read", cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: 100, Length: 5000})
+		read := must(t, "read", osd.Operation{Code: osd.Read, Offset: 100, Length: 5000})
 		if !bytes.Equal(read.Operations[0].Data, want[100:5100]) {
 			t.Fatal("partial read differs")
 		}
 		patch := bytes.Repeat([]byte{0xee, 0x11}, 50)
-		must(t, "partial overwrite", cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: 3000, Length: uint64(len(patch)), Data: patch})
+		must(t, "partial overwrite", osd.Operation{Code: osd.Write, Offset: 3000, Length: uint64(len(patch)), Data: patch})
 		copy(want[3000:], patch)
 		tail := []byte("erasure tail\x00\xff")
-		must(t, "append", cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+		must(t, "append", osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 		want = append(want, tail...)
-		must(t, "setxattr", cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "ec-attr"}, Data: []byte{0, 0xff, 'E'}})
-		got := must(t, "getxattr", cephmsgr.OSDOperation{Code: cephmsgr.OSDGetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "ec-attr", MaxOutputBytes: 64}})
+		must(t, "setxattr", osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "ec-attr"}, Data: []byte{0, 0xff, 'E'}})
+		got := must(t, "getxattr", osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "ec-attr", MaxOutputBytes: 64}})
 		if !bytes.Equal(got.Operations[0].Data, []byte{0, 0xff, 'E'}) {
 			t.Fatal("getxattr differs", got.Operations[0].Data)
 		}
@@ -239,20 +241,20 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if !bytes.Equal(n.Data, want) || xattrInventory(n)["ec-attr"] != string([]byte{0, 0xff, 'E'}) {
 			t.Fatal("native state after overwrite, append and xattr differs")
 		}
-		stat := must(t, "stat", cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+		stat := must(t, "stat", osd.Operation{Code: osd.Stat})
 		if len(stat.Operations[0].Data) < 8 || uint64(stat.Operations[0].Data[0])|uint64(stat.Operations[0].Data[1])<<8 != uint64(len(want)) {
 			t.Fatal("stat size differs", stat.Operations[0].Data)
 		}
-		must(t, "truncate", cephmsgr.OSDOperation{Code: cephmsgr.OSDTruncate, Offset: 4000})
+		must(t, "truncate", osd.Operation{Code: osd.Truncate, Offset: 4000})
 		if n := native(); !bytes.Equal(n.Data, want[:4000]) {
 			t.Fatal("native bytes after truncate differ", len(n.Data))
 		}
 	})
 
 	t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
-		_, err := send(30*time.Second, nil, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "k", Value: []byte("v")}}}})
-		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -95 {
 			t.Fatal("OMAP write on an EC pool was not the known refusal -EOPNOTSUPP", err)
 		}
@@ -260,11 +262,11 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 
 	if hash {
 		t.Run("the OSD requires the primary's shard", func(t *testing.T) {
-			for name, edit := range map[string]func(*cephmsgr.OSDRequest){
-				"NO_SHARD":    func(r *cephmsgr.OSDRequest) { r.Placement.Erasure, r.Placement.Shard = false, 0 },
-				"other shard": func(r *cephmsgr.OSDRequest) { r.Placement.Shard = controlShard },
+			for name, edit := range map[string]func(*osd.Request){
+				"NO_SHARD":    func(r *osd.Request) { r.Placement.Erasure, r.Placement.Shard = false, 0 },
+				"other shard": func(r *osd.Request) { r.Placement.Shard = controlShard },
 			} {
-				reply, err := send(5*time.Second, edit, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 16})
+				reply, err := send(5*time.Second, edit, osd.Operation{Code: osd.Read, Length: 16})
 				t.Logf("%s: code=%d err=%v", name, reply.Code, err)
 				if err == nil {
 					t.Fatal("a read with the wrong shard succeeded", name)
@@ -281,7 +283,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 
 	t.Run("watch and notify across clients on an EC object", func(t *testing.T) {
 		watchRequest := request(route)
-		w, _, err := o.WatchObject(ctx, watchRequest, cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+		w, _, err := o.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 		if err != nil {
 			t.Fatal("watch", err)
 		}
@@ -292,7 +294,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if hash {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		notifier, err := cephmsgr.Dial(ctx, options)
+		notifier, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,7 +302,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		no := mutationConnection(t, notifier, ctx, route)
 		defer no.Close()
 		payload := []byte{0, 0xff, 'e', 'c'}
-		n, _, err := no.NotifyObject(ctx, request(route), payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 10})
+		n, _, err := no.NotifyObject(ctx, request(route), payload, osd.WatchOptions{TimeoutSeconds: 10})
 		if err != nil {
 			t.Fatal("notify", err)
 		}
@@ -319,7 +321,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	})
 
 	t.Run("delete", func(t *testing.T) {
-		must(t, "delete", cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})
+		must(t, "delete", osd.Operation{Code: osd.Delete})
 		if n := native(); n.Code != -2 {
 			t.Fatal("object survived the delete", n.Code)
 		}

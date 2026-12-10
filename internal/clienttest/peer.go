@@ -8,6 +8,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -16,9 +22,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type TraceReader struct {
@@ -91,12 +96,12 @@ func Ticket(key cephx.Key, encoded []byte, service uint32, validity time.Duratio
 // ServiceTickets encodes the extra tickets of every requested non-AUTH
 // service: MGR first, as the original mock did, then OSD, MON and MDS.
 func ServiceTickets(key cephx.Key, encoded []byte, services uint32, validity time.Duration) ([]byte, error) {
-	extra, err := Ticket(key, encoded, cephx.ServiceMgr, validity)
+	extra, err := Ticket(key, encoded, ceph.EntityTypeMgr, validity)
 	if err != nil {
 		return nil, err
 	}
 	count := uint32(1)
-	for _, service := range []uint32{cephx.ServiceOSD, cephx.ServiceMon, cephx.ServiceMDS} {
+	for _, service := range []uint32{ceph.EntityTypeOSD, ceph.EntityTypeMon, ceph.EntityTypeMDS} {
 		if services&service == 0 {
 			continue
 		}
@@ -112,7 +117,7 @@ func ServiceTickets(key cephx.Key, encoded []byte, services uint32, validity tim
 }
 
 type Peer struct {
-	FSID        [16]byte
+	FSID        ceph.FSID
 	Release     byte
 	Role        uint8
 	ID          uint64
@@ -120,22 +125,22 @@ type Peer struct {
 	AuthTTL     time.Duration
 	MgrTTL      time.Duration
 	Services    uint32
-	Command     func(msgr.MessageData)
-	Reply       func(*msgr.MessageData)
+	Command     func(message.Message)
+	Reply       func(*message.Message)
 	MonMap      []byte
-	Addresses   []msgr.Address
-	Ident       func(msgr.Address)
-	Payload     func(msgr.Tag, []byte) []byte
-	InitialMaps func(func(msgr.MessageData) error) error
+	Addresses   []ceph.Address
+	Ident       func(ceph.Address)
+	Payload     func(transport.Tag, []byte) []byte
+	InitialMaps func(func(message.Message) error) error
 	// CephFS expects and advertises the CephFS MDS Messenger profile.
 	CephFS bool
 	// ServerFeatures, when nonzero, replaces the advertised feature set.
 	ServerFeatures uint64
 	// Reconnect answers a SESSION_RECONNECT instead of ClientIdent; only a
 	// SESSION_RECONNECT_OK answer admits the resumed connection.
-	Reconnect func(msgr.Frame) (msgr.Tag, []byte)
+	Reconnect func(transport.Frame) (transport.Tag, []byte)
 	// ClientAddresses observes the ClientIdent address vector.
-	ClientAddresses func([]msgr.Address)
+	ClientAddresses func([]ceph.Address)
 	// ClientGlobalSeq observes the ClientIdent global sequence.
 	ClientGlobalSeq func(uint64)
 	// ClientName observes the ClientIdent numeric name and feature masks.
@@ -143,7 +148,7 @@ type Peer struct {
 	// Service, when set, sees every message first; handled messages are not
 	// treated as commands. It is how a synthetic MGR answers Service
 	// registration.
-	Service func(m msgr.MessageData, send func(msgr.MessageData) error) (handled bool, err error)
+	Service func(m message.Message, send func(message.Message) error) (handled bool, err error)
 	// AuthProof observes a MON request's previous GlobalID and the AUTH
 	// ticket (secret ID and blob) it presents as the reclaim proof.
 	AuthProof func(previousGlobalID, oldSecretID uint64, oldTicket []byte)
@@ -161,7 +166,7 @@ type Peer struct {
 
 // The synthetic peer exercises actual CephX state transitions and client
 // routing. It shares the Go frame codec and is not a real-Ceph wire oracle.
-func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
+func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer, error) {
 	if cfg.ClientID == 0 {
 		cfg.ClientID = 42
 	}
@@ -170,20 +175,20 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 	}
 	rx := &TraceReader{Reader: conn, Active: true}
 	tx := &TraceWriter{Writer: conn, Active: true}
-	if _, err := msgr.ReadBanner(rx, msgr.Banner{Supported: 3, Required: 1}); err != nil {
+	if _, err := transport.ReadBanner(rx, transport.Banner{Supported: 3, Required: 1}); err != nil {
 		return nil, nil, err
 	}
-	if err := msgr.WriteFull(tx, (msgr.Banner{Supported: 3, Required: 1}).Encode()); err != nil {
+	if err := transport.WriteFull(tx, (transport.Banner{Supported: 3, Required: 1}).Encode()); err != nil {
 		return nil, nil, err
 	}
-	r, w := msgr.NewReader(rx, 0), msgr.NewWriter(tx, 0)
-	write := func(tag msgr.Tag, p []byte) error {
+	r, w := transport.NewReader(rx, 0), transport.NewWriter(tx, 0)
+	write := func(tag transport.Tag, p []byte) error {
 		if cfg.Payload != nil {
 			p = cfg.Payload(tag, p)
 		}
-		return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}})
+		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
 	}
-	read := func(tag msgr.Tag) ([]byte, error) {
+	read := func(tag transport.Tag) ([]byte, error) {
 		f, err := r.Read()
 		if err != nil {
 			return nil, err
@@ -193,18 +198,18 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		}
 		return f.Segments[0], nil
 	}
-	if p, err := read(msgr.Hello); err != nil {
+	if p, err := read(transport.Hello); err != nil {
 		return nil, nil, err
 	} else if cfg.HelloEntity != nil && len(p) > 0 {
 		cfg.HelloEntity(p[0])
 	}
 	hello := wire.Encoder{}
 	hello.U8(cfg.Role)
-	msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
-	if err := write(msgr.Hello, hello.Data); err != nil {
+	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+	if err := write(transport.Hello, hello.Data); err != nil {
 		return nil, nil, err
 	}
-	p, err := read(msgr.AuthRequest)
+	p, err := read(transport.AuthRequest)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -241,10 +246,10 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		challenge.U64(0x1234)
 		more := wire.Encoder{}
 		more.Bytes(challenge.Data)
-		if err := write(msgr.AuthReplyMore, more.Data); err != nil {
+		if err := write(transport.AuthReplyMore, more.Data); err != nil {
 			return nil, nil, err
 		}
-		p, err := read(msgr.AuthRequestMore)
+		p, err := read(transport.AuthRequestMore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -258,7 +263,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		oldSecretID, oldTicket := proof.U64(), proof.Bytes()
 		services := cfg.Services
 		if services == 0 {
-			services = cephx.ServiceAuth | cephx.ServiceMgr
+			services = ceph.EntityTypeAuth | ceph.EntityTypeMgr
 		}
 		if proof.U32() != services || proof.Done() != nil {
 			return nil, nil, errors.New("ticket request")
@@ -277,7 +282,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		if got != want {
 			return nil, nil, errors.New("bad challenge proof")
 		}
-		tickets, err := Ticket(key, encoded, cephx.ServiceAuth, cfg.AuthTTL)
+		tickets, err := Ticket(key, encoded, ceph.EntityTypeAuth, cfg.AuthTTL)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -307,9 +312,9 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		response.Bytes(extra)
 		final = response.Data
 	} else {
-		service := cephx.ServiceMgr
+		service := ceph.EntityTypeMgr
 		if cfg.Role == 4 {
-			service = cephx.ServiceOSD
+			service = ceph.EntityTypeOSD
 		}
 		parse := func(p []byte) (uint64, bool, uint64, error) {
 			d := wire.NewDecoder(p)
@@ -343,10 +348,10 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		}
 		more := wire.Encoder{}
 		more.Bytes(encrypted)
-		if err := write(msgr.AuthReplyMore, more.Data); err != nil {
+		if err := write(transport.AuthReplyMore, more.Data); err != nil {
 			return nil, nil, err
 		}
-		p, err := read(msgr.AuthRequestMore)
+		p, err := read(transport.AuthRequestMore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -371,7 +376,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 	done.U64(cfg.ClientID)
 	done.U32(cfg.Mode)
 	done.Bytes(final)
-	if err := write(msgr.AuthDone, done.Data); err != nil {
+	if err := write(transport.AuthDone, done.Data); err != nil {
 		return nil, nil, err
 	}
 	sig := key.Signature(rx.Data.Bytes())
@@ -381,32 +386,32 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		r.EnableSecure(secret[:16], secret[28:40])
 		w.EnableSecure(secret[:16], secret[16:28])
 	}
-	p, err = read(msgr.AuthSignature)
+	p, err = read(transport.AuthSignature)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !hmac.Equal(p, expected) {
 		return nil, nil, errors.New("transcript")
 	}
-	if err := write(msgr.AuthSignature, sig); err != nil {
+	if err := write(transport.AuthSignature, sig); err != nil {
 		return nil, nil, err
 	}
-	if _, err := read(msgr.CompressionRequest); err != nil {
+	if _, err := read(transport.CompressionRequest); err != nil {
 		return nil, nil, err
 	}
 	noCompression := wire.Encoder{}
 	noCompression.U8(0)
 	noCompression.U32(0)
-	if err := write(msgr.CompressionDone, noCompression.Data); err != nil {
+	if err := write(transport.CompressionDone, noCompression.Data); err != nil {
 		return nil, nil, err
 	}
-	p, err = read(msgr.ClientIdent)
+	p, err = read(transport.ClientIdent)
 	if err != nil {
 		return nil, nil, err
 	}
 	clientIdent := wire.NewDecoder(p)
-	clientAddresses := msgr.DecodeAddresses(clientIdent)
-	target := msgr.DecodeAddress(clientIdent)
+	clientAddresses := ceph.DecodeAddresses(clientIdent)
+	target := ceph.DecodeAddress(clientIdent)
 	if err := clientIdent.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -428,13 +433,13 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 	}
 	addresses := cfg.Addresses
 	if addresses == nil {
-		addresses = []msgr.Address{target}
+		addresses = []ceph.Address{target}
 	}
 	ident := wire.Encoder{}
-	msgr.EncodeAddresses(&ident, addresses)
+	ceph.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
-	features := session.Features
+	features := policy.Features
 	if cfg.Role == 4 {
 		features |= 1<<8 | 1<<9
 	}
@@ -442,10 +447,10 @@ func Authenticate(conn net.Conn, cfg Peer) (*msgr.Reader, *msgr.Writer, error) {
 		features = cfg.ServerFeatures
 	}
 	ident.U64(features)
-	ident.U64(session.RequiredFeatures)
+	ident.U64(messenger.RequiredFeatures)
 	ident.U64(1)
 	ident.U64(0)
-	if err := write(msgr.ServerIdent, ident.Data); err != nil {
+	if err := write(transport.ServerIdent, ident.Data); err != nil {
 		return nil, nil, err
 	}
 	conn.SetDeadline(time.Time{})
@@ -460,7 +465,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		return err
 	}
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	frames := make(chan incoming)
@@ -480,14 +485,14 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		}
 	}()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence = sequence
 		m.Priority = 127
 		if m.Version == 0 {
 			m.Version = 1
 		}
-		return w.Write(m.Frame())
+		return w.Write(transport.MessageFrame(m))
 	}
 	if cfg.Role == 1 {
 		if cfg.InitialMaps != nil {
@@ -499,10 +504,10 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			if monMap == nil {
 				monMap = MonMap(cfg.Release, cfg.FSID)
 			}
-			if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: monMap}); err != nil {
+			if err := send(message.Message{Type: ceph.MonMapMessage, Front: monMap}); err != nil {
 				return err
 			}
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}
 		}
@@ -513,14 +518,14 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			return got.err
 		}
 		f := got.frame
-		if f.Tag != msgr.Message {
+		if f.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(f)
+		m, err := transport.DecodeMessage(f)
 		if err != nil {
 			return err
 		}
-		if m.Type == msgr.SubscribeMessage {
+		if m.Type == ceph.SubscribeMessage {
 			continue
 		}
 		if cfg.Service != nil {
@@ -532,7 +537,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 				continue
 			}
 		}
-		if m.Type == msgr.MonGetVersionMessage && cfg.Role == 1 {
+		if m.Type == ceph.MonGetVersionMessage && cfg.Role == 1 {
 			d := wire.NewDecoder(m.Front)
 			handle, what := d.U64(), d.String()
 			if what == "fsmap" {
@@ -546,12 +551,12 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			}
 			e.U64(42)
 			e.U64(3)
-			if err := send(msgr.MessageData{Type: msgr.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
 		}
-		if m.Type == msgr.StatfsMessage && cfg.Role == 1 {
+		if m.Type == ceph.StatfsMessage && cfg.Role == 1 {
 			if len(m.Front) == 43 && m.Front[34] == 1 && m.Front[42] == 0x7f {
 				continue // the pool id 0x7f... stands for a request the MON ignores
 			}
@@ -562,12 +567,12 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			e.U64(300)
 			e.U64(700)
 			e.U64(12)
-			if err := send(msgr.MessageData{Type: msgr.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: ceph.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
 		}
-		if m.Type == msgr.PoolOpMessage && cfg.Role == 1 {
+		if m.Type == ceph.PoolOpMessage && cfg.Role == 1 {
 			if cfg.Command != nil {
 				cfg.Command(m)
 			}
@@ -579,8 +584,8 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			}
 			continue
 		}
-		tell := m.Type == msgr.TellCommandMessage
-		if !tell && (cfg.Role == 1 && m.Type != msgr.MonCommandMessage || cfg.Role == 16 && m.Type != msgr.MgrCommandMessage) {
+		tell := m.Type == ceph.TellCommandMessage
+		if !tell && (cfg.Role == 1 && m.Type != ceph.MonCommandMessage || cfg.Role == 16 && m.Type != ceph.MgrCommandMessage) {
 			return errors.New("wrong command daemon")
 		}
 		if cfg.Command != nil {
@@ -590,7 +595,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			return nil
 		}
 		if strings.Contains(string(m.Front), "switch") {
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: MgrMap(2, 100, 6801)}); err != nil {
+			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: MgrMap(2, 100, 6801)}); err != nil {
 				return err
 			}
 		}
@@ -602,12 +607,12 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			code = -13
 		}
 		e := wire.Encoder{}
-		typ := msgr.MgrCommandReplyMessage
+		typ := ceph.MgrCommandReplyMessage
 		if tell {
-			typ = msgr.TellCommandReplyMessage
+			typ = ceph.TellCommandReplyMessage
 		} else if cfg.Role == 1 {
-			msgr.Paxos(&e)
-			typ = msgr.MonCommandReplyMessage
+			codec.PaxosPrefix(&e, 0)
+			typ = ceph.MonCommandReplyMessage
 		}
 		e.U32(uint32(code))
 		e.String("status text")
@@ -618,7 +623,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		if len(data) == 0 {
 			data = []byte(`{"ok":true}`)
 		}
-		response := msgr.MessageData{Type: typ, Transaction: m.Transaction, Front: e.Data, Data: data}
+		response := message.Message{Type: typ, Transaction: m.Transaction, Front: e.Data, Data: data}
 		if cfg.Reply != nil {
 			cfg.Reply(&response)
 		}
@@ -663,7 +668,7 @@ func WaitFor(t *testing.T, ctx context.Context, what string, ok func() bool) {
 // PoolOpReply answers an MPoolOp like the MON would for a pool that
 // accepts it: unmanaged-snapshot creation returns snapshot id 7, the name
 // "deny" is refused with EPERM and every other operation succeeds without data.
-func PoolOpReply(fsid [16]byte, request msgr.MessageData) msgr.MessageData {
+func PoolOpReply(fsid [16]byte, request message.Message) message.Message {
 	d := wire.NewDecoder(request.Front)
 	d.U64()
 	d.U16()
@@ -675,7 +680,7 @@ func PoolOpReply(fsid [16]byte, request msgr.MessageData) msgr.MessageData {
 	d.U64()
 	name := d.String()
 	e := wire.Encoder{}
-	msgr.Paxos(&e)
+	codec.PaxosPrefix(&e, 0)
 	e.Raw(fsid[:])
 	code := int32(0)
 	if name == "deny" {
@@ -683,12 +688,12 @@ func PoolOpReply(fsid [16]byte, request msgr.MessageData) msgr.MessageData {
 	}
 	e.U32(uint32(code))
 	e.U32(5) // epoch
-	if op == msgr.PoolOpCreateUnmanagedSnap && code == 0 {
+	if op == mon.PoolOpCreateUnmanagedSnap && code == 0 {
 		e.U8(1)
 		e.U32(8)
 		e.U64(7)
 	} else {
 		e.U8(0)
 	}
-	return msgr.MessageData{Type: msgr.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
+	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
 }

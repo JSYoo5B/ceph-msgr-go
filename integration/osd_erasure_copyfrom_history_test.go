@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"reflect"
 	"slices"
@@ -15,9 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Shard-local PG-log control for a successful COPY_FROM2 into an optimized
@@ -197,8 +196,8 @@ func checkShardHistoryLost(s shardHistorySnapshot, route osdFixtureOracle, targe
 		return fmt.Errorf("shard-history receipt is incomplete: %q", s.Failures)
 	}
 	var absent []int
-	for i, osd := range route.Acting {
-		if osd == crushItemNone {
+	for i, osdID := range route.Acting {
+		if osdID == crushItemNone {
 			absent = append(absent, i)
 		}
 	}
@@ -222,25 +221,25 @@ func checkShardHistoryLost(s shardHistorySnapshot, route osdFixtureOracle, targe
 		return fmt.Errorf("receipt covers pg %s acting %v with %d shards; the requests used pg %s acting %v", s.PGID, s.Acting, len(s.Shards), route.PGID, route.Acting)
 	}
 	for i, shard := range s.Shards {
-		osd := route.Acting[i]
-		if shard.Absent != (osd == crushItemNone) || shard.Lost != (osd == crushItemNone && lost >= 0) {
-			return fmt.Errorf("shard %d of osd.%d is reported absent %t, lost %t", i, osd, shard.Absent, shard.Lost)
+		osdID := route.Acting[i]
+		if shard.Absent != (osdID == crushItemNone) || shard.Lost != (osdID == crushItemNone && lost >= 0) {
+			return fmt.Errorf("shard %d of osd.%d is reported absent %t, lost %t", i, osdID, shard.Absent, shard.Lost)
 		}
 		if shard.Absent && !shard.Lost {
-			if !shard.Complete || len(shard.Failures) != 0 || shard.Index != i || shard.OSD != osd || shard.SPG != route.PGID+"s"+strconv.Itoa(i) ||
+			if !shard.Complete || len(shard.Failures) != 0 || shard.Index != i || shard.OSD != osdID || shard.SPG != route.PGID+"s"+strconv.Itoa(i) ||
 				shard.Raw != "" || shard.Whoami != "" || len(shard.Targets) != 0 {
 				return fmt.Errorf("the empty position %d has a capture: %+v", i, shard)
 			}
 			continue
 		}
 		if shard.Lost {
-			osd = lost
+			osdID = lost
 		}
 		if !shard.Complete || len(shard.Failures) != 0 {
 			return fmt.Errorf("shard %d is incomplete: %q", i, shard.Failures)
 		}
-		if shard.Index != i || shard.OSD != osd || shard.SPG != route.PGID+"s"+strconv.Itoa(i) || shard.Whoami != strconv.Itoa(int(osd)) {
-			return fmt.Errorf("shard %d is attributed to index %d, osd.%d, %s, whoami %q; want osd.%d", i, shard.Index, shard.OSD, shard.SPG, shard.Whoami, osd)
+		if shard.Index != i || shard.OSD != osdID || shard.SPG != route.PGID+"s"+strconv.Itoa(i) || shard.Whoami != strconv.Itoa(int(osdID)) {
+			return fmt.Errorf("shard %d is attributed to index %d, osd.%d, %s, whoami %q; want osd.%d", i, shard.Index, shard.OSD, shard.SPG, shard.Whoami, osdID)
 		}
 		if shard.MissingEntries != 0 || shard.LastUpdate != shard.Head || shard.LastComplete != shard.Head || shard.Head == "" {
 			return fmt.Errorf("shard %d is not complete at its head: head %s last_update %s last_complete %s, %d missing", i, shard.Head, shard.LastUpdate, shard.LastComplete, shard.MissingEntries)
@@ -458,7 +457,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("source and destination are not in their owned pools", sourceRoute.PGID, destinationRoute.PGID)
 	}
 	facts.checkPlacement(t, destinationRoute)
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -466,16 +465,16 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 	}()
 	gid := c.Snapshot().GlobalID
 	// send issues one Go request exactly once under its own incarnation.
-	send := func(label string, route osdFixtureOracle, incarnation uint32, seconds uint32, ops ...cephmsgr.OSDOperation) cephmsgr.OSDReply {
+	send := func(label string, route osdFixtureOracle, incarnation uint32, seconds uint32, ops ...osd.Operation) osd.Reply {
 		t.Helper()
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
 		message := request(route, ops...)
 		message.ClientIncarnation = incarnation
-		message.ModificationTime = cephmsgr.OSDTime{Seconds: seconds}
+		message.ModificationTime = osd.Time{Seconds: seconds}
 		reply, err := connections[route.ID].Request(ctx, message)
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 		}
 		if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != incarnation ||
@@ -488,14 +487,14 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 	data := []byte("ec-copy-history\x00\xff source bytes 0123456789")
 	attrName, attrValue := "ec-copy-history-attr", []byte{0xff, 0, 'H'}
 	written := send("source write", sourceRoute, writeIncarnation, 1700009000,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: attrName}, Data: attrValue})
+		osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attrName}, Data: attrValue})
 	nativeSource := poolObserve(t, ctx, sourceSlot, source, "", "")
 	if nativeSource.Code != 0 || !bytes.Equal(nativeSource.Data, data) || attrNames(nativeSource)[attrName] != string(attrValue) || nativeSource.Version != written.UserVersion || written.UserVersion == 0 {
 		t.Fatal("native source differs from the one Go write", nativeSource.Code, nativeSource.Version, written.UserVersion)
 	}
 	copied := send("version-pinned COPY_FROM2", destinationRoute, copyIncarnation, 1700009001,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: replicated.PoolID, SourceName: source, SourceVersion: written.UserVersion}})
+		osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: replicated.PoolID, SourceName: source, SourceVersion: written.UserVersion}})
 	if got := copied.Operations[0]; got.Result != 0 || got.CopyFromVersion != written.UserVersion || got.PayloadLength != 0 {
 		t.Fatal("copy operation result differs", got.Result, got.CopyFromVersion, got.PayloadLength)
 	}
@@ -527,7 +526,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 		{Type: "client", Num: gid, Inc: writeIncarnation, TID: written.Transaction + 1<<20},
 	}
 	targets := append([]pgHistoryTarget{copyKey, sourceKey}, misses...)
-	version := func(reply cephmsgr.OSDReply) string {
+	version := func(reply osd.Reply) string {
 		return fmt.Sprintf("%d'%d", reply.ReplayVersion.Epoch, reply.ReplayVersion.Version)
 	}
 	want := copyFromHistoryWant{object: hobjectHead(destinationRoute), version: version(copied), sourceUserVersion: written.UserVersion}
@@ -685,8 +684,8 @@ func TestCheckShardHistory(t *testing.T) {
 		s := shardHistorySnapshot{Complete: true, Before: route, After: route, PGID: route.PGID, Acting: slices.Clone(route.Acting), AllActingShards: true}
 		s.Before.Up, s.Before.Acting = slices.Clone(route.Up), slices.Clone(route.Acting)
 		s.After.Up, s.After.Acting = slices.Clone(route.Up), slices.Clone(route.Acting)
-		for i, osd := range route.Acting {
-			shard := shardHistoryShard{Index: i, OSD: osd, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osd)), Complete: true,
+		for i, osdID := range route.Acting {
+			shard := shardHistoryShard{Index: i, OSD: osdID, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osdID)), Complete: true,
 				Bytes: len(raw), LimitBytes: 64 << 10, SHA256: hex.EncodeToString(digest[:]), Raw: base64.StdEncoding.EncodeToString(raw),
 				Head: "28'3", Tail: "0'0", LastUpdate: "28'3", LastComplete: "28'3", LastEntry: "28'3", LogEntries: 1, ExtraReqidEntries: 1}
 			for j, target := range targets {
@@ -932,8 +931,8 @@ func TestShardHistoryAttributed(t *testing.T) {
 		return r
 	}
 	s := shardHistorySnapshot{Complete: true, Before: at(30), After: at(30), PGID: route.PGID, Acting: slices.Clone(route.Acting), AllActingShards: true}
-	for i, osd := range route.Acting {
-		s.Shards = append(s.Shards, shardHistoryShard{Index: i, OSD: osd, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osd)), Complete: true,
+	for i, osdID := range route.Acting {
+		s.Shards = append(s.Shards, shardHistoryShard{Index: i, OSD: osdID, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osdID)), Complete: true,
 			Bytes: len(raw), LimitBytes: 64 << 10, SHA256: hex.EncodeToString(digest[:]), Raw: base64.StdEncoding.EncodeToString(raw),
 			Head: "28'3", Tail: "0'0", LastUpdate: "28'3", LastComplete: "28'3", LastEntry: "28'3", LogEntries: 1,
 			Targets: []struct {

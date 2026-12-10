@@ -20,7 +20,7 @@ import (
 // selection:
 //
 //   - The selection is what Go lists for each suite with the default
-//     selector (-test.list), in suite order (api, client) and then listing
+//     selector (-test.list), in suite order (api, daemon, client) and then listing
 //     order, each top-level name once. Part K of N is its slice
 //     [(K-1)*n/N, K*n/N) of the n names (suitePartTests): the N parts are
 //     disjoint, their union is the selection, and their sizes differ by at

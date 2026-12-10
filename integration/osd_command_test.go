@@ -6,6 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,9 +19,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type osdCommandNativeInput struct {
@@ -78,9 +80,9 @@ func nativeOSDCommand(t *testing.T, ctx context.Context, input osdCommandNativeI
 }
 
 // osdDumpAddresses interprets native JSON only in this consumer test.
-func osdDumpAddresses(t *testing.T, ctx context.Context, c *cephmsgr.Client) map[int32]string {
+func osdDumpAddresses(t *testing.T, ctx context.Context, c *control.Client) map[int32]string {
 	t.Helper()
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
 		t.Fatal("native osd dump", err)
 	}
@@ -100,10 +102,10 @@ func osdDumpAddresses(t *testing.T, ctx context.Context, c *cephmsgr.Client) map
 		t.Fatal("decode native osd dump", err)
 	}
 	addresses := map[int32]string{}
-	for _, osd := range dump.OSDs {
-		for _, addr := range osd.Public.Addrvec {
+	for _, entry := range dump.OSDs {
+		for _, addr := range entry.Public.Addrvec {
 			if addr.Type == "v2" {
-				addresses[osd.ID] = fmt.Sprintf("v2:%s/%d", addr.Addr, addr.Nonce)
+				addresses[entry.ID] = fmt.Sprintf("v2:%s/%d", addr.Addr, addr.Nonce)
 			}
 		}
 	}
@@ -139,10 +141,10 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, base)
 	defer o.Close()
 	type caseEvidence struct {
-		Name   string                    `json:"name"`
-		Native osdCommandReceipt         `json:"native"`
-		Go     cephmsgr.OSDCommandResult `json:"go"`
-		Err    string                    `json:"go_error,omitempty"`
+		Name   string            `json:"name"`
+		Native osdCommandReceipt `json:"native"`
+		Go     osd.CommandResult `json:"go"`
+		Err    string            `json:"go_error,omitempty"`
 	}
 	evidence := struct {
 		Schema    int              `json:"schema_version"`
@@ -167,11 +169,11 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		}
 	}()
 	osdID := func(id int32) *int32 { return &id }
-	exact := func(t *testing.T, name string, connection *cephmsgr.OSDConnection, role string, target int32, command string, input []byte) {
+	exact := func(t *testing.T, name string, connection *osd.Connection, role string, target int32, command string, input []byte) {
 		t.Helper()
 		native := nativeOSDCommand(t, ctx, osdCommandNativeInput{Role: role, OSD: osdID(target), Command: command, Input: input})
-		result, err := connection.Command(ctx, cephmsgr.Command{JSON: []byte(command), Input: input})
-		var commandErr *cephmsgr.CommandError
+		result, err := connection.Command(ctx, ceph.Command{JSON: []byte(command), Input: input})
+		var commandErr *ceph.CommandError
 		if native.Code < 0 {
 			if !errors.As(err, &commandErr) || commandErr.Code != native.Code {
 				t.Fatalf("%s: Go/native refusal differs: native=%d go=%v", name, native.Code, err)
@@ -209,12 +211,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+		options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 		clear(key)
 		if err != nil {
 			t.Fatal("parse fixture readonly key", err)
 		}
-		reader, err := cephmsgr.Dial(ctx, options)
+		reader, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate explicit readonly identity", err)
 		}
@@ -222,7 +224,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		restricted := mutationConnection(t, reader, ctx, base)
 		defer restricted.Close()
 		exact(t, "readonly capability refusal", restricted, "readonly", primary, `{"prefix":"version"}`, nil)
-		if reply, err := restricted.Request(ctx, osdObjectRequest(base, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})); err != nil || reply.Code != 0 {
+		if reply, err := restricted.Request(ctx, osdObjectRequest(base, osd.Operation{Code: osd.Stat})); err != nil || reply.Code != 0 {
 			t.Fatal("readonly OSD session did not remain usable for object reads after the command refusal", err)
 		}
 	})
@@ -240,22 +242,22 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		options.DialContext = hold.dialer(options.DialContext)
-		probe, err := cephmsgr.Dial(ctx, options)
+		probe, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer probe.Close()
 		for _, tc := range []struct {
 			name    string
-			target  cephmsgr.OSDTarget
+			target  osd.Target
 			refused func(error) bool
 		}{
-			{"another OSD ID", cephmsgr.OSDTarget{ID: primary + 1, Address: base.Address}, func(err error) bool {
+			{"another OSD ID", osd.Target{ID: primary + 1, Address: base.Address}, func(err error) bool {
 				return strings.Contains(err.Error(), "unexpected daemon ID")
 			}},
-			{"another incarnation", cephmsgr.OSDTarget{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
+			{"another incarnation", osd.Target{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
 		} {
-			connection, err := probe.OpenOSD(ctx, tc.target)
+			connection, err := osd.Open(ctx, probe, tc.target)
 			if err == nil {
 				connection.Close()
 				t.Fatalf("%s at the primary's endpoint was admitted as %+v", tc.name, tc.target)
@@ -272,7 +274,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		// same client and answers.
 		exact := mutationConnection(t, probe, ctx, base)
 		defer exact.Close()
-		if result, err := exact.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) || result.Submission.OSD != primary {
+		if result, err := exact.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) || result.Submission.OSD != primary {
 			t.Fatal("the exact target did not answer after the refusals", err)
 		}
 		if dials, _, _ := hold.counts(); dials != 3 {
@@ -283,11 +285,11 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 	if pgid != base.PGID {
 		t.Fatal("caller PG metadata differs from native mapped PG", pgid, base.PGID)
 	}
-	pg := cephmsgr.OSDCommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: primary, MapEpoch: base.Epoch}
+	pg := osd.CommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: primary, MapEpoch: base.Epoch}
 	query := fmt.Sprintf(`{"prefix":"query","pgid":%q}`, pgid)
 	t.Run("PG query on primary", func(t *testing.T) {
 		native := nativeOSDCommand(t, ctx, osdCommandNativeInput{PGID: pgid, Command: query})
-		result, err := o.PGCommand(ctx, pg, cephmsgr.Command{JSON: []byte(query)})
+		result, err := o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 		if err != nil || native.Code != 0 || result.Submission.PG == nil || *result.Submission.PG != pg {
 			t.Fatal("PG query failed or lost submission metadata", native.Code, err)
 		}
@@ -329,12 +331,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			native := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: osdID(replica), Command: query, Timeout: 5})
 			asReplica := pg
 			asReplica.Primary = replica
-			result, err := connection.PGCommand(ctx, asReplica, cephmsgr.Command{JSON: []byte(query)})
-			var commandErr *cephmsgr.CommandError
+			result, err := connection.PGCommand(ctx, asReplica, ceph.Command{JSON: []byte(query)})
+			var commandErr *ceph.CommandError
 			if native.Code != -110 || !errors.As(err, &commandErr) || commandErr.Code != -11 || !strings.HasPrefix(result.Message, "not primary for pgid") {
 				t.Fatalf("non-primary PG command differs: native=%d %q go=%v %q", native.Code, native.Message, err, result.Message)
 			}
-			if again, err := connection.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Submission.Transaction <= result.Submission.Transaction {
+			if again, err := connection.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Submission.Transaction <= result.Submission.Transaction {
 				t.Fatal("replica session was not usable after a known PG routing refusal", err)
 			}
 			t.Logf("replica osd.%d: code=%d message=%q (not executed, not retried)", replica, result.Code, result.Message)
@@ -347,16 +349,16 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		// above and below, which are completed replies.
 		elsewhere := pg
 		elsewhere.Primary = primary + 1
-		var unsent *cephmsgr.OutcomeUnknownError
-		if result, err := o.PGCommand(ctx, elsewhere, cephmsgr.Command{JSON: []byte(query)}); !errors.Is(err, cephmsgr.ErrOSDCommandTarget) || errors.As(err, &unsent) ||
-			result.Submission != (cephmsgr.OSDCommandSubmission{}) || result.Code != 0 || result.Data != nil {
+		var unsent *messenger.OutcomeUnknownError
+		if result, err := o.PGCommand(ctx, elsewhere, ceph.Command{JSON: []byte(query)}); !errors.Is(err, osd.ErrCommandTarget) || errors.As(err, &unsent) ||
+			result.Submission != (osd.CommandSubmission{}) || result.Code != 0 || result.Data != nil {
 			t.Fatalf("PG command naming another primary was not refused before transmission: %+v %v", result.Submission, err)
 		}
-		absent := cephmsgr.OSDCommandPG{Pool: 4095, Seed: 0, Primary: primary}
+		absent := osd.CommandPG{Pool: 4095, Seed: 0, Primary: primary}
 		command := `{"prefix":"query","pgid":"4095.0"}`
 		native := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: osdID(primary), Command: command})
-		result, err := o.PGCommand(ctx, absent, cephmsgr.Command{JSON: []byte(command)})
-		var commandErr *cephmsgr.CommandError
+		result, err := o.PGCommand(ctx, absent, ceph.Command{JSON: []byte(command)})
+		var commandErr *ceph.CommandError
 		if native.Code != -2 || !errors.As(err, &commandErr) || commandErr.Code != -2 || result.Message != string(native.Message) {
 			t.Fatalf("absent PG command differs: native=%d %q go=%v %q", native.Code, native.Message, err, result.Message)
 		}
@@ -370,7 +372,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			wg.Add(2)
 			go func() {
 				defer wg.Done()
-				result, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
+				result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 				if err == nil && !bytes.Contains(result.Data, []byte("20.2.4")) {
 					err = errors.New("concurrent version output lacks the pinned release")
 				}
@@ -379,7 +381,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			}()
 			go func() {
 				defer wg.Done()
-				reply, err := o.Request(ctx, osdObjectRequest(base, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+				reply, err := o.Request(ctx, osdObjectRequest(base, osd.Operation{Code: osd.Stat}))
 				errs <- err
 				tids <- reply.Transaction
 			}()
@@ -413,18 +415,18 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					options := integrationOptions(t)
 					options.EnableOSD = true
 					options.DialContext = hold.dialer(options.DialContext)
-					subject, err := cephmsgr.Dial(ctx, options)
+					subject, err := control.Dial(ctx, options)
 					if err != nil {
 						t.Fatal(err)
 					}
 					defer subject.Close()
 					handle := mutationConnection(t, subject, ctx, base)
 					defer handle.Close()
-					call := func(ctx context.Context, connection *cephmsgr.OSDConnection, padding int) (cephmsgr.OSDCommandResult, error) {
+					call := func(ctx context.Context, connection *osd.Connection, padding int) (osd.CommandResult, error) {
 						if form == "PGCommand" {
-							return connection.PGCommand(ctx, pg, cephmsgr.Command{JSON: []byte(query + strings.Repeat(" ", padding))})
+							return connection.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query + strings.Repeat(" ", padding))})
 						}
-						return connection.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}` + strings.Repeat(" ", padding))})
+						return connection.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}` + strings.Repeat(" ", padding))})
 					}
 					// Control: the unpadded command is answered and no write on the
 					// OSD connection reached the padded size.
@@ -438,7 +440,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					wait, stop := context.WithCancel(ctx)
 					defer stop()
 					type outcome struct {
-						result cephmsgr.OSDCommandResult
+						result osd.CommandResult
 						err    error
 					}
 					finished := make(chan outcome, 1)
@@ -468,7 +470,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 						t.Fatal("the caller ended while every received byte was withheld", got.err)
 					default:
 					}
-					want := cephmsgr.ErrClosed
+					want := messenger.ErrClosed
 					switch ending {
 					case "cancel":
 						want = context.Canceled
@@ -497,12 +499,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					// deliver nothing; its owner ends it. The closed handle then
 					// refuses both forms before anything is submitted.
 					handle.Close()
-					if result, err := call(ctx, handle, 0); !errors.Is(err, cephmsgr.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (cephmsgr.OSDCommandSubmission{}) {
+					if result, err := call(ctx, handle, 0); !errors.Is(err, messenger.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (osd.CommandSubmission{}) {
 						t.Fatalf("%s on the closed handle was not a known-unsent refusal: %+v %v", form, result.Submission, err)
 					}
 					redials := 1
 					if ending == "Client.Close" {
-						if _, err := subject.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); !errors.Is(err, cephmsgr.ErrClosed) {
+						if _, err := osd.Open(ctx, subject, osd.Target{ID: base.ID, Address: base.Address}); !errors.Is(err, messenger.ErrClosed) {
 							t.Fatal("the closed client opened an OSD connection", err)
 						}
 					} else {
@@ -529,14 +531,14 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		options.DialContext = observed.dialer(options.DialContext)
-		subject, err := cephmsgr.Dial(ctx, options)
+		subject, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer subject.Close()
 		o := mutationConnection(t, subject, ctx, base)
 		defer o.Close()
-		if result, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || result.Code != 0 {
+		if result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || result.Code != 0 {
 			t.Fatal("command before the pause", err)
 		}
 		name := strconv.FormatInt(int64(primary), 10)
@@ -551,15 +553,15 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			t.Fatal("a write before the paused commands reached the padded size", large)
 		}
 		wait, stop := context.WithTimeout(ctx, 1500*time.Millisecond)
-		result, err := o.Command(wait, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}` + padding)})
+		result, err := o.Command(wait, ceph.Command{JSON: []byte(`{"prefix":"version"}` + padding)})
 		stop()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || result.Submission.Transaction == 0 || result.Code != 0 || result.Data != nil || observed.awaitReturned(ctx, 1) != 1 {
 			t.Fatalf("cancelled command to a paused OSD lost uncertainty or was not written once: %+v %v", result.Submission, err)
 		}
 		// The same for a PG command to the paused primary.
 		wait, stop = context.WithTimeout(ctx, 1500*time.Millisecond)
-		result, err = o.PGCommand(wait, pg, cephmsgr.Command{JSON: []byte(query + padding)})
+		result, err = o.PGCommand(wait, pg, ceph.Command{JSON: []byte(query + padding)})
 		stop()
 		if !errors.As(err, &unknown) || !errors.Is(err, context.DeadlineExceeded) || result.Submission.Transaction == 0 ||
 			result.Submission.PG == nil || *result.Submission.PG != pg || result.Code != 0 || result.Data != nil || observed.awaitReturned(ctx, 2) != 2 {
@@ -571,7 +573,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() {
-			_, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}` + padding)})
+			_, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}` + padding)})
 			done <- err
 		}()
 		// Close only after the third padded write returned.
@@ -586,7 +588,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		_ = o.Close()
 		select {
 		case err := <-done:
-			if !errors.As(err, &unknown) || !errors.Is(err, cephmsgr.ErrClosed) {
+			if !errors.As(err, &unknown) || !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal("Close during a sent OSD command lost uncertainty or the Close cause", err)
 			}
 		case <-ctx.Done():
@@ -594,16 +596,16 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		}
 		// The closed handle is an unavailable target, not an uncertain one:
 		// both command forms are refused before anything is submitted.
-		for name, call := range map[string]func() (cephmsgr.OSDCommandResult, error){
-			"Command": func() (cephmsgr.OSDCommandResult, error) {
-				return o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
+		for name, call := range map[string]func() (osd.CommandResult, error){
+			"Command": func() (osd.CommandResult, error) {
+				return o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 			},
-			"PGCommand": func() (cephmsgr.OSDCommandResult, error) {
-				return o.PGCommand(ctx, pg, cephmsgr.Command{JSON: []byte(query)})
+			"PGCommand": func() (osd.CommandResult, error) {
+				return o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 			},
 		} {
-			if result, err := call(); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, new(*cephmsgr.OutcomeUnknownError)) ||
-				result.Submission != (cephmsgr.OSDCommandSubmission{}) {
+			if result, err := call(); !errors.Is(err, messenger.ErrClosed) || errors.As(err, new(*messenger.OutcomeUnknownError)) ||
+				result.Submission != (osd.CommandSubmission{}) {
 				t.Fatalf("%s on the closed OSD handle was not a known-unsent refusal: %+v %v", name, result.Submission, err)
 			}
 		}
@@ -617,7 +619,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		}
 		fresh := mutationConnection(t, subject, ctx, base)
 		defer fresh.Close()
-		result, err = fresh.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
+		result, err = fresh.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		if err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) {
 			t.Fatal("fresh explicit OSD handle did not serve a command after resume", err)
 		}

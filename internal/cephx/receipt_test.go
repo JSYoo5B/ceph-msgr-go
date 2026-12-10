@@ -1,6 +1,7 @@
 package cephx
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 )
 
@@ -17,21 +18,21 @@ func TestTicketReceiptIsLocalParseIdentityAndAtomicOnFailure(t *testing.T) {
 	if _, _, err := c.Finish(42, reply, true); err != nil {
 		t.Fatal(err)
 	}
-	first := c.Tickets[ServiceMgr].ReceiptIdentity()
+	first := c.Tickets[ceph.EntityTypeMgr].ReceiptIdentity()
 	if first == nil {
 		t.Fatal("successful parse did not get an identity")
 	}
 	if _, _, err := c.Finish(42, reply, true); err != nil {
 		t.Fatal(err)
 	}
-	second := c.Tickets[ServiceMgr].ReceiptIdentity()
+	second := c.Tickets[ceph.EntityTypeMgr].ReceiptIdentity()
 	if second == nil || first == second {
 		t.Fatal("identical service reply reused local parse identity")
 	}
 	if _, _, err := c.Finish(99, reply[:len(reply)-1], true); err == nil {
 		t.Fatal("truncated reply accepted")
 	}
-	if c.GlobalID != 42 || c.Tickets[ServiceMgr].ReceiptIdentity() != second {
+	if c.GlobalID != 42 || c.Tickets[ceph.EntityTypeMgr].ReceiptIdentity() != second {
 		t.Fatal("failed parse published receipt or client identity")
 	}
 }

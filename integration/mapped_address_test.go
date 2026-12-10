@@ -3,13 +3,14 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -39,11 +40,11 @@ func mappedOracleEndpoints(t *testing.T, role string, endpoints []string, names 
 //scenario:covers Messenger/CephX
 //fixture:isolated its lifecycle subtest runs mgr fail; the active MGR is not restored
 func TestCephMappedAddressIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") != "1" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") != "1" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
-	metadata, err := os.ReadFile(filepath.Join(control, "mapped-oracle-summary.json"))
+	metadata, err := os.ReadFile(filepath.Join(controlDir, "mapped-oracle-summary.json"))
 	if err != nil {
 		t.Fatal("native Ceph mapped oracle did not complete", err)
 	}
@@ -72,23 +73,23 @@ func TestCephMappedAddressIntegration(t *testing.T) {
 	options.Monitors = []string{"v2:" + testcluster.PeerEndpoint("mon.a") + "/0"}
 	options.DialContext = nil
 	options.ExpectedFSID = fsid
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("default Go dialer could not authenticate authoritative mapped MON", err)
 	}
 	t.Cleanup(func() { c.Close() })
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		command, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: command})
+		result, err := target.call(ctx, ceph.Command{JSON: command})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatalf("mapped %s: code=%d dataBytes=%d err=%q", target.prefix, result.Code, len(result.Data), err)
 		}
 	}
 	state := c.Snapshot()
-	if state.Closed || state.FSID != fsid || state.GlobalID == 0 || state.AuthRejection != nil || !state.Monitor.Ready || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || !state.Manager.Ready || !state.Manager.Available || state.Manager.MapEpoch == 0 || state.Manager.Name != oracle.MgrName || state.Manager.GlobalID != oracle.MgrGlobalID {
+	if state.Closed || state.FSID.String() != fsid || state.GlobalID == 0 || state.AuthRejection != nil || !state.Monitor.Ready || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || !state.Manager.Ready || !state.Manager.Available || state.Manager.MapEpoch == 0 || state.Manager.Name != oracle.MgrName || state.Manager.GlobalID != oracle.MgrGlobalID {
 		t.Fatal("mapped client lost authenticated cluster/MON/MGR identity", state)
 	}
 	actualMon := mappedOracleEndpoints(t, "authenticated MON", state.Monitor.Endpoints, "mon.a", "mon.b", "mon.c")

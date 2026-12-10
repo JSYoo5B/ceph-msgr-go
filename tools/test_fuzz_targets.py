@@ -96,8 +96,8 @@ class FuzzTargetsTests(unittest.TestCase):
 
     def test_repository_workflow_uses_inventory_and_bounded_runner(self):
         targets = fuzz.inventory(fuzz.ROOT)
-        self.assertIn(("internal/mds", "FuzzDecodeCaps"), targets)
-        self.assertIn(("internal/wire", "FuzzDecoder"), targets)
+        self.assertIn(("internal/proto/mds", "FuzzDecodeCaps"), targets)
+        self.assertIn(("wire", "FuzzDecoder"), targets)
         workflow = (fuzz.ROOT / ".github/workflows/platform-checks.yml").read_text()
         section = workflow.split("  fuzz:\n", 1)[1].split("  windows-ceph:\n", 1)[0]
         self.assertIn("tools/fuzz_targets.py run", section)

@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 func callXattrs(state omapWriteState) map[string][]byte {
@@ -62,13 +63,13 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		t.Fatal("exclusive native CALL baseline differs")
 	}
 	main, absent, created, readMode := owned.Objects[0], owned.Objects[1], owned.Objects[2], owned.Objects[3]
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	route := func(c *cephmsgr.Client, name string, want int32) (osdFixtureOracle, *cephmsgr.OSDConnection) {
+	route := func(c *control.Client, name string, want int32) (osdFixtureOracle, *osd.Connection) {
 		routing := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""})
 		selected := routing.Placement
 		if routing.Actual.Code != want || selected.Name != name || selected.Pool != base.Pool || selected.ID < 0 || selected.Address == "" {
@@ -79,18 +80,18 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		}
 		return selected, connections[selected.ID]
 	}
-	call := func(mode cephmsgr.OSDCallMode, class, method string, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
+	call := func(mode osd.CallMode, class, method string, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
 	}
-	action := func(op cephmsgr.OSDOperation) omapWriteAction {
+	action := func(op osd.Operation) omapWriteAction {
 		return omapWriteAction{Op: "call", Flags: uint32(op.Flags), Class: op.Class.Class, Method: op.Class.Method, Input: append([]byte{}, op.Data...)}
 	}
 	type caseEvidence struct {
-		Name   string            `json:"name"`
-		Native omapWriteReceipt  `json:"native"`
-		Go     cephmsgr.OSDReply `json:"go_reply"`
-		Before omapWriteState    `json:"native_before"`
-		After  omapWriteState    `json:"native_after"`
+		Name   string           `json:"name"`
+		Native omapWriteReceipt `json:"native"`
+		Go     osd.Reply        `json:"go_reply"`
+		Before omapWriteState   `json:"native_before"`
+		After  omapWriteState   `json:"native_after"`
 	}
 	var evidence []caseEvidence
 	defer func() {
@@ -107,7 +108,7 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 	type step struct {
 		name      string
 		object    string
-		op        cephmsgr.OSDOperation
+		op        osd.Operation
 		code      int32
 		result    int32
 		output    []byte
@@ -145,12 +146,12 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 				t.Fatal("native CALL lacks a vector receipt")
 			}
 			request := osdObjectRequest(selected, tc.op)
-			if tc.op.Class.Mode == cephmsgr.OSDCallWrite {
+			if tc.op.Class.Mode == osd.CallWrite {
 				tick++
-				request.ModificationTime = cephmsgr.OSDTime{Seconds: 1740000000 + tick, Nanoseconds: tick}
+				request.ModificationTime = osd.Time{Seconds: 1740000000 + tick, Nanoseconds: tick}
 			}
 			reply, err := connection.Request(ctx, request)
-			var server *cephmsgr.OSDError
+			var server *osd.Error
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatal("known CALL server result differs", err)
@@ -201,40 +202,40 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		}
 	}
 	steps := []step{
-		{name: "read method default output", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "say_hello", nil), output: []byte("Hello, world!")},
-		{name: "read method binary-free input", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "say_hello", []byte("Tester")), output: []byte("Hello, Tester!")},
-		{name: "read method refuses large input", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "say_hello", bytes.Repeat([]byte("x"), 101)), code: -22, result: -22},
-		{name: "read method returns object bytes", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "replay", nil), output: seedData},
-		{name: "unknown method refused before execution", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "no_such_method", nil), code: -95},
-		{name: "class outside the load list refused", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "nosuchcls", "method", nil), code: -1},
-		{name: "write method that reads fails with EIO", object: main, op: call(cephmsgr.OSDCallWrite, "hello", "bad_reader", nil), code: -5, result: -5},
-		{name: "read method that writes fails with EIO", object: main, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "bad_writer", []byte("x")), code: -5, result: -5},
-		{name: "read method on absent object is ENOENT", object: absent, op: call(cephmsgr.OSDCallRead, "hello", "say_hello", nil), code: -2},
-		{name: "write method positive result and output commit", object: main, op: call(cephmsgr.OSDCallWrite, "hello", "write_return_data", nil), code: 42, result: 42, output: []byte("you might see this"), commits: true,
+		{name: "read method default output", object: main, onObject: true, op: call(osd.CallRead, "hello", "say_hello", nil), output: []byte("Hello, world!")},
+		{name: "read method binary-free input", object: main, onObject: true, op: call(osd.CallRead, "hello", "say_hello", []byte("Tester")), output: []byte("Hello, Tester!")},
+		{name: "read method refuses large input", object: main, onObject: true, op: call(osd.CallRead, "hello", "say_hello", bytes.Repeat([]byte("x"), 101)), code: -22, result: -22},
+		{name: "read method returns object bytes", object: main, onObject: true, op: call(osd.CallRead, "hello", "replay", nil), output: seedData},
+		{name: "unknown method refused before execution", object: main, onObject: true, op: call(osd.CallRead, "hello", "no_such_method", nil), code: -95},
+		{name: "class outside the load list refused", object: main, onObject: true, op: call(osd.CallRead, "nosuchcls", "method", nil), code: -1},
+		{name: "write method that reads fails with EIO", object: main, op: call(osd.CallWrite, "hello", "bad_reader", nil), code: -5, result: -5},
+		{name: "read method that writes fails with EIO", object: main, onObject: true, op: call(osd.CallRead, "hello", "bad_writer", []byte("x")), code: -5, result: -5},
+		{name: "read method on absent object is ENOENT", object: absent, op: call(osd.CallRead, "hello", "say_hello", nil), code: -2},
+		{name: "write method positive result and output commit", object: main, op: call(osd.CallWrite, "hello", "write_return_data", nil), code: 42, result: 42, output: []byte("you might see this"), commits: true,
 			check: func(t *testing.T, before, after, mirror omapWriteState) {
 				if !bytes.Equal(callXattrs(after)["foo"], []byte("bar")) || !bytes.Equal(callXattrs(mirror)["foo"], []byte("bar")) || !bytes.Equal(after.Data, seedData) {
 					t.Fatal("committed write method xattr/data differs from native mirror")
 				}
 			}},
-		{name: "write method error output is returned without commit", object: main, op: call(cephmsgr.OSDCallWrite, "hello", "write_return_data", []byte("x")), code: -22, result: -22, output: []byte("too much input data!")},
-		{name: "write output above the reply bound is EOVERFLOW", object: main, op: call(cephmsgr.OSDCallWrite, "hello", "write_too_much_return_data", nil), code: -75, result: -75, cachedAdv: true},
-		{name: "write method creates an absent object", object: created, op: call(cephmsgr.OSDCallWrite, "hello", "record_hello", nil), commits: true,
+		{name: "write method error output is returned without commit", object: main, op: call(osd.CallWrite, "hello", "write_return_data", []byte("x")), code: -22, result: -22, output: []byte("too much input data!")},
+		{name: "write output above the reply bound is EOVERFLOW", object: main, op: call(osd.CallWrite, "hello", "write_too_much_return_data", nil), code: -75, result: -75, cachedAdv: true},
+		{name: "write method creates an absent object", object: created, op: call(osd.CallWrite, "hello", "record_hello", nil), commits: true,
 			check: func(t *testing.T, before, after, mirror omapWriteState) {
 				if !bytes.Equal(after.Data, []byte("Hello, world!")) || !bytes.Equal(mirror.Data, after.Data) {
 					t.Fatal("record_hello object bytes differ from native mirror", after.Data, mirror.Data)
 				}
 				identity(t, callXattrs(after)["said_by"])
 			}},
-		{name: "write method refuses an existing object", object: created, op: call(cephmsgr.OSDCallWrite, "hello", "record_hello", nil), code: -17, result: -17},
-		{name: "write method mutates existing bytes", object: created, op: call(cephmsgr.OSDCallWrite, "hello", "turn_it_to_11", nil), commits: true,
+		{name: "write method refuses an existing object", object: created, op: call(osd.CallWrite, "hello", "record_hello", nil), code: -17, result: -17},
+		{name: "write method mutates existing bytes", object: created, op: call(osd.CallWrite, "hello", "turn_it_to_11", nil), commits: true,
 			check: func(t *testing.T, before, after, mirror omapWriteState) {
 				if !bytes.Equal(after.Data, []byte("HELLO, WORLD!")) || !bytes.Equal(mirror.Data, after.Data) {
 					t.Fatal("turn_it_to_11 bytes differ from native mirror", after.Data, mirror.Data)
 				}
 				identity(t, callXattrs(after)["amplified_by"])
 			}},
-		{name: "read method replays the mutated bytes", object: created, onObject: true, op: call(cephmsgr.OSDCallRead, "hello", "replay", nil), output: []byte("HELLO, WORLD!")},
-		{name: "read-mode request to a write method still writes", object: readMode, op: call(cephmsgr.OSDCallRead, "hello", "record_hello", []byte("reader")), commits: true,
+		{name: "read method replays the mutated bytes", object: created, onObject: true, op: call(osd.CallRead, "hello", "replay", nil), output: []byte("HELLO, WORLD!")},
+		{name: "read-mode request to a write method still writes", object: readMode, op: call(osd.CallRead, "hello", "record_hello", []byte("reader")), commits: true,
 			check: func(t *testing.T, before, after, mirror omapWriteState) {
 				if !bytes.Equal(after.Data, []byte("Hello, reader!")) || !bytes.Equal(mirror.Data, after.Data) {
 					t.Fatal("read-mode record_hello did not execute as a write", after.Data, mirror.Data)
@@ -254,12 +255,12 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+		options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 		clear(key)
 		if err != nil {
 			t.Fatal("parse fixture readonly key", err)
 		}
-		reader, err := cephmsgr.Dial(ctx, options)
+		reader, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate explicit readonly identity", err)
 		}
@@ -267,14 +268,14 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		routing := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": main, "namespace": ""})
 		restricted := mutationConnection(t, reader, ctx, routing.Placement)
 		defer restricted.Close()
-		op := call(cephmsgr.OSDCallRead, "hello", "say_hello", nil)
+		op := call(osd.CallRead, "hello", "say_hello", nil)
 		native := nativeOmapWrite(t, ctx, base, "exec", omapWriteInput{Object: main, Role: "readonly", Operations: []omapWriteAction{action(op)}})
 		reply, err := restricted.Request(ctx, osdObjectRequest(routing.Placement, op))
-		var server *cephmsgr.OSDError
+		var server *osd.Error
 		if native.Vector == nil || native.Vector.Aggregate != -1 || !errors.As(err, &server) || server.Code != -1 {
 			t.Fatal("readonly CALL refusal differs from native", native.Vector, err)
 		}
-		if stat, err := restricted.Request(ctx, osdObjectRequest(routing.Placement, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})); err != nil || stat.Code != 0 {
+		if stat, err := restricted.Request(ctx, osdObjectRequest(routing.Placement, osd.Operation{Code: osd.Stat})); err != nil || stat.Code != 0 {
 			t.Fatal("readonly OSD session did not remain usable after the CALL refusal", err)
 		}
 		evidence = append(evidence, caseEvidence{Name: "readonly capability refusal", Native: native, Go: reply})

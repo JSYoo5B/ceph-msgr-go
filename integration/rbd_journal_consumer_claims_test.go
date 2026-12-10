@@ -3,12 +3,11 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // rbdJournalConsumerHeaderReads are the journal header reads of a compared
@@ -343,7 +342,7 @@ func rbdJournalConsumerClaims(r *rbdJournalLostAppendRecord, stage string) []str
 	// The trimming and the disconnect are native.
 	for _, req := range r.Requests {
 		for _, in := range req.Inputs {
-			if in.Method == "set_minimum_set" || in.Method == "client_update_state" || in.Method == "client_unregister" || in.Code == uint16(cephmsgr.OSDDelete) {
+			if in.Method == "set_minimum_set" || in.Method == "client_update_state" || in.Method == "client_unregister" || in.Code == uint16(osd.Delete) {
 				fail("consumer: the Go client sent %s (%s %d)", req.Label, in.Method, in.Code)
 			}
 		}

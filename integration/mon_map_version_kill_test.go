@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -29,9 +31,9 @@ func requireMonForcedKill(t *testing.T) {
 
 // requireMonKillReceipt checks the fixture's SIGKILL receipt for one MON: the
 // container stopped with exit 137 and was not killed by the OOM handler.
-func requireMonKillReceipt(t *testing.T, control, name string) {
+func requireMonKillReceipt(t *testing.T, controlDir, name string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(control, "mon-crash-state.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mon-crash-state.json"))
 	var crash struct {
 		Daemon    string `json:"daemon"`
 		ExitCode  *int   `json:"exit_code"`
@@ -187,12 +189,12 @@ func awaitMonQuorumLossDuringStop(ctx context.Context, stopped <-chan error, int
 func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	requireMonForcedKill(t)
 	options := integrationOptions(t)
-	if options.ConnectionMode != cephmsgr.CRCMode {
+	if options.ConnectionMode != messenger.CRCMode {
 		t.Skip("the request-specific map-version relay requires the CRC fixture")
 	}
 	admin, _, _, _ := osdFixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	requireUsableFixture(t, control)
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	_, subject, seed := quorumPeonSeed(t, ctx, admin)
@@ -220,7 +222,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	options.MaxFrameSize = mapVersionRelayLimit
 	// The loss must come from the killed peer, not the keepalive timeout.
 	options.KeepaliveInterval, options.KeepaliveTimeout = 30*time.Second, 60*time.Second
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,14 +246,14 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 		// quorum, so it restarts after the others.
 		slices.Sort(down)
 		for _, name := range slices.Backward(down) {
-			if err := testcluster.ControlDaemon(restore, control, "start", "mon", name); err != nil {
-				markFixtureUnusable(t, control, "map-version kill cell could not restart MON "+name)
+			if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", name); err != nil {
+				markFixtureUnusable(t, controlDir, "map-version kill cell could not restart MON "+name)
 				t.Error("restore MON", name, err)
 				return
 			}
 		}
-		if _, err := settleNativeMonitorElection(restore, admin, control, "restarted", monState, monState.Members); err != nil {
-			markFixtureUnusable(t, control, "map-version kill cell full quorum did not settle")
+		if _, err := settleNativeMonitorElection(restore, admin, controlDir, "restarted", monState, monState.Members); err != nil {
+			markFixtureUnusable(t, controlDir, "map-version kill cell full quorum did not settle")
 			t.Error(err)
 		}
 	}()
@@ -265,7 +267,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	status := func(label string) monElectionStatus {
 		t.Helper()
 		asked := time.Now()
-		result, err := client.MonTell(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
+		result, err := client.MonTell(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
 		var decoded monElectionStatus
 		if err != nil || json.Unmarshal(result.Data, &decoded) != nil || decoded.Name != subject {
 			t.Fatal("connected MON status", label, decoded, err)
@@ -280,7 +282,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	// With one peer stopped the subject and the other peer still form a
 	// quorum.
 	down = append(down, others[0])
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", others[0]); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", others[0]); err != nil {
 		t.Fatal("stop MON", others[0], err)
 	}
 	// That stop starts an election. The remaining pair must have formed its
@@ -303,7 +305,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	stopped, joined := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(joined)
-		stopped <- testcluster.ControlDaemon(ctx, control, "stop", "mon", others[1])
+		stopped <- testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", others[1])
 	}()
 	// Registered after the restoration above, so it runs first on every
 	// exit, including a fatal status read: no MON is restarted while the
@@ -321,14 +323,14 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 
 	relay.arm()
 	type outcome struct {
-		version cephmsgr.MapVersionResult
+		version control.MapVersionResult
 		err     error
 	}
 	result := make(chan outcome, 1)
 	callDone := make(chan struct{})
 	go func() {
 		defer close(callDone)
-		version, err := client.MapVersion(ctx, cephmsgr.OSDMapKind)
+		version, err := client.MapVersion(ctx, control.OSDMapKind)
 		result <- outcome{version, err}
 	}()
 	defer func() {
@@ -375,18 +377,18 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	if err := window.admits("kill requested", killRequested); err != nil {
 		t.Fatal(err)
 	}
-	if err := testcluster.ControlDaemon(ctx, control, "kill", "mon", subject); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "kill", "mon", subject); err != nil {
 		t.Fatal("kill the request's connected MON", err)
 	}
-	requireMonKillReceipt(t, control, subject)
+	requireMonKillReceipt(t, controlDir, subject)
 	var lost outcome
 	select {
 	case lost = <-result:
 	case <-ctx.Done():
 		t.Fatal("pending request did not end after the MON was killed", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss("kill", lost.err) || ctx.Err() != nil || lost.version != (cephmsgr.MapVersionResult{}) {
+	var unknown *messenger.OutcomeUnknownError
+	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss("kill", lost.err) || ctx.Err() != nil || lost.version != (control.MapVersionResult{}) {
 		t.Fatal("killed MON did not end the request as an uncertain peer loss with an empty result", lost)
 	}
 	var ended mapVersionRelayEnd
@@ -416,11 +418,11 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	// it restarts once another MON runs.
 	for _, name := range slices.Backward(others) {
 		down = slices.DeleteFunc(down, func(owned string) bool { return owned == name })
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mon", name); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", name); err != nil {
 			t.Fatal("restart stopped MON", name, err)
 		}
 	}
-	fresh, err := client.MapVersion(ctx, cephmsgr.OSDMapKind)
+	fresh, err := client.MapVersion(ctx, control.OSDMapKind)
 	if err != nil || fresh.Newest == 0 || fresh.Oldest == 0 || fresh.Oldest > fresh.Newest {
 		t.Fatal("fresh explicit map-version request after the kill", fresh, err)
 	}
@@ -439,12 +441,12 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 		next.Request.Endpoint, after.GlobalID, next.Request.Connection, next.Request.TID, next.Request.Sequence, next.Request.Handle, fresh.Newest, fresh.Oldest)
 
 	down = nil
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", subject); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", subject); err != nil {
 		t.Fatal("restart killed MON", err)
 	}
-	summary, err := settleNativeMonitorElection(ctx, admin, control, "restarted", monState, monState.Members)
+	summary, err := settleNativeMonitorElection(ctx, admin, controlDir, "restarted", monState, monState.Members)
 	if err != nil {
-		markFixtureUnusable(t, control, "map-version kill cell full quorum did not settle after restart")
+		markFixtureUnusable(t, controlDir, "map-version kill cell full quorum did not settle after restart")
 		t.Fatal(err)
 	}
 	settled = true
@@ -452,12 +454,12 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	// Daemons re-register after the outage and can still move the OSDMap, so
 	// the native comparison brackets one native read between two Go reads.
 	for attempt := 1; ; attempt++ {
-		first, err := client.MapVersion(ctx, cephmsgr.OSDMapKind)
+		first, err := client.MapVersion(ctx, control.OSDMapKind)
 		if err != nil {
 			t.Fatal("map-version after the full quorum returned", err)
 		}
 		native := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
-		second, err := client.MapVersion(ctx, cephmsgr.OSDMapKind)
+		second, err := client.MapVersion(ctx, control.OSDMapKind)
 		if err != nil {
 			t.Fatal("map-version after the native read", err)
 		}

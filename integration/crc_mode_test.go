@@ -6,6 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -13,9 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Retain only the numeric initial offer on each actual connection. Stop
@@ -65,7 +68,7 @@ func (c *crcOfferConn) observe(p []byte) {
 	for len(c.pending) > 0 {
 		input := bytes.NewReader(c.pending)
 		if !c.banner {
-			_, err := msgr.ReadBanner(input, msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1})
+			_, err := transport.ReadBanner(input, transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1})
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return
 			}
@@ -75,7 +78,7 @@ func (c *crcOfferConn) observe(p []byte) {
 			}
 			c.banner = true
 		} else {
-			frame, err := msgr.NewReader(input, limit).Read()
+			frame, err := transport.NewReader(input, limit).Read()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return
 			}
@@ -84,10 +87,10 @@ func (c *crcOfferConn) observe(p []byte) {
 				return
 			}
 			switch frame.Tag {
-			case msgr.Hello:
-			case msgr.AuthRequest:
+			case transport.Hello:
+			case transport.AuthRequest:
 				if len(frame.Segments) != 1 {
-					c.err = msgr.ErrFrame
+					c.err = message.ErrFrame
 					return
 				}
 				d := wire.NewDecoder(frame.Segments[0])
@@ -156,7 +159,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 		}
 	}
 	options := integrationOptions(t)
-	options.ConnectionMode = cephmsgr.CRCMode
+	options.ConnectionMode = messenger.CRCMode
 	observer := &crcOfferObserver{}
 	dial := options.DialContext
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -168,26 +171,26 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("explicit CRC MON authentication", err)
 	}
 	defer c.Close()
 	for _, target := range []struct {
 		name string
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 		json string
 	}{
 		{"MON", c.MonCommand, `{"prefix":"status","format":"json"}`},
 		{"MGR", c.MgrCommand, `{"prefix":"pg stat","format":"json"}`},
 	} {
-		result, err := target.call(ctx, cephmsgr.Command{JSON: []byte(target.json)})
+		result, err := target.call(ctx, ceph.Command{JSON: []byte(target.json)})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatal(target.name, "CRC raw JSON reply", result.Code, err)
 		}
-		result, err = target.call(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_crc_command__"}`)})
-		var server *cephmsgr.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_crc_command__"}`)})
+		var server *ceph.CommandError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 			t.Fatal(target.name, "CRC raw server rejection", result.Code, err)
 		}
@@ -196,14 +199,14 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	if len(state.Monitor.Members) < 2 {
 		t.Fatal("CRC fixture did not publish independent named MON targets")
 	}
-	versionCommand := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	versionCommand := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
 	for _, target := range []struct {
 		name string
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 	}{
 		{"MON Tell", c.MonTell},
 		{"MGR Tell", c.MgrTell},
-		{"named MON Tell", func(ctx context.Context, command cephmsgr.Command) (cephmsgr.Result, error) {
+		{"named MON Tell", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, state.Monitor.Members[1].Name, command)
 		}},
 	} {
@@ -214,9 +217,9 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	}
 	payload := []byte{0, 255, 13, 10, 1, 0}
 	key := fmt.Sprintf("native-crc-raw-%d", time.Now().UnixNano())
-	command := func(prefix string) cephmsgr.Command {
+	command := func(prefix string) ceph.Command {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
-		return cephmsgr.Command{JSON: encoded}
+		return ceph.Command{JSON: encoded}
 	}
 	write := command("config-key set")
 	write.Input = payload
@@ -244,8 +247,8 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	}
 	// Secure remains the default and cannot fall back against these listeners.
 	secure := integrationOptions(t)
-	secure.ConnectionMode = cephmsgr.SecureMode
-	rejected, err := cephmsgr.Dial(ctx, secure)
+	secure.ConnectionMode = messenger.SecureMode
+	rejected, err := control.Dial(ctx, secure)
 	if rejected != nil {
 		rejected.Close()
 		t.Fatal("secure client silently accepted the CRC-only MON")

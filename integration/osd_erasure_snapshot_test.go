@@ -5,14 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Self-managed snapshots on an EC pool use an id allocated through MPoolOp and
@@ -117,14 +117,14 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 	}
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	t.Logf("EC pool %d %s optimized=%v size=%d min_size=%d nonprimary shards %v", created.PoolID, width, optimized, facts.size, facts.minSize, facts.nonprimary)
-	writeOn := func(t *testing.T, route osdFixtureOracle, data []byte, snap uint64) cephmsgr.OSDReply {
+	writeOn := func(t *testing.T, route osdFixtureOracle, data []byte, snap uint64) osd.Reply {
 		t.Helper()
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		r := request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700004000}
+		r := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r.ModificationTime = osd.Time{Seconds: 1700004000}
 		if snap != 0 {
-			r.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+			r.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 		}
 		reply, err := o.Request(ctx, r)
 		if err != nil {
@@ -132,7 +132,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		}
 		return reply
 	}
-	write := func(t *testing.T, object string, data []byte, snap uint64) cephmsgr.OSDReply {
+	write := func(t *testing.T, object string, data []byte, snap uint64) osd.Reply {
 		t.Helper()
 		return writeOn(t, poolPlace(t, ctx, 1, object, ""), data, snap)
 	}
@@ -140,7 +140,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 	t.Run("self-managed snapshot", func(t *testing.T) {
 		original := bytes.Repeat([]byte("ec-snap-original\x00"), 300)
 		write(t, "ec-snap", original, 0)
-		allocated, err := c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(created.PoolID), Op: cephmsgr.SelfManagedSnapshotCreate})
+		allocated, err := c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(created.PoolID), Op: control.SelfManagedSnapshotCreate})
 		if err != nil {
 			t.Fatal("allocate", err)
 		}
@@ -153,7 +153,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		route := poolPlace(t, ctx, 1, "ec-snap", "")
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		read := request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(original) + 64)})
+		read := request(route, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 64)})
 		read.ReadSnapshot = snap
 		reply, err := o.Request(ctx, read)
 		if err != nil || !bytes.Equal(reply.Operations[0].Data, original) {
@@ -199,7 +199,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		// counts as a degraded write only if that interval held around it.
 		// It is never resent.
 		payload := bytes.Repeat([]byte{0x5a, 0, 0xff, 0x11}, 3000)
-		var reply cephmsgr.OSDReply
+		var reply osd.Reply
 		degraded, _, err := erasureHeldRequests(1, func() (osdFixtureOracle, error) {
 			o, err := erasureAwaitPG(t, ctx, object, fmt.Sprintf("PG without osd.%d", victim), func(o pgIntervalObservation) error {
 				return o.activeWithout(route, []int{position}, since)
@@ -220,7 +220,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		if err != nil {
 			t.Fatal("degraded write:", err)
 		}
-		if reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("degraded write lacks ONDISK")
 		}
 		t.Logf("degraded write at epoch %d acting %v primary osd.%d shard %d, interval held: user version %d", degraded.Epoch, degraded.Acting, degraded.ID, degraded.Shard, reply.UserVersion)

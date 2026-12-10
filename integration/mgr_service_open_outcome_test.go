@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -98,7 +98,7 @@ type mgrServiceOpenOutcomeReceipt struct {
 // the MGR's own grace, after which an explicit new call registers the same
 // identity. "Written" means one local write returned in full; nothing is
 // decoded, so the withheld bytes are not attributed to a configure push.
-func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.Client) {
+func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *control.Client) {
 	t.Helper()
 	var r mgrServiceOpenOutcomeReceipt
 	defer func() {
@@ -171,7 +171,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.C
 			}
 			return gate.wrap(conn), nil
 		}
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

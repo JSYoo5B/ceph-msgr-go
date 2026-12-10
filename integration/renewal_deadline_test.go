@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"path/filepath"
@@ -11,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -27,11 +28,11 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 	// handshakes and the native keyring gates.
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Fatal("fractional ticket fixture has no control directory")
 	}
-	requireFreshNativeManagerKeyring(t, ctx, control, "pre-dial")
+	requireFreshNativeManagerKeyring(t, ctx, controlDir, "pre-dial")
 	options := integrationOptions(t)
 	dial := options.DialContext
 	var managerDials atomic.Int32
@@ -45,7 +46,7 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatalf("authenticate with fractional ticket validity: %q", fmt.Sprint(err))
 	}
@@ -54,18 +55,18 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 		// Freeze the first refusal and the identities the client saw, then
 		// collect the bounded native first-failure bundle before any other
 		// diagnostic. Neither step changes this failure.
-		collectAuthFirstFailureBundle(t, control, freezeAuthFirstFailure(t, "short-tickets", c.Snapshot(), 0, time.Now(), err))
+		collectAuthFirstFailureBundle(t, controlDir, freezeAuthFirstFailure(t, "short-tickets", c.Snapshot(), 0, time.Now(), err))
 		// Attribute a native keyring fault before reporting a product failure.
 		gate, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
-		requireFreshNativeManagerKeyring(t, gate, control, "post-failure")
+		requireFreshNativeManagerKeyring(t, gate, controlDir, "post-failure")
 		t.Fatalf("authenticate initial MGR: %q", fmt.Sprint(err))
 	}
 	initial := c.Snapshot()
 	if initial.GlobalID == 0 || managerDials.Load() != 1 {
 		t.Fatal("fixture did not establish one authenticated MGR connection")
 	}
-	verifyValidity := func(s cephmsgr.State) {
+	verifyValidity := func(s control.State) {
 		t.Helper()
 		// Both times share the decoding clock, so their difference proves
 		// fractional validity without latency bias. Ceph can cap the
@@ -86,7 +87,7 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 		}
 		renew, stop := context.WithDeadline(ctx, deadline)
 		defer stop()
-		state := waitClientState(t, c, renew, func(s cephmsgr.State) bool {
+		state := waitClientState(t, c, renew, func(s control.State) bool {
 			return s.Monitor.Ready && s.AuthTicket.RenewAfter.After(previous.AuthTicket.RenewAfter) && s.MgrTicket.RenewAfter.After(previous.MgrTicket.RenewAfter)
 		})
 		stop()
@@ -96,12 +97,12 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 		verifyValidity(state)
 		for _, call := range []struct {
 			command string
-			call    func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+			call    func(context.Context, ceph.Command) (ceph.Result, error)
 		}{
 			{`{"prefix":"status","format":"json"}`, c.MonCommand},
 			{`{"prefix":"pg stat","format":"json"}`, c.MgrCommand},
 		} {
-			result, err := call.call(ctx, cephmsgr.Command{JSON: []byte(call.command)})
+			result, err := call.call(ctx, ceph.Command{JSON: []byte(call.command)})
 			if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 				t.Fatalf("command after fractional renewal: %q", fmt.Sprint(err))
 			}
@@ -121,12 +122,12 @@ const shortTicketAuthTTL = 6500 * time.Millisecond
 // session. Such a MGR keeps a stale rotating keyring and refuses current Go MGR
 // tickets with -13: a native fixture fault, not product evidence. A -13 of one
 // of its module MonClients is not that fault and does not excuse a Go -13.
-func requireFreshNativeManagerKeyring(t *testing.T, ctx context.Context, control, label string) {
+func requireFreshNativeManagerKeyring(t *testing.T, ctx context.Context, controlDir, label string) {
 	t.Helper()
-	if err := testcluster.ControlDaemon(ctx, control, "verify", "mgr-keyring", label); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "verify", "mgr-keyring", label); err != nil {
 		t.Fatal("fixture error: native MGR keyring gate", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "manager-keyring-gate.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "manager-keyring-gate.json"))
 	var receipt struct {
 		Label        string `json:"label"`
 		FixtureError string `json:"fixture_error"`

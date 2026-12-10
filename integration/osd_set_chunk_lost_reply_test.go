@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephManifestSetChunkLostReplyIntegration withholds the reply of one
@@ -49,7 +50,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer stop()
 	opts := integrationOptions(t)
-	if opts.ConnectionMode != cephmsgr.CRCMode {
+	if opts.ConnectionMode != messenger.CRCMode {
 		t.Fatal("exact transaction observation requires the CRC fixture")
 	}
 	pools := createOwnedPools(t, ctx, base, 1, 2)
@@ -70,7 +71,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// its object name in the request front marks the transfer, including any
 	// later attempt on another OSD connection opened by this client.
 	gate := testcluster.NewOSDReplyGate(true, 4096)
-	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": cephmsgr.OSDSetChunk,
+	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": osd.SetChunk,
 		"pool_ids": pools.ids, "source_before": seeded, "target_before": seededTarget}
 	defer func() {
 		record["gate"] = gate.State()
@@ -92,7 +93,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	client, err := cephmsgr.Dial(ctx, opts)
+	client, err := control.Dial(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,13 +103,13 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	if err := gate.Arm([]byte(source)); err != nil {
 		t.Fatal(err)
 	}
-	request := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetChunk, Flags: cephmsgr.OSDWithReference,
-		Chunk: cephmsgr.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
+	request := pools.request(route, osd.Operation{Code: osd.SetChunk, Flags: osd.WithReference,
+		Chunk: osd.ChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
 	request.ClientIncarnation = 73
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type callResult struct {
-		reply cephmsgr.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan callResult, 1)
@@ -146,7 +147,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 		t.Fatal("set-chunk caller did not return after cancellation")
 	}
 	s := got.reply.Submission
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	record["submission"], record["outcome_unknown"], record["canceled"] = s, errors.As(got.err, &unknown), errors.Is(got.err, context.Canceled)
 	if !errors.As(got.err, &unknown) || !errors.Is(got.err, context.Canceled) || s.Transaction == 0 ||
 		s.GlobalID == 0 || s.GlobalID != client.Snapshot().GlobalID || s.ClientIncarnation != request.ClientIncarnation ||
@@ -170,9 +171,9 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// Teardown, sent once from the setup client: a committed chunk manifest
 	// drops its reference after the source DELETE commits, and cls_cas
 	// removes the target with its last reference.
-	remove := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})
-	remove.ModificationTime = cephmsgr.OSDTime{Seconds: setChunkGoUnsetSeconds}
-	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	remove := pools.request(route, osd.Operation{Code: osd.Delete})
+	remove.ModificationTime = osd.Time{Seconds: setChunkGoUnsetSeconds}
+	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("owned source deletion failed: %v, code %d", err, r.Code)
 	}
 	if after := poolObserve(t, ctx, 1, source, "", ""); after.Code != -2 {

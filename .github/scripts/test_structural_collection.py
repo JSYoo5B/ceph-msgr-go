@@ -31,9 +31,9 @@ class CollectionTests(unittest.TestCase):
             run("git", "init", "-q")
             shutil.copytree(ROOT / "tools/quality", root / "tools/quality")
             (root / "go.mod").write_text("module example.invalid/quality\n\ngo 1.24.0\n")
-            (root / "cephmsgr").mkdir()
-            source = root / "cephmsgr/owner.go"
-            source.write_text("package cephmsgr\n\ntype Owner struct { Value int }\n")
+            (root / "daemon").mkdir()
+            source = root / "daemon/owner.go"
+            source.write_text("package daemon\n\ntype Owner struct { Value int }\n")
             run("git", "add", ".")
             run("git", "-c", "commit.gpgsign=false", "commit", "-qm", "Baseline")
             base = run("git", "rev-parse", "HEAD")
@@ -52,8 +52,8 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(len(delta["changed_owners"]), 1)
             self.assertEqual(delta["changed_owners"][0]["delta"]["exported_methods"], 1)
             self.assertIn("Changed owners", (output / "summary.md").read_text())
-            (root / "cephmsgr/owner_test.go").write_text("package cephmsgr\n")
-            run("git", "add", "cephmsgr/owner_test.go")
+            (root / "daemon/owner_test.go").write_text("package daemon\n")
+            run("git", "add", "daemon/owner_test.go")
             run("git", "-c", "commit.gpgsign=false", "commit", "-qm", "Test only")
             test_head = run("git", "rev-parse", "HEAD")
             result = run("python3", str(ROOT / ".github/scripts/structural_review.py"),

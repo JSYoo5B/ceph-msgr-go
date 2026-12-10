@@ -6,29 +6,30 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativeSparseRead struct {
-	Commit  string               `json:"source_commit"`
-	Object  string               `json:"object"`
-	Code    int32                `json:"code"`
-	Offset  uint64               `json:"offset"`
-	Length  uint64               `json:"length"`
-	Snap    *uint64              `json:"snap"`
-	Extents []cephmsgr.OSDExtent `json:"extents"`
-	Data    []byte               `json:"data"`
-	Version uint64               `json:"version"`
-	Before  omapNativeSnapshot   `json:"before"`
-	After   omapNativeSnapshot   `json:"after"`
-	Exact   bool                 `json:"native_same_range"`
+	Commit  string             `json:"source_commit"`
+	Object  string             `json:"object"`
+	Code    int32              `json:"code"`
+	Offset  uint64             `json:"offset"`
+	Length  uint64             `json:"length"`
+	Snap    *uint64            `json:"snap"`
+	Extents []osd.Extent       `json:"extents"`
+	Data    []byte             `json:"data"`
+	Version uint64             `json:"version"`
+	Before  omapNativeSnapshot `json:"before"`
+	After   omapNativeSnapshot `json:"after"`
+	Exact   bool               `json:"native_same_range"`
 }
 
 func sparseReadOracle(t *testing.T, ctx context.Context, name string, offset, length uint64) nativeSparseRead {
@@ -104,7 +105,7 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 	}
 	main, sparse, absent := owned.Objects[0], owned.Objects[1], owned.Objects[2]
 	routes := map[string]osdFixtureOracle{}
-	connections := map[string]*cephmsgr.OSDConnection{}
+	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -118,14 +119,14 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 	// Explicit consumer-side writes create an owned sparse object. Allocation
 	// granularity differs between BlueStore and MemStore; native sparse-read decides
 	// the expected map for the active store.
-	write := cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: 8192, Length: 4, Data: []byte{0, 255, 66, 10}}
-	if reply, err := connections[sparse].Request(ctx, osdObjectRequest(routes[sparse], write)); err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	write := osd.Operation{Code: osd.Write, Offset: 8192, Length: 4, Data: []byte{0, 255, 66, 10}}
+	if reply, err := connections[sparse].Request(ctx, osdObjectRequest(routes[sparse], write)); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("owned sparse object write", reply, err)
 	}
 	type receipt struct {
-		Name   string            `json:"name"`
-		Native nativeSparseRead  `json:"native"`
-		Go     cephmsgr.OSDReply `json:"go_reply"`
+		Name   string           `json:"name"`
+		Native nativeSparseRead `json:"native"`
+		Go     osd.Reply        `json:"go_reply"`
 	}
 	var evidence []receipt
 	defer func() {
@@ -153,11 +154,11 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := sparseReadOracle(t, ctx, tc.object, tc.offset, tc.length)
-			op := cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Offset: tc.offset, Length: tc.length, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: 32768}}
+			op := osd.Operation{Code: osd.SparseRead, Offset: tc.offset, Length: tc.length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 32768}}
 			reply, err := connections[tc.object].Request(ctx, osdObjectRequest(routes[tc.object], op))
 			evidence = append(evidence, receipt{tc.name, native, reply})
 			if native.Code < 0 {
-				var server *cephmsgr.OSDError
+				var server *osd.Error
 				if !errors.As(err, &server) || server.Code != native.Code || reply.Code != native.Code || len(reply.RawData) != 0 {
 					t.Fatal("native SPARSE_READ server error differs", native, reply, err)
 				}
@@ -196,16 +197,16 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 		// A separately authenticated client supplies an independent session.
 		options := integrationOptions(t)
 		options.EnableOSD = true
-		independent, err := cephmsgr.Dial(ctx, options)
+		independent, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer independent.Close()
 		limited := mutationConnection(t, independent, ctx, routes[main])
 		defer limited.Close()
-		op := cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Length: 32, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: 8}}
+		op := osd.Operation{Code: osd.SparseRead, Length: 32, SparseRead: osd.SparseReadInput{MaxOutputBytes: 8}}
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], op))
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 8 {
 			t.Fatal("SPARSE_READ budget did not preserve submitted reply", reply, err)
 		}

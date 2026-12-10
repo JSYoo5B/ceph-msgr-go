@@ -1,4 +1,4 @@
-// Package client holds the client core of a cephmsgr.Client: the MON session
+// Package client holds the client core of a control.Client: the MON session
 // admitted by Dial and kept current across MON failover and ticket renewal,
 // the CephX state and authentication epochs, the MonMap and MgrMap, the active
 // MGR session opened on demand, the reconnect and renewal supervisor, and the
@@ -13,17 +13,18 @@
 // their kind's state, derive their context from Core.Ctx and attach their
 // sessions with Attach, so Close reaches them without the core naming them.
 //
-// The package does not import cephmsgr. The public vocabulary (Key,
-// ConnectionMode, Command, Result, CommandError, OutcomeUnknownError,
-// ErrClosed, ErrLimitExceeded and the other exported errors) has its one home
-// in cephmsgr; see the cephmsgr package documentation. The core works with
-// the internal values those names denote: it returns session.ErrClosed, the
-// value of cephmsgr.ErrClosed, and the owner passes the public sentinels it
-// must return, such as cephmsgr.ErrManagerChanged, in Config.
+// The package imports neither client/control nor a daemon package. The public
+// vocabulary it works with (Key, Command, Result and CommandError in package
+// ceph; ConnectionMode, OutcomeUnknownError, ErrClosed and ErrLimitExceeded in
+// package messenger) is imported from those packages, and the owner passes
+// the sentinels of its own API that the core must return, such as
+// control.ErrManagerChanged, in Config.
 //
-// Packages of this module obtain the core of a *cephmsgr.Client through Of;
-// the accessor is installed by cephmsgr and, being internal, unreachable from
-// other modules.
+// Packages of this module obtain the core of a *control.Client through Of and
+// its resolved options through OptionsOf; package control installs the
+// accessor, which, being internal, is unreachable from other modules.
+// WatchOf describes the registration of a MON watch stream for the native
+// tests that follow one across MON changes.
 //
 // Mu guards the core's mutable state and the state registered kinds keep
 // beside it, so one critical section can check the MON session, the

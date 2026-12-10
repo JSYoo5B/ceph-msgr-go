@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephOSDSparseReadCompoundReplicaReadIntegration sends the SPARSE_READ
@@ -93,13 +94,13 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	// routes[name][osd] is the native route of name to one acting member.
 	routes := map[string]map[int32]osdFixtureOracle{}
 	primaries := map[string]osdFixtureOracle{}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	connect := func(route osdFixtureOracle) *cephmsgr.OSDConnection {
+	connect := func(route osdFixtureOracle) *osd.Connection {
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
@@ -126,7 +127,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	}
 	place()
 	// request targets one member; the placement still names the PG's primary.
-	request := func(route osdFixtureOracle, configure func(*cephmsgr.OSDRequest), ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	request := func(route osdFixtureOracle, configure func(*osd.Request), ops ...osd.Operation) osd.Request {
 		r := pools.request(route, ops...)
 		if r.Placement != nil {
 			r.Placement.Primary = route.PrimaryID
@@ -136,23 +137,23 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		}
 		return r
 	}
-	send := func(route osdFixtureOracle, configure func(*cephmsgr.OSDRequest), ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+	send := func(route osdFixtureOracle, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		return connect(route).Request(ctx, request(route, configure, ops...))
 	}
 	tick := uint32(0)
-	write := func(route osdFixtureOracle, op cephmsgr.OSDOperation) {
+	write := func(route osdFixtureOracle, op osd.Operation) {
 		t.Helper()
 		tick++
-		reply, err := send(route, func(r *cephmsgr.OSDRequest) {
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700011000 + tick, Nanoseconds: tick}
+		reply, err := send(route, func(r *osd.Request) {
+			r.ModificationTime = osd.Time{Seconds: 1700011000 + tick, Nanoseconds: tick}
 		}, op)
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("owned replica compound write", route.Name, reply.Code, err)
 		}
 	}
-	data := func(offset uint64, label byte, n int) cephmsgr.OSDOperation {
+	data := func(offset uint64, label byte, n int) osd.Operation {
 		b := bytes.Repeat([]byte{label, 0, 255, byte(offset >> 12)}, (n+3)/4)[:n]
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: offset, Length: uint64(n), Data: b}
+		return osd.Operation{Code: osd.Write, Offset: offset, Length: uint64(n), Data: b}
 	}
 	// Before the snapshot: holes between three allocated ranges on the clone
 	// object, a dense head and one range on the unchanged object.
@@ -192,10 +193,10 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 			}
 		}
 		tick++
-		reply, err := send(fillers[pgid], func(r *cephmsgr.OSDRequest) {
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700011000 + tick}
-		}, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 6, Data: []byte("filler")})
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		reply, err := send(fillers[pgid], func(r *osd.Request) {
+			r.ModificationTime = osd.Time{Seconds: 1700011000 + tick}
+		}, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("PG committed-point filler write", pgid, reply.Code, err)
 		}
 	}
@@ -211,14 +212,14 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	}
 	settle(t)
 
-	sr := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Offset: offset, Length: length, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
+	sr := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.SparseRead, Offset: offset, Length: length, SparseRead: osd.SparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
 	}
-	rd := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: offset, Length: length}
+	rd := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.Read, Offset: offset, Length: length}
 	}
-	hint := func(op cephmsgr.OSDOperation, flags uint32) cephmsgr.OSDOperation {
-		op.Flags = cephmsgr.OSDOperationFlags(flags)
+	hint := func(op osd.Operation, flags uint32) osd.Operation {
+		op.Flags = osd.OperationFlags(flags)
 		return op
 	}
 	const (
@@ -226,35 +227,35 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	)
 	flags := []struct {
 		name string
-		set  func(*cephmsgr.OSDRequest)
+		set  func(*osd.Request)
 	}{
-		{"balance", func(r *cephmsgr.OSDRequest) { r.BalanceReads = true }},
-		{"localize", func(r *cephmsgr.OSDRequest) { r.LocalizeReads = true }},
+		{"balance", func(r *osd.Request) { r.BalanceReads = true }},
+		{"localize", func(r *osd.Request) { r.LocalizeReads = true }},
 	}
-	librbd := []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}
-	fadvise := []cephmsgr.OSDOperation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}
+	librbd := []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}
+	fadvise := []osd.Operation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}
 	type cell struct {
 		name, object string
 		snap         uint64
 		// observe names the native observation the snap id resolves to: the
 		// pool snapshot, or the head.
 		observe string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.Operation
 	}
 	cells := []cell{
 		{"head-librbd-mixed", clone, 0, "", librbd},
 		{"head-fadvise-each", clone, 0, "", fadvise},
-		{"head-unchanged", unchanged, 0, "", []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
+		{"head-unchanged", unchanged, 0, "", []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
 		{"snap-clone-librbd-mixed", clone, snap.SnapID, snapName, librbd},
-		{"snap-clone-size-clips", clone, snap.SnapID, snapName, []cephmsgr.OSDOperation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
-		{"snap-unchanged-resolves-head", unchanged, snap.SnapID, snapName, []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
+		{"snap-clone-size-clips", clone, snap.SnapID, snapName, []osd.Operation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
+		{"snap-unchanged-resolves-head", unchanged, snap.SnapID, snapName, []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
 		{"snap-above-seq-resolves-head", clone, snap.SnapID + 1000, "", librbd},
 	}
 	// check sends one cell with one flag to one member and compares it with
 	// the native model.
-	check := func(t *testing.T, tc cell, route osdFixtureOracle, flag func(*cephmsgr.OSDRequest), native poolSparseMap) {
+	check := func(t *testing.T, tc cell, route osdFixtureOracle, flag func(*osd.Request), native poolSparseMap) {
 		t.Helper()
-		at := func(r *cephmsgr.OSDRequest) {
+		at := func(r *osd.Request) {
 			flag(r)
 			r.ReadSnapshot = tc.snap
 		}
@@ -273,7 +274,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 			if got.Code != op.Code || got.Flags != uint32(op.Flags) || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 				t.Fatal("per-op union/result differs from the native model", route.ID, i, got.Code, got.Length, length, got.Result)
 			}
-			if op.Code == cephmsgr.OSDRead {
+			if op.Code == osd.Read {
 				if !bytes.Equal(got.Data, want) {
 					t.Fatal("READ bytes differ from native bytes", route.ID, i)
 				}
@@ -293,11 +294,11 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		}
 	}
 	// bounced requires a replica's -EAGAIN before any operation ran.
-	bounced := func(t *testing.T, tc cell, route osdFixtureOracle, flag func(*cephmsgr.OSDRequest)) {
+	bounced := func(t *testing.T, tc cell, route osdFixtureOracle, flag func(*osd.Request)) {
 		t.Helper()
-		reply, err := send(route, func(r *cephmsgr.OSDRequest) { flag(r); r.ReadSnapshot = tc.snap }, tc.ops...)
-		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		reply, err := send(route, func(r *osd.Request) { flag(r); r.ReadSnapshot = tc.snap }, tc.ops...)
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || reply.RetryAttempt != 0 || len(reply.RawData) != 0 || len(reply.Operations) != len(tc.ops) || reply.Submission.Transaction == 0 {
 			t.Fatalf("osd.%d %s: expected a known -EAGAIN reply at attempt 0, got code %d: %v", route.ID, tc.name, reply.Code, err)
 		}
@@ -342,13 +343,13 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		if native.Code != -2 || headBefore[created].SparseMap.Code != 0 {
 			t.Fatal("independent native absence at the snapshot not observed", native.Code)
 		}
-		ops := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
+		ops := []osd.Operation{sr(0, 8), rd(0, 8), sr(8, 8)}
 		for _, id := range primaries[created].Acting {
 			for _, flag := range flags {
 				route := routes[created][id]
-				reply, err := send(route, func(r *cephmsgr.OSDRequest) { flag.set(r); r.ReadSnapshot = snap.SnapID }, ops...)
-				var remote *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				reply, err := send(route, func(r *osd.Request) { flag.set(r); r.ReadSnapshot = snap.SnapID }, ops...)
+				var remote *osd.Error
+				var unknown *messenger.OutcomeUnknownError
 				if errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(ops) {
 					t.Fatal("snapshot-absent replica compound differs from native ENOENT", id, flag.name, reply.Code, err)
 				}
@@ -373,7 +374,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 			t.Fatal("native head did not change with the bouncing write")
 		}
 		head := cell{"bounce-head", clone, 0, "", librbd}
-		clipped := cell{"bounce-head-eof", clone, 0, "", []cephmsgr.OSDOperation{sr(0x24000, 0x10000), rd(0x30000, 16)}}
+		clipped := cell{"bounce-head-eof", clone, 0, "", []osd.Operation{sr(0x24000, 0x10000), rd(0x30000, 16)}}
 		atSnap := cell{"bounce-snap-clone", clone, snap.SnapID, snapName, librbd}
 		for _, id := range primaries[clone].Acting {
 			route := routes[clone][id]
@@ -417,7 +418,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		independent, err := cephmsgr.Dial(ctx, options)
+		independent, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -428,11 +429,11 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		callCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()
 		reply, err := separate.Request(callCtx, r)
-		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
 		if isReplicatedPGFixtureProfile() {
 			// The placement names another primary: refused before submission.
-			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) {
+			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) {
 				t.Fatal("a flagless compound to a replica was transmitted", reply.Submission, err)
 			}
 			return
@@ -444,33 +445,33 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		}
 	})
 	t.Run("refused-shapes-not-sent", func(t *testing.T) {
-		balance := func(r *cephmsgr.OSDRequest) { r.BalanceReads = true }
-		baseline := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8)}
+		balance := func(r *osd.Request) { r.BalanceReads = true }
+		baseline := []osd.Operation{sr(0, 8), rd(0, 8)}
 		first, err := send(replica, balance, baseline...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for name, tc := range map[string]struct {
-			configure func(*cephmsgr.OSDRequest)
-			ops       []cephmsgr.OSDOperation
+			configure func(*osd.Request)
+			ops       []osd.Operation
 		}{
-			"snapdir": {func(r *cephmsgr.OSDRequest) { balance(r); r.ReadSnapshot = ^uint64(0) }, baseline},
-			"snapcontext": {func(r *cephmsgr.OSDRequest) {
+			"snapdir": {func(r *osd.Request) { balance(r); r.ReadSnapshot = ^uint64(0) }, baseline},
+			"snapcontext": {func(r *osd.Request) {
 				balance(r)
 				r.ReadSnapshot = snap.SnapID
-				r.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap.SnapID, Snapshots: []uint64{snap.SnapID}}
+				r.SnapContext = osd.SnapContext{Sequence: snap.SnapID, Snapshots: []uint64{snap.SnapID}}
 			}, baseline},
-			"retry":   {func(r *cephmsgr.OSDRequest) { balance(r); r.RetryAttempt = 1 }, baseline},
-			"failok":  {balance, []cephmsgr.OSDOperation{hint(sr(0, 8), uint32(cephmsgr.OSDFailOK)), rd(0, 8)}},
-			"stat":    {balance, []cephmsgr.OSDOperation{sr(0, 8), {Code: cephmsgr.OSDStat}}},
-			"mapext":  {func(r *cephmsgr.OSDRequest) { r.LocalizeReads = true }, []cephmsgr.OSDOperation{{Code: cephmsgr.OSDMapExt, Length: 8, MapExt: cephmsgr.OSDMapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
-			"isdirty": {balance, []cephmsgr.OSDOperation{sr(0, 8), {Code: cephmsgr.OSDIsdirty}}},
-			"write":   {balance, []cephmsgr.OSDOperation{sr(0, 8), {Code: cephmsgr.OSDWrite, Length: 1, Data: []byte{1}}}},
+			"retry":   {func(r *osd.Request) { balance(r); r.RetryAttempt = 1 }, baseline},
+			"failok":  {balance, []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
+			"stat":    {balance, []osd.Operation{sr(0, 8), {Code: osd.Stat}}},
+			"mapext":  {func(r *osd.Request) { r.LocalizeReads = true }, []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
+			"isdirty": {balance, []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
+			"write":   {balance, []osd.Operation{sr(0, 8), {Code: osd.Write, Length: 1, Data: []byte{1}}}},
 		} {
 			reply, err := send(replica, tc.configure, tc.ops...)
-			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
-			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
+			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
 				t.Fatal("unreviewed replica compound was transmitted", name, reply.Submission, err)
 			}
 		}

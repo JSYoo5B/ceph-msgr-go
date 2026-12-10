@@ -3,10 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -21,14 +22,14 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 	options.ConnectTimeout = 2 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
 	seedFault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate log recovery client", err)
 	}
 	t.Cleanup(func() { c.Close() })
 	// Use retained fixture history rather than assuming asynchronous local
 	// registration has already reached MON before the first once-only append.
-	stream, err := c.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: 1})
+	stream, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,17 +38,17 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 		t.Fatal("prepare MGR alongside MON logs", err)
 	}
 	initial := c.Snapshot()
-	if initial.FSID == "" || initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
+	if initial.FSID == (ceph.FSID{}) || initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
 		t.Fatal("log recovery did not establish healthy MON/MGR sessions", initial)
 	}
-	identity := func(state cephmsgr.State) {
+	identity := func(state control.State) {
 		t.Helper()
 		if state.GlobalID != initial.GlobalID || state.FSID != initial.FSID || state.AuthRejection != nil || state.Closed || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
 			t.Fatal("log recovery lost authenticated identity", state)
 		}
 	}
 	var last uint64
-	observe := func(label string, producer *cephmsgr.Client) {
+	observe := func(label string, producer *control.Client) {
 		t.Helper()
 		text := fmt.Sprintf("ceph-msgr-log-recovery-%s-%d", label, time.Now().UnixNano())
 		publishLogOnce(t, ctx, producer, text)
@@ -71,7 +72,7 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 			deadline = previous.MgrTicket.Expires
 		}
 		renewal, stop := context.WithDeadline(ctx, deadline)
-		state := waitClientState(t, c, renewal, func(s cephmsgr.State) bool {
+		state := waitClientState(t, c, renewal, func(s control.State) bool {
 			identity(s)
 			return s.Monitor.Ready && s.Manager.Ready && s.Manager.Available && s.AuthTicket.Expires.After(previous.AuthTicket.Expires) && s.MgrTicket.Expires.After(previous.MgrTicket.Expires)
 		})
@@ -93,7 +94,7 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 	if err := seedFault.interrupt(); err != nil {
 		t.Fatal("inject client MON TCP connection loss", err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		identity(s)
 		_, peerRole, err := testcluster.SplitPeer(s.Monitor.Endpoint)
 		return s.Monitor.Ready && err == nil && (peerRole == "mon.b" || peerRole == "mon.c")
@@ -102,7 +103,7 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 	// This independent producer connects directly to the admitted learned MON.
 	observerOptions := integrationOptions(t)
 	observerOptions.Monitors = []string{recovered.Monitor.Endpoint}
-	observer, err := cephmsgr.Dial(ctx, observerOptions)
+	observer, err := control.Dial(ctx, observerOptions)
 	if err != nil {
 		t.Fatal("authenticate independent log producer at the learned MON", err)
 	}

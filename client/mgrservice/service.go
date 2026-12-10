@@ -1,30 +1,33 @@
 // Package mgrservice registers a CLIENT as a service daemon with the active
 // MGR (MMgrOpen, MMgrUpdate, MMgrReport and MMgrClose) on a connection of
 // its own, beside the client's ordinary MON and MGR sessions. Registration
-// is opt-in through cephmsgr.Options.EnableMgrService.
+// is opt-in through control.Options.EnableMgrService.
 package mgrservice
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MaxServices bounds the service registrations one client holds open.
 const MaxServices = 16
 
 var (
-	// ErrDisabled means cephmsgr.Options.EnableMgrService was not set.
+	// ErrDisabled means control.Options.EnableMgrService was not set.
 	ErrDisabled = errors.New("ceph: MGR service registration requires Options.EnableMgrService")
 	// ErrExists means this client already holds a registration for the
 	// same service and daemon name, or MaxServices are open. Nothing was sent.
@@ -94,10 +97,10 @@ type Service struct {
 	options Options
 	key     serviceKey
 	binding client.ManagerBinding
-	s       *session.Session
+	s       *messenger.Session
 
 	mu         sync.Mutex
-	configure  cephmsgr.MgrServiceConfigure
+	configure  Configure
 	configured chan struct{} // closed on the first configure push
 	periodWake chan struct{}
 	closeAck   chan struct{}
@@ -116,12 +119,12 @@ type Service struct {
 // ending it after a handle is returned does not affect the handle. After the
 // open is queued, cancellation or failure returns ErrOutcomeUnknown,
 // and the MGR may have registered the daemon.
-func Open(ctx context.Context, owner *cephmsgr.Client, options Options) (*Service, error) {
+func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
 	if !c.Config.EnableMgrService {
 		return nil, ErrDisabled
 	}
-	open, err := msgr.MgrOpen(options.Service, options.Daemon, options.Metadata, options.Status)
+	open, err := mgr.MgrOpen(options.Service, options.Daemon, options.Metadata, options.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +167,7 @@ func reserveService(c *client.Core, svc *Service) error {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	if c.Closed {
-		return cephmsgr.ErrClosed
+		return messenger.ErrClosed
 	}
 	services := &registry(c).services
 	if services.Get(svc.key) != nil || services.Len() >= MaxServices {
@@ -180,13 +183,13 @@ func reserveService(c *client.Core, svc *Service) error {
 // Admission therefore shares Close's critical section: either the workers are
 // owned before Close begins to wait, or the client is already closed and no
 // worker starts. In the second case nothing was queued for the MGR, so the
-// open fails as a known local cephmsgr.ErrClosed and the reserved identity is released.
+// open fails as a known local messenger.ErrClosed and the reserved identity is released.
 func startServiceWorkers(c *client.Core, svc *Service) error {
 	c.Mu.Lock()
 	if c.Closed {
 		c.Mu.Unlock()
-		svc.fail(cephmsgr.ErrClosed)
-		return cephmsgr.ErrClosed
+		svc.fail(messenger.ErrClosed)
+		return messenger.ErrClosed
 	}
 	c.WG.Add(2)
 	c.Mu.Unlock()
@@ -226,10 +229,10 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-c.Ctx.Done():
-				return cephmsgr.ErrClosed
+				return messenger.ErrClosed
 			}
 		}
-		authorizer, err := auth.Authorizer(cephx.ServiceMgr)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
 		if errors.Is(err, cephx.ErrTicket) {
 			c.WakeMonitor()
 			select {
@@ -238,7 +241,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-c.Ctx.Done():
-				return cephmsgr.ErrClosed
+				return messenger.ErrClosed
 			}
 		}
 		if err != nil {
@@ -247,7 +250,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
 			linked, release := c.LinkedContext(ctx)
-			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, session.ServiceAuth{Authorizer: authorizer})
+			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, policy.ServiceAuth{Authorizer: authorizer})
 			release()
 			if err != nil {
 				if err := ctx.Err(); err != nil {
@@ -258,8 +261,8 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			}
 			svc.binding = client.BindManager(mapSnapshot, auth.GlobalID)
 			config := c.SessionConfig()
-			config.BeforeWrite = func(msgr.MessageData) error { return beforeWrite(c, svc.binding) }
-			svc.s = session.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
+			config.BeforeWrite = func(message.Message) error { return beforeWrite(c, svc.binding) }
+			svc.s = messenger.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
 			c.Mu.Lock()
 			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || !svc.binding.Matches(c.MgrMap, auth.GlobalID)
 			if !stale {
@@ -267,8 +270,8 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			}
 			c.Mu.Unlock()
 			if stale {
-				svc.s.Fail(cephmsgr.ErrManagerChanged)
-				return cephmsgr.ErrManagerChanged
+				svc.s.Fail(control.ErrManagerChanged)
+				return control.ErrManagerChanged
 			}
 			return nil
 		}
@@ -283,11 +286,11 @@ func beforeWrite(c *client.Core, b client.ManagerBinding) error {
 	defer c.Mu.Unlock()
 	switch {
 	case c.Closed:
-		return cephmsgr.ErrClosed
+		return messenger.ErrClosed
 	case c.AuthErr != nil:
 		return c.AuthErr
 	case !b.Matches(c.MgrMap, c.Auth.GlobalID):
-		return cephmsgr.ErrManagerChanged
+		return control.ErrManagerChanged
 	}
 	return nil
 }
@@ -302,7 +305,7 @@ func (s *Service) watchBinding() {
 		ok := s.c.Closed || s.binding.Matches(s.c.MgrMap, s.c.Auth.GlobalID)
 		s.c.Mu.Unlock()
 		if !ok {
-			s.fail(cephmsgr.ErrManagerChanged)
+			s.fail(control.ErrManagerChanged)
 			return
 		}
 		select {
@@ -315,15 +318,15 @@ func (s *Service) watchBinding() {
 	}
 }
 
-func (s *Service) onMessage(m msgr.MessageData) error {
+func (s *Service) onMessage(m message.Message) error {
 	switch m.Type {
-	case msgr.MgrConfigureMessage:
-		cfg, err := msgr.DecodeMgrConfigure(m, s.c.Config.MaxFrameSize)
+	case ceph.MgrConfigureMessage:
+		cfg, err := mgr.DecodeMgrConfigure(m, s.c.Config.MaxFrameSize)
 		if err != nil {
 			return err
 		}
 		s.mu.Lock()
-		s.configure = cephmsgr.MgrServiceConfigure{StatsPeriod: time.Duration(cfg.StatsPeriod) * time.Second, StatsThreshold: cfg.StatsThreshold, Extension: cfg.Extension}
+		s.configure = Configure{StatsPeriod: time.Duration(cfg.StatsPeriod) * time.Second, StatsThreshold: cfg.StatsThreshold, Extension: cfg.Extension}
 		select {
 		case <-s.configured:
 		default:
@@ -334,8 +337,8 @@ func (s *Service) onMessage(m msgr.MessageData) error {
 		case s.periodWake <- struct{}{}:
 		default:
 		}
-	case msgr.MgrCloseMessage:
-		service, daemon, err := msgr.DecodeMgrClose(m, s.c.Config.MaxFrameSize)
+	case ceph.MgrCloseMessage:
+		service, daemon, err := mgr.DecodeMgrClose(m, s.c.Config.MaxFrameSize)
 		if err != nil {
 			return err
 		}
@@ -382,7 +385,7 @@ func (s *Service) beaconLoop() {
 			}
 		case <-tick:
 			stop()
-			report, err := msgr.MgrReport(s.options.Service, s.options.Daemon, nil, nil)
+			report, err := mgr.MgrReport(s.options.Service, s.options.Daemon, nil, nil)
 			if err == nil {
 				err = s.queue(s.c.Ctx, report)
 			}
@@ -404,7 +407,7 @@ func (s *Service) beaconLoop() {
 
 // queue enqueues one protocol message in order, unless the handle is closing
 // or failed. ctx governs queue admission only.
-func (s *Service) queue(ctx context.Context, m msgr.MessageData) error {
+func (s *Service) queue(ctx context.Context, m message.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -421,7 +424,7 @@ func (s *Service) queue(ctx context.Context, m msgr.MessageData) error {
 }
 
 // Configure returns the latest statistics configuration pushed by the MGR.
-func (s *Service) Configure() cephmsgr.MgrServiceConfigure {
+func (s *Service) Configure() Configure {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg := s.configure
@@ -433,7 +436,7 @@ func (s *Service) Configure() cephmsgr.MgrServiceConfigure {
 // no reply: success means the message was queued, not that the MGR applied it,
 // and a later session failure leaves that unknown.
 func (s *Service) UpdateMetadata(ctx context.Context, metadata map[string]string) error {
-	m, err := msgr.MgrUpdate(s.options.Service, s.options.Daemon, metadata)
+	m, err := mgr.MgrUpdate(s.options.Service, s.options.Daemon, metadata)
 	if err != nil {
 		return err
 	}
@@ -445,7 +448,7 @@ func (s *Service) UpdateMetadata(ctx context.Context, metadata map[string]string
 // it. It is also a liveness beacon. As with UpdateMetadata, success only means
 // the message was queued.
 func (s *Service) Report(ctx context.Context, status, task map[string]string) error {
-	m, err := msgr.MgrReport(s.options.Service, s.options.Daemon, status, task)
+	m, err := mgr.MgrReport(s.options.Service, s.options.Daemon, status, task)
 	if err != nil {
 		return err
 	}
@@ -522,7 +525,7 @@ func (s *Service) closeOnce(ctx context.Context, failed error) error {
 		s.finish(ErrServiceClosed)
 		return failed
 	}
-	closeMessage, err := msgr.MgrClose(s.options.Service, s.options.Daemon)
+	closeMessage, err := mgr.MgrClose(s.options.Service, s.options.Daemon)
 	if err == nil {
 		err = s.s.SendControl(ctx, closeMessage)
 	}

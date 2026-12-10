@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,9 +19,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The interval between the source read of a multi-chunk COPY_FROM or
@@ -72,12 +72,12 @@ type copyCommitStall struct {
 	Failures []string `json:"failures"`
 }
 
-func commitStall(t *testing.T, ctx context.Context, osd int32, action string) copyCommitStall {
+func commitStall(t *testing.T, ctx context.Context, osdID int32, action string) copyCommitStall {
 	t.Helper()
 	var result struct {
 		Stall copyCommitStall `json:"commit_stall"`
 	}
-	nativePoolResult(t, ctx, "commitstall", map[string]any{"osd": osd, "action": action}, &result)
+	nativePoolResult(t, ctx, "commitstall", map[string]any{"osd": osdID, "action": action}, &result)
 	return result.Stall
 }
 
@@ -276,18 +276,18 @@ var errCopyStopNotCompleted = errors.New("the stop of the armed daemon did not c
 // clears it. A settle that fails records its error, and one that never
 // returns (t.Fatal or FailNow in a readback, runtime.Goexit, a panic) leaves
 // the attempt's mark, so every later cell is refused.
-func (r *copyPrimaryChangeRun) guardCommitStall(gate *copyStallGate, osd int32, stalled *copyStalledCommit) *copyStallGuard {
+func (r *copyPrimaryChangeRun) guardCommitStall(gate *copyStallGate, osdID int32, stalled *copyStalledCommit) *copyStallGuard {
 	t := r.t
 	t.Helper()
-	g := &copyStallGuard{r: r, gate: gate, osd: osd, stalled: stalled}
+	g := &copyStallGuard{r: r, gate: gate, osd: osdID, stalled: stalled}
 	g.restore = func() error {
 		r.recovery.restore(t)
-		if r.recovery.killed[osd] || r.recovery.restarted {
+		if r.recovery.killed[osdID] || r.recovery.restarted {
 			return errors.New("restore did not start it again and republish routing")
 		}
 		return nil
 	}
-	g.show = func(ctx context.Context) copyCommitStall { return commitStall(t, ctx, osd, "show") }
+	g.show = func(ctx context.Context) copyCommitStall { return commitStall(t, ctx, osdID, "show") }
 	t.Cleanup(g.verify)
 	return g
 }
@@ -326,12 +326,12 @@ func (g *copyStallGuard) attempt() {
 // armed daemon. It returns the time before the arm request, before which the
 // stall cannot have started.
 func (g *copyStallGuard) arm() time.Time {
-	r, t, osd, stalled := g.r, g.r.t, g.osd, g.stalled
+	r, t, osdID, stalled := g.r, g.r.t, g.osd, g.stalled
 	t.Helper()
 	g.attempt()
-	stalled.Baseline = commitStall(t, r.ctx, osd, "show")
-	if b := stalled.Baseline; b.OSD != osd || b.Crash != 0 || len(b.Failures) != 0 {
-		t.Fatalf("the commit stall of osd.%d is not unarmed before the test arms it: %+v", osd, b)
+	stalled.Baseline = commitStall(t, r.ctx, osdID, "show")
+	if b := stalled.Baseline; b.OSD != osdID || b.Crash != 0 || len(b.Failures) != 0 {
+		t.Fatalf("the commit stall of osd.%d is not unarmed before the test arms it: %+v", osdID, b)
 	}
 	t.Cleanup(func() {
 		if g.killed || g.stopped {
@@ -342,9 +342,9 @@ func (g *copyStallGuard) arm() time.Time {
 		g.stop(cleanup)
 	})
 	armed := time.Now()
-	stalled.Stall = commitStall(t, r.ctx, osd, "arm")
+	stalled.Stall = commitStall(t, r.ctx, osdID, "arm")
 	if s := stalled.Stall; !s.Armed || !s.Set || s.Crash != 1<<30 || s.Delay != int64(copyCommitStallDelay/time.Second) || len(s.Failures) != 0 {
-		t.Fatalf("the commit stall of osd.%d was not armed: %+v", osd, s)
+		t.Fatalf("the commit stall of osd.%d was not armed: %+v", osdID, s)
 	}
 	return armed
 }
@@ -470,7 +470,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range data {
 		data[i] = byte(i*67 + i>>8 + 37)
 	}
-	write := r.writeSourceHead("source write", 1700010100, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700010100, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -498,8 +498,8 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range written {
 		written[i] = byte(i*71 + i>>9 + 41)
 	}
-	request := r.pools.request(triggerAt, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(written)), Data: written})
-	request.ClientIncarnation, request.ModificationTime = copyStallTriggerIncarnation, cephmsgr.OSDTime{Seconds: 1700010110}
+	request := r.pools.request(triggerAt, osd.Operation{Code: osd.WriteFull, Length: uint64(len(written)), Data: written})
+	request.ClientIncarnation, request.ModificationTime = copyStallTriggerIncarnation, osd.Time{Seconds: 1700010110}
 	blocked := make(chan copyChunkOutcome, 1)
 	call, cancel := context.WithTimeout(ctx, 300*time.Second)
 	t.Cleanup(cancel)
@@ -568,14 +568,14 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	// The replicas applied the final transaction, which renames the
 	// temporary object over the destination. The stalled primary's own
 	// collection is not listed: a listing reads its store.
-	for _, osd := range route.Acting {
-		if osd == primary {
+	for _, osdID := range route.Acting {
+		if osdID == primary {
 			continue
 		}
-		if _, err := checkCopyTemp(copyStaging(t, work, osd, route), osd, route, 0); err != nil {
-			t.Fatalf("replica osd.%d after the final transaction: %v", osd, err)
+		if _, err := checkCopyTemp(copyStaging(t, work, osdID, route), osdID, route, 0); err != nil {
+			t.Fatalf("replica osd.%d after the final transaction: %v", osdID, err)
 		}
-		stalled.Renamed = append(stalled.Renamed, osd)
+		stalled.Renamed = append(stalled.Renamed, osdID)
 	}
 	interval := copyInterval(t, work, 2, r.dest)
 	if err := copyStalledInterval(interval, route); err != nil {
@@ -603,7 +603,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	case <-time.After(60 * time.Second):
 		t.Fatal("the trigger's wait did not end after the primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyStallTriggerIncarnation {
 		t.Fatalf("the trigger did not end as an unknown outcome: %+v %v", lost.reply, lost.err)
 	}
@@ -619,11 +619,11 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	if len(now.Failures) != 0 || now.Crash != stalled.Baseline.Crash || now.Delay != stalled.Baseline.Delay {
 		t.Fatalf("the restarted osd.%d still has a commit stall option: %+v; baseline %+v", primary, now, stalled.Baseline)
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	after := poolObserve(t, ctx, 2, trigger, "", "")
 	stalled.TriggerNative = nativeDigest(after)
@@ -637,7 +637,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 // outcome, the copy executed natively and logged once on the new primary,
 // one explicit resubmission answered from that log, and after recovery the
 // single copy on the original primary (finish).
-func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code cephmsgr.OSDOpcode, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt) {
+func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.Opcode, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	primary := h.route.ID
@@ -647,7 +647,7 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code cephms
 	case <-time.After(60 * time.Second):
 		t.Fatal("the copy's wait did not end after its primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != h.op.TID || lost.reply.Submission.GlobalID != r.gid ||
 		lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != h.route.Epoch {
 		t.Fatalf("lost copy metadata (barrier tid %d): %+v %v", h.op.TID, lost.reply, lost.err)
@@ -660,10 +660,10 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code cephms
 	r.restartedPrimary = true
 	moved := r.waitMoved()
 	receipt.NewPrimary, receipt.MovedEpoch = moved.ID, moved.Epoch
-	for _, osd := range h.route.Acting {
-		if osd != primary {
-			r.waitTempRemoved(osd, moved)
-			receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range h.route.Acting {
+		if osdID != primary {
+			r.waitTempRemoved(osdID, moved)
+			receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 		}
 	}
 
@@ -714,7 +714,7 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code cephms
 // log already holds was answered from the log: the original transaction,
 // attempt 1, one op, 0, and the user version of the copied object, not of a
 // later source.
-func judgeLoggedResubmission(reply cephmsgr.OSDReply, tid, user uint64) error {
+func judgeLoggedResubmission(reply osd.Reply, tid, user uint64) error {
 	if reply.Transaction != tid || reply.RetryAttempt != 1 || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || reply.UserVersion != user {
 		return fmt.Errorf("the resubmission was not answered from the log: tid %d attempt %d code %d ops %d user %d; want tid %d, attempt 1, 0, user %d",
 			reply.Transaction, reply.RetryAttempt, reply.Code, len(reply.Operations), reply.UserVersion, tid, user)
@@ -1003,14 +1003,14 @@ func TestCopyFromPrecommitJudgements(t *testing.T) {
 		t.Fatal("a closed gate admitted a cell:", err)
 	}
 
-	answered := cephmsgr.OSDReply{Transaction: 5, RetryAttempt: 1, UserVersion: 12, Operations: []cephmsgr.OSDOperationResult{{Result: 0}}}
+	answered := osd.Reply{Transaction: 5, RetryAttempt: 1, UserVersion: 12, Operations: []osd.OperationResult{{Result: 0}}}
 	if err := judgeLoggedResubmission(answered, 5, 12); err != nil {
 		t.Fatal(err)
 	}
-	for name, edit := range map[string]func(*cephmsgr.OSDReply){
-		"executed again": func(r *cephmsgr.OSDReply) { r.UserVersion = 14 },
-		"new request":    func(r *cephmsgr.OSDReply) { r.Transaction, r.RetryAttempt = 9, 0 },
-		"refused":        func(r *cephmsgr.OSDReply) { r.Code = -2 },
+	for name, edit := range map[string]func(*osd.Reply){
+		"executed again": func(r *osd.Reply) { r.UserVersion = 14 },
+		"new request":    func(r *osd.Reply) { r.Transaction, r.RetryAttempt = 9, 0 },
+		"refused":        func(r *osd.Reply) { r.Code = -2 },
 	} {
 		r := answered
 		edit(&r)

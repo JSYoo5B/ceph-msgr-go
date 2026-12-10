@@ -3,13 +3,13 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A watch registration is part of the object's replicated state. After its
@@ -26,7 +26,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Skip("primary failover needs three BlueStore replicas")
 	}
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -48,7 +48,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		}
 		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -73,13 +73,13 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Fatalf("expected a healthy three-replica placement: %+v", route)
 	}
 	globalID := c.Snapshot().GlobalID
-	old, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	old, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := requestFor(route)
 	request.ClientIncarnation = 17
-	watch, initial, err := old.WatchObject(ctx, request, cephmsgr.OSDWatchOptions{TimeoutSeconds: 30, RegistrationGeneration: 3})
+	watch, initial, err := old.WatchObject(ctx, request, osd.WatchOptions{TimeoutSeconds: 30, RegistrationGeneration: 3})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -119,7 +119,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: fresh.ID, Address: fresh.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,23 +142,23 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if modern {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	notifier, err := cephmsgr.Dial(ctx, options)
+	notifier, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer notifier.Close()
-	n, err := notifier.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address})
+	n, err := osd.Open(ctx, notifier, osd.Target{ID: fresh.ID, Address: fresh.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload, ack := []byte{0, 0xff, 'f', 'o'}, []byte{1, 0, 'a', 'c', 'k'}
-	pending, _, err := n.NotifyObject(ctx, requestFor(fresh), payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 15})
+	pending, _, err := n.NotifyObject(ctx, requestFor(fresh), payload, osd.WatchOptions{TimeoutSeconds: 15})
 	if err != nil {
 		t.Fatal("notify through the replacement primary", err)
 	}
 	defer pending.Close()
 	event, err := current.Next(ctx)
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() || event.Source.ID != fresh.ID {
+	if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() || event.Source.ID != fresh.ID {
 		t.Fatal("notification after the failover", event, err)
 	}
 	if _, err := current.Acknowledge(ctx, fresh.Epoch, event, ack); err != nil {

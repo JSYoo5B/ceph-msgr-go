@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 type publicLimitConn struct {
@@ -49,7 +50,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate MON with a 256 KiB logical frame bound", err)
 	}
@@ -59,29 +60,29 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 		t.Fatal("limited client did not bootstrap without a MGR connection", initial)
 	}
 	status := []byte(`{"prefix":"status","format":"json"}`)
-	checkStatus := func(result cephmsgr.Result, err error) {
+	checkStatus := func(result ceph.Result, err error) {
 		t.Helper()
 		var reply struct{ FSID string }
-		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &reply) != nil || reply.FSID != initial.FSID {
+		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &reply) != nil || reply.FSID != initial.FSID.String() {
 			t.Fatal("small native status did not preserve server success and cluster identity", result.Code, len(result.Data), err)
 		}
 		if len(result.Data) <= 256 {
 			t.Fatal("native status is too small to exceed the reply bound after command echo", len(result.Data))
 		}
 	}
-	checkStatus(c.MonCommand(ctx, cephmsgr.Command{JSON: status}))
+	checkStatus(c.MonCommand(ctx, ceph.Command{JSON: status}))
 	connections := dials.Load()
 	target := initial.Monitor.Members[0].Name
 	for _, route := range []struct {
 		name  string
-		call  func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call  func(context.Context, ceph.Command) (ceph.Result, error)
 		query []byte
 	}{
 		{"MON command", c.MonCommand, status},
 		{"MGR command", c.MgrCommand, []byte(`{"prefix":"pg stat","format":"json"}`)},
 		{"MON tell", c.MonTell, []byte(`{"prefix":"version","format":"json"}`)},
 		{"MGR tell", c.MgrTell, []byte(`{"prefix":"version","format":"json"}`)},
-		{"named MON tell", func(ctx context.Context, command cephmsgr.Command) (cephmsgr.Result, error) {
+		{"named MON tell", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, target, command)
 		}, []byte(`{"prefix":"version","format":"json"}`)},
 	} {
@@ -92,7 +93,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 					name = "JSON and Input"
 				}
 				t.Run(name, func(t *testing.T) {
-					command := cephmsgr.Command{JSON: bytes.Clone(route.query)}
+					command := ceph.Command{JSON: bytes.Clone(route.query)}
 					excess := limit - 256 + 1 - len(command.JSON)
 					if input {
 						command.Input = make([]byte, excess)
@@ -103,8 +104,8 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 						t.Fatal("outbound limit probe did not exceed only the local estimate")
 					}
 					result, err := route.call(ctx, command)
-					var unknown *cephmsgr.OutcomeUnknownError
-					if !errors.Is(err, cephmsgr.ErrLimitExceeded) || errors.Is(err, cephmsgr.ErrMalformedMessage) || errors.As(err, &unknown) || result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
+					var unknown *messenger.OutcomeUnknownError
+					if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, control.ErrMalformedMessage) || errors.As(err, &unknown) || result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 						t.Fatal("unsent oversized command lost its public limit classification", result.Code, err)
 					}
 					if dials.Load() != connections || c.Snapshot().Manager.Ready {
@@ -124,10 +125,10 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 		t.Fatal("incoming limit probe does not fit the outbound estimate")
 	}
 	before := written.Load()
-	_, err = c.MonCommand(ctx, cephmsgr.Command{JSON: padded})
-	var unknown *cephmsgr.OutcomeUnknownError
-	var server *cephmsgr.CommandError
-	if !errors.Is(err, cephmsgr.ErrLimitExceeded) || !errors.As(err, &unknown) || errors.Is(err, cephmsgr.ErrMalformedMessage) || errors.As(err, &server) {
+	_, err = c.MonCommand(ctx, ceph.Command{JSON: padded})
+	var unknown *messenger.OutcomeUnknownError
+	var server *ceph.CommandError
+	if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.As(err, &unknown) || errors.Is(err, control.ErrMalformedMessage) || errors.As(err, &server) {
 		t.Fatal("valid oversized native reply lost its limit and uncertain outcome", err)
 	}
 	// Readiness recovery submits no command. The following small read is a
@@ -137,7 +138,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 	if err := c.WaitMonReady(ctx); err != nil {
 		t.Fatal("recover the MON after its valid reply exceeded the local bound", err)
 	}
-	checkStatus(c.MonCommand(ctx, cephmsgr.Command{JSON: status}))
+	checkStatus(c.MonCommand(ctx, ceph.Command{JSON: status}))
 	transmitted := written.Load() - before
 	if transmitted < uint64(len(padded)) || transmitted >= 2*uint64(len(padded)) {
 		t.Fatal("write budget does not match one padded request plus recovery controls", transmitted, len(padded))

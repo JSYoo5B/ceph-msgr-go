@@ -5,24 +5,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativePGList struct {
-	Commit    string                    `json:"source_commit"`
-	Pool      uint64                    `json:"pool_id"`
-	PG        uint32                    `json:"pg_seed"`
-	Namespace string                    `json:"namespace"`
-	Entries   []cephmsgr.OSDPGListEntry `json:"entries"`
-	Scope     string                    `json:"scope"`
+	Commit    string            `json:"source_commit"`
+	Pool      uint64            `json:"pool_id"`
+	PG        uint32            `json:"pg_seed"`
+	Namespace string            `json:"namespace"`
+	Entries   []osd.PGListEntry `json:"entries"`
+	Scope     string            `json:"scope"`
 }
 
 func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string) nativePGList {
@@ -48,8 +47,8 @@ func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string
 	}
 	return result
 }
-func sortedPGList(entries []cephmsgr.OSDPGListEntry) []cephmsgr.OSDPGListEntry {
-	result := append([]cephmsgr.OSDPGListEntry{}, entries...)
+func sortedPGList(entries []osd.PGListEntry) []osd.PGListEntry {
+	result := append([]osd.PGListEntry{}, entries...)
 	sort.Slice(result, func(i, j int) bool {
 		a, b := result[i], result[j]
 		if a.Namespace != b.Namespace {
@@ -80,14 +79,14 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
 	prepared := false
-	connections := map[string]*cephmsgr.OSDConnection{}
+	connections := map[string]*osd.Connection{}
 	var nsRoute *osdFixtureOracle
-	var nsConn *cephmsgr.OSDConnection
+	var nsConn *osd.Connection
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 40*time.Second)
 		defer stop()
 		if nsConn != nil {
-			if _, err := nsConn.Request(cleanup, osdObjectRequest(*nsRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})); err != nil {
+			if _, err := nsConn.Request(cleanup, osdObjectRequest(*nsRoute, osd.Operation{Code: osd.Delete})); err != nil {
 				t.Error(err)
 			}
 		}
@@ -111,7 +110,7 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 		routes[name] = route
 		connections[name] = mutationConnection(t, c, ctx, route)
 		if name != owned.Objects[0] {
-			if _, err := connections[name].Request(ctx, osdObjectRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 1, Data: []byte{42}})); err != nil {
+			if _, err := connections[name].Request(ctx, osdObjectRequest(route, osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{42}})); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -119,15 +118,15 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 	namespace := "pg-list-isolated"
 	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": owned.Objects[0], "namespace": namespace}).Placement
 	connection := mutationConnection(t, c, ctx, route)
-	if _, err := connection.Request(ctx, osdObjectRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 2, Data: []byte{0, 255}})); err != nil {
+	if _, err := connection.Request(ctx, osdObjectRequest(route, osd.Operation{Code: osd.WriteFull, Length: 2, Data: []byte{0, 255}})); err != nil {
 		connection.Close()
 		t.Fatal(err)
 	}
 	nsRoute, nsConn = &route, connection
 	type evidence struct {
-		Namespace string                    `json:"namespace"`
-		Native    nativePGList              `json:"native"`
-		Pages     []cephmsgr.OSDPGListReply `json:"go_pages"`
+		Namespace string            `json:"namespace"`
+		Native    nativePGList      `json:"native"`
+		Pages     []osd.PGListReply `json:"go_pages"`
 	}
 	var receipts []evidence
 	defer func() {
@@ -142,7 +141,7 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 	for _, tc := range []struct {
 		name, namespace string
 		route           osdFixtureOracle
-		conn            *cephmsgr.OSDConnection
+		conn            *osd.Connection
 	}{
 		{"default namespace with cursor pages", "", routes[owned.Objects[0]], connections[owned.Objects[0]]},
 		{"explicit isolated namespace", namespace, route, connection},
@@ -150,9 +149,9 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := pgListOracle(t, ctx, tc.route.PG, tc.namespace)
-			request := cephmsgr.OSDPGListRequest{MapEpoch: tc.route.Epoch, PG: cephmsgr.OSDPGListTarget{Pool: uint64(tc.route.Pool), Seed: tc.route.PG, Primary: tc.route.ID}, Namespace: tc.namespace, Count: 1, StartEpoch: tc.route.Epoch, MaxOutputBytes: 8192}
+			request := osd.PGListRequest{MapEpoch: tc.route.Epoch, PG: osd.PGListTarget{Pool: uint64(tc.route.Pool), Seed: tc.route.PG, Primary: tc.route.ID}, Namespace: tc.namespace, Count: 1, StartEpoch: tc.route.Epoch, MaxOutputBytes: 8192}
 			record := evidence{Namespace: tc.namespace, Native: native}
-			var got []cephmsgr.OSDPGListEntry
+			var got []osd.PGListEntry
 			seen := map[string]bool{}
 			for n := 0; n < 128; n++ {
 				reply, err := tc.conn.ListPG(ctx, request)
@@ -192,8 +191,8 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 	}
 	t.Run("wrong explicit primary rejected locally", func(t *testing.T) {
 		target := routes[owned.Objects[0]]
-		reply, err := connections[owned.Objects[0]].ListPG(ctx, cephmsgr.OSDPGListRequest{MapEpoch: target.Epoch, PG: cephmsgr.OSDPGListTarget{Pool: uint64(target.Pool), Seed: target.PG, Primary: target.ID + 100}, Count: 1, MaxOutputBytes: 8192})
-		if !errors.Is(err, cephmsgr.ErrOSDPGListTarget) || reply.Submission.Transaction != 0 {
+		reply, err := connections[owned.Objects[0]].ListPG(ctx, osd.PGListRequest{MapEpoch: target.Epoch, PG: osd.PGListTarget{Pool: uint64(target.Pool), Seed: target.PG, Primary: target.ID + 100}, Count: 1, MaxOutputBytes: 8192})
+		if !errors.Is(err, osd.ErrPGListTarget) || reply.Submission.Transaction != 0 {
 			t.Fatal("invalid PG target submitted", reply, err)
 		}
 	})

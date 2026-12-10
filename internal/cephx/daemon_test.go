@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic, source-shaped checks of the MGR daemon identity. The request
 // layouts follow ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h and
 // CephxClientHandler.cc; native encodings of the rotating reply are checked
-// in internal/msgr against mgr-daemon-native-provenance.json.
+// in internal/proto/mgr against mgr-daemon-native-provenance.json.
 
 func TestMgrDaemonIdentityNamesTheMgrEntity(t *testing.T) {
 	key := rfcKey(t)
@@ -29,7 +30,7 @@ func TestMgrDaemonIdentityNamesTheMgrEntity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EntityType() != 0x10 || c.ID() != "x" || c.Services() != ServiceMon|ServiceOSD|ServiceMDS|ServiceMgr|ServiceAuth {
+	if c.EntityType() != 0x10 || c.ID() != "x" || c.Services() != ceph.EntityTypeMon|ceph.EntityTypeOSD|ceph.EntityTypeMDS|ceph.EntityTypeMgr|ceph.EntityTypeAuth {
 		t.Fatal("daemon identity", c.EntityType(), c.ID(), c.Services())
 	}
 	d := wire.NewDecoder(c.Initial())
@@ -45,7 +46,7 @@ func TestMgrDaemonIdentityNamesTheMgrEntity(t *testing.T) {
 	if _, err := NewClient("client.x", key, MgrDaemonServices); err == nil {
 		t.Fatal("CLIENT accepted the MGR daemon mask")
 	}
-	if _, err := c.Authorizer(ServiceMon); !errors.Is(err, ErrTicket) {
+	if _, err := c.Authorizer(ceph.EntityTypeMon); !errors.Is(err, ErrTicket) {
 		t.Fatal("MON authorizer built", err)
 	}
 }
@@ -92,19 +93,19 @@ func TestRenewalReusesTheHandshakeChallengeAndKeepsGlobalID(t *testing.T) {
 	in := wire.Encoder{}
 	in.U16(0x100)
 	in.U32(0)
-	in.Raw(testTickets(t, key, key, ServiceAuth, nil))
+	in.Raw(testTickets(t, key, key, ceph.EntityTypeAuth, nil))
 	in.Bytes(nil)
-	in.Bytes(testTickets(t, key, key, ServiceMon, nil))
-	before := c.Tickets[ServiceAuth].ReceiptIdentity()
+	in.Bytes(testTickets(t, key, key, ceph.EntityTypeMon, nil))
+	before := c.Tickets[ceph.EntityTypeAuth].ReceiptIdentity()
 	if err := c.FinishRenewal(in.Data); err != nil {
 		t.Fatal(err)
 	}
-	if c.GlobalID != 4242 || c.Tickets[ServiceAuth].ReceiptIdentity() == before || c.Tickets[ServiceMon].ReceiptIdentity() == nil {
+	if c.GlobalID != 4242 || c.Tickets[ceph.EntityTypeAuth].ReceiptIdentity() == before || c.Tickets[ceph.EntityTypeMon].ReceiptIdentity() == nil {
 		t.Fatal("renewal lost the identity or tickets")
 	}
 	// A failed renewal publishes nothing.
-	snapshot := c.Tickets[ServiceAuth].ReceiptIdentity()
-	if err := c.FinishRenewal(in.Data[:len(in.Data)-1]); err == nil || c.Tickets[ServiceAuth].ReceiptIdentity() != snapshot {
+	snapshot := c.Tickets[ceph.EntityTypeAuth].ReceiptIdentity()
+	if err := c.FinishRenewal(in.Data[:len(in.Data)-1]); err == nil || c.Tickets[ceph.EntityTypeAuth].ReceiptIdentity() != snapshot {
 		t.Fatal("truncated renewal accepted or partially published", err)
 	}
 }
@@ -163,7 +164,7 @@ func TestRotatingReplyDecodesAtomicallyAndLooksUpExactIDs(t *testing.T) {
 	if _, err := DecodeRotatingReply(rotatingReply(t, principal, 0, 5, 6, 7), other); err == nil {
 		t.Fatal("decrypted with another principal")
 	}
-	var refused *AuthenticationError
+	var refused *ceph.AuthenticationError
 	if _, err := DecodeRotatingReply(rotatingReply(t, principal, -13, 5), principal); !errors.As(err, &refused) || refused.Code != -13 {
 		t.Fatal("CephX refusal", err)
 	}
@@ -226,7 +227,7 @@ func TestMDSDaemonIdentityNamesTheMDSEntity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EntityType() != 0x02 || c.ID() != "go-a0" || c.Services() != MDSDaemonServices || MDSDaemonServices != ServiceMon|ServiceOSD|ServiceMDS|ServiceMgr|ServiceAuth {
+	if c.EntityType() != 0x02 || c.ID() != "go-a0" || c.Services() != MDSDaemonServices || MDSDaemonServices != ceph.EntityTypeMon|ceph.EntityTypeOSD|ceph.EntityTypeMDS|ceph.EntityTypeMgr|ceph.EntityTypeAuth {
 		t.Fatal("daemon identity", c.EntityType(), c.ID(), c.Services())
 	}
 	d := wire.NewDecoder(c.Initial())
@@ -254,7 +255,7 @@ func TestOSDDaemonIdentityNamesTheOSDEntity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EntityType() != 4 || c.ID() != "12" || c.Services() != ServiceMon|ServiceOSD|ServiceMgr|ServiceAuth {
+	if c.EntityType() != 4 || c.ID() != "12" || c.Services() != ceph.EntityTypeMon|ceph.EntityTypeOSD|ceph.EntityTypeMgr|ceph.EntityTypeAuth {
 		t.Fatal("daemon identity", c.EntityType(), c.ID(), c.Services())
 	}
 	d := wire.NewDecoder(c.Initial())
@@ -262,7 +263,7 @@ func TestOSDDaemonIdentityNamesTheOSDEntity(t *testing.T) {
 		t.Fatal("initial request does not name OSD 12")
 	}
 	assertServiceRequest(t, c, OSDDaemonServices)
-	if _, err := c.Authorizer(ServiceMDS); !errors.Is(err, ErrTicket) {
+	if _, err := c.Authorizer(ceph.EntityTypeMDS); !errors.Is(err, ErrTicket) {
 		t.Fatal("MDS authorizer built for an OSD identity", err)
 	}
 }

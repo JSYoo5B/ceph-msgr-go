@@ -5,11 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The CephX server of an accepting MON (AUTH_MODE_MON), translated from
@@ -25,7 +26,7 @@ import (
 // Handshake (AUTH_REQUEST and AUTH_REQUEST_MORE payloads, Verify):
 //
 //  1. The first payload is u8 mode, which must be AUTH_MODE_MON (10 to 19,
-//     auth/Auth.h; anything else is -EACCES), the EntityName and the u64
+//     auth/Auth.h; anything else is -EACCES), the ceph.EntityName and the u64
 //     global ID the peer claims (0 for a new one). The consumer's
 //     StartSession keeps or assigns the global ID; ErrMonAuthBusy refuses
 //     with -EBUSY, as native does before the first quorum commit of the auth
@@ -153,25 +154,25 @@ type MonKeyServer interface {
 	// StartSession keeps a nonzero global ID or assigns one for zero. An
 	// error refuses the session: ErrMonAuthBusy with -EBUSY, any other with
 	// -EACCES.
-	StartSession(entity EntityName, globalID uint64) (uint64, error)
+	StartSession(entity ceph.EntityName, globalID uint64) (uint64, error)
 	// Entity returns the entity's secrets, or false for an unknown entity.
-	Entity(entity EntityName) (MonEntitySecrets, bool)
+	Entity(entity ceph.EntityName) (MonEntitySecrets, bool)
 	// UsedPendingKey reports that the server fell back to entity's pending
 	// secret because the current one did not match (native
 	// note_used_pending_key in CephxServiceHandler::handle_request). It is
 	// called before the proof made with the pending secret is compared, so
 	// the attempt may still be refused: it is not verified proof, and not a
 	// completed rotation.
-	UsedPendingKey(entity EntityName)
+	UsedPendingKey(entity ceph.EntityName)
 	// ServiceSecret is the current secret of service (CEPH_ENTITY_TYPE).
 	ServiceSecret(service uint32) (MonServiceSecret, bool)
 	// ServiceSecretByID is the secret of service with exactly id.
 	ServiceSecretByID(service uint32, id uint64) (Key, bool)
 	// Caps returns the entity's caps for service, or false when it has no
 	// entry.
-	Caps(entity EntityName, service uint32) (allowAll bool, caps string, ok bool)
+	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating returns the rotating secrets of the entity's service type.
-	Rotating(entity EntityName) (RotatingSecrets, bool)
+	Rotating(entity ceph.EntityName) (RotatingSecrets, bool)
 }
 
 // MonAuthServer runs the AUTH_MODE_MON exchange of one connection and then
@@ -185,7 +186,7 @@ type MonAuthServer struct {
 
 	rounds    int
 	started   bool
-	entity    EntityName
+	entity    ceph.EntityName
 	globalID  uint64
 	status    GlobalIDStatus
 	challenge uint64
@@ -369,7 +370,7 @@ func (s *MonAuthServer) authSessionKey(d *wire.Decoder, secretLength int, handsh
 	if status, reason := s.verifyOldTicket(mayOmit, oldSecretID, oldBlob, &reclaimKey); status != 0 {
 		return s.fail(status, reason)
 	}
-	auth, ok := s.keys.ServiceSecret(ServiceAuth)
+	auth, ok := s.keys.ServiceSecret(ceph.EntityTypeAuth)
 	if !ok {
 		return s.fail(CodeEIO, "no AUTH service secret")
 	}
@@ -385,11 +386,11 @@ func (s *MonAuthServer) authSessionKey(d *wire.Decoder, secretLength int, handsh
 	}
 	e := wire.Encoder{}
 	responseHeader(&e, requestAuthSessionKey, 0)
-	entry := issuedServiceTicket{Service: ServiceAuth, SessionKey: sessionKey, Validity: auth.TTL, Created: now, Blob: blob}
+	entry := issuedServiceTicket{Service: ceph.EntityTypeAuth, SessionKey: sessionKey, Validity: auth.TTL, Created: now, Blob: blob}
 	if err := encodeServiceTicketReply(s.random, &e, used, []issuedServiceTicket{entry}, reclaimKey); err != nil {
 		return s.fail(CodeEIO, "AUTH ticket reply")
 	}
-	allowAll, caps, ok := s.keys.Caps(s.entity, ServiceMon)
+	allowAll, caps, ok := s.keys.Caps(s.entity, ceph.EntityTypeMon)
 	if !ok {
 		return s.fail(CodeEACCES, "no MON caps")
 	}
@@ -449,7 +450,7 @@ func (s *MonAuthServer) serviceTickets(mask uint32, parent issuedTicket, keyType
 // service order; missing counts services without a current secret.
 func (s *MonAuthServer) issue(mask uint32, parent issuedTicket, keyType uint16, now time.Time) (tickets []issuedServiceTicket, missing int, err error) {
 	for service := uint32(1); service != 0 && service <= mask; service <<= 1 {
-		if mask&service == 0 || service == ServiceAuth {
+		if mask&service == 0 || service == ceph.EntityTypeAuth {
 			continue
 		}
 		secret, ok := s.keys.ServiceSecret(service)
@@ -501,7 +502,7 @@ func (s *MonAuthServer) verifyOldTicket(mayOmit bool, secretID uint64, blob []by
 	if len(blob) == 0 {
 		return insecure("reclaim without a ticket")
 	}
-	key, ok := s.keys.ServiceSecretByID(ServiceAuth, secretID)
+	key, ok := s.keys.ServiceSecretByID(ceph.EntityTypeAuth, secretID)
 	if !ok || secretID == allOnesSecretID {
 		return insecure("reclaim with an undecodable ticket")
 	}
@@ -518,8 +519,8 @@ func (s *MonAuthServer) verifyOldTicket(mayOmit bool, secretID uint64, blob []by
 }
 
 func (s *MonAuthServer) principalSessionKey(d *wire.Decoder) ([]byte, int32) {
-	ticket, sessionKey, err := verifyAuthorizerOnce(d, ServiceAuth, func(id uint64) (Key, bool) {
-		return s.keys.ServiceSecretByID(ServiceAuth, id)
+	ticket, sessionKey, err := verifyAuthorizerOnce(d, ceph.EntityTypeAuth, func(id uint64) (Key, bool) {
+		return s.keys.ServiceSecretByID(ceph.EntityTypeAuth, id)
 	})
 	if err != nil {
 		return s.fail(CodeEACCES, "AUTH authorizer refused")
@@ -530,7 +531,7 @@ func (s *MonAuthServer) principalSessionKey(d *wire.Decoder) ([]byte, int32) {
 		return s.fail(CodeEPERM, "undecodable service ticket request")
 	}
 	now := s.now()
-	parent := issuedTicket{Name: EntityName{Type: ticket.EntityType, ID: ticket.EntityID}, GlobalID: ticket.GlobalID,
+	parent := issuedTicket{Name: ceph.EntityName{Type: ticket.EntityType, ID: ticket.EntityID}, GlobalID: ticket.GlobalID,
 		Created: ticket.Created, Expires: ticket.Expires, AllowAll: ticket.AllowAll, Caps: ticket.Caps, Flags: ticket.Flags}
 	tickets, missing, err := s.issue(keys, parent, sessionKey.kind, now)
 	if err != nil {

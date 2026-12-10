@@ -1,4 +1,4 @@
-// Package connect holds the helpers that the client side (cephmsgr.Client and
+// Package connect holds the helpers that the client side (control.Client and
 // the client core in internal/client) and the daemon roles share to reach and
 // authenticate a Ceph peer: monitor seed and dial address forms, the CephX
 // credential snapshots taken before a handshake, the connection-mode mapping,
@@ -6,9 +6,12 @@
 package connect
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"slices"
@@ -17,16 +20,14 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // SeedAddress parses a monitor seed, host:port optionally prefixed with v2:
 // and suffixed with /nonce, into its dial string and the msgr2 address that
 // SERVER_IDENT must match. A hostname seed leaves the address endpoint unset.
-func SeedAddress(seed string) (string, msgr.Address, error) {
-	var a msgr.Address
+func SeedAddress(seed string) (string, ceph.Address, error) {
+	var a ceph.Address
 	a.Type = 2
 	if strings.HasPrefix(seed, "v1:") {
 		return "", a, errors.New("ceph: msgr1 monitor address unsupported")
@@ -59,7 +60,7 @@ func SeedAddress(seed string) (string, msgr.Address, error) {
 
 // DialAddress returns the dial string of a learned wire address, keeping an
 // IPv6 scope ID as the zone.
-func DialAddress(a msgr.Address) string {
+func DialAddress(a ceph.Address) string {
 	ip := a.Endpoint.Addr()
 	if a.ScopeID != 0 && ip.Is6() {
 		ip = ip.WithZone(strconv.FormatUint(uint64(a.ScopeID), 10))
@@ -91,50 +92,13 @@ func InvalidateAuthTickets(auth *cephx.Client) *cephx.Client {
 	return invalidated
 }
 
-// Connection mode values of cephmsgr.ConnectionMode. SessionMode maps them to
-// the session transport modes.
-const (
-	SecureMode uint8 = iota
-	CRCMode
-)
-
-// SessionMode maps a cephmsgr.ConnectionMode value to its session transport
-// mode. An unknown value returns zero.
-func SessionMode(mode uint8) session.ConnectionMode {
-	switch mode {
-	case SecureMode:
-		return session.SecureMode
-	case CRCMode:
-		return session.CRCMode
-	default:
-		return 0
-	}
-}
-
-// ParseFSID parses a nonzero cluster UUID in its canonical 36-character form.
-func ParseFSID(s string) ([16]byte, error) {
-	var id [16]byte
-	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	p, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	if err != nil || len(p) != 16 {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	copy(id[:], p)
-	if id == [16]byte{} {
-		return id, errors.New("ceph: zero FSID")
-	}
-	return id, nil
-}
-
 // ValidateMapMessageHeader checks the message header version of MMonMap and
 // MMgrMap.
-func ValidateMapMessageHeader(m msgr.MessageData) error {
+func ValidateMapMessageHeader(m message.Message) error {
 	// MMonMap and MMgrMap support message header version 1. Their nested map
 	// envelopes have independent versions; a newer compatible header is valid.
-	if (m.Type == msgr.MonMapMessage || m.Type == msgr.MgrMapMessage) && m.CompatVersion > 1 {
-		return fmt.Errorf("%w: map message compatibility version %d: %w", msgr.ErrFrame, m.CompatVersion, wire.ErrVersion)
+	if (m.Type == ceph.MonMapMessage || m.Type == ceph.MgrMapMessage) && m.CompatVersion > 1 {
+		return fmt.Errorf("%w: map message compatibility version %d: %w", message.ErrFrame, m.CompatVersion, wire.ErrVersion)
 	}
 	return nil
 }
@@ -143,7 +107,7 @@ func ValidateMapMessageHeader(m msgr.MessageData) error {
 // SERVER_IDENT must match.
 type MonTarget struct {
 	Endpoint string
-	Address  msgr.Address
+	Address  ceph.Address
 }
 
 // MonTargets returns the seeds, then the learned MonMap addresses. When the
@@ -154,7 +118,7 @@ type MonTarget struct {
 // the reclaim proof age (native Tentacle refuses a reclaim whose rotating AUTH
 // secret expired with -13). The other targets keep their order as fallbacks.
 // Every attempt presents the same GlobalID and current AUTH ticket.
-func MonTargets(seeds []string, learned []msgr.Address, admitted MonTarget, healthy bool) ([]MonTarget, []error) {
+func MonTargets(seeds []string, learned []ceph.Address, admitted MonTarget, healthy bool) ([]MonTarget, []error) {
 	var failures []error
 	targets := make([]MonTarget, 0, len(seeds)+len(learned))
 	for _, seed := range seeds {
@@ -176,4 +140,32 @@ func MonTargets(seeds []string, learned []msgr.Address, admitted MonTarget, heal
 		}
 	}
 	return targets, failures
+}
+
+// Mode is the transport mode an options ConnectionMode selects: zero is
+// messenger.SecureMode, and an unknown value returns zero, which the options
+// checks refuse.
+func Mode(mode messenger.ConnectionMode) messenger.ConnectionMode {
+	switch mode {
+	case 0:
+		return messenger.SecureMode
+	case messenger.SecureMode, messenger.CRCMode:
+		return mode
+	}
+	return 0
+}
+
+// CompressionName renders a negotiated onwire compression method as the
+// public state reports it: "" (none), "snappy", "zstd" or "zlib".
+func CompressionName(method transport.CompressionAlgorithm) string {
+	switch method {
+	case transport.CompAlgSnappy:
+		return "snappy"
+	case transport.CompAlgZstd:
+		return "zstd"
+	case transport.CompAlgZlib:
+		return "zlib"
+	default:
+		return ""
+	}
 }

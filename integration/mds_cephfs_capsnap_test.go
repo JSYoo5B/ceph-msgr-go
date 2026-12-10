@@ -3,11 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"slices"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // These test-only generations restate Client::queue_cap_snap, flush_snaps
@@ -28,8 +28,8 @@ type cephfsCapSnapResubmission struct {
 
 type cephfsCapSnap struct {
 	Ino                                               uint64
-	Context                                           cephmsgr.OSDSnapContext
-	Caps                                              cephmsgr.MDSCaps
+	Context                                           osd.SnapContext
+	Caps                                              mds.Caps
 	Buffered                                          bool
 	WritebackStarted, WritebackCompleted, Sent, Acked time.Time
 	Transaction                                       uint64
@@ -48,7 +48,7 @@ func cloneCephFSCapSnap(s *cephfsCapSnap) cephfsCapSnap {
 	return out
 }
 
-func cloneCephFSCaps(c cephmsgr.MDSCaps) cephmsgr.MDSCaps {
+func cloneCephFSCaps(c mds.Caps) mds.Caps {
 	c.SnapTrace, c.Xattrs, c.Flock = slices.Clone(c.SnapTrace), slices.Clone(c.Xattrs), slices.Clone(c.Flock)
 	c.InlineData = slices.Clone(c.InlineData)
 	c.FscryptAuth, c.FscryptFile = slices.Clone(c.FscryptAuth), slices.Clone(c.FscryptFile)
@@ -57,7 +57,7 @@ func cloneCephFSCaps(c cephmsgr.MDSCaps) cephmsgr.MDSCaps {
 
 // enableCapSnaps is used only by the data acceptance. Other test agents
 // retain their existing clean-cap behavior.
-func (a *cephfsCapAgent) enableCapSnaps(realms map[uint64]cephmsgr.MDSSnapRealm) {
+func (a *cephfsCapAgent) enableCapSnaps(realms map[uint64]mds.SnapRealm) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.capSnaps = map[cephfsFlushSnapKey]*cephfsCapSnap{}
@@ -68,11 +68,11 @@ func (a *cephfsCapAgent) enableCapSnaps(realms map[uint64]cephmsgr.MDSSnapRealm)
 	}
 }
 
-func (a *cephfsCapAgent) oldDirtySnapContextsLocked() map[uint64]cephmsgr.OSDSnapContext {
+func (a *cephfsCapAgent) oldDirtySnapContextsLocked() map[uint64]osd.SnapContext {
 	if a.capSnaps == nil {
 		return nil
 	}
-	old := map[uint64]cephmsgr.OSDSnapContext{}
+	old := map[uint64]osd.SnapContext{}
 	for ino, d := range a.dirty {
 		if d.Dirty == 0 {
 			continue
@@ -91,7 +91,7 @@ func (a *cephfsCapAgent) oldDirtySnapContextsLocked() map[uint64]cephmsgr.OSDSna
 	return old
 }
 
-func (a *cephfsCapAgent) queueChangedCapSnapsLocked(old map[uint64]cephmsgr.OSDSnapContext) {
+func (a *cephfsCapAgent) queueChangedCapSnapsLocked(old map[uint64]osd.SnapContext) {
 	for ino, before := range old {
 		c, d := a.caps[ino], a.dirty[ino]
 		after, err := cephfsSnapContext(a.realms, c.Realm)
@@ -108,14 +108,14 @@ func (a *cephfsCapAgent) queueChangedCapSnapsLocked(old map[uint64]cephmsgr.OSDS
 	}
 }
 
-func (a *cephfsCapAgent) queueCapSnapLocked(c *cephfsCap, d *cephfsDirtyFile, old cephmsgr.OSDSnapContext) error {
+func (a *cephfsCapAgent) queueCapSnapLocked(c *cephfsCap, d *cephfsDirtyFile, old osd.SnapContext) error {
 	key := cephfsFlushSnapKey{c.Ino, old.Sequence}
 	if _, exists := a.capSnaps[key]; exists || d.writing || d.Latch != nil || d.Dirty == 0 || d.Buffered && d.WriteBack == nil {
 		return fmt.Errorf("invalid or duplicate dirty cap snap %d/%d", c.Ino, old.Sequence)
 	}
 	old.Snapshots = slices.Clone(old.Snapshots)
 	a.capSnaps[key] = &cephfsCapSnap{Ino: c.Ino, Context: old, Buffered: d.Buffered, writeBack: d.WriteBack,
-		Caps: cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpFlushSnap, Ino: c.Ino, Realm: c.Realm, MigrateSeq: c.MSeq,
+		Caps: mds.Caps{Op: mds.CapOpFlushSnap, Ino: c.Ino, Realm: c.Realm, MigrateSeq: c.MSeq,
 			Caps: c.Issued, Dirty: d.Dirty, SnapFollows: old.Sequence, UID: c.UID, GID: c.GID, Mode: c.Mode,
 			Size: c.Size, MTime: c.MTime, ATime: c.ATime, CTime: c.CTime, TimeWarpSeq: c.TimeWarpSeq,
 			InlineVersion: c.InlineVersion, BTime: c.BTime, ChangeAttr: c.ChangeAttr, CallerUID: ^uint32(0), CallerGID: ^uint32(0), Files: -1, Subdirs: -1}}
@@ -173,7 +173,7 @@ func (a *cephfsCapAgent) expectFlushSnapLocked(ino, follows, tid uint64, dirty u
 	return nil
 }
 
-func (a *cephfsCapAgent) consumeFlushSnapLocked(m *cephmsgr.MDSCaps, tid uint64, at time.Time) bool {
+func (a *cephfsCapAgent) consumeFlushSnapLocked(m *mds.Caps, tid uint64, at time.Time) bool {
 	key := cephfsFlushSnapKey{m.Ino, m.SnapFollows}
 	expected, ok := a.flushSnaps[key]
 	if !ok || expected.TID != tid || expected.Dirty != m.Dirty {
@@ -268,7 +268,7 @@ func (a *cephfsCapAgent) prepareCapSnaps(ino uint64) error {
 	return nil
 }
 
-func (a *cephfsCapAgent) sendPreparedCapSnap(key cephfsFlushSnapKey, send func(context.Context, cephmsgr.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) sendPreparedCapSnap(key cephfsFlushSnapKey, send func(context.Context, mds.Caps, uint64) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.capSnaps[key]
@@ -309,10 +309,10 @@ func (a *cephfsCapAgent) resubmitCapSnaps(tids []uint64) error {
 	return a.resubmitCapSnapsWith(tids, a.s.Status(), a.s.SendCaps)
 }
 
-func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status cephmsgr.MDSSessionStatus, send func(context.Context, cephmsgr.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status mds.SessionStatus, send func(context.Context, mds.Caps, uint64) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(tids) == 0 || status.State != cephmsgr.MDSSessionOpen || status.ReconnectedFrom == 0 || status.Generation <= status.ReconnectedFrom {
+	if len(tids) == 0 || status.State != mds.SessionOpen || status.ReconnectedFrom == 0 || status.Generation <= status.ReconnectedFrom {
 		return fmt.Errorf("cap-snap resubmission requires a nonempty selection and a new reconnected open session")
 	}
 	selected := make([]*cephfsCapSnap, 0, len(tids))
@@ -336,7 +336,7 @@ func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status cephmsgr.MDS
 		key := cephfsFlushSnapKey{s.Ino, s.Context.Sequence}
 		expected, ok := a.flushSnaps[key]
 		if s.Sent.IsZero() || s.SentGeneration != status.ReconnectedFrom || !s.Acked.IsZero() || s.Error != "" || s.Buffered || s.writeBack != nil || s.WritebackCompleted.IsZero() ||
-			s.Caps.Op != cephmsgr.MDSCapOpFlushSnap || s.Caps.Ino != s.Ino || s.Caps.Dirty == 0 ||
+			s.Caps.Op != mds.CapOpFlushSnap || s.Caps.Ino != s.Ino || s.Caps.Dirty == 0 ||
 			!ok || expected.TID != tid || expected.Dirty != s.Caps.Dirty || s.Caps.SnapFollows != key.Follows || s.Caps.OldestFlushTID == 0 || s.Caps.OldestFlushTID > tid || a.caps[s.Ino] == nil {
 			return fmt.Errorf("cap-snap flush TID %d lacks a successful original admission pending from the lost generation", tid)
 		}
@@ -367,7 +367,7 @@ func (a *cephfsCapAgent) resubmitCapSnapsWith(tids []uint64, status cephmsgr.MDS
 	return nil
 }
 
-func (a *cephfsCapAgent) sendPreparedCapSnapsWith(ino uint64, send func(context.Context, cephmsgr.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) sendPreparedCapSnapsWith(ino uint64, send func(context.Context, mds.Caps, uint64) error) error {
 	for _, key := range a.capSnapKeys(ino) {
 		if err := a.sendPreparedCapSnap(key, send); err != nil {
 			return err
@@ -388,7 +388,7 @@ func (a *cephfsCapAgent) drainCapSnaps(ino uint64) error {
 	return a.drainCapSnapsWith(ino, a.s.SendCaps)
 }
 
-func (a *cephfsCapAgent) drainCapSnapsWith(ino uint64, send func(context.Context, cephmsgr.MDSCaps, uint64) error) error {
+func (a *cephfsCapAgent) drainCapSnapsWith(ino uint64, send func(context.Context, mds.Caps, uint64) error) error {
 	for _, key := range a.capSnapKeys(ino) {
 		if err := a.prepareCapSnap(key); err != nil {
 			return err
@@ -401,12 +401,12 @@ func (a *cephfsCapAgent) drainCapSnapsWith(ino uint64, send func(context.Context
 }
 
 // capSnapContext reads the latest decoded realm graph held by the agent.
-func (a *cephfsCapAgent) capSnapContext(ino uint64) (cephmsgr.OSDSnapContext, error) {
+func (a *cephfsCapAgent) capSnapContext(ino uint64) (osd.SnapContext, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := a.caps[ino]
 	if c == nil {
-		return cephmsgr.OSDSnapContext{}, fmt.Errorf("unknown inode %d", ino)
+		return osd.SnapContext{}, fmt.Errorf("unknown inode %d", ino)
 	}
 	return cephfsSnapContext(a.realms, c.Realm)
 }

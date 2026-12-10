@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Three objects of one PG get a data error injected on a replica and a deep
@@ -58,14 +58,14 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 			break
 		}
 	}
-	r, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: replica, Address: poolPlaceOn(t, ctx, 1, first, "", &replica).Address})
+	r, err := osd.Open(ctx, c, osd.Target{ID: replica, Address: poolPlaceOn(t, ctx, 1, first, "", &replica).Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
 	mon := func(call context.Context, fields map[string]string) error {
 		encoded, _ := json.Marshal(fields)
-		_, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		_, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		return err
 	}
 	if err := mon(ctx, map[string]string{"prefix": "config set", "who": "osd", "name": "bluestore_debug_inject_read_err", "value": "true"}); err != nil {
@@ -81,25 +81,25 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	for _, name := range objects {
 		inject, _ := json.Marshal(map[string]string{"prefix": "injectdataerr", "pool": "ceph-msgr-owned-pool-1", "objname": name})
-		if result, err := r.Command(ctx, cephmsgr.Command{JSON: inject}); err != nil || result.Code != 0 {
+		if result, err := r.Command(ctx, ceph.Command{JSON: inject}); err != nil || result.Code != 0 {
 			t.Fatal("inject a data error on the replica", name, result.Code, err)
 		}
 	}
 	scrub, _ := json.Marshal(map[string]string{"prefix": "pg deep-scrub", "pgid": route.PGID})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: scrub}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: scrub}); err != nil {
 		t.Fatal("deep scrub", err)
 	}
 
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
-	target := cephmsgr.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
-	list := func(interval uint32, after cephmsgr.OSDScrubObject, max uint64) (cephmsgr.OSDInconsistentReply, error) {
-		return o.ListInconsistent(ctx, cephmsgr.OSDInconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, StartAfter: after, MaxReturn: max, MaxOutputBytes: 64 << 10})
+	target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
+	list := func(interval uint32, after osd.ScrubObject, max uint64) (osd.InconsistentReply, error) {
+		return o.ListInconsistent(ctx, osd.InconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, StartAfter: after, MaxReturn: max, MaxOutputBytes: 64 << 10})
 	}
-	var server *cephmsgr.OSDError
-	var all cephmsgr.OSDInconsistentReply
+	var server *osd.Error
+	var all osd.InconsistentReply
 	for deadline := time.Now().Add(150 * time.Second); ; {
-		all, err = list(0, cephmsgr.OSDScrubObject{}, 16)
+		all, err = list(0, osd.ScrubObject{}, 16)
 		if err == nil && len(all.Values) == len(objects) {
 			break
 		}
@@ -127,7 +127,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 	}
 
 	var paged []string
-	after := cephmsgr.OSDScrubObject{}
+	after := osd.ScrubObject{}
 	for page := 0; ; page++ {
 		if page > len(objects) {
 			t.Fatal("paging did not end", paged)
@@ -144,7 +144,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 		}
 		name := nameOf(reply.Values[0])
 		paged = append(paged, name)
-		after = cephmsgr.OSDScrubObject{Name: name, Snap: ^uint64(1)} // CEPH_NOSNAP, the head
+		after = osd.ScrubObject{Name: name, Snap: ^uint64(1)} // CEPH_NOSNAP, the head
 	}
 	n := nativePool(t, ctx, "inconsistent", map[string]any{"pgid": route.PGID})
 	sortedNative := slices.Clone(n.ScrubObjects.Names)

@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type fragmentedRelayWriter struct{ io.Writer }
@@ -22,12 +26,12 @@ func (w fragmentedRelayWriter) Write(p []byte) (int, error) {
 	return w.Writer.Write(p)
 }
 
-func versionRelayReply(tid, handle uint64) msgr.MessageData {
+func versionRelayReply(tid, handle uint64) message.Message {
 	e := wire.Encoder{}
 	e.U64(handle)
 	e.U64(71)
 	e.U64(65)
-	return msgr.MessageData{Type: msgr.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
+	return message.Message{Type: ceph.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
 }
 
 func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
@@ -39,44 +43,44 @@ func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 	relay := newMapVersionRelay()
 	conn := relay.wrap(local, "synthetic-mon:3300")
 	relay.arm()
-	request := msgr.MonGetVersion(41, "osdmap")
+	request := mon.MonGetVersion(41, "osdmap")
 	request.Transaction, request.Sequence = 37, 5
-	banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}
-	keepalive := msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{{1, 2, 3, 4}}}
+	banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
+	keepalive := transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{{1, 2, 3, 4}}}
 	wrongTID, wrongHandle := versionRelayReply(38, 41), versionRelayReply(37, 42)
 	server := make(chan error, 1)
 	go func() {
 		defer peer.Close()
 		var received bytes.Buffer
 		input := io.TeeReader(peer, &received)
-		if _, err := msgr.ReadBanner(input, banner); err != nil {
+		if _, err := transport.ReadBanner(input, banner); err != nil {
 			server <- err
 			return
 		}
 		writer := fragmentedRelayWriter{peer}
-		if err := msgr.WriteFull(writer, banner.Encode()); err != nil {
+		if err := transport.WriteFull(writer, banner.Encode()); err != nil {
 			server <- err
 			return
 		}
-		frame, err := msgr.NewReader(input, mapVersionRelayLimit).Read()
+		frame, err := transport.NewReader(input, mapVersionRelayLimit).Read()
 		if err != nil {
 			server <- err
 			return
 		}
-		message, err := msgr.DecodeMessage(frame)
+		message, err := transport.DecodeMessage(frame)
 		if err != nil || message.Transaction != 37 || message.Sequence != 5 || !bytes.Equal(message.Front, request.Front) {
 			server <- errors.New("fragmented outgoing request changed")
 			return
 		}
 		var expected bytes.Buffer
 		expected.Write(banner.Encode())
-		if err := msgr.NewWriter(&expected, mapVersionRelayLimit).Write(request.Frame()); err != nil || !bytes.Equal(received.Bytes(), expected.Bytes()) {
+		if err := transport.NewWriter(&expected, mapVersionRelayLimit).Write(transport.MessageFrame(request)); err != nil || !bytes.Equal(received.Bytes(), expected.Bytes()) {
 			server <- errors.New("outgoing transcript bytes changed")
 			return
 		}
-		frames := []msgr.Frame{wrongTID.Frame(), wrongHandle.Frame(), versionRelayReply(37, 41).Frame(), keepalive}
+		frames := []transport.Frame{transport.MessageFrame(wrongTID), transport.MessageFrame(wrongHandle), transport.MessageFrame(versionRelayReply(37, 41)), keepalive}
 		for _, frame := range frames {
-			if err := msgr.NewWriter(writer, mapVersionRelayLimit).Write(frame); err != nil {
+			if err := transport.NewWriter(writer, mapVersionRelayLimit).Write(frame); err != nil {
 				server <- err
 				return
 			}
@@ -84,24 +88,24 @@ func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 		server <- nil
 	}()
 	clientWriter := fragmentedRelayWriter{conn}
-	if err := msgr.WriteFull(clientWriter, banner.Encode()); err != nil {
+	if err := transport.WriteFull(clientWriter, banner.Encode()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := msgr.ReadBanner(conn, banner); err != nil {
+	if _, err := transport.ReadBanner(conn, banner); err != nil {
 		t.Fatal(err)
 	}
-	if err := msgr.NewWriter(clientWriter, mapVersionRelayLimit).Write(request.Frame()); err != nil {
+	if err := transport.NewWriter(clientWriter, mapVersionRelayLimit).Write(transport.MessageFrame(request)); err != nil {
 		t.Fatal(err)
 	}
-	reader := msgr.NewReader(conn, mapVersionRelayLimit)
-	for _, expected := range []msgr.Frame{wrongTID.Frame(), wrongHandle.Frame(), keepalive} {
+	reader := transport.NewReader(conn, mapVersionRelayLimit)
+	for _, expected := range []transport.Frame{transport.MessageFrame(wrongTID), transport.MessageFrame(wrongHandle), keepalive} {
 		frame, err := reader.Read()
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got, want bytes.Buffer
-		msgr.NewWriter(&got, mapVersionRelayLimit).Write(frame)
-		msgr.NewWriter(&want, mapVersionRelayLimit).Write(expected)
+		transport.NewWriter(&got, mapVersionRelayLimit).Write(frame)
+		transport.NewWriter(&want, mapVersionRelayLimit).Write(expected)
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {
 			t.Fatal("unrelated receive frame changed or was withheld")
 		}
@@ -147,42 +151,42 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 		if tc.hold {
 			relay.arm()
 		}
-		request := msgr.MonGetVersion(tc.handle, "osdmap")
+		request := mon.MonGetVersion(tc.handle, "osdmap")
 		request.Transaction, request.Sequence = tc.tid, 1
-		banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}
+		banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
 		server := make(chan error, 1)
 		go func() {
 			defer peer.Close()
-			if _, err := msgr.ReadBanner(peer, banner); err != nil {
+			if _, err := transport.ReadBanner(peer, banner); err != nil {
 				server <- err
 				return
 			}
-			if err := msgr.WriteFull(peer, banner.Encode()); err != nil {
+			if err := transport.WriteFull(peer, banner.Encode()); err != nil {
 				server <- err
 				return
 			}
-			if _, err := msgr.NewReader(peer, mapVersionRelayLimit).Read(); err != nil {
+			if _, err := transport.NewReader(peer, mapVersionRelayLimit).Read(); err != nil {
 				server <- err
 				return
 			}
-			server <- msgr.NewWriter(peer, mapVersionRelayLimit).Write(versionRelayReply(tc.tid, tc.handle).Frame())
+			server <- transport.NewWriter(peer, mapVersionRelayLimit).Write(transport.MessageFrame(versionRelayReply(tc.tid, tc.handle)))
 		}()
-		if err := msgr.WriteFull(conn, banner.Encode()); err != nil {
+		if err := transport.WriteFull(conn, banner.Encode()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := msgr.ReadBanner(conn, banner); err != nil {
+		if _, err := transport.ReadBanner(conn, banner); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgr.NewWriter(conn, mapVersionRelayLimit).Write(request.Frame()); err != nil {
+		if err := transport.NewWriter(conn, mapVersionRelayLimit).Write(transport.MessageFrame(request)); err != nil {
 			t.Fatal(err)
 		}
-		frame, err := msgr.NewReader(conn, mapVersionRelayLimit).Read()
+		frame, err := transport.NewReader(conn, mapVersionRelayLimit).Read()
 		if tc.hold {
 			if !errors.Is(err, io.EOF) {
 				t.Fatal("original withheld reply escaped", err)
 			}
 		} else {
-			message, decodeErr := msgr.DecodeMessage(frame)
+			message, decodeErr := transport.DecodeMessage(frame)
 			if err != nil || decodeErr != nil || message.Transaction != tc.tid {
 				t.Fatal("fresh reply did not pass through", err, decodeErr, message)
 			}
@@ -205,13 +209,13 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 // Tells on another TID or connection, and ones sent earlier, do not qualify.
 func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T) {
 	relay := newMapVersionRelay()
-	banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}
-	tell := func(tid, sequence uint64) msgr.MessageData {
-		m := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"mon_status"}`}, nil)
+	banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
+	tell := func(tid, sequence uint64) message.Message {
+		m := command.TellCommand([16]byte{1}, []string{`{"prefix":"mon_status"}`}, nil)
 		m.Transaction, m.Sequence = tid, sequence
 		return m
 	}
-	exchange := func(arm bool, outgoing []msgr.MessageData, answered []uint64) uint64 {
+	exchange := func(arm bool, outgoing []message.Message, answered []uint64) uint64 {
 		t.Helper()
 		local, peer := net.Pipe()
 		defer local.Close()
@@ -225,15 +229,15 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 		}
 		server := make(chan error, 1)
 		go func() {
-			if _, err := msgr.ReadBanner(peer, banner); err != nil {
+			if _, err := transport.ReadBanner(peer, banner); err != nil {
 				server <- err
 				return
 			}
-			if err := msgr.WriteFull(peer, banner.Encode()); err != nil {
+			if err := transport.WriteFull(peer, banner.Encode()); err != nil {
 				server <- err
 				return
 			}
-			reader := msgr.NewReader(peer, mapVersionRelayLimit)
+			reader := transport.NewReader(peer, mapVersionRelayLimit)
 			for range outgoing {
 				if _, err := reader.Read(); err != nil {
 					server <- err
@@ -241,32 +245,32 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 				}
 			}
 			for _, tid := range answered {
-				reply := msgr.MessageData{Type: msgr.TellCommandReplyMessage, Transaction: tid, Sequence: tid, Version: 1, Front: make([]byte, 8)}
-				if err := msgr.NewWriter(peer, mapVersionRelayLimit).Write(reply.Frame()); err != nil {
+				reply := message.Message{Type: ceph.TellCommandReplyMessage, Transaction: tid, Sequence: tid, Version: 1, Front: make([]byte, 8)}
+				if err := transport.NewWriter(peer, mapVersionRelayLimit).Write(transport.MessageFrame(reply)); err != nil {
 					server <- err
 					return
 				}
 			}
 			server <- nil
 		}()
-		if err := msgr.WriteFull(conn, banner.Encode()); err != nil {
+		if err := transport.WriteFull(conn, banner.Encode()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := msgr.ReadBanner(conn, banner); err != nil {
+		if _, err := transport.ReadBanner(conn, banner); err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range outgoing {
-			if err := msgr.NewWriter(conn, mapVersionRelayLimit).Write(m.Frame()); err != nil {
+			if err := transport.NewWriter(conn, mapVersionRelayLimit).Write(transport.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		reader := msgr.NewReader(conn, mapVersionRelayLimit)
+		reader := transport.NewReader(conn, mapVersionRelayLimit)
 		for _, tid := range answered {
 			frame, err := reader.Read()
 			if err != nil {
 				t.Fatal("tell reply was withheld", err)
 			}
-			if m, err := msgr.DecodeMessage(frame); err != nil || m.Type != msgr.TellCommandReplyMessage || m.Transaction != tid {
+			if m, err := transport.DecodeMessage(frame); err != nil || m.Type != ceph.TellCommandReplyMessage || m.Transaction != tid {
 				t.Fatal("tell reply changed in transit", m, err)
 			}
 		}
@@ -275,9 +279,9 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 		}
 		return relay.connections()
 	}
-	request := msgr.MonGetVersion(7, "osdmap")
+	request := mon.MonGetVersion(7, "osdmap")
 	request.Transaction, request.Sequence = 3, 3
-	first := exchange(true, []msgr.MessageData{tell(1, 1), tell(2, 2), request, tell(4, 4), tell(5, 5)}, []uint64{1, 5, 9})
+	first := exchange(true, []message.Message{tell(1, 1), tell(2, 2), request, tell(4, 4), tell(5, 5)}, []uint64{1, 5, 9})
 	var sent mapVersionRequest
 	select {
 	case sent = <-relay.sent:
@@ -287,7 +291,7 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 	if sent.Connection != first || sent.TID != 3 || sent.Sequence != 3 || sent.Handle != 7 {
 		t.Fatal("sent receipt identity", sent)
 	}
-	second := exchange(false, []msgr.MessageData{tell(4, 6)}, []uint64{4})
+	second := exchange(false, []message.Message{tell(4, 6)}, []uint64{4})
 	qualifies := func(x mapVersionTell) bool {
 		return x.Connection == sent.Connection && x.Sequence > sent.Sequence && x.Answered
 	}

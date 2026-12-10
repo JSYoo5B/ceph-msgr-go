@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,17 +17,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends a cluster log entry and reads log history from version 1; the start-state check omits the log
 func TestCephConfigStreamIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal("authenticate independent config administrator", err)
 	}
@@ -51,16 +53,16 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		return conn, err
 	}
 	seedFault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate effective-config subject", err)
 	}
 	t.Cleanup(func() { c.Close() })
 	seedFault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
-	checkIdentity := func(state cephmsgr.State) {
+	checkIdentity := func(state control.State) {
 		t.Helper()
-		if state.FSID == "" || state.FSID != initial.FSID || state.GlobalID == 0 || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Manager.Ready || mgrDials.Load() != 0 {
+		if state.FSID == (ceph.FSID{}) || state.FSID != initial.FSID || state.GlobalID == 0 || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Manager.Ready || mgrDials.Load() != 0 {
 			t.Fatal("config/log watches changed identity or opened a MGR connection", state, mgrDials.Load())
 		}
 	}
@@ -71,7 +73,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	heldDone := make(chan struct{})
 	go func() {
 		defer close(heldDone)
-		_, err := c.MonCommand(gate, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		finished <- err
 	}()
 	t.Cleanup(func() {
@@ -90,12 +92,12 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("read did not reserve the sole command slot", ctx.Err())
 	}
-	stream, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{})
+	stream, err := c.WatchConfig(ctx, control.ConfigOptions{})
 	if err != nil {
 		t.Fatal("register config watch while the command slot is held", err)
 	}
 	t.Cleanup(func() { stream.Close() })
-	logs, err := c.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: 1})
+	logs, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal("register log watch alongside config", err)
 	}
@@ -104,15 +106,15 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("receive native full config while the command slot is held", err)
 	}
-	verifyNativeConfig(t, ctx, control, "client.test", "initial", baseline)
-	if _, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{}); !errors.Is(err, cephmsgr.ErrConfigWatchActive) {
+	verifyNativeConfig(t, ctx, controlDir, "client.test", "initial", baseline)
+	if _, err := c.WatchConfig(ctx, control.ConfigOptions{}); !errors.Is(err, control.ErrConfigWatchActive) {
 		t.Fatal("second config watch acquired the active slot", err)
 	}
 	stopHeld()
 	gate.unblock()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 			t.Fatal("unsent held read lost its known cancellation", err)
 		}
@@ -130,7 +132,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
 	}
-	stream, err = c.WatchConfig(ctx, cephmsgr.ConfigOptions{})
+	stream, err = c.WatchConfig(ctx, control.ConfigOptions{})
 	if err != nil {
 		t.Fatal("reopen config watch", err)
 	}
@@ -142,7 +144,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if beforeDials != monDials.Load() || beforeReopen.AuthTicket.Expires != afterReopen.AuthTicket.Expires || beforeReopen.Monitor.Endpoint != afterReopen.Monitor.Endpoint || !reflect.DeepEqual(configFixtureSubset(baseline), configFixtureSubset(reopened)) {
 		t.Fatal("reopen did not remain on the same admitted MON session", beforeDials, monDials.Load())
 	}
-	verifyNativeConfig(t, ctx, control, "client.test", "reopen", reopened)
+	verifyNativeConfig(t, ctx, controlDir, "client.test", "reopen", reopened)
 	localWait, stopLocal := context.WithCancel(ctx)
 	stopLocal()
 	if _, err := stream.Next(localWait); !errors.Is(err, context.Canceled) {
@@ -151,7 +153,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	observe := func(label string, want map[string]string) map[string]string {
 		t.Helper()
 		got := waitEffectiveConfig(t, ctx, stream, want)
-		verifyNativeConfig(t, ctx, control, "client.test", label, got)
+		verifyNativeConfig(t, ctx, controlDir, "client.test", label, got)
 		checkIdentity(c.Snapshot())
 		return got
 	}
@@ -183,44 +185,44 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	// permits only fsid, with no general MON read cap. readonly's allow-r cap
 	// would not prove that config/monmap subscriptions need no read cap.
 	restrictedOptions := integrationOptions(t)
-	credential, err := os.ReadFile(filepath.Join(control, "configwatch.key"))
+	credential, err := os.ReadFile(filepath.Join(controlDir, "configwatch.key"))
 	if err != nil {
 		t.Fatal("read fixture-only restricted MON credential", err)
 	}
-	restrictedOptions.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(credential)))
+	restrictedOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(credential)))
 	if err != nil {
 		t.Fatal("parse restricted MON credential", err)
 	}
 	restrictedOptions.Identity = "client.configwatch"
-	restricted, err := cephmsgr.Dial(ctx, restrictedOptions)
+	restricted, err := control.Dial(ctx, restrictedOptions)
 	if err != nil {
 		t.Fatal("authenticate client with one exact MON command capability", err)
 	}
 	t.Cleanup(func() { restricted.Close() })
-	viewer, err := restricted.WatchConfig(ctx, cephmsgr.ConfigOptions{})
+	viewer, err := restricted.WatchConfig(ctx, control.ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { viewer.Close() })
 	view := waitEffectiveConfig(t, ctx, viewer, map[string]string{configFixtureOption: "32"})
-	verifyNativeConfig(t, ctx, control, "client.configwatch", "no-read", view)
-	result, err := restricted.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
+	verifyNativeConfig(t, ctx, controlDir, "client.configwatch", "no-read", view)
+	result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
 	var identity struct{ FSID string }
-	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID || identity.FSID != restricted.Snapshot().FSID || identity.FSID != restrictedOptions.ExpectedFSID {
+	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID.String() || identity.FSID != restricted.Snapshot().FSID.String() || identity.FSID != restrictedOptions.ExpectedFSID {
 		t.Fatal("restricted account did not exercise its one exact MON command", result.Code, err)
 	}
 	for _, command := range []string{`{"prefix":"status","format":"json"}`, `{"prefix":"config get","who":"client.configwatch","format":"json"}`} {
-		result, err := restricted.MonCommand(ctx, cephmsgr.Command{JSON: []byte(command)})
-		var server *cephmsgr.CommandError
-		var auth *cephmsgr.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
+		var server *ceph.CommandError
+		var auth *ceph.AuthenticationError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || !restricted.Snapshot().Monitor.Ready || restricted.Snapshot().AuthRejection != nil || restricted.Snapshot().Manager.Ready {
 			t.Fatal("restricted account was not independently denied a general MON read command", result.Code, err)
 		}
 	}
 	set("client", configFixtureOption, "34", false)
 	view = waitEffectiveConfig(t, ctx, viewer, map[string]string{configFixtureOption: "34"})
-	verifyNativeConfig(t, ctx, control, "client.configwatch", "no-read-update", view)
+	verifyNativeConfig(t, ctx, controlDir, "client.configwatch", "no-read-update", view)
 	viewer.Close()
 	restricted.Close()
 	remove("client.test", configFixtureOption)
@@ -245,7 +247,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		t.Fatal("config watch disrupted cluster log delivery")
 	}
 	stream.Close()
-	overflow, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{MaxBufferedBytes: 1024})
+	overflow, err := c.WatchConfig(ctx, control.ConfigOptions{MaxBufferedBytes: 1024})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,14 +256,14 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	set("client.test", configFixtureRaw, strings.Repeat("x", 8<<10), true)
 	for {
 		_, err := overflow.Next(ctx)
-		if errors.Is(err, cephmsgr.ErrConfigOverflow) {
+		if errors.Is(err, control.ErrConfigOverflow) {
 			break
 		}
 		if err != nil {
 			t.Fatal("bounded native config overflow", err)
 		}
 	}
-	if _, err := overflow.Next(ctx); !errors.Is(err, cephmsgr.ErrConfigOverflow) {
+	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrConfigOverflow) {
 		t.Fatal("config overflow cause was unstable", err)
 	}
 	overflow.Close()
@@ -269,7 +271,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		t.Fatal("config overflow damaged the shared MON", err)
 	}
 	set("client.test", configFixtureRaw, raw, true)
-	stream, err = c.WatchConfig(ctx, cephmsgr.ConfigOptions{})
+	stream, err = c.WatchConfig(ctx, control.ConfigOptions{})
 	if err != nil {
 		t.Fatal("reuse overflowed config watch slot", err)
 	}
@@ -282,7 +284,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 			deadline = previous.MgrTicket.Expires
 		}
 		renewal, stop := context.WithDeadline(ctx, deadline)
-		state := waitClientState(t, c, renewal, func(state cephmsgr.State) bool {
+		state := waitClientState(t, c, renewal, func(state control.State) bool {
 			checkIdentity(state)
 			return state.Monitor.Ready && state.AuthTicket.Expires.After(previous.AuthTicket.Expires) && state.MgrTicket.Expires.After(previous.MgrTicket.Expires)
 		})
@@ -301,7 +303,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err := seedFault.interrupt(); err != nil {
 		t.Fatal("interrupt only the subject's MON-a TCP path", err)
 	}
-	recovered := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(state control.State) bool {
 		checkIdentity(state)
 		_, role, err := testcluster.SplitPeer(state.Monitor.Endpoint)
 		return state.Monitor.Ready && err == nil && (role == "mon.b" || role == "mon.c")
@@ -314,7 +316,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	}
 	for accepted := 0; ; accepted++ {
 		_, err := stream.Next(ctx)
-		if errors.Is(err, cephmsgr.ErrClosed) {
+		if errors.Is(err, messenger.ErrClosed) {
 			break
 		}
 		if err != nil || accepted >= 1 {
@@ -323,14 +325,14 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	}
 	stream.Close()
 	for range 2 {
-		if _, err := stream.Next(ctx); !errors.Is(err, cephmsgr.ErrClosed) {
+		if _, err := stream.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("Client.Close config cause was overwritten", err)
 		}
-		if _, err := overflow.Next(ctx); !errors.Is(err, cephmsgr.ErrConfigOverflow) {
+		if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrConfigOverflow) {
 			t.Fatal("Client.Close overwrote prior config overflow", err)
 		}
 	}
-	if _, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{}); !errors.Is(err, cephmsgr.ErrClosed) {
+	if _, err := c.WatchConfig(ctx, control.ConfigOptions{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client admitted another config watch", err)
 	}
 	checkIdentity(c.Snapshot())

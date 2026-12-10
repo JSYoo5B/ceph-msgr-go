@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -33,7 +35,7 @@ type namedMgrNativeReceipt struct {
 type namedMgrGoObservation struct {
 	Action      string            `json:"action"`
 	Target      string            `json:"target"`
-	Result      cephmsgr.Result   `json:"result"`
+	Result      ceph.Result       `json:"result"`
 	Error       string            `json:"error,omitempty"`
 	Unknown     bool              `json:"outcome_unknown"`
 	ClientID    uint64            `json:"client_id"`
@@ -45,12 +47,12 @@ type namedMgrGoObservation struct {
 	Closed      bool              `json:"closed"`
 }
 
-func namedMgrNativeObserve(t *testing.T, ctx context.Context, control, phase string) namedMgrNativeReceipt {
+func namedMgrNativeObserve(t *testing.T, ctx context.Context, controlDir, phase string) namedMgrNativeReceipt {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "observe-named-mgr", "named-mgr-observed", phase); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "observe-named-mgr", "named-mgr-observed", phase); err != nil {
 		t.Fatal("native named MGR observation", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "named-mgr-oracle-"+phase+".json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "named-mgr-oracle-"+phase+".json"))
 	var receipt namedMgrNativeReceipt
 	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, &receipt) != nil || receipt.Phase != phase || !receipt.Before.Available || !receipt.After.Available || receipt.Before.GID == 0 || receipt.Before.GID != receipt.After.GID || receipt.Before.Name != receipt.After.Name || receipt.Before.Epoch == 0 || receipt.After.Epoch < receipt.Before.Epoch || receipt.Version.Release != "tentacle" || !strings.HasPrefix(receipt.Version.Version, "20.2.") {
 		t.Fatal("invalid independent native named MGR receipt", err, receipt)
@@ -78,20 +80,20 @@ func namedMgrNativeObserve(t *testing.T, ctx context.Context, control, phase str
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail on the named MGR; the active MGR is not restored
 func TestCephNamedManagerTellIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	prepareNativeManagerFailover(t, ctx, control)
-	before := namedMgrNativeObserve(t, ctx, control, "before")
-	c, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	prepareNativeManagerFailover(t, ctx, controlDir)
+	before := namedMgrNativeObserve(t, ctx, controlDir, "before")
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
 	var observations []namedMgrGoObservation
-	record := func(action, target string, result cephmsgr.Result, err error, s cephmsgr.State) {
-		item := namedMgrGoObservation{Action: action, Target: target, Result: result, ClientID: s.GlobalID, FSID: s.FSID, Manager: namedMgrNativeMap{s.Manager.MapEpoch, s.Manager.Name, s.Manager.GlobalID, s.Manager.Available}, Endpoint: s.Manager.Endpoint, AuthExpires: s.AuthTicket.Expires, MgrExpires: s.MgrTicket.Expires, Closed: s.Closed}
-		var unknown *cephmsgr.OutcomeUnknownError
+	record := func(action, target string, result ceph.Result, err error, s control.State) {
+		item := namedMgrGoObservation{Action: action, Target: target, Result: result, ClientID: s.GlobalID, FSID: s.FSID.String(), Manager: namedMgrNativeMap{s.Manager.MapEpoch, s.Manager.Name, s.Manager.GlobalID, s.Manager.Available}, Endpoint: s.Manager.Endpoint, AuthExpires: s.AuthTicket.Expires, MgrExpires: s.MgrTicket.Expires, Closed: s.Closed}
+		var unknown *messenger.OutcomeUnknownError
 		item.Unknown = errors.As(err, &unknown)
 		if err != nil {
 			item.Error = err.Error()
@@ -101,18 +103,18 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		data, err := json.MarshalIndent(observations, "", "  ")
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(control, "named-mgr-results.json"), append(data, '\n'))
+			err = testcluster.WritePublicEvidence(filepath.Join(controlDir, "named-mgr-results.json"), append(data, '\n'))
 		}
 		if err != nil {
 			t.Error("preserve named MGR public results", err)
 		}
 	})
-	state := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	state := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.MapEpoch >= before.After.Epoch && s.Manager.Name == before.After.Name && s.Manager.GlobalID == before.After.GID
 	})
 	name := state.Manager.Name
-	record("initial-map", name, cephmsgr.Result{}, nil, state)
-	version := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	record("initial-map", name, ceph.Result{}, nil, state)
+	version := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
 	check := func(t *testing.T, name string, want tellVersion) {
 		t.Helper()
 		result, err := c.MgrTellTo(ctx, name, version)
@@ -132,45 +134,45 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		for _, n := range []string{"__missing_named_mgr__", "mgr." + name, "*", "0"} {
 			result, err := c.MgrTellTo(ctx, n, version)
 			record("nonactive-name-refusal", n, result, err, c.Snapshot())
-			var unknown *cephmsgr.OutcomeUnknownError
-			if !errors.Is(err, cephmsgr.ErrManagerNotFound) || errors.As(err, &unknown) {
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.Is(err, control.ErrManagerNotFound) || errors.As(err, &unknown) {
 				t.Fatal(n, err)
 			}
 		}
 		for _, standby := range state.Manager.Standbys {
 			result, err := c.MgrTellTo(ctx, standby.Name, version)
 			record("standby-refusal", standby.Name, result, err, c.Snapshot())
-			if !errors.Is(err, cephmsgr.ErrManagerNotActive) {
+			if !errors.Is(err, control.ErrManagerNotActive) {
 				t.Fatal("standby substituted active", standby.Name, err)
 			}
 		}
 	})
 	t.Run("signed_unknown_command_and_readonly_denial", func(t *testing.T) {
-		result, err := c.MgrTellTo(ctx, name, cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
+		result, err := c.MgrTellTo(ctx, name, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
 		record("unknown-command", name, result, err, c.Snapshot())
-		var server *cephmsgr.CommandError
+		var server *ceph.CommandError
 		if result.Code != -22 || !errors.As(err, &server) || server.Message != result.Message {
 			t.Fatal(result, err)
 		}
 		options := integrationOptions(t)
-		key, err := os.ReadFile(filepath.Join(control, "readonly.key"))
+		key, err := os.ReadFile(filepath.Join(controlDir, "readonly.key"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+		options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = "client.readonly"
-		readonly, err := cephmsgr.Dial(ctx, options)
+		readonly, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer readonly.Close()
 		result, err = readonly.MgrTellTo(ctx, name, version)
 		record("readonly-command-denial", name, result, err, readonly.Snapshot())
-		var auth *cephmsgr.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var auth *ceph.AuthenticationError
+		var unknown *messenger.OutcomeUnknownError
 		if result.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || server.Message != result.Message {
 			t.Fatal(result, err)
 		}
@@ -181,12 +183,12 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 	t.Run("mixed_shared_session_calls", func(t *testing.T) {
 		var wg sync.WaitGroup
 		type answer struct {
-			result cephmsgr.Result
+			result ceph.Result
 			err    error
 			tell   bool
 		}
 		answers := make(chan answer, 3)
-		for i, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MgrCommand, c.MgrTell, func(ctx context.Context, cmd cephmsgr.Command) (cephmsgr.Result, error) {
+		for i, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MgrCommand, c.MgrTell, func(ctx context.Context, cmd ceph.Command) (ceph.Result, error) {
 			return c.MgrTellTo(ctx, name, cmd)
 		}} {
 			wg.Add(1)
@@ -194,7 +196,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 				defer wg.Done()
 				command := version
 				if i == 0 {
-					command = cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+					command = ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 				}
 				result, err := call(ctx, command)
 				answers <- answer{result, err, i != 0}
@@ -217,11 +219,11 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 	})
 	t.Run("ticket_renewal_keeps_selected_daemon", func(t *testing.T) {
 		baseline := c.Snapshot()
-		record("before-ticket-renewal", name, cephmsgr.Result{}, nil, baseline)
-		renewed := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+		record("before-ticket-renewal", name, ceph.Result{}, nil, baseline)
+		renewed := waitClientState(t, c, ctx, func(s control.State) bool {
 			return s.AuthTicket.Expires.After(baseline.AuthTicket.Expires) && s.MgrTicket.Expires.After(baseline.MgrTicket.Expires) && s.Monitor.Ready
 		})
-		record("after-ticket-renewal", name, cephmsgr.Result{}, nil, renewed)
+		record("after-ticket-renewal", name, ceph.Result{}, nil, renewed)
 		if renewed.GlobalID != baseline.GlobalID || renewed.Manager.Name != name || renewed.Manager.GlobalID != baseline.Manager.GlobalID {
 			t.Fatal("ticket renewal changed selected identity", baseline, renewed)
 		}
@@ -272,7 +274,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 				return nil, ctx.Err()
 			}
 		})
-		unsent, err := cephmsgr.Dial(ctx, unsentOptions)
+		unsent, err := control.Dial(ctx, unsentOptions)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -280,7 +282,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		hold := newCommandHold(4096, isManager)
 		sentOptions := integrationOptions(t)
 		sentOptions.DialContext = observed(hold.dialer(sentOptions.DialContext))
-		sent, err := cephmsgr.Dial(ctx, sentOptions)
+		sent, err := control.Dial(ctx, sentOptions)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +298,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		})
 		currentOptions := integrationOptions(t)
 		currentOptions.DialContext = currentHold.dialer(currentOptions.DialContext)
-		current, err := cephmsgr.Dial(ctx, currentOptions)
+		current, err := control.Dial(ctx, currentOptions)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -314,7 +316,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			t.Fatal("a write before the subject command reached the padded size", dials, large)
 		}
 		type outcome struct {
-			result cephmsgr.Result
+			result ceph.Result
 			err    error
 		}
 		unsentDone, sentDone, currentDone := make(chan outcome, 1), make(chan outcome, 1), make(chan outcome, 1)
@@ -325,11 +327,11 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		hold.armOnWrite()
 		currentHold.armOnWrite()
 		go func() {
-			result, err := current.MgrTell(ctx, cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 40<<10)...)})
+			result, err := current.MgrTell(ctx, ceph.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 40<<10)...)})
 			currentDone <- outcome{result, err}
 		}()
 		go func() {
-			result, err := sent.MgrTellTo(ctx, name, cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 40<<10)...)})
+			result, err := sent.MgrTellTo(ctx, name, ceph.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 40<<10)...)})
 			sentDone <- outcome{result, err}
 		}()
 		for _, signal := range []struct {
@@ -352,7 +354,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 			}
 		}
 		mutation, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
-		if result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: mutation}); err != nil || result.Code != 0 {
+		if result, err := c.MonCommand(ctx, ceph.Command{JSON: mutation}); err != nil || result.Code != 0 {
 			t.Fatal("once-only MGR fail", result, err)
 		}
 		// sent: the client fails the named manager's session when its MgrMap
@@ -361,7 +363,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		select {
 		case got := <-sentDone:
 			record("sent-across-failover", name, got.result, got.err, sent.Snapshot())
-			if !unknownOutcome(got.result, got.err) || !errors.Is(got.err, cephmsgr.ErrManagerTargetChanged) || !errors.Is(got.err, cephmsgr.ErrManagerChanged) {
+			if !unknownOutcome(got.result, got.err) || !errors.Is(got.err, control.ErrManagerTargetChanged) || !errors.Is(got.err, control.ErrManagerChanged) {
 				t.Fatal("a sent named Tell across the failover lost its unknown outcome or the changed-target cause", got.err)
 			}
 		case <-ctx.Done():
@@ -372,7 +374,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		select {
 		case got := <-currentDone:
 			record("current-sent-across-failover", name, got.result, got.err, current.Snapshot())
-			if !unknownOutcome(got.result, got.err) || !errors.Is(got.err, cephmsgr.ErrManagerChanged) || errors.Is(got.err, cephmsgr.ErrManagerTargetChanged) {
+			if !unknownOutcome(got.result, got.err) || !errors.Is(got.err, control.ErrManagerChanged) || errors.Is(got.err, control.ErrManagerTargetChanged) {
 				t.Fatal("a sent current Tell across the failover lost its unknown outcome or its manager-change cause", got.err)
 			}
 		case <-ctx.Done():
@@ -381,14 +383,14 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		// unsent: only after its own map changed does its dial fail. The
 		// call is then refused locally with the changed target; the dial
 		// failure itself is not the result.
-		waitClientState(t, unsent, ctx, func(s cephmsgr.State) bool {
+		waitClientState(t, unsent, ctx, func(s control.State) bool {
 			return !s.Manager.Available || s.Manager.Name != name || s.Manager.GlobalID != before.After.GID
 		})
 		close(release)
 		select {
 		case got := <-unsentDone:
 			record("unsent-across-failover", name, got.result, got.err, unsent.Snapshot())
-			if !knownUnsent(got.result, got.err) || !errors.Is(got.err, cephmsgr.ErrManagerTargetChanged) || !errors.Is(got.err, cephmsgr.ErrManagerChanged) || errors.Is(got.err, errHeldDial) {
+			if !knownUnsent(got.result, got.err) || !errors.Is(got.err, control.ErrManagerTargetChanged) || !errors.Is(got.err, control.ErrManagerChanged) || errors.Is(got.err, errHeldDial) {
 				t.Fatal("an unsent named Tell across the failover was not a known-unsent changed-target refusal", got.err)
 			}
 		case <-ctx.Done():
@@ -401,26 +403,26 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		if _, large, _ := hold.counts(); dialed != "mgr."+name+",mgr."+name || large != 1 || hold.completeWrites() != 1 {
 			t.Fatal("a named Tell across the failover dialed another manager, was written again or was not written in full", dialed, large, hold.completeWrites())
 		}
-		waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+		waitClientState(t, c, ctx, func(s control.State) bool {
 			return s.Manager.Available && s.Manager.Name != name && s.Manager.GlobalID != before.After.GID
 		})
-		after := namedMgrNativeObserve(t, ctx, control, "after")
+		after := namedMgrNativeObserve(t, ctx, controlDir, "after")
 		if after.After.Name == name || after.After.GID == before.After.GID {
 			t.Fatal("native map did not change named MGR", after)
 		}
-		waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+		waitClientState(t, c, ctx, func(s control.State) bool {
 			return s.Manager.MapEpoch >= after.After.Epoch && s.Manager.Name == after.After.Name && s.Manager.GlobalID == after.After.GID
 		})
 		_, err = c.MgrTellTo(ctx, name, version)
-		record("old-name-after-failover", name, cephmsgr.Result{}, err, c.Snapshot())
-		var unknown *cephmsgr.OutcomeUnknownError
-		if (!errors.Is(err, cephmsgr.ErrManagerNotFound) && !errors.Is(err, cephmsgr.ErrManagerNotActive)) || errors.As(err, &unknown) {
+		record("old-name-after-failover", name, ceph.Result{}, err, c.Snapshot())
+		var unknown *messenger.OutcomeUnknownError
+		if (!errors.Is(err, control.ErrManagerNotFound) && !errors.Is(err, control.ErrManagerNotActive)) || errors.As(err, &unknown) {
 			t.Fatal("old named target substituted replacement", err)
 		}
 		check(t, after.After.Name, after.Version)
 		// The current client's next MgrTell is answered by the replacement,
 		// and the written command was not sent again to any manager.
-		waitClientState(t, current, ctx, func(s cephmsgr.State) bool {
+		waitClientState(t, current, ctx, func(s control.State) bool {
 			return s.Manager.Available && s.Manager.Name == after.After.Name && s.Manager.GlobalID == after.After.GID
 		})
 		result, err := current.MgrTell(ctx, version)
@@ -451,8 +453,8 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		if err := c.Close(); err != nil {
 			t.Fatal(err)
 		}
-		record("client-closed", name, cephmsgr.Result{}, nil, c.Snapshot())
-		if _, err := c.MgrTellTo(ctx, name, version); !errors.Is(err, cephmsgr.ErrClosed) {
+		record("client-closed", name, ceph.Result{}, nil, c.Snapshot())
+		if _, err := c.MgrTellTo(ctx, name, version); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal(err)
 		}
 	})

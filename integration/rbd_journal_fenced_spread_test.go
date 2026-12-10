@@ -20,7 +20,7 @@ import "testing"
 // objecter one messenger and so one address for all its OSD sessions
 // (librados/RadosClient.cc connect, msg/Messenger.cc
 // create_client_messenger), the Go client presents one address nonce on
-// every OSD connection (cephmsgr State.AddressNonce). The entry of the lock
+// every OSD connection (control State.AddressNonce). The entry of the lock
 // record's address therefore covers both connections: the stat on H's is
 // refused with -108, and so is the owner's append sent on P's after the
 // fence, at once and with the member still paused. A new Go client of the

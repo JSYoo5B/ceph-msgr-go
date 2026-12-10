@@ -1,11 +1,11 @@
 package client
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"iter"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Hooks are the callbacks through which state kept beside the core (a MON
@@ -20,13 +20,13 @@ type Hooks struct {
 	// Before a MON session is admitted the core drops them; afterwards the
 	// session reader passes each to HandleMon, whose error fails the session.
 	MonTypes  []uint16
-	HandleMon func(source *session.Session, m msgr.MessageData) error
+	HandleMon func(source *messenger.Session, m message.Message) error
 
 	// SourceFailed gives the fatal cause of a failed MON session to what was
 	// registered on it, before a replacement makes its delayed onClose stale.
-	SourceFailed func(source *session.Session, err error)
+	SourceFailed func(source *messenger.Session, err error)
 	// SourceClosedLocked forgets state kept for a closed MON session.
-	SourceClosedLocked func(source *session.Session)
+	SourceClosedLocked func(source *messenger.Session)
 	// ResetSourcesLocked makes every registration follow the next admitted
 	// MON session, including when the current one is restored.
 	ResetSourcesLocked func()
@@ -82,7 +82,7 @@ func (c *Core) registered() []Hooks {
 }
 
 // monHandler returns the registered handler of a MON subscription type.
-func (c *Core) monHandler(t uint16) func(*session.Session, msgr.MessageData) error {
+func (c *Core) monHandler(t uint16) func(*messenger.Session, message.Message) error {
 	for _, h := range c.registered() {
 		if h.HandleMon != nil && slices.Contains(h.MonTypes, t) {
 			return h.HandleMon

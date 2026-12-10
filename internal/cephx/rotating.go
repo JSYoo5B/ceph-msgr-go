@@ -2,10 +2,11 @@ package cephx
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Rotating service secrets of a daemon principal.
@@ -74,7 +75,7 @@ type RotatingSecrets struct {
 
 // DecodeRotatingReply verifies a CEPHX_GET_ROTATING_KEY reply (the MAuthReply
 // result_bl) with the principal's key. The whole set decodes or nothing is
-// returned. A non-zero CephX status is an AuthenticationError.
+// returned. A non-zero CephX status is a ceph.AuthenticationError.
 func DecodeRotatingReply(resultBL []byte, principal Key) (RotatingSecrets, error) {
 	d := wire.NewDecoder(resultBL)
 	typ, status := d.U16(), int32(d.U32())
@@ -86,7 +87,7 @@ func DecodeRotatingReply(resultBL []byte, principal Key) (RotatingSecrets, error
 		return RotatingSecrets{}, ErrRotating
 	}
 	if status != 0 {
-		return RotatingSecrets{}, &AuthenticationError{Method: 2, Code: status}
+		return RotatingSecrets{}, &ceph.AuthenticationError{Method: 2, Code: status}
 	}
 	if err := d.Done(); err != nil {
 		return RotatingSecrets{}, err

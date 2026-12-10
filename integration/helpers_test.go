@@ -4,17 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func integrationOptions(t *testing.T) cephmsgr.Options {
+func integrationOptions(t *testing.T) control.Options {
 	t.Helper()
 	monitors := os.Getenv("CEPH_MSGR_MONITORS")
 	if monitors == "" {
@@ -24,37 +25,37 @@ func integrationOptions(t *testing.T) cephmsgr.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := cephmsgr.ParseKey(strings.TrimSpace(string(encoded)))
+	key, err := ceph.ParseKey(strings.TrimSpace(string(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cephmsgr.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
+	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
 }
 
-func integrationConnectionMode(t *testing.T) cephmsgr.ConnectionMode {
+func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {
 	t.Helper()
 	switch os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") {
 	case "", "secure":
-		return cephmsgr.SecureMode
+		return messenger.SecureMode
 	case "crc":
 		if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
 			t.Fatal("CRC mode cannot use the secure-client mode-rejection fixture")
 		}
-		return cephmsgr.CRCMode
+		return messenger.CRCMode
 	default:
 		t.Fatal("CEPH_MSGR_TEST_CONNECTION_MODE must be secure or crc")
-		return cephmsgr.SecureMode
+		return messenger.SecureMode
 	}
 }
 
-func fixtureClient(t *testing.T, timeout time.Duration) (*cephmsgr.Client, context.Context) {
+func fixtureClient(t *testing.T, timeout time.Duration) (*control.Client, context.Context) {
 	t.Helper()
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("configuration and module changes require the disposable fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
-	c, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func fixtureClient(t *testing.T, timeout time.Duration) (*cephmsgr.Client, conte
 	return c, ctx
 }
 
-func waitClientState(t *testing.T, c *cephmsgr.Client, ctx context.Context, matches func(cephmsgr.State) bool) cephmsgr.State {
+func waitClientState(t *testing.T, c *control.Client, ctx context.Context, matches func(control.State) bool) control.State {
 	t.Helper()
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
@@ -79,21 +80,21 @@ func waitClientState(t *testing.T, c *cephmsgr.Client, ctx context.Context, matc
 	}
 }
 
-func fixtureRecoveryRead(ctx context.Context, c *cephmsgr.Client, mgr bool) error {
+func fixtureRecoveryRead(ctx context.Context, c *control.Client, mgr bool) error {
 	call, prefix := c.MonCommand, "status"
 	if mgr {
 		call, prefix = c.MgrCommand, "pg stat"
 	}
 	command, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
 	for {
-		result, err := call(ctx, cephmsgr.Command{JSON: command})
+		result, err := call(ctx, ceph.Command{JSON: command})
 		if err == nil {
 			if result.Code != 0 || !json.Valid(result.Data) {
 				return fmt.Errorf("invalid %s output after quorum recovery", prefix)
 			}
 			return nil
 		}
-		if !testcluster.IsRecoveryError(err, cephmsgr.ErrManagerChanged, cephmsgr.ErrKeepaliveTimeout, session.ErrRetired) {
+		if !testcluster.IsRecoveryError(err, control.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 			return err
 		}
 		// This is a read-only oracle. Mutations are never retried by this

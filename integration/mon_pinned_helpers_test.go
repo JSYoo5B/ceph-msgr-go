@@ -3,15 +3,15 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 type pinnedMonitorClient struct {
-	*cephmsgr.Client
+	*control.Client
 	Seed   string
 	Leader bool
 }
@@ -21,11 +21,11 @@ type pinnedMonitorClient struct {
 // bounds endpoint setup; it changes no product default or ticket lifetime.
 const leaderStopMONDrainBudget = 60 * time.Second
 
-func leaderStopMonitorOptions(options *cephmsgr.Options) {
+func leaderStopMonitorOptions(options *control.Options) {
 	options.ConnectTimeout = leaderStopMONDrainBudget
 }
 
-func assertLeaderStopClientIdentity(t *testing.T, c *cephmsgr.Client, before cephmsgr.State, phase string) {
+func assertLeaderStopClientIdentity(t *testing.T, c *control.Client, before control.State, phase string) {
 	t.Helper()
 	after := c.Snapshot()
 	t.Logf("%s: client GID %d -> %d, MON endpoint %s -> %s, ready=%t, AUTH expiry=%s, OSD expiry=%s, rejection=%v",
@@ -39,9 +39,9 @@ func assertLeaderStopClientIdentity(t *testing.T, c *cephmsgr.Client, before cep
 // pinnedMonitorClients dials one client per monitor seed, each seeded only
 // with that monitor, and marks the quorum leader. It skips with fewer than
 // two monitors. Clients close with the test.
-func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *cephmsgr.Client, configure ...func(*cephmsgr.Options)) []pinnedMonitorClient {
+func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *control.Client, configure ...func(*control.Options)) []pinnedMonitorClient {
 	t.Helper()
-	quorum, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+	quorum, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	var status struct {
 		Leader string `json:"quorum_leader_name"`
 		Map    struct {
@@ -79,7 +79,7 @@ func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *cephmsgr.Cli
 		for _, apply := range configure {
 			apply(&options)
 		}
-		c, err := cephmsgr.Dial(ctx, options)
+		c, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

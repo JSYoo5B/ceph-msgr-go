@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"io"
 	"net"
 	"net/netip"
@@ -13,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -74,12 +76,12 @@ type cephfsOutcomesState struct {
 	File      *cephfsDataFileEvidence
 	Plan      cephfsWritebackOutcomes
 	Trunc     cephfsTrunc
-	Context   cephmsgr.OSDSnapContext
+	Context   osd.SnapContext
 	Writer1   *cephfsWritebackLedger
 	Images    map[uint64][]byte
 	Versions  [2]uint64
 	Committed uint64
-	MTime     cephmsgr.MDSTime
+	MTime     mds.Time
 }
 
 // cephfsWritersCommittedEnd is the size the writers' metadata flushes may
@@ -133,7 +135,7 @@ func (f *cephfsWritebackFault) endpoint(endpoint string) *cephfsFaultFlags {
 }
 
 // wrap installs the fault in front of the client's dialer.
-func (f *cephfsWritebackFault) wrap(o *cephmsgr.Options) {
+func (f *cephfsWritebackFault) wrap(o *control.Options) {
 	dial := o.DialContext
 	o.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		conn, err := dial(ctx, network, address)
@@ -248,7 +250,7 @@ func TestCephFSWritebackOutcomesPlanAndWriterBound(t *testing.T) {
 func TestCephFSWritebackFaultArmsOneEndpoint(t *testing.T) {
 	f := newCephFSWritebackFault()
 	peers := map[string]net.Conn{}
-	o := cephmsgr.Options{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+	o := control.Options{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
 		local, remote := net.Pipe()
 		peers[address] = remote
 		return local, nil

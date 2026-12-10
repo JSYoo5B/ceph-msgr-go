@@ -3,13 +3,12 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
-func validateMixedCapSnapRecovery(flushed []cephfsCapSnap, status cephmsgr.MDSSessionStatus) error {
+func validateMixedCapSnapRecovery(flushed []cephfsCapSnap, status mds.SessionStatus) error {
 	if len(flushed) != 2 || status.Generation == 0 || status.ReconnectedFrom == 0 || status.Generation <= status.ReconnectedFrom {
 		return errors.New("mixed cap-snap recovery requires two generations and a reconnected session")
 	}
@@ -32,27 +31,27 @@ func validateMixedCapSnapRecovery(flushed []cephfsCapSnap, status cephmsgr.MDSSe
 	return nil
 }
 
-func fastACKMixedCapSnapRecovery(t *testing.T) ([]cephfsCapSnap, cephmsgr.MDSSessionStatus) {
+func fastACKMixedCapSnapRecovery(t *testing.T) ([]cephfsCapSnap, mds.SessionStatus) {
 	t.Helper()
 	a, writes := preparedCapSnapAgent(t)
 	if err := a.prepareCapSnaps(17); err != nil {
 		t.Fatal(err)
 	}
 	firstKey := cephfsFlushSnapKey{17, 2}
-	if err := a.sendPreparedCapSnap(firstKey, func(context.Context, cephmsgr.MDSCaps, uint64) error { return nil }); err != nil {
+	if err := a.sendPreparedCapSnap(firstKey, func(context.Context, mds.Caps, uint64) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.capSnaps[firstKey].SentGeneration = 11
 	originalTID := a.capSnaps[firstKey].Transaction
 	b := newCephFSCapAgentFrom(context.Background(), nil, a)
 	status := capSnapReplayStatus()
-	var ack cephmsgr.MDSCaps
+	var ack mds.Caps
 	var ackTID uint64
 	var received time.Time
 	// The transport can publish the ACK event before SendCaps returns. The
 	// agent mutex delays consumption, but does not change event.Received.
-	sender := func(ctx context.Context, caps cephmsgr.MDSCaps, tid uint64) error {
-		ack = cephmsgr.MDSCaps{Ino: caps.Ino, SnapFollows: caps.SnapFollows, Dirty: caps.Dirty}
+	sender := func(ctx context.Context, caps mds.Caps, tid uint64) error {
+		ack = mds.Caps{Ino: caps.Ino, SnapFollows: caps.SnapFollows, Dirty: caps.Dirty}
 		ackTID, received = tid, time.Now()
 		// Windows may sample both events within one clock tick. Observe a
 		// strictly later tick before returning rather than assuming clock
@@ -106,29 +105,29 @@ func TestCephFSCapSnapRecoveryAcceptsACKBeforeAdmissionReturn(t *testing.T) {
 
 func TestCephFSCapSnapRecoveryRejectsInvalidACKAndIdentity(t *testing.T) {
 	flushed, status := fastACKMixedCapSnapRecovery(t)
-	for name, edit := range map[string]func([]cephfsCapSnap, *cephmsgr.MDSSessionStatus){
-		"ACK before send": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) {
+	for name, edit := range map[string]func([]cephfsCapSnap, *mds.SessionStatus){
+		"ACK before send": func(s []cephfsCapSnap, _ *mds.SessionStatus) {
 			s[0].Acked = s[0].Resubmissions[0].Started.Add(-time.Nanosecond)
 		},
-		"missing ACK":        func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) { s[0].Acked = time.Time{} },
-		"missing send start": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) { s[0].Resubmissions[0].Started = time.Time{} },
-		"missing admission":  func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) { s[0].Resubmissions[0].Sent = time.Time{} },
-		"admission before start": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) {
+		"missing ACK":        func(s []cephfsCapSnap, _ *mds.SessionStatus) { s[0].Acked = time.Time{} },
+		"missing send start": func(s []cephfsCapSnap, _ *mds.SessionStatus) { s[0].Resubmissions[0].Started = time.Time{} },
+		"missing admission":  func(s []cephfsCapSnap, _ *mds.SessionStatus) { s[0].Resubmissions[0].Sent = time.Time{} },
+		"admission before start": func(s []cephfsCapSnap, _ *mds.SessionStatus) {
 			s[0].Resubmissions[0].Sent = s[0].Resubmissions[0].Started.Add(-time.Nanosecond)
 		},
-		"wrong replay generation": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) { s[0].Resubmissions[0].Generation++ },
-		"wrong lost generation":   func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) { s[0].SentGeneration++ },
-		"wrong predecessor":       func(_ []cephfsCapSnap, s *cephmsgr.MDSSessionStatus) { s.ReconnectedFrom-- },
-		"resubmission failed": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) {
+		"wrong replay generation": func(s []cephfsCapSnap, _ *mds.SessionStatus) { s[0].Resubmissions[0].Generation++ },
+		"wrong lost generation":   func(s []cephfsCapSnap, _ *mds.SessionStatus) { s[0].SentGeneration++ },
+		"wrong predecessor":       func(_ []cephfsCapSnap, s *mds.SessionStatus) { s.ReconnectedFrom-- },
+		"resubmission failed": func(s []cephfsCapSnap, _ *mds.SessionStatus) {
 			s[0].Resubmissions[0].Error = "uncertain admission"
 		},
-		"resubmitted twice": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) {
+		"resubmitted twice": func(s []cephfsCapSnap, _ *mds.SessionStatus) {
 			s[0].Resubmissions = append(s[0].Resubmissions, s[0].Resubmissions[0])
 		},
-		"B replayed": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) {
+		"B replayed": func(s []cephfsCapSnap, _ *mds.SessionStatus) {
 			s[1].Resubmissions = append(s[1].Resubmissions, s[0].Resubmissions[0])
 		},
-		"B sent on old generation": func(s []cephfsCapSnap, _ *cephmsgr.MDSSessionStatus) { s[1].SentGeneration = s[0].SentGeneration },
+		"B sent on old generation": func(s []cephfsCapSnap, _ *mds.SessionStatus) { s[1].SentGeneration = s[0].SentGeneration },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := []cephfsCapSnap{cloneCephFSCapSnap(&flushed[0]), cloneCephFSCapSnap(&flushed[1])}

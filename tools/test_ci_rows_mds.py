@@ -43,7 +43,8 @@ class MDSRowsTest(ci_row_catalog.RowsTestCase):
         control = " ".join((ROOT / "integration" / "fixture" / "control_daemon.go").read_text(encoding="utf-8").split())
         self.assertIn('return action == "stop" && p.mdsCommands == "1" && p.mdsFresh == "1" && !p.admits(capMDSAppliedCommand)', control)
         self.assertIn("if !c.profile.daemonControlAdmitted(kind, action) {", control)
-        users = [source.name for source in sorted((ROOT / "integration").glob("*_test.go")) + sorted((ROOT / "cephmsgr").glob("*_test.go"))
+        users = [source.name for source in sorted((ROOT / "integration").glob("*_test.go")) + sorted((ROOT / "client" / "control").glob("*_test.go"))
+                 + sorted((ROOT / "daemon" / "mgr").glob("*_test.go"))
                  if re.search(r'ControlDaemon\([^)]*"mds"', source.read_text(encoding="utf-8"))]
         self.assertEqual(users, ["mds_commands_test.go"])
 

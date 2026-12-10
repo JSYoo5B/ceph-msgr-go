@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Each Go SETALLOCHINT vector is mirrored on a separate native object with
@@ -47,13 +46,13 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 	}
 	main, absent := owned.Objects[0], owned.Objects[1]
 	data := map[string][]byte{main: seedData}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	route := func(name string) (osdFixtureOracle, *cephmsgr.OSDConnection) {
+	route := func(name string) (osdFixtureOracle, *osd.Connection) {
 		want := int32(-2)
 		if data[name] != nil {
 			want = 0
@@ -68,14 +67,14 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 		}
 		return selected, connections[selected.ID]
 	}
-	hint := func(flags cephmsgr.OSDOperationFlags, objectSize, writeSize uint64, hintFlags cephmsgr.OSDAllocHintFlags) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSetAllocHint, Flags: flags, AllocHint: cephmsgr.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: writeSize, Flags: hintFlags}}
+	hint := func(flags osd.OperationFlags, objectSize, writeSize uint64, hintFlags osd.AllocHintFlags) osd.Operation {
+		return osd.Operation{Code: osd.SetAllocHint, Flags: flags, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: writeSize, Flags: hintFlags}}
 	}
 	type caseEvidence struct {
-		Name   string            `json:"name"`
-		Mirror omapWriteReceipt  `json:"native_mirror"`
-		Go     cephmsgr.OSDReply `json:"go_reply"`
-		After  omapWriteReceipt  `json:"native_after"`
+		Name   string           `json:"name"`
+		Mirror omapWriteReceipt `json:"native_mirror"`
+		Go     osd.Reply        `json:"go_reply"`
+		After  omapWriteReceipt `json:"native_after"`
 	}
 	var evidence []caseEvidence
 	defer func() {
@@ -91,7 +90,7 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 	type step struct {
 		name     string
 		object   string
-		ops      []cephmsgr.OSDOperation
+		ops      []osd.Operation
 		native   []omapWriteAction
 		info     omapObjectInfo // expected committed hint fields
 		wantData []byte
@@ -101,7 +100,7 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 			selected, connection := route(tc.object)
 			tick++
 			request := osdObjectRequest(selected, tc.ops...)
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: 1750000000 + tick, Nanoseconds: tick}
+			request.ModificationTime = osd.Time{Seconds: 1750000000 + tick, Nanoseconds: tick}
 			input := omapWriteInput{Operations: tc.native, ObjectInfo: true, MTime: &omapWriteMTime{Seconds: request.ModificationTime.Seconds, Nanos: request.ModificationTime.Nanoseconds}}
 			if data[tc.object] != nil {
 				input.Seed = &omapWriteSeed{Baseline: data[tc.object]}
@@ -112,7 +111,7 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 			}
 			before := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: tc.object}).State
 			reply, err := connection.Request(ctx, request)
-			if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatal("Go allocation hint vector", err)
 			}
 			for i, op := range reply.Operations {
@@ -139,22 +138,22 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 			evidence = append(evidence, caseEvidence{Name: tc.name, Mirror: mirror, Go: reply, After: after})
 		})
 	}
-	seqCompress := cephmsgr.OSDAllocHintSequentialWrite | cephmsgr.OSDAllocHintCompressible
-	all := cephmsgr.OSDAllocHintFlags(1<<11 - 1)
+	seqCompress := osd.AllocHintSequentialWrite | osd.AllocHintCompressible
+	all := osd.AllocHintFlags(1<<11 - 1)
 	nativeHint := func(objectSize, writeSize uint64, flags uint32) omapWriteAction {
 		return omapWriteAction{Op: "allochint", ObjectSize: objectSize, WriteSize: writeSize, HintFlags: flags}
 	}
 	steps := []step{
-		{name: "hint on existing object keeps bytes", object: main, ops: []cephmsgr.OSDOperation{hint(0, 4<<20, 64<<10, seqCompress)},
+		{name: "hint on existing object keeps bytes", object: main, ops: []osd.Operation{hint(0, 4<<20, 64<<10, seqCompress)},
 			native: []omapWriteAction{nativeHint(4<<20, 64<<10, uint32(seqCompress))}, info: omapObjectInfo{ExpectedObjectSize: 4 << 20, ExpectedWriteSize: 64 << 10, AllocHintFlags: uint32(seqCompress)}, wantData: seedData},
-		{name: "maximum sizes and every known flag", object: main, ops: []cephmsgr.OSDOperation{hint(0, ^uint64(0), ^uint64(0), all)},
+		{name: "maximum sizes and every known flag", object: main, ops: []osd.Operation{hint(0, ^uint64(0), ^uint64(0), all)},
 			native: []omapWriteAction{nativeHint(^uint64(0), ^uint64(0), uint32(all))}, info: omapObjectInfo{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), AllocHintFlags: uint32(all)}, wantData: seedData},
-		{name: "zero hint resets recorded fields", object: main, ops: []cephmsgr.OSDOperation{hint(0, 0, 0, 0)},
+		{name: "zero hint resets recorded fields", object: main, ops: []osd.Operation{hint(0, 0, 0, 0)},
 			native: []omapWriteAction{nativeHint(0, 0, 0)}, wantData: seedData},
-		{name: "hint creates an absent object", object: absent, ops: []cephmsgr.OSDOperation{hint(0, 1<<20, 4096, cephmsgr.OSDAllocHintAppendOnly)},
-			native: []omapWriteAction{nativeHint(1<<20, 4096, uint32(cephmsgr.OSDAllocHintAppendOnly))}, info: omapObjectInfo{ExpectedObjectSize: 1 << 20, ExpectedWriteSize: 4096, AllocHintFlags: uint32(cephmsgr.OSDAllocHintAppendOnly)}, wantData: []byte{}},
-		{name: "FAILOK hint before a full write", object: absent, ops: []cephmsgr.OSDOperation{hint(cephmsgr.OSDFailOK, 8192, 512, cephmsgr.OSDAllocHintImmutable), {Code: cephmsgr.OSDWriteFull, Length: 3, Data: []byte("abc")}},
-			native: []omapWriteAction{nativeHint(8192, 512, uint32(cephmsgr.OSDAllocHintImmutable))}, info: omapObjectInfo{ExpectedObjectSize: 8192, ExpectedWriteSize: 512, AllocHintFlags: uint32(cephmsgr.OSDAllocHintImmutable)}, wantData: []byte("abc")},
+		{name: "hint creates an absent object", object: absent, ops: []osd.Operation{hint(0, 1<<20, 4096, osd.AllocHintAppendOnly)},
+			native: []omapWriteAction{nativeHint(1<<20, 4096, uint32(osd.AllocHintAppendOnly))}, info: omapObjectInfo{ExpectedObjectSize: 1 << 20, ExpectedWriteSize: 4096, AllocHintFlags: uint32(osd.AllocHintAppendOnly)}, wantData: []byte{}},
+		{name: "FAILOK hint before a full write", object: absent, ops: []osd.Operation{hint(osd.FailOK, 8192, 512, osd.AllocHintImmutable), {Code: osd.WriteFull, Length: 3, Data: []byte("abc")}},
+			native: []omapWriteAction{nativeHint(8192, 512, uint32(osd.AllocHintImmutable))}, info: omapObjectInfo{ExpectedObjectSize: 8192, ExpectedWriteSize: 512, AllocHintFlags: uint32(osd.AllocHintImmutable)}, wantData: []byte("abc")},
 	}
 	for _, tc := range steps {
 		run(tc)
@@ -170,7 +169,7 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 			t.Fatal("native unknown hint flag mirror failed", mirror.Aggregate)
 		}
 		request := osdObjectRequest(selected, hint(0, 4096, 4096, 1<<11))
-		request.ModificationTime = cephmsgr.OSDTime{Seconds: 1}
+		request.ModificationTime = osd.Time{Seconds: 1}
 		reply, err := connection.Request(ctx, request)
 		if err == nil || reply.Submission.Transaction != 0 {
 			t.Fatal("Go transmitted an unknown allocation hint flag", err)

@@ -21,8 +21,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -92,14 +97,14 @@ func (c *identRewriteConn) forward() error {
 		if len(c.pending) < n {
 			return nil
 		}
-		if err := msgr.WriteFull(c.Conn, c.pending[:n]); err != nil {
+		if err := transport.WriteFull(c.Conn, c.pending[:n]); err != nil {
 			return err
 		}
 		c.pending, c.banner = c.pending[n:], true
 	}
 	for len(c.pending) > 0 && !c.passthrough {
 		input := bytes.NewReader(c.pending)
-		frame, err := msgr.NewReader(input, 1<<20).Read()
+		frame, err := transport.NewReader(input, 1<<20).Read()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil
 		}
@@ -108,27 +113,27 @@ func (c *identRewriteConn) forward() error {
 		}
 		consumed := len(c.pending) - input.Len()
 		out := c.pending[:consumed]
-		if frame.Tag == msgr.ServerIdent {
+		if frame.Tag == transport.ServerIdent {
 			c.passthrough = true
 			if seg := frame.Segments[0]; len(frame.Segments) == 1 && len(seg) >= 16 && c.listener.claimed.CompareAndSwap(false, true) {
 				seg = bytes.Clone(seg)
 				binary.LittleEndian.PutUint64(seg[len(seg)-16:], 0) // flags: not CEPH_MSG_CONNECT_LOSSY
 				binary.LittleEndian.PutUint64(seg[len(seg)-8:], c.listener.cookie)
 				var rewritten bytes.Buffer
-				if err := msgr.NewWriter(&rewritten, 1<<20).Write(msgr.Frame{Tag: frame.Tag, Segments: [][]byte{seg}, Alignment: frame.Alignment}); err != nil {
+				if err := transport.NewWriter(&rewritten, 1<<20).Write(transport.Frame{Tag: frame.Tag, Segments: [][]byte{seg}, Alignment: frame.Alignment}); err != nil {
 					return err
 				}
 				out = rewritten.Bytes()
 				c.listener.rewritten.Store(true)
 			}
 		}
-		if err := msgr.WriteFull(c.Conn, out); err != nil {
+		if err := transport.WriteFull(c.Conn, out); err != nil {
 			return err
 		}
 		c.pending = c.pending[consumed:]
 	}
 	if c.passthrough && len(c.pending) > 0 {
-		if err := msgr.WriteFull(c.Conn, c.pending); err != nil {
+		if err := transport.WriteFull(c.Conn, c.pending); err != nil {
 			return err
 		}
 		c.pending = nil
@@ -186,8 +191,8 @@ func (s pairSpec) cookie(label string) bool {
 }
 
 // healthyPair is freshPair of osd.0.
-func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSession, error) {
-	return freshPair(osd, mgr, since, gid, osdPairSpec)
+func healthyPair(osd, manager handshakeLog, since time.Time, gid uint64) (pairSession, error) {
+	return freshPair(osd, manager, since, gid, osdPairSpec)
 }
 
 // freshPair finds, from since on, a fresh lossy session of the connector with
@@ -203,7 +208,7 @@ func healthyPair(osd, mgr handshakeLog, since time.Time, gid uint64) (pairSessio
 // global_seq and a sent SERVER_IDENT with the global_seq the OSD received,
 // and the receipt of that MMgrOpen and MMgrReport by sequence. The error
 // names how far the best candidate got.
-func freshPair(osd, mgr handshakeLog, since time.Time, gid uint64, spec pairSpec) (pairSession, error) {
+func freshPair(osd, manager handshakeLog, since time.Time, gid uint64, spec pairSpec) (pairSession, error) {
 	latest := func(l handshakeLog) int {
 		if len(l.Processes) == 0 {
 			return 0
@@ -216,12 +221,12 @@ func freshPair(osd, mgr handshakeLog, since time.Time, gid uint64, spec pairSpec
 			return err == nil && !at.Before(since) && e.Process == process && (!endpoint || e.Endpoint == 0)
 		}
 	}
-	if len(mgr.Processes) == 0 {
-		return pairSession{}, fmt.Errorf("%s log has no daemon start banner", mgr.Daemon)
+	if len(manager.Processes) == 0 {
+		return pairSession{}, fmt.Errorf("%s log has no daemon start banner", manager.Daemon)
 	}
-	current := latest(mgr)
+	current := latest(manager)
 	osdLifetimes := osd.lifetimes(recent(latest(osd), true))
-	mgrLifetimes := mgr.lifetimes(recent(current, false))
+	mgrLifetimes := manager.lifetimes(recent(current, false))
 	want := fmt.Sprint(gid)
 	best := fmt.Errorf("%s logged no fresh CLIENT_IDENT to the MGR since %s", spec.Who, since.UTC().Format(time.RFC3339Nano))
 	for _, lifetime := range osdLifetimes {
@@ -251,7 +256,7 @@ func freshPair(osd, mgr handshakeLog, since time.Time, gid uint64, spec pairSpec
 				}
 				continue
 			}
-			best = fmt.Errorf("%s connection %s attempted MMgrOpen and MMgrReport, but %s process %d logged no matching session", spec.Who, lifetime.Conn, mgr.Daemon, current)
+			best = fmt.Errorf("%s connection %s attempted MMgrOpen and MMgrReport, but %s process %d logged no matching session", spec.Who, lifetime.Conn, manager.Daemon, current)
 			for _, served := range mgrLifetimes {
 				for _, receipt := range served.sessions() {
 					got := 0
@@ -268,7 +273,7 @@ func freshPair(osd, mgr handshakeLog, since time.Time, gid uint64, spec pairSpec
 						}
 					}
 					if got > 0 {
-						best = fmt.Errorf("%s connection %s attempted MMgrOpen seq %s and MMgrReport seq %s, but %s connection %s stopped at receipt step %d of 4 (ident, server ident, open, report) within its session", spec.Who, lifetime.Conn, openSeq, reportSeq, mgr.Daemon, served.Conn, got)
+						best = fmt.Errorf("%s connection %s attempted MMgrOpen seq %s and MMgrReport seq %s, but %s connection %s stopped at receipt step %d of 4 (ident, server ident, open, report) within its session", spec.Who, lifetime.Conn, openSeq, reportSeq, manager.Daemon, served.Conn, got)
 					}
 				}
 			}
@@ -357,12 +362,12 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // must show the same exchange and the receipt of the MON's MMgrOpen and
 // MMgrReport. Neither log may show a resume event for the MON pair either.
 //
-// Reset-observer positive control (CRC rows): the stock MGRs stop, a Go MgrDaemon
+// Reset-observer positive control (CRC rows): the stock MGRs stop, a Go mgr.Daemon
 // becomes active, and statefulIdentListener rewrites its first SERVER_IDENT
 // so that osd.0 holds a stateful session with a nonzero server cookie.
 // Closing that session must make the same OSD connection lifetime log
 // fault_reconnect, a SESSION_RECONNECT carrying that cookie, a decoded
-// SESSION_RESET full=1 (written by the Go acceptor, internal/session
+// SESSION_RESET full=1 (written by the Go acceptor, messenger
 // Accept), reset_session, and a fresh CLIENT_IDENT and SERVER_IDENT, after
 // which the Go listener admits the session. This is a native reset
 // specimen decoded by a stock receiver; it does not claim that a stock MGR
@@ -370,7 +375,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //
 // The secure row runs the stock cells only: this rewrite needs CRC framing,
 // and the secure specimen, which must decrypt the session with the Go
-// daemon's rotating secrets, is cephmsgr's
+// daemon's rotating secrets, is daemon/mgr's
 // TestCephMgrSecureResetSpecimenIntegration.
 // MDS peers of a MGR are TestCephMgrMDSPeerResetIntegration's, on the same
 // fixture with an owned filesystem. Not covered natively: the stock MGR's
@@ -391,18 +396,18 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //scenario:covers Daemon-to-daemon
 //fixture:isolated fails over, restarts and stops the stock MGRs and injects osd.0 socket failures; restarts the MGRs
 func TestCephMgrPeerResetIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	if _, admitted := mgrDaemonDump(t, ctx, control, "reset-admission"); !admitted {
+	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "reset-admission"); !admitted {
 		t.Skip("failing over the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +445,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 		defer stop()
-		osdInject(t, cleanup, control, "cleanup", 0)
+		osdInject(t, cleanup, controlDir, "cleanup", 0)
 		remove(cleanup, "osd.0", "debug_ms")
 		remove(cleanup, "mgr", "debug_ms")
 		remove(cleanup, "mon."+monName, "debug_ms")
@@ -454,7 +459,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 		defer stop()
 		for name, down := range stopped {
 			if down {
-				if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", name); err != nil {
+				if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", name); err != nil {
 					t.Error("restart stock MGR", name, err)
 				}
 			}
@@ -471,7 +476,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	// MGR the fault made active.
 	cell := func(label string, mon bool, fault func(before nativeMgrDump) (nativeMgrDump, time.Time)) {
 		t.Helper()
-		before := waitMgrDump(t, ctx, control, label+"-before", func(d nativeMgrDump) bool { return d.Available && d.ActiveGID != 0 })
+		before := waitMgrDump(t, ctx, controlDir, label+"-before", func(d nativeMgrDump) bool { return d.Available && d.ActiveGID != 0 })
 		after, since := fault(before)
 		endpoint := v2Endpoint(t, after.ActiveAddrs.Addrvec)
 		if !slices.Contains(pairEndpoints, endpoint) {
@@ -485,8 +490,8 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Minute)
 		var pair pairSession
 		for attempt := 1; ; attempt++ {
-			osdLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-osd-%d", label, attempt), "osd", "0", endpoint)
-			mgrLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mgr-%d", label, attempt), "mgr", after.ActiveName, osdEndpoint)
+			osdLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-osd-%d", label, attempt), "osd", "0", endpoint)
+			mgrLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-mgr-%d", label, attempt), "mgr", after.ActiveName, osdEndpoint)
 			var err error
 			if pair, err = healthyPair(osdLog, mgrLog, since, after.ActiveGID); err == nil {
 				break
@@ -510,13 +515,13 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 		}
 		var monEndpoint string
 		for attempt := 1; ; attempt++ {
-			monLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mon-%d", label, attempt), "mon", monName, endpoint)
+			monLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-mon-%d", label, attempt), "mon", monName, endpoint)
 			var err error
 			if own, ok := monClientEndpoint(monLog, since); !ok {
 				err = fmt.Errorf("mon.%s logged no CLIENT_IDENT to the MGR since the fault", monName)
 			} else {
 				monEndpoint = own
-				mgrLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mgr-mon-%d", label, attempt), "mgr", after.ActiveName, own)
+				mgrLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-mgr-mon-%d", label, attempt), "mgr", after.ActiveName, own)
 				if pair, err = freshPair(monLog, mgrLog, since, after.ActiveGID, monPairSpec); err == nil {
 					break
 				}
@@ -546,10 +551,10 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 		// The injection cannot act before the admin-socket request is
 		// sent; the host and container clocks are the same clock.
 		activated := time.Now().Truncate(time.Millisecond)
-		osdInject(t, ctx, control, "transport-cut-on", 10)
+		osdInject(t, ctx, controlDir, "transport-cut-on", 10)
 		var cut time.Time
 		for deadline := time.Now().Add(3 * time.Minute); ; {
-			log := mgrHandshakeLog(t, ctx, control, "transport-cut-inject", "osd", "0", endpoint)
+			log := mgrHandshakeLog(t, ctx, controlDir, "transport-cut-inject", "osd", "0", endpoint)
 			if at, conn, ok := injectedCut(log, activated); ok {
 				cut = at
 				t.Logf("transport-cut: socket failure injected on osd.0 connection %s to %s at %s, then a fault on that connection", conn, endpoint, at.UTC().Format(time.RFC3339Nano))
@@ -560,8 +565,8 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 			}
 			time.Sleep(2 * time.Second)
 		}
-		osdInject(t, ctx, control, "transport-cut-off", 0)
-		after, _ := mgrDaemonDump(t, ctx, control, "transport-cut-after")
+		osdInject(t, ctx, controlDir, "transport-cut-off", 0)
+		after, _ := mgrDaemonDump(t, ctx, controlDir, "transport-cut-after")
 		if after.ActiveGID != before.ActiveGID || !sameAddrvec(after.ActiveAddrs.Addrvec, before.ActiveAddrs.Addrvec) {
 			t.Fatalf("transport-cut changed the MgrMap: %+v -> %+v", before, after)
 		}
@@ -571,11 +576,11 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	// 2. Active-GID change: the standby takes over.
 	cell("active-change", true, func(before nativeMgrDump) (nativeMgrDump, time.Time) {
 		if len(before.Standbys) == 0 {
-			before = waitMgrDump(t, ctx, control, "active-change-standby", func(d nativeMgrDump) bool { return d.Available && len(d.Standbys) > 0 })
+			before = waitMgrDump(t, ctx, controlDir, "active-change-standby", func(d nativeMgrDump) bool { return d.Available && len(d.Standbys) > 0 })
 		}
 		since := time.Now().Truncate(time.Millisecond)
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": before.ActiveName})
-		return waitMgrDump(t, ctx, control, "active-change-after", func(d nativeMgrDump) bool {
+		return waitMgrDump(t, ctx, controlDir, "active-change-after", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveGID != before.ActiveGID && d.ActiveName != before.ActiveName
 		}), since
 	})
@@ -584,28 +589,28 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	// other MGR is stopped and failed out, so MON promotes the restarted
 	// process.
 	cell("listener-restart", true, func(before nativeMgrDump) (nativeMgrDump, time.Time) {
-		other := waitMgrDump(t, ctx, control, "listener-restart-standby", func(d nativeMgrDump) bool {
+		other := waitMgrDump(t, ctx, controlDir, "listener-restart-standby", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveGID == before.ActiveGID && len(d.Standbys) > 0
 		}).Standbys[0].Name
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", other); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", other); err != nil {
 			t.Fatal("stop standby MGR", other, err)
 		}
 		stopped[other] = true
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": other})
-		waitMgrDump(t, ctx, control, "listener-restart-alone", func(d nativeMgrDump) bool { return len(d.Standbys) == 0 })
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", before.ActiveName); err != nil {
+		waitMgrDump(t, ctx, controlDir, "listener-restart-alone", func(d nativeMgrDump) bool { return len(d.Standbys) == 0 })
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", before.ActiveName); err != nil {
 			t.Fatal("stop active MGR", before.ActiveName, err)
 		}
 		stopped[before.ActiveName] = true
 		since := time.Now().Truncate(time.Millisecond)
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", before.ActiveName); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", before.ActiveName); err != nil {
 			t.Fatal("start active MGR", before.ActiveName, err)
 		}
 		stopped[before.ActiveName] = false
-		after := waitMgrDump(t, ctx, control, "listener-restart-after", func(d nativeMgrDump) bool {
+		after := waitMgrDump(t, ctx, controlDir, "listener-restart-after", func(d nativeMgrDump) bool {
 			return d.Available && d.ActiveName == before.ActiveName && d.ActiveGID != before.ActiveGID
 		})
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", other); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", other); err != nil {
 			t.Fatal("restart standby MGR", other, err)
 		}
 		stopped[other] = false
@@ -614,24 +619,24 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 
 	// No resume event anywhere in either log of the stock pair, and none
 	// on a connection whose peer the log never named.
-	osdLog := mgrHandshakeLog(t, ctx, control, "stock-osd-all", "osd", "0", pairEndpoints...)
+	osdLog := mgrHandshakeLog(t, ctx, controlDir, "stock-osd-all", "osd", "0", pairEndpoints...)
 	unnamed := osdLog.absent(t, "stock pair", resumeKinds...)
 	idents := len(osdLog.kinds("client_ident_sent"))
 	for _, name := range mgrNames {
-		mgrLog := mgrHandshakeLog(t, ctx, control, "stock-mgr-all-"+name, "mgr", name, append([]string{osdEndpoint}, monEndpoints...)...)
+		mgrLog := mgrHandshakeLog(t, ctx, controlDir, "stock-mgr-all-"+name, "mgr", name, append([]string{osdEndpoint}, monEndpoints...)...)
 		n := mgrLog.absent(t, "stock pairs", resumeKinds...)
 		t.Logf("mgr.%s: %d processes, %d identification exchanges with osd.0 and mon.%s, no resume event; %d events on connections that never named a peer, none of a resume kind", name, len(mgrLog.Processes), len(mgrLog.kinds("client_ident_received")), monName, n)
 	}
 	t.Logf("stock pair: osd.0 attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed osd.0 events, none of a resume kind", idents, pairEndpoints, unnamed)
-	monLog := mgrHandshakeLog(t, ctx, control, "stock-mon-all", "mon", monName, pairEndpoints...)
+	monLog := mgrHandshakeLog(t, ctx, controlDir, "stock-mon-all", "mon", monName, pairEndpoints...)
 	monUnnamed := monLog.absent(t, "stock MON pair", resumeKinds...)
 	t.Logf("stock MON pair: mon.%s's MGR client %v attempted %d CLIENT_IDENTs to MGR endpoints %v and logged no SESSION_RECONNECT, SESSION_RESET or retry; %d unattributed mon.%s events, none of a resume kind", monName, monEndpoints, len(monLog.kinds("client_ident_sent")), pairEndpoints, monUnnamed, monName)
 
-	if base.ConnectionMode != cephmsgr.CRCMode {
-		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is cephmsgr's TestCephMgrSecureResetSpecimenIntegration")
+	if base.ConnectionMode != messenger.CRCMode {
+		t.Log("reset specimen: not run in secure mode; statefulIdentListener rewrites CRC frames, and the secure specimen is daemon/mgr's TestCephMgrSecureResetSpecimenIntegration")
 		return
 	}
-	resetSpecimen(t, ctx, control, admin, base)
+	resetSpecimen(t, ctx, controlDir, admin, base)
 }
 
 // monClientEndpoint returns, as mgrHandshakeLog takes it, the address a
@@ -674,12 +679,12 @@ func sameAddrvec(a, b []nativeMgrAddress) bool { return slices.Equal(a, b) }
 // (control mgr-osd-inject). A MON config change is not used: the OSD would
 // learn it over its MON session, which the injection itself keeps cutting,
 // and a first run left the injection on for the rest of the test that way.
-func osdInject(t *testing.T, ctx context.Context, control, label string, period int) {
+func osdInject(t *testing.T, ctx context.Context, controlDir, label string, period int) {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "mgr-osd-inject", "mgr-osd-inject-completed", label, strconv.Itoa(period)); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "mgr-osd-inject", "mgr-osd-inject-completed", label, strconv.Itoa(period)); err != nil {
 		t.Fatal("osd.0 socket failure injection", label, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "mgr-osd-inject.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mgr-osd-inject.json"))
 	var receipt struct {
 		Label    string `json:"label"`
 		Admitted bool   `json:"admitted"`
@@ -746,7 +751,7 @@ func specimenSteps(l handshakeLog, claimed handshakeEvent, cut time.Time, client
 
 // resetSpecimen is the reset observer's native positive control: a stock
 // OSD decoding a SESSION_RESET on its connection to a Go MGR acceptor.
-func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cephmsgr.Client, base cephmsgr.Options) {
+func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *control.Client, base control.Options) {
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 	name := fmt.Sprintf("gorst%d", time.Now().UnixNano()%1_000_000)
 	entity := "mgr." + name
@@ -761,13 +766,13 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := cephmsgr.ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var localMu sync.Mutex
 	var local netip.Addr
-	daemon, err := cephmsgr.DialMgrDaemon(ctx, cephmsgr.MgrDaemonOptions{
+	daemon, err := mgr.Dial(ctx, mgr.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -808,10 +813,10 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(cephmsgr.MgrListenerOptions{
+	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: rewrite, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id cephmsgr.MgrPeerIdentity) error {
+		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			if id.Entity != "osd.0" {
 				return errors.New("only osd.0 is expected")
 			}
@@ -823,16 +828,16 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 	}
 	defer listener.Close()
 
-	beacons := startBeaconLoop(daemon, cephmsgr.MgrBeacon{Metadata: map[string]string{"gotest": "standby"}})
+	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}})
 	defer func() {
 		if err := beacons.close(); err != nil {
 			t.Error("beacon loop", err)
 		}
 	}()
-	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
+	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
 	// Every stock MGR (MGR_COUNT=2) must be in the map, so that stopping
 	// them leaves only this daemon for MON to select.
-	stock := waitMgrDump(t, ctx, control, "specimen-standby", func(d nativeMgrDump) bool {
+	stock := waitMgrDump(t, ctx, controlDir, "specimen-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name) && d.Available && len(d.Standbys) == 2
 	})
 	stockNames := []string{stock.ActiveName}
@@ -849,22 +854,22 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()
 		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", n); err != nil {
+			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
 				t.Error("restart stock MGR", n, err)
 			}
 		}
 	}()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
 			t.Fatal("stop stock MGR", n, err)
 		}
 	}
 	for _, n := range append(stockNames[1:], stockNames[0]) {
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
 	}
-	nextMgrEvent(t, ctx, daemon, "selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
-	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "reset-specimen"}})
-	waitMgrDump(t, ctx, control, "specimen-available", func(d nativeMgrDump) bool {
+	nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
+	beacons.set(mgr.Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "reset-specimen"}})
+	waitMgrDump(t, ctx, controlDir, "specimen-available", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
 	var osdMap struct {
@@ -883,7 +888,7 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 	endpoint := fmt.Sprintf("%s/%d", advertised[0].Endpoint, advertised[0].Nonce)
 	var claimed handshakeEvent
 	for deadline := time.Now().Add(time.Minute); ; {
-		log := mgrHandshakeLog(t, ctx, control, "specimen-claim", "osd", "0", endpoint)
+		log := mgrHandshakeLog(t, ctx, controlDir, "specimen-claim", "osd", "0", endpoint)
 		if i := slices.IndexFunc(log.Events, func(e handshakeEvent) bool { return e.Kind == "ready" && e.Lossy == "0" && e.ServerCookie != "0" }); i >= 0 {
 			claimed = log.Events[i]
 			break
@@ -915,7 +920,7 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 		t.Fatalf("session after the reset: %+v", id)
 	}
 	t.Logf("Go listener admitted session %d after the reset: CLIENT_IDENT flags %d, cookie nonzero %v", id.Generation, id.PeerFlags, id.PeerCookie != 0)
-	log := mgrHandshakeLog(t, ctx, control, "specimen-reset", "osd", "0", endpoint)
+	log := mgrHandshakeLog(t, ctx, controlDir, "specimen-reset", "osd", "0", endpoint)
 	step, sequence := specimenSteps(log, claimed, cut, fmt.Sprint(id.PeerGlobalSeq), fmt.Sprint(id.Generation), gid)
 	for _, e := range sequence {
 		t.Logf("specimen osd.0 %v (prefix cookies %s/%s)", e, e.ClientCookie, e.ServerCookie)
@@ -932,13 +937,13 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 	}
 	daemon.Close()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)
 		}
 	}
 	restored = true
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := waitMgrDump(t, ctx, control, "specimen-restored", func(d nativeMgrDump) bool {
+	back := waitMgrDump(t, ctx, controlDir, "specimen-restored", func(d nativeMgrDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
@@ -953,9 +958,9 @@ func TestStatefulIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	ident := make([]byte, 40)
 	binary.LittleEndian.PutUint64(ident[24:], 1) // lossy
 	var stream bytes.Buffer
-	stream.Write(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode())
-	w := msgr.NewWriter(&stream, 1<<20)
-	for _, f := range []msgr.Frame{{Tag: msgr.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: msgr.ServerIdent, Segments: [][]byte{ident}}, {Tag: msgr.Message, Segments: [][]byte{{9}, nil, {7, 7}}}} {
+	stream.Write(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode())
+	w := transport.NewWriter(&stream, 1<<20)
+	for _, f := range []transport.Frame{{Tag: transport.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: transport.ServerIdent, Segments: [][]byte{ident}}, {Tag: transport.Message, Segments: [][]byte{{9}, nil, {7, 7}}}} {
 		if err := w.Write(f); err != nil {
 			t.Fatal(err)
 		}
@@ -979,11 +984,11 @@ func TestStatefulIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 		t.Fatal("first SERVER_IDENT not rewritten", len(first), len(original))
 	}
 	r := bytes.NewReader(first[26:])
-	reader := msgr.NewReader(r, 1<<20)
+	reader := transport.NewReader(r, 1<<20)
 	hello, _ := reader.Read()
 	server, err := reader.Read()
 	message, _ := reader.Read()
-	if err != nil || hello.Tag != msgr.Hello || server.Tag != msgr.ServerIdent || message.Tag != msgr.Message || len(message.Segments) != 3 {
+	if err != nil || hello.Tag != transport.Hello || server.Tag != transport.ServerIdent || message.Tag != transport.Message || len(message.Segments) != 3 {
 		t.Fatal("rewritten stream", hello.Tag, server.Tag, message.Tag, err)
 	}
 	if flags, cookie := binary.LittleEndian.Uint64(server.Segments[0][24:]), binary.LittleEndian.Uint64(server.Segments[0][32:]); flags != 0 || cookie != listener.cookie {
@@ -1019,18 +1024,18 @@ func pairLogs(osdExtra, mgrExtra []handshakeEvent, mgrReceives bool) (handshakeL
 		{Time: "2026-11-20T00:00:01.003+0000", Conn: "0xa", Kind: "message_write_attempt", Message: "mgropen", Seq: "1"},
 		{Time: "2026-11-20T00:00:01.004+0000", Conn: "0xa", Kind: "message_write_attempt", Message: "mgrreport", Seq: "2"},
 	}}
-	mgr := handshakeLog{Daemon: "mgr.a", Processes: []handshakeProcess{{Process: 1}}, Events: []handshakeEvent{
+	manager := handshakeLog{Daemon: "mgr.a", Processes: []handshakeProcess{{Process: 1}}, Events: []handshakeEvent{
 		{Time: "2026-11-20T00:00:01.000+0000", Process: 1, Conn: "0xb", Kind: "client_ident_received", Flags: "1", Cookie: "0", GlobalSeq: "12"},
 		{Time: "2026-11-20T00:00:01.001+0000", Process: 1, Conn: "0xb", Kind: "server_ident_sent", GID: "4167", Flags: "1", Cookie: "0", GlobalSeq: "40"},
 	}}
 	if mgrReceives {
-		mgr.Events = append(mgr.Events,
+		manager.Events = append(manager.Events,
 			handshakeEvent{Time: "2026-11-20T00:00:01.005+0000", Process: 1, Conn: "0xb", Kind: "message_received", Message: "mgropen", Seq: "1"},
 			handshakeEvent{Time: "2026-11-20T00:00:01.006+0000", Process: 1, Conn: "0xb", Kind: "message_received", Message: "mgrreport", Seq: "2"})
 	}
 	osd.Events = append(osd.Events, osdExtra...)
-	mgr.Events = append(mgr.Events, mgrExtra...)
-	return osd, mgr
+	manager.Events = append(manager.Events, mgrExtra...)
+	return osd, manager
 }
 
 // TestHealthyPairNeedsTheMgrReceiptOfOpenAndReport: OSD write attempts
@@ -1044,28 +1049,28 @@ func TestHealthyPairNeedsTheMgrReceiptOfOpenAndReport(t *testing.T) {
 		{Time: "2026-11-20T00:00:01.005+0000", Conn: "0xa", Kind: "socket_failure_injected"},
 		{Time: "2026-11-20T00:00:01.005+0000", Conn: "0xa", Kind: "fault_lossy"},
 	}
-	osd, mgr := pairLogs(lost, nil, false)
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil || !strings.Contains(err.Error(), "receipt step 2 of 4") {
+	osd, manager := pairLogs(lost, nil, false)
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil || !strings.Contains(err.Error(), "receipt step 2 of 4") {
 		t.Fatal("a report lost after its write attempt was accepted as healthy:", err)
 	}
-	osd, mgr = pairLogs(nil, []handshakeEvent{
+	osd, manager = pairLogs(nil, []handshakeEvent{
 		{Time: "2026-11-20T00:00:01.005+0000", Process: 1, Conn: "0xb", Kind: "message_received", Message: "mgropen", Seq: "1"},
 		{Time: "2026-11-20T00:00:01.006+0000", Process: 1, Conn: "0xb", Kind: "message_received", Message: "mgrreport", Seq: "7"},
 	}, false)
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Fatal("a report of another sequence was accepted")
 	}
-	osd, mgr = pairLogs(nil, nil, true)
-	mgr.Events[0].GlobalSeq = "13" // another session's CLIENT_IDENT
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	osd, manager = pairLogs(nil, nil, true)
+	manager.Events[0].GlobalSeq = "13" // another session's CLIENT_IDENT
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Fatal("a receipt on another MGR session was accepted")
 	}
-	osd, mgr = pairLogs(nil, nil, true)
-	pair, err := healthyPair(osd, mgr, since, 4167)
+	osd, manager = pairLogs(nil, nil, true)
+	pair, err := healthyPair(osd, manager, since, 4167)
 	if err != nil || pair.OSDConn != "0xa" || pair.MGRConn != "0xb" {
 		t.Fatal("received open and report", pair, err)
 	}
-	if _, err := healthyPair(osd, mgr, since.Add(time.Hour), 4167); err == nil {
+	if _, err := healthyPair(osd, manager, since.Add(time.Hour), 4167); err == nil {
 		t.Fatal("a session before since was accepted")
 	}
 }
@@ -1119,7 +1124,7 @@ func TestHealthyPairKeepsEachMatchWithinOneSession(t *testing.T) {
 	}
 	// Reviewer's case: old open seq 1 on 0xb, stop, accept, another
 	// session's idents (13/41), then that session's open and report.
-	osd, mgr := pairLogs(nil, []handshakeEvent{
+	osd, manager := pairLogs(nil, []handshakeEvent{
 		received("01.005", "0xb", "mgropen", "1"),
 		ev("01.006", 1, "0xb", "stop", nil),
 		ev("01.007", 1, "0xb", "accept", nil),
@@ -1128,21 +1133,21 @@ func TestHealthyPairKeepsEachMatchWithinOneSession(t *testing.T) {
 		received("01.010", "0xb", "mgropen", "1"),
 		received("01.011", "0xb", "mgrreport", "2"),
 	}, false)
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Error("accepted a report from a new MGR connection lifetime with different global sequences")
 	}
 	// The same, with the second session on one accepted lifetime (a new
 	// identification exchange, no stop in between).
-	osd, mgr = pairLogs(nil, []handshakeEvent{
+	osd, manager = pairLogs(nil, []handshakeEvent{
 		received("01.005", "0xb", "mgropen", "1"),
 		ev("01.008", 1, "0xb", "client_ident_received", func(e *handshakeEvent) { e.Flags, e.Cookie, e.GlobalSeq = "1", "0", "13" }),
 		received("01.011", "0xb", "mgrreport", "2"),
 	}, false)
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Error("accepted a report from a later identification exchange of the MGR connection")
 	}
 	// OSD side: the report attempt belongs to a later lifetime of 0xa.
-	osd, mgr = pairLogs(nil, nil, true)
+	osd, manager = pairLogs(nil, nil, true)
 	osd.Events = append(osd.Events[:4],
 		ev("01.004", 0, "0xa", "stop", nil),
 		ev("01.005", 0, "0xa", "connect", nil),
@@ -1150,26 +1155,26 @@ func TestHealthyPairKeepsEachMatchWithinOneSession(t *testing.T) {
 	for i := range osd.Events {
 		osd.Events[i].Endpoint = 0
 	}
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Error("accepted an OSD report attempt from a later lifetime of the pointer")
 	}
 	// OSD side: a lossy retry identifies again before the report.
-	osd, mgr = pairLogs(nil, nil, true)
+	osd, manager = pairLogs(nil, nil, true)
 	osd.Events = append(osd.Events[:4],
 		ev("01.005", 0, "0xa", "client_ident_sent", func(e *handshakeEvent) { e.Flags, e.Cookie, e.GlobalSeq = "1", "0", "14" }),
 		ev("01.006", 0, "0xa", "message_write_attempt", func(e *handshakeEvent) { e.Message, e.Seq = "mgrreport", "2" }))
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Error("accepted an OSD report attempt from a retried identification")
 	}
 	// MGR side: the receipt is only in an earlier process; the latest
 	// process restarted global sequences and has no receipt.
-	osd, mgr = pairLogs(nil, nil, true)
-	mgr.Processes = append(mgr.Processes, handshakeProcess{Process: 2})
-	if _, err := healthyPair(osd, mgr, since, 4167); err == nil {
+	osd, manager = pairLogs(nil, nil, true)
+	manager.Processes = append(manager.Processes, handshakeProcess{Process: 2})
+	if _, err := healthyPair(osd, manager, since, 4167); err == nil {
 		t.Error("accepted a receipt from an earlier MGR process")
 	}
-	osd, mgr = pairLogs(nil, nil, true)
-	if _, err := healthyPair(osd, mgr, since, 4167); err != nil {
+	osd, manager = pairLogs(nil, nil, true)
+	if _, err := healthyPair(osd, manager, since, 4167); err != nil {
 		t.Error("single-session receipt rejected:", err)
 	}
 }
@@ -1256,39 +1261,39 @@ func TestIdentExchangeStaysWithinOneSession(t *testing.T) {
 func TestFreshPairKeepsTheConnectorIdentification(t *testing.T) {
 	since := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	monLogs := func() (handshakeLog, handshakeLog) {
-		connector, mgr := pairLogs(nil, nil, true)
+		connector, manager := pairLogs(nil, nil, true)
 		connector.Daemon = "mon.a"
 		connector.Events[0].Flags, connector.Events[0].Cookie = "0", "k1"
-		mgr.Events[0].Flags, mgr.Events[0].Cookie = "0", "k2"
-		return connector, mgr
+		manager.Events[0].Flags, manager.Events[0].Cookie = "0", "k2"
+		return connector, manager
 	}
-	osd, mgr := pairLogs(nil, nil, true)
-	if _, err := freshPair(osd, mgr, since, 4167, osdPairSpec); err != nil {
+	osd, manager := pairLogs(nil, nil, true)
+	if _, err := freshPair(osd, manager, since, 4167, osdPairSpec); err != nil {
 		t.Error("OSD session rejected with the OSD spec:", err)
 	}
-	if _, err := freshPair(osd, mgr, since, 4167, monPairSpec); err == nil {
+	if _, err := freshPair(osd, manager, since, 4167, monPairSpec); err == nil {
 		t.Error("a lossy CLIENT_IDENT without a cookie was accepted as the MON's")
 	}
-	mon, mgr := monLogs()
-	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err != nil {
+	mon, manager := monLogs()
+	if _, err := freshPair(mon, manager, since, 4167, monPairSpec); err != nil {
 		t.Error("MON session rejected with the MON spec:", err)
 	}
-	if _, err := freshPair(mon, mgr, since, 4167, osdPairSpec); err == nil {
+	if _, err := freshPair(mon, manager, since, 4167, osdPairSpec); err == nil {
 		t.Error("a CLIENT_IDENT with a cookie was accepted as the OSD's")
 	}
-	mon, mgr = monLogs()
-	mgr.Events[0].Flags = "1"
-	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err == nil {
+	mon, manager = monLogs()
+	manager.Events[0].Flags = "1"
+	if _, err := freshPair(mon, manager, since, 4167, monPairSpec); err == nil {
 		t.Error("an MGR-side identification with other flags was accepted")
 	}
-	mon, mgr = monLogs()
+	mon, manager = monLogs()
 	mon.Events[2].Lossy = "0"
-	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err == nil {
+	if _, err := freshPair(mon, manager, since, 4167, monPairSpec); err == nil {
 		t.Error("a MON session that did not adopt the lossy SERVER_IDENT was accepted")
 	}
-	mon, mgr = monLogs()
+	mon, manager = monLogs()
 	mon.Events[1].Cookie = "k3"
-	if _, err := freshPair(mon, mgr, since, 4167, monPairSpec); err == nil {
+	if _, err := freshPair(mon, manager, since, 4167, monPairSpec); err == nil {
 		t.Error("a SERVER_IDENT with a cookie was accepted")
 	}
 }

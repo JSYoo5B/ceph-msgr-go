@@ -3,12 +3,13 @@ package cephx
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestAuthenticationLengthErrorsPreserveCauseAndState(t *testing.T) {
@@ -40,15 +41,15 @@ func TestAuthenticationLengthErrorsPreserveCauseAndState(t *testing.T) {
 						t.Run(field, func(t *testing.T) {
 							c, _ := NewClient("client.length-test", key, 0)
 							c.GlobalID = 42
-							c.Tickets[ServiceAuth] = Ticket{Key: key, SecretID: 7, Blob: []byte("previous auth"), Expires: time.Now().Add(time.Minute)}
-							c.Tickets[ServiceMgr] = Ticket{Key: key, SecretID: 9, Blob: []byte("previous mgr"), Expires: time.Now().Add(time.Minute)}
+							c.Tickets[ceph.EntityTypeAuth] = Ticket{Key: key, SecretID: 7, Blob: []byte("previous auth"), Expires: time.Now().Add(time.Minute)}
+							c.Tickets[ceph.EntityTypeMgr] = Ticket{Key: key, SecretID: 9, Blob: []byte("previous mgr"), Expires: time.Now().Add(time.Minute)}
 							before := make(map[uint32]Ticket, len(c.Tickets))
 							for service, ticket := range c.Tickets {
 								before[service] = ticket
 							}
 							var err error
 							if field == "authorizer-reply" {
-								a := &Authorizer{ticket: c.Tickets[ServiceMgr], nonce: 123}
+								a := &Authorizer{ticket: c.Tickets[ceph.EntityTypeMgr], nonce: 123}
 								beforeAuthorizer := *a
 								var secret []byte
 								secret, err = a.Finish(encoded.Data, true)
@@ -60,13 +61,13 @@ func TestAuthenticationLengthErrorsPreserveCauseAndState(t *testing.T) {
 								p.U16(0x100)
 								p.U32(0)
 								if field == "connection-secret" {
-									p.Raw(testTickets(t, key, key, ServiceAuth, nil))
+									p.Raw(testTickets(t, key, key, ceph.EntityTypeAuth, nil))
 									p.Bytes(encoded.Data)
 									p.Bytes(nil)
 								} else {
 									p.U8(1)
 									p.U32(1)
-									p.U32(ServiceAuth)
+									p.U32(ceph.EntityTypeAuth)
 									p.U8(1)
 									if field != "ticket-key" {
 										payload := wire.Encoder{}
@@ -140,7 +141,7 @@ func TestAuthenticationLengthChecksKeepCryptoAndVersionErrors(t *testing.T) {
 		p.U32(0)
 		p.U8(1)
 		p.U32(1)
-		p.U32(ServiceAuth)
+		p.U32(ceph.EntityTypeAuth)
 		p.U8(1)
 		p.Bytes(ciphertext)
 		_, _, err = c.Finish(99, p.Data, true)
@@ -149,7 +150,7 @@ func TestAuthenticationLengthChecksKeepCryptoAndVersionErrors(t *testing.T) {
 		}
 		// An encoded empty ciphertext has no decoder error. Crypto validation,
 		// rather than a fabricated truncated-length error, must reject it.
-		a := &Authorizer{ticket: c.Tickets[ServiceMgr]}
+		a := &Authorizer{ticket: c.Tickets[ceph.EntityTypeMgr]}
 		p = wire.Encoder{}
 		p.Bytes(nil)
 		_, err = a.Finish(p.Data, true)

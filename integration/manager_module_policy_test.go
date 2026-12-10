@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"reflect"
 	"slices"
@@ -9,14 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated force-disables always-on modules and runs mgr fail; the active MGR is not restored
 func TestCephManagerModulePolicyIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
@@ -29,12 +29,12 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { client.Close() })
-	initial := nativeManagerSnapshot(t, ctx, client, control, "initial")
+	initial := nativeManagerSnapshot(t, ctx, client, controlDir, "initial")
 	if len(initial.Manager.AlwaysOnModules) != 6 || len(initial.Manager.ForceDisabledModules) != 0 {
 		t.Fatal("unexpected disposable fixture policy", initial.Manager)
 	}
@@ -60,7 +60,7 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		admin, err := cephmsgr.Dial(cleanup, integrationOptions(t))
+		admin, err := control.Dial(cleanup, integrationOptions(t))
 		if err != nil {
 			t.Error("restore always-on fixture modules", err)
 			return
@@ -78,11 +78,11 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 	for _, module := range []string{"progress", "status"} {
 		command("mgr module force disable", map[string]any{"module": module, "yes_i_really_mean_it": true})
 		remaining[module] = true
-		waitClientState(t, client, ctx, func(state cephmsgr.State) bool {
+		waitClientState(t, client, ctx, func(state control.State) bool {
 			return slices.Contains(state.Manager.ForceDisabledModules, module)
 		})
 	}
-	disabled := nativeManagerSnapshot(t, ctx, client, control, "disabled")
+	disabled := nativeManagerSnapshot(t, ctx, client, controlDir, "disabled")
 	if !reflect.DeepEqual(disabled.Manager.ForceDisabledModules, []string{"progress", "status"}) || !reflect.DeepEqual(disabled.Manager.AlwaysOnModules, initial.Manager.AlwaysOnModules) {
 		t.Fatal("force-disable changed base policy or lost a module", disabled.Manager)
 	}
@@ -93,17 +93,17 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 	}
 	active := client.Snapshot().Manager.Name
 	command("mgr fail", map[string]any{"who": active})
-	waitClientState(t, client, ctx, func(state cephmsgr.State) bool { return state.Manager.Available && state.Manager.Name != active })
-	replacement := nativeManagerSnapshot(t, ctx, client, control, "replacement")
+	waitClientState(t, client, ctx, func(state control.State) bool { return state.Manager.Available && state.Manager.Name != active })
+	replacement := nativeManagerSnapshot(t, ctx, client, controlDir, "replacement")
 	if !reflect.DeepEqual(replacement.Manager.ForceDisabledModules, []string{"progress", "status"}) {
 		t.Fatal("active transition lost force-disabled policy", replacement.Manager)
 	}
 	for _, module := range []string{"progress", "status"} {
 		delete(remaining, module)
 		command("mgr module enable", map[string]any{"module": module})
-		waitClientState(t, client, ctx, func(state cephmsgr.State) bool { return !slices.Contains(state.Manager.ForceDisabledModules, module) })
+		waitClientState(t, client, ctx, func(state control.State) bool { return !slices.Contains(state.Manager.ForceDisabledModules, module) })
 	}
-	restored := nativeManagerSnapshot(t, ctx, client, control, "restored")
+	restored := nativeManagerSnapshot(t, ctx, client, controlDir, "restored")
 	if !reflect.DeepEqual(restored.Manager.AlwaysOnModules, initial.Manager.AlwaysOnModules) || len(restored.Manager.ForceDisabledModules) != 0 || restored.Manager.Ready || managerDials.Load() != 0 {
 		t.Fatal("restored policy or lazy MGR connection differs", restored.Manager, managerDials.Load())
 	}

@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // An APPEND executes but its reply is withheld, so it ends as an unknown
@@ -79,16 +80,16 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	tail := []byte("\x00once-across-restart\xff")
-	build := func(r osdFixtureOracle) cephmsgr.OSDRequest {
-		req := request(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	build := func(r osdFixtureOracle) osd.Request {
+		req := request(r, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 		req.ClientIncarnation = 13
-		req.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001500}
+		req.ModificationTime = osd.Time{Seconds: 1700001500}
 		return req
 	}
 	o := mutationConnection(t, c, ctx, target)
@@ -96,7 +97,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	call, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -124,7 +125,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	}
 	cancel()
 	lost := <-finished
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("expected an unknown outcome with its identity", lost.err)
 	}
@@ -149,7 +150,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 		t.Fatal("resubmission to the restarted OSD", err)
 	}
 	t.Logf("resubmitted to osd.%d after its restart (primary before osd.%d): code=%d flags=%#x user=%d epoch %d -> %d", fresh.ID, target.ID, resolved.Code, resolved.Flags, resolved.UserVersion, target.Epoch, fresh.Epoch)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

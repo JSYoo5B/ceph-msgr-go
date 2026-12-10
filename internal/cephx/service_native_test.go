@@ -6,11 +6,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type nativeExchangeMode struct {
@@ -44,7 +45,7 @@ type nativeExchange struct {
 // 7f793731f1b39eb4f465e960113d2363c311b964) against a native
 // CephXTicketHandler authorizer, native refusals of altered authorizers,
 // native plaintext and aes encodings, and natively assembled CRC-mode
-// msgr2.1 control frames (used by internal/session). Regenerate on a Linux
+// msgr2.1 control frames (used by messenger). Regenerate on a Linux
 // amd64 Docker host with copies of tools/mgr_acceptor_native_encoder.{py,cc}
 // and tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted
 // at /tools and a cache or empty directory at /work:
@@ -161,7 +162,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			random = append(random, confounder...)
 			random = append(random, nativeHex(t, m.ConnectionSecret)...)
 			random = append(random, confounder...)
-			v := NewServiceVerifier(ServiceMgr, lookup, secure)
+			v := NewServiceVerifier(ceph.EntityTypeMgr, lookup, secure)
 			v.random = bytes.NewReader(random)
 			challenge, done, err := v.Verify(first)
 			if err != nil || done {
@@ -204,7 +205,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 				}
 			}
 			ticket, _ := v.Ticket()
-			if ticket.EntityType != ServiceOSD || ticket.EntityID != "3" || ticket.GlobalID != 4242 || ticket.SecretID != 7 ||
+			if ticket.EntityType != ceph.EntityTypeOSD || ticket.EntityID != "3" || ticket.GlobalID != 4242 || ticket.SecretID != 7 ||
 				ticket.AllowAll || ticket.Caps != "allow profile osd" || ticket.Created.Unix() != 1700000000 || ticket.Expires.Nanosecond() != 6 {
 				t.Fatalf("%s %s: ticket %+v", name, mode, ticket)
 			}
@@ -213,7 +214,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			}
 			// The native response, replayed into a handshake with another
 			// challenge, is refused as natively.
-			replay := NewServiceVerifier(ServiceMgr, lookup, secure)
+			replay := NewServiceVerifier(ceph.EntityTypeMgr, lookup, secure)
 			replay.random = bytes.NewReader(append(binary.LittleEndian.AppendUint64(nil, m.ServerChallenge+2), confounder...))
 			if _, _, err := replay.Verify(first); err != nil {
 				t.Fatal(err)
@@ -243,7 +244,7 @@ func TestServiceVerifierRefusesWhatTheNativeVerifierRefuses(t *testing.T) {
 			if r.Accepted || r.Challenged {
 				t.Fatal(name, c, "native verifier admitted it")
 			}
-			v := NewServiceVerifier(ServiceMgr, func(id uint64) (Key, bool) { return service, id == 7 }, true)
+			v := NewServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (Key, bool) { return service, id == 7 }, true)
 			if _, _, err := v.Verify(nativeHex(t, r.Authorizer)); refusalOf(t, err) != want[c] {
 				t.Errorf("%s %s: %v", name, c, err)
 			}
@@ -291,8 +292,8 @@ func TestServiceStructuresMatchNativeEncodings(t *testing.T) {
 		t.Fatal("authorize encoding differs")
 	}
 	for name, want := range map[string]PeerTicket{
-		"ticket_info_caps_plain":      {EntityType: ServiceOSD, EntityID: "3", GlobalID: 4242, Caps: "allow profile osd"},
-		"ticket_info_allow_all_plain": {EntityType: ServiceOSD, EntityID: "3", GlobalID: 4242, AllowAll: true},
+		"ticket_info_caps_plain":      {EntityType: ceph.EntityTypeOSD, EntityID: "3", GlobalID: 4242, Caps: "allow profile osd"},
+		"ticket_info_allow_all_plain": {EntityType: ceph.EntityTypeOSD, EntityID: "3", GlobalID: 4242, AllowAll: true},
 	} {
 		blob, _ := aes.Seal(usageTicketInfo, nativeHex(t, plaintexts[name]))
 		ticket, key, err := decodeTicketInfo(aes, blob)

@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDCopyFromIntegration runs Go COPY_FROM/COPY_FROM2 on a disposable
@@ -69,13 +69,13 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	}
 	src, absent := owned.Objects[0], owned.Objects[1:]
 	routes := map[string]osdFixtureOracle{}
-	connections := map[uint64]*cephmsgr.OSDConnection{}
+	connections := map[uint64]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	route := func(name string) (osdFixtureOracle, *cephmsgr.OSDConnection) {
+	route := func(name string) (osdFixtureOracle, *osd.Connection) {
 		if r, ok := routes[name]; ok {
 			return r, connections[uint64(r.ID)]
 		}
@@ -92,13 +92,13 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	observe := func(name string) omapWriteState {
 		return nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: name, InventoryKeys: inventory}).State
 	}
-	send := func(name string, ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+	send := func(name string, ops ...osd.Operation) (osd.Reply, error) {
 		target, connection := route(name)
 		r := request(target, ops...)
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000100}
+		r.ModificationTime = osd.Time{Seconds: 1700000100}
 		return connection.Request(ctx, r)
 	}
-	must := func(name string, ops ...cephmsgr.OSDOperation) cephmsgr.OSDReply {
+	must := func(name string, ops ...osd.Operation) osd.Reply {
 		t.Helper()
 		reply, err := send(name, ops...)
 		if err != nil {
@@ -108,17 +108,17 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	}
 	// Give the source an omap header through Go; native observation is the
 	// reference for everything that follows.
-	must(src, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: header}})
+	must(src, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}})
 	source := observe(src)
 	if source.Header == nil || !bytes.Equal(*source.Header, header) || !equalOmapModel(omapWriteInventory(t, source), model) {
 		t.Fatal("native source state differs from the seeded inventory and Go header")
 	}
-	copyOp := func(code cephmsgr.OSDOpcode, name string, edit func(*cephmsgr.OSDCopyFromInput)) cephmsgr.OSDOperation {
-		input := cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: name}
+	copyOp := func(code osd.Opcode, name string, edit func(*osd.CopyFromInput)) osd.Operation {
+		input := osd.CopyFromInput{SourcePool: base.Pool, SourceName: name}
 		if edit != nil {
 			edit(&input)
 		}
-		return cephmsgr.OSDOperation{Code: code, CopyFrom: input}
+		return osd.Operation{Code: code, CopyFrom: input}
 	}
 	sameState := func(t *testing.T, got, want omapWriteState) {
 		t.Helper()
@@ -127,14 +127,14 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		}
 	}
 	type step struct {
-		Name   string               `json:"name"`
-		Object string               `json:"object"`
-		Reply  cephmsgr.OSDReply    `json:"go_reply"`
-		Error  string               `json:"go_error,omitempty"`
-		After  omapWriteState       `json:"native_destination"`
-		Source omapWriteState       `json:"native_source"`
-		Extra  map[string]any       `json:"extra,omitempty"`
-		Ops    []cephmsgr.OSDOpcode `json:"opcodes"`
+		Name   string         `json:"name"`
+		Object string         `json:"object"`
+		Reply  osd.Reply      `json:"go_reply"`
+		Error  string         `json:"go_error,omitempty"`
+		After  omapWriteState `json:"native_destination"`
+		Source omapWriteState `json:"native_source"`
+		Extra  map[string]any `json:"extra,omitempty"`
+		Ops    []osd.Opcode   `json:"opcodes"`
 	}
 	var steps []step
 	defer func() {
@@ -146,7 +146,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			t.Error("copy-from evidence", err)
 		}
 	}()
-	record := func(name, object string, reply cephmsgr.OSDReply, err error, ops ...cephmsgr.OSDOperation) *step {
+	record := func(name, object string, reply osd.Reply, err error, ops ...osd.Operation) *step {
 		s := step{Name: name, Object: object, Reply: reply, After: observe(object), Source: observe(src)}
 		if err != nil {
 			s.Error = err.Error()
@@ -162,7 +162,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	// as the per-op result; a refusal before it starts (self copy) reports the
 	// same code in both places.
 	const inProgress = int32(-115)
-	checkReceipt := func(t *testing.T, reply cephmsgr.OSDReply, object string, op cephmsgr.OSDOperation, result, opResult int32) {
+	checkReceipt := func(t *testing.T, reply osd.Reply, object string, op osd.Operation, result, opResult int32) {
 		t.Helper()
 		target := routes[object]
 		got := reply.Operations[0]
@@ -173,28 +173,28 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		if reply.MapEpoch < target.Epoch {
 			t.Fatal("reply epoch older than caller epoch", reply.MapEpoch, target.Epoch)
 		}
-		if result >= 0 && reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if result >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("successful copy lacks ONDISK")
 		}
 	}
 	for _, tc := range []struct {
 		name string
-		code cephmsgr.OSDOpcode
+		code osd.Opcode
 		slot int
 		// prefill populates the destination with differing data before copying.
 		prefill bool
 	}{
-		{name: "COPY_FROM2 to an absent object", code: cephmsgr.OSDCopyFrom2, slot: 0},
-		{name: "COPY_FROM to an absent object", code: cephmsgr.OSDCopyFrom, slot: 1},
-		{name: "COPY_FROM2 replaces a populated object", code: cephmsgr.OSDCopyFrom2, slot: 2, prefill: true},
+		{name: "COPY_FROM2 to an absent object", code: osd.CopyFrom2, slot: 0},
+		{name: "COPY_FROM to an absent object", code: osd.CopyFrom, slot: 1},
+		{name: "COPY_FROM2 replaces a populated object", code: osd.CopyFrom2, slot: 2, prefill: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := absent[tc.slot]
 			if tc.prefill {
 				must(dst,
-					cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 5, Data: []byte("stale")},
-					cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "stale-attr"}, Data: []byte("x")},
-					cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "extra", Value: []byte("e")}}}},
+					osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")},
+					osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "stale-attr"}, Data: []byte("x")},
+					osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "extra", Value: []byte("e")}}}},
 				)
 			}
 			op := copyOp(tc.code, src, nil)
@@ -218,10 +218,10 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		var codes []int32
 		for _, delta := range []int64{1, 1000, -1} {
 			version := uint64(int64(source.Version) + delta)
-			op := copyOp(cephmsgr.OSDCopyFrom2, src, func(in *cephmsgr.OSDCopyFromInput) { in.SourceVersion = version })
+			op := copyOp(osd.CopyFrom2, src, func(in *osd.CopyFromInput) { in.SourceVersion = version })
 			reply, err := send(dst, op)
-			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code >= 0 {
 				t.Fatal("mismatched source version was not a known server refusal", delta, err)
 			}
@@ -232,7 +232,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			}
 			codes = append(codes, server.Code)
 		}
-		op := copyOp(cephmsgr.OSDCopyFrom2, src, func(in *cephmsgr.OSDCopyFromInput) { in.SourceVersion = source.Version })
+		op := copyOp(osd.CopyFrom2, src, func(in *osd.CopyFromInput) { in.SourceVersion = source.Version })
 		reply, err := send(dst, op)
 		s := record("exact version", dst, reply, err, op)
 		if err != nil {
@@ -247,15 +247,15 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		missing := absent[4]
 		for _, tc := range []struct {
 			name, object   string
-			op             cephmsgr.OSDOperation
+			op             osd.Operation
 			want, opResult int32
 		}{
-			{name: "missing source", object: missing, op: copyOp(cephmsgr.OSDCopyFrom2, absent[5], nil), want: -2, opResult: inProgress},
-			{name: "copy onto itself", object: src, op: copyOp(cephmsgr.OSDCopyFrom2, src, nil), want: -22, opResult: -22},
+			{name: "missing source", object: missing, op: copyOp(osd.CopyFrom2, absent[5], nil), want: -2, opResult: inProgress},
+			{name: "copy onto itself", object: src, op: copyOp(osd.CopyFrom2, src, nil), want: -22, opResult: -22},
 		} {
 			reply, err := send(tc.object, tc.op)
-			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.want {
 				t.Fatal(tc.name, "expected signed refusal", tc.want, err)
 			}
@@ -276,12 +276,12 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		plain, sequenced := absent[7], absent[6]
 		for _, tc := range []struct {
 			name, dst string
-			edit      func(*cephmsgr.OSDCopyFromInput)
+			edit      func(*osd.CopyFromInput)
 		}{
 			{"COPY_FROM2 plain for truncate comparison", plain, nil},
-			{"COPY_FROM2 with TRUNCATE_SEQ", sequenced, func(in *cephmsgr.OSDCopyFromInput) { in.TruncateSequence, in.TruncateSize = 5, 4 }},
+			{"COPY_FROM2 with TRUNCATE_SEQ", sequenced, func(in *osd.CopyFromInput) { in.TruncateSequence, in.TruncateSize = 5, 4 }},
 		} {
-			op := copyOp(cephmsgr.OSDCopyFrom2, src, tc.edit)
+			op := copyOp(osd.CopyFrom2, src, tc.edit)
 			reply, err := send(tc.dst, op)
 			record(tc.name, tc.dst, reply, err, op)
 			if err != nil {
@@ -289,8 +289,8 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			}
 			checkReceipt(t, reply, tc.dst, op, 0, 0)
 		}
-		write := func(dst string) (cephmsgr.OSDOperationResult, omapWriteState) {
-			op := cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: 40, Length: 8, Data: []byte("TRUNCATE"), TruncateSize: 100, TruncateSequence: 4}
+		write := func(dst string) (osd.OperationResult, omapWriteState) {
+			op := osd.Operation{Code: osd.Write, Offset: 40, Length: 8, Data: []byte("TRUNCATE"), TruncateSize: 100, TruncateSequence: 4}
 			reply, err := send(dst, op)
 			if err != nil {
 				t.Fatal("older-sequence write", err)
@@ -317,9 +317,9 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		snap := nativeSnapCreate(t, ctx, base, 1)[0]
 		fresh := []byte("new head, no longer the original\x00\xff")
 		target, connection := route(src)
-		write := request(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(fresh)), Data: fresh})
-		write.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000200}
-		write.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+		write := request(target, osd.Operation{Code: osd.WriteFull, Length: uint64(len(fresh)), Data: fresh})
+		write.ModificationTime = osd.Time{Seconds: 1700000200}
+		write.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 		if _, err := connection.Request(ctx, write); err != nil {
 			t.Fatal("head overwrite under SnapContext", err)
 		}
@@ -328,7 +328,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 			t.Fatal("native head differs after overwrite")
 		}
 		fromSnap, fromHead := absent[4], absent[5]
-		op := copyOp(cephmsgr.OSDCopyFrom2, src, func(in *cephmsgr.OSDCopyFromInput) { in.SourceSnapshot = snap })
+		op := copyOp(osd.CopyFrom2, src, func(in *osd.CopyFromInput) { in.SourceSnapshot = snap })
 		reply, err := send(fromSnap, op)
 		s := record("COPY_FROM2 from a snapshot", fromSnap, reply, err, op)
 		if err != nil {
@@ -341,7 +341,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		if s.After.Code != 0 || !bytes.Equal(s.After.Data, source.Data) || !reflect.DeepEqual(s.After.Attributes, source.Attributes) {
 			t.Fatalf("snapshot copy is not the original clone: %x", s.After.Data)
 		}
-		op = copyOp(cephmsgr.OSDCopyFrom2, src, nil)
+		op = copyOp(osd.CopyFrom2, src, nil)
 		reply, err = send(fromHead, op)
 		s = record("COPY_FROM2 from the new head", fromHead, reply, err, op)
 		if err != nil {

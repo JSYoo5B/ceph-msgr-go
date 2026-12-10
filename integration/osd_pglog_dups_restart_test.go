@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,9 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // persistedPGLog retains every dumped field, including signed result codes,
@@ -119,7 +118,7 @@ func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 				}
 				t.Logf("restart cleanup: daemons=%t bounds=%t pools=%t", recovered, checkpoint.boundsRestored, checkpoint.poolsRemoved)
 			})
-			checkpoint.run = func(r *dupHistoryRun, sourceConn *cephmsgr.OSDConnection, base osdFixtureOracle, before shardHistorySnapshot, targets []pgHistoryTarget, phase bool) bool {
+			checkpoint.run = func(r *dupHistoryRun, sourceConn *osd.Connection, base osdFixtureOracle, before shardHistorySnapshot, targets []pgHistoryTarget, phase bool) bool {
 				if phase != evicted {
 					return false
 				}
@@ -222,7 +221,7 @@ func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 					}
 					route := poolPlace(t, r.ctx, o.slot, o.name, "")
 					conn := mutationConnection(t, r.c, r.ctx, route)
-					reply, err := conn.Request(r.ctx, r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(native.Data))}))
+					reply, err := conn.Request(r.ctx, r.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(native.Data))}))
 					conn.Close()
 					if err != nil || reply.Code != 0 || reply.UserVersion != native.Version || len(reply.Operations) != 1 || !slices.Equal(reply.Operations[0].Data, native.Data) {
 						t.Fatal("fresh Go read differs from native", o.name, err)

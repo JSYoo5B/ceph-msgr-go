@@ -3,6 +3,8 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"net/netip"
 	"os"
@@ -11,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers Messenger/CephX
@@ -26,17 +26,17 @@ func TestCephHostnameSeedIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.Monitors = []string{"v2:" + net.JoinHostPort("fixture-mon-a", mustSeedPort(t, options.Monitors[0])) + "/0"}
 	options.DialContext = nil
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate hostname seed with the resolved peer address", err)
 	}
 	defer c.Close()
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		encoded, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := target.call(ctx, ceph.Command{JSON: encoded})
 		if err != nil || !json.Valid(result.Data) {
 			t.Fatal("command after hostname bootstrap", target.prefix, err)
 		}
@@ -91,17 +91,17 @@ func TestCephGenericHostnameSeedIntegration(t *testing.T) {
 		// physical proxy endpoint. Preserve it in the generic net.Addr form.
 		return &genericHostnameConn{Conn: conn, peer: genericHostnameAddr(conn.RemoteAddr().String())}, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate hostname seed through generic peer address", err)
 	}
 	t.Cleanup(func() { c.Close() })
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		encoded, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := target.call(ctx, ceph.Command{JSON: encoded})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatalf("%s through generic peer: code=%d dataBytes=%d err=%q", target.prefix, result.Code, len(result.Data), err)
 		}

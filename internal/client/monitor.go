@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ConnectMonitor admits a MON session: it tries the seeds and learned MonMap
@@ -22,7 +24,7 @@ import (
 func (c *Core) ConnectMonitor(ctx context.Context) error {
 	c.Mu.Lock()
 	seeds := append([]string(nil), c.Config.Monitors...)
-	learned := append([]msgr.Address(nil), c.MonMap.Addresses...)
+	learned := append([]ceph.Address(nil), c.MonMap.Addresses...)
 	old, wasReady := c.Mon, c.MonReady
 	admitted := c.monTarget
 	c.Mu.Unlock()
@@ -50,8 +52,8 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 			continue
 		}
 		admission := newMonAdmission(c)
-		var s *session.Session
-		s = session.New(transport, c.SessionConfig(), admission.handle, func(err error) { c.monitorSessionClosed(s, err) })
+		var s *messenger.Session
+		s = messenger.New(transport, c.SessionConfig(), admission.handle, func(err error) { c.monitorSessionClosed(s, err) })
 		admission.session = s // before attach starts the reader
 		if old != nil {
 			// The old session may already be terminal while its custom Conn.Close
@@ -70,10 +72,10 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		c.Mu.Unlock()
 		if !attached {
 			release()
-			s.Fail(session.ErrClosed)
-			return session.ErrClosed
+			s.Fail(messenger.ErrClosed)
+			return messenger.ErrClosed
 		}
-		err = s.Send(c.Ctx, msgr.Subscribe(0, 0, c.Config.Hostname))
+		err = s.Send(c.Ctx, mon.Subscribe(0, 0, c.Config.Hostname))
 		if err == nil {
 			err = WaitMonitorAdmission(linked, s, admission.ready)
 		}
@@ -121,7 +123,7 @@ type monAttempt struct {
 type monPublication struct {
 	auth        *cephx.Client
 	observation *AuthIssuerObservation
-	oldManager  *session.Session
+	oldManager  *messenger.Session
 	// retired fail the child sessions an identity change retired.
 	retired []func()
 }
@@ -130,7 +132,7 @@ type monPublication struct {
 // readiness under mu, using the MonMap that admitted it. It returns
 // errAuthRefreshBarrier when the tickets may predate that map's auth-epoch key
 // refresh on this MON, and ErrClosed after Close; neither publishes.
-func (c *Core) publishMonitorAdmission(s *session.Session, attempt monAttempt, admitted maps.Mon) (monPublication, error) {
+func (c *Core) publishMonitorAdmission(s *messenger.Session, attempt monAttempt, admitted maps.Mon) (monPublication, error) {
 	published := monPublication{auth: attempt.auth}
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
@@ -140,7 +142,7 @@ func (c *Core) publishMonitorAdmission(s *session.Session, attempt monAttempt, a
 	}
 	c.authRefreshed[endpoint] = max(c.authRefreshed[endpoint], admitted.AuthEpoch)
 	if c.Closed {
-		return monPublication{}, session.ErrClosed
+		return monPublication{}, messenger.ErrClosed
 	}
 	if admitted.AuthEpoch >= c.authBarrier && attempt.refreshedBefore < c.authBarrier && !attempt.barrierRetried {
 		// A key wipe commits the MonMap auth epoch and the new keys
@@ -202,7 +204,7 @@ func (p monPublication) finish(c *Core) {
 // monitorSessionClosed is a MON session's onClose callback. Watches registered
 // on it first record a fatal cause; a session that is still current then
 // drops readiness and asks every watch to register again.
-func (c *Core) monitorSessionClosed(s *session.Session, err error) {
+func (c *Core) monitorSessionClosed(s *messenger.Session, err error) {
 	for _, h := range c.registered() {
 		if h.SourceFailed != nil {
 			h.SourceFailed(s, err)
@@ -238,7 +240,7 @@ func (c *Core) resetSourcesLocked() {
 
 // sourceFailed gives a MON session's current fatal cause to what was
 // registered on it, before a replacement makes its delayed onClose stale.
-func (c *Core) sourceFailed(old *session.Session) {
+func (c *Core) sourceFailed(old *messenger.Session) {
 	for _, h := range c.registered() {
 		if h.SourceFailed != nil {
 			h.SourceFailed(old, old.Err())
@@ -248,7 +250,7 @@ func (c *Core) sourceFailed(old *session.Session) {
 
 // restoreMonitor fails a rejected candidate and, if it is still the current
 // MON session, reinstates the previous session and its readiness.
-func (c *Core) restoreMonitor(candidate, old *session.Session, wasReady bool, cause error) {
+func (c *Core) restoreMonitor(candidate, old *messenger.Session, wasReady bool, cause error) {
 	candidate.Fail(cause)
 	c.Mu.Lock()
 	if c.Mon == candidate {
@@ -264,7 +266,7 @@ var errAuthRefreshBarrier = errors.New("ceph: MON tickets may predate the auth e
 
 // WaitMonitorAdmission ends when ready closes or s ends, and returns the
 // session error. When ctx ends first it fails s with the context error.
-func WaitMonitorAdmission(ctx context.Context, s *session.Session, ready <-chan struct{}) error {
+func WaitMonitorAdmission(ctx context.Context, s *messenger.Session, ready <-chan struct{}) error {
 	select {
 	case <-ready:
 		return s.Err()
@@ -282,7 +284,7 @@ func WaitMonitorAdmission(ctx context.Context, s *session.Session, ready <-chan 
 // HandleMap applies a MonMap or MgrMap from the current MON session. For an
 // accepted MonMap it returns the validated map, including one older than the
 // published map, which is still accepted as this session's identity proof.
-func (c *Core) HandleMap(source *session.Session, m msgr.MessageData) (*maps.Mon, error) {
+func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mon, error) {
 	c.Mu.Lock()
 	current := c.Mon == source
 	c.Mu.Unlock()
@@ -293,20 +295,20 @@ func (c *Core) HandleMap(source *session.Session, m msgr.MessageData) (*maps.Mon
 		return nil, err
 	}
 	switch m.Type {
-	case msgr.MonMapMessage:
+	case ceph.MonMapMessage:
 		mon, err := maps.DecodeMon(m.Front)
 		if err != nil {
 			if errors.Is(err, maps.ErrRelease) {
 				return nil, err
 			}
-			return nil, fmt.Errorf("%w: invalid MON map: %w", msgr.ErrFrame, err)
+			return nil, fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)
 		}
 		c.Mu.Lock()
 		defer c.Mu.Unlock()
 		if c.Mon != source {
 			return nil, nil
 		}
-		if c.FSID != [16]byte{} && c.FSID != mon.FSID {
+		if c.FSID != (ceph.FSID{}) && c.FSID != mon.FSID {
 			return nil, errors.New("ceph: monitor FSID mismatch")
 		}
 		c.FSID = mon.FSID
@@ -322,10 +324,10 @@ func (c *Core) HandleMap(source *session.Session, m msgr.MessageData) (*maps.Mon
 		}
 		c.Signal()
 		return &mon, nil
-	case msgr.MgrMapMessage:
+	case ceph.MgrMapMessage:
 		mgr, err := maps.DecodeMgr(m.Front)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, err)
+			return nil, fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)
 		}
 		c.Mu.Lock()
 		if c.Mon != source || mgr.Epoch < c.MgrMap.Epoch {

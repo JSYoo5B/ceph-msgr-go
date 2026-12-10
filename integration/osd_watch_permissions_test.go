@@ -3,13 +3,15 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // WATCH is a WR opcode and NOTIFY an RD one (include/rados.h). An identity
@@ -21,7 +23,7 @@ import (
 //fixture:shareable watches and notifies an owned object with existing keys; unwatches, and checked cleanup removes it
 func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -36,7 +38,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -62,14 +64,14 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	} else {
 		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	target := cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}
+	target := osd.Target{ID: route.ID, Address: route.Address}
 
 	options := integrationOptions(t)
 	encoded, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "readonly.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 		t.Fatal(err)
 	}
 	options.Identity = "client.readonly"
@@ -77,20 +79,20 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	if modern {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	readonly, err := cephmsgr.Dial(ctx, options)
+	readonly, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer readonly.Close()
-	ro, err := readonly.OpenOSD(ctx, target)
+	ro, err := osd.Open(ctx, readonly, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ro.Close()
 
-	refused, reply, err := ro.WatchObject(ctx, requestFor(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
-	var server *cephmsgr.OSDError
-	var unknown *cephmsgr.OutcomeUnknownError
+	refused, reply, err := ro.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
+	var server *osd.Error
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -1 || reply.Code != -1 {
 		t.Fatal("a read-only WATCH must be a known EPERM", reply.Code, err)
 	}
@@ -101,22 +103,22 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal("the refused WATCH left a registration", listed, err)
 	}
 
-	admin, err := c.OpenOSD(ctx, target)
+	admin, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	watch, _, err := admin.WatchObject(ctx, requestFor(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	watch, _, err := admin.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("admin watch", err)
 	}
-	pending, _, err := ro.NotifyObject(ctx, requestFor(route), []byte("ro"), cephmsgr.OSDWatchOptions{TimeoutSeconds: 10})
+	pending, _, err := ro.NotifyObject(ctx, requestFor(route), []byte("ro"), osd.WatchOptions{TimeoutSeconds: 10})
 	if err != nil {
 		t.Fatal("a read-only NOTIFY must be accepted", err)
 	}
 	defer pending.Close()
 	event, err := watch.Next(ctx)
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
+	if err != nil || event.Opcode != osd.WatchNotification || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
 		t.Fatal("read-only notification", event, err)
 	}
 	if _, err := watch.Acknowledge(ctx, route.Epoch, event, []byte("ok")); err != nil {

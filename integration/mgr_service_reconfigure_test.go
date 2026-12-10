@@ -3,13 +3,13 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -100,7 +100,7 @@ func waitMgrServiceConfigure(t *testing.T, ctx context.Context, svc *mgrservice.
 // retried; restoration preserves an originally absent override with
 // "config unset". Option semantics: src/common/ceph_context.cc,
 // src/common/config.cc and src/common/options/mgr.yaml.in at the same tag.
-func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *cephmsgr.Client, svc *mgrservice.Service, service, daemon string, metadata, status, task map[string]string) {
+func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *control.Client, svc *mgrservice.Service, service, daemon string, metadata, status, task map[string]string) {
 	t.Helper()
 	receipt := struct {
 		Manager    string                           `json:"manager"`

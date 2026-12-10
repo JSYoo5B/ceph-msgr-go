@@ -8,14 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // These workload-specific receipts deliberately do not implement the shared
@@ -29,7 +29,7 @@ type soakReceipts struct {
 	workloadNS       int64
 	mu               sync.Mutex
 	firstError       string
-	unresolved       map[string]cephmsgr.OSDSubmission
+	unresolved       map[string]osd.Submission
 	counters         func() map[string]int64
 	// monitor writes its receipt when the workload ends (soakMonitor).
 	monitor *soakMonitor
@@ -70,7 +70,7 @@ func (r *soakReceipts) write(t *testing.T, stage string, fields map[string]any) 
 
 func newSoakReceipts(t *testing.T, label string, duration time.Duration) *soakReceipts {
 	t.Helper()
-	r := &soakReceipts{dir: os.Getenv("CEPH_MSGR_CONTROL_DIR"), label: label, test: t.Name(), duration: duration, setupStarted: time.Now(), unresolved: map[string]cephmsgr.OSDSubmission{}}
+	r := &soakReceipts{dir: os.Getenv("CEPH_MSGR_CONTROL_DIR"), label: label, test: t.Name(), duration: duration, setupStarted: time.Now(), unresolved: map[string]osd.Submission{}}
 	manifest, err := os.ReadFile(filepath.Join(r.dir, "fixture-manifest.json"))
 	if err != nil {
 		t.Fatal("soak fixture manifest", err)
@@ -86,7 +86,7 @@ func newSoakReceipts(t *testing.T, label string, duration time.Duration) *soakRe
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		unknown := make([]cephmsgr.OSDSubmission, 0, len(keys))
+		unknown := make([]osd.Submission, 0, len(keys))
 		for _, key := range keys {
 			unknown = append(unknown, r.unresolved[key])
 		}
@@ -155,12 +155,12 @@ func (r *soakReceipts) workerDone() {
 	r.workloadNS = max(r.workloadNS, time.Since(r.started).Nanoseconds())
 }
 
-func (r *soakReceipts) mutation(reply cephmsgr.OSDReply, err error) {
+func (r *soakReceipts) mutation(reply osd.Reply, err error) {
 	s := reply.Submission
 	key := fmt.Sprintf("%d/%d/%d", s.GlobalID, s.ClientIncarnation, s.Transaction)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
 		if _, exists := r.unresolved[key]; !exists {
 			r.unresolved[key] = s
@@ -201,14 +201,14 @@ func TestOSDSoakImmutableReceipts(t *testing.T) {
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("observation changed after duplicate publication", err)
 	}
-	r := &soakReceipts{unresolved: map[string]cephmsgr.OSDSubmission{}}
-	reply := cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{GlobalID: 10, Transaction: 20, MapEpoch: 30}}
-	r.mutation(reply, &cephmsgr.OutcomeUnknownError{})
-	r.mutation(reply, &cephmsgr.OutcomeUnknownError{})
+	r := &soakReceipts{unresolved: map[string]osd.Submission{}}
+	reply := osd.Reply{Submission: osd.Submission{GlobalID: 10, Transaction: 20, MapEpoch: 30}}
+	r.mutation(reply, &messenger.OutcomeUnknownError{})
+	r.mutation(reply, &messenger.OutcomeUnknownError{})
 	if len(r.unresolved) != 1 {
 		t.Fatal("same unknown submission was counted twice")
 	}
-	r.mutation(cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{GlobalID: 11, Transaction: 20}}, nil)
+	r.mutation(osd.Reply{Submission: osd.Submission{GlobalID: 11, Transaction: 20}}, nil)
 	if len(r.unresolved) != 1 {
 		t.Fatal("another client's reply resolved the original outcome")
 	}

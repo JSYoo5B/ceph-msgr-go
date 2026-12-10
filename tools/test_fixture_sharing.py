@@ -19,7 +19,7 @@ class TestDeclarationTests(unittest.TestCase):
             "integration/a_test.go": HEADER + "// TestCephAIntegration reads.\n//\n//fixture:shareable reads MON maps only\n"
                                      "func TestCephAIntegration(t *testing.T) {}\n\n// TestOther is cluster-free.\n"
                                      "func TestOther(t *testing.T) {}\n",
-            "cephmsgr/b_test.go": HEADER + "//fixture:isolated stops mon.a and never restarts it\n"
+            "client/control/b_test.go": HEADER + "//fixture:isolated stops mon.a and never restarts it\n"
                                   "func TestCephAIntegration(t *testing.T) {}\n",
             "integration/fixture/r_test.go": HEADER + "//fixture:isolated stops the checkpoint OSD\n"
                                              "func TestRGWNativeRIntegration(t *testing.T) {}\n"
@@ -30,8 +30,8 @@ class TestDeclarationTests(unittest.TestCase):
         self.assertEqual(tests, {
             "integration/TestCephAIntegration": {"value": "shareable", "reason": "reads MON maps only",
                                                  "source": "integration/a_test.go"},
-            "cephmsgr/TestCephAIntegration": {"value": "isolated", "reason": "stops mon.a and never restarts it",
-                                              "source": "cephmsgr/b_test.go"},
+            "client/control/TestCephAIntegration": {"value": "isolated", "reason": "stops mon.a and never restarts it",
+                                              "source": "client/control/b_test.go"},
             "fixture/TestRGWNativeRIntegration": {"value": "isolated", "reason": "stops the checkpoint OSD",
                                                   "source": "integration/fixture/r_test.go"}})
 
@@ -78,7 +78,7 @@ class TestDeclarationTests(unittest.TestCase):
 class RowValueTests(unittest.TestCase):
     TESTS = {
         "integration/TestCephReadIntegration": {"value": "shareable"},
-        "cephmsgr/TestCephReadIntegration": {"value": "shareable"},
+        "client/control/TestCephReadIntegration": {"value": "shareable"},
         "integration/TestCephOtherIntegration": {"value": "shareable"},
         "integration/TestCephKillIntegration": {"value": "isolated"},
         "integration/TestCephNewIntegration": {"value": None},
@@ -110,7 +110,7 @@ class RowValueTests(unittest.TestCase):
             with self.subTest(params=params):
                 self.assertFalse(sharing.shareable_row(params, self.TESTS))
         # One name declared in two packages needs both to be shareable.
-        tests = dict(self.TESTS, **{"cephmsgr/TestCephReadIntegration": {"value": "isolated"}})
+        tests = dict(self.TESTS, **{"client/control/TestCephReadIntegration": {"value": "isolated"}})
         self.assertFalse(sharing.shareable_row({"test_run": "^TestCephReadIntegration$"}, tests))
 
 
@@ -124,7 +124,7 @@ class SourceTests(unittest.TestCase):
             for path, text in {"integration/a_test.go": source, "integration/helper.go": "package integration\n",
                                "integration/fixture/x_test.go": "package main\n", "integration/fixture/x.go": "package main\n",
                                "integration/fixture/sub/y_test.go": "package sub\n", "tools/z_test.go": "package z\n",
-                               "cephmsgr/b_test.go": "package cephmsgr_test\n"}.items():
+                               "client/control/b_test.go": "package control_test\n"}.items():
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 # Bytes, so that Windows newline translation does not change
                 # the blobs the test compares.
@@ -134,7 +134,7 @@ class SourceTests(unittest.TestCase):
             sha = run("rev-parse", "HEAD").stdout.decode().strip()
             (root / "integration/a_test.go").write_text("changed after the commit\n")
             sources = sharing.revision_sources(sha, root)
-            want = ["cephmsgr/b_test.go", "integration/a_test.go", "integration/fixture/x_test.go"]
+            want = ["client/control/b_test.go", "integration/a_test.go", "integration/fixture/x_test.go"]
             self.assertEqual(sorted(sources), want)
             self.assertEqual(sources["integration/a_test.go"], source)
             self.assertEqual(sorted(sharing.tree_sources(root)), want)

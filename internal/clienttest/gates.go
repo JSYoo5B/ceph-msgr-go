@@ -1,0 +1,91 @@
+package clienttest
+
+import (
+	"context"
+	"encoding/base64"
+	"net"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+)
+
+// CredentialKey returns Credential as a parsed key and its encoded secret.
+func CredentialKey() (ceph.Key, []byte) {
+	encoded := Credential()
+	k, _ := ceph.ParseKey(base64.StdEncoding.EncodeToString(encoded))
+	return k, encoded
+}
+
+// AwaitCleanup fails the test unless ch closes before ctx ends.
+func AwaitCleanup(t *testing.T, ctx context.Context, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-ctx.Done():
+		t.Fatal("connection cleanup did not reach its barrier", ctx.Err())
+	}
+}
+
+// AwaitState polls snapshot every millisecond until matches accepts it, and
+// fails the test when ctx ends first.
+func AwaitState[S any](t *testing.T, ctx context.Context, snapshot func() S, matches func(S) bool) S {
+	t.Helper()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		state := snapshot()
+		if matches(state) {
+			return state
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("client state did not settle", ctx.Err(), state)
+		case <-ticker.C:
+		}
+	}
+}
+
+// LoopGate is a context whose next Err call, once Armed, closes Entered and
+// blocks until Unblock, so a test can pause a worker at its next
+// cancellation check.
+type LoopGate struct {
+	context.Context
+	Armed   atomic.Bool
+	Entered chan struct{}
+	Release chan struct{}
+	once    sync.Once
+}
+
+func (g *LoopGate) Err() error {
+	if g.Armed.CompareAndSwap(true, false) {
+		close(g.Entered)
+		<-g.Release
+	}
+	return g.Context.Err()
+}
+
+// Unblock releases a paused Err call, and every later one; it is idempotent.
+func (g *LoopGate) Unblock() { g.once.Do(func() { close(g.Release) }) }
+
+// DetachedCleanupConn holds its first Close open until Release is closed:
+// it closes the underlying connection, closes Closing, then closes Cleaned
+// once Release is closed. Later Close calls return at once.
+type DetachedCleanupConn struct {
+	net.Conn
+	Closing, Cleaned, Release chan struct{}
+	closed                    atomic.Bool
+}
+
+func (c *DetachedCleanupConn) Close() error {
+	if c.closed.Swap(true) {
+		return nil
+	}
+	err := c.Conn.Close()
+	close(c.Closing)
+	<-c.Release
+	close(c.Cleaned)
+	return err
+}

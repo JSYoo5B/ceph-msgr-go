@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephOSDErasureK2M2AlignedAppendIntegration runs one write sequence on
@@ -87,7 +88,7 @@ func alignedAppendSteps(stripe uint64) []alignedAppendStep {
 		return data
 	}
 	zeroToEnd := ecZero(stripe, 2*stripe)
-	zeroToEnd.echo = cephmsgr.OSDTruncate
+	zeroToEnd.echo = osd.Truncate
 	return []alignedAppendStep{
 		{name: "zero of an absent object", ops: []ecOp{ecZero(0, 16)}},
 		{name: "truncate of an absent object", ops: []ecOp{ecTruncate(0)}},
@@ -163,13 +164,13 @@ func erasureAlignedAppend(t *testing.T, width erasureWidth) {
 				}
 				return
 			}
-			if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatalf("Go: an admitted step was not applied ONDISK: code %d, error %v", reply.Code, err)
 			}
 			if native != 0 {
 				t.Fatalf("native: an admitted step was refused with %d", native)
 			}
-			deleted := step.ops[0].op.Code == cephmsgr.OSDDelete
+			deleted := step.ops[0].op.Code == osd.Delete
 			if deleted != (after.Code == -2) || deleted != (n.NativeOp.After.Code == -2) {
 				t.Fatalf("presence after the step: Go object %d, twin %d", after.Code, n.NativeOp.After.Code)
 			}
@@ -190,9 +191,9 @@ func erasureAlignedAppend(t *testing.T, width erasureWidth) {
 // own MON session and returns its stripe_width, after requiring an
 // erasure-coded pool of the width's size and profile that has neither
 // ec_overwrites nor ec_optimizations.
-func erasureStripeWithoutOverwrites(t *testing.T, ctx context.Context, c *cephmsgr.Client, created poolReceipt, width erasureWidth) uint64 {
+func erasureStripeWithoutOverwrites(t *testing.T, ctx context.Context, c *control.Client, created poolReceipt, width erasureWidth) uint64 {
 	t.Helper()
-	dump, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
 		t.Fatal("authenticated osd dump", err)
 	}
@@ -265,27 +266,27 @@ func TestErasureAlignedAppendSequenceAndPoolCheck(t *testing.T) {
 				offset, length := op.op.Offset, uint64(len(op.op.Data))
 				refused := false
 				switch op.op.Code {
-				case cephmsgr.OSDAppend:
+				case osd.Append:
 					offset = next
 					fallthrough
-				case cephmsgr.OSDWrite:
+				case osd.Write:
 					refused = offset%stripe != 0 || !present && offset != 0 || present && offset != next
 					if !refused {
 						next, present = offset+length, true
 					}
-				case cephmsgr.OSDZero:
+				case osd.Zero:
 					// At or past the end of an existing object: a no-op.
 					refused = !(present && length == 0 && op.op.Length >= 1 && offset >= next)
 					if op.echo != 0 != (present && op.op.Length >= 1 && offset < next && offset+op.op.Length >= next) {
 						t.Fatal("the step's echoed opcode disagrees with the ZERO to TRUNCATE rewrite", step.name)
 					}
-				case cephmsgr.OSDTruncate:
+				case osd.Truncate:
 					refused = true
-				case cephmsgr.OSDWriteFull:
+				case osd.WriteFull:
 					next, present = length, true
-				case cephmsgr.OSDDelete:
+				case osd.Delete:
 					next, present = 0, false
-				case cephmsgr.OSDSetXattr:
+				case osd.SetXattr:
 					present = true
 				default:
 					t.Fatal("the sequence holds an operation the model does not know", step.name)
@@ -296,7 +297,7 @@ func TestErasureAlignedAppendSequenceAndPoolCheck(t *testing.T) {
 				}
 			}
 			changes := step.applied && !step.noop
-			if (step.applied || step.noop) != (failing < 0) || failing >= 0 && failing != step.failing || step.noop != (failing < 0 && next == size && present == exists && step.ops[0].op.Code == cephmsgr.OSDZero) || step.applied && step.noop {
+			if (step.applied || step.noop) != (failing < 0) || failing >= 0 && failing != step.failing || step.noop != (failing < 0 && next == size && present == exists && step.ops[0].op.Code == osd.Zero) || step.applied && step.noop {
 				t.Fatalf("stripe %d, step %q: the model refuses at %d, the step declares applied=%v failing=%d", stripe, step.name, failing, step.applied, step.failing)
 			}
 			if changes {

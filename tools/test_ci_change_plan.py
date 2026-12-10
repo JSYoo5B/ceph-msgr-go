@@ -96,12 +96,12 @@ class ChangePlanTests(unittest.TestCase):
         self.assertFalse(self.result(base=embed_base)['docs_only'])
 
     def test_recommendations_are_role_specific_but_shared_changes_widen(self):
-        self.write('internal/mds/test.go','package mds\n')
+        self.write('internal/proto/mds/test.go','package mds\n')
         self.commit()
         result=self.result()
         self.assertFalse(result['docs_only'])
         self.assertEqual([r['group'] for r in result['groups'] if r['recommended']], ['mds-sessions'])
-        self.write('internal/osd/test.go','package osd\n')
+        self.write('internal/proto/osd/test.go','package osd\n')
         self.commit()
         self.assertEqual([r['group'] for r in self.result()['groups'] if r['recommended']], ['mds-sessions','osd','rbd'])
         self.write('internal/session/shared.go','package session\n')

@@ -1,6 +1,8 @@
 package integration_test
 
-import "github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+)
 
 // cephfsCreatedIno reads the created inode from the extra blob of a CREATE or
 // completed-request reply on an unmodified fixture. The CephFS profile
@@ -10,7 +12,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 // where the option is turned off (TestCephMDSCephFSCompletionIntegration,
 // delegated_inode_reply_forms). Consumer-side interpretation; not product API.
 func cephfsCreatedIno(extra []byte) (ino uint64, ok bool) {
-	created, err := cephmsgr.MDSReply{Extra: extra}.DecodeCreateExtra()
+	created, err := mds.Reply{Extra: extra}.DecodeCreateExtra()
 	return created.Ino, err == nil && created.Delegation
 }
 

@@ -2,12 +2,12 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The CRC handshake offers snappy/zstd when the peer banner supports
@@ -54,7 +54,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.EnableOSD = true
 	options.DialContext = tap.dialer(options.DialContext)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,14 +64,14 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if comp := c.Snapshot().Monitor.Compression; comp != "" {
 		t.Fatalf("MON unexpectedly negotiated compression %q", comp)
 	}
-	r, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+	r, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || r.Code != 0 || len(r.Data) == 0 {
 		t.Fatalf("MON status command: code=%d data_bytes=%d err=%v", r.Code, len(r.Data), err)
 	}
 	t.Log("MON status command succeeded: code=0, nonempty data, negotiated compression=none")
 
 	// The admitted OSD connection also has no compression and runs a command.
-	conn, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
+	conn, err := osd.Open(ctx, c, osd.Target{ID: base.ID, Address: base.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if comp := conn.Compression(); comp != "" {
 		t.Fatalf("OSD negotiated compression %q toward a client", comp)
 	}
-	osdResult, err := conn.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
+	osdResult, err := conn.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 	if err != nil || osdResult.Code != 0 || len(osdResult.Data) == 0 {
 		t.Fatalf("OSD version command: code=%d data_bytes=%d err=%v", osdResult.Code, len(osdResult.Data), err)
 	}
@@ -108,8 +108,8 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 				}
 			}
 			return false
-		}, msgr.MonCommandMessage, msgr.MonCommandReplyMessage},
-		{"OSD", daemonEndpoint(base.Address), msgr.TellCommandMessage, msgr.TellCommandReplyMessage},
+		}, ceph.MonCommandMessage, ceph.MonCommandReplyMessage},
+		{"OSD", daemonEndpoint(base.Address), ceph.TellCommandMessage, ceph.TellCommandReplyMessage},
 	} {
 		index, x, problems := servedCommand(recorded, role.selects, role.command, role.reply)
 		if len(problems) != 0 {

@@ -2,12 +2,12 @@ package client
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // AuthTraceContextKey carries *AuthTraceHooks in the context passed to Start.
@@ -29,7 +29,7 @@ type AuthTraceContextKey struct{}
 type AuthTraceHooks struct {
 	Cycle     *atomic.Int64
 	Installed func(AuthIssuerObservation, *cephx.Client)
-	Manager   func(int, *cephx.Client, maps.Mgr, msgr.Address, session.Authenticator) (session.Authenticator, func(error))
+	Manager   func(int, *cephx.Client, maps.Mgr, ceph.Address, messenger.Authenticator) (messenger.Authenticator, func(error))
 }
 
 // AuthIssuerObservation identifies the MON session whose admission installed
@@ -37,7 +37,7 @@ type AuthTraceHooks struct {
 type AuthIssuerObservation struct {
 	Cycle    int
 	Sequence uint64
-	Session  *session.Session
+	Session  *messenger.Session
 	Endpoint string
 	MonMap   maps.Mon
 }

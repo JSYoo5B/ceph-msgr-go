@@ -5,13 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type copyReplicaTransaction struct {
@@ -159,9 +158,9 @@ func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools,
 	work, cancel := context.WithDeadline(ctx, armed.Add(copyCommitStallDelay-20*time.Second))
 	defer cancel()
 	written := bytes.Repeat([]byte{0x57}, 64<<10)
-	request := r.pools.request(triggerRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(written)), Data: written})
+	request := r.pools.request(triggerRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(written)), Data: written})
 	request.ClientIncarnation = copyStallTriggerIncarnation
-	request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700010310}
+	request.ModificationTime = osd.Time{Seconds: 1700010310}
 	triggerDone := make(chan copyChunkOutcome, 1)
 	go func() { reply, err := triggerConn.Request(ctx, request); triggerDone <- copyChunkOutcome{reply, err} }()
 	var heldFor time.Duration
@@ -269,11 +268,11 @@ func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools,
 	receipt.Stalled.SecondUser, receipt.Replica.SecondSource = second.UserVersion, nativeDigest(changed)
 	r.finish(after, second.Transaction, copyKey, writeKey, binding)
 	receipt.Final = nativeDigest(after)
-	for _, osd := range returned.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, returned), osd, returned, 0); err != nil {
+	for _, osdID := range returned.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, returned), osdID, returned, 0); err != nil {
 			t.Fatal(err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	triggered := poolObserve(t, ctx, 2, trigger, "", "")
 	receipt.Stalled.TriggerNative = nativeDigest(triggered)

@@ -2,13 +2,12 @@ package integration_test
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdJournalHeldSample is a consistent record of one held-request run in
@@ -29,7 +28,7 @@ func rbdJournalHeldSample(mode string) *rbdJournalLostAppendRecord {
 	erasure := mode == rbdJournalVariantErasureHold
 	replica, change, dead := mode == rbdJournalVariantReplicaHold || erasure, mode == rbdJournalVariantHeldPrimaryChange, mode == rbdJournalVariantDeadPrimary
 	e := rbdJournalLostAppendEntry{Tag: tag, EntryTID: 0, Object: 0, ObjectName: "journal_data.3.ab.0", Offset: 2110, Length: 4198, SHA256: hash("e"),
-		ImageOffset: 40 << 10, ImageLength: 4 << 10, Timestamp: cephmsgr.OSDTime{Seconds: 1700000000, Nanoseconds: 5000}}
+		ImageOffset: 40 << 10, ImageLength: 4 << 10, Timestamp: osd.Time{Seconds: 1700000000, Nanoseconds: 5000}}
 	setupSizes := []uint64{2110, 2110, 1086, 93, 0, 0, 0, 0}
 	setupSHA := []string{hash("0"), hash("1"), hash("2"), hash("3"), hash("4"), hash("4"), hash("4"), hash("4")}
 	setupCommit := []rbdJournalPosition{{3, 1, 3}, {2, 1, 2}, {1, 1, 1}, {0, 1, 0}}
@@ -85,7 +84,7 @@ func rbdJournalHeldSample(mode string) *rbdJournalLostAppendRecord {
 		}
 		if erasure {
 			// Each member's shard is its acting index.
-			index := func(osd int32) *int32 { i := int32(slices.Index(acting, osd)); return &i }
+			index := func(osdID int32) *int32 { i := int32(slices.Index(acting, osdID)); return &i }
 			q.Shard = index(acting[0])
 			for i := range q.Peers {
 				q.Peers[i].Shard = index(q.Peers[i].Peer)
@@ -117,7 +116,7 @@ func rbdJournalHeldSample(mode string) *rbdJournalLostAppendRecord {
 	r.Held = h
 	submitted, _ := time.Parse(time.RFC3339Nano, h.SubmittedUTC)
 	r.Gate = &testcluster.OSDReplyGateState{Decoded: true, Threshold: rbdJournalLostAppendThreshold, Connections: 1, LargeWrites: 1}
-	outcome := &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Submission: cephmsgr.OSDSubmission{Transaction: tid, GlobalID: subject, MapEpoch: named},
+	outcome := &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Submission: osd.Submission{Transaction: tid, GlobalID: subject, MapEpoch: named},
 		RecordedUTC: "2026-11-23T13:33:51Z"}
 	r.Outcome = outcome
 	replay := withEntry(view("replay"))

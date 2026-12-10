@@ -5,12 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // On a k=2,m=1 pool: PG listing addresses the primary shard; a read through a
@@ -136,8 +135,8 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		data := bytes.Repeat([]byte{byte(i), 0xff, 0, byte(0x40 + i)}, 2048+i)
 		route := poolPlace(t, ctx, 1, name, "")
 		o := mutationConnection(t, c, ctx, route)
-		r := request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700003000}
+		r := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r.ModificationTime = osd.Time{Seconds: 1700003000}
 		if _, err := o.Request(ctx, r); err != nil {
 			t.Fatal("seed", name, err)
 		}
@@ -160,8 +159,8 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		}
 		data := []byte(name)
 		o := mutationConnection(t, c, ctx, mate)
-		r := request(mate, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700003001}
+		r := request(mate, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r.ModificationTime = osd.Time{Seconds: 1700003001}
 		if _, err := o.Request(ctx, r); err != nil {
 			t.Fatal("seed", name, err)
 		}
@@ -173,13 +172,13 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 	t.Run("PG listing of the primary shard", func(t *testing.T) {
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		target := cephmsgr.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
+		target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
 		if !hash {
 			target.Seed = route.Hash
 		} else {
 			target.Erasure, target.Shard, target.PrimaryFirst = true, uint8(route.Shard), routePrimaryFirst(route)
 		}
-		reply, err := o.ListPG(ctx, cephmsgr.OSDPGListRequest{MapEpoch: route.Epoch, PG: target, Namespace: "", Count: 64, MaxOutputBytes: 64 << 10})
+		reply, err := o.ListPG(ctx, osd.PGListRequest{MapEpoch: route.Epoch, PG: target, Namespace: "", Count: 64, MaxOutputBytes: 64 << 10})
 		if err != nil {
 			t.Fatal("list", err)
 		}
@@ -200,7 +199,7 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 			if page > len(reply.Entries)+2 {
 				t.Fatal("paging did not end", paged)
 			}
-			next, err := o.ListPG(ctx, cephmsgr.OSDPGListRequest{MapEpoch: route.Epoch, PG: target, Namespace: "", Cursor: cursor, Count: 1, MaxOutputBytes: 64 << 10})
+			next, err := o.ListPG(ctx, osd.PGListRequest{MapEpoch: route.Epoch, PG: target, Namespace: "", Cursor: cursor, Count: 1, MaxOutputBytes: 64 << 10})
 			if err != nil {
 				t.Fatal("page", page, err)
 			}
@@ -223,11 +222,11 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 	})
 
 	kill := func(t *testing.T, id int32) func() { return erasureKillOSD(t, ctx, base, id) }
-	read := func(t *testing.T, r osdFixtureOracle, edit func(*cephmsgr.OSDRequest), timeout time.Duration) ([]byte, error) {
+	read := func(t *testing.T, r osdFixtureOracle, edit func(*osd.Request), timeout time.Duration) ([]byte, error) {
 		t.Helper()
 		o := mutationConnection(t, c, ctx, r)
 		defer o.Close()
-		req := request(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(payloads[subject]) + 64)})
+		req := request(r, osd.Operation{Code: osd.Read, Length: uint64(len(payloads[subject]) + 64)})
 		if edit != nil {
 			edit(&req)
 		}
@@ -328,12 +327,12 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 				if !r.PGTemp || r.Shard == 0 || routePrimaryFirst(r) == nil {
 					return fmt.Errorf("the answering placement osd.%d shard %d pg_temp %v has no primary-first numbering to control", r.ID, r.Shard, r.PGTemp)
 				}
-				if _, err := read(t, r, func(q *cephmsgr.OSDRequest) { q.Placement.PrimaryFirst = nil }, 5*time.Second); err == nil {
+				if _, err := read(t, r, func(q *osd.Request) { q.Placement.PrimaryFirst = nil }, 5*time.Second); err == nil {
 					return errors.New("the OSD answered an optimized pool's shard sent without primary-first numbering")
 				}
 			}
 			if hash {
-				if _, err := read(t, r, func(q *cephmsgr.OSDRequest) { q.Placement.Shard = uint8(old.Shard) }, 5*time.Second); err == nil {
+				if _, err := read(t, r, func(q *osd.Request) { q.Placement.Shard = uint8(old.Shard) }, 5*time.Second); err == nil {
 					return errors.New("the new primary answered a request carrying the old shard")
 				}
 			}

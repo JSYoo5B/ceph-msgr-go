@@ -6,6 +6,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"os"
@@ -13,8 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // compressionTap copies what one test client writes to and reads from every
@@ -105,13 +107,13 @@ type compressionExchange struct {
 	request        bool
 	requestEnabled bool
 	requestMethods []uint32
-	requestAfter   msgr.Tag // the client's frame before it
+	requestAfter   transport.Tag // the client's frame before it
 
 	// done is the peer's CompressionDone (tag 22).
 	done        bool
 	doneEnabled bool
 	doneMethod  uint32
-	doneAfter   msgr.Tag // the peer's frame before it
+	doneAfter   transport.Tag // the peer's frame before it
 
 	// The frames of each direction after its negotiation frame, and how
 	// many preambles of the direction carried the compressed-frame flag.
@@ -143,38 +145,38 @@ const compressionTapFrameLimit = 1 << 28
 func readCompressionExchange(out, in []byte) compressionExchange {
 	var x compressionExchange
 	x.localSupported, x.localBanner, x.request, x.requestAfter, x.requestEnabled, x.requestMethods, x.laterOut, x.compressedOut, x.messagesOut, x.outEnd =
-		readCompressionDirection(out, msgr.CompressionRequest)
+		readCompressionDirection(out, transport.CompressionRequest)
 	var method []uint32
 	x.peerSupported, x.peerBanner, x.done, x.doneAfter, x.doneEnabled, method, x.laterIn, x.compressedIn, x.messagesIn, x.inEnd =
-		readCompressionDirection(in, msgr.CompressionDone)
+		readCompressionDirection(in, transport.CompressionDone)
 	if len(method) == 1 {
 		x.doneMethod = method[0]
 	}
 	return x
 }
 
-func readCompressionDirection(stream []byte, subject msgr.Tag) (supported uint64, banner, found bool, after msgr.Tag, enabled bool, methods []uint32, later, compressed int, messages []compressionMessage, end error) {
+func readCompressionDirection(stream []byte, subject transport.Tag) (supported uint64, banner, found bool, after transport.Tag, enabled bool, methods []uint32, later, compressed int, messages []compressionMessage, end error) {
 	// The banner: the prefix, a 16-bit length of 16, then the supported
 	// and required masks.
-	const head = len(msgr.BannerPrefix) + 2
+	const head = len(transport.BannerPrefix) + 2
 	if len(stream) < head+16 {
 		return 0, false, false, 0, false, nil, 0, 0, nil, io.ErrUnexpectedEOF
 	}
-	if !bytes.HasPrefix(stream, []byte(msgr.BannerPrefix)) || binary.LittleEndian.Uint16(stream[len(msgr.BannerPrefix):]) != 16 {
+	if !bytes.HasPrefix(stream, []byte(transport.BannerPrefix)) || binary.LittleEndian.Uint16(stream[len(transport.BannerPrefix):]) != 16 {
 		return 0, false, false, 0, false, nil, 0, 0, nil, errors.New("not a msgr2 banner")
 	}
 	supported, banner = binary.LittleEndian.Uint64(stream[head:]), true
 	rest := stream[head+16:]
-	var last msgr.Tag
+	var last transport.Tag
 	for len(rest) > 0 {
 		// The compressed-frame flag is the flags byte of a preamble whose
 		// own CRC holds. A plain reader refuses such a frame, and a
 		// snapshot may end inside its body, so the complete preamble alone
 		// counts.
-		flagged := len(rest) >= 32 && rest[26]&msgr.FrameEarlyDataCompressed != 0 &&
-			msgr.CRC(0, rest[:28]) == binary.LittleEndian.Uint32(rest[28:])
+		flagged := len(rest) >= 32 && rest[26]&transport.FrameEarlyDataCompressed != 0 &&
+			wire.CRC(0, rest[:28]) == binary.LittleEndian.Uint32(rest[28:])
 		input := bytes.NewReader(rest)
-		f, err := msgr.NewReader(input, compressionTapFrameLimit).Read()
+		f, err := transport.NewReader(input, compressionTapFrameLimit).Read()
 		if err != nil {
 			if errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 				// A frame cut inside its preamble or body.
@@ -189,7 +191,7 @@ func readCompressionDirection(stream []byte, subject msgr.Tag) (supported uint64
 		if flagged {
 			compressed++
 		}
-		if f.Tag == msgr.Message {
+		if f.Tag == transport.Message {
 			// The type field of the message header: after the sequence
 			// and the transaction ID.
 			if len(f.Segments) == 0 || len(f.Segments[0]) < 18 {
@@ -207,7 +209,7 @@ func readCompressionDirection(stream []byte, subject msgr.Tag) (supported uint64
 			}
 			d := wire.NewDecoder(f.Segments[0])
 			enabled = d.Bool()
-			if subject == msgr.CompressionRequest {
+			if subject == transport.CompressionRequest {
 				for n := d.Count(4, 64); n > 0; n-- {
 					methods = append(methods, d.U32())
 				}
@@ -236,29 +238,29 @@ func (x compressionExchange) declinedOffer() []string {
 	switch {
 	case !x.peerBanner:
 		add("no peer banner (%v)", x.inEnd)
-	case x.peerSupported&msgr.Compression == 0:
+	case x.peerSupported&transport.Compression == 0:
 		add("the peer banner supports %#x, without the compression bit", x.peerSupported)
 	}
 	switch {
 	case !x.localBanner:
 		add("no client banner (%v)", x.outEnd)
-	case x.localSupported&msgr.Compression == 0:
+	case x.localSupported&transport.Compression == 0:
 		add("the client banner supports %#x, without the compression bit", x.localSupported)
 	}
 	switch {
 	case !x.request:
 		add("no CompressionRequest from the client (%v)", x.outEnd)
-	case !x.requestEnabled || !slices.Equal(x.requestMethods, []uint32{uint32(msgr.CompAlgZstd), uint32(msgr.CompAlgSnappy)}):
+	case !x.requestEnabled || !slices.Equal(x.requestMethods, []uint32{uint32(transport.CompAlgZstd), uint32(transport.CompAlgSnappy)}):
 		add("the CompressionRequest was enabled=%v methods=%v, not an offer of zstd then snappy", x.requestEnabled, x.requestMethods)
-	case x.requestAfter != msgr.AuthSignature:
+	case x.requestAfter != transport.AuthSignature:
 		add("the CompressionRequest followed the client's tag %d, not its AUTH_SIGNATURE", x.requestAfter)
 	}
 	switch {
 	case !x.done:
 		add("no CompressionDone from the peer (%v)", x.inEnd)
-	case x.doneEnabled || x.doneMethod != uint32(msgr.CompAlgNone):
+	case x.doneEnabled || x.doneMethod != uint32(transport.CompAlgNone):
 		add("the CompressionDone was enabled=%v method=%d, not a refusal", x.doneEnabled, x.doneMethod)
-	case x.doneAfter != msgr.AuthSignature:
+	case x.doneAfter != transport.AuthSignature:
 		add("the CompressionDone followed the peer's tag %d, not its AUTH_SIGNATURE", x.doneAfter)
 	}
 	if x.compressedOut != 0 || x.compressedIn != 0 {
@@ -332,12 +334,12 @@ func (x compressionExchange) String() string {
 // different observation is reported.
 func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 	banner := func(supported uint64) []byte {
-		return msgr.Banner{Supported: supported, Required: msgr.Revision1}.Encode()
+		return transport.Banner{Supported: supported, Required: transport.Revision1}.Encode()
 	}
-	frames := func(t *testing.T, list ...msgr.Frame) []byte {
+	frames := func(t *testing.T, list ...transport.Frame) []byte {
 		t.Helper()
 		var b bytes.Buffer
-		w := msgr.NewWriter(&b, 0)
+		w := transport.NewWriter(&b, 0)
 		for _, f := range list {
 			if err := w.Write(f); err != nil {
 				t.Fatal(err)
@@ -345,10 +347,10 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 		}
 		return b.Bytes()
 	}
-	one := func(tag msgr.Tag, payload ...byte) msgr.Frame {
-		return msgr.Frame{Tag: tag, Segments: [][]byte{payload}}
+	one := func(tag transport.Tag, payload ...byte) transport.Frame {
+		return transport.Frame{Tag: tag, Segments: [][]byte{payload}}
 	}
-	offer := func(enabled bool, methods ...uint32) msgr.Frame {
+	offer := func(enabled bool, methods ...uint32) transport.Frame {
 		e := wire.Encoder{}
 		if enabled {
 			e.U8(1)
@@ -359,9 +361,9 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 		for _, m := range methods {
 			e.U32(m)
 		}
-		return msgr.Frame{Tag: msgr.CompressionRequest, Segments: [][]byte{e.Data}}
+		return transport.Frame{Tag: transport.CompressionRequest, Segments: [][]byte{e.Data}}
 	}
-	answer := func(enabled bool, method uint32) msgr.Frame {
+	answer := func(enabled bool, method uint32) transport.Frame {
 		e := wire.Encoder{}
 		if enabled {
 			e.U8(1)
@@ -369,24 +371,24 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 			e.U8(0)
 		}
 		e.U32(method)
-		return msgr.Frame{Tag: msgr.CompressionDone, Segments: [][]byte{e.Data}}
+		return transport.Frame{Tag: transport.CompressionDone, Segments: [][]byte{e.Data}}
 	}
-	both := msgr.Revision1 | msgr.Compression
-	message := msgr.Frame{Tag: msgr.Message, Segments: [][]byte{bytes.Repeat([]byte{7}, 41), {1, 2}, nil, bytes.Repeat([]byte{9}, 600)}}
+	both := transport.Revision1 | transport.Compression
+	msg := transport.Frame{Tag: transport.Message, Segments: [][]byte{bytes.Repeat([]byte{7}, 41), {1, 2}, nil, bytes.Repeat([]byte{9}, 600)}}
 	// The handshake of a client, as far as tags go, with opaque payloads.
-	sent := func(t *testing.T, supported uint64, request ...msgr.Frame) []byte {
-		list := []msgr.Frame{one(msgr.Hello, 1), one(msgr.AuthRequest, 2), one(msgr.AuthRequestMore, 3), one(msgr.AuthSignature, 4)}
+	sent := func(t *testing.T, supported uint64, request ...transport.Frame) []byte {
+		list := []transport.Frame{one(transport.Hello, 1), one(transport.AuthRequest, 2), one(transport.AuthRequestMore, 3), one(transport.AuthSignature, 4)}
 		list = append(list, request...)
-		list = append(list, one(msgr.ClientIdent, 5), message, one(msgr.Keepalive, 6))
+		list = append(list, one(transport.ClientIdent, 5), msg, one(transport.Keepalive, 6))
 		return append(banner(supported), frames(t, list...)...)
 	}
-	received := func(t *testing.T, supported uint64, done ...msgr.Frame) []byte {
-		list := []msgr.Frame{one(msgr.Hello, 1), one(msgr.AuthReplyMore, 2), one(msgr.AuthDone, 3), one(msgr.AuthSignature, 4)}
+	received := func(t *testing.T, supported uint64, done ...transport.Frame) []byte {
+		list := []transport.Frame{one(transport.Hello, 1), one(transport.AuthReplyMore, 2), one(transport.AuthDone, 3), one(transport.AuthSignature, 4)}
 		list = append(list, done...)
-		list = append(list, one(msgr.ServerIdent, 5), message)
+		list = append(list, one(transport.ServerIdent, 5), msg)
 		return append(banner(supported), frames(t, list...)...)
 	}
-	zstd, snappy := uint32(msgr.CompAlgZstd), uint32(msgr.CompAlgSnappy)
+	zstd, snappy := uint32(transport.CompAlgZstd), uint32(transport.CompAlgSnappy)
 	out, in := sent(t, both, offer(true, zstd, snappy)), received(t, both, answer(false, 0))
 
 	t.Run("a declined offer is read in full", func(t *testing.T) {
@@ -464,34 +466,34 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 			// Set the flag on the last frame's preamble the way a
 			// compressing writer would mark it; the frame is then not a
 			// plain frame any more.
-			tail := frames(t, one(msgr.Keepalive, 6))
+			tail := frames(t, one(transport.Keepalive, 6))
 			marked := slices.Clone(stream)
 			preamble := marked[len(marked)-len(tail):]
-			preamble[26] |= msgr.FrameEarlyDataCompressed
-			binary.LittleEndian.PutUint32(preamble[28:], msgr.CRC(0, preamble[:28]))
+			preamble[26] |= transport.FrameEarlyDataCompressed
+			binary.LittleEndian.PutUint32(preamble[28:], wire.CRC(0, preamble[:28]))
 			return marked
 		}
 		for name, tc := range map[string]struct {
 			out, in []byte
 			want    int
 		}{
-			"the peer banner lacks the bit":       {out, received(t, msgr.Revision1, answer(false, 0)), 1},
-			"the client banner lacks the bit":     {sent(t, msgr.Revision1, offer(true, zstd, snappy)), in, 1},
+			"the peer banner lacks the bit":       {out, received(t, transport.Revision1, answer(false, 0)), 1},
+			"the client banner lacks the bit":     {sent(t, transport.Revision1, offer(true, zstd, snappy)), in, 1},
 			"the client offered nothing":          {sent(t, both, offer(false)), in, 1},
 			"the client offered another order":    {sent(t, both, offer(true, snappy, zstd)), in, 1},
 			"the client sent no request":          {sent(t, both), in, 1},
 			"the peer sent no answer":             {out, received(t, both), 1},
 			"the peer enabled compression":        {out, received(t, both, answer(true, zstd)), 1},
 			"the peer named a method but refused": {out, received(t, both, answer(false, snappy)), 1},
-			"the request came before the signature": {append(banner(both), frames(t, one(msgr.Hello, 1), offer(true, zstd, snappy),
-				one(msgr.AuthSignature, 4))...), in, 1},
+			"the request came before the signature": {append(banner(both), frames(t, one(transport.Hello, 1), offer(true, zstd, snappy),
+				one(transport.AuthSignature, 4))...), in, 1},
 			"only the sent direction":           {out, nil, 2},
 			"only the received direction":       {nil, in, 2},
 			"the received stream stops early":   {out, in[:60], 1},
 			"a later sent frame was compressed": {compressed(out), in, 2},
 			// The snapshot ends right after the flagged preamble, inside
 			// the frame: the flag is direct evidence all the same.
-			"a later sent frame was compressed and cut after its preamble": {compressed(out)[:len(out)-len(frames(t, one(msgr.Keepalive, 6)))+32], in, 1},
+			"a later sent frame was compressed and cut after its preamble": {compressed(out)[:len(out)-len(frames(t, one(transport.Keepalive, 6)))+32], in, 1},
 			"the received stream is not frames":                            {out, append(slices.Clone(in[:26]), bytes.Repeat([]byte{0xff}, 64)...), 2},
 			"the sent stream is not a banner":                              {bytes.Repeat([]byte{1}, 64), in, 3},
 		} {
@@ -502,20 +504,22 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 		}
 	})
 	t.Run("the command binds the check to the connection that carried it", func(t *testing.T) {
-		const command, reply = msgr.MonCommandMessage, msgr.MonCommandReplyMessage
-		typed := func(kind uint16) msgr.Frame { return msgr.MessageData{Sequence: 1, Transaction: 1, Type: kind}.Frame() }
+		const command, reply = ceph.MonCommandMessage, ceph.MonCommandReplyMessage
+		typed := func(kind uint16) transport.Frame {
+			return transport.MessageFrame(message.Message{Sequence: 1, Transaction: 1, Type: kind})
+		}
 		// A connection up to and including session identification, with
 		// optional negotiation frames and messages after it.
-		stream := func(t *testing.T, client bool, negotiation []msgr.Frame, messages ...msgr.Frame) []byte {
-			list := []msgr.Frame{one(msgr.Hello, 1), one(msgr.AuthRequest, 2), one(msgr.AuthSignature, 4)}
-			ident := one(msgr.ClientIdent, 5)
+		stream := func(t *testing.T, client bool, negotiation []transport.Frame, messages ...transport.Frame) []byte {
+			list := []transport.Frame{one(transport.Hello, 1), one(transport.AuthRequest, 2), one(transport.AuthSignature, 4)}
+			ident := one(transport.ClientIdent, 5)
 			if !client {
-				list, ident = []msgr.Frame{one(msgr.Hello, 1), one(msgr.AuthDone, 3), one(msgr.AuthSignature, 4)}, one(msgr.ServerIdent, 5)
+				list, ident = []transport.Frame{one(transport.Hello, 1), one(transport.AuthDone, 3), one(transport.AuthSignature, 4)}, one(transport.ServerIdent, 5)
 			}
 			list = append(append(append(list, negotiation...), ident), messages...)
 			return append(banner(both), frames(t, list...)...)
 		}
-		offered, refused := []msgr.Frame{offer(true, zstd, snappy)}, []msgr.Frame{answer(false, 0)}
+		offered, refused := []transport.Frame{offer(true, zstd, snappy)}, []transport.Frame{answer(false, 0)}
 		idle := compressionTapped{endpoint: "192.0.2.1:3300", out: stream(t, true, offered), in: stream(t, false, refused)}
 		serving := compressionTapped{endpoint: "192.0.2.1:3300", out: stream(t, true, offered, typed(command)), in: stream(t, false, refused, typed(reply))}
 		// The command succeeded on a connection that never negotiated and
@@ -545,7 +549,7 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 			"the command on another role":          {[]compressionTapped{idle, elsewhere}, mon, -1},
 			"the command and its reply apart":      {[]compressionTapped{{endpoint: idle.endpoint, out: serving.out, in: idle.in}, {endpoint: idle.endpoint, out: idle.out, in: serving.in}}, all, -1},
 			"the reply never arrived":              {[]compressionTapped{{endpoint: idle.endpoint, out: serving.out, in: idle.in}}, all, 0},
-			"the command preceded the negotiation": {[]compressionTapped{{endpoint: idle.endpoint, out: append(banner(both), frames(t, one(msgr.Hello, 1), one(msgr.AuthSignature, 4), typed(command), offer(true, zstd, snappy))...), in: serving.in}}, all, 0},
+			"the command preceded the negotiation": {[]compressionTapped{{endpoint: idle.endpoint, out: append(banner(both), frames(t, one(transport.Hello, 1), one(transport.AuthSignature, 4), typed(command), offer(true, zstd, snappy))...), in: serving.in}}, all, 0},
 		} {
 			index, x, problems := servedCommand(tc.recorded, tc.selects, command, reply)
 			if index != tc.index || len(problems) == 0 {
@@ -556,12 +560,12 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 	t.Run("a native capture that stops before authentication concludes nothing", func(t *testing.T) {
 		// The archived Tentacle MON capture holds the daemon's banner and
 		// HELLO only. No Go encoder produced it.
-		capture, err := os.ReadFile("../internal/msgr/testdata/ceph-mon-hello-v20.2.4.bin")
+		capture, err := os.ReadFile("../internal/transport/testdata/ceph-mon-hello-v20.2.4.bin")
 		if err != nil {
 			t.Fatal(err)
 		}
 		x := readCompressionExchange(nil, capture)
-		if !x.peerBanner || x.peerSupported != msgr.Revision1|msgr.Compression || x.done || !errors.Is(x.inEnd, io.EOF) || errors.Is(x.inEnd, io.ErrUnexpectedEOF) {
+		if !x.peerBanner || x.peerSupported != transport.Revision1|transport.Compression || x.done || !errors.Is(x.inEnd, io.EOF) || errors.Is(x.inEnd, io.ErrUnexpectedEOF) {
 			t.Fatal("the native banner", x, x.inEnd)
 		}
 		problems := x.declinedOffer()

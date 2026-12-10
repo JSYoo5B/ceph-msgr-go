@@ -6,14 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const watchReconnectSource = "7f793731f1b39eb4f465e960113d2363c311b964"
@@ -99,7 +100,7 @@ func watchReconnectNotify(ctx context.Context, action, name string, inputs ...te
 //fixture:shareable the watch is unwatched, the native notifier finished and the owned object removed in checked cleanup
 func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -120,27 +121,27 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		}
 		return nativeMutation(t, call, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""})
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
 		return osdObjectRequest(route, ops...)
 	}
-	checkReply := func(reply cephmsgr.OSDReply, route osdFixtureOracle) {
+	checkReply := func(reply osd.Reply, route osdFixtureOracle) {
 		if modern {
 			checkReplicatedPGReply(t, reply, route)
 		} else {
 			checkOSDMetadata(t, reply, route)
 		}
 	}
-	var oldConnection, newConnection *cephmsgr.OSDConnection
-	var oldWatch, currentWatch *cephmsgr.OSDWatch
+	var oldConnection, newConnection *osd.Connection
+	var oldWatch, currentWatch *osd.Watch
 	var route osdFixtureOracle
 	var name string
 	prepared, watchMayExist, notifying, unwatched, cleaned := false, false, false, false, false
-	var initial, ping, reconnect, unwatch cephmsgr.OSDReply
-	var acknowledgements, listings []cephmsgr.OSDReply
-	var oldEvent, newEvent cephmsgr.OSDWatchEvent
+	var initial, ping, reconnect, unwatch osd.Reply
+	var acknowledgements, listings []osd.Reply
+	var oldEvent, newEvent osd.WatchEvent
 	var before, after, removed nativeReconnectWatchList
 	var notifications []nativeReconnectNotify
 	var finalNative mutationSnapshot
@@ -154,9 +155,9 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 				Profile                           string `json:"profile"`
 				GlobalID                          uint64 `json:"global_id"`
 				Name                              string `json:"object"`
-				Initial, Ping, Reconnect, Unwatch cephmsgr.OSDReply
-				Acknowledgements, Listings        []cephmsgr.OSDReply
-				OldEvent, NewEvent                cephmsgr.OSDWatchEvent
+				Initial, Ping, Reconnect, Unwatch osd.Reply
+				Acknowledgements, Listings        []osd.Reply
+				OldEvent, NewEvent                osd.WatchEvent
 				Before, After, Removed            nativeReconnectWatchList
 				Notifications                     []nativeReconnectNotify
 				FinalNative                       mutationSnapshot
@@ -222,14 +223,14 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	name = seeded.Objects[0]
 	route = native(ctx, name).Placement
 	var err error
-	oldConnection, err = c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	oldConnection, err = osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := requestFor(route)
 	request.ClientIncarnation = 91
 	watchMayExist = true // An uncertain initial registration is never replayed.
-	oldWatch, initial, err = oldConnection.WatchObject(ctx, request, cephmsgr.OSDWatchOptions{TimeoutSeconds: 37, RegistrationGeneration: 9})
+	oldWatch, initial, err = oldConnection.WatchObject(ctx, request, osd.WatchOptions{TimeoutSeconds: 37, RegistrationGeneration: 9})
 	currentWatch = oldWatch
 	if err != nil {
 		t.Fatal("initial native WATCH registration", initial, err)
@@ -244,7 +245,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	}
 	// An independent native notification proves the original handle's session
 	// generation before that connection is closed. Every ACK is explicit.
-	notify := func(watch *cephmsgr.OSDWatch, payload, ack []byte) cephmsgr.OSDWatchEvent {
+	notify := func(watch *osd.Watch, payload, ack []byte) osd.WatchEvent {
 		t.Helper()
 		input, err := json.Marshal(map[string]any{"payload_hex": hex.EncodeToString(payload), "timeout_ms": 10000})
 		if err != nil {
@@ -260,7 +261,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("native notification delivery", err)
 		}
-		if event.Opcode != cephmsgr.OSDWatchNotification || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != started.GlobalID || event.NotifyID == 0 || event.Source != (cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}) || event.SessionGeneration == 0 || !bytes.Equal(event.Payload, payload) || len(event.RawFront) == 0 {
+		if event.Opcode != osd.WatchNotification || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != started.GlobalID || event.NotifyID == 0 || event.Source != (osd.Target{ID: route.ID, Address: route.Address}) || event.SessionGeneration == 0 || !bytes.Equal(event.Payload, payload) || len(event.RawFront) == 0 {
 			t.Fatal("native notification identity or binary payload differs", event)
 		}
 		pending, err := watchReconnectNotify(ctx, "observe", name)
@@ -296,7 +297,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		stopHandoff()
 		t.Fatal(err)
 	}
-	newConnection, err = c.OpenOSD(handoff, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	newConnection, err = osd.Open(handoff, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		stopHandoff()
 		t.Fatal("same-client replacement OSD connection", err)
@@ -312,14 +313,14 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		t.Fatal("explicit same-cookie native RECONNECT", reconnect, err)
 	}
 	checkReply(reconnect, route)
-	if currentWatch == nil || currentWatch == oldWatch || currentWatch.Cookie() != oldWatch.Cookie() || reconnect.GlobalID != globalID || len(reconnect.Operations) != 1 || reconnect.Operations[0].Watch.Action != cephmsgr.OSDWatchReconnect || reconnect.Operations[0].Watch.Cookie != oldWatch.Cookie() || reconnect.Operations[0].Watch.Generation != initial.Operations[0].Watch.Generation+1 || handoffDuration >= 37*time.Second {
+	if currentWatch == nil || currentWatch == oldWatch || currentWatch.Cookie() != oldWatch.Cookie() || reconnect.GlobalID != globalID || len(reconnect.Operations) != 1 || reconnect.Operations[0].Watch.Action != osd.WatchReconnect || reconnect.Operations[0].Watch.Cookie != oldWatch.Cookie() || reconnect.Operations[0].Watch.Generation != initial.Operations[0].Watch.Generation+1 || handoffDuration >= 37*time.Second {
 		t.Fatal("native reconnect changed cookie/global identity or lost generation increment/grace", reconnect, handoffDuration)
 	}
-	if reply, err := oldWatch.Ping(ctx, route.Epoch); !errors.Is(err, cephmsgr.ErrOSDWatchSuperseded) || reply.Submission != (cephmsgr.OSDSubmission{}) {
+	if reply, err := oldWatch.Ping(ctx, route.Epoch); !errors.Is(err, osd.ErrWatchSuperseded) || reply.Submission != (osd.Submission{}) {
 		t.Fatal("superseded old watch retained remote operation authority", reply, err)
 	}
 	oldHandleFenced = true
-	if reply, err := currentWatch.Acknowledge(ctx, route.Epoch, oldEvent, []byte("stale")); err == nil || reply.Submission != (cephmsgr.OSDSubmission{}) {
+	if reply, err := currentWatch.Acknowledge(ctx, route.Epoch, oldEvent, []byte("stale")); err == nil || reply.Submission != (osd.Submission{}) {
 		t.Fatal("reconnected handle accepted an old-session notification", reply, err)
 	}
 	oldEventFenced = true
@@ -327,7 +328,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	if err != nil || len(after.Entries) != 1 || after.Entries[0].GlobalID != globalID || after.Entries[0].Cookie != oldWatch.Cookie() {
 		t.Fatal("native RECONNECT replaced or duplicated watcher identity", after, err)
 	}
-	listed, err := newConnection.Request(ctx, requestFor(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}}))
+	listed, err := newConnection.Request(ctx, requestFor(route, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}}))
 	listings = append(listings, listed)
 	if err != nil || len(listed.Operations) != 1 || len(listed.Operations[0].Watchers) != 1 || listed.Operations[0].Watchers[0].NameType != 8 || uint64(listed.Operations[0].Watchers[0].NameNumber) != globalID || listed.Operations[0].Watchers[0].Cookie != currentWatch.Cookie() || listed.Operations[0].Watchers[0].TimeoutSeconds != 37 {
 		t.Fatal("reconnected wire watcher metadata differs from independent CLI", listed, err)
@@ -343,7 +344,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	}
 	checkReply(unwatch, route)
 	watchMayExist, unwatched = false, true
-	if _, err := currentWatch.Next(ctx); !errors.Is(err, cephmsgr.ErrClosed) {
+	if _, err := currentWatch.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("explicit UNWATCH did not end the new handle", err)
 	}
 	currentWatch = nil

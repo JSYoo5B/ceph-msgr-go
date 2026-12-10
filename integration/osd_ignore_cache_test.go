@@ -8,15 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 var cachePoolOriginal = []byte("base\x00\xff\x80\ncache-proof")
@@ -70,12 +72,12 @@ type cachePoolNative struct {
 	Steps            []json.RawMessage                `json:"steps"`
 }
 type cachePoolGoRecord struct {
-	Case    string              `json:"case"`
-	Route   cachePoolPlacement  `json:"native_route"`
-	Request cephmsgr.OSDRequest `json:"request"`
-	Reply   cephmsgr.OSDReply   `json:"reply"`
-	Error   string              `json:"error,omitempty"`
-	Unknown bool                `json:"unknown_outcome"`
+	Case    string             `json:"case"`
+	Route   cachePoolPlacement `json:"native_route"`
+	Request osd.Request        `json:"request"`
+	Reply   osd.Reply          `json:"reply"`
+	Error   string             `json:"error,omitempty"`
+	Unknown bool               `json:"unknown_outcome"`
 }
 
 func cachePoolReadNative(directory string) (cachePoolNative, []byte, error) {
@@ -109,27 +111,27 @@ func cachePoolRoute(t *testing.T, n cachePoolNative, pool, name string) cachePoo
 	return p
 }
 
-func cachePoolRequest(route cachePoolPlacement, which string) cephmsgr.OSDRequest {
+func cachePoolRequest(route cachePoolPlacement, which string) osd.Request {
 	op, mode, _ := strings.Cut(which, "-")
-	operation := cephmsgr.OSDOperation{}
+	operation := osd.Operation{}
 	switch op {
 	case "stat":
-		operation.Code = cephmsgr.OSDStat
+		operation.Code = osd.Stat
 	case "read":
-		operation.Code = cephmsgr.OSDRead
+		operation.Code = osd.Read
 		operation.Length = 4096
 	case "writefull":
-		operation.Code = cephmsgr.OSDWriteFull
+		operation.Code = osd.WriteFull
 		operation.Length = uint64(len(cachePoolChanged))
 		operation.Data = cachePoolChanged
 	case "delete":
-		operation.Code = cephmsgr.OSDDelete
+		operation.Code = osd.Delete
 	default:
 		panic("closed cache operation")
 	}
-	r := cephmsgr.OSDRequest{MapEpoch: route.Epoch, Object: cephmsgr.OSDObject{Pool: route.Pool, Name: route.Name, Namespace: route.Namespace, Hash: route.Hash}, Operations: []cephmsgr.OSDOperation{operation}, IgnoreCache: mode == "ignore"}
+	r := osd.Request{MapEpoch: route.Epoch, Object: osd.Object{Pool: route.Pool, Name: route.Name, Namespace: route.Namespace, Hash: route.Hash}, Operations: []osd.Operation{operation}, IgnoreCache: mode == "ignore"}
 	if op == "writefull" || op == "delete" {
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000800}
+		r.ModificationTime = osd.Time{Seconds: 1700000800}
 	}
 	return r
 }
@@ -143,7 +145,7 @@ func cachePoolOwnUnchanged(t *testing.T, label string, before, after cachePoolSt
 		t.Fatal("owned object changed", label, before, after)
 	}
 }
-func cachePoolCompare(t *testing.T, which string, r cephmsgr.OSDReply, baseline cachePoolPair, p cachePoolCaseEvidence, nativeBefore cachePoolPair) {
+func cachePoolCompare(t *testing.T, which string, r osd.Reply, baseline cachePoolPair, p cachePoolCaseEvidence, nativeBefore cachePoolPair) {
 	t.Helper()
 	op, mode, _ := strings.Cut(which, "-")
 	want := int32(0)
@@ -258,7 +260,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	controls := []map[string]any{}
 	receipt := map[string]any{"source_commit": mdsFreshSource, "plan": initial.Plan, "initial_native_phase": initial.Phase, "native_default_osd_refusal": "synthetic handshake evidence only; public default Dial is refused first by MON"}
 	receipt["prepared_native_sha256"], receipt["prepared_native_bytes"] = fmt.Sprintf("%x", sha256.Sum256(initialRaw)), len(initialRaw)
-	control := func(wait context.Context, action, which string) (cachePoolNative, error) {
+	nativeControl := func(wait context.Context, action, which string) (cachePoolNative, error) {
 		args := []string{initial.Plan.Token, action}
 		if which != "" {
 			args = append(args, which)
@@ -275,14 +277,14 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		}
 		return n, errors.Join(err, readErr)
 	}
-	var clients []*cephmsgr.Client
+	var clients []*control.Client
 	t.Cleanup(func() {
 		for _, c := range clients {
 			c.Close()
 		}
 		clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
-		final, err := control(clean, "finish", "")
+		final, err := nativeControl(clean, "finish", "")
 		receipt["final_native"] = map[string]any{"phase": final.Phase, "complete": final.Complete, "cases_complete": final.CasesComplete, "cleanup_complete": final.CleanupComplete}
 		if err != nil || !final.CleanupComplete {
 			t.Error("scoped cache cleanup", err)
@@ -304,18 +306,18 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		options.EnableOSD = true
 		local, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
-		c, err := cephmsgr.Dial(local, options)
+		c, err := control.Dial(local, options)
 		if c != nil {
 			c.Close()
 		}
-		if !errors.Is(err, cephmsgr.ErrUnsupportedFeatures) || !strings.Contains(err.Error(), fmt.Sprintf("peer requires 0x%016x", uint64(1)<<35)) {
+		if !errors.Is(err, control.ErrUnsupportedFeatures) || !strings.Contains(err.Error(), fmt.Sprintf("peer requires 0x%016x", uint64(1)<<35)) {
 			t.Fatal("default MON admission was not explicitly refused", err)
 		}
 		receipt["default_MON_refusal"] = err.Error()
 	}) {
 		return
 	}
-	dialRole := func(t *testing.T, role string) *cephmsgr.Client {
+	dialRole := func(t *testing.T, role string) *control.Client {
 		t.Helper()
 		options := integrationOptions(t)
 		options.EnableOSD = true
@@ -324,12 +326,12 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(raw)))
+		options.Key, err = ceph.ParseKey(strings.TrimSpace(string(raw)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = initial.Plan.Clients[role]
-		c, err := cephmsgr.Dial(ctx, options)
+		c, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -342,7 +344,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	}
 	before := rw.Snapshot()
 	receipt["primary_before"] = before
-	logs, err := rw.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: 1})
+	logs, err := rw.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +352,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	adminOptions := integrationOptions(t)
 	adminOptions.EnableOSD = true
 	adminOptions.EnableOSDCachePools = true
-	admin, err := cephmsgr.Dial(ctx, adminOptions)
+	admin, err := control.Dial(ctx, adminOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +370,8 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		if err != nil || json.Unmarshal(ping, &parsed) != nil || parsed.Status.Name != "b" || parsed.Status.Map.FSID != initial.Plan.FSID {
 			t.Fatal("private ping", err)
 		}
-		refused, err := rw.MonTellTo(ctx, "b", cephmsgr.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
-		var remote *cephmsgr.CommandError
+		refused, err := rw.MonTellTo(ctx, "b", ceph.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
+		var remote *ceph.CommandError
 		if !errors.As(err, &remote) || remote.Code != -13 || refused.Code != -13 || refused.Message != "insufficient caps" {
 			t.Fatal("scoped MON read identity lost its known Tell refusal", refused, err)
 		}
@@ -377,11 +379,11 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		// Monitor::handle_tell_command requires read, write and execute even
 		// for version. Keep the subject's read grant and use the separate
 		// opted-in admin identity for this positive daemon-local command.
-		tell, err := admin.MonTellTo(ctx, "b", cephmsgr.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
+		tell, err := admin.MonTellTo(ctx, "b", ceph.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
 		if err != nil || tell.Code != 0 || len(tell.Data) == 0 {
 			t.Fatal("private MON tell", tell.Code, err)
 		}
-		mgr, err := rw.MgrCommand(ctx, cephmsgr.Command{JSON: json.RawMessage(`{"prefix":"pg stat","format":"json"}`)})
+		mgr, err := rw.MgrCommand(ctx, ceph.Command{JSON: json.RawMessage(`{"prefix":"pg stat","format":"json"}`)})
 		if err != nil || mgr.Code != 0 || !json.Valid(mgr.Data) {
 			t.Fatal("MGR raw read command", mgr.Code, err)
 		}
@@ -389,15 +391,15 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	}) {
 		return
 	}
-	subject := func(t *testing.T, c *cephmsgr.Client, which string, r cephmsgr.OSDRequest, route cachePoolPlacement) cephmsgr.OSDReply {
+	subject := func(t *testing.T, c *control.Client, which string, r osd.Request, route cachePoolPlacement) osd.Reply {
 		t.Helper()
-		o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
 		reply, err := o.Request(ctx, r)
 		entry := cachePoolGoRecord{Case: which, Route: route, Request: r, Reply: reply}
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		entry.Unknown = errors.As(err, &unknown)
 		if err != nil {
 			entry.Error = err.Error()
@@ -410,7 +412,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 			t.Fatal("successful reply returned error", err)
 		}
 		if reply.Code < 0 {
-			var remote *cephmsgr.OSDError
+			var remote *osd.Error
 			if !errors.As(err, &remote) || remote.Code != reply.Code {
 				t.Fatal("signed server refusal lost its raw error", reply.Code, err)
 			}
@@ -424,10 +426,10 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 				route := cachePoolRoute(t, initial, initial.Plan.Tier, which+"-go")
 				r := cachePoolRequest(route, which)
 				reply := subject(t, rw, which, r, route)
-				if _, err := control(ctx, "observe", which); err != nil {
+				if _, err := nativeControl(ctx, "observe", which); err != nil {
 					t.Fatal("native Go readback", err)
 				}
-				n, err := control(ctx, "native", which)
+				n, err := nativeControl(ctx, "native", which)
 				if err != nil {
 					t.Fatal("independent native counterpart", err)
 				}
@@ -440,14 +442,14 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	if !t.Run("scoped_pool_namespace_and_readonly_refusals_preserve_state", func(t *testing.T) {
 		ro, base := dialRole(t, "ro"), dialRole(t, "base")
 		route := cachePoolRoute(t, initial, initial.Plan.Tier, "writefull-ignore-go")
-		before, err := control(ctx, "observe", "writefull-ignore")
+		before, err := nativeControl(ctx, "observe", "writefull-ignore")
 		if err != nil {
 			t.Fatal(err)
 		}
 		cases := []struct {
 			name  string
-			c     *cephmsgr.Client
-			r     cephmsgr.OSDRequest
+			c     *control.Client
+			r     osd.Request
 			route cachePoolPlacement
 		}{
 			{"read-only-write", ro, cachePoolRequest(route, "writefull-ignore"), route},
@@ -473,8 +475,8 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 
 		cases = append(cases, struct {
 			name  string
-			c     *cephmsgr.Client
-			r     cephmsgr.OSDRequest
+			c     *control.Client
+			r     osd.Request
 			route cachePoolPlacement
 		}{"tier-only-base-read", rw, cachePoolRequest(baseRoute, "read-ignore"), baseRoute})
 		for _, item := range cases {
@@ -483,7 +485,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 				t.Fatal("expected raw EPERM", item.name, r.Code)
 			}
 		}
-		after, err := control(ctx, "observe", "writefull-ignore")
+		after, err := nativeControl(ctx, "observe", "writefull-ignore")
 		if err != nil {
 			t.Fatal(err)
 		}

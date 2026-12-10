@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // This scenario receives no copy wire reply. Publish null instead of the
@@ -94,13 +94,13 @@ func TestCephOSDCopyFromPrecommitReplicaLossIntegration(t *testing.T) {
 	}
 }
 
-func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed time.Time, guard *copyStallGuard, h *copyChunkHold, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt, triggerConn *cephmsgr.OSDConnection, blocked <-chan copyChunkOutcome, cancelTrigger context.CancelFunc, triggerEpoch uint32, trigger string, written []byte) {
+func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed time.Time, guard *copyStallGuard, h *copyChunkHold, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt, triggerConn *osd.Connection, blocked <-chan copyChunkOutcome, cancelTrigger context.CancelFunc, triggerEpoch uint32, trigger string, written []byte) {
 	t, ctx := r.t, r.ctx
 	loss, stalled := receipt.Replica, &receipt.Stalled
 	loss.Source = nativeDigest(copied)
-	for _, osd := range h.route.Acting {
-		if osd != h.route.ID && osd != h.source.ID {
-			loss.OSD = osd
+	for _, osdID := range h.route.Acting {
+		if osdID != h.route.ID && osdID != h.source.ID {
+			loss.OSD = osdID
 			break
 		}
 	}
@@ -167,11 +167,11 @@ func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed 
 	}
 	r.finish(after, second.Transaction, copyKey, writeKey, binding)
 	receipt.Final = nativeDigest(after)
-	for _, osd := range route.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, route), osd, route, 0); err != nil {
+	for _, osdID := range route.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, route), osdID, route, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	triggered := poolObserve(t, ctx, 2, trigger, "", "")
 	stalled.TriggerNative = nativeDigest(triggered)
@@ -189,7 +189,7 @@ func awaitPrecommitUnknown(t *testing.T, ctx context.Context, done <-chan copyCh
 	case <-ctx.Done():
 		t.Fatal("caller wait did not end within the stall budget", ctx.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	s := got.reply.Submission
 	if !errors.As(got.err, &unknown) || got.reply.Transaction != 0 || s.Transaction == 0 || s.Transaction != tid || s.GlobalID != gid || s.ClientIncarnation != incarnation || s.MapEpoch != epoch || s.Attempt != 0 {
 		t.Fatalf("unknown submission identity mismatch: %+v %v (want gid %d inc %d tid %d epoch %d)", got.reply, got.err, gid, incarnation, tid, epoch)

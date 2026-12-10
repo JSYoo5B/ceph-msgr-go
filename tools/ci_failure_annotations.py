@@ -207,6 +207,12 @@ def crash_annotation(message):
     return "::error title=Ceph daemon crash metadata::" + encoded
 
 
+# The product suites in the order the fixture runs them, with the package
+# directory of each suite's test files (tools/native_test_results.py SUITES).
+SUITE_DIRECTORIES = {"api": "integration/", "daemon": "daemon/mgr/", "client": "client/control/"}
+SUITE_LIST = "/".join(SUITE_DIRECTORIES)
+
+
 def annotations(log, exit_code):
     if exit_code == 0:
         return []
@@ -255,10 +261,10 @@ def annotations(log, exit_code):
                     output.append(crash_annotation("[additional crash metadata omitted]"))
                     crashes_truncated = True
             continue
-        suite = re.match(r"^Running Ceph test suite: (api|client)\s*$", line)
+        suite = re.match(r"^Running Ceph test suite: (%s)\s*$" % "|".join(SUITE_DIRECTORIES), line)
         started = re.match(r"^=== RUN\s+(\S+)", line)
         resumed = re.match(r"^=== (PAUSE|CONT|NAME)\s+\S+", line)
-        if passed_suites == ["api", "client"]:
+        if passed_suites == list(SUITE_DIRECTORIES):
             metadata = metadata_permission_failure(line)
             if metadata:
                 metadata_failed = metadata.group(1)
@@ -267,7 +273,7 @@ def annotations(log, exit_code):
             continue
         if suite:
             failure_diagnostics = False
-            source_prefix = "integration/" if suite.group(1) == "api" else "cephmsgr/"
+            source_prefix = SUITE_DIRECTORIES[suite.group(1)]
             current_suite = suite.group(1)
             diagnostics.clear()
             continuation = False
@@ -309,7 +315,7 @@ def annotations(log, exit_code):
         if last_passed:
             context += f" Last completed passing Go test: {last_passed}."
         if metadata_failed:
-            context += f" Failure phase: post-suite fixture metadata (permission denied reading {metadata_failed}); api/client PASS markers were observed."
+            context += f" Failure phase: post-suite fixture metadata (permission denied reading {metadata_failed}); {SUITE_LIST} PASS markers were observed."
         output.append(f"::error::Ceph harness exited with code {exit_code} without a completed Go test failure. " + escape(context))
         append_diagnostics()
     return output

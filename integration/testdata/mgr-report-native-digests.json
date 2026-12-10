@@ -20,5 +20,5 @@
    }
   }
  },
- "source": "internal/msgr/testdata/mgr-report-native-provenance.json"
+ "source": "internal/proto/mgr/testdata/mgr-report-native-provenance.json"
 }

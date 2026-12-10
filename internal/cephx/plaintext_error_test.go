@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func plaintextTestBytes(p, value []byte) []byte {
@@ -64,8 +65,8 @@ func plaintextTestAuthReplyWithSecret(t *testing.T, key Key, service uint32, pay
 	t.Helper()
 	record := plaintextTestTicket(t, key, service, payload, blob, encrypted)
 	auth, extra := record, []byte(nil)
-	if service == ServiceMgr {
-		auth = plaintextTestTicket(t, key, ServiceAuth, plaintextTestKeyPayload(key), plaintextTestBlob(), false)
+	if service == ceph.EntityTypeMgr {
+		auth = plaintextTestTicket(t, key, ceph.EntityTypeAuth, plaintextTestKeyPayload(key), plaintextTestBlob(), false)
 		extra = record
 	}
 	ciphertext, err := key.Seal(3, plaintextTestBytes(nil, connectionSecret))
@@ -87,7 +88,7 @@ func plaintextTestClient(t *testing.T, key Key) *Client {
 	}
 	c.GlobalID = 42
 	previous := Ticket{Key: key, SecretID: 5, Blob: []byte("previous"), Expires: time.Unix(100, 0)}
-	c.Tickets[ServiceAuth], c.Tickets[ServiceMgr] = previous, previous
+	c.Tickets[ceph.EntityTypeAuth], c.Tickets[ceph.EntityTypeMgr] = previous, previous
 	return c
 }
 
@@ -112,7 +113,7 @@ func TestAuthenticationPlaintextErrorsPreserveCauseAndState(t *testing.T) {
 				for _, service := range []struct {
 					name string
 					id   uint32
-				}{{"auth", ServiceAuth}, {"mgr", ServiceMgr}} {
+				}{{"auth", ceph.EntityTypeAuth}, {"mgr", ceph.EntityTypeMgr}} {
 					for _, encrypted := range []bool{false, true} {
 						if encrypted && field != "blob-version" {
 							continue
@@ -150,7 +151,7 @@ func TestAuthenticationPlaintextErrorsPreserveCauseAndState(t *testing.T) {
 				t.Run(field, func(t *testing.T) {
 					c := plaintextTestClient(t, key)
 					beforeTickets := plaintextTestTicketsSnapshot(c)
-					a := &Authorizer{ticket: c.Tickets[ServiceMgr], base: []byte{1, 2, 3}, nonce: 123}
+					a := &Authorizer{ticket: c.Tickets[ceph.EntityTypeMgr], base: []byte{1, 2, 3}, nonce: 123}
 					before := *a
 					before.base = append([]byte(nil), a.base...)
 					plain, usage := []byte(nil), uint32(0x12)
@@ -190,7 +191,7 @@ func TestAuthenticationPlaintextChecksKeepSemanticErrors(t *testing.T) {
 		t.Run(cipher.name, func(t *testing.T) {
 			key := Key{kind: cipher.kind, secret: bytes.Repeat([]byte{0x51}, cipher.size)}
 			good, blob := plaintextTestKeyPayload(key), plaintextTestBlob()
-			for _, service := range []uint32{ServiceAuth, ServiceMgr} {
+			for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMgr} {
 				for _, encrypted := range []bool{false, true} {
 					c := plaintextTestClient(t, key)
 					if session, secret, err := c.Finish(99, plaintextTestAuthReply(t, key, service, good, blob, encrypted), true); err != nil || session.Type() != cipher.kind || len(secret) != 40 || c.GlobalID != 99 {
@@ -206,7 +207,7 @@ func TestAuthenticationPlaintextChecksKeepSemanticErrors(t *testing.T) {
 			}{{[]byte{2}, blob, wire.ErrVersion}, {good, []byte{2}, wire.ErrVersion}, {zeroValidity, blob, ErrTicket}} {
 				c := plaintextTestClient(t, key)
 				before := plaintextTestTicketsSnapshot(c)
-				session, secret, err := c.Finish(99, plaintextTestAuthReply(t, key, ServiceAuth, control.payload, control.blob, false), true)
+				session, secret, err := c.Finish(99, plaintextTestAuthReply(t, key, ceph.EntityTypeAuth, control.payload, control.blob, false), true)
 				if !errors.Is(err, control.want) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, wire.ErrLimit) || session.Type() != 0 || secret != nil || c.GlobalID != 42 || !reflect.DeepEqual(c.Tickets, before) {
 					t.Fatal("complete invalid ticket changed its semantic class or auth state", err)
 				}

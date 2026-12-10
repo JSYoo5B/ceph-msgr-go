@@ -194,12 +194,12 @@ func TestRunSuitesAnnouncesAndRunsOnlyThePart(t *testing.T) {
 	for _, test := range []struct {
 		part, wantRuns, wantAnnounced string
 	}{
-		{"", "api ^Test|client ^Test",
-			"Ceph test suite api selects 3 top-level tests: TestA TestB TestC\nCeph test suite client selects 1 top-level tests: TestD\n"},
+		{"", "api ^Test|daemon ^Test|client ^Test",
+			"Ceph test suite api selects 3 top-level tests: TestA TestB TestC\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 1 top-level tests: TestD\n"},
 		{"1/2", "api ^(TestA|TestB)$",
-			"Ceph test suite api selects 2 top-level tests: TestA TestB\nCeph test suite client selects 0 top-level tests\n"},
+			"Ceph test suite api selects 2 top-level tests: TestA TestB\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 0 top-level tests\n"},
 		{"2/2", "api ^(TestC)$|client ^(TestD)$",
-			"Ceph test suite api selects 1 top-level tests: TestC\nCeph test suite client selects 1 top-level tests: TestD\n"},
+			"Ceph test suite api selects 1 top-level tests: TestC\nCeph test suite daemon selects 0 top-level tests\nCeph test suite client selects 1 top-level tests: TestD\n"},
 	} {
 		f := &fakeSuites{tests: tests}
 		if err := runSuites(context.Background(), suitePartProfile(t, test.part), f.steps()); err != nil {

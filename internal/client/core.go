@@ -3,6 +3,9 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"sync"
@@ -10,9 +13,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Config is the resolved setup of a core. The owner validates and defaults it
@@ -20,6 +22,10 @@ import (
 type Config struct {
 	// Monitors are the validated monitor seeds, dialed before learned addresses.
 	Monitors []string
+	// Identity and Key are the client's CephX entity name and secret, from
+	// which every private MON connection authenticates on its own.
+	Identity string
+	Key      ceph.Key
 	// Hostname is sent unchanged in every MON subscription.
 	Hostname string
 	// ConnectTimeout bounds each endpoint's setup, additional bootstrap
@@ -30,17 +36,20 @@ type Config struct {
 	// MaxFrameSize bounds every frame of every session.
 	MaxFrameSize uint32
 	// Mode is the only transport mode offered to every peer.
-	Mode session.ConnectionMode
+	Mode messenger.ConnectionMode
 	// DialContext opens every transport connection.
 	DialContext func(context.Context, string, string) (net.Conn, error)
 	// MonAuth returns the authenticator of a MON handshake that presents the
 	// given credentials, including the MON admission features the owner
 	// selected.
-	MonAuth func(*cephx.Client) session.Authenticator
+	MonAuth func(*cephx.Client) messenger.Authenticator
 	// ManagerChanged and ManagerTargetChanged are the owner's public errors
 	// for a replaced active MGR and a changed named MGR binding. The core
 	// returns these values so errors.Is matches the owner's names.
 	ManagerChanged, ManagerTargetChanged error
+	// MonitorTargetChanged is the owner's public error for a private MON
+	// whose MonMap no longer associates the requested name with its address.
+	MonitorTargetChanged error
 	// EnableMgrService is the owner's opt-in to MGR service registration,
 	// which package mgrservice checks before it opens a registration.
 	EnableMgrService bool
@@ -65,14 +74,14 @@ type Core struct {
 	// AuthTrace is a private, nil-default test observer; see AuthTraceHooks.
 	AuthTrace      *AuthTraceHooks
 	authTraceNext  uint64
-	FSID           [16]byte
+	FSID           ceph.FSID
 	MonMap         maps.Mon
 	MgrMap         maps.Mgr
-	Mon, Mgr       *session.Session
+	Mon, Mgr       *messenger.Session
 	MonReady       bool
-	monTarget      connect.MonTarget         // dial target that admitted Mon
-	MonCompression msgr.CompressionAlgorithm // negotiated onwire compression on the MON connection
-	AuthErr        error                     // Explicit MON reauthentication rejection, until recovery.
+	monTarget      connect.MonTarget              // dial target that admitted Mon
+	MonCompression transport.CompressionAlgorithm // negotiated onwire compression on the MON connection
+	AuthErr        error                          // Explicit MON reauthentication rejection, until recovery.
 	// authBarrier is the highest auth epoch learned as an increase over a
 	// known MonMap. authRefreshed holds, per MON endpoint, the auth epoch of
 	// the first MonMap a session to it received: that map answers our
@@ -82,7 +91,7 @@ type Core struct {
 	authBarrier   uint32
 	authRefreshed map[string]uint32
 	// Sessions are the attached sessions; Close fails them all.
-	Sessions map[*session.Session]struct{}
+	Sessions map[*messenger.Session]struct{}
 	// MgrGate serializes MGR command and service connection setup; see
 	// BeginManagerSetup. Not guarded by Mu.
 	MgrGate chan struct{}
@@ -96,7 +105,7 @@ type Core struct {
 	// Instance is the client's address identity: the one nonce, and the
 	// one increasing global sequence, of every transport opened with
 	// OpenInstance and every Messenger resume attempt. Immutable after New.
-	Instance *session.Instance
+	Instance *messenger.Instance
 
 	kindsMu sync.Mutex // after Mu in lock order
 	kinds   map[any]any
@@ -107,9 +116,9 @@ type Core struct {
 // nothing; Start admits the first MON session. maxInFlight sizes Calls.
 func New(config Config, auth *cephx.Client, maxInFlight int) (*Core, error) {
 	base, cancel := context.WithCancel(context.Background())
-	c := &Core{Config: config, Ctx: base, Cancel: cancel, Changed: make(chan struct{}), Auth: auth, Sessions: make(map[*session.Session]struct{}), MgrGate: make(chan struct{}, 1), Wake: make(chan struct{}, 1), Calls: make(chan struct{}, maxInFlight)}
+	c := &Core{Config: config, Ctx: base, Cancel: cancel, Changed: make(chan struct{}), Auth: auth, Sessions: make(map[*messenger.Session]struct{}), MgrGate: make(chan struct{}, 1), Wake: make(chan struct{}, 1), Calls: make(chan struct{}, maxInFlight)}
 	var err error
-	if c.Instance, err = session.NewInstance(); err != nil {
+	if c.Instance, err = messenger.NewInstance(); err != nil {
 		cancel()
 		return nil, err
 	}
@@ -164,12 +173,12 @@ func (c *Core) LinkedContext(ctx context.Context) (context.Context, func()) {
 // clients, and both admit lossy clients without registering them
 // (src/ceph_mon.cc, src/mgr/DaemonServer.cc stateless_server), so their
 // source address fences nothing.
-func (c *Core) Open(ctx context.Context, endpoint string, address msgr.Address, role uint8, id uint64, auth session.Authenticator) (*session.Transport, error) {
+func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, role uint8, id uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, address)
 	if err != nil {
 		return nil, err
 	}
-	return session.Handshake(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout)
+	return policy.Handshake(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout)
 }
 
 // OpenInstance dials endpoint and performs a lossy client handshake that
@@ -177,19 +186,19 @@ func (c *Core) Open(ctx context.Context, endpoint string, address msgr.Address, 
 // identifies as that instance, so an exact blocklist entry for its address
 // (a librbd lock break's entry from a lock record, or an MDS eviction's)
 // fences all of them, including those opened later by this client.
-func (c *Core) OpenInstance(ctx context.Context, endpoint string, address msgr.Address, role uint8, id uint64, auth session.Authenticator) (*session.Transport, error) {
+func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.Address, role uint8, id uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, address)
 	if err != nil {
 		return nil, err
 	}
-	return session.HandshakeInstance(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout, c.Instance)
+	return policy.HandshakeInstance(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout, c.Instance)
 }
 
 // DialPeer dials endpoint. When address has no endpoint, as for a hostname
 // seed, it takes the peer IP address from the connection; the handshake then
 // requires SERVER_IDENT to match it. Every handshake policy shares this
 // dialing and address ownership.
-func (c *Core) DialPeer(ctx context.Context, endpoint string, address msgr.Address) (net.Conn, msgr.Address, error) {
+func (c *Core) DialPeer(ctx context.Context, endpoint string, address ceph.Address) (net.Conn, ceph.Address, error) {
 	conn, err := c.Config.DialContext(ctx, "tcp", endpoint)
 	if err != nil {
 		return nil, address, err
@@ -216,7 +225,7 @@ func (c *Core) DialPeer(ctx context.Context, endpoint string, address msgr.Addre
 // Attach starts s and makes the core own it until it ends: Close fails it
 // and waits for it. It returns false after Close, leaving s unstarted.
 // Called with Mu held so no worker is added after Close begins waiting.
-func (c *Core) Attach(s *session.Session) bool {
+func (c *Core) Attach(s *messenger.Session) bool {
 	if c.Closed {
 		return false
 	}
@@ -234,19 +243,20 @@ func (c *Core) Attach(s *session.Session) bool {
 	return true
 }
 
-// SessionConfig returns the write and keepalive bounds of every session.
-func (c *Core) SessionConfig() session.Config {
-	return session.Config{WriteTimeout: c.Config.ConnectTimeout, KeepaliveInterval: c.Config.KeepaliveInterval, KeepaliveTimeout: c.Config.KeepaliveTimeout}
+// SessionConfig returns the write and keepalive bounds of every session
+// and the Ceph reply table its Calls complete with.
+func (c *Core) SessionConfig() messenger.Config {
+	return messenger.Config{WriteTimeout: c.Config.ConnectTimeout, KeepaliveInterval: c.Config.KeepaliveInterval, KeepaliveTimeout: c.Config.KeepaliveTimeout, Replies: policy.Replies()}
 }
 
 // Monitor waits under ctx for the admitted MON session. An explicit
 // authentication rejection returns at once, and Close returns ErrClosed.
-func (c *Core) Monitor(ctx context.Context) (*session.Session, error) {
+func (c *Core) Monitor(ctx context.Context) (*messenger.Session, error) {
 	for {
 		c.Mu.Lock()
 		if c.Closed {
 			c.Mu.Unlock()
-			return nil, session.ErrClosed
+			return nil, messenger.ErrClosed
 		}
 		s, ready, changed, authErr := c.Mon, c.MonReady, c.Changed, c.AuthErr
 		c.Mu.Unlock()
@@ -306,13 +316,13 @@ func (c *Core) Close() {
 	var after []func()
 	for _, h := range c.registered() {
 		if h.ClosingLocked != nil {
-			if f := h.ClosingLocked(session.ErrClosed); f != nil {
+			if f := h.ClosingLocked(messenger.ErrClosed); f != nil {
 				after = append(after, f)
 			}
 		}
 	}
 	c.Signal()
-	all := make([]*session.Session, 0, len(c.Sessions))
+	all := make([]*messenger.Session, 0, len(c.Sessions))
 	for s := range c.Sessions {
 		all = append(all, s)
 	}
@@ -322,7 +332,7 @@ func (c *Core) Close() {
 		f()
 	}
 	for _, s := range all {
-		s.Fail(session.ErrClosed)
+		s.Fail(messenger.ErrClosed)
 	}
 	c.WG.Wait()
 }

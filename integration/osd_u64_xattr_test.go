@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type u64XattrNativeInput struct {
@@ -118,8 +118,8 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 		name, action    string
 		stored          *[]byte
 		operand         uint64
-		comparison      cephmsgr.OSDXattrComparison
-		flags           cephmsgr.OSDOperationFlags
+		comparison      osd.XattrComparison
+		flags           osd.OperationFlags
 		exists          bool
 		code, cmpResult int32
 	}
@@ -127,7 +127,7 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 	var cases []testCase
 	const high uint64 = 1<<63 | 19
 	for _, action := range []string{"read", "write"} {
-		for comparison := cephmsgr.OSDXattrEqual; comparison <= cephmsgr.OSDXattrLessEqual; comparison++ {
+		for comparison := osd.XattrEqual; comparison <= osd.XattrLessEqual; comparison++ {
 			for index, operand := range []uint64{high - 1, high, high + 1} {
 				truth := []bool{false, operand == high, operand != high, operand > high, operand >= high, operand < high, operand <= high}[comparison]
 				code, cmp := int32(0), int32(1)
@@ -152,19 +152,19 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 		{"whitespace", stored(" 19"), 19, -22}, {"plus sign", stored("+19"), 19, -22}, {"minus sign", stored("-19"), 19, -22},
 		{"non numeric", stored("bad"), 0, -22}, {"NUL prefix", stored("\x0019"), 19, -22}, {"overflow", stored("18446744073709551616"), 0, -22},
 	} {
-		cases = append(cases, testCase{name: tc.name, action: "read", stored: tc.stored, operand: tc.operand, comparison: cephmsgr.OSDXattrEqual, exists: true, code: tc.code, cmpResult: tc.code})
+		cases = append(cases, testCase{name: tc.name, action: "read", stored: tc.stored, operand: tc.operand, comparison: osd.XattrEqual, exists: true, code: tc.code, cmpResult: tc.code})
 	}
 	cases = append(cases,
-		testCase{name: "missing object", action: "read", comparison: cephmsgr.OSDXattrEqual, exists: false, code: -2, cmpResult: 0},
-		testCase{name: "staged data rollback", action: "staged-write", stored: stored("19"), operand: 18, comparison: cephmsgr.OSDXattrEqual, exists: true, code: -125, cmpResult: -125},
-		testCase{name: "FAILOK false guard commits", action: "write", stored: stored("19"), operand: 18, comparison: cephmsgr.OSDXattrEqual, flags: cephmsgr.OSDFailOK, exists: true, cmpResult: -125},
-		testCase{name: "FAILOK invalid numeric commits", action: "write", stored: stored("bad"), operand: 18, comparison: cephmsgr.OSDXattrEqual, flags: cephmsgr.OSDFailOK, exists: true, cmpResult: -22},
+		testCase{name: "missing object", action: "read", comparison: osd.XattrEqual, exists: false, code: -2, cmpResult: 0},
+		testCase{name: "staged data rollback", action: "staged-write", stored: stored("19"), operand: 18, comparison: osd.XattrEqual, exists: true, code: -125, cmpResult: -125},
+		testCase{name: "FAILOK false guard commits", action: "write", stored: stored("19"), operand: 18, comparison: osd.XattrEqual, flags: osd.FailOK, exists: true, cmpResult: -125},
+		testCase{name: "FAILOK invalid numeric commits", action: "write", stored: stored("bad"), operand: 18, comparison: osd.XattrEqual, flags: osd.FailOK, exists: true, cmpResult: -22},
 	)
 	type evidence struct {
 		Name    string                `json:"name"`
 		Input   u64XattrNativeInput   `json:"input"`
 		Native  u64XattrNativeReceipt `json:"native"`
-		Go      cephmsgr.OSDReply     `json:"go_reply"`
+		Go      osd.Reply             `json:"go_reply"`
 		GoError string                `json:"go_error,omitempty"`
 		After   u64XattrNativeReceipt `json:"after"`
 	}
@@ -189,21 +189,21 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			}
 			data := make([]byte, 8)
 			binary.LittleEndian.PutUint64(data, tc.operand)
-			ops := []cephmsgr.OSDOperation{}
+			ops := []osd.Operation{}
 			if tc.action == "staged-write" {
-				ops = append(ops, cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: 1, Length: 3, Data: []byte{'N', 0, 255}})
+				ops = append(ops, osd.Operation{Code: osd.Write, Offset: 1, Length: 3, Data: []byte{'N', 0, 255}})
 			}
 			cmpIndex := len(ops)
-			ops = append(ops, cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareXattr, Flags: tc.flags, Xattr: cephmsgr.OSDXattrInput{Name: "number", Comparison: tc.comparison, Mode: cephmsgr.OSDXattrU64}, Data: data})
+			ops = append(ops, osd.Operation{Code: osd.CompareXattr, Flags: tc.flags, Xattr: osd.XattrInput{Name: "number", Comparison: tc.comparison, Mode: osd.XattrU64}, Data: data})
 			if tc.action != "read" {
-				ops = append(ops, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: []byte("u64-native-marker")}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRemoveXattr, Xattr: cephmsgr.OSDXattrInput{Name: "remove"}})
+				ops = append(ops, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("u64-native-marker")}, osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: "remove"}})
 			}
 			request := osdObjectRequest(route, ops...)
 			if isReplicatedPGFixtureProfile() {
 				request = replicatedPGRequest(route, ops...)
 			}
 			if tc.action != "read" {
-				request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000001}
+				request.ModificationTime = osd.Time{Seconds: 1700000001}
 			}
 			reply, err := connection.Request(ctx, request)
 			goError := ""
@@ -213,8 +213,8 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			receiptIndex := len(receipts)
 			receipts = append(receipts, evidence{Name: tc.name, Input: input, Native: native, Go: reply, GoError: goError})
 			if tc.code < 0 {
-				var server *cephmsgr.OSDError
-				var unknown *cephmsgr.OutcomeUnknownError
+				var server *osd.Error
+				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
 					t.Fatal("known numeric refusal differs", err)
 				}
@@ -236,7 +236,7 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			if result.Result != tc.cmpResult || result.Xattr.ComparisonMode != 2 || result.Xattr.ValueLength != 8 || len(result.Data) != 0 {
 				t.Fatal("raw numeric union/result lost", result)
 			}
-			if tc.action != "read" && tc.code >= 0 && reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if tc.action != "read" && tc.code >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatal("numeric guarded write lacks ONDISK")
 			}
 			input.Phase = "observe"

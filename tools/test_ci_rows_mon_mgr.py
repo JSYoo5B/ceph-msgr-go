@@ -86,7 +86,7 @@ class MonMgrCommandRowsTest(ci_row_catalog.RowsTestCase):
                                {"key": "aes", "service": "aes", "mode": "crc", "family": "4", "stress": "", "runtime": "host"},
                                {"TestCephSentTellCancellationIntegration"},
                                {"key": "aes256k", "service": "aes256k", "family": "4", "stress": "", "runtime": "host"})
-        source = (ROOT / "cephmsgr" / "integration_sent_tell_cancellation_test.go").read_text(encoding="utf-8")
+        source = (ROOT / "client" / "control" / "integration_sent_tell_cancellation_test.go").read_text(encoding="utf-8")
         self.assertIn('sentTellCancellationSelector = "%s"' % SENT_TELL_CANCELLATION_SELECTOR, source)
         self.assertIn("selected.Value.String() != sentTellCancellationSelector", source)
 

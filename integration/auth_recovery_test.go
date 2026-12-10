@@ -5,6 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -13,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -26,7 +28,7 @@ func matchesAuthenticationRejection(err error, method uint32, code int32) bool {
 	var collect func(error)
 	collect = func(err error) {
 		switch cause := err.(type) {
-		case *cephmsgr.AuthenticationError:
+		case *ceph.AuthenticationError:
 			if cause != nil && cause.Method == method && cause.Code == code {
 				allowed = append(allowed, cause)
 			}
@@ -49,8 +51,8 @@ func (authOracleNetError) Timeout() bool   { return true }
 func (authOracleNetError) Temporary() bool { return true }
 
 func TestAuthenticationRejectionOracle(t *testing.T) {
-	rejection := func() error { return &cephmsgr.AuthenticationError{Method: 2, Code: -13} }
-	transport := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	rejection := func() error { return &ceph.AuthenticationError{Method: 2, Code: -13} }
+	resetErr := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
 	for _, test := range []struct {
 		name string
 		err  error
@@ -58,23 +60,23 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 	}{
 		{"explicit", rejection(), true},
 		{"wrapped", fmt.Errorf("authentication: %w", rejection()), true},
-		{"inflight endpoint rejection", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), rejection(), rejection())}, true},
-		{"nested inflight endpoint rejection", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), fmt.Errorf("next endpoint: %w", rejection()))}), true},
+		{"inflight endpoint rejection", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), rejection(), rejection())}, true},
+		{"nested inflight endpoint rejection", fmt.Errorf("MON read: %w", &messenger.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), fmt.Errorf("next endpoint: %w", rejection()))}), true},
 		{"endpoint EOF and explicit rejection", errors.Join(io.EOF, rejection()), true},
 		{"endpoint deadline and explicit rejection", errors.Join(context.DeadlineExceeded, rejection()), true},
-		{"nested inflight auth and transport", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), errors.Join(io.EOF, transport, context.DeadlineExceeded))}), true},
+		{"nested inflight auth and transport", fmt.Errorf("MON read: %w", &messenger.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), errors.Join(io.EOF, resetErr, context.DeadlineExceeded))}), true},
 		{"nil", nil, false},
 		{"no auth rejection", io.EOF, false},
-		{"transport only", errors.Join(io.EOF, transport, context.DeadlineExceeded), false},
-		{"missing cause", &cephmsgr.OutcomeUnknownError{}, false},
-		{"different code", errors.Join(rejection(), &cephmsgr.AuthenticationError{Method: 2, Code: -1}), false},
-		{"different method", errors.Join(rejection(), &cephmsgr.AuthenticationError{Method: 1, Code: -13}), false},
-		{"joined protocol failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), cephmsgr.ErrMalformedMessage)}, false},
-		{"joined crypto failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), msgr.ErrAuthentication)}, false},
-		{"joined unknown failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
-		{"transport cannot mask protocol", errors.Join(rejection(), transport, cephmsgr.ErrMalformedMessage), false},
+		{"transport only", errors.Join(io.EOF, resetErr, context.DeadlineExceeded), false},
+		{"missing cause", &messenger.OutcomeUnknownError{}, false},
+		{"different code", errors.Join(rejection(), &ceph.AuthenticationError{Method: 2, Code: -1}), false},
+		{"different method", errors.Join(rejection(), &ceph.AuthenticationError{Method: 1, Code: -13}), false},
+		{"joined protocol failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), control.ErrMalformedMessage)}, false},
+		{"joined crypto failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
+		{"joined unknown failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
+		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, control.ErrMalformedMessage), false},
 		{"net operation wraps unknown", errors.Join(rejection(), &net.OpError{Err: errors.New("unrecognized failure")}), false},
-		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: msgr.ErrAuthentication}), false},
+		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: transport.ErrAuthentication}), false},
 		{"net error spoof", errors.Join(rejection(), authOracleNetError{}), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -95,16 +97,16 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	}
 	options := integrationOptions(t)
 	options.Identity = "client.revocable"
-	options.Key, err = cephmsgr.ParseKey(string(bytes.TrimSpace(encoded)))
+	options.Key, err = ceph.ParseKey(string(bytes.TrimSpace(encoded)))
 	if err != nil {
 		t.Fatalf("parse fixture credential: %q", fmt.Sprint(err))
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatalf("initial revocable client authentication: %q", fmt.Sprint(err))
 	}
 	defer c.Close()
-	if _, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatalf("MGR before key revocation: %q", fmt.Sprint(err))
 	}
 	keyring := append([]byte("[client.revocable]\n\tkey = "), bytes.TrimSpace(encoded)...)
@@ -116,18 +118,18 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		}
 		restore, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		if _, err := admin.MonCommand(restore, cephmsgr.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
+		if _, err := admin.MonCommand(restore, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
 			t.Errorf("restore fixture credential after revocation: %q", fmt.Sprint(err))
 		}
 	})
-	if _, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"auth rm","entity":"client.revocable"}`)}); err != nil {
+	if _, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth rm","entity":"client.revocable"}`)}); err != nil {
 		t.Fatalf("remove fixture credential: %q", fmt.Sprint(err))
 	}
 	// Independently observe the current daemon's explicit rejection. It is
 	// distinct from ticket expiration or a locally canceled discovery wait.
-	var server *cephmsgr.AuthenticationError
+	var server *ceph.AuthenticationError
 	for {
-		fresh, rejected := cephmsgr.Dial(ctx, options)
+		fresh, rejected := control.Dial(ctx, options)
 		if fresh != nil {
 			fresh.Close()
 		} else {
@@ -153,12 +155,12 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	defer ticker.Stop()
 	var inflightRejections int
 	for {
-		_, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err != nil {
 			if !matchesAuthenticationRejection(err, server.Method, server.Code) {
 				t.Fatalf("renewal rejection changed the server result: %q", fmt.Sprint(err))
 			}
-			var unknown *cephmsgr.OutcomeUnknownError
+			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &unknown) {
 				break // A subsequent call observes rejection before admission.
 			}
@@ -173,8 +175,8 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		}
 	}
 	t.Logf("renewal rejection: %d in-flight reads; subsequent MON admission rejected", inflightRejections)
-	_, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
-	var unknown *cephmsgr.OutcomeUnknownError
+	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+	var unknown *messenger.OutcomeUnknownError
 	if !matchesAuthenticationRejection(err, server.Method, server.Code) || errors.As(err, &unknown) {
 		t.Fatalf("new MGR call lost the MON authentication rejection: %q", fmt.Sprint(err))
 	}
@@ -183,19 +185,19 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		t.Fatal("public state did not preserve genuine renewal rejection", rejectedState)
 	}
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if err := wait(ctx); !matchesAuthenticationRejection(err, server.Method, server.Code) || errors.As(err, &unknown) {
 			t.Fatalf("preparation lost the actual authentication rejection: %q", fmt.Sprint(err))
 		}
 	}
 	// Restore the same fixture key through an independently authenticated
 	// administrator. The rejected client must recover without being rebuilt.
-	if _, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
+	if _, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
 		t.Fatalf("restore fixture credential: %q", fmt.Sprint(err))
 	}
 	restored = true
 	for {
-		_, err = c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+		_, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err == nil {
 			break
 		}
@@ -208,10 +210,10 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		case <-ticker.C:
 		}
 	}
-	if _, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatalf("MGR after credential restoration: %q", fmt.Sprint(err))
 	}
-	recoveredState := waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.Monitor.Ready && s.Manager.Ready })
+	recoveredState := waitClientState(t, c, ctx, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
 	if recoveredState.AuthRejection != nil || !recoveredState.Monitor.Ready || !recoveredState.Manager.Ready || recoveredState.Closed || recoveredState.GlobalID != rejectedState.GlobalID {
 		t.Fatal("public state did not recover with the restored credential", recoveredState)
 	}

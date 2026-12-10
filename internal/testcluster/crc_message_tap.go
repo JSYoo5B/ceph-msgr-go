@@ -3,12 +3,13 @@ package testcluster
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // CRCMessageTapConn is a development-only observer for an explicitly selected
@@ -25,8 +26,8 @@ type CRCMessageTapConn struct {
 	err                error
 }
 type CRCObservedMessage struct {
-	Direction string           `json:"direction"`
-	Message   msgr.MessageData `json:"message"`
+	Direction string          `json:"direction"`
+	Message   message.Message `json:"message"`
 }
 
 func (c *CRCMessageTapConn) Arm() { c.armed.Store(true) }
@@ -65,7 +66,7 @@ func (c *CRCMessageTapConn) capture(direction string, data []byte, armed bool) {
 	*pending = append(*pending, data...)
 	for len(*pending) > 0 {
 		input := bytes.NewReader(*pending)
-		frame, err := msgr.NewReader(input, 1<<20).Read()
+		frame, err := transport.NewReader(input, 1<<20).Read()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return
 		}
@@ -74,13 +75,13 @@ func (c *CRCMessageTapConn) capture(direction string, data []byte, armed bool) {
 			return
 		}
 		consumed := len(*pending) - input.Len()
-		if frame.Tag == msgr.Message {
-			message, err := msgr.DecodeMessage(frame)
+		if frame.Tag == transport.Message {
+			message, err := transport.DecodeMessage(frame)
 			if err != nil {
 				c.err = err
 				return
 			}
-			if message.Type == msgr.OSDOpMessage || message.Type == msgr.OSDOpReplyMessage {
+			if message.Type == ceph.OSDOpMessage || message.Type == ceph.OSDOpReplyMessage {
 				if len(c.messages) >= 128 {
 					c.err = errors.New("CRC object-message tap exceeds message bound")
 					return

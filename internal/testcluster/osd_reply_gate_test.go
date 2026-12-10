@@ -3,19 +3,20 @@ package testcluster
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func gateFrame(t *testing.T, kind uint16, transaction, sequence uint64, data []byte) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
-	message := msgr.MessageData{Type: kind, Version: 1, Transaction: transaction, Sequence: sequence, Front: []byte{0, 0, 0, 0, 0, 0, 0, 0}, Data: data}
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(message.Frame()); err != nil {
+	message := message.Message{Type: kind, Version: 1, Transaction: transaction, Sequence: sequence, Front: []byte{0, 0, 0, 0, 0, 0, 0, 0}, Data: data}
+	if err := transport.NewWriter(&encoded, 128<<10).Write(transport.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	return encoded.Bytes()
@@ -112,7 +113,7 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 		conn, peer := gatedOSDPipe(t, gate)
 		other, otherPeer := gatedOSDPipe(t, gate)
 		// Nothing binds or is counted before Arm, also not the marker.
-		gateWrite(t, conn, peer, gateFrame(t, msgr.OSDOpMessage, 1, 1, append([]byte("early"), marker...)))
+		gateWrite(t, conn, peer, gateFrame(t, ceph.OSDOpMessage, 1, 1, append([]byte("early"), marker...)))
 		if s := gate.State(); s.Bound || *s.MarkedRequests != 0 {
 			t.Fatal("an unarmed gate bound or counted", s)
 		}
@@ -124,12 +125,12 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 		}
 		// Near misses: another request without the marker, and another
 		// message type that carries it.
-		gateWrite(t, conn, peer, gateFrame(t, msgr.OSDOpMessage, 2, 2, bytes.Repeat([]byte{1}, 5000)))
-		gateWrite(t, conn, peer, gateFrame(t, msgr.OSDOpReplyMessage, 3, 3, marker))
+		gateWrite(t, conn, peer, gateFrame(t, ceph.OSDOpMessage, 2, 2, bytes.Repeat([]byte{1}, 5000)))
+		gateWrite(t, conn, peer, gateFrame(t, ceph.OSDOpReplyMessage, 3, 3, marker))
 		if s := gate.State(); s.Bound || *s.MarkedRequests != 0 || s.LargeWrites != 1 || s.Held != nil || s.Transaction != nil {
 			t.Fatal("a near miss bound the gate", s)
 		}
-		request := gateFrame(t, msgr.OSDOpMessage, 7, 4, append(append([]byte("journalappend"), marker...), 9))
+		request := gateFrame(t, ceph.OSDOpMessage, 7, 4, append(append([]byte("journalappend"), marker...), 9))
 		gateWrite(t, conn, peer, request)
 		select {
 		case <-gate.Bound():
@@ -141,12 +142,12 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 			t.Fatal("the binding differs from the marked request", s)
 		}
 
-		banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode()
+		banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode()
 		passed := bytes.Join([][]byte{banner,
-			gateFrame(t, msgr.OSDOpReplyMessage, 2, 1, []byte("another transaction")),
-			gateFrame(t, msgr.OSDOpMessage, 7, 2, []byte("bound transaction, another type"))}, nil)
-		held := gateFrame(t, msgr.OSDOpReplyMessage, 7, 3, nil)
-		trailing := gateFrame(t, msgr.OSDOpReplyMessage, 8, 4, nil)
+			gateFrame(t, ceph.OSDOpReplyMessage, 2, 1, []byte("another transaction")),
+			gateFrame(t, ceph.OSDOpMessage, 7, 2, []byte("bound transaction, another type"))}, nil)
+		held := gateFrame(t, ceph.OSDOpReplyMessage, 7, 3, nil)
+		trailing := gateFrame(t, ceph.OSDOpReplyMessage, 8, 4, nil)
 		go func() {
 			// Three-byte fragments: frame boundaries never align with reads.
 			stream := bytes.Join([][]byte{passed, held, trailing}, nil)
@@ -162,7 +163,7 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 			t.Fatal("the gate changed or reordered passed bytes")
 		}
 		// The bound transaction on another connection of the client passes.
-		foreign := append(bytes.Clone(banner), gateFrame(t, msgr.OSDOpReplyMessage, 7, 1, nil)...)
+		foreign := append(bytes.Clone(banner), gateFrame(t, ceph.OSDOpReplyMessage, 7, 1, nil)...)
 		go func() { _, _ = otherPeer.Write(foreign) }()
 		if got := gateRead(t, other, len(foreign), buffer); !bytes.Equal(got, foreign) {
 			t.Fatal("the gate withheld the bound transaction on another connection")
@@ -175,12 +176,12 @@ func TestOSDReplyGateHoldsOnlyTheMarkedTransactionReply(t *testing.T) {
 		gateParked(t, conn, gate.CloseHeld)
 		<-gate.Held()
 		s = gate.State()
-		if s.Held == nil || *s.Held != (OSDHeldReply{1, msgr.OSDOpReplyMessage, 7, 3, len(held)}) || s.Error != "" {
+		if s.Held == nil || *s.Held != (OSDHeldReply{1, ceph.OSDOpReplyMessage, 7, 3, len(held)}) || s.Error != "" {
 			t.Fatal("the held frame differs", s.Held, s.Error)
 		}
 		// A repeated marked request is counted with its connection and never
 		// moves the binding.
-		gateWrite(t, other, otherPeer, gateFrame(t, msgr.OSDOpMessage, 9, 5, marker))
+		gateWrite(t, other, otherPeer, gateFrame(t, ceph.OSDOpMessage, 9, 5, marker))
 		s = gate.State()
 		if *s.MarkedRequests != 2 || len(s.MarkedConnections) != 2 || s.MarkedConnections[1] != 2 || *s.Transaction != 7 || s.BoundConnection != 1 || s.Connections != 2 {
 			t.Fatal("a repeated request was not counted or rebound the gate", s)
@@ -195,7 +196,7 @@ func TestOSDReplyGateForwardsAnUndecodableStream(t *testing.T) {
 	if err := gate.Arm(marker); err != nil {
 		t.Fatal(err)
 	}
-	gateWrite(t, conn, peer, gateFrame(t, msgr.OSDOpMessage, 5, 1, marker))
+	gateWrite(t, conn, peer, gateFrame(t, ceph.OSDOpMessage, 5, 1, marker))
 	garbage := []byte("not a msgr2 stream, forwarded unchanged")
 	go func() { _, _ = peer.Write(garbage) }()
 	if got := gateRead(t, conn, len(garbage), 5); !bytes.Equal(got, garbage) {

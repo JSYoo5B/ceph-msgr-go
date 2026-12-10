@@ -1,0 +1,68 @@
+package osd
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+)
+
+// daemonInboundRawType is a type no daemon-role decoder knows: every
+// receive path delivers it raw.
+const daemonInboundRawType = 0x7f1
+
+// Every OSD daemon-role receive path (the MDS role's are tested in
+// package daemon/mds) queues a message of exactly
+// MaxFrameSize when nothing is undelivered, with MaxInboundBytes equal to
+// the frame limit (the smallest bound validation accepts), and refuses a
+// second one behind it.
+func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
+	const frame = 4096
+	limit, err := daemon.Limit(frame, frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largest := message.Message{Sequence: 1, Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: make([]byte, frame-41)}
+	if largest.FrameSize() != frame {
+		t.Fatalf("frame size %d", largest.FrameSize())
+	}
+	monitor := &presence.Admission{Generation: 1, MaxFrameSize: frame}
+	type path struct {
+		receive func(message.Message) error
+		queued  func() int
+		refusal error
+	}
+	paths := map[string]func() path{
+		"osd peer": func() path {
+			q := daemon.NewQueue[ControlMessage](limit)
+			p := &osdPeer{inbound: q, peer: uint8(ceph.EntityTypeMgr), generation: 1, limit: frame}
+			return path{p.receive, func() int { return q.Len() }, ErrInboundOverflow}
+		},
+		"osd public peer": func() path {
+			q := daemon.NewQueue[ControlMessage](limit)
+			p := &osdPeer{inbound: q, peer: uint8(ceph.EntityTypeOSD), generation: 1, limit: frame, public: true}
+			return path{p.receive, func() int { return q.Len() }, ErrInboundOverflow}
+		},
+		"osd monitor": func() path {
+			delivery := (&presenceRole{maxInboundBytes: limit}).MonitorInbound(monitor, nil)
+			q := delivery.Queue.(*daemon.Queue[ControlMessage])
+			return path{delivery.Deliver, func() int { return q.Len() }, ErrInboundOverflow}
+		},
+	}
+	for name, open := range paths {
+		t.Run(name, func(t *testing.T) {
+			p := open()
+			if err := p.receive(largest); err != nil || p.queued() != 1 {
+				t.Fatalf("a maximum frame into an empty queue: %v, %d queued", err, p.queued())
+			}
+			second := largest
+			second.Sequence = 2
+			if err := p.receive(second); !errors.Is(err, p.refusal) || p.queued() != 1 {
+				t.Fatalf("a second maximum frame behind it: %v, %d queued", err, p.queued())
+			}
+		})
+	}
+}

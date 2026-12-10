@@ -26,8 +26,8 @@ paths exist is checked by validate (scenario_checks/covers.py), the one
 reader of that table.
 
 Declarations are read from the `*_test.go` files of the native suites:
-integration and cephmsgr (the product's API and client suites), and
-integration/fixture, where only the routed RGW checkpoints are declared
+integration, client/control and daemon/mgr (the product's API, client and
+daemon suites), and integration/fixture, where only the routed RGW checkpoints are declared
 (rgw_native=1; integration/fixture/rgw_native_route.go). Rows are returned in
 planning order: the rows that predate the declarations in their recorded order
 (scenario_order.py, which no new row joins), then every later row in
@@ -52,7 +52,8 @@ import scenario_order
 # hold declarations. Routed rows run one RGW checkpoint of the fixture module.
 SUITES = (
     ("integration", re.compile(r"TestCeph\w*Integration"), False),
-    ("cephmsgr", re.compile(r"TestCeph\w*Integration"), False),
+    ("client/control", re.compile(r"TestCeph\w*Integration"), False),
+    ("daemon/mgr", re.compile(r"TestCeph\w*Integration"), False),
     ("integration/fixture", re.compile(r"TestRGWNative\w*Integration"), True),
 )
 PREFIX = "//scenario:"

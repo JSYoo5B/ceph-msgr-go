@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The PG log, and so its request index, is replicated with each entry. After
@@ -91,32 +92,32 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	lc, err := cephmsgr.Dial(ctx, options)
+	lc, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lc.Close()
 	const incarnation = 11
-	build := func(target osdFixtureOracle, seconds uint32, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	build := func(target osdFixtureOracle, seconds uint32, ops ...osd.Operation) osd.Request {
 		r := request(target, ops...)
 		r.ClientIncarnation = incarnation
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: seconds}
+		r.ModificationTime = osd.Time{Seconds: seconds}
 		return r
 	}
 	o := mutationConnection(t, lc, ctx, target)
-	createRequest := build(target, 1700002000, cephmsgr.OSDOperation{Code: cephmsgr.OSDCreate, Flags: cephmsgr.OSDExclusiveCreate})
+	createRequest := build(target, 1700002000, osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate})
 	created, err := o.Request(ctx, createRequest)
-	if err != nil || created.Code != 0 || created.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || created.Code != 0 || created.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("exclusive create before failover", err, created.Code)
 	}
 
 	tail := []byte("lost-across-failover")
-	appendRequest := build(target, 1700002001, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	appendRequest := build(target, 1700002001, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 	armed.Store(true)
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -146,7 +147,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	}
 	cancel()
 	lost := <-finished
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("expected an unknown outcome with its identity", lost.err)
 	}
@@ -172,7 +173,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatal("resubmitted exclusive create was re-executed or refused", err)
 	}
 	t.Logf("resubmitted create: code=%d flags=%#x user=%d ops=%+v", recreated.Code, recreated.Flags, recreated.UserVersion, recreated.Operations)
-	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resubmitted create receipt differs: tid=%d code=%d user=%d want user %d", recreated.Transaction, recreated.Code, recreated.UserVersion, created.UserVersion)
 	}
 
@@ -183,7 +184,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatal("resubmission of the unknown outcome", err)
 	}
 	t.Logf("resubmitted append: code=%d flags=%#x user=%d", resolved.Code, resolved.Flags, resolved.UserVersion)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

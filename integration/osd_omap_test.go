@@ -7,6 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
 	"math"
 	"os"
@@ -16,10 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
 
 type omapNativeEntry struct {
@@ -193,11 +193,11 @@ func nativeOmapRead(t *testing.T, ctx context.Context, base osdFixtureOracle, mo
 
 // Interpret the native encoded collection only in this consumer test. Product
 // operations preserve Data/RawData and perform no map projection or pagination.
-func decodeOmapRead(t testing.TB, code cephmsgr.OSDOpcode, data []byte) ([]omapNativeEntry, *bool) {
+func decodeOmapRead(t testing.TB, code osd.Opcode, data []byte) ([]omapNativeEntry, *bool) {
 	t.Helper()
 	d := wire.NewDecoderLimit(data, 64<<10)
 	minimum := uint32(8)
-	if code == cephmsgr.OSDGetOmapKeys {
+	if code == osd.GetOmapKeys {
 		minimum = 4
 	}
 	count := d.Count(minimum, 128)
@@ -206,7 +206,7 @@ func decodeOmapRead(t testing.TB, code cephmsgr.OSDOpcode, data []byte) ([]omapN
 	for i := 0; i < count; i++ {
 		key := bytes.Clone(d.Bytes())
 		value := []byte{}
-		if code != cephmsgr.OSDGetOmapKeys {
+		if code != osd.GetOmapKeys {
 			value = append(value, d.Bytes()...)
 		}
 		if i > 0 && bytes.Compare(key, previous) <= 0 {
@@ -216,7 +216,7 @@ func decodeOmapRead(t testing.TB, code cephmsgr.OSDOpcode, data []byte) ([]omapN
 		previous = key
 	}
 	var more *bool
-	if code != cephmsgr.OSDGetOmapValuesByKeys {
+	if code != osd.GetOmapValuesByKeys {
 		value := d.Bool()
 		more = &value
 	}
@@ -288,22 +288,22 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	t.Logf("caller placement object=%s rawPG=%s mappedPG=%s epoch=%d primary=%d endpoint=%s", oracle.Name, oracle.RawPGID, oracle.PGID, oracle.Epoch, oracle.ID, oracle.Address)
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
-	page := func(code cephmsgr.OSDOpcode, start, prefix string, count uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: code, Omap: cephmsgr.OSDOmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
+	page := func(code osd.Opcode, start, prefix string, count uint64) osd.Operation {
+		return osd.Operation{Code: code, Omap: osd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
 	}
-	bykeys := func(names ...string) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDGetOmapValuesByKeys, Omap: cephmsgr.OSDOmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
+	bykeys := func(names ...string) osd.Operation {
+		return osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
 	}
-	actions := func(ops []cephmsgr.OSDOperation) []omapNativeAction {
+	actions := func(ops []osd.Operation) []omapNativeAction {
 		result := make([]omapNativeAction, 0, len(ops))
 		for _, op := range ops {
 			action := omapNativeAction{Flags: uint32(op.Flags), StartAfter: []byte(op.Omap.StartAfter), Prefix: []byte(op.Omap.Prefix), MaxReturn: op.Omap.MaxEntries}
 			switch op.Code {
-			case cephmsgr.OSDGetOmapKeys:
+			case osd.GetOmapKeys:
 				action.Op = "keys"
-			case cephmsgr.OSDGetOmapValues:
+			case osd.GetOmapValues:
 				action.Op = "vals"
-			case cephmsgr.OSDGetOmapValuesByKeys:
+			case osd.GetOmapValuesByKeys:
 				action.Op = "bykeys"
 				for _, key := range op.Omap.Keys {
 					action.Keys = append(action.Keys, []byte(key))
@@ -317,28 +317,28 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	}
 	type readCase struct {
 		name    string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.Operation
 		missing bool
 	}
 	var cases []readCase
-	for _, code := range []cephmsgr.OSDOpcode{cephmsgr.OSDGetOmapKeys, cephmsgr.OSDGetOmapValues} {
+	for _, code := range []osd.Opcode{osd.GetOmapKeys, osd.GetOmapValues} {
 		for _, count := range []uint64{0, 1, 2, 9, 10, math.MaxUint64} {
-			cases = append(cases, readCase{name: fmt.Sprintf("opcode-%x-count-%d", code, count), ops: []cephmsgr.OSDOperation{page(code, "", "", count)}})
+			cases = append(cases, readCase{name: fmt.Sprintf("opcode-%x-count-%d", code, count), ops: []osd.Operation{page(code, "", "", count)}})
 		}
-		cases = append(cases, readCase{name: fmt.Sprintf("opcode-%x-final-empty", code), ops: []cephmsgr.OSDOperation{page(code, "\xffkey", "", 1)}})
+		cases = append(cases, readCase{name: fmt.Sprintf("opcode-%x-final-empty", code), ops: []osd.Operation{page(code, "\xffkey", "", 1)}})
 	}
 	for _, tc := range []struct {
 		name, start, prefix string
 		count               uint64
 	}{{"prefix-after-cursor-limited", "a", "b", 2}, {"prefix-after-cursor-final", "a", "b", 3}, {"prefix-equals-cursor", "b", "b", 2}, {"prefix-before-cursor", "c", "b", 2}, {"prefix-no-match", "", "z", 2}} {
-		cases = append(cases, readCase{name: tc.name, ops: []cephmsgr.OSDOperation{page(cephmsgr.OSDGetOmapValues, tc.start, tc.prefix, tc.count)}})
+		cases = append(cases, readCase{name: tc.name, ops: []osd.Operation{page(osd.GetOmapValues, tc.start, tc.prefix, tc.count)}})
 	}
-	cases = append(cases, readCase{name: "bykeys binary empty missing distinct", ops: []cephmsgr.OSDOperation{bykeys("missing", "\xffkey", "", "a", "\x00key", "b\x00x")}}, readCase{name: "bykeys empty request", ops: []cephmsgr.OSDOperation{bykeys()}}, readCase{name: "mixed OMAP READ STAT", ops: []cephmsgr.OSDOperation{page(cephmsgr.OSDGetOmapKeys, "", "", 2), {Code: cephmsgr.OSDRead, Offset: 1, Length: 4}, page(cephmsgr.OSDGetOmapValues, "a", "b", 2), {Code: cephmsgr.OSDStat}, bykeys("a", "\x00key")}}, readCase{name: "missing object known ENOENT", missing: true, ops: []cephmsgr.OSDOperation{page(cephmsgr.OSDGetOmapValues, "", "", 2), bykeys("a")}})
+	cases = append(cases, readCase{name: "bykeys binary empty missing distinct", ops: []osd.Operation{bykeys("missing", "\xffkey", "", "a", "\x00key", "b\x00x")}}, readCase{name: "bykeys empty request", ops: []osd.Operation{bykeys()}}, readCase{name: "mixed OMAP READ STAT", ops: []osd.Operation{page(osd.GetOmapKeys, "", "", 2), {Code: osd.Read, Offset: 1, Length: 4}, page(osd.GetOmapValues, "a", "b", 2), {Code: osd.Stat}, bykeys("a", "\x00key")}}, readCase{name: "missing object known ENOENT", missing: true, ops: []osd.Operation{page(osd.GetOmapValues, "", "", 2), bykeys("a")}})
 	type caseEvidence struct {
 		Name      string             `json:"name"`
 		Placement osdFixtureOracle   `json:"caller_placement"`
 		Native    omapNativeReceipt  `json:"native"`
-		Go        cephmsgr.OSDReply  `json:"go_reply"`
+		Go        osd.Reply          `json:"go_reply"`
 		After     omapNativeSnapshot `json:"after"`
 	}
 	evidence := struct {
@@ -375,8 +375,8 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 			request := osdObjectRequest(selected, tc.ops...)
 			native := nativeOmapRead(t, ctx, base, "observe", input)
 			reply, err := connection.Request(ctx, request)
-			var server *cephmsgr.OSDError
-			var unknown *cephmsgr.OutcomeUnknownError
+			var server *osd.Error
+			var unknown *messenger.OutcomeUnknownError
 			if tc.missing {
 				if native.Vector.Aggregate != -2 || !errors.As(err, &server) || server.Code != -2 || errors.As(err, &unknown) {
 					t.Fatal("missing object native-known refusal differs", native.Vector.Aggregate, err)
@@ -403,13 +403,13 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 					nativeIndex++
 					continue
 				}
-				if op.Code == cephmsgr.OSDRead {
+				if op.Code == osd.Read {
 					if result.Result != 0 || !bytes.Equal(result.Data, baseline[1:5]) {
 						t.Fatal("mixed native object bytes differ")
 					}
 					continue
 				}
-				if op.Code == cephmsgr.OSDStat {
+				if op.Code == osd.Stat {
 					if result.Result != 0 || len(result.Data) != 16 || binary.LittleEndian.Uint64(result.Data) != uint64(len(baseline)) || binary.LittleEndian.Uint32(result.Data[8:]) != uint32(seed.Before.Seconds) || binary.LittleEndian.Uint32(result.Data[12:]) != uint32(seed.Before.Nanos) {
 						t.Fatal("mixed native stat2 differs")
 					}

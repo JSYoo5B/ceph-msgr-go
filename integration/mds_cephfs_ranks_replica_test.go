@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // nativeMDSCephFSRanksLock is one SimpleLock::dump; "sync" for an unlocked
@@ -67,7 +66,7 @@ type ranksReplicaObservation struct {
 	AgentPending [2]int
 	AgentErrors  [2][]string
 	PushSequence [2]uint64
-	SessionState [2]cephmsgr.MDSSessionState
+	SessionState [2]mds.SessionState
 }
 
 // ranksReplicaProbe is one identified request and what became of it: a reply,
@@ -99,8 +98,8 @@ type ranksReplicaProbe struct {
 	Pending                []ranksReplicaObservation
 	Historic               [2][]nativeMDSCephFSHistoricOp
 	Error                  string `json:",omitempty"`
-	call                   *cephmsgr.MDSRequestCall
-	reply                  cephmsgr.MDSReply
+	call                   *mds.RequestCall
+	reply                  mds.Reply
 	began                  time.Time
 }
 
@@ -114,7 +113,7 @@ func (e *ranksReplicaProbe) replied() bool {
 type ranksReplicaProber struct {
 	ctx      context.Context
 	control  *mdsCephFSRanksControl
-	sessions *[2]*cephmsgr.MDSSession
+	sessions *[2]*mds.Session
 	agent    func(int32) *cephfsCapAgent
 	epoch    func() uint32
 	gid      uint64
@@ -173,7 +172,7 @@ func (p ranksReplicaProber) observe(e *ranksReplicaProbe) error {
 // reply returns the call's first reply within the probe's limit, observing
 // once when observeAfter passes without one and again at the limit. A local
 // deadline leaves the call tracked.
-func (p ranksReplicaProber) reply(e *ranksReplicaProbe, call *cephmsgr.MDSRequestCall) (cephmsgr.MDSReply, error) {
+func (p ranksReplicaProber) reply(e *ranksReplicaProbe, call *mds.RequestCall) (mds.Reply, error) {
 	first, stop := context.WithDeadline(p.ctx, e.began.Add(p.observeAfter))
 	reply, err := call.Wait(first)
 	stop()
@@ -196,7 +195,7 @@ func (p ranksReplicaProber) reply(e *ranksReplicaProbe, call *cephmsgr.MDSReques
 
 // start submits one request on rank's session. ino names the inode whose
 // state an observation reads.
-func (p ranksReplicaProber) start(t *testing.T, name string, rank int32, targetGID, ino uint64, request cephmsgr.MDSRequest) *ranksReplicaProbe {
+func (p ranksReplicaProber) start(t *testing.T, name string, rank int32, targetGID, ino uint64, request mds.Request) *ranksReplicaProbe {
 	t.Helper()
 	request.MDSMapEpoch = p.epoch()
 	e := &ranksReplicaProbe{Name: name, Op: request.Op, Rank: rank, TargetGID: targetGID, ClientGID: p.gid, Ino: ino, MDSMapEpoch: request.MDSMapEpoch, began: time.Now()}
@@ -215,7 +214,7 @@ func (p ranksReplicaProber) start(t *testing.T, name string, rank int32, targetG
 func (p ranksReplicaProber) finish(t *testing.T, e *ranksReplicaProbe, resubmitted func()) {
 	t.Helper()
 	reply, err := p.reply(e, e.call)
-	var forwarded *cephmsgr.MDSRequestForwardedError
+	var forwarded *mds.RequestForwardedError
 	if errors.As(err, &forwarded) {
 		e.Forwarded, e.ForwardedTo, e.Forward, e.MustResend = true, forwarded.DestinationMDS, forwarded.Forward, forwarded.MustResend
 		if forwarded.Transaction != e.Transaction || forwarded.DestinationMDS < 0 || forwarded.DestinationMDS > 1 || forwarded.DestinationMDS == e.Rank {
@@ -257,7 +256,7 @@ func (p ranksReplicaProber) finish(t *testing.T, e *ranksReplicaProbe, resubmitt
 
 // apply hands the first reply to the agent of the rank that answered it, as
 // the consumer does with every reply that carries a trace.
-func (p ranksReplicaProber) apply(t *testing.T, e *ranksReplicaProbe) cephmsgr.MDSTrace {
+func (p ranksReplicaProber) apply(t *testing.T, e *ranksReplicaProbe) mds.Trace {
 	t.Helper()
 	rank := e.Rank
 	if e.Forwarded {
@@ -274,12 +273,12 @@ func (p ranksReplicaProber) apply(t *testing.T, e *ranksReplicaProbe) cephmsgr.M
 }
 
 // getattr sends one GETATTR of ino to rank and applies its reply.
-func (p ranksReplicaProber) getattr(t *testing.T, name string, rank int32, targetGID, ino uint64, mask uint32) (*ranksReplicaProbe, cephmsgr.MDSTrace) {
+func (p ranksReplicaProber) getattr(t *testing.T, name string, rank int32, targetGID, ino uint64, mask uint32) (*ranksReplicaProbe, mds.Trace) {
 	t.Helper()
-	e := p.start(t, name, rank, targetGID, ino, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(mask), Path: cephmsgr.MDSFilePath{Ino: ino}})
+	e := p.start(t, name, rank, targetGID, ino, mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(mask), Path: mds.FilePath{Ino: ino}})
 	e.Mask = mask
 	p.finish(t, e, nil)
-	var trace cephmsgr.MDSTrace
+	var trace mds.Trace
 	if e.replied() {
 		trace = p.apply(t, e)
 	}

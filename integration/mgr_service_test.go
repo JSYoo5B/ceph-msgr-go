@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -93,12 +94,12 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	metadataOracle := prepareMgrServiceMetadata(t, ctx)
 	options := integrationOptions(t)
 	options.EnableMgrService = true
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	watch, err := c.WatchServiceMap(ctx, cephmsgr.ServiceMapOptions{})
+	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,23 +244,23 @@ type mgrServiceRecoveryReceipt struct {
 // registers the same identity on a new connection with the current ticket.
 // Session use after expiry and a new connection with a renewed ticket are
 // distinct stages; in-session reauthentication is not claimed.
-func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Client, service, daemon string) {
+func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client, service, daemon string) {
 	t.Helper()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	var receipt mgrServiceRecoveryReceipt
 	defer func() {
 		data, err := json.MarshalIndent(receipt, "", "  ")
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(control, "mgr-service-recovery.json"), append(data, '\n'))
+			err = testcluster.WritePublicEvidence(filepath.Join(controlDir, "mgr-service-recovery.json"), append(data, '\n'))
 		}
 		if err != nil {
 			t.Error("preserve service recovery receipt", err)
 		}
 	}()
-	prepareNativeManagerFailover(t, ctx, control)
-	before := namedMgrNativeObserve(t, ctx, control, "before")
+	prepareNativeManagerFailover(t, ctx, controlDir)
+	before := namedMgrNativeObserve(t, ctx, controlDir, "before")
 	receipt.Before = before.After
-	initial := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	initial := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.GlobalID == before.After.GID && s.Manager.MapEpoch >= before.After.Epoch
 	})
 	receipt.ClientGID, receipt.InitialTicketExpiry = initial.GlobalID, initial.MgrTicket.Expires
@@ -279,7 +280,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 	}
 	// A report on an established session does not itself authenticate a renewed
 	// ticket. The later explicit Open uses the current ticket after this expiry.
-	renewed := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	renewed := waitClientState(t, c, ctx, func(s control.State) bool {
 		return time.Now().After(initial.MgrTicket.Expires) && s.MgrTicket.Expires.After(initial.MgrTicket.Expires)
 	})
 	if renewed.GlobalID != initial.GlobalID {
@@ -297,12 +298,12 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 
 	// One explicit mutation, never retried on an uncertain result.
 	command, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": before.After.Name})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: command}); err != nil {
 		t.Fatal("fail active MGR once", err)
 	}
-	after := namedMgrNativeObserve(t, ctx, control, "after")
+	after := namedMgrNativeObserve(t, ctx, controlDir, "after")
 	receipt.After = after.After
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.GlobalID == after.After.GID && s.Manager.MapEpoch >= after.After.Epoch
 	})
 	select {
@@ -314,7 +315,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 	if terminal == nil {
 		t.Fatal("failover invented an acknowledged service close")
 	}
-	receipt.Terminal, receipt.ManagerChangedCause = true, errors.Is(terminal, cephmsgr.ErrManagerChanged)
+	receipt.Terminal, receipt.ManagerChangedCause = true, errors.Is(terminal, control.ErrManagerChanged)
 	checkRefusal := func(err error) bool {
 		return errors.Is(err, mgrservice.ErrServiceClosed) && errors.Is(err, terminal)
 	}

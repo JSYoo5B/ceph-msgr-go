@@ -5,12 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The held final transaction of copyErasureHeldCommitLoss
@@ -110,9 +109,9 @@ type copyHeldReplicaLoss struct {
 // neither the primary, the frozen OSD nor the source primary. It returns the
 // OSD and its shard.
 func copyHeldLostReplica(dst osdFixtureOracle, frozen, sourcePrimary int32) (int32, int, error) {
-	for shard, osd := range dst.Acting {
-		if osd != dst.ID && osd != frozen && osd != sourcePrimary && osd != crushItemNone {
-			return osd, shard, nil
+	for shard, osdID := range dst.Acting {
+		if osdID != dst.ID && osdID != frozen && osdID != sourcePrimary && osdID != crushItemNone {
+			return osdID, shard, nil
 		}
 	}
 	return -1, -1, fmt.Errorf("no shard of %v is neither the primary osd.%d, the frozen osd.%d nor the source primary osd.%d", dst.Acting, dst.ID, frozen, sourcePrimary)
@@ -263,7 +262,7 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 	receipt.recordReply(got.reply)
 	t.Logf("copy answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != user {
 		t.Fatalf("the requeued copy was not answered once with user version %d: %+v %v", user, receipt.Reply, got.err)
 	}
@@ -276,7 +275,7 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 	b := answered.reply
 	loss.BlockerCode, loss.BlockerAttempt, loss.BlockerUser, loss.BlockerReplay = b.Code, b.RetryAttempt, b.UserVersion, replayVersion(b)
 	held.BlockerOutcome, held.BlockerSubmitTID = "answered", b.Submission.Transaction
-	if answered.err != nil || b.Code != 0 || b.Flags&cephmsgr.OSDReplyOnDisk == 0 || b.RetryAttempt != 0 || b.Transaction == 0 || b.Submission.Transaction != b.Transaction ||
+	if answered.err != nil || b.Code != 0 || b.Flags&osd.ReplyOnDisk == 0 || b.RetryAttempt != 0 || b.Transaction == 0 || b.Submission.Transaction != b.Transaction ||
 		fmt.Sprintf("client.%d.%d:%d", r.gid, copyHeldBlockerIncarnation, b.Transaction) != held.BlockerReqid || len(b.Operations) != 1 || b.Operations[0].Result != 0 {
 		t.Fatalf("the requeued blocker was not answered once: code %d attempt %d tid %d (op %s) err %v", b.Code, b.RetryAttempt, b.Transaction, held.BlockerReqid, answered.err)
 	}
@@ -330,11 +329,11 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 		r.finish(after, got.reply.Transaction, e.copyKey, e.writeKey, binding)
 	}
 	receipt.Final = nativeDigest(after)
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 }
 
@@ -343,7 +342,7 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 // object's removal on the survivors and an empty PG log on the new primary,
 // then one explicit resubmission of request (the same pinned version) with
 // the original identity and attempt 1, which must copy that write once.
-func (r *copyPrimaryChangeRun) settlePinnedDestinationLoss(h *copyChunkHold, code cephmsgr.OSDOpcode, request cephmsgr.OSDRequest, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) settlePinnedDestinationLoss(h *copyChunkHold, code osd.Opcode, request osd.Request, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	if request.Operations[0].CopyFrom.SourceVersion != h.write.UserVersion {
@@ -398,9 +397,9 @@ func TestCopyHeldLostReplica(t *testing.T) {
 	} {
 		route := dst
 		route.Acting = c.acting
-		osd, shard, err := copyHeldLostReplica(route, c.frozen, c.src)
-		if (err == nil) != c.refuseOrValid || osd != c.osd || shard != c.shard {
-			t.Errorf("%s: osd.%d shard %d err %v", c.name, osd, shard, err)
+		osdID, shard, err := copyHeldLostReplica(route, c.frozen, c.src)
+		if (err == nil) != c.refuseOrValid || osdID != c.osd || shard != c.shard {
+			t.Errorf("%s: osd.%d shard %d err %v", c.name, osdID, shard, err)
 		}
 	}
 }

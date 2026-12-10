@@ -84,10 +84,10 @@ def recommend(entries, groups, skip, fallback):
         return reasons
     for entry in entries or [{"path": ""}]:
         path = entry["path"]
-        if not fallback and path.startswith("internal/mds/"):
+        if not fallback and path.startswith("internal/proto/mds/"):
             selected = {g for g in groups if g.startswith("mds-")}
             reason = "MDS implementation or test changed"
-        elif not fallback and path.startswith("internal/osd/"):
+        elif not fallback and path.startswith("internal/proto/osd/"):
             selected = {g for g in groups if g.startswith(("osd", "mds-")) or g == "rbd"}
             reason = "OSD implementation or test changed; include coupled MDS/RBD I/O"
         else:

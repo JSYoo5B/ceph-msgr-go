@@ -7,15 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const cephFSMirrorTestSelector = "^TestCephCephFSMirrorPathRecoveryIntegration$"
@@ -185,7 +184,7 @@ func cephFSMirrorSnapshotHolds(side string, listing cephFSMirrorListing, checkpo
 // cephFSMirrorWitness returns the source OSD sessions from the daemon's
 // address whose nonzero GlobalID a source MON session of the daemon's source
 // CephX entity carries: the address alone does not attribute a session.
-func cephFSMirrorWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, address, entity string) []rbdMirrorSession {
+func cephFSMirrorWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSession, address, entity string) []rbdMirrorSession {
 	if address == "" || entity == "" {
 		return nil
 	}
@@ -196,7 +195,7 @@ func cephFSMirrorWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, add
 		}
 	}
 	var witness []rbdMirrorSession
-	fromAddress, _ := rbdMirrorSessionFor(osd, address, 0)
+	fromAddress, _ := rbdMirrorSessionFor(osdSessions, address, 0)
 	for _, session := range fromAddress {
 		if ids[session.GlobalID] {
 			witness = append(witness, session)
@@ -209,11 +208,11 @@ func cephFSMirrorWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, add
 // daemon whose OSD session to the source is attributed through the source
 // MONs, and the first checkpoint synced without a fault, its bytes the
 // derived c1 files on both sides, faster than the cut window.
-func judgeCephFSMirrorStart(r cephFSMirrorReceipt, sourceFSID string, osd int) error {
+func judgeCephFSMirrorStart(r cephFSMirrorReceipt, sourceFSID string, osdID int) error {
 	if r.Schema != 1 || r.Selector != cephFSMirrorTestSelector || r.CephImage == "" || r.NetemImage == "" || r.Directory != cephFSMirrorDirectory {
 		return fmt.Errorf("receipt provenance: %+v", r)
 	}
-	if r.Source.FSID != sourceFSID || r.Source.OSD != osd || r.Source.Network == "" || r.Source.FilesystemID <= 0 || r.Destination.FSID == "" || r.Destination.FSID == r.Source.FSID ||
+	if r.Source.FSID != sourceFSID || r.Source.OSD != osdID || r.Source.Network == "" || r.Source.FilesystemID <= 0 || r.Destination.FSID == "" || r.Destination.FSID == r.Source.FSID ||
 		r.Destination.Network == r.Source.Network || r.Destination.Monitors != 1 || r.Destination.OSDs != 1 || r.Destination.FilesystemID <= 0 || r.Source.Filesystem == r.Destination.Filesystem {
 		return fmt.Errorf("source and destination identities: source %+v destination %+v", r.Source, r.Destination)
 	}
@@ -478,21 +477,21 @@ func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 
 	started = true
 	step("start", 13*time.Minute)
-	if err := judgeCephFSMirrorStart(r, c.Snapshot().FSID, int(oracle.ID)); err != nil {
+	if err := judgeCephFSMirrorStart(r, c.Snapshot().FSID.String(), int(oracle.ID)); err != nil {
 		t.Fatal(err)
 	}
 	summary["initial_sync_seconds"] = r.Initial.SyncSeconds
 
 	// The Go session to the same source OSD exists before the fault.
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("source OSD session", err)
 	}
-	readOracle := func(label string) cephmsgr.OSDReply {
+	readOracle := func(label string) osd.Reply {
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: oracle.Size}))
+		reply, err := o.Request(call, osdObjectRequest(oracle, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: oracle.Size}))
 		if err != nil {
 			t.Fatal(label, "Go read", err)
 		}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // An OSD evaluates a command against the capabilities its session
@@ -28,9 +30,9 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	const entity = "client.ceph-msgr-caps-change"
-	mon := func(call context.Context, fields map[string]any) cephmsgr.Result {
+	mon := func(call context.Context, fields map[string]any) ceph.Result {
 		encoded, _ := json.Marshal(fields)
-		result, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		result, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		if err != nil {
 			t.Fatal(fields["prefix"], err)
 		}
@@ -46,35 +48,35 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	if err := json.Unmarshal(created.Data, &keys); err != nil || len(keys) != 1 {
 		t.Fatal("auth get-or-create output", err)
 	}
-	key, err := cephmsgr.ParseKey(keys[0].Key)
+	key, err := ceph.ParseKey(keys[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dial := func() *cephmsgr.Client {
+	dial := func() *control.Client {
 		options := integrationOptions(t)
 		options.Key, options.Identity, options.EnableOSD = key, entity, true
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { client.Close() })
 		return client
 	}
-	target := cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}
-	version := func(o *cephmsgr.OSDConnection) int32 {
-		result, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
-		var command *cephmsgr.CommandError
-		var unknown *cephmsgr.OutcomeUnknownError
+	target := osd.Target{ID: base.ID, Address: base.Address}
+	version := func(o *osd.Connection) int32 {
+		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
+		var command *ceph.CommandError
+		var unknown *messenger.OutcomeUnknownError
 		if err != nil && (!errors.As(err, &command) || errors.As(err, &unknown)) {
 			t.Fatal("OSD version command", err)
 		}
 		return result.Code
 	}
 	first := dial()
-	o, err := first.OpenOSD(ctx, target)
+	o, err := osd.Open(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +87,13 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	sameSession := version(o)
 	o.Close()
-	o, err = first.OpenOSD(ctx, target)
+	o, err = osd.Open(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
 	sameClient := version(o)
-	fresh, err := dial().OpenOSD(ctx, target)
+	fresh, err := osd.Open(ctx, dial(), target)
 	if err != nil {
 		t.Fatal(err)
 	}

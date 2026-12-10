@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The fenced-hold cells continue the replica hold of
@@ -46,7 +46,7 @@ import (
 //   - OSDMap::is_blocklisted matches the exact address first
 //     (osd/OSDMap.cc); librbd blocklists the lock record's address only.
 //     The Go client presents one address nonce on every OSD connection, as
-//     librados does (cephmsgr State.AddressNonce), so the lock record's
+//     librados does (control State.AddressNonce), so the lock record's
 //     address names all of them; the claims check that it carries the
 //     subject's nonce. The append travels on the lock's connection: on the
 //     replicated pool the header and the journal object share P, and on the
@@ -211,7 +211,7 @@ type rbdJournalFenced struct {
 // rbdJournalFenceControl is a new Go client of the subject's identity, with
 // no OSD connection before the fence, and what it was told about one stat on
 // each route the fenced subject was refused on. A new client is a new
-// messenger instance with an address nonce of its own (cephmsgr
+// messenger instance with an address nonce of its own (control
 // State.AddressNonce), so the entry of the subject's exact address does not
 // name it (osd/OSDMap.cc is_blocklisted at ceph/ceph/blob/v20.2.4/src/).
 type rbdJournalFenceControl struct {
@@ -223,7 +223,7 @@ type rbdJournalFenceControl struct {
 
 // rbdJournalFenceControlClient dials the new client of a fence's control.
 // It opens no OSD connection until the fence is in place.
-func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *cephmsgr.Client {
+func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *control.Client {
 	t.Helper()
 	c, err := s.fresh()
 	if err != nil {
@@ -237,17 +237,17 @@ func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *cephmsgr
 // from the new client c on its own connection to the route's primary, each
 // bounded like the fence's probe. Its requests are not the subject's and
 // are not kept with them.
-func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *cephmsgr.Client, routes ...rbdRoute) *rbdJournalFenceControl {
+func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *control.Client, routes ...rbdRoute) *rbdJournalFenceControl {
 	t.Helper()
 	snapshot := c.Snapshot()
 	control := &rbdJournalFenceControl{GlobalID: snapshot.GlobalID, AddressNonce: snapshot.AddressNonce}
 	for _, route := range routes {
-		o, err := c.OpenOSD(s.ctx, cephmsgr.OSDTarget{ID: route.Primary, Address: route.Address})
+		o, err := osd.Open(s.ctx, c, osd.Target{ID: route.Primary, Address: route.Address})
 		if err != nil {
 			t.Fatalf("the control client's connection to osd.%d: %v", route.Primary, err)
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, rbdJournalFencedStatWait)
-		reply, err := o.Request(ctx, s.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+		reply, err := o.Request(ctx, s.request(route, osd.Operation{Code: osd.Stat}))
 		cancel()
 		control.Routes = append(control.Routes, route)
 		control.Stats = append(control.Stats, rbdLockOwnerLossOutcome("stat_control", reply, err))
@@ -315,13 +315,13 @@ func rbdJournalReadOnlyAction(action string) bool { return strings.HasPrefix(act
 type rbdJournalFenceProbe struct {
 	label string
 	route rbdRoute
-	req   cephmsgr.OSDRequest
+	req   osd.Request
 }
 
 // rbdJournalFenceStat is the fenced holds' probe: one stat of the target.
 func rbdJournalFenceStat(s rbdJournalHeldSteps, target rbdRoute) func() rbdJournalFenceProbe {
 	return func() rbdJournalFenceProbe {
-		return rbdJournalFenceProbe{label: "stat_fenced", route: target, req: s.request(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})}
+		return rbdJournalFenceProbe{label: "stat_fenced", route: target, req: s.request(target, osd.Operation{Code: osd.Stat})}
 	}
 }
 
@@ -329,7 +329,7 @@ func rbdJournalFenceStat(s rbdJournalHeldSteps, target rbdRoute) func() rbdJourn
 // is held, and the one request that probes it on the append's connection,
 // built only once the fence returned. It returns what the probe's caller
 // was told.
-func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *cephmsgr.OSDConnection, probe func() rbdJournalFenceProbe, pending func() bool) (cephmsgr.OSDReply, error) {
+func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *osd.Connection, probe func() rbdJournalFenceProbe, pending func() bool) (osd.Reply, error) {
 	t.Helper()
 	f := s.record.Held.Fenced
 	f.Fence = &nativeRBDJournalFence{}

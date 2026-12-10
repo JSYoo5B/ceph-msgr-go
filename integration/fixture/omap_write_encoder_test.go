@@ -17,7 +17,7 @@ import (
 // Go encoder produces the reference bytes used to accept or corrupt the receipt.
 func omapWriteEncoderReceipt(t *testing.T) (map[string]any, string) {
 	t.Helper()
-	raw, err := os.ReadFile("../../internal/osd/testdata/omap-write-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/osd/testdata/omap-write-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func omapWriteEncoderReceipt(t *testing.T) (map[string]any, string) {
 			t.Fatal("actual native OMAP header/write receipt lacks the independently produced vector", name)
 		}
 		for _, segment := range []string{"front", "data", "header"} {
-			data, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+			data, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 			if err != nil {
 				t.Fatal(err)
 			}

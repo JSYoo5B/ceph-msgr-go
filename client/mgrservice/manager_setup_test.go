@@ -3,15 +3,17 @@ package mgrservice
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
-func managerSetupCall(ctx context.Context, c *cephmsgr.Client, kind string) error {
+func managerSetupCall(ctx context.Context, c *control.Client, kind string) error {
 	if kind == "service" {
 		svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "waiting", DisableBeacon: true})
 		if err != nil {
@@ -19,7 +21,7 @@ func managerSetupCall(ctx context.Context, c *cephmsgr.Client, kind string) erro
 		}
 		return svc.Close(ctx)
 	}
-	_, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+	_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 	return err
 }
 
@@ -52,7 +54,7 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				})
 				want := context.Canceled
 				if ending == "client-close" {
-					want = cephmsgr.ErrClosed
+					want = messenger.ErrClosed
 					if err := c.Close(); err != nil {
 						t.Fatal(err)
 					}
@@ -61,7 +63,7 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				}
 				select {
 				case err := <-result:
-					var unknown *cephmsgr.OutcomeUnknownError
+					var unknown *messenger.OutcomeUnknownError
 					if !errors.Is(err, want) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
 						t.Fatal("gate wait lost known-unsent classification", err)
 					}
@@ -103,8 +105,8 @@ func TestManagerSetupAfterCloseIsKnownUnsent(t *testing.T) {
 			call, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
 			err := managerSetupCall(call, c, kind)
-			var unknown *cephmsgr.OutcomeUnknownError
-			if !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
+			var unknown *messenger.OutcomeUnknownError
+			if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
 				t.Fatal("closed client admitted MGR setup", err)
 			}
 			if len(client.Of(c).MgrGate) != 0 {

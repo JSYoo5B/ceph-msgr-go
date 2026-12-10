@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // copyPurgedTrimState is one native snaptrim observation of the owned pool
@@ -141,26 +142,26 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
 	}
 	c, _, base, _ := fixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 	defer cancel()
 
 	type cell struct {
-		Name        string                  `json:"name"`
-		Code        cephmsgr.OSDOpcode      `json:"opcode"`
-		SnapContext cephmsgr.OSDSnapContext `json:"snap_context"`
-		Seed        cephmsgr.OSDReply       `json:"seed_reply"`
-		Reply       cephmsgr.OSDReply       `json:"reply"`
-		Error       string                  `json:"error,omitempty"`
-		After       nativeXattrSnapshot     `json:"after"`
-		Clone       *nativeXattrSnapshot    `json:"destination_clone,omitempty"`
+		Name        string               `json:"name"`
+		Code        osd.Opcode           `json:"opcode"`
+		SnapContext osd.SnapContext      `json:"snap_context"`
+		Seed        osd.Reply            `json:"seed_reply"`
+		Reply       osd.Reply            `json:"reply"`
+		Error       string               `json:"error,omitempty"`
+		After       nativeXattrSnapshot  `json:"after"`
+		Clone       *nativeXattrSnapshot `json:"destination_clone,omitempty"`
 	}
 	receipt := struct {
 		Pool         int64                          `json:"pool_id"`
 		Snaps        map[string]uint64              `json:"snaps"`
 		Source       nativeXattrSnapshot            `json:"source"`
 		Managers     []string                       `json:"stopped_managers"`
-		Removal      cephmsgr.PoolOpResult          `json:"snap_removal"`
+		Removal      control.PoolOpResult           `json:"snap_removal"`
 		States       map[string]copyPurgedTrimState `json:"trim_states"`
 		Observations map[string]int                 `json:"observations"`
 		Cells        []cell                         `json:"cells"`
@@ -168,7 +169,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		raw, err := json.Marshal(receipt)
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(control, "osd-copyfrom-purged-snapc-results.json"), raw)
+			err = testcluster.WritePublicEvidence(filepath.Join(controlDir, "osd-copyfrom-purged-snapc-results.json"), raw)
 		}
 		if err != nil {
 			t.Error("purged SnapContext copy evidence", err)
@@ -192,8 +193,8 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	const src = "copy-purged-source"
 	source := poolSeed(t, ctx, 1, src, "", []byte("purged-source\x00\xff"), []nativeXattrEntry{{Name: []byte("marker"), Value: []byte("source")}})
 	receipt.Source = source
-	codes := []cephmsgr.OSDOpcode{cephmsgr.OSDCopyFrom, cephmsgr.OSDCopyFrom2}
-	destination := func(code cephmsgr.OSDOpcode, name string) string { return fmt.Sprintf("copy-purged-%x-%s", code, name) }
+	codes := []osd.Opcode{osd.CopyFrom, osd.CopyFrom2}
+	destination := func(code osd.Opcode, name string) string { return fmt.Sprintf("copy-purged-%x-%s", code, name) }
 	var watched []string
 	for _, code := range codes {
 		for _, name := range []string{"purged-only", "purged-newest", "pruned-only", "pruned-newest"} {
@@ -236,7 +237,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"standbys"`
 	}
-	raw, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	raw, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	if err != nil || json.Unmarshal(raw.Data, &dump) != nil || dump.ActiveName == "" {
 		t.Fatal("mgr dump", err)
 	}
@@ -256,7 +257,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			if !stopped[name] {
 				continue
 			}
-			if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", name); err != nil {
+			if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", name); err != nil {
 				errs = append(errs, fmt.Errorf("start mgr.%s: %w", name, err))
 				continue
 			}
@@ -274,12 +275,12 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// The standbys stop first, so none is promoted while the active stops.
 	for i := len(managers) - 1; i >= 0; i-- {
 		stopped[managers[i]] = true
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", managers[i]); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", managers[i]); err != nil {
 			t.Fatalf("stop mgr.%s: %v", managers[i], err)
 		}
 	}
 	receipt.Managers = managers
-	receipt.Removal, err = c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(receipt.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: removed})
+	receipt.Removal, err = c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(receipt.Pool), Op: control.SelfManagedSnapshotRemove, Snapshot: removed})
 	if err != nil || receipt.Removal.Code != 0 || receipt.Removal.Epoch == 0 {
 		t.Fatal("remove self-managed snap", removed, receipt.Removal, err)
 	}
@@ -308,7 +309,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	wait(t, "purged", []string{"queued", "pending"}, "purged", 60*time.Second)
 
 	seq := uint32(0)
-	run := func(t *testing.T, code cephmsgr.OSDOpcode, name string, epoch uint32, snapc cephmsgr.OSDSnapContext) cell {
+	run := func(t *testing.T, code osd.Opcode, name string, epoch uint32, snapc osd.SnapContext) cell {
 		t.Helper()
 		dst := destination(code, name)
 		route := poolPlace(t, ctx, 1, dst, "")
@@ -317,24 +318,24 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		label := []byte("seed-" + dst)
 		seq++
 		seedReq := request(route,
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(label)), Data: label},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: label})
-		seedReq.ModificationTime = cephmsgr.OSDTime{Seconds: 1700096000, Nanoseconds: seq}
+			osd.Operation{Code: osd.WriteFull, Length: uint64(len(label)), Data: label},
+			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: label})
+		seedReq.ModificationTime = osd.Time{Seconds: 1700096000, Nanoseconds: seq}
 		seedReply, err := o.Request(ctx, seedReq)
-		if err != nil || seedReply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("destination seed", dst, seedReply, err)
 		}
-		r := request(route, cephmsgr.OSDOperation{Code: code, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
+		r := request(route, osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
 		r.SnapContext = snapc
 		r.MapEpoch = max(r.MapEpoch, epoch)
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700097000}
+		r.ModificationTime = osd.Time{Seconds: 1700097000}
 		reply, err := o.Request(ctx, r)
 		entry := cell{Name: fmt.Sprintf("%x/%s", code, name), Code: code, SnapContext: snapc, Seed: seedReply, Reply: reply, After: poolObserve(t, ctx, 1, dst, "", "")}
 		if err != nil {
 			entry.Error = err.Error()
 		}
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Name, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Transaction == 0 || reply.Object != dst ||
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Transaction == 0 || reply.Object != dst ||
 			len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || reply.Operations[0].Code != code {
 			t.Fatalf("%s: copy receipt %+v %v", entry.Name, reply, err)
 		}
@@ -357,7 +358,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// check compares the destination's native listsnaps with the model: the
 	// snapset seq is the context seq, and a clone (when made) has the removed
 	// id and the listed snapshots, sized like the seed.
-	check := func(t *testing.T, s copyPurgedTrimState, code cephmsgr.OSDOpcode, name string, clone []uint64) {
+	check := func(t *testing.T, s copyPurgedTrimState, code osd.Opcode, name string, clone []uint64) {
 		t.Helper()
 		dst := destination(code, name)
 		l := s.ListSnaps[dst].listing(t, dst)
@@ -383,8 +384,8 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			t.Fatalf("%s: native clone differs from id %d holding %v: %s", dst, removed, clone, s.ListSnaps[dst].JSON)
 		}
 	}
-	only := cephmsgr.OSDSnapContext{Sequence: removed, Snapshots: []uint64{removed}}
-	newest := cephmsgr.OSDSnapContext{Sequence: removed, Snapshots: []uint64{removed, live}}
+	only := osd.SnapContext{Sequence: removed, Snapshots: []uint64{removed}}
+	newest := osd.SnapContext{Sequence: removed, Snapshots: []uint64{removed, live}}
 	t.Run("purged", func(t *testing.T) {
 		for _, code := range codes {
 			run(t, code, "purged-only", receipt.Removal.Epoch, only)

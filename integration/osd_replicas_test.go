@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // After an ONDISK write the native map's actual primary is SIGKILLed; native
@@ -55,10 +54,10 @@ func TestCephOSDReplicasIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	want := bytes.Repeat([]byte{0, 255, 128, 1, 10, 254, 0, 127}, 1024)
-	request := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(want)), Data: want})
-	request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000200, Nanoseconds: 271828182}
+	request := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want})
+	request.ModificationTime = osd.Time{Seconds: 1700000200, Nanoseconds: 271828182}
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("ONDISK replicated write", err)
 	}
 	checkOSDMetadata(t, reply, oracle)
@@ -107,7 +106,7 @@ func TestCephOSDReplicasIntegration(t *testing.T) {
 	publishReplicaOSDRouting(t, dir, oracle)
 	o = mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
-	read, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want))}))
+	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want))}))
 	if err != nil {
 		t.Fatal("explicit Go read on replacement primary", err)
 	}

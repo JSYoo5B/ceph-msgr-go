@@ -5,14 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The cluster is made full by lowering its ratios. A plain write, which a full
@@ -81,9 +81,9 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	full := waitFlag(ctx, true, true)
 	t.Logf("full at epoch %d: OSDs %v", full.Epoch, full.FullOSDs)
 
-	request := func(route osdFixtureOracle, configure func(*cephmsgr.OSDRequest), data string) cephmsgr.OSDRequest {
-		r := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: []byte(data)})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700009000}
+	request := func(route osdFixtureOracle, configure func(*osd.Request), data string) osd.Request {
+		r := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: []byte(data)})
+		r.ModificationTime = osd.Time{Seconds: 1700009000}
 		if configure != nil {
 			configure(&r)
 		}
@@ -92,7 +92,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	held := poolPlace(t, ctx, 1, "full-failover-held", "")
 	o := mutationConnection(t, c, ctx, held)
 	type outcome struct {
-		reply cephmsgr.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan outcome, 1)
@@ -112,7 +112,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		t.Fatal("kill primary", err)
 	}
 	lost := <-done
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) {
 		t.Fatal("the held write must end as an unknown outcome when its primary dies", lost.reply.Code, lost.err)
 	}
@@ -124,14 +124,14 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		}
 		time.Sleep(2 * time.Second)
 	}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
 	// Each object goes to its own current primary; the killed OSD is down.
-	send := func(object string, configure func(*cephmsgr.OSDRequest), data string) (cephmsgr.OSDReply, error) {
+	send := func(object string, configure func(*osd.Request), data string) (osd.Reply, error) {
 		route := poolPlace(t, ctx, 1, object, "")
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
@@ -140,13 +140,13 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		defer stop()
 		return connections[route.ID].Request(call, request(route, configure, data))
 	}
-	_, err := send("full-failover-held", func(r *cephmsgr.OSDRequest) { r.FullTry = true }, "try")
-	var server *cephmsgr.OSDError
+	_, err := send("full-failover-held", func(r *osd.Request) { r.FullTry = true }, "try")
+	var server *osd.Error
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -28 {
 		t.Fatal("FULL_TRY at the new primary must be a known -ENOSPC", err)
 	}
-	forced, err := send("full-failover-forced", func(r *cephmsgr.OSDRequest) { r.FullForce = true }, "forced after failover")
-	if err != nil || forced.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	forced, err := send("full-failover-forced", func(r *osd.Request) { r.FullForce = true }, "forced after failover")
+	if err != nil || forced.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("FULL_FORCE at the new primary", err)
 	}
 	if state := poolObserve(t, ctx, 1, "full-failover-forced", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced after failover")) || state.Version != forced.UserVersion {

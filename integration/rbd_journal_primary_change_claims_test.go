@@ -1,11 +1,10 @@
 package integration_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // rbdJournalPrimaryChangeSample is a consistent record of one run of the
@@ -25,7 +24,7 @@ func rbdJournalPrimaryChangeSample(mode, stage string) *rbdJournalLostAppendReco
 	native := &nativeRBDJournalPrimaryChange{Out: 1, Commands: []string{"osd out 1"}, Polls: 1, ElapsedMS: 900}
 	pc := &rbdJournalPrimaryChange{Objects: objects, LockPrimary: 1, AppendPrimary: 1, AppendConnection: 1, ResubmitConnection: 2, Native: native,
 		LockerAddress: "10.0.0.9:0/11", WatcherAddress: "10.0.0.9:0/11", VersionBefore: 7, VersionAfter: 7,
-		Resubmission: &rbdJournalResubmission{CallerInvocations: 1, Class: "applied", Primary: 0, RetryAttempt: 1, Submission: cephmsgr.OSDSubmission{Transaction: 9, GlobalID: r.SubjectGlobalID, MapEpoch: 42},
+		Resubmission: &rbdJournalResubmission{CallerInvocations: 1, Class: "applied", Primary: 0, RetryAttempt: 1, Submission: osd.Submission{Transaction: 9, GlobalID: r.SubjectGlobalID, MapEpoch: 42},
 			ReplyTransaction: 9, ReplyRetryAttempt: 1, ReplyMapEpoch: 42, OnDisk: true, UserVersion: 7, RecordedUTC: "2023-11-14T22:13:25Z"}}
 	for _, object := range objects {
 		before, after := place(object, 40, []int32{1, 0, 2}, 1, 0, 2), place(object, 42, []int32{0, 2}, 0, 2, 1)

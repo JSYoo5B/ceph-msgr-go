@@ -83,6 +83,14 @@ def module(case, files, directory="integration"):
     return root
 
 
+def empty_package(root, directory):
+    """An empty package at `directory` of the module at root, such as a native
+    suite with no test in the case."""
+    package = root / directory
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "doc.go").write_text("package %s\n" % package.name, encoding="utf-8")
+
+
 def tests_file(*bodies, package="integration"):
     return 'package %s\n\nimport "testing"\n\nvar _ testing.TB\n\n%s\n' % (package, "\n".join(bodies))
 

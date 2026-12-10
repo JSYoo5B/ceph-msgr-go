@@ -2,11 +2,10 @@ package integration_test
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // rbdJournalTrimSample is a consistent record of one trimming run with
@@ -33,7 +32,7 @@ func rbdJournalTrimSample() *rbdJournalLostAppendRecord {
 	submit := uint64(20)
 	attempt := func(label string, code int32) rbdLockOwnerLossAttempt {
 		submit++
-		a := rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: cephmsgr.OSDSubmission{Transaction: submit, GlobalID: subject}, ReplyTransaction: submit}
+		a := rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: osd.Submission{Transaction: submit, GlobalID: subject}, ReplyTransaction: submit}
 		if code != 0 {
 			a.Class, a.ErrorCode, a.ReplyTransaction, a.Error = "refused", code, 0, "ceph: OSD result code -75"
 		}
@@ -48,7 +47,7 @@ func rbdJournalTrimSample() *rbdJournalLostAppendRecord {
 		}
 		x.Appends = append(x.Appends, rbdJournalTrimAppend{Entry: uint64(i), Object: object, Offset: sizes[object], Outcome: attempt(fmt.Sprintf("journal_append_%d_object_%d", i, object), 0)})
 		x.Entries = append(x.Entries, rbdJournalLostAppendEntry{Tag: tag, EntryTID: uint64(i), Object: object, ObjectName: prefix + fmt.Sprint(object), Offset: int(sizes[object]),
-			Length: 3149, SHA256: hash(fmt.Sprint(i)), ImageOffset: w.Offset, ImageLength: w.Length, Timestamp: cephmsgr.OSDTime{Seconds: 1700000000 + uint32(i), Nanoseconds: 5000}})
+			Length: 3149, SHA256: hash(fmt.Sprint(i)), ImageOffset: w.Offset, ImageLength: w.Length, Timestamp: osd.Time{Seconds: 1700000000 + uint32(i), Nanoseconds: 5000}})
 		sizes[object] += 3149
 	}
 	commit := attempt("client_commit_image", 0)
@@ -113,7 +112,7 @@ func rbdJournalTrimSample() *rbdJournalLostAppendRecord {
 		Entry: x.Entries[0], Order: slices.Clone(rbdJournalTrimOrder), ExpectedHeadBefore: hash("a"), Trim: x,
 		Views: map[string]*rbdJournalLostAppendView{"setup": setup, "observe-locked": locked, "observe-committed": committed, "disconnect-oracle": disconnected,
 			"force-break": broke, "takeover": takeover},
-		Requests: []rbdWriteRequestEvidence{{Label: "journal_set_active_set_1", Inputs: []rbdOperationInputEvidence{{Code: uint16(cephmsgr.OSDCall), Class: "journal", Method: "set_active_set"}}}}}
+		Requests: []rbdWriteRequestEvidence{{Label: "journal_set_active_set_1", Inputs: []rbdOperationInputEvidence{{Code: uint16(osd.Call), Class: "journal", Method: "set_active_set"}}}}}
 	r.OwnerLoss = &rbdJournalOwnerLoss{Forced: true, LockerAddress: rbdJournalOwnerLossSampleAddress,
 		Break: &rbdJournalBreak{Owners: []string{rbdJournalOwnerLossSampleAddress}, OwnersAfter: []string{}, BreakNS: 3000, LockerBefore: "client.4321", LockerCookieBefore: r.LockCookie,
 			WatchersBefore:      []rbdJournalWatch{{subject, cookie, rbdJournalOwnerLossSampleAddress}},
@@ -286,10 +285,10 @@ func TestRBDJournalTrimClaims(t *testing.T) {
 		"oracle back at the takeover":  func(r *rbdJournalLostAppendRecord) { r.Views["takeover"].Clients[1].State = "connected" },
 		"observer object read differs": func(r *rbdJournalLostAppendRecord) { r.Trim.Reads["takeover"][6].Equal = false },
 		"subject moved the minimum set": func(r *rbdJournalLostAppendRecord) {
-			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "x", Inputs: []rbdOperationInputEvidence{{Code: uint16(cephmsgr.OSDCall), Method: "set_minimum_set"}}})
+			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "x", Inputs: []rbdOperationInputEvidence{{Code: uint16(osd.Call), Method: "set_minimum_set"}}})
 		},
 		"subject removed an object": func(r *rbdJournalLostAppendRecord) {
-			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "x", Inputs: []rbdOperationInputEvidence{{Code: uint16(cephmsgr.OSDDelete)}}})
+			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "x", Inputs: []rbdOperationInputEvidence{{Code: uint16(osd.Delete)}}})
 		},
 		"order: break before the disconnect": func(r *rbdJournalLostAppendRecord) {
 			i, j := slices.Index(r.Order, "force-break"), slices.Index(r.Order, "disconnect-oracle")

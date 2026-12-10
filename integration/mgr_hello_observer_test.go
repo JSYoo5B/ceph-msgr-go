@@ -3,6 +3,8 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
@@ -11,13 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // helloSegment is a HELLO payload as ProtocolV2 writes it: the connector's
 // entity type and the target address.
-func helloSegment(entity uint8, target msgr.Address) []byte {
+func helloSegment(entity uint8, target ceph.Address) []byte {
 	e := wire.Encoder{}
 	e.U8(entity)
 	target.Encode(&e)
@@ -28,7 +29,7 @@ func helloSegment(entity uint8, target msgr.Address) []byte {
 // given frame through the Go frame writer (nil sends no frame and closes),
 // and waits until the observer closes the connection, by which time its
 // observation is queued.
-func connectHello(t *testing.T, endpoint string, frame *msgr.Frame) {
+func connectHello(t *testing.T, endpoint string, frame *transport.Frame) {
 	t.Helper()
 	conn, err := net.Dial("tcp", endpoint)
 	if err != nil {
@@ -36,24 +37,24 @@ func connectHello(t *testing.T, endpoint string, frame *msgr.Frame) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	local := msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}
-	if err := msgr.WriteFull(conn, local.Encode()); err != nil {
+	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+	if err := transport.WriteFull(conn, local.Encode()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := msgr.ReadBanner(conn, local); err != nil {
+	if _, err := transport.ReadBanner(conn, local); err != nil {
 		t.Fatal(err)
 	}
 	if frame == nil {
 		return
 	}
-	if err := msgr.NewWriter(conn, 4096).Write(*frame); err != nil {
+	if err := transport.NewWriter(conn, 4096).Write(*frame); err != nil {
 		t.Fatal(err)
 	}
 	io.Copy(io.Discard, conn)
 }
 
-func helloFrame(entity uint8, target msgr.Address) *msgr.Frame {
-	return &msgr.Frame{Tag: msgr.Hello, Segments: [][]byte{helloSegment(entity, target)}}
+func helloFrame(entity uint8, target ceph.Address) *transport.Frame {
+	return &transport.Frame{Tag: transport.Hello, Segments: [][]byte{helloSegment(entity, target)}}
 }
 
 // startHelloObserver runs observeHellos on a loopback listener.
@@ -69,7 +70,7 @@ func startHelloObserver(t *testing.T) (string, chan connectorHello) {
 	return listener.Addr().String(), hellos
 }
 
-var helloTarget = msgr.Address{Type: 2, Nonce: 1234567, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}
+var helloTarget = ceph.Address{Type: 2, Nonce: 1234567, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}
 
 // TestAwaitOSDHelloPassesOtherConnectorsFirst: a MON HELLO to the right
 // target, then a connector that closes before its HELLO, then the OSD's;
@@ -114,11 +115,11 @@ func TestAwaitOSDHelloRefusesOSDAndMalformedConnectors(t *testing.T) {
 	otherNonce.Nonce++
 	otherPort := helloTarget
 	otherPort.Endpoint = netip.MustParseAddrPort("192.0.2.40:6801")
-	for name, frame := range map[string]*msgr.Frame{
+	for name, frame := range map[string]*transport.Frame{
 		"wrong nonce":     helloFrame(4, otherNonce),
 		"wrong endpoint":  helloFrame(4, otherPort),
-		"cut OSD address": {Tag: msgr.Hello, Segments: [][]byte{helloSegment(4, helloTarget)[:9]}},
-		"not a HELLO":     {Tag: msgr.AuthRequest, Segments: [][]byte{{1, 2, 3}}},
+		"cut OSD address": {Tag: transport.Hello, Segments: [][]byte{helloSegment(4, helloTarget)[:9]}},
+		"not a HELLO":     {Tag: transport.AuthRequest, Segments: [][]byte{{1, 2, 3}}},
 		"unknown entity":  helloFrame(3, helloTarget),
 	} {
 		t.Run(name, func(t *testing.T) {

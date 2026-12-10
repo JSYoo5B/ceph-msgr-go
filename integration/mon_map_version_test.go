@@ -3,12 +3,13 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -26,9 +27,9 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	for _, tc := range []struct {
-		kind cephmsgr.MapKind
+		kind control.MapKind
 		key  string
-	}{{cephmsgr.OSDMapKind, "osdmap"}, {cephmsgr.MonMapKind, "monmap"}, {cephmsgr.FSMapKind, "fsmap"}, {cephmsgr.MDSMapKind, "fsmap"}} {
+	}{{control.OSDMapKind, "osdmap"}, {control.MonMapKind, "monmap"}, {control.FSMapKind, "fsmap"}, {control.MDSMapKind, "fsmap"}} {
 		deadline := time.Now().Add(60 * time.Second)
 		for {
 			got, err := c.MapVersion(ctx, tc.kind)
@@ -59,7 +60,7 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 		native := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
 		deadline := time.Now().Add(30 * time.Second)
 		for {
-			got, err := pinned.MapVersion(ctx, cephmsgr.OSDMapKind)
+			got, err := pinned.MapVersion(ctx, control.OSDMapKind)
 			if err != nil {
 				t.Fatal(pinned.Seed, err)
 			}
@@ -97,8 +98,8 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 		fixture = replicatedPGFixture
 	}
 	c, _, _, _ := fixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	requireUsableFixture(t, control)
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	// The ordinary helper calls retain the default drain window. This test's
@@ -112,7 +113,7 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 			break
 		}
 	}
-	quorum, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+	quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	var status struct {
 		Leader string `json:"quorum_leader_name"`
 	}
@@ -123,7 +124,7 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	t.Logf("leader-stop subject seed=%s endpoint=%s GID=%d setup/drain budget=%s; operation context remains 240s",
 		peon.Seed, subjectBefore.Monitor.Endpoint, subjectBefore.GlobalID, leaderStopMONDrainBudget)
 	monState := c.Snapshot().Monitor
-	baseline, err := nativeMonitorElection(ctx, c, control, "baseline", monState, monState.Members)
+	baseline, err := nativeMonitorElection(ctx, c, controlDir, "baseline", monState, monState.Members)
 	if err != nil || baseline.Second.Leader != status.Leader {
 		t.Fatal("native baseline quorum and the leader the Go client read", status.Leader, baseline.Second.Leader, err)
 	}
@@ -135,19 +136,19 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 		}
 		restore, stop := context.WithTimeout(context.Background(), 180*time.Second)
 		defer stop()
-		if err := testcluster.ControlDaemon(restore, control, "start", "mon", status.Leader); err != nil {
-			markFixtureUnusable(t, control, "stopped leader MON did not restart")
+		if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", status.Leader); err != nil {
+			markFixtureUnusable(t, controlDir, "stopped leader MON did not restart")
 			return
 		}
-		if _, err := settleNativeMonitorElection(restore, c, control, "restarted", monState, monState.Members); err != nil {
-			markFixtureUnusable(t, control, "election did not settle after the leader restart")
+		if _, err := settleNativeMonitorElection(restore, c, controlDir, "restarted", monState, monState.Members); err != nil {
+			markFixtureUnusable(t, controlDir, "election did not settle after the leader restart")
 		}
 	}()
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", status.Leader); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", status.Leader); err != nil {
 		t.Fatal("stop leader", err)
 	}
 	started := time.Now()
-	version, err := peon.MapVersion(ctx, cephmsgr.OSDMapKind)
+	version, err := peon.MapVersion(ctx, control.OSDMapKind)
 	assertLeaderStopClientIdentity(t, peon.Client, subjectBefore, "map version during election")
 	if err != nil || version.Newest == 0 {
 		t.Fatal("map version through a peon during the election", err)
@@ -161,7 +162,7 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	// Past the peon's lease the requests wait for the re-election.
 	time.Sleep(6 * time.Second)
 	waited := time.Now()
-	v, err := peon.MapVersion(ctx, cephmsgr.OSDMapKind)
+	v, err := peon.MapVersion(ctx, control.OSDMapKind)
 	assertLeaderStopClientIdentity(t, peon.Client, subjectBefore, "map version after lease")
 	if err != nil || v.Newest < version.Newest {
 		t.Fatal("map version through a peon after its lease", err)
@@ -172,8 +173,8 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 		t.Fatal("statfs through a peon after its lease", err)
 	}
 	t.Logf("after the lease: answered in %s", time.Since(waited).Round(time.Millisecond))
-	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m cephmsgr.MonitorMember) bool { return m.Name == status.Leader })
-	degraded, err := nativeMonitorElection(ctx, c, control, "degraded", monState, remaining)
+	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m control.MonitorMember) bool { return m.Name == status.Leader })
+	degraded, err := nativeMonitorElection(ctx, c, controlDir, "degraded", monState, remaining)
 	if err != nil {
 		t.Fatal("native quorum while the leader is stopped", err)
 	}
@@ -181,11 +182,11 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	if nativeDuring["monmap"] != nativeBefore["monmap"] || version.Newest < nativeBefore["osdmap"] || v.Newest < version.Newest || v.Newest > nativeDuring["osdmap"] {
 		t.Fatal("peon map versions outside the native epochs around them", nativeBefore, version.Newest, v.Newest, nativeDuring)
 	}
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", status.Leader); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", status.Leader); err != nil {
 		t.Fatal("restart leader", err)
 	}
 	stopped = false
-	restored, err := nativeMonitorElection(ctx, c, control, "restarted", monState, monState.Members)
+	restored, err := nativeMonitorElection(ctx, c, controlDir, "restarted", monState, monState.Members)
 	if err == nil {
 		err = monitorPhases(baseline, degraded, restored, status.Leader)
 	}
@@ -195,7 +196,7 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 	t.Logf("native quorum: baseline election %d leader %s; degraded election %d leader %s quorum %v; restarted election %d leader %s; MON map %d",
 		baseline.Second.ElectionEpoch, baseline.Second.Leader, degraded.Second.ElectionEpoch, degraded.Second.Leader, degraded.Second.Quorum, restored.Second.ElectionEpoch, restored.Second.Leader, monState.MapEpoch)
 	native := nativePool(t, ctx, "versions", map[string]any{}).Epochs["osdmap"]
-	if again, err := peon.MapVersion(ctx, cephmsgr.OSDMapKind); err != nil || again.Newest < version.Newest || again.Newest != native {
+	if again, err := peon.MapVersion(ctx, control.OSDMapKind); err != nil || again.Newest < version.Newest || again.Newest != native {
 		t.Fatal("map version after the restart", again, native, err)
 	}
 	assertLeaderStopClientIdentity(t, peon.Client, subjectBefore, "map version after restart")

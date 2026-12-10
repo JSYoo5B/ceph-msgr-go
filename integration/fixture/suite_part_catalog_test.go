@@ -18,7 +18,13 @@ import (
 )
 
 // suitePartPackages are the directories of suiteNames, in that order.
-var suitePartPackages = []string{"integration", "cephmsgr"}
+var suitePartPackages = func() []string {
+	dirs := make([]string, len(nativeSuites))
+	for i, suite := range nativeSuites {
+		dirs[i] = suite.pkg
+	}
+	return dirs
+}()
 
 // suitePartSuffix is the identifier suffix of part K of N of a row.
 func suitePartSuffix(k, n int) string { return fmt.Sprintf(".suite-part-%d-of-%d", k, n) }
@@ -74,7 +80,7 @@ var ciSuiteListing = func() func(string) ([][]string, error) {
 				return nil, err
 			}
 			name := strings.TrimSpace(event.Output)
-			suite := slices.Index(suitePartPackages, filepath.Base(event.Package))
+			suite := slices.Index(suitePartPackages, strings.TrimPrefix(event.Package, ciModulePath+"/"))
 			if event.Action == "output" && suite >= 0 && listedTest.MatchString(name) {
 				listing[suite] = append(listing[suite], name)
 			}

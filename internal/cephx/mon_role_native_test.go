@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -110,7 +111,7 @@ type monRoleKeyServer struct {
 	nextID uint64
 }
 
-func (k *monRoleKeyServer) StartSession(e EntityName, id uint64) (uint64, error) {
+func (k *monRoleKeyServer) StartSession(e ceph.EntityName, id uint64) (uint64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if id == 0 {
@@ -119,25 +120,25 @@ func (k *monRoleKeyServer) StartSession(e EntityName, id uint64) (uint64, error)
 	}
 	return id, nil
 }
-func (k *monRoleKeyServer) Entity(e EntityName) (MonEntitySecrets, bool) {
+func (k *monRoleKeyServer) Entity(e ceph.EntityName) (MonEntitySecrets, bool) {
 	switch e {
-	case EntityName{Type: 8, ID: "admin"}:
+	case ceph.EntityName{Type: 8, ID: "admin"}:
 		return MonEntitySecrets{Secret: monRoleKey(k.kind, monRoleClientFill)}, true
-	case EntityName{Type: ServiceMgr, ID: "x"}:
+	case ceph.EntityName{Type: ceph.EntityTypeMgr, ID: "x"}:
 		return MonEntitySecrets{Secret: monRoleKey(k.kind, monRoleDaemonFill)}, true
 	}
 	return MonEntitySecrets{}, false
 }
-func (k *monRoleKeyServer) UsedPendingKey(EntityName) {}
+func (k *monRoleKeyServer) UsedPendingKey(ceph.EntityName) {}
 func (k *monRoleKeyServer) ServiceSecret(service uint32) (MonServiceSecret, bool) {
 	switch service {
-	case ServiceAuth:
+	case ceph.EntityTypeAuth:
 		return MonServiceSecret{ID: monRoleAuthSecretID, Secret: monRoleKey(k.kind, monRoleAuthSecretFill), TTL: 12 * time.Hour}, true
-	case ServiceMon:
+	case ceph.EntityTypeMon:
 		return MonServiceSecret{ID: 3, Secret: monRoleKey(k.kind, monRoleServiceFillBase), TTL: time.Hour}, true
-	case ServiceOSD:
+	case ceph.EntityTypeOSD:
 		return MonServiceSecret{ID: 4, Secret: monRoleKey(k.kind, monRoleServiceFillBase+1), TTL: time.Hour}, true
-	case ServiceMgr:
+	case ceph.EntityTypeMgr:
 		return MonServiceSecret{ID: 5, Secret: monRoleKey(k.kind, monRoleServiceFillBase+2), TTL: time.Hour}, true
 	}
 	return MonServiceSecret{}, false
@@ -146,18 +147,18 @@ func (k *monRoleKeyServer) ServiceSecretByID(service uint32, id uint64) (Key, bo
 	s, ok := k.ServiceSecret(service)
 	return s.Secret, ok && s.ID == id
 }
-func (k *monRoleKeyServer) Caps(e EntityName, service uint32) (bool, string, bool) {
+func (k *monRoleKeyServer) Caps(e ceph.EntityName, service uint32) (bool, string, bool) {
 	if _, ok := k.Entity(e); !ok {
 		return false, "", false
 	}
-	known := service == ServiceMon || service == ServiceOSD || service == ServiceMgr
-	if e.Type == ServiceMgr && service == ServiceMon {
+	known := service == ceph.EntityTypeMon || service == ceph.EntityTypeOSD || service == ceph.EntityTypeMgr
+	if e.Type == ceph.EntityTypeMgr && service == ceph.EntityTypeMon {
 		return false, "allow profile mgr", true
 	}
 	return false, "allow *", known
 }
-func (k *monRoleKeyServer) Rotating(e EntityName) (RotatingSecrets, bool) {
-	if e != (EntityName{Type: ServiceMgr, ID: "x"}) {
+func (k *monRoleKeyServer) Rotating(e ceph.EntityName) (RotatingSecrets, bool) {
+	if e != (ceph.EntityName{Type: ceph.EntityTypeMgr, ID: "x"}) {
 		return RotatingSecrets{}, false
 	}
 	var set RotatingSecrets
@@ -237,9 +238,9 @@ func (o *monRoleOracle) dispatch(line string) string {
 		random := newMonRoleStream(f[1])
 		ticket := AuthorizerTicket{AllowAll: true, TTL: monRoleTicketTTL}
 		if f[0] == "peer_build" {
-			o.authorizer, err = newSelfAuthorizer(random, monRoleNow, ServiceMon, monRoleKey(kind, monRoleMonSecretFill), allOnesSecretID, ticket)
+			o.authorizer, err = newSelfAuthorizer(random, monRoleNow, ceph.EntityTypeMon, monRoleKey(kind, monRoleMonSecretFill), allOnesSecretID, ticket)
 		} else {
-			o.authorizer, err = newSelfAuthorizer(random, monRoleNow, ServiceMgr, monRoleKey(kind, monRoleMgrSecretFill), monRoleMgrSecretID, ticket)
+			o.authorizer, err = newSelfAuthorizer(random, monRoleNow, ceph.EntityTypeMgr, monRoleKey(kind, monRoleMgrSecretFill), monRoleMgrSecretID, ticket)
 		}
 		if err != nil {
 			return monRoleError(err)
@@ -272,7 +273,7 @@ func (o *monRoleOracle) dispatch(line string) string {
 		return verifierAnswer(o.verifier.Verify(arg(4)))
 	case f[0] == "svc_verify" && len(f) == 6:
 		kind, err := monRoleKind(f[3])
-		services := map[string]uint32{"osd": ServiceOSD, "mgr": ServiceMgr}
+		services := map[string]uint32{"osd": ceph.EntityTypeOSD, "mgr": ceph.EntityTypeMgr}
 		service, ok := services[f[2]]
 		if err != nil || !ok {
 			return "err request"
@@ -310,7 +311,7 @@ func (o *monRoleOracle) dispatch(line string) string {
 }
 
 func entityLabel(kind uint32, id string) string {
-	names := map[uint32]string{ServiceMon: "mon", ServiceOSD: "osd", ServiceMDS: "mds", ServiceMgr: "mgr", 8: "client", ServiceAuth: "auth"}
+	names := map[uint32]string{ceph.EntityTypeMon: "mon", ceph.EntityTypeOSD: "osd", ceph.EntityTypeMDS: "mds", ceph.EntityTypeMgr: "mgr", 8: "client", ceph.EntityTypeAuth: "auth"}
 	return names[kind] + "." + id
 }
 

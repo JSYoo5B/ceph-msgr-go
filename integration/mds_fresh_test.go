@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net/netip"
 	"os"
@@ -18,9 +21,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const mdsFreshSource = "7f793731f1b39eb4f465e960113d2363c311b964"
@@ -37,14 +39,14 @@ func mdsFreshExpectedKeyType(profile string) (uint16, error) {
 	}
 }
 
-func mdsFreshConnectionMode(profile string) (session.ConnectionMode, error) {
+func mdsFreshConnectionMode(profile string) (messenger.ConnectionMode, error) {
 	// Public ConnectionMode uses zero for its default secure selection, while
 	// this internal wire enum uses 2. Do not cast between these distinct enums.
 	switch profile {
 	case "crc":
-		return session.CRCMode, nil
+		return messenger.CRCMode, nil
 	case "secure":
-		return session.SecureMode, nil
+		return messenger.SecureMode, nil
 	default:
 		return 0, errors.New("MDS fresh connection mode must explicitly select crc or secure")
 	}
@@ -146,7 +148,7 @@ type mdsFreshEvidence struct {
 	ConnectionMode          uint32                 `json:"connection_mode"`
 	MONFeatures             uint64                 `json:"mon_features"`
 	MDSFeatures             uint64                 `json:"mds_features"`
-	Target                  msgr.Address           `json:"target"`
+	Target                  ceph.Address           `json:"target"`
 	ExpectedPeerRank        int32                  `json:"expected_server_ident_rank"`
 	NativeDaemonGID         uint64                 `json:"native_daemon_gid"`
 	NativeIdentityMeaning   string                 `json:"native_identity_meaning"`
@@ -165,7 +167,7 @@ type mdsFreshEvidence struct {
 	After                   nativeMDSFreshSessions `json:"after"`
 }
 
-func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mdsFreshEvidence) error {
+func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *mdsFreshEvidence) error {
 	// Handshake's setup context ceases to govern an admitted transport. This
 	// separate I/O deadline and cancellation close bound the established wait.
 	deadline := time.Now().Add(5 * time.Second)
@@ -182,10 +184,10 @@ func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mds
 	binary.LittleEndian.PutUint32(stamp, uint32(now.Unix()))
 	binary.LittleEndian.PutUint32(stamp[4:], uint32(now.Nanosecond()))
 	evidence.KeepaliveHex = hex.EncodeToString(stamp)
-	if err := tr.Writer.Write(msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{stamp}}); err != nil {
+	if err := tr.Writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{stamp}}); err != nil {
 		return err
 	}
-	evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(msgr.Keepalive))
+	evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(transport.Keepalive))
 	for i := 0; i < 8; i++ {
 		frame, err := tr.Reader.Read()
 		if err != nil {
@@ -196,12 +198,12 @@ func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mds
 			return errors.New("invalid post-authentication MDS keepalive envelope")
 		}
 		switch frame.Tag {
-		case msgr.Keepalive:
-			if err := tr.Writer.Write(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: frame.Segments}); err != nil {
+		case transport.Keepalive:
+			if err := tr.Writer.Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: frame.Segments}); err != nil {
 				return err
 			}
-			evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(msgr.KeepaliveAck))
-		case msgr.KeepaliveAck:
+			evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(transport.KeepaliveAck))
+		case transport.KeepaliveAck:
 			evidence.AckHex = hex.EncodeToString(frame.Segments[0])
 			if !bytes.Equal(frame.Segments[0], stamp) {
 				return errors.New("MDS keepalive ACK timestamp differs")
@@ -216,7 +218,7 @@ func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mds
 }
 
 // TestCephMDSFreshIntegration accepts the internal fresh MDS handshake
-// (session.HandshakeFreshMDS) and one authenticated keepalive whose ACK must
+// (policy.HandshakeFreshMDS) and one authenticated keepalive whose ACK must
 // echo its timestamp. The native session list must not show the GlobalID: an
 // accepted connection holds only a closed Session until OPEN
 // (mds/MDSDaemon.cc). Not established: CephFS OPEN, sessions, metadata I/O,
@@ -262,7 +264,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil || endpoint.Port() == 0 || endpoint.Addr().Zone() != "" {
 		t.Fatal("MDS fresh oracle requires a numeric unscoped endpoint")
 	}
-	target := msgr.Address{Type: 2, Nonce: oracle.MDS.Nonce, Endpoint: endpoint}
+	target := ceph.Address{Type: 2, Nonce: oracle.MDS.Nonce, Endpoint: endpoint}
 	matched := false
 	for _, a := range oracle.MDS.Addresses {
 		matched = matched || a.Type == "v2" && a.Addr == oracle.MDS.Endpoint && a.Nonce == target.Nonce
@@ -281,7 +283,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if key.Type() != wantClientKey {
 		t.Fatalf("dedicated client key type %d differs from selected profile type %d", key.Type(), wantClientKey)
 	}
-	services := cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceMDS
+	services := ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS
 	auth, err := cephx.NewClient(identity, key, services)
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +314,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON once", err)
 	}
-	mon, err := session.Handshake(ctx, monConn, msgr.Address{Type: 2, Endpoint: monAddress}, 1, 0, session.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := policy.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, policy.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
 	if err != nil {
 		t.Fatal("authenticate dedicated MDS fresh identity with MON", err)
 	}
@@ -321,7 +323,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if auth.GlobalID == 0 || mon.GlobalID != auth.GlobalID || auth.Services() != services {
 		t.Fatal("dedicated CephX service or GlobalID receipt differs")
 	}
-	authorizer, err := auth.Authorizer(cephx.ServiceMDS)
+	authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
 	if err != nil {
 		t.Fatal("obtain parsed MDS service ticket", err)
 	}
@@ -338,13 +340,13 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial owned active MDS once", err)
 	}
-	mds, err := session.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, session.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
+	mds, err := policy.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, policy.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
 	if err != nil {
 		t.Fatal("authenticate fresh MDS Messenger connection", err)
 	}
 	defer func() { mds.Conn.Close(); evidence.TransportClosed = true }()
 	evidence.MDSFeatures = mds.Features
-	if mds.GlobalID != auth.GlobalID || mds.Features&^session.Features != 0 || mds.Features&session.RequiredFeatures != session.RequiredFeatures {
+	if mds.GlobalID != auth.GlobalID || mds.Features&^policy.Features != 0 || mds.Features&messenger.RequiredFeatures != messenger.RequiredFeatures {
 		t.Fatal("fresh MDS identity or fixed feature contract differs")
 	}
 	if err := mdsFreshKeepalive(ctx, mds, &evidence); err != nil {
@@ -363,7 +365,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 
 func TestMDSFreshNativeAddressSchema(t *testing.T) {
 	// These independent native entity_addr_t::dump shapes retain a textual
-	// transport type. The private msgr.Address uses numeric type 2 only after
+	// transport type. The private ceph.Address uses numeric type 2 only after
 	// matching a v2 native address, not while decoding the fixture receipt.
 	for _, sample := range []string{
 		`{"mds":{"endpoint":"192.0.2.8:6800","nonce":123,"addresses":[{"type":"v2","addr":"192.0.2.8:6800","nonce":123},{"type":"v1","addr":"192.0.2.8:6801","nonce":123}]}}`,
@@ -397,7 +399,7 @@ func TestMDSFreshRequiresExplicitKeyProfiles(t *testing.T) {
 func TestMDSFreshRequiresExplicitWireModeMapping(t *testing.T) {
 	for _, tc := range []struct {
 		profile string
-		want    session.ConnectionMode
+		want    messenger.ConnectionMode
 	}{{"crc", 1}, {"secure", 2}, {"", 0}, {"CRC", 0}, {"unknown", 0}} {
 		got, err := mdsFreshConnectionMode(tc.profile)
 		if got != tc.want || (err != nil) != (tc.want == 0) {

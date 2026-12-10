@@ -75,14 +75,17 @@ import rgw_native_gate
 # reads this declaration to require a Go that can list those modules.
 GO_LISTING = (("snapshot",), (".",))
 
-SUITES = (("api", "integration"), ("client", "cephmsgr"))
+# The product suites, in the order the fixture runs them (integration/fixture
+# nativeSuites): each suite's name and its package directory.
+SUITES = (("api", "integration"), ("daemon", "daemon/mgr"), ("client", "client/control"))
+SUITE_NAMES = "|".join(suite for suite, _ in SUITES)
 # The backend of a routed row: its suite name, the fixture package directory
 # and the closed set of tests it may run.
 RGW_BACKEND = "rgw-fixture"
 RGW_SUITE = ("fixture", "integration/fixture")
 REVISION = re.compile(r"[0-9a-f]{40}")
 # The fixture's announcement of the tests one suite run selects.
-SELECTION = re.compile(r"Ceph test suite (api|client) selects (0|[1-9][0-9]*) top-level tests(?:: (Test\w*(?: Test\w*)*))?")
+SELECTION = re.compile(r"Ceph test suite (" + SUITE_NAMES + r") selects (0|[1-9][0-9]*) top-level tests(?:: (Test\w*(?: Test\w*)*))?")
 # The tests that run only with a staged native client: {test: the fixture
 # input that stages its client}. native-scenarios.yml stages all of them for
 # a row that sets osd_native_clients=1 (tools/osd_native_clients.py) and
@@ -183,8 +186,8 @@ def verify(request, text, stream=None, head=None):
             else:
                 selected[announced[1]] = names
             continue
-        if line in ("Running Ceph test suite: api", "Running Ceph test suite: client",
-                    "Running Ceph test suite: " + RGW_SUITE[0]):
+        if line in ["Running Ceph test suite: " + suite for suite, _ in SUITES] + [
+                "Running Ceph test suite: " + RGW_SUITE[0]]:
             suite = line.rsplit(" ", 1)[1]
         match = re.fullmatch(r"--- (PASS|FAIL|SKIP): (Test\w*) \([^\r\n]*\)", line)
         if match and suite:
@@ -192,10 +195,10 @@ def verify(request, text, stream=None, head=None):
             if key in observed:
                 problems.append("duplicate result: %s/%s" % key)
             observed[key] = match[1]
-        check = re.fullmatch(r"Fixture start state after (api|client)/(Test\w*): FAILED: ([^\r\n]*)", line)
+        check = re.fullmatch(r"Fixture start state after (" + SUITE_NAMES + r")/(Test\w*): FAILED: ([^\r\n]*)", line)
         if check:
             problems.append("%s/%s: the fixture start-state check after it failed: %s" % (check[1], check[2], check[3]))
-        checked = re.fullmatch(r"Fixture start state after (api|client)/(Test\w*): passed \([^\r\n]*\)", line)
+        checked = re.fullmatch(r"Fixture start state after (" + SUITE_NAMES + r")/(Test\w*): passed \([^\r\n]*\)", line)
         if checked:
             passed_checks.add((checked[1], checked[2]))
     for key in map(tuple, request["expected"]):

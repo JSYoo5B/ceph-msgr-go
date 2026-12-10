@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"net"
 	"os"
 	"strconv"
@@ -12,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -56,7 +57,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	// replicated-PG admission; this test never opens an OSD connection.
 	options.EnableOSD = true
 	options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	admin, err := cephmsgr.Dial(ctx, options)
+	admin, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 		return dial(call, network, endpoint)
 	}
 	fault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	fault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
 
-	fs, err := c.WatchFSMapUser(ctx, cephmsgr.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
+	fs, err := mds.WatchFSMapUser(ctx, c, mds.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,20 +112,20 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	}
 	fsCursor := mdsRecoveryCursor{last: empty.Epoch}
 	created := fsCursor.fsMap(t, ctx, fs, native.FSMapEpoch)
-	mds, err := c.WatchMDSMaps(ctx, native.FSCID, cephmsgr.MDSMapOptions{MaxBufferedBytes: 1 << 20})
+	mdsStream, err := mds.WatchMaps(ctx, c, native.FSCID, mds.MapOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mds.Close()
+	defer mdsStream.Close()
 	var mdsCursor mdsRecoveryCursor
-	first := mdsCursor.mdsMap(t, ctx, mds, native.MDSMapEpoch)
+	first := mdsCursor.mdsMap(t, ctx, mdsStream, native.MDSMapEpoch)
 	mdsMapsCompare(t, native, created, first)
 
 	// A renewal may move the client to another MON session. The watches must
 	// stay registered across it; the next publication proves the delivery.
 	previous := c.Snapshot()
 	renewal, stopRenewal := context.WithDeadline(ctx, previous.AuthTicket.Expires)
-	renewed := waitClientState(t, c, renewal, func(s cephmsgr.State) bool {
+	renewed := waitClientState(t, c, renewal, func(s control.State) bool {
 		return s.Monitor.Ready && s.AuthTicket.Expires.After(previous.AuthTicket.Expires)
 	})
 	stopRenewal()
@@ -132,7 +133,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 		t.Fatal("MDS map watch renewal crossed expiry or changed identity")
 	}
 	const tebibyte = uint64(1) << 40
-	beforeFS, beforeMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 2*tebibyte, &fsCursor, fs, &mdsCursor, mds)
+	beforeFS, beforeMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 2*tebibyte, &fsCursor, fs, &mdsCursor, mdsStream)
 
 	if _, role, err := testcluster.SplitPeer(c.Snapshot().Monitor.Endpoint); err != nil || role != "mon.a" {
 		t.Fatal("MDS map watches did not stay on the sole MON a seed before the fault", role, err)
@@ -140,10 +141,10 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if err := fault.interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Monitor.Endpoint != renewed.Monitor.Endpoint
 	})
-	afterFS, afterMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 3*tebibyte, &fsCursor, fs, &mdsCursor, mds)
+	afterFS, afterMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 3*tebibyte, &fsCursor, fs, &mdsCursor, mdsStream)
 	if afterFS.SourceGeneration <= beforeFS.SourceGeneration || afterMDS.SourceGeneration <= beforeMDS.SourceGeneration {
 		t.Fatal("recovered maps did not come from a newer MON source", beforeFS.SourceGeneration, afterFS.SourceGeneration, beforeMDS.SourceGeneration, afterMDS.SourceGeneration)
 	}
@@ -161,15 +162,15 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if len(removed.Filesystems) != 0 || removed.LegacyClientFSCID != finish.DefaultFSCID || removed.SourceGeneration < afterFS.SourceGeneration {
 		t.Fatal("recovered watch did not deliver the native filesystem removal", removed)
 	}
-	if err := mds.Close(); err != nil {
+	if err := mdsStream.Close(); err != nil {
 		t.Fatal(err)
 	}
 	for n := 0; ; n++ {
 		if n > 64 {
 			t.Fatal("closed MDS map queue did not terminate within its bound")
 		}
-		update, err := mds.Next(ctx)
-		if errors.Is(err, cephmsgr.ErrMDSMapStreamClosed) {
+		update, err := mdsStream.Next(ctx)
+		if errors.Is(err, mds.ErrMapStreamClosed) {
 			break
 		}
 		if err != nil || update.Epoch <= afterMDS.Epoch {
@@ -201,7 +202,7 @@ func (c *mdsRecoveryCursor) next(t *testing.T, epoch uint32) {
 	c.last = epoch
 }
 
-func (c *mdsRecoveryCursor) fsMap(t *testing.T, ctx context.Context, s *cephmsgr.FSMapUserStream, epoch uint32) cephmsgr.FSMapUserUpdate {
+func (c *mdsRecoveryCursor) fsMap(t *testing.T, ctx context.Context, s *mds.FSMapUserStream, epoch uint32) mds.FSMapUserUpdate {
 	t.Helper()
 	for {
 		update, err := s.Next(ctx)
@@ -215,7 +216,7 @@ func (c *mdsRecoveryCursor) fsMap(t *testing.T, ctx context.Context, s *cephmsgr
 	}
 }
 
-func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *cephmsgr.MDSMapStream, epoch uint32) cephmsgr.MDSMapUpdate {
+func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *mds.MapStream, epoch uint32) mds.MapUpdate {
 	t.Helper()
 	for {
 		update, err := s.Next(ctx)
@@ -232,7 +233,7 @@ func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *cephmsg
 // mdsRecoveryPublish sends one `fs set max_file_size` (never retried), reads
 // the resulting native maps independently and returns the watches' maps at
 // those epochs, compared with them.
-func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *cephmsgr.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *cephmsgr.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mds *cephmsgr.MDSMapStream) (cephmsgr.FSMapUserUpdate, cephmsgr.MDSMapUpdate) {
+func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *mds.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mdsStream *mds.MapStream) (mds.FSMapUserUpdate, mds.MapUpdate) {
 	t.Helper()
 	command, err := newCommand("fs set", map[string]any{"fs_name": name, "var": "max_file_size", "val": strconv.FormatUint(size, 10)})
 	if err != nil {
@@ -254,7 +255,7 @@ func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *cephmsgr.Clien
 		t.Fatal("native fs get does not hold the new max_file_size", f.Map.MaxFileSize, size, err)
 	}
 	fsUpdate := fsCursor.fsMap(t, ctx, fs, native.FSMapEpoch)
-	mdsUpdate := mdsCursor.mdsMap(t, ctx, mds, native.MDSMapEpoch)
+	mdsUpdate := mdsCursor.mdsMap(t, ctx, mdsStream, native.MDSMapEpoch)
 	mdsMapsCompare(t, native, fsUpdate, mdsUpdate)
 	if mdsUpdate.Map.MaxFileSize != size {
 		t.Fatal("received MDSMap max_file_size differs from native fs get", mdsUpdate.Map.MaxFileSize, size)

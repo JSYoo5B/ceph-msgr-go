@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"io"
 	"math"
 	"net"
@@ -18,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -88,14 +90,14 @@ func mdsMapsControl(ctx context.Context, dir, action string) (nativeMDSMaps, err
 	return result, nil
 }
 
-func mdsMapsRawFS(t *testing.T, m cephmsgr.FSMapUserUpdate) {
+func mdsMapsRawFS(t *testing.T, m mds.FSMapUserUpdate) {
 	t.Helper()
 	if m.SourceGeneration == 0 || len(m.RawFront) < 10 || !bytes.Equal(m.RawFront[4:], m.RawMap) || binary.LittleEndian.Uint32(m.RawFront) != m.Epoch {
 		t.Fatal("FSMapUser raw envelope or local delivery provenance differs")
 	}
 }
 
-func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs cephmsgr.FSMapUserUpdate, m cephmsgr.MDSMapUpdate) {
+func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs mds.FSMapUserUpdate, m mds.MapUpdate) {
 	t.Helper()
 	mdsMapsRawFS(t, fs)
 	if fs.Epoch != native.FSMapEpoch || fs.LegacyClientFSCID != native.DefaultFSCID || len(fs.Filesystems) != 1 || fs.Filesystems[0].ID != native.FSCID || fs.Filesystems[0].Name != native.FSName {
@@ -133,7 +135,7 @@ func mdsMapsCompare(t *testing.T, native nativeMDSMaps, fs cephmsgr.FSMapUserUpd
 		t.Fatal("native full JSON and independently recorded filesystem identity differ")
 	}
 	w := m.Map
-	if m.FSID != native.FSID || m.FilesystemID != native.FSCID || m.Epoch != f.Map.Epoch || w.Epoch != m.Epoch || w.Name != f.Map.Name || w.MetadataPool != f.Map.MetadataPool || !reflect.DeepEqual(w.DataPools, f.Map.DataPools) || w.Enabled != f.Map.Enabled || m.SourceGeneration == 0 {
+	if m.FSID.String() != native.FSID || m.FilesystemID != native.FSCID || m.Epoch != f.Map.Epoch || w.Epoch != m.Epoch || w.Name != f.Map.Name || w.MetadataPool != f.Map.MetadataPool || !reflect.DeepEqual(w.DataPools, f.Map.DataPools) || w.Enabled != f.Map.Enabled || m.SourceGeneration == 0 {
 		t.Fatal("received MDSMap identity, epoch, pools or enabled state differs from native fs get", m, native)
 	}
 	if len(w.Daemons)+len(w.Up)+len(w.In)+len(w.Failed)+len(w.Stopped)+len(w.Damaged) != 0 || len(f.Map.Info)+len(f.Map.Up)+len(f.Map.In)+len(f.Map.Failed)+len(f.Map.Stopped)+len(f.Map.Damaged) != 0 {
@@ -189,7 +191,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		}
 		return dial(call, network, endpoint)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,18 +199,18 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	initial := c.Snapshot()
 	evidence := struct {
 		NativeStart, NativeObserve, NativeFinish nativeMDSMaps
-		InitialFS, CreatedFS, RemovedFS          cephmsgr.FSMapUserUpdate
-		MDSMap                                   cephmsgr.MDSMapUpdate
+		InitialFS, CreatedFS, RemovedFS          mds.FSMapUserUpdate
+		MDSMap                                   mds.MapUpdate
 		UnknownFSCID                             int32
 		UnknownFSCIDWaitError                    string
 		UnknownMONCommandPreserved               bool
 		LocalNextCanceled, LifetimeCanceled      bool
 		SameMONMDSBindingRefused, MONPreserved   bool
 		FixtureOSDTicketObtained                 bool
-		InitialOSDTicket, FinalOSDTicket         cephmsgr.TicketState
+		InitialOSDTicket, FinalOSDTicket         control.TicketState
 		InitialMONEndpoint, FinalMONEndpoint     string
 		OSDDialAttempts                          uint32
-		RenewedSourceMDSMaps                     []cephmsgr.MDSMapUpdate
+		RenewedSourceMDSMaps                     []mds.MapUpdate
 		RenewedMONBindingAdmitted                bool
 		CleanupErrors                            []string
 	}{}
@@ -237,7 +239,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 			t.Error("publish MDS map evidence", err)
 		}
 	}()
-	fs, err := c.WatchFSMapUser(ctx, cephmsgr.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
+	fs, err := mds.WatchFSMapUser(ctx, c, mds.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,12 +275,12 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	}
 	mdsLife, stopMDS := context.WithCancel(ctx)
 	defer stopMDS()
-	mds, err := c.WatchMDSMaps(mdsLife, native.FSCID, cephmsgr.MDSMapOptions{MaxBufferedBytes: 1 << 20})
+	mdsStream, err := mds.WatchMaps(mdsLife, c, native.FSCID, mds.MapOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mds.Close()
-	evidence.MDSMap, err = mds.Next(ctx)
+	defer mdsStream.Close()
+	evidence.MDSMap, err = mdsStream.Next(ctx)
 	if err != nil {
 		t.Fatal("receive explicitly selected native MDSMap", err)
 	}
@@ -293,7 +295,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		if n > 64 {
 			t.Fatal("canceled MDS map queue did not terminate within its bound")
 		}
-		_, err := mds.Next(ctx)
+		_, err := mdsStream.Next(ctx)
 		if errors.Is(err, context.Canceled) {
 			break
 		}
@@ -307,8 +309,8 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		if attempts == 3 {
 			t.Fatal("MON source changed repeatedly before its MDS binding fence could be observed")
 		}
-		probe, err := c.WatchMDSMaps(ctx, native.FSCID, cephmsgr.MDSMapOptions{})
-		if errors.Is(err, cephmsgr.ErrMDSMapSourceBound) {
+		probe, err := mds.WatchMaps(ctx, c, native.FSCID, mds.MapOptions{})
+		if errors.Is(err, mds.ErrMapSourceBound) {
 			break
 		}
 		if err != nil {
@@ -321,7 +323,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		update, receiveErr := probe.Next(wait)
 		stop()
 		probe.Close()
-		if receiveErr != nil || update.SourceGeneration <= lastSource || update.FSID != native.FSID || update.FilesystemID != native.FSCID || update.Map.Name != native.FSName {
+		if receiveErr != nil || update.SourceGeneration <= lastSource || update.FSID.String() != native.FSID || update.FilesystemID != native.FSCID || update.Map.Name != native.FSName {
 			t.Fatalf("new MDS watch lacks a confirmed new MON source: error=%v previous_source=%d new_source=%d fsid=%s fscid=%d name=%s", receiveErr, lastSource, update.SourceGeneration, update.FSID, update.FilesystemID, update.Map.Name)
 		}
 		evidence.RenewedSourceMDSMaps = append(evidence.RenewedSourceMDSMaps, update)
@@ -331,13 +333,13 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	evidence.SameMONMDSBindingRefused = true
 	// Unknown positive FSCID is a silent native subscription miss, not a
 	// remote authorization result. Use a fresh source, without implicit fallback.
-	negative, err := cephmsgr.Dial(ctx, options)
+	negative, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer negative.Close()
 	evidence.UnknownFSCID = native.FSCID + 1
-	missing, err := negative.WatchMDSMaps(ctx, evidence.UnknownFSCID, cephmsgr.MDSMapOptions{})
+	missing, err := mds.WatchMaps(ctx, negative, evidence.UnknownFSCID, mds.MapOptions{})
 	if err != nil {
 		t.Fatal("unknown FSCID subscription setup", err)
 	}
@@ -349,11 +351,11 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		t.Fatal("unknown FSCID unexpectedly supplied a map", err)
 	}
 	evidence.UnknownFSCIDWaitError = err.Error()
-	if _, err := negative.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := negative.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("ordinary MON command after unknown FSCID wait cancellation", err)
 	}
 	evidence.UnknownMONCommandPreserved = true
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("ordinary MON command after map cancellation", err)
 	}
 	state := c.Snapshot()

@@ -3,12 +3,12 @@ package integration_test
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // copyErasurePairSnapshotLossCells are the snapshot cells: each loss
@@ -123,7 +123,7 @@ func (r *copyPrimaryChangeRun) entryOnly(route osdFixtureOracle, copyKey pgHisto
 // clone: the unknown outcome, the kept seed, the temporary object's removal
 // on the survivors, an empty PG log on the new primary and one explicit
 // resubmission of request, which must copy the clone once.
-func (r *copyPrimaryChangeRun) settleSnapshotDestinationLoss(h *copyChunkHold, code cephmsgr.OSDOpcode, request cephmsgr.OSDRequest, seeded nativeXattrSnapshot, copyKey pgHistoryTarget, want copySnapshotLossWant, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) settleSnapshotDestinationLoss(h *copyChunkHold, code osd.Opcode, request osd.Request, seeded nativeXattrSnapshot, copyKey pgHistoryTarget, want copySnapshotLossWant, receipt *copyChunkLossReceipt) {
 	t := r.t
 	t.Helper()
 	lost, moved := r.settleLostCopy(h, seeded, receipt)
@@ -156,7 +156,7 @@ func (r *copyPrimaryChangeRun) settleLostCopy(h *copyChunkHold, seeded nativeXat
 	case <-time.After(60 * time.Second):
 		t.Fatal("the copy's caller did not return after its primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != h.op.TID || lost.reply.Submission.GlobalID != r.gid ||
 		lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != h.route.Epoch {
 		t.Fatalf("lost copy metadata (barrier tid %d): %+v %v", h.op.TID, lost.reply, lost.err)
@@ -174,10 +174,10 @@ func (r *copyPrimaryChangeRun) settleLostCopy(h *copyChunkHold, seeded nativeXat
 	if moved.PGTemp && h.route.Shard >= 0 {
 		listing = h.route
 	}
-	for _, osd := range h.route.Acting {
-		if osd != primary {
-			r.waitTempRemoved(osd, listing)
-			receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range h.route.Acting {
+		if osdID != primary {
+			r.waitTempRemoved(osdID, listing)
+			receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 		}
 	}
 	r.recovery.clearPauseReads(t, ctx)
@@ -193,7 +193,7 @@ func (r *copyPrimaryChangeRun) settleLostCopy(h *copyChunkHold, seeded nativeXat
 // resubmitSnapshotCopy resubmits request once, explicitly, to the moved
 // primary with the lost submission's identity and attempt 1: it must copy
 // the clone once.
-func (r *copyPrimaryChangeRun) resubmitSnapshotCopy(h *copyChunkHold, code cephmsgr.OSDOpcode, request cephmsgr.OSDRequest, lost copyChunkOutcome, moved osdFixtureOracle, copyKey pgHistoryTarget, want copySnapshotLossWant, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) resubmitSnapshotCopy(h *copyChunkHold, code osd.Opcode, request osd.Request, lost copyChunkOutcome, moved osdFixtureOracle, copyKey pgHistoryTarget, want copySnapshotLossWant, receipt *copyChunkLossReceipt) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	again := r.copyRequest(code, moved)
@@ -237,7 +237,7 @@ func (r *copyPrimaryChangeRun) finishSnapshotAfterReplicaLoss(h *copyChunkHold, 
 	receipt.recordReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != want.clone.Version {
 		t.Fatalf("the restarted snapshot copy was not answered once with the clone: %+v %v", receipt.Reply, got.err)
 	}
@@ -266,7 +266,7 @@ func (r *copyPrimaryChangeRun) finishEntryOnly(want nativeXattrSnapshot, last ui
 		r.t.FailNow()
 	}
 	route := r.waitReturned()
-	read := r.pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want.Data) + 64)})
+	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	reply, err := o.Request(r.ctx, read)
 	o.Close()

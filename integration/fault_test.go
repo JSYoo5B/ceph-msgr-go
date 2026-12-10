@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"sync"
@@ -13,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -38,7 +40,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 		wrapped.SignalBlocked = func() { blockOnce.Do(func() { close(blocked) }) }
 		return wrapped, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +53,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(callCtx, cephmsgr.Command{JSON: encoded, Input: input})
+		_, err := c.MonCommand(callCtx, ceph.Command{JSON: encoded, Input: input})
 		finished <- err
 	}()
 	select {
@@ -65,15 +67,15 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: read})
+		result, err := observer.MonCommand(ctx, ceph.Command{JSON: read})
 		if err == nil {
 			if !bytes.Equal(result.Data, input) {
 				t.Fatal("server mutation has incorrect data", string(result.Data))
 			}
 			break
 		}
-		var server *cephmsgr.CommandError
-		var uncertain *cephmsgr.OutcomeUnknownError
+		var server *ceph.CommandError
+		var uncertain *messenger.OutcomeUnknownError
 		var connection *net.OpError
 		missing := errors.As(err, &server) && server.Code == -2
 		transient := errors.As(err, &uncertain) || errors.As(err, &connection) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)
@@ -93,7 +95,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 	cancel()
 	select {
 	case err := <-finished:
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 			t.Fatal("lost response did not preserve uncertain mutation", err)
 		}

@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativeLateAckReceipt struct {
@@ -47,13 +47,13 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	c, _, base, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	var o *cephmsgr.OSDConnection
+	var o *osd.Connection
 	var pendingCancel context.CancelFunc
 	prepared, started, restored, cleaned, lateAckQueued := false, false, false, false, false
 	var name string
 	var start, finish nativeBackoffScope
-	var block, unblock cephmsgr.OSDBackoffEvent
-	var pendingReply, blockedReply, appendReply, readReply cephmsgr.OSDReply
+	var block, unblock osd.BackoffEvent
+	var pendingReply, blockedReply, appendReply, readReply osd.Reply
 	var before, afterRestore, afterBlocked, afterAppend, afterRead mutationSnapshot
 	var cleanupError string
 	var nativeAck nativeLateAckReceipt
@@ -63,8 +63,8 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 			data, err := json.Marshal(struct {
 				Profile                                                    string `json:"profile"`
 				Start, Finish                                              nativeBackoffScope
-				Block, Unblock                                             cephmsgr.OSDBackoffEvent
-				Pending, Blocked, Append, Read                             cephmsgr.OSDReply
+				Block, Unblock                                             osd.BackoffEvent
+				Pending, Blocked, Append, Read                             osd.Reply
 				Before, AfterRestore, AfterBlocked, AfterAppend, AfterRead mutationSnapshot
 				LateAckQueued, Restored, Cleaned                           bool
 				CleanupError                                               string
@@ -137,10 +137,10 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	route = nativeBackoffRoute(t, route, start.Inactive)
 	pendingCtx, cancelPending := context.WithCancel(ctx)
 	pendingCancel = cancelPending
-	request := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+	request := replicatedPGRequest(route, osd.Operation{Code: osd.Stat})
 	request.ClientIncarnation = 83
 	type completion struct {
-		reply cephmsgr.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan completion, 1)
@@ -149,7 +149,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("actual native BLOCK before delayed ACK", err)
 	}
-	if block.Op != cephmsgr.OSDBackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
+	if block.Op != osd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
 		t.Fatal("late-ACK BLOCK identity differs", block, route)
 	}
 	cancelPending()
@@ -160,7 +160,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 		t.Fatal("late-ACK sent STAT cancellation did not return", ctx.Err())
 	}
 	pendingReply = original.reply
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(original.err, &unknown) || !errors.Is(original.err, context.Canceled) || pendingReply.Submission.Transaction == 0 || pendingReply.Submission.ClientIncarnation != 83 || !reflect.DeepEqual(pendingReply.Submission.Placement, request.Placement) || pendingReply.Transaction != 0 || len(pendingReply.RawFront) != 0 {
 		t.Fatal("late-ACK sent STAT lost unknown outcome", pendingReply, original.err)
 	}
@@ -178,7 +178,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native UNBLOCK before original ACK", err)
 	}
-	if unblock.Op != cephmsgr.OSDBackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
+	if unblock.Op != osd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatal("late-ACK native UNBLOCK identity differs", unblock, block)
 	}
 	freshNative := replicatedPGNative(t, ctx, name)
@@ -188,11 +188,11 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 		t.Fatal("late-ACK canceled STAT or native restoration altered bytes/version")
 	}
 	tail := []byte{0, 255, 'l', 'a', 't', 'e', '-', 'A', 'C', 'K'}
-	blockedRequest := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	blockedRequest := replicatedPGRequest(route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 	blockedRequest.ClientIncarnation = 84
-	blockedRequest.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000970, Nanoseconds: 31415926}
+	blockedRequest.ModificationTime = osd.Time{Seconds: 1700000970, Nanoseconds: 31415926}
 	blockedReply, err = o.Request(ctx, blockedRequest)
-	if !errors.Is(err, cephmsgr.ErrOSDBackoff) || errors.As(err, &unknown) || blockedReply.Submission.Transaction == 0 || blockedReply.Submission.ClientIncarnation != 84 || !reflect.DeepEqual(blockedReply.Submission.Placement, blockedRequest.Placement) || blockedReply.Transaction != 0 || len(blockedReply.RawFront) != 0 {
+	if !errors.Is(err, osd.ErrBackoff) || errors.As(err, &unknown) || blockedReply.Submission.Transaction == 0 || blockedReply.Submission.ClientIncarnation != 84 || !reflect.DeepEqual(blockedReply.Submission.Placement, blockedRequest.Placement) || blockedReply.Transaction != 0 || len(blockedReply.RawFront) != 0 {
 		t.Fatal("UNBLOCK released local admission before original ACK", blockedReply, err)
 	}
 	afterBlocked = replicatedPGNative(t, ctx, name).Actual
@@ -226,12 +226,12 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	checkReplicatedPGReply(t, appendReply, route)
 	afterAppend = replicatedPGNative(t, ctx, name).Actual
 	want := append(bytes.Clone(before.Data), tail...)
-	if appendReply.Transaction <= blockedReply.Submission.Transaction || appendReply.Transaction <= pendingReply.Submission.Transaction || appendReply.Flags&cephmsgr.OSDReplyOnDisk == 0 || afterAppend.Code != 0 || !bytes.Equal(afterAppend.Data, want) || afterAppend.Version != appendReply.UserVersion || afterAppend.Version <= before.Version || afterAppend.Seconds != admitted.ModificationTime.Seconds || afterAppend.Nanos != admitted.ModificationTime.Nanoseconds {
+	if appendReply.Transaction <= blockedReply.Submission.Transaction || appendReply.Transaction <= pendingReply.Submission.Transaction || appendReply.Flags&osd.ReplyOnDisk == 0 || afterAppend.Code != 0 || !bytes.Equal(afterAppend.Data, want) || afterAppend.Version != appendReply.UserVersion || afterAppend.Version <= before.Version || afterAppend.Seconds != admitted.ModificationTime.Seconds || afterAppend.Nanos != admitted.ModificationTime.Nanoseconds {
 		t.Fatal("late-ACK native one-append postcondition differs", appendReply, afterAppend)
 	}
 	readCtx, stopRead := context.WithTimeout(ctx, 3*time.Second)
 	defer stopRead()
-	readReply, err = o.Request(readCtx, replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want) + 32)}))
+	readReply, err = o.Request(readCtx, replicatedPGRequest(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)}))
 	if err != nil {
 		t.Fatal("same-session stat/read after late ACK; residual daemon gate", err)
 	}

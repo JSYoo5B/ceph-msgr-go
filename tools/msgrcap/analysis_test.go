@@ -4,18 +4,20 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These tests use synthetic captures only. Frames are produced by the
-// product's internal/msgr writer, so they check that the separate capture
+// product's internal/transport writer, so they check that the separate capture
 // walker, reassembly and passive derivation agree with that writer; they are
 // not evidence of native interoperability (see the package doc in main.go).
 
@@ -169,12 +171,12 @@ func authDone(t *testing.T, client cephx.Key, sessionEncoded []byte, session cep
 }
 
 func banner() []byte {
-	return msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}.Encode()
+	return transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}.Encode()
 }
 
-func frame(t *testing.T, w *msgr.Writer, tag msgr.Tag, seg []byte) {
+func frame(t *testing.T, w *transport.Writer, tag transport.Tag, seg []byte) {
 	t.Helper()
-	if err := w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{seg}}); err != nil {
+	if err := w.Write(transport.Frame{Tag: tag, Segments: [][]byte{seg}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -185,22 +187,22 @@ func monStreams(t *testing.T, mode uint32, payload, secret []byte) ([]byte, []by
 	var c2s, s2c bytes.Buffer
 	c2s.Write(banner())
 	s2c.Write(banner())
-	cw, sw := msgr.NewWriter(&c2s, 0), msgr.NewWriter(&s2c, 0)
-	frame(t, cw, msgr.Hello, []byte{8, 0})
-	frame(t, sw, msgr.Hello, []byte{1, 0})
+	cw, sw := transport.NewWriter(&c2s, 0), transport.NewWriter(&s2c, 0)
+	frame(t, cw, transport.Hello, []byte{8, 0})
+	frame(t, sw, transport.Hello, []byte{1, 0})
 	req := wire.Encoder{}
 	req.U32(2)
 	req.U32(1)
 	req.U32(mode)
 	req.Bytes([]byte("initial"))
-	frame(t, cw, msgr.AuthRequest, req.Data)
-	frame(t, sw, msgr.AuthReplyMore, []byte("challenge"))
-	frame(t, cw, msgr.AuthRequestMore, []byte("proof"))
+	frame(t, cw, transport.AuthRequest, req.Data)
+	frame(t, sw, transport.AuthReplyMore, []byte("challenge"))
+	frame(t, cw, transport.AuthRequestMore, []byte("proof"))
 	done := wire.Encoder{}
 	done.U64(4242)
 	done.U32(mode)
 	done.Bytes(payload)
-	frame(t, sw, msgr.AuthDone, done.Data)
+	frame(t, sw, transport.AuthDone, done.Data)
 	if mode == modeSecure {
 		if err := cw.EnableSecure(secret[:16], secret[28:40]); err != nil {
 			t.Fatal(err)
@@ -209,16 +211,16 @@ func monStreams(t *testing.T, mode uint32, payload, secret []byte) ([]byte, []by
 			t.Fatal(err)
 		}
 	}
-	frame(t, cw, msgr.AuthSignature, bytes.Repeat([]byte{1}, 32))
-	frame(t, sw, msgr.AuthSignature, bytes.Repeat([]byte{2}, 32))
-	frame(t, cw, msgr.ClientIdent, bytes.Repeat([]byte{3}, 70))
-	frame(t, sw, msgr.ServerIdent, bytes.Repeat([]byte{4}, 70))
-	m := msgr.MessageData{Sequence: 1, Transaction: 9, Type: msgr.MonCommandMessage, Version: 1, Front: []byte("front")}
-	if err := cw.Write(m.Frame()); err != nil {
+	frame(t, cw, transport.AuthSignature, bytes.Repeat([]byte{1}, 32))
+	frame(t, sw, transport.AuthSignature, bytes.Repeat([]byte{2}, 32))
+	frame(t, cw, transport.ClientIdent, bytes.Repeat([]byte{3}, 70))
+	frame(t, sw, transport.ServerIdent, bytes.Repeat([]byte{4}, 70))
+	m := message.Message{Sequence: 1, Transaction: 9, Type: ceph.MonCommandMessage, Version: 1, Front: []byte("front")}
+	if err := cw.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
-	m = msgr.MessageData{Sequence: 1, Transaction: 9, AckSequence: 1, Type: msgr.MonCommandReplyMessage, Version: 1, Front: bytes.Repeat([]byte{5}, 100), Data: []byte("{}")}
-	if err := sw.Write(m.Frame()); err != nil {
+	m = message.Message{Sequence: 1, Transaction: 9, AckSequence: 1, Type: ceph.MonCommandReplyMessage, Version: 1, Front: bytes.Repeat([]byte{5}, 100), Data: []byte("{}")}
+	if err := sw.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	return c2s.Bytes(), s2c.Bytes()
@@ -287,7 +289,7 @@ func TestSecureCapturePassiveDerivation(t *testing.T) {
 		t.Fatalf("server tags %s", got)
 	}
 	last := c.S2C.Msgr.Frames[len(c.S2C.Msgr.Frames)-1]
-	if last.Message == nil || last.Message.Type != msgr.MonCommandReplyMessage || last.Message.Tid != 9 || last.Message.AckSeq != 1 || !last.Encrypted {
+	if last.Message == nil || last.Message.Type != ceph.MonCommandReplyMessage || last.Message.Tid != 9 || last.Message.AckSeq != 1 || !last.Encrypted {
 		t.Fatalf("reply %+v", last)
 	}
 	if c.MsgrOutcome != "session established; messages exchanged" {

@@ -3,29 +3,29 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates fixture identities from a keyring and runs reads only
 func TestCephKeyringIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	data, err := os.ReadFile(filepath.Join(control, "clients.keyring"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "clients.keyring"))
 	if err != nil {
 		t.Fatal("read native multi-identity keyring", err)
 	}
 	type credential struct {
 		identity string
-		key      cephmsgr.Key
+		key      ceph.Key
 	}
 	var credentials []credential
 	for _, test := range []struct{ identity, oracle string }{{"client.test", "key"}, {"client.readonly", "readonly.key"}} {
@@ -33,11 +33,11 @@ func TestCephKeyringIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("select native keyring identity", test.identity, err)
 		}
-		encoded, err := os.ReadFile(filepath.Join(control, test.oracle))
+		encoded, err := os.ReadFile(filepath.Join(controlDir, test.oracle))
 		if err != nil {
 			t.Fatal("read independent ceph-authtool key oracle", err)
 		}
-		oracle, err := cephmsgr.ParseKey(strings.TrimSpace(string(encoded)))
+		oracle, err := ceph.ParseKey(strings.TrimSpace(string(encoded)))
 		if err != nil || !reflect.DeepEqual(key, oracle) {
 			t.Fatal("keyring selection differs from native --print-key", test.identity, err)
 		}
@@ -51,14 +51,14 @@ func TestCephKeyringIntegration(t *testing.T) {
 	for _, credential := range credentials {
 		options := integrationOptions(t)
 		options.Identity, options.Key = credential.identity, credential.key
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate from native text keyring", credential.identity, err)
 		}
 		func() {
 			defer client.Close()
 			state := client.Snapshot()
-			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID != options.ExpectedFSID {
+			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID.String() != options.ExpectedFSID {
 				t.Fatal("keyring identity did not establish a distinct admitted client", state)
 			}
 			previousID = state.GlobalID
@@ -70,7 +70,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 			var status struct {
 				FSID string `json:"fsid"`
 			}
-			if err != nil || json.Unmarshal(result.Data, &status) != nil || status.FSID != state.FSID {
+			if err != nil || json.Unmarshal(result.Data, &status) != nil || status.FSID != state.FSID.String() {
 				t.Fatal("MON read using selected keyring credential", credential.identity, err)
 			}
 			command, err = newCommand("iostat", map[string]any{"width": 80, "print_header": false})

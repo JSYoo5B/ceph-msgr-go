@@ -6,15 +6,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The pending-append cells extend the held-request cells of
@@ -395,8 +396,8 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(s.mode)
 	separate := erasure || multi
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	headerRoute := s.route(t, s.header)
@@ -561,7 +562,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		// OSD completes no handshake.
 		h.Multi.Connections = append(h.Multi.Connections, s.dialOf(s.connect(t, s.route(t, p.Calls[2].Entry.ObjectName))))
 	}
-	var control *cephmsgr.Client
+	var control *control.Client
 	if spread || multiFenced {
 		// The fence's positive control is a new client, authenticated
 		// before the pause so that the lease is not spent on it.
@@ -605,10 +606,10 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// The appends, each submitted once and never again.
 	type call struct {
 		route  rbdRoute
-		req    cephmsgr.OSDRequest
+		req    osd.Request
 		cancel context.CancelFunc
 		done   chan struct{}
-		reply  cephmsgr.OSDReply
+		reply  osd.Reply
 		err    error
 	}
 	appendConn := s.conn
@@ -626,14 +627,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	}()
 	// request builds entry i's one append; an append sent after the fence
 	// is built only then.
-	request := func(t *testing.T, i int) (rbdRoute, cephmsgr.OSDRequest) {
+	request := func(t *testing.T, i int) (rbdRoute, osd.Request) {
 		t.Helper()
 		c := &p.Calls[i]
 		route := s.route(t, c.Entry.ObjectName)
 		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) && !(three && i == 2 && route.Primary == h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
-		req := s.request(route, classOp("journal", "append", cephmsgr.OSDCallWrite, inputs[i]))
+		req := s.request(route, classOp("journal", "append", osd.CallWrite, inputs[i]))
 		req.MapEpoch = c.NamedEpoch
 		req.ModificationTime = s.now()
 		return route, req
@@ -682,8 +683,8 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// returned within bound.
 	// told records what the caller of entry i was told about its one
 	// invocation.
-	told := func(i int, reply cephmsgr.OSDReply, err error) {
-		var unknown *cephmsgr.OutcomeUnknownError
+	told := func(i int, reply osd.Reply, err error) {
+		var unknown *messenger.OutcomeUnknownError
 		class, detail := rbdMutationOutcome(reply, err)
 		p.Calls[i].Outcome = &rbdJournalLostAppendOutcome{Label: p.Calls[i].Label, CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown),
 			Canceled: errors.Is(err, context.Canceled), Error: detail, Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyCode: reply.Code,
@@ -767,7 +768,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		if multiFenced {
 			// A stat of an object of PG B on the connection to B's primary.
 			route := probeRoute(h.Multi.ProbeB)
-			req := s.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+			req := s.request(route, osd.Operation{Code: osd.Stat})
 			probeCtx, cancelProbe := context.WithTimeout(ctx, rbdJournalFencedStatWait)
 			reply, err := s.connect(t, route).Request(probeCtx, req)
 			cancelProbe()
@@ -812,7 +813,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 			s.native(t, "observe-answered")
 			s.judge(t, "observe-answered")
-			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
+			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 			s.unlocked()
 			s.done("unlock")
 			reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)
@@ -916,14 +917,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 
 // rbdJournalHeldKillOSD has the fixture SIGKILL one OSD and returns the
 // kill's receipt.
-func rbdJournalHeldKillOSD(t *testing.T, s rbdJournalHeldSteps, osd int32) *rbdJournalHeldKill {
+func rbdJournalHeldKillOSD(t *testing.T, s rbdJournalHeldSteps, osdID int32) *rbdJournalHeldKill {
 	t.Helper()
-	k := &rbdJournalHeldKill{Daemon: fmt.Sprintf("osd.%d", osd), RequestedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+	k := &rbdJournalHeldKill{Daemon: fmt.Sprintf("osd.%d", osdID), RequestedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 	crash := filepath.Join(s.dir, "osd-crash-state.json")
 	if err := os.Remove(crash); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if err := testcluster.ControlDaemon(s.ctx, s.dir, "kill", "osd", strconv.Itoa(int(osd))); err != nil {
+	if err := testcluster.ControlDaemon(s.ctx, s.dir, "kill", "osd", strconv.Itoa(int(osdID))); err != nil {
 		t.Fatal("kill", k.Daemon, err)
 	}
 	var state struct {

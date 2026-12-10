@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sort"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // PGNLS_FILTER with the OSD's built-in "plain" filter lists only objects whose
@@ -70,17 +70,17 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	if len(want) != 3 {
 		t.Fatal("native seeds differ", tags)
 	}
-	list := func(route osdFixtureOracle, filter *cephmsgr.OSDPGListFilter) ([]string, error) {
+	list := func(route osdFixtureOracle, filter *osd.PGListFilter) ([]string, error) {
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		target := cephmsgr.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.Hash, Primary: route.ID}
+		target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.Hash, Primary: route.ID}
 		if modern {
 			target.Seed = route.PG
 		}
 		var got []string
 		var cursor []byte
 		for page := 0; page < 50; page++ {
-			reply, err := o.ListPG(ctx, cephmsgr.OSDPGListRequest{MapEpoch: route.Epoch, PG: target, Cursor: cursor, Count: 2, MaxOutputBytes: 4096, Filter: filter})
+			reply, err := o.ListPG(ctx, osd.PGListRequest{MapEpoch: route.Epoch, PG: target, Cursor: cursor, Count: 2, MaxOutputBytes: 4096, Filter: filter})
 			if err != nil {
 				return got, err
 			}
@@ -95,10 +95,10 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 		t.Fatal("listing did not end")
 		return nil, nil
 	}
-	plain := cephmsgr.OSDPlainPGListFilter("_tag", []byte("keep"))
+	plain := osd.PlainPGListFilter("_tag", []byte("keep"))
 	// cls_hello registers a class filter "hello" with the plain filter's
 	// input and semantics; it exercises the object-class filter path.
-	hello := cephmsgr.OSDPGListFilter{Name: "hello.hello", Input: plain.Input}
+	hello := osd.PGListFilter{Name: "hello.hello", Input: plain.Input}
 	var filtered, viaClass, all []string
 	for _, route := range byPG {
 		got, err := list(route, &plain)
@@ -136,18 +136,18 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	// propagated); a missing filter in a loadable class and undecodable plain
 	// input are -EINVAL.
 	for name, tc := range map[string]struct {
-		filter cephmsgr.OSDPGListFilter
+		filter osd.PGListFilter
 		code   int32
 	}{
-		"class outside the load list":   {cephmsgr.OSDPGListFilter{Name: "nosuchclass.filter"}, -1},
-		"missing filter in hello class": {cephmsgr.OSDPGListFilter{Name: "hello.nosuchfilter"}, -22},
+		"class outside the load list":   {osd.PGListFilter{Name: "nosuchclass.filter"}, -1},
+		"missing filter in hello class": {osd.PGListFilter{Name: "hello.nosuchfilter"}, -22},
 		// The OSD reads the filter input and then the cursor from one stream,
 		// so only input running past the end is unambiguously malformed.
-		"plain input past the end": {cephmsgr.OSDPGListFilter{Name: "plain", Input: []byte{0xf0, 0xff, 0xff, 0xff}}, -22},
+		"plain input past the end": {osd.PGListFilter{Name: "plain", Input: []byte{0xf0, 0xff, 0xff, 0xff}}, -22},
 	} {
 		_, err := list(route, &tc.filter)
-		var server *cephmsgr.OSDError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var server *osd.Error
+		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
 			t.Fatal(name, "expected a known refusal", tc.code, err)
 		}

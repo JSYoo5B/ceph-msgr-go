@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -38,8 +40,8 @@ type namedMonStatus struct {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends a cluster log entry and reads log history from version 1; the start-state check omits the log
 func TestCephNamedMonitorTellIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
-	data, err := os.ReadFile(filepath.Join(control, "named-mon-b.json"))
+	controlDir := ordinaryLogFixture(t)
+	data, err := os.ReadFile(filepath.Join(controlDir, "named-mon-b.json"))
 	var oracle namedMonStatus
 	if err != nil || len(data) > 64<<10 || json.Unmarshal(data, &oracle) != nil || oracle.Name != "b" || oracle.Rank != 1 || oracle.Map.FSID == "" || oracle.Map.Epoch == 0 {
 		t.Fatal("independent native mon.b status oracle", err)
@@ -78,7 +80,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, endpoint)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +89,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		t.Fatal("prepare primary MGR", err)
 	}
 	initial := c.Snapshot()
-	if !initial.Monitor.Ready || !initial.Manager.Ready || initial.FSID != oracle.Map.FSID || initial.Monitor.Endpoint != testcluster.PeerEndpoint("mon.a") {
+	if !initial.Monitor.Ready || !initial.Manager.Ready || initial.FSID.String() != oracle.Map.FSID || initial.Monitor.Endpoint != testcluster.PeerEndpoint("mon.a") {
 		t.Fatal("primary sessions did not begin at MON a", initial)
 	}
 	checkPrimary := func() {
@@ -97,13 +99,13 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 			t.Fatal("named MON changed primary authentication, endpoints or MGR", state)
 		}
 	}
-	stream, err := c.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: 1})
+	stream, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stream.Close() })
 	probe := context.WithValue(ctx, namedMonProbeKey{}, true)
-	command := cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
 	for _, target := range []struct {
 		name string
 		rank uint32
@@ -123,8 +125,8 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	}
 	for _, name := range []string{"absent", "mon.b", "1", "*", "B"} {
 		_, err := c.MonTellTo(probe, name, command)
-		var unknown *cephmsgr.OutcomeUnknownError
-		if !errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.As(err, &unknown) {
+		var unknown *messenger.OutcomeUnknownError
+		if !errors.Is(err, control.ErrMonitorNotFound) || errors.As(err, &unknown) {
 			t.Fatal("unknown name lost known non-execution", name, err)
 		}
 	}
@@ -136,10 +138,10 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	blockB = true
 	mu.Unlock()
 	refused, err := c.MonTellTo(probe, "b", command)
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	var dialFailure *net.OpError
 	if !knownUnsent(refused, err) || !errors.Is(err, errDialRefused) || !errors.As(err, &dialFailure) || dialFailure.Op != "dial" ||
-		errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.Is(err, cephmsgr.ErrMonitorTargetChanged) || errors.Is(err, cephmsgr.ErrClosed) {
+		errors.Is(err, control.ErrMonitorNotFound) || errors.Is(err, control.ErrMonitorTargetChanged) || errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("unavailable named TCP target lost known non-execution or the dialer's own cause", err)
 	}
 	mu.Lock()
@@ -150,15 +152,15 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		t.Fatal("unavailable target fell back to another MON", blockedPeers)
 	}
 	checkPrimary()
-	result, err := c.MonTellTo(probe, "b", cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_named_tell__","format":"json"}`)})
-	var server *cephmsgr.CommandError
-	var authentication *cephmsgr.AuthenticationError
+	result, err := c.MonTellTo(probe, "b", ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_named_tell__","format":"json"}`)})
+	var server *ceph.CommandError
+	var authentication *ceph.AuthenticationError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 		t.Fatal("named daemon rejection lost raw server result", result.Code, err)
 	}
 	type response struct {
 		name   string
-		result cephmsgr.Result
+		result ceph.Result
 		err    error
 	}
 	responses := make(chan response, 4)
@@ -169,11 +171,11 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		}()
 	}
 	go func() {
-		result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		responses <- response{"mon", result, err}
 	}()
 	go func() {
-		result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+		result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 		responses <- response{"mgr", result, err}
 	}()
 	for range cap(responses) {
@@ -184,7 +186,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 			}
 			if got.name == "b" || got.name == "c" {
 				var status namedMonStatus
-				if json.Unmarshal(got.result.Data, &status) != nil || status.Name != got.name || status.Map.FSID != initial.FSID {
+				if json.Unmarshal(got.result.Data, &status) != nil || status.Name != got.name || status.Map.FSID != initial.FSID.String() {
 					t.Fatal("concurrent named command lost target identity", got.name, status)
 				}
 			}
@@ -194,16 +196,16 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	}
 	checkPrimary()
 	readonlyOptions := integrationOptions(t)
-	key, err := os.ReadFile(filepath.Join(control, "readonly.key"))
+	key, err := os.ReadFile(filepath.Join(controlDir, "readonly.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	readonlyOptions.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+	readonlyOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	readonlyOptions.Identity = "client.readonly"
-	readonly, err := cephmsgr.Dial(ctx, readonlyOptions)
+	readonly, err := control.Dial(ctx, readonlyOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +233,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MonTellTo(ctx, "b", command); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
+	if _, err := c.MonTellTo(ctx, "b", command); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 		t.Fatal("named Tell after Close lost known non-execution", err)
 	}
 	t.Log("native mon.b status oracle, exact named a/b/c targets, concurrent named/primary commands, local TCP target refusal without fallback, daemon errors, read-only permission denial, preserved primary MON/MGR/logs and Close passed")

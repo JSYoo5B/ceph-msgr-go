@@ -3,6 +3,8 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,15 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable reads MON membership and mon_status through named tells only
 func TestCephMonitorMembersIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
-	data, err := os.ReadFile(filepath.Join(control, "named-mon-b.json"))
+	controlDir := ordinaryLogFixture(t)
+	data, err := os.ReadFile(filepath.Join(controlDir, "named-mon-b.json"))
 	var oracle struct {
 		Map struct {
 			FSID  string `json:"fsid"`
@@ -32,12 +32,12 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 	if err != nil || len(data) > 64<<10 || json.Unmarshal(data, &oracle) != nil || oracle.Map.FSID == "" || oracle.Map.Epoch == 0 || len(oracle.Map.Mons) != 3 {
 		t.Fatal("independent native MON membership oracle", err)
 	}
-	expected := make([]cephmsgr.MonitorMember, len(oracle.Map.Mons))
+	expected := make([]control.MonitorMember, len(oracle.Map.Mons))
 	for i, member := range oracle.Map.Mons {
 		if member.Name == "" || member.Rank != uint32(i) {
 			t.Fatal("native fixture did not provide rank-ordered MON names", oracle.Map.Mons)
 		}
-		expected[i] = cephmsgr.MonitorMember{Name: member.Name, Rank: member.Rank}
+		expected[i] = control.MonitorMember{Name: member.Name, Rank: member.Rank}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -52,13 +52,13 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 		dials.Add(1)
 		return dial(ctx, network, endpoint)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
 	initial := c.Snapshot()
-	if !initial.Monitor.Ready || initial.Manager.Ready || initial.FSID != oracle.Map.FSID || initial.Monitor.MapEpoch < oracle.Map.Epoch || !reflect.DeepEqual(initial.Monitor.Members, expected) {
+	if !initial.Monitor.Ready || initial.Manager.Ready || initial.FSID.String() != oracle.Map.FSID || initial.Monitor.MapEpoch < oracle.Map.Epoch || !reflect.DeepEqual(initial.Monitor.Members, expected) {
 		t.Fatal("admitted MON members disagree with the independent native map", initial)
 	}
 	before := dials.Load()
@@ -67,7 +67,7 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 		if !reflect.DeepEqual(state.Monitor.Members, expected) || state.Manager.Ready {
 			t.Fatal("local membership snapshot lost its map or opened a lazy MGR", state)
 		}
-		state.Monitor.Members[0] = cephmsgr.MonitorMember{Name: "caller-owned", Rank: 99}
+		state.Monitor.Members[0] = control.MonitorMember{Name: "caller-owned", Rank: 99}
 		state.Monitor.Members[1].Name = "changed"
 		state.Monitor.Members[2].Rank = 42
 	}
@@ -77,12 +77,12 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 	// Select the target directly from the public snapshot, without asking the
 	// Go client to execute or parse a separate MON command for its membership.
 	member := c.Snapshot().Monitor.Members[1]
-	result, err := c.MonTellTo(ctx, member.Name, cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
+	result, err := c.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
 	var status namedMonStatus
-	if err != nil || json.Unmarshal(result.Data, &status) != nil || result.Code != 0 || status.Name != member.Name || status.Rank != member.Rank || status.Map.FSID != initial.FSID {
+	if err != nil || json.Unmarshal(result.Data, &status) != nil || result.Code != 0 || status.Name != member.Name || status.Rank != member.Rank || status.Map.FSID != initial.FSID.String() {
 		t.Fatal("snapshot-selected named MON disagrees with native membership", member, result.Code, err, status)
 	}
-	renewed := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	renewed := waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Monitor.Ready && state.AuthTicket.Expires.After(initial.AuthTicket.Expires) && state.MgrTicket.Expires.After(initial.MgrTicket.Expires)
 	})
 	if !reflect.DeepEqual(renewed.Monitor.Members, expected) || renewed.GlobalID != initial.GlobalID || renewed.Manager.Ready || renewed.AuthRejection != nil {

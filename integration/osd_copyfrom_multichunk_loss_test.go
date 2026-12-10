@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,9 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A primary lost between the chunks of a multi-chunk COPY_FROM or
@@ -104,30 +104,30 @@ type copyChunkSetting struct {
 
 // copyChunkRestored requires the native effective readback, not just the
 // oracle's summary flag. A missing/failed observation cannot establish cleanup.
-func copyChunkRestored(s copyChunkSetting, osd int32) bool {
-	return s.OSD == osd && s.Action == "restore" && s.Restored && !s.Claimed && len(s.Failures) == 0 && s.Prior > multiChunkLimit && s.Value == s.Prior
+func copyChunkRestored(s copyChunkSetting, osdID int32) bool {
+	return s.OSD == osdID && s.Action == "restore" && s.Restored && !s.Claimed && len(s.Failures) == 0 && s.Prior > multiChunkLimit && s.Value == s.Prior
 }
 
 // copyStagingShard is the shard osd holds of route's PG: its index in the
 // acting set of an erasure-coded route without pg_temp, -1 for a replicated
 // route, and an error when osd holds none.
-func copyStagingShard(route osdFixtureOracle, osd int32) (int, error) {
+func copyStagingShard(route osdFixtureOracle, osdID int32) (int, error) {
 	if route.Shard < 0 {
 		return -1, nil
 	}
-	shard := slices.Index(route.Acting, osd)
+	shard := slices.Index(route.Acting, osdID)
 	if route.PGTemp || shard < 0 {
-		return -1, fmt.Errorf("osd.%d holds no shard of %s by its acting set %v (pg_temp %t)", osd, route.PGID, route.Acting, route.PGTemp)
+		return -1, fmt.Errorf("osd.%d holds no shard of %s by its acting set %v (pg_temp %t)", osdID, route.PGID, route.Acting, route.PGTemp)
 	}
 	return shard, nil
 }
 
 // copyStaging lists route's PG collection on one OSD: the collection of the
 // shard that OSD holds of an erasure-coded PG.
-func copyStaging(t *testing.T, ctx context.Context, osd int32, route osdFixtureOracle) copyStagingSnapshot {
+func copyStaging(t *testing.T, ctx context.Context, osdID int32, route osdFixtureOracle) copyStagingSnapshot {
 	t.Helper()
-	in := map[string]any{"osd": osd, "pgid": route.PGID}
-	shard, err := copyStagingShard(route, osd)
+	in := map[string]any{"osd": osdID, "pgid": route.PGID}
+	shard, err := copyStagingShard(route, osdID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +142,12 @@ func copyStaging(t *testing.T, ctx context.Context, osd int32, route osdFixtureO
 }
 
 // copyChunk runs one copychunk action on one OSD.
-func copyChunk(t *testing.T, ctx context.Context, osd int32, action string) copyChunkSetting {
+func copyChunk(t *testing.T, ctx context.Context, osdID int32, action string) copyChunkSetting {
 	t.Helper()
 	var result struct {
 		Setting copyChunkSetting `json:"copy_chunk"`
 	}
-	nativePoolResult(t, ctx, "copychunk", map[string]any{"osd": osd, "action": action}, &result)
+	nativePoolResult(t, ctx, "copychunk", map[string]any{"osd": osdID, "action": action}, &result)
 	return result.Setting
 }
 
@@ -168,9 +168,9 @@ func copyTempPrefix(pool int64) string { return "#" + strconv.FormatInt(-2-pool,
 // and deep_scrub_<pg>) are not counted; every other temporary object is
 // refused. It returns the one temporary object without the shard, so the
 // listings of every shard of one PG name it alike.
-func checkCopyTemp(s copyStagingSnapshot, osd int32, route osdFixtureOracle, want int) (string, error) {
+func checkCopyTemp(s copyStagingSnapshot, osdID int32, route osdFixtureOracle, want int) (string, error) {
 	pgid, prefix, owner, own := route.PGID, copyTempPrefix(route.Pool), route.PGID, route.PGID
-	shard, err := copyStagingShard(route, osd)
+	shard, err := copyStagingShard(route, osdID)
 	if err != nil {
 		return "", err
 	}
@@ -181,8 +181,8 @@ func checkCopyTemp(s copyStagingSnapshot, osd int32, route osdFixtureOracle, wan
 		owner = fmt.Sprintf("%ss%d", pgid, route.Shard)
 		own = fmt.Sprintf("%ss%d", pgid, shard)
 	}
-	if !s.Complete || len(s.Failures) != 0 || s.OSD != osd || s.PGID != pgid || s.Shard != shard || s.Collection != collection || s.Objects == 0 || s.Objects >= s.Max {
-		return "", fmt.Errorf("the listing of %s on osd.%d is not complete: osd.%d %s shard %d %d/%d objects %q", collection, osd, s.OSD, s.Collection, s.Shard, s.Objects, s.Max, s.Failures)
+	if !s.Complete || len(s.Failures) != 0 || s.OSD != osdID || s.PGID != pgid || s.Shard != shard || s.Collection != collection || s.Objects == 0 || s.Objects >= s.Max {
+		return "", fmt.Errorf("the listing of %s on osd.%d is not complete: osd.%d %s shard %d %d/%d objects %q", collection, osdID, s.OSD, s.Collection, s.Shard, s.Objects, s.Max, s.Failures)
 	}
 	var staged []string
 	for _, entry := range s.Temp {
@@ -190,12 +190,12 @@ func checkCopyTemp(s copyStagingSnapshot, osd int32, route osdFixtureOracle, wan
 			continue
 		}
 		if !strings.HasPrefix(entry, prefix) || !strings.Contains(entry, ":::temp_"+owner+"_0_") || !strings.HasSuffix(entry, ":head#") {
-			return "", fmt.Errorf("osd.%d lists a temporary object %q that is not a copy staging object of %s", osd, entry, owner)
+			return "", fmt.Errorf("osd.%d lists a temporary object %q that is not a copy staging object of %s", osdID, entry, owner)
 		}
 		staged = append(staged, entry)
 	}
 	if len(staged) != want {
-		return "", fmt.Errorf("osd.%d lists %d temporary objects in %s (want %d): %q", osd, len(staged), pgid, want, s.Temp)
+		return "", fmt.Errorf("osd.%d lists %d temporary objects in %s (want %d): %q", osdID, len(staged), pgid, want, s.Temp)
 	}
 	if want == 0 {
 		return "", nil
@@ -491,8 +491,8 @@ func copyChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery
 	if seeded.Code != 0 || seeded.Version == 0 || firstSource.Version != first.UserVersion {
 		t.Fatal("native destination seed", seeded.Code)
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("before the copy:", err)
 		}
 	}
@@ -515,11 +515,11 @@ func copyChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery
 	}
 	// The restarted OSD cleared every temporary object when it started; the
 	// others removed theirs at the interval change or the final rename.
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 }
 
@@ -531,9 +531,9 @@ func (r *copyPrimaryChangeRun) separatePrimaries() (int32, int32) {
 	t.Helper()
 	primary, sourcePrimary := r.dstRoute.ID, r.separateSource()
 	var paused int32 = -1
-	for _, osd := range r.dstRoute.Acting {
-		if osd != primary && osd != sourcePrimary {
-			paused = osd
+	for _, osdID := range r.dstRoute.Acting {
+		if osdID != primary && osdID != sourcePrimary {
+			paused = osdID
 		}
 	}
 	if paused < 0 || len(r.srcRoute.Acting) != 3 || !slices.Contains(r.srcRoute.Acting, paused) || !slices.Contains(r.dstRoute.Acting, sourcePrimary) {
@@ -573,11 +573,11 @@ func (r *copyPrimaryChangeRun) separateSource() int32 {
 
 // copyChunkHold is the state of a copy held between its chunks.
 type copyChunkHold struct {
-	o      *cephmsgr.OSDConnection
+	o      *osd.Connection
 	done   chan copyChunkOutcome
 	route  osdFixtureOracle
 	source osdFixtureOracle
-	write  cephmsgr.OSDReply
+	write  osd.Reply
 	op     opsInFlightOp
 	read   objecterRequestsOp
 	first  objecterRequestsOp
@@ -589,7 +589,7 @@ type copyChunkHold struct {
 }
 
 type copyChunkOutcome struct {
-	reply cephmsgr.OSDReply
+	reply osd.Reply
 	err   error
 }
 
@@ -608,7 +608,7 @@ func (h *copyChunkHold) pending(t *testing.T, stage string) {
 // copy-get sent, sets pause and sees that copy-get paused after its send,
 // resumes the third OSD, and waits for the barrier of the second chunk and
 // the temporary object on all three OSDs.
-func (r *copyPrimaryChangeRun) holdBetweenChunks(code cephmsgr.OSDOpcode, route, source osdFixtureOracle, paused int32, data []byte, receipt *copyChunkLossReceipt) *copyChunkHold {
+func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source osdFixtureOracle, paused int32, data []byte, receipt *copyChunkLossReceipt) *copyChunkHold {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	h := &copyChunkHold{done: make(chan copyChunkOutcome, 1), route: route, source: source, max: multiChunkLimit}
@@ -616,9 +616,9 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code cephmsgr.OSDOpcode, route,
 	defer writer.Close()
 	h.o = mutationConnection(t, r.client, ctx, route)
 	t.Cleanup(func() { h.o.Close() })
-	write := r.pools.request(source, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}})
-	write.ClientIncarnation, write.ModificationTime = copyPrimaryWriteIncarnation, cephmsgr.OSDTime{Seconds: 1700009050}
+	write := r.pools.request(source, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}})
+	write.ClientIncarnation, write.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: 1700009050}
 	written := make(chan copyChunkOutcome, 1)
 
 	frozen := time.Now()
@@ -698,7 +698,7 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code cephmsgr.OSDOpcode, route,
 	case <-time.After(60 * time.Second):
 		t.Fatal("the held source write was not answered after the replica resumed")
 	}
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || got.reply.Transaction != writeOp.TID || got.reply.UserVersion == 0 {
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != writeOp.TID || got.reply.UserVersion == 0 {
 		t.Fatalf("held source write (tracker tid %d): err=%v code=%d flags=%#x tid=%d", writeOp.TID, got.err, got.reply.Code, got.reply.Flags, got.reply.Transaction)
 	}
 	h.write = got.reply
@@ -720,17 +720,17 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code cephmsgr.OSDOpcode, route,
 	}
 	// The chunk's write is replicated asynchronously; the hold keeps the
 	// copy from going further, so the listings converge on one object.
-	for _, osd := range route.Acting {
+	for _, osdID := range route.Acting {
 		for deadline := time.Now().Add(30 * time.Second); ; {
-			s := copyStaging(t, ctx, osd, route)
-			temp, err := checkCopyTemp(s, osd, route, 1)
+			s := copyStaging(t, ctx, osdID, route)
+			temp, err := checkCopyTemp(s, osdID, route, 1)
 			if err == nil && (h.temp == "" || temp == h.temp) {
 				h.temp = temp
 				receipt.StagingSHA256 = append(receipt.StagingSHA256, s.SHA256)
 				break
 			}
 			if err == nil {
-				err = fmt.Errorf("osd.%d lists %q, osd.%d %q", osd, temp, route.ID, h.temp)
+				err = fmt.Errorf("osd.%d lists %q, osd.%d %q", osdID, temp, route.ID, h.temp)
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("the staged chunk is not listed on every OSD:", err)
@@ -747,7 +747,7 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code cephmsgr.OSDOpcode, route,
 
 // recordReply keeps the raw aggregate and per-op results of the reply that
 // answered the copy.
-func (receipt *copyChunkLossReceipt) recordReply(reply cephmsgr.OSDReply) {
+func (receipt *copyChunkLossReceipt) recordReply(reply osd.Reply) {
 	receipt.Reply.Code, receipt.Reply.TID, receipt.Reply.Attempt = reply.Code, reply.Transaction, reply.RetryAttempt
 	receipt.Reply.Flags, receipt.Reply.UserVersion, receipt.Reply.Replay, receipt.Reply.Front = uint32(reply.Flags), reply.UserVersion, replayVersion(reply), len(reply.RawFront)
 	receipt.Reply.OpResults = nil
@@ -758,10 +758,10 @@ func (receipt *copyChunkLossReceipt) recordReply(reply cephmsgr.OSDReply) {
 
 // waitTempRemoved polls one surviving OSD until its complete listing of the
 // destination PG holds no temporary object.
-func (r *copyPrimaryChangeRun) waitTempRemoved(osd int32, route osdFixtureOracle) {
+func (r *copyPrimaryChangeRun) waitTempRemoved(osdID int32, route osdFixtureOracle) {
 	r.t.Helper()
 	for deadline := time.Now().Add(60 * time.Second); ; {
-		_, err := checkCopyTemp(copyStaging(r.t, r.ctx, osd, route), osd, route, 0)
+		_, err := checkCopyTemp(copyStaging(r.t, r.ctx, osdID, route), osdID, route, 0)
 		if err == nil {
 			return
 		}
@@ -786,7 +786,7 @@ func (r *copyPrimaryChangeRun) observeWritten(h *copyChunkHold, data []byte) nat
 // loseDestinationBetweenChunks SIGKILLs the destination primary at the
 // barrier and checks the unknown outcome, the kept seed, the temporary
 // object's removal on the survivors and one explicit resubmission.
-func (r *copyPrimaryChangeRun) loseDestinationBetweenChunks(h *copyChunkHold, code cephmsgr.OSDOpcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) loseDestinationBetweenChunks(h *copyChunkHold, code osd.Opcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
 	r.t.Helper()
 	receipt.KillExit = r.recovery.kill(r.t, r.ctx, h.route.ID)
 	r.settleDestinationLoss(h, code, seeded, copyKey, writeKey, data, receipt)
@@ -795,7 +795,7 @@ func (r *copyPrimaryChangeRun) loseDestinationBetweenChunks(h *copyChunkHold, co
 // settleDestinationLoss checks what a destination primary SIGKILLed while
 // it held the copy left: the unknown outcome, the kept seed, the temporary
 // object's removal on the survivors and one explicit resubmission.
-func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code cephmsgr.OSDOpcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code osd.Opcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	primary := h.route.ID
@@ -805,7 +805,7 @@ func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code ceph
 	case <-time.After(60 * time.Second):
 		t.Fatal("the copy's wait did not end after its primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != h.op.TID || lost.reply.Submission.GlobalID != r.gid ||
 		lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != h.route.Epoch {
 		t.Fatalf("lost copy metadata (barrier tid %d): %+v %v", h.op.TID, lost.reply, lost.err)
@@ -825,10 +825,10 @@ func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code ceph
 	if moved.PGTemp && h.route.Shard >= 0 {
 		listing = h.route
 	}
-	for _, osd := range h.route.Acting {
-		if osd != primary {
-			r.waitTempRemoved(osd, listing)
-			receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range h.route.Acting {
+		if osdID != primary {
+			r.waitTempRemoved(osdID, listing)
+			receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 		}
 	}
 	r.recovery.clearPauseReads(t, ctx)
@@ -943,13 +943,13 @@ func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, 
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	for _, osd := range now.Acting {
+	for _, osdID := range now.Acting {
 		// An erasure-coded PG keeps the lost shard's position empty.
-		if osd == crushItemNone {
+		if osdID == crushItemNone {
 			continue
 		}
-		r.waitTempRemoved(osd, now)
-		receipt.TempRemoved = append(receipt.TempRemoved, osd)
+		r.waitTempRemoved(osdID, now)
+		receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 	}
 	return now
 }
@@ -968,7 +968,7 @@ func (r *copyPrimaryChangeRun) finishCopyAfterReplicaLoss(h *copyChunkHold, now 
 	receipt.recordReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != h.write.UserVersion {
 		t.Fatalf("the restarted copy was not answered once for the held write: %+v %v", receipt.Reply, got.err)
 	}
@@ -1058,8 +1058,8 @@ func TestCopyFromMultiChunkLossJudgements(t *testing.T) {
 		},
 	} {
 		s := listing
-		osd, want := edit(&s)
-		if _, err := checkCopyTemp(s, osd, route, want); err == nil {
+		osdID, want := edit(&s)
+		if _, err := checkCopyTemp(s, osdID, route, want); err == nil {
 			t.Error("staging accepted:", name)
 		}
 	}
@@ -1113,8 +1113,8 @@ func TestCopyFromMultiChunkLossJudgements(t *testing.T) {
 	} {
 		s, r := shardListing, ec
 		r.Acting = slices.Clone(ec.Acting)
-		osd := edit(&s, &r)
-		if _, err := checkCopyTemp(s, osd, r, 1); err == nil {
+		osdID := edit(&s, &r)
+		if _, err := checkCopyTemp(s, osdID, r, 1); err == nil {
 			t.Error("EC staging accepted:", name)
 		}
 	}

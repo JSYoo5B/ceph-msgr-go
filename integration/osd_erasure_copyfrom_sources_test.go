@@ -6,15 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from an optimized erasure-coded
@@ -124,7 +124,7 @@ func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range data {
 		data[i] = byte(i*41 + i>>8 + 13)
 	}
-	write := r.writeSourceHead("source write", 1700009600, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009600, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -141,9 +141,9 @@ func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, reco
 	receipt.BarrierReqid, receipt.HeldChunk, receipt.Temporary = h.op.Reqid, h.read.OSDOps, h.temp
 
 	want, user := int32(0), copied.Version
-	var changed cephmsgr.OSDReply
+	var changed osd.Reply
 	if cell.changed {
-		changed = r.writeSourceHead("head write between chunks", 1700009620, []byte("EC source changed between chunks"), []byte{4}, cephmsgr.OSDSnapContext{})
+		changed = r.writeSourceHead("head write between chunks", 1700009620, []byte("EC source changed between chunks"), []byte{4}, osd.SnapContext{})
 		receipt.MutationUser = changed.UserVersion
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: changed.Transaction})
 		if changed.UserVersion <= copied.Version {
@@ -211,11 +211,11 @@ const copyHeldBlockerIncarnation = 35
 // OSD and the shard it holds.
 func copyErasureLostShard(dst, src osdFixtureOracle) (int32, int, error) {
 	pick := -1
-	for shard, osd := range dst.Acting {
-		if osd == dst.ID || osd == src.ID || osd == crushItemNone {
+	for shard, osdID := range dst.Acting {
+		if osdID == dst.ID || osdID == src.ID || osdID == crushItemNone {
 			continue
 		}
-		if pick < 0 || slices.Contains(src.Acting, dst.Acting[pick]) && !slices.Contains(src.Acting, osd) {
+		if pick < 0 || slices.Contains(src.Acting, dst.Acting[pick]) && !slices.Contains(src.Acting, osdID) {
 			pick = shard
 		}
 	}
@@ -348,7 +348,7 @@ func copyErasureChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, r
 	for i := range data {
 		data[i] = byte(i*43 + i>>7 + 17)
 	}
-	write := r.writeSourceHead("source write", 1700009700, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009700, data, []byte{9, 0xfe}, osd.SnapContext{})
 	receipt.SourceBytes, receipt.SourceUser = len(data), write.UserVersion
 
 	route, src := r.placeForCopy()
@@ -371,11 +371,11 @@ func copyErasureChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, r
 	}
 	// The restarted OSD cleared every temporary object when it started; the
 	// others removed theirs at the interval change or the final rename.
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 }
 
@@ -406,16 +406,16 @@ func TestCopyFromErasureSourceJudgements(t *testing.T) {
 		{osdFixtureOracle{Acting: []int32{2, 3, 0}, ID: 2}, 0, 1},
 		{osdFixtureOracle{Acting: []int32{0, 3, 2}, ID: 0}, 2, 2},
 	} {
-		osd, shard, err := copyErasureLostShard(dst, c.src)
-		if err != nil || osd != c.osd || shard != c.shard {
-			t.Errorf("lost shard for source %v: osd.%d shard %d (%v); want osd.%d shard %d", c.src.Acting, osd, shard, err, c.osd, c.shard)
+		osdID, shard, err := copyErasureLostShard(dst, c.src)
+		if err != nil || osdID != c.osd || shard != c.shard {
+			t.Errorf("lost shard for source %v: osd.%d shard %d (%v); want osd.%d shard %d", c.src.Acting, osdID, shard, err, c.osd, c.shard)
 		}
 	}
 	if _, _, err := copyErasureLostShard(osdFixtureOracle{Acting: []int32{1, 0}, ID: 1}, osdFixtureOracle{ID: 0}); err == nil {
 		t.Error("a shard was picked where only the two primaries hold the PG")
 	}
-	if osd, _, err := copyErasureLostShard(osdFixtureOracle{Acting: []int32{1, crushItemNone, 2}, ID: 1}, osdFixtureOracle{ID: 0}); err != nil || osd != 2 {
-		t.Error("an empty position was picked", osd, err)
+	if osdID, _, err := copyErasureLostShard(osdFixtureOracle{Acting: []int32{1, crushItemNone, 2}, ID: 1}, osdFixtureOracle{ID: 0}); err != nil || osdID != 2 {
+		t.Error("an empty position was picked", osdID, err)
 	}
 
 	// The held final transaction: the source read is complete, the client op
@@ -625,7 +625,7 @@ type copyErasureHold struct {
 	r       *copyPrimaryChangeRun
 	h       *copyChunkHold
 	held    *copyHeldCommit
-	request cephmsgr.OSDRequest
+	request osd.Request
 	// primary is the destination primary and frozen the OSD of shard 1.
 	primary, frozen int32
 	seeded          nativeXattrSnapshot
@@ -633,9 +633,9 @@ type copyErasureHold struct {
 	blockerSeed     nativeXattrSnapshot
 	// blockerWrite is the 16-byte write held behind the frozen shard, sent
 	// on blockerConn; its outcome arrives on blocked.
-	blockerWrite cephmsgr.OSDOperation
+	blockerWrite osd.Operation
 	blockerAt    osdFixtureOracle
-	blockerConn  *cephmsgr.OSDConnection
+	blockerConn  *osd.Connection
 	blocked      chan copyChunkOutcome
 	// start is when the frozen OSD was paused; the fixture resumes it at
 	// thawDeadline. work bounds the hold's observations.
@@ -740,7 +740,7 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 	case <-time.After(60 * time.Second):
 		t.Fatal("the blocker's wait did not end after the primary was killed")
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyHeldBlockerIncarnation {
 		t.Fatalf("the blocker did not end as an unknown outcome: %+v %v", lost.reply, lost.err)
 	}
@@ -759,11 +759,11 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 	if !sameNative(after, e.blockerSeed) {
 		t.Fatalf("the held blocker write reached the blocker: %s; seed %s", nativeDigest(after), nativeDigest(e.blockerSeed))
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	return r, h, e.want
 }
@@ -827,7 +827,7 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	for i := range data {
 		data[i] = byte(i*53 + i>>7 + 23)
 	}
-	write := r.writeSourceHead("source write", 1700009800, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009800, data, []byte{9, 0xfe}, osd.SnapContext{})
 	receipt.SourceBytes, receipt.SourceUser = len(data), write.UserVersion
 	writeKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}
 	var want copySnapshotLossWant
@@ -864,9 +864,9 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	e.blockerAt = blockerAt
 	e.blockerConn = mutationConnection(t, r.client, ctx, blockerAt)
 	t.Cleanup(func() { e.blockerConn.Close() })
-	e.blockerWrite = cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
+	e.blockerWrite = osd.Operation{Code: osd.Write, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
 	blockerRequest := r.pools.request(blockerAt, e.blockerWrite)
-	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, cephmsgr.OSDTime{Seconds: 1700009810}
+	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, osd.Time{Seconds: 1700009810}
 	e.blocked = make(chan copyChunkOutcome, 1)
 	call, cancel := context.WithTimeout(ctx, 300*time.Second)
 	t.Cleanup(cancel)

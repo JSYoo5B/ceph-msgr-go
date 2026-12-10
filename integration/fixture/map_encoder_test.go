@@ -16,7 +16,7 @@ import (
 // their proof receipt tests admission; it does not generate a wire oracle in Go.
 func mdsMapEncoderReceipt(t *testing.T) (map[string]any, string) {
 	t.Helper()
-	base := "../../internal/mds/testdata/"
+	base := "../../internal/proto/mds/testdata/"
 	raw, err := os.ReadFile(base + "mds-map-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)

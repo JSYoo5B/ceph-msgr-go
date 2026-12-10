@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A PG command sent to an OSD outside the PG's acting set (the caller names
@@ -63,10 +64,10 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 
 	o := mutationConnection(t, c, ctx, osdFixtureOracle{ID: outside, Address: addresses[outside]})
 	defer o.Close()
-	pg := cephmsgr.OSDCommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
-	result, err := o.PGCommand(ctx, pg, cephmsgr.Command{JSON: []byte(query)})
-	var commandErr *cephmsgr.CommandError
-	var unknown *cephmsgr.OutcomeUnknownError
+	pg := osd.CommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
+	result, err := o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
+	var commandErr *ceph.CommandError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &commandErr) || errors.As(err, &unknown) || commandErr.Code >= 0 || result.Code != commandErr.Code || len(result.Data) != 0 {
 		t.Fatalf("PG %s at osd.%d outside its acting set %v: expected a known refusal: code %d %q: %v", pgid, outside, place.Acting, result.Code, result.Message, err)
 	}
@@ -76,7 +77,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 	if native.Code == result.Code && string(native.Message) != result.Message || native.Code != result.Code && !(result.Code == -11 && native.Code == -110) {
 		t.Fatalf("native command to osd.%d answered %d %q, Go %d %q", outside, native.Code, native.Message, result.Code, result.Message)
 	}
-	if again, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Submission.Transaction <= result.Submission.Transaction {
+	if again, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Submission.Transaction <= result.Submission.Transaction {
 		t.Fatal("session not usable after the refusal", err)
 	}
 }

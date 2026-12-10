@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Test-only consumer bookkeeping for interrupted OSD writeback (issue #10
@@ -35,9 +37,9 @@ const cephEBLOCKLISTED = -108
 
 // cephfsWriteOutcome classifies one object write.
 func cephfsWriteOutcome(e cephfsDataObjectIO, err error) string {
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	switch {
-	case err == nil && e.Code == 0 && e.ReplyFlags&cephmsgr.OSDReplyOnDisk != 0:
+	case err == nil && e.Code == 0 && e.ReplyFlags&osd.ReplyOnDisk != 0:
 		return cephfsWriteCompleted
 	case errors.As(err, &unknown):
 		return cephfsWriteUncertain
@@ -121,7 +123,7 @@ func (l *cephfsWritebackLedger) mayResend(i int) error {
 // wait and records each outcome. It stops at the first write that did not
 // complete, as the consumer then knows its writeback is interrupted.
 func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc cephmsgr.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) []string {
+	snapc osd.SnapContext, mtime mds.Time, trunc cephfsTrunc, wait time.Duration) []string {
 	d.wait = wait
 	defer func() { d.wait = 0 }()
 	var outcomes []string
@@ -133,9 +135,9 @@ func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, ino uin
 			spans = append(spans, [2]uint64{offset + b.Offset, b.Length})
 		}
 		size, seq := trunc.wire(layout, ext.ObjectNo)
-		reply, e, err := d.request(cephfsObjectName(ino, ext.ObjectNo), ext.ObjectNo, "write", cephmsgr.OSDRequest{
-			ModificationTime: cephmsgr.OSDTime{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds}, SnapContext: snapc,
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWrite, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}})
+		reply, e, err := d.request(cephfsObjectName(ino, ext.ObjectNo), ext.ObjectNo, "write", osd.Request{
+			ModificationTime: osd.Time{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds}, SnapContext: snapc,
+			Operations: []osd.Operation{{Code: osd.Write, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}})
 		outcome := cephfsWriteOutcome(e, err)
 		if outcome == cephfsWriteCompleted && (len(reply.Operations) != 1 || reply.Operations[0].Length != ext.Length) {
 			// A trimmed extent is not the data the consumer wrote.
@@ -258,12 +260,12 @@ func (a *cephfsCapAgent) finishBufferedWritebackLocked(ino uint64, d *cephfsDirt
 // buffered data. The latch keeps its outcome in Resolved; FILE_BUFFER stops
 // being used and check_caps runs, which releases a revoked Fb. The data is
 // not written and an uncertain extent stays uncertain.
-func (a *cephfsCapAgent) evictBuffered(ino uint64) (cephmsgr.MDSCaps, bool, error) {
+func (a *cephfsCapAgent) evictBuffered(ino uint64) (mds.Caps, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	d := a.dirty[ino]
 	if d == nil || d.Latch == nil || d.writing {
-		return cephmsgr.MDSCaps{}, false, fmt.Errorf("inode %d has no latched buffered data to evict", ino)
+		return mds.Caps{}, false, fmt.Errorf("inode %d has no latched buffered data to evict", ino)
 	}
 	l := *cloneCephFSWritebackLatch(d.Latch)
 	l.Decision, l.Decided = "evicted", time.Now()
@@ -272,7 +274,7 @@ func (a *cephfsCapAgent) evictBuffered(ino uint64) (cephmsgr.MDSCaps, bool, erro
 	d.Events = append(d.Events, cephfsDirtyEvent{At: l.Decided, Kind: "buffer-evicted", Note: fmt.Sprintf("explicit eviction of %s buffered data %v", l.Outcome, l.Extents)})
 	c := a.caps[ino]
 	if c == nil || c.CapID == 0 || c.Released {
-		return cephmsgr.MDSCaps{}, false, nil
+		return mds.Caps{}, false, nil
 	}
 	return a.checkCapsLocked(c, "latched buffered data evicted by explicit decision")
 }
@@ -323,7 +325,7 @@ func (a *cephfsCapAgent) latchedFiles() []uint64 {
 // bufferedWriteback returns a markDirty WriteBack that issues one file range
 // through the ledger and reports its per-extent outcomes when it stops.
 func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc cephmsgr.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) func() error {
+	snapc osd.SnapContext, mtime mds.Time, trunc cephfsTrunc, wait time.Duration) func() error {
 	return func() error {
 		out := l.writeback(d, phase, ino, layout, offset, data, snapc, mtime, trunc, wait)
 		if len(out) == 0 || slices.ContainsFunc(out, func(o string) bool { return o != cephfsWriteCompleted }) {
@@ -339,7 +341,7 @@ func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string,
 type cephfsRevokeWriteback struct {
 	Ino            uint64
 	Offset, Length uint64
-	Context        cephmsgr.OSDSnapContext
+	Context        osd.SnapContext
 	Trunc          cephfsTrunc
 	ImageA         []byte
 	Ledger         *cephfsWritebackLedger
@@ -352,10 +354,10 @@ type cephfsRevokeWriteback struct {
 // because the consumer carries no dirty metadata into the restart: the
 // writeback-fence recipe flushed only before the interruption, the
 // mixed-extent recipe only its completed prefix after it.
-func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, control *mdsCephFSDataControl, client *cephmsgr.Client, dials *recoveryDials,
-	oldConnection *cephmsgr.MDSConnection, oldSession *cephmsgr.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]cephmsgr.MDSSnapRealm,
+func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, control *mdsCephFSDataControl, client *control.Client, dials *recoveryDials,
+	oldConnection *mds.Connection, oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]mds.SnapRealm,
 	metadata map[string]string, io *cephfsDataIO, ino uint64, facts map[string]any,
-) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, cephmsgr.MDSTarget) {
+) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target) {
 	t.Helper()
 	request := func(action string, args ...string) nativeMDSCephFSDataReceipt {
 		t.Helper()
@@ -382,7 +384,7 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 	}
 	lost := oldSession.Status()
 	facts["lost"], facts["resume_error"] = lost, describeRecoveryError(oldSession.Err())
-	if lost.State != cephmsgr.MDSSessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
+	if lost.State != mds.SessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
 		t.Fatal("writeback session did not end with the restarted MDS's RESET", lost)
 	}
 	select {
@@ -419,7 +421,7 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 	}
 	reconnecting := time.Now()
 	caps, realmState, err := oldAgent.reconnectState(realms)
-	if err != nil || !slices.ContainsFunc(caps, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino == ino }) {
+	if err != nil || !slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino }) {
 		t.Fatal("writeback reconnect state", caps, err)
 	}
 	facts["reconnect_caps"], facts["reconnect_realms"] = caps, realmState
@@ -427,14 +429,14 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 		t.Fatal(err)
 	}
 	dials.allowMDS(next.Endpoint)
-	target := cephmsgr.MDSTarget{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := client.OpenMDS(ctx, target)
+	target := mds.Target{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
+	connection, err := mds.Open(ctx, client, target)
 	if err != nil {
 		t.Fatal("open writeback replacement MDS", err)
 	}
 	opening, stop := context.WithTimeout(ctx, 30*time.Second)
-	s, calls, err := connection.ReconnectSession(opening, oldSession, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState},
-		cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.ReconnectState{Caps: caps, Realms: realmState},
+		mds.SessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 	stop()
 	if err != nil || len(calls) != 0 || s.Status().ReconnectedFrom != lost.Generation || s.Status().GlobalID != identity.GlobalID {
 		t.Fatal("reconnect after interrupted writeback", err)
@@ -486,7 +488,7 @@ func (a *cephfsCapAgent) dirtyFlushesSince(ino uint64, since time.Time) []uint64
 }
 
 func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
-	ondisk := cephfsDataObjectIO{ReplyFlags: cephmsgr.OSDReplyOnDisk}
+	ondisk := cephfsDataObjectIO{ReplyFlags: osd.ReplyOnDisk}
 	for _, tc := range []struct {
 		e    cephfsDataObjectIO
 		err  error
@@ -495,9 +497,9 @@ func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
 		{ondisk, nil, cephfsWriteCompleted},
 		// A success without ONDISK is not a completed mutation.
 		{cephfsDataObjectIO{}, nil, cephfsWriteRefused},
-		{cephfsDataObjectIO{}, fmt.Errorf("write: %w", &cephmsgr.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain},
-		{cephfsDataObjectIO{OSDError: cephEBLOCKLISTED}, &cephmsgr.OSDError{Code: cephEBLOCKLISTED}, cephfsWriteFenced},
-		{cephfsDataObjectIO{OSDError: -28}, &cephmsgr.OSDError{Code: -28}, cephfsWriteRefused},
+		{cephfsDataObjectIO{}, fmt.Errorf("write: %w", &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain},
+		{cephfsDataObjectIO{OSDError: cephEBLOCKLISTED}, &osd.Error{Code: cephEBLOCKLISTED}, cephfsWriteFenced},
+		{cephfsDataObjectIO{OSDError: -28}, &osd.Error{Code: -28}, cephfsWriteRefused},
 		{cephfsDataObjectIO{}, errors.New("placement failed before transmission"), cephfsWriteRefused},
 	} {
 		if got := cephfsWriteOutcome(tc.e, tc.err); got != tc.want {

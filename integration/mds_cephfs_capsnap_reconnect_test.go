@@ -3,17 +3,17 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 func preparedCapSnapAgent(t *testing.T) (*cephfsCapAgent, *[]uint64) {
 	t.Helper()
 	a := newCephFSCapAgent(context.Background(), nil)
-	a.enableCapSnaps(map[uint64]cephmsgr.MDSSnapRealm{1: {Ino: 1, Seq: 4, Snaps: []uint64{4, 3, 2}, PriorParentSnaps: []uint64{1}}})
+	a.enableCapSnaps(map[uint64]mds.SnapRealm{1: {Ino: 1, Seq: 4, Snaps: []uint64{4, 3, 2}, PriorParentSnaps: []uint64{1}}})
 	a.barrier = 8
 	a.caps[17] = &cephfsCap{Ino: 17, CapID: 9, Realm: 1, MSeq: 5, Seq: 6, IssueSeq: 7,
 		Issued: cephCapFileWR, Implemented: cephCapFileWR | cephCapFileBuffer, Open: map[int]int{cephFileModeRDWR: 1}, FscryptAuth: []byte{11}, FscryptFile: []byte{12}}
@@ -21,9 +21,9 @@ func preparedCapSnapAgent(t *testing.T) (*cephfsCapAgent, *[]uint64) {
 	var writes []uint64
 	for _, follows := range []uint64{2, 3} {
 		key := cephfsFlushSnapKey{17, follows}
-		a.capSnaps[key] = &cephfsCapSnap{Ino: 17, Context: cephmsgr.OSDSnapContext{Sequence: follows, Snapshots: []uint64{follows}}, Buffered: true,
-			Caps: cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpFlushSnap, Ino: 17, Realm: 1, MigrateSeq: 5, Dirty: cephCapFileWR, SnapFollows: follows,
-				Size: follows * 10, MTime: cephmsgr.MDSTime{Seconds: uint32(follows * 100)}, SnapTrace: []byte{1}, Xattrs: []byte{2}, Flock: []byte{3}, InlineData: []byte{4}, FscryptAuth: []byte{5}, FscryptFile: []byte{6}},
+		a.capSnaps[key] = &cephfsCapSnap{Ino: 17, Context: osd.SnapContext{Sequence: follows, Snapshots: []uint64{follows}}, Buffered: true,
+			Caps: mds.Caps{Op: mds.CapOpFlushSnap, Ino: 17, Realm: 1, MigrateSeq: 5, Dirty: cephCapFileWR, SnapFollows: follows,
+				Size: follows * 10, MTime: mds.Time{Seconds: uint32(follows * 100)}, SnapTrace: []byte{1}, Xattrs: []byte{2}, Flock: []byte{3}, InlineData: []byte{4}, FscryptAuth: []byte{5}, FscryptFile: []byte{6}},
 			writeBack: func() error { writes = append(writes, follows); return nil }}
 	}
 	return a, &writes
@@ -84,7 +84,7 @@ func TestCephFSCapSnapReconnectCarriesStateBeforeACK(t *testing.T) {
 		t.Fatal("continuing agent aliases old mutable state")
 	}
 	// The exact expected ACKs are installed even before a consumer starts.
-	ack := cephmsgr.MDSCaps{Ino: 17, SnapFollows: 3, Dirty: cephCapFileWR}
+	ack := mds.Caps{Ino: 17, SnapFollows: 3, Dirty: cephCapFileWR}
 	if b.consumeFlushSnapLocked(&ack, 5, time.Now()) || !b.consumeFlushSnapLocked(&ack, 6, time.Now()) || len(b.flushSnaps) != 1 || len(a.flushSnaps) != 2 {
 		t.Fatal("new agent lost or aliased exact ACK expectations")
 	}
@@ -96,7 +96,7 @@ func TestCephFSCapSnapReconnectCarriesStateBeforeACK(t *testing.T) {
 func TestCephFSCapSnapReconnectUsesLatestRealmAndOldestFollows(t *testing.T) {
 	a, _ := preparedCapSnapAgent(t)
 	a.capSnaps[cephfsFlushSnapKey{17, 1}] = &cephfsCapSnap{Ino: 17, Acked: time.Now()}
-	stale := map[uint64]cephmsgr.MDSSnapRealm{1: {Ino: 1, Seq: 1, Parent: 99}}
+	stale := map[uint64]mds.SnapRealm{1: {Ino: 1, Seq: 1, Parent: 99}}
 	caps, realms, err := a.reconnectState(stale)
 	if err != nil || len(caps) != 1 || caps[0].SnapFollows != 2 || len(realms) != 1 || realms[0].Seq != 4 || realms[0].Parent != 0 {
 		t.Fatal("reconnect omitted pending follows or used stale realm", caps, realms, err)
@@ -114,7 +114,7 @@ func TestCephFSCapSnapPreparedFirstSendAndFailureBarrier(t *testing.T) {
 			a, writes := preparedCapSnapAgent(t)
 			calls := 0
 			failure := errors.New("uncertain metadata admission")
-			send := func(_ context.Context, m cephmsgr.MDSCaps, tid uint64) error {
+			send := func(_ context.Context, m mds.Caps, tid uint64) error {
 				calls++
 				if tid != uint64(4+calls) || m.SnapFollows != uint64(1+calls) || m.OldestFlushTID != 4 {
 					t.Fatal("send changed identity or order", m, tid)
@@ -147,7 +147,7 @@ func TestCephFSCapSnapDrainKeepsInterleavedFailureBarrier(t *testing.T) {
 	a, writes := preparedCapSnapAgent(t)
 	failure := errors.New("uncertain older cap send")
 	sends := 0
-	send := func(context.Context, cephmsgr.MDSCaps, uint64) error { sends++; return failure }
+	send := func(context.Context, mds.Caps, uint64) error { sends++; return failure }
 	for attempt := range 2 {
 		err := a.drainCapSnapsWith(17, send)
 		if err == nil || attempt == 0 && !errors.Is(err, failure) || sends != 1 || !reflect.DeepEqual(*writes, []uint64{2}) || a.capSnaps[cephfsFlushSnapKey{17, 3}].Transaction != 0 {
@@ -164,7 +164,7 @@ func TestCephFSCapSnapFirstSendUsesCurrentEnvelope(t *testing.T) {
 	b := newCephFSCapAgentFrom(context.Background(), nil, a)
 	b.caps[17].Realm, b.caps[17].MSeq, b.barrier = 33, 9, 10
 	calls := 0
-	if err := b.sendPreparedCapSnapsWith(17, func(_ context.Context, m cephmsgr.MDSCaps, tid uint64) error {
+	if err := b.sendPreparedCapSnapsWith(17, func(_ context.Context, m mds.Caps, tid uint64) error {
 		calls++
 		if m.Realm != 33 || m.MigrateSeq != 9 || m.OSDEpochBarrier != 10 || m.Seq != 0 || m.IssueSeq != 0 || m.CapID != 0 ||
 			tid != uint64(4+calls) || m.OldestFlushTID != 4 || m.SnapFollows != uint64(1+calls) || m.Size != uint64((1+calls)*10) {
@@ -189,14 +189,14 @@ func TestCephFSCapSnapUnpreparedWritebackSurvivesHandoff(t *testing.T) {
 	}
 }
 
-func capSnapReplayStatus() cephmsgr.MDSSessionStatus {
-	return cephmsgr.MDSSessionStatus{State: cephmsgr.MDSSessionOpen, Generation: 12, ReconnectedFrom: 11}
+func capSnapReplayStatus() mds.SessionStatus {
+	return mds.SessionStatus{State: mds.SessionOpen, Generation: 12, ReconnectedFrom: 11}
 }
 
 func admitCapSnapsForReplay(t *testing.T) (*cephfsCapAgent, *[]uint64) {
 	t.Helper()
 	a, writes := preparedCapSnapAgent(t)
-	if err := a.drainCapSnapsWith(17, func(context.Context, cephmsgr.MDSCaps, uint64) error { return nil }); err != nil {
+	if err := a.drainCapSnapsWith(17, func(context.Context, mds.Caps, uint64) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range a.capSnaps {
@@ -211,7 +211,7 @@ func TestCephFSCapSnapMixedResubmissionAndFirstSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstKey := cephfsFlushSnapKey{17, 2}
-	if err := a.sendPreparedCapSnap(firstKey, func(context.Context, cephmsgr.MDSCaps, uint64) error { return nil }); err != nil {
+	if err := a.sendPreparedCapSnap(firstKey, func(context.Context, mds.Caps, uint64) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.capSnaps[firstKey].SentGeneration = 11
@@ -219,7 +219,7 @@ func TestCephFSCapSnapMixedResubmissionAndFirstSend(t *testing.T) {
 	b := newCephFSCapAgentFrom(context.Background(), nil, a)
 	b.caps[17].Realm, b.caps[17].MSeq, b.barrier = 33, 8, 19
 	replays := 0
-	send := func(_ context.Context, m cephmsgr.MDSCaps, tid uint64) error {
+	send := func(_ context.Context, m mds.Caps, tid uint64) error {
 		replays++
 		want := cloneCephFSCaps(old.Caps)
 		want.Realm, want.MigrateSeq, want.OSDEpochBarrier = 33, 8, 19
@@ -244,7 +244,7 @@ func TestCephFSCapSnapMixedResubmissionAndFirstSend(t *testing.T) {
 		t.Fatal("explicit replay attempt evidence differs", attempt)
 	}
 	firstSends := 0
-	firstSend := func(_ context.Context, m cephmsgr.MDSCaps, tid uint64) error {
+	firstSend := func(_ context.Context, m mds.Caps, tid uint64) error {
 		firstSends++
 		if tid != 6 || m.SnapFollows != 3 {
 			t.Fatal("normal sender replayed A instead of first sending B", m, tid)
@@ -271,29 +271,29 @@ func TestCephFSCapSnapResubmissionPrevalidatesWholeChoice(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		tids []uint64
-		edit func(*cephfsCapAgent, *cephmsgr.MDSSessionStatus)
+		edit func(*cephfsCapAgent, *mds.SessionStatus)
 	}{
 		{name: "empty"},
 		{name: "duplicate", tids: []uint64{5, 5}},
 		{name: "reversed", tids: []uint64{6, 5}},
 		{name: "unknown-second", tids: []uint64{5, 99}},
-		{name: "unadmitted-second", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *cephmsgr.MDSSessionStatus) {
+		{name: "unadmitted-second", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *mds.SessionStatus) {
 			a.capSnaps[cephfsFlushSnapKey{17, 3}].Sent = time.Time{}
 		}},
-		{name: "acked-second", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *cephmsgr.MDSSessionStatus) {
+		{name: "acked-second", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *mds.SessionStatus) {
 			a.capSnaps[cephfsFlushSnapKey{17, 3}].Acked = time.Now()
 		}},
-		{name: "old-error", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *cephmsgr.MDSSessionStatus) {
+		{name: "old-error", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *mds.SessionStatus) {
 			a.capSnaps[cephfsFlushSnapKey{17, 3}].Error = "uncertain original admission"
 		}},
-		{name: "missing-expected", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *cephmsgr.MDSSessionStatus) { delete(a.flushSnaps, cephfsFlushSnapKey{17, 3}) }},
-		{name: "pending-data", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *cephmsgr.MDSSessionStatus) {
+		{name: "missing-expected", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *mds.SessionStatus) { delete(a.flushSnaps, cephfsFlushSnapKey{17, 3}) }},
+		{name: "pending-data", tids: []uint64{5, 6}, edit: func(a *cephfsCapAgent, _ *mds.SessionStatus) {
 			a.capSnaps[cephfsFlushSnapKey{17, 3}].Buffered = true
 		}},
-		{name: "not-open", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *cephmsgr.MDSSessionStatus) { s.State = cephmsgr.MDSSessionLost }},
-		{name: "not-reconnected", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *cephmsgr.MDSSessionStatus) { s.ReconnectedFrom = 0 }},
-		{name: "same-generation", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *cephmsgr.MDSSessionStatus) { s.Generation = 11 }},
-		{name: "wrong-predecessor", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *cephmsgr.MDSSessionStatus) { s.ReconnectedFrom = 10 }},
+		{name: "not-open", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *mds.SessionStatus) { s.State = mds.SessionLost }},
+		{name: "not-reconnected", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *mds.SessionStatus) { s.ReconnectedFrom = 0 }},
+		{name: "same-generation", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *mds.SessionStatus) { s.Generation = 11 }},
+		{name: "wrong-predecessor", tids: []uint64{5}, edit: func(_ *cephfsCapAgent, s *mds.SessionStatus) { s.ReconnectedFrom = 10 }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			a, writes := admitCapSnapsForReplay(t)
@@ -302,7 +302,7 @@ func TestCephFSCapSnapResubmissionPrevalidatesWholeChoice(t *testing.T) {
 				test.edit(a, &status)
 			}
 			calls := 0
-			err := a.resubmitCapSnapsWith(test.tids, status, func(context.Context, cephmsgr.MDSCaps, uint64) error { calls++; return nil })
+			err := a.resubmitCapSnapsWith(test.tids, status, func(context.Context, mds.Caps, uint64) error { calls++; return nil })
 			if err == nil || calls != 0 || len(*writes) != 2 {
 				t.Fatal("invalid choice admitted a prefix or data write", err, calls, writes)
 			}
@@ -319,7 +319,7 @@ func TestCephFSCapSnapResubmissionFailureBlocksAutomaticReplay(t *testing.T) {
 	a, writes := admitCapSnapsForReplay(t)
 	failure := errors.New("uncertain explicit resubmission")
 	calls := 0
-	send := func(context.Context, cephmsgr.MDSCaps, uint64) error { calls++; return failure }
+	send := func(context.Context, mds.Caps, uint64) error { calls++; return failure }
 	if err := a.resubmitCapSnapsWith([]uint64{5, 6}, capSnapReplayStatus(), send); !errors.Is(err, failure) || calls != 1 {
 		t.Fatal("failed prefix did not stop selected replay", err, calls)
 	}

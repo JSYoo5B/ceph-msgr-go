@@ -12,7 +12,7 @@ def product_graph():
     compression = {"Path": "github.com/klauspost/compress", "Version": "v1.18.7"}
     return [
         {"ImportPath": "runtime", "Standard": True},
-        {"ImportPath": "github.com/JSYoo5B/ceph-msgr-go/cephmsgr",
+        {"ImportPath": "github.com/JSYoo5B/ceph-msgr-go/daemon/mgr",
          "Module": {"Path": "github.com/JSYoo5B/ceph-msgr-go", "Main": True}},
         {"ImportPath": "github.com/klauspost/compress/snappy", "Module": compression},
         {"ImportPath": "github.com/klauspost/compress/zstd", "Module": compression},

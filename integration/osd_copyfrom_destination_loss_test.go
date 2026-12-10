@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"path/filepath"
 	"reflect"
@@ -18,9 +21,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Destination primary loss after a COPY_FROM or COPY_FROM2 finished reading
@@ -131,8 +131,8 @@ func copyStagedEvents(op opsInFlightOp, replicas []int32, commits int) error {
 	sorted := slices.Clone(replicas)
 	slices.Sort(sorted)
 	names := make([]string, len(sorted))
-	for i, osd := range sorted {
-		names[i] = strconv.Itoa(int(osd))
+	for i, osdID := range sorted {
+		names[i] = strconv.Itoa(int(osdID))
 	}
 	want := "waiting for subops from " + strings.Join(names, ",")
 	sent, local, received := -1, -1, 0
@@ -181,7 +181,7 @@ func checkCopyStaged(ops opsInFlightSnapshot, objecter objecterRequestsSnapshot,
 	if len(objecter.Ops) != 0 {
 		return op, fmt.Errorf("the objecter still holds %d ops of the source: %+v", len(objecter.Ops), objecter.Ops)
 	}
-	replicas := slices.DeleteFunc(slices.Clone(route.Acting), func(osd int32) bool { return osd == route.ID })
+	replicas := slices.DeleteFunc(slices.Clone(route.Acting), func(osdID int32) bool { return osdID == route.ID })
 	if len(replicas) != len(route.Acting)-1 || len(replicas) == 0 {
 		return op, fmt.Errorf("acting set %v does not hold primary osd.%d once with replicas", route.Acting, route.ID)
 	}
@@ -192,7 +192,7 @@ func checkCopyStaged(ops opsInFlightSnapshot, objecter objecterRequestsSnapshot,
 // without replica commits, otherwise one that is not the source's primary,
 // whose source read must still be served.
 func copyLossFrozen(acting []int32, primary, sourcePrimary int32, commits int) ([]int32, error) {
-	replicas := slices.DeleteFunc(slices.Clone(acting), func(osd int32) bool { return osd == primary })
+	replicas := slices.DeleteFunc(slices.Clone(acting), func(osdID int32) bool { return osdID == primary })
 	if len(replicas) != 2 || len(acting) != 3 {
 		return nil, fmt.Errorf("acting set %v is not a primary osd.%d with two replicas", acting, primary)
 	}
@@ -202,9 +202,9 @@ func copyLossFrozen(acting []int32, primary, sourcePrimary int32, commits int) (
 		}
 		return replicas, nil
 	}
-	for _, osd := range replicas {
-		if osd != sourcePrimary {
-			return []int32{osd}, nil
+	for _, osdID := range replicas {
+		if osdID != sourcePrimary {
+			return []int32{osdID}, nil
 		}
 	}
 	return nil, fmt.Errorf("no replica of %v outside source primary osd.%d", replicas, sourcePrimary)
@@ -325,13 +325,13 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	// Every frozen replica has its own lease, all with one deadline; the
 	// fixture resumes each by it also while a snapshot below is still
 	// outstanding.
-	for _, osd := range frozen {
-		recovery.freeze(t, work, osd, thawDeadline)
+	for _, osdID := range frozen {
+		recovery.freeze(t, work, osdID, thawDeadline)
 	}
 	call, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	type outcome struct {
-		reply cephmsgr.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan outcome, 1)
@@ -378,7 +378,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	case <-work.Done():
 		t.Fatal("pause budget expired waiting for the unknown outcome", work.Err())
 	}
-	var unknown *cephmsgr.OutcomeUnknownError
+	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(lost.err, &unknown) || lost.reply.Transaction != 0 || lost.reply.Submission.Transaction != staged.TID ||
 		lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != route.Epoch {
 		t.Fatalf("lost copy metadata (barrier tid %d): %+v %v", staged.TID, lost.reply, lost.err)
@@ -388,9 +388,9 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	if !time.Now().Before(workDeadline) {
 		t.Fatal("pause budget expired before thaw")
 	}
-	for _, osd := range frozen {
-		if err := recovery.thaw(osd); err != nil {
-			t.Fatalf("resume osd.%d within the pause budget: %v", osd, err)
+	for _, osdID := range frozen {
+		if err := recovery.thaw(osdID); err != nil {
+			t.Fatalf("resume osd.%d within the pause budget: %v", osdID, err)
 		}
 	}
 	receipt.PausedFor = time.Since(paused).Round(10 * time.Millisecond).String()

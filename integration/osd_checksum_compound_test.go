@@ -8,14 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 var checksumCompoundBinary = []byte{0, 255, 67, 72, 75, 0, 128, 13, 10, 17, 34, 51, 68, 85, 102, 119}
@@ -142,38 +142,38 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	checksum := func(kind uint8, offset, length uint64, chunk uint32, seed uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDChecksum, Offset: offset, Length: length, Checksum: cephmsgr.OSDChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}}
+	checksum := func(kind uint8, offset, length uint64, chunk uint32, seed uint64) osd.Operation {
+		return osd.Operation{Code: osd.Checksum, Offset: offset, Length: length, Checksum: osd.ChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}}
 	}
-	read := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: offset, Length: length}
+	read := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.Read, Offset: offset, Length: length}
 	}
-	stat := cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}
-	assertion := cephmsgr.OSDOperation{Code: cephmsgr.OSDAssertVersion, Version: owned.State.Version + 1}
+	stat := osd.Operation{Code: osd.Stat}
+	assertion := osd.Operation{Code: osd.AssertVersion, Version: owned.State.Version + 1}
 	good := append([]byte(nil), checksumCompoundBinary[:4]...)
 	bad := append([]byte(nil), good...)
 	bad[2] ^= 255
-	cmp := func(data []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareExtent, Length: uint64(len(data)), Data: data}
+	cmp := func(data []byte) osd.Operation {
+		return osd.Operation{Code: osd.CompareExtent, Length: uint64(len(data)), Data: data}
 	}
 	cases := []struct {
 		name    string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.Operation
 		code    int32
 		failure int
 	}{
-		{"mixed", []cephmsgr.OSDOperation{checksum(2, 0, 8, 4, 0x1234), stat, read(4, 8), checksum(1, 0, 16, 0, 0xfedcba9876543210)}, 0, -1},
-		{"distinct-seeds", []cephmsgr.OSDOperation{checksum(0, 0, 8, 0, 0xffffffff), checksum(1, 8, 8, 4, 0x8000000000000001)}, 0, -1},
-		{"eof-prefix", []cephmsgr.OSDOperation{checksum(2, 16, 8, 4, 1), read(0, 8), stat}, 0, -1},
-		{"trimmed", []cephmsgr.OSDOperation{checksum(2, 12, 8, 0, 7), stat}, 0, -1},
-		{"checksum-before-assert", []cephmsgr.OSDOperation{checksum(2, 0, 8, 4, 1), assertion, checksum(1, 0, 8, 0, 2), read(0, 4)}, -75, 1},
-		{"assert-first", []cephmsgr.OSDOperation{assertion, checksum(2, 0, 8, 0, 1), stat}, -75, 0},
-		{"unaligned-after-read", []cephmsgr.OSDOperation{read(0, 4), checksum(2, 12, 8, 8, 3), stat, checksum(0, 0, 8, 0, 4)}, -22, 1},
-		{"checksum-before-cmpext", []cephmsgr.OSDOperation{checksum(2, 0, 8, 0, 5), cmp(bad), stat}, -4097, 1},
-		{"cmpext-first", []cephmsgr.OSDOperation{cmp(good), checksum(1, 0, 8, 0, 6), read(8, 8)}, 0, -1},
-		{"missing", []cephmsgr.OSDOperation{stat, checksum(2, 0, 8, 0, 1), read(0, 4)}, -2, -2},
+		{"mixed", []osd.Operation{checksum(2, 0, 8, 4, 0x1234), stat, read(4, 8), checksum(1, 0, 16, 0, 0xfedcba9876543210)}, 0, -1},
+		{"distinct-seeds", []osd.Operation{checksum(0, 0, 8, 0, 0xffffffff), checksum(1, 8, 8, 4, 0x8000000000000001)}, 0, -1},
+		{"eof-prefix", []osd.Operation{checksum(2, 16, 8, 4, 1), read(0, 8), stat}, 0, -1},
+		{"trimmed", []osd.Operation{checksum(2, 12, 8, 0, 7), stat}, 0, -1},
+		{"checksum-before-assert", []osd.Operation{checksum(2, 0, 8, 4, 1), assertion, checksum(1, 0, 8, 0, 2), read(0, 4)}, -75, 1},
+		{"assert-first", []osd.Operation{assertion, checksum(2, 0, 8, 0, 1), stat}, -75, 0},
+		{"unaligned-after-read", []osd.Operation{read(0, 4), checksum(2, 12, 8, 8, 3), stat, checksum(0, 0, 8, 0, 4)}, -22, 1},
+		{"checksum-before-cmpext", []osd.Operation{checksum(2, 0, 8, 0, 5), cmp(bad), stat}, -4097, 1},
+		{"cmpext-first", []osd.Operation{cmp(good), checksum(1, 0, 8, 0, 6), read(8, 8)}, 0, -1},
+		{"missing", []osd.Operation{stat, checksum(2, 0, 8, 0, 1), read(0, 4)}, -2, -2},
 	}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
@@ -188,7 +188,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 			n, nativeEvidence := checksumCompoundNativeOnce(t, ctx, name, tc.name)
 			entry := map[string]any{"case": tc.name, "native": nativeEvidence}
 			facts = append(facts, entry)
-			if n.Aggregate != tc.code || n.FSID != client.Snapshot().FSID || !reflect.DeepEqual(n.Before, n.After) || !reflect.DeepEqual(n.MainBefore, n.MainAfter) || !reflect.DeepEqual(n.MainBefore, owned.State.nativeXattrSnapshot) || len(n.Operations) != len(tc.ops) {
+			if n.Aggregate != tc.code || n.FSID != client.Snapshot().FSID.String() || !reflect.DeepEqual(n.Before, n.After) || !reflect.DeepEqual(n.MainBefore, n.MainAfter) || !reflect.DeepEqual(n.MainBefore, owned.State.nativeXattrSnapshot) || len(n.Operations) != len(tc.ops) {
 				t.Fatal("native aggregate/immutable state differs", n.Aggregate, tc.code)
 			}
 			route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
@@ -209,8 +209,8 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 				text = err.Error()
 			}
 			entry["request"], entry["reply"], entry["error"], entry["route"] = request, reply, text, route
-			var unknown *cephmsgr.OutcomeUnknownError
-			var remote *cephmsgr.OSDError
+			var unknown *messenger.OutcomeUnknownError
+			var remote *osd.Error
 			if errors.As(err, &unknown) || reply.Code != tc.code || len(reply.Operations) != len(tc.ops) || tc.code < 0 && (!errors.As(err, &remote) || remote.Code != tc.code) || tc.code >= 0 && err != nil {
 				t.Fatal("known Go compound result differs", reply.Code, err)
 			}
@@ -242,21 +242,21 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 					t.Fatal("unexecuted/early ambiguous suffix contains output", i)
 				}
 				expectedCallback := got.Result
-				if input.Code == cephmsgr.OSDStat && suffix {
+				if input.Code == osd.Stat && suffix {
 					expectedCallback = -5
 				}
-				if input.Code == cephmsgr.OSDAssertVersion {
+				if input.Code == osd.AssertVersion {
 					if want.Request.Op != "assert" || want.Request.Version != input.Version || want.PrvalAvailable || want.Prval != nil {
 						t.Fatal("C ASSERT_VER does not expose a raw/per-op prval")
 					}
 				} else if !want.PrvalAvailable || want.Prval == nil || *want.Prval != expectedCallback {
 					t.Fatal("C convenience callback differs from bounded source expectation", i, want.Prval, expectedCallback)
 				}
-				if input.Code != cephmsgr.OSDStat && !bytes.Equal(got.Data, want.Data) {
+				if input.Code != osd.Stat && !bytes.Equal(got.Data, want.Data) {
 					t.Fatal("per-operation native buffer output differs", i)
 				}
 				switch input.Code {
-				case cephmsgr.OSDChecksum:
+				case osd.Checksum:
 					if want.Request.Op != "checksum" || want.Request.Type != input.Checksum.Type || want.Request.Seed != input.Checksum.Seed || want.Request.Offset != input.Offset || want.Request.Length != input.Length || want.Request.Chunk != input.Checksum.ChunkSize {
 						t.Fatal("native checksum inputs differ", i)
 					}
@@ -280,14 +280,14 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 							t.Fatal("checksum count consumed adjacent payload")
 						}
 					}
-				case cephmsgr.OSDRead:
+				case osd.Read:
 					if want.Request.Op != "read" || want.Request.Offset != input.Offset || want.Request.Length != input.Length || got.Offset != input.Offset || got.Length != input.Length {
 						t.Fatal("read extent differs", i)
 					}
 					if !suffix && (want.CountUnchanged || want.BytesRead != uint64(len(got.Data))) {
 						t.Fatal("C read byte-count not established", i)
 					}
-				case cephmsgr.OSDStat:
+				case osd.Stat:
 					if want.Request.Op != "stat" {
 						t.Fatal("native STAT request differs")
 					}
@@ -297,11 +297,11 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 					if !suffix && (len(got.Data) != 16 || binary.LittleEndian.Uint64(got.Data) != want.Size || binary.LittleEndian.Uint32(got.Data[8:]) != uint32(want.Seconds) || binary.LittleEndian.Uint32(got.Data[12:]) != uint32(want.Nanos)) {
 						t.Fatal("native STAT2 callback and raw stat payload differ")
 					}
-				case cephmsgr.OSDAssertVersion:
+				case osd.AssertVersion:
 					if got.Offset != 0 || got.Length != input.Version {
 						t.Fatal("ASSERT_VER reply union differs", i)
 					}
-				case cephmsgr.OSDCompareExtent:
+				case osd.CompareExtent:
 					if want.Request.Op != "cmpext" || want.Request.Offset != input.Offset || !bytes.Equal(want.Request.Data, input.Data) {
 						t.Fatal("native comparison guard differs")
 					}

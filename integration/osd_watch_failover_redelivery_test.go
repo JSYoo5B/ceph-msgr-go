@@ -3,13 +3,13 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The watched object's primary OSD is SIGKILLed. The registration is part of
@@ -46,11 +46,11 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
 	route := place()
-	old, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	old, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, _, err := old.WatchObject(ctx, osdObjectRequest(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	watch, _, err := old.WatchObject(ctx, osdObjectRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -76,17 +76,17 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 
 	options := integrationOptions(t)
 	options.EnableOSD = true
-	notifier, err := cephmsgr.Dial(ctx, options)
+	notifier, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer notifier.Close()
-	n, err := notifier.OpenOSD(ctx, cephmsgr.OSDTarget{ID: moved.ID, Address: moved.Address})
+	n, err := osd.Open(ctx, notifier, osd.Target{ID: moved.ID, Address: moved.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload, ack := []byte{0, 0xff, 'f', 'o'}, []byte{0, 'a', 'c', 'k', 'f'}
-	pending, _, err := n.NotifyObject(ctx, osdObjectRequest(moved), payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 20})
+	pending, _, err := n.NotifyObject(ctx, osdObjectRequest(moved), payload, osd.WatchOptions{TimeoutSeconds: 20})
 	if err != nil {
 		t.Fatal("notify to the new primary", err)
 	}
@@ -98,7 +98,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	}
 	stop()
 
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: moved.ID, Address: moved.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: moved.ID, Address: moved.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal("RECONNECT to the new primary", err)
 	}
 	event, err := current.Next(ctx)
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() {
+	if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() {
 		t.Fatal("the notification was not redelivered after RECONNECT to the new primary", event, err)
 	}
 	if _, err := current.Acknowledge(ctx, moved.Epoch, event, ack); err != nil {

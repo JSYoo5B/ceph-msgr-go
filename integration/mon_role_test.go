@@ -16,11 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // monRoleKeys is the test consumer's KeyServer: one throwaway key for
@@ -29,14 +35,14 @@ import (
 // knows none of them.
 type monRoleKeys struct {
 	mu       sync.Mutex
-	peerKey  cephmsgr.Key
+	peerKey  ceph.Key
 	ids      map[uint32]string
-	services map[uint32]cephmsgr.MonServiceSecret
-	rotating map[uint32][]cephmsgr.MonRotatingSecret
+	services map[uint32]mon.ServiceSecret
+	rotating map[uint32][]mon.RotatingSecret
 	nextID   uint64
 }
 
-func (k *monRoleKeys) StartSession(e cephmsgr.MonEntity, id uint64) (uint64, error) {
+func (k *monRoleKeys) StartSession(e ceph.EntityName, id uint64) (uint64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if id == 0 {
@@ -45,26 +51,26 @@ func (k *monRoleKeys) StartSession(e cephmsgr.MonEntity, id uint64) (uint64, err
 	}
 	return id, nil
 }
-func (k *monRoleKeys) Entity(e cephmsgr.MonEntity) (cephmsgr.MonEntitySecrets, bool) {
+func (k *monRoleKeys) Entity(e ceph.EntityName) (mon.EntitySecrets, bool) {
 	if id, ok := k.ids[e.Type]; !ok || id != e.ID {
-		return cephmsgr.MonEntitySecrets{}, false
+		return mon.EntitySecrets{}, false
 	}
-	return cephmsgr.MonEntitySecrets{Secret: k.peerKey}, true
+	return mon.EntitySecrets{Secret: k.peerKey}, true
 }
-func (k *monRoleKeys) UsedPendingKey(cephmsgr.MonEntity) {}
-func (k *monRoleKeys) ServiceSecret(service uint32) (cephmsgr.MonServiceSecret, bool) {
+func (k *monRoleKeys) UsedPendingKey(ceph.EntityName) {}
+func (k *monRoleKeys) ServiceSecret(service uint32) (mon.ServiceSecret, bool) {
 	s, ok := k.services[service]
 	return s, ok
 }
-func (k *monRoleKeys) ServiceSecretByID(service uint32, id uint64) (cephmsgr.Key, bool) {
+func (k *monRoleKeys) ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool) {
 	s, ok := k.services[service]
 	return s.Secret, ok && s.ID == id
 }
-func (k *monRoleKeys) Caps(e cephmsgr.MonEntity, service uint32) (bool, string, bool) {
+func (k *monRoleKeys) Caps(e ceph.EntityName, service uint32) (bool, string, bool) {
 	_, known := k.Entity(e)
 	return false, "allow *", known
 }
-func (k *monRoleKeys) Rotating(e cephmsgr.MonEntity) ([]cephmsgr.MonRotatingSecret, uint64, bool) {
+func (k *monRoleKeys) Rotating(e ceph.EntityName) ([]mon.RotatingSecret, uint64, bool) {
 	set, ok := k.rotating[e.Type]
 	if _, known := k.Entity(e); !known || !ok {
 		return nil, 0, false
@@ -72,7 +78,7 @@ func (k *monRoleKeys) Rotating(e cephmsgr.MonEntity) ([]cephmsgr.MonRotatingSecr
 	return set, set[len(set)-1].ID, true
 }
 
-func monRoleKey(t *testing.T, kind uint16) (cephmsgr.Key, string) {
+func monRoleKey(t *testing.T, kind uint16) (ceph.Key, string) {
 	t.Helper()
 	k, err := cephx.GenerateKey(kind)
 	if err != nil {
@@ -82,7 +88,7 @@ func monRoleKey(t *testing.T, kind uint16) (cephmsgr.Key, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := cephmsgr.ParseKey(encoded)
+	parsed, err := ceph.ParseKey(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +104,7 @@ type nativeMonEntry struct {
 	} `json:"public_addrs"`
 }
 
-func msgr2Address(t *testing.T, addrs []nativeMgrAddress) cephmsgr.ManagerAddress {
+func msgr2Address(t *testing.T, addrs []nativeMgrAddress) presence.ManagerAddress {
 	t.Helper()
 	for _, a := range addrs {
 		if a.Type != "v2" {
@@ -108,10 +114,10 @@ func msgr2Address(t *testing.T, addrs []nativeMgrAddress) cephmsgr.ManagerAddres
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cephmsgr.ManagerAddress{Type: 2, Nonce: a.Nonce, Endpoint: ap}
+		return presence.ManagerAddress{Type: 2, Nonce: a.Nonce, Endpoint: ap}
 	}
 	t.Fatalf("no msgr2 address in %v", addrs)
-	return cephmsgr.ManagerAddress{}
+	return presence.ManagerAddress{}
 }
 
 // monPong is the part of a stock MON's MPing answer (Monitor::handle_ping:
@@ -127,9 +133,9 @@ type monPong struct {
 }
 
 // pingMon sends CEPH_MSG_PING in generation and returns the stock answer.
-func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generation uint64) (cephmsgr.MonInboundMessage, monPong) {
+func pingMon(t *testing.T, ctx context.Context, peer *mon.Peer, generation uint64) (mon.InboundMessage, monPong) {
 	t.Helper()
-	sent, err := peer.Send(ctx, generation, cephmsgr.MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1})
+	sent, err := peer.Send(ctx, generation, presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1})
 	if err != nil {
 		t.Fatal("send MPing", err)
 	}
@@ -137,7 +143,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 	if err != nil {
 		t.Fatal("MPing answer", err)
 	}
-	if reply.Type != msgr.PingMessage {
+	if reply.Type != ceph.PingMessage {
 		t.Fatalf("answer type %d, want MPing", reply.Type)
 	}
 	d := wire.NewDecoder(reply.Front)
@@ -149,7 +155,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 	if err := sent.Result(ctx); err != nil {
 		t.Fatal("MPing send outcome", err)
 	}
-	if state, _ := sent.State(); state != cephmsgr.MonSendAcknowledged {
+	if state, _ := sent.State(); state != mon.SendAcknowledged {
 		t.Fatalf("MPing send state %d after the answer, want acknowledged", state)
 	}
 	return reply, pong
@@ -159,7 +165,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 // returns the MGR service secret the MON's KeyServer currently seals MGR
 // tickets with: the second-oldest of the rotating set
 // (KeyServerData::get_service_secret).
-func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), mon cephmsgr.ManagerAddress, entity, encoded string, mode cephmsgr.ConnectionMode) cephx.RotatingKey {
+func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession presence.ManagerAddress, entity, encoded string, mode messenger.ConnectionMode) cephx.RotatingKey {
 	t.Helper()
 	key, err := cephx.ParseKey(encoded)
 	if err != nil {
@@ -169,22 +175,22 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := dial(ctx, "tcp", mon.Endpoint.String())
+	conn, err := dial(ctx, "tcp", monSession.Endpoint.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionMode := session.SecureMode
-	if mode == cephmsgr.CRCMode {
-		sessionMode = session.CRCMode
+	sessionMode := messenger.SecureMode
+	if mode == messenger.CRCMode {
+		sessionMode = messenger.CRCMode
 	}
-	tr, err := session.Handshake(ctx, conn, msgr.Address{Type: 2, Nonce: mon.Nonce, Endpoint: mon.Endpoint}, 1, 0, session.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
+	tr, err := policy.Handshake(ctx, conn, ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint}, 1, 0, policy.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
 	if err != nil {
 		t.Fatal("scoped MGR authentication", err)
 	}
 	defer tr.Conn.Close()
-	request := msgr.AuthMessageRequest(cephx.RotatingRequest(), 0)
+	request := monproto.AuthMessageRequest(cephx.RotatingRequest(), 0)
 	request.Sequence = 1
-	if err := tr.Writer.Write(request.Frame()); err != nil {
+	if err := tr.Writer.Write(transport.MessageFrame(request)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Conn.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
@@ -195,17 +201,17 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 		if err != nil {
 			t.Fatal("rotating MGR secrets", err)
 		}
-		if f.Tag != msgr.Message {
+		if f.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(f)
+		m, err := transport.DecodeMessage(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.Type != msgr.AuthReplyMessage {
+		if m.Type != ceph.AuthReplyMessage {
 			continue
 		}
-		reply, err := msgr.DecodeAuthReply(m, 16<<20)
+		reply, err := monproto.DecodeAuthReply(m, 16<<20)
 		if err != nil || reply.Result != 0 {
 			t.Fatalf("rotating MGR secrets: result %d %v", reply.Result, err)
 		}
@@ -222,7 +228,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 
 // TestCephMonRoleIntegration runs the part-1 MON-role primitives against
 // the stock daemons of a disposable fixture, in the row's key type and
-// connection mode, with a Go MonEndpoint whose listener is bound on this
+// connection mode, with a Go mon.Endpoint whose listener is bound on this
 // test's host address.
 //
 // MON peers: the endpoint, holding the stock mon. secret (`auth get mon.`)
@@ -276,15 +282,15 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //scenario:covers Messenger/CephX
 //fixture:isolated holds MON-peer and mon-mgrc sessions on the stock daemons and creates a scoped MGR credential
 func TestCephMonRoleIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("requires the disposable fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +306,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get", "entity": "mon.", "format": "json"}), &monKeyring); err != nil || len(monKeyring) != 1 {
 		t.Fatal("stock mon. secret", err)
 	}
-	monSecret, err := cephmsgr.ParseKey(monKeyring[0].Key)
+	monSecret, err := ceph.ParseKey(monKeyring[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,26 +333,26 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := cephmsgr.ManagerAddress{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1,
+	advertised := presence.ManagerAddress{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1,
 		Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}
 
 	peerID := fmt.Sprintf("gomon%d", time.Now().UnixNano()%1_000_000)
 	peerKey, peerEncoded := monRoleKey(t, keyType)
 	keys := &monRoleKeys{peerKey: peerKey, nextID: 4100,
-		ids:      map[uint32]string{8: peerID, cephx.ServiceOSD: "7", cephx.ServiceMDS: peerID, cephx.ServiceMgr: peerID},
-		services: map[uint32]cephmsgr.MonServiceSecret{}, rotating: map[uint32][]cephmsgr.MonRotatingSecret{}}
-	for _, service := range []uint32{cephx.ServiceAuth, cephx.ServiceMon, cephx.ServiceOSD, cephx.ServiceMDS, cephx.ServiceMgr} {
+		ids:      map[uint32]string{8: peerID, ceph.EntityTypeOSD: "7", ceph.EntityTypeMDS: peerID, ceph.EntityTypeMgr: peerID},
+		services: map[uint32]mon.ServiceSecret{}, rotating: map[uint32][]mon.RotatingSecret{}}
+	for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMon, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMgr} {
 		secret, _ := monRoleKey(t, keyType)
-		keys.services[service] = cephmsgr.MonServiceSecret{ID: 1, Secret: secret, TTL: time.Hour}
+		keys.services[service] = mon.ServiceSecret{ID: 1, Secret: secret, TTL: time.Hour}
 		// A daemon needs a rotating set of three whose middle secret has
 		// not expired (RotatingSecrets::need_new_secrets).
 		for id := uint64(1); id <= 3; id++ {
 			rotating, _ := monRoleKey(t, keyType)
-			keys.rotating[service] = append(keys.rotating[service], cephmsgr.MonRotatingSecret{ID: id, Secret: rotating, Expires: time.Now().Add(time.Duration(id) * time.Hour)})
+			keys.rotating[service] = append(keys.rotating[service], mon.RotatingSecret{ID: id, Secret: rotating, Expires: time.Now().Add(time.Duration(id) * time.Hour)})
 		}
 	}
 	var authorizedMu sync.Mutex
-	var authorized []cephmsgr.MonPeerIdentity
+	var authorized []mon.PeerIdentity
 	// A full MMonSync chunk carries a store value whole however large it is
 	// (Monitor::handle_sync_get_chunk and the store synchronizer admit one
 	// value past mon_sync_max_payload_size), and a stock requester has no
@@ -354,11 +360,11 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// TestCephLargeMonitorReplyIntegration's 16 MiB command is such a value
 	// (over the 16 MiB default), and the Paxos version committing it holds
 	// it twice (about 32 MiB).
-	options := cephmsgr.MonEndpointOptions{
-		Rank: 7, Addresses: []cephmsgr.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
-		MonSecret: func() (cephmsgr.Key, bool) { return monSecret, true }, MonPeerCaps: cephmsgr.MonPeerCaps{AllowAll: true},
+	options := mon.EndpointOptions{
+		Rank: 7, Addresses: []presence.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
+		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: mon.PeerCaps{AllowAll: true},
 		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
-		Authorize: func(_ context.Context, id cephmsgr.MonPeerIdentity) error {
+		Authorize: func(_ context.Context, id mon.PeerIdentity) error {
 			authorizedMu.Lock()
 			defer authorizedMu.Unlock()
 			authorized = append(authorized, id)
@@ -369,7 +375,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 			return errors.New("unexpected peer")
 		},
 	}
-	endpoint, err := cephmsgr.NewMonEndpoint(options)
+	endpoint, err := mon.NewEndpoint(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,27 +391,27 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 
 	// MON peers.
-	var monA cephmsgr.ManagerAddress
-	var quorumPeer *cephmsgr.MonPeer
-	for _, mon := range monMap.Mons {
-		target := msgr2Address(t, mon.Addrs.Addrvec)
-		if mon.Name == "a" {
+	var monA presence.ManagerAddress
+	var quorumPeer *mon.Peer
+	for _, entry := range monMap.Mons {
+		target := msgr2Address(t, entry.Addrs.Addrvec)
+		if entry.Name == "a" {
 			monA = target
 		}
-		peer, err := endpoint.DialMon(ctx, []cephmsgr.ManagerAddress{target})
+		peer, err := endpoint.DialMon(ctx, []presence.ManagerAddress{target})
 		if err != nil {
-			t.Fatalf("mon.%s: MON-peer session: %v", mon.Name, err)
+			t.Fatalf("mon.%s: MON-peer session: %v", entry.Name, err)
 		}
 		id := peer.Identity()
-		if !id.Lossless || !id.Dialed || id.Entity != "mon." || id.GlobalID != 0 || id.PresentedID != mon.Rank || id.Generation == 0 || id.ConnectionMode != base.ConnectionMode {
-			t.Fatalf("mon.%s: identity %+v", mon.Name, id)
+		if !id.Lossless || !id.Dialed || id.Entity != "mon." || id.GlobalID != 0 || id.PresentedID != entry.Rank || id.Generation == 0 || id.ConnectionMode != base.ConnectionMode {
+			t.Fatalf("mon.%s: identity %+v", entry.Name, id)
 		}
 		reply, pong := pingMon(t, ctx, peer, id.Generation)
-		if pong.Status.Name != mon.Name || uint64(*pong.Status.Rank) != mon.Rank || pong.Status.Map.FSID != monMap.FSID || reply.Generation != id.Generation {
-			t.Fatalf("mon.%s: pong %+v in generation %d", mon.Name, *pong.Status, reply.Generation)
+		if pong.Status.Name != entry.Name || uint64(*pong.Status.Rank) != entry.Rank || pong.Status.Map.FSID != monMap.FSID || reply.Generation != id.Generation {
+			t.Fatalf("mon.%s: pong %+v in generation %d", entry.Name, *pong.Status, reply.Generation)
 		}
-		t.Logf("mon.%s: MON-peer session generation %d, features %#x, mode %d; MPing answered by %s rank %d", mon.Name, id.Generation, id.Features, id.ConnectionMode, pong.Status.Name, *pong.Status.Rank)
-		if mon.Name != "a" {
+		t.Logf("mon.%s: MON-peer session generation %d, features %#x, mode %d; MPing answered by %s rank %d", entry.Name, id.Generation, id.Features, id.ConnectionMode, pong.Status.Name, *pong.Status.Rank)
+		if entry.Name != "a" {
 			peer.Close()
 			continue
 		}
@@ -423,27 +429,27 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	defer quorumPeer.Close()
 	// Every dialed session was admitted by Authorize before publication.
 	authorizedMu.Lock()
-	for _, mon := range monMap.Mons {
+	for _, entry := range monMap.Mons {
 		found := false
 		for _, a := range authorized {
-			found = found || (a.Dialed && a.Lossless && a.Entity == "mon." && a.PresentedID == mon.Rank && a.Generation == 0)
+			found = found || (a.Dialed && a.Lossless && a.Entity == "mon." && a.PresentedID == entry.Rank && a.Generation == 0)
 		}
 		if !found {
 			authorizedMu.Unlock()
-			t.Fatalf("mon.%s: the dialed session was not admitted through Authorize", mon.Name)
+			t.Fatalf("mon.%s: the dialed session was not admitted through Authorize", entry.Name)
 		}
 	}
 	authorizedMu.Unlock()
 	wrongSecret, _ := monRoleKey(t, keyType)
 	wrong := options
-	wrong.Rank, wrong.MonSecret = 8, func() (cephmsgr.Key, bool) { return wrongSecret, true }
-	wrongEndpoint, err := cephmsgr.NewMonEndpoint(wrong)
+	wrong.Rank, wrong.MonSecret = 8, func() (ceph.Key, bool) { return wrongSecret, true }
+	wrongEndpoint, err := mon.NewEndpoint(wrong)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = wrongEndpoint.DialMon(ctx, []cephmsgr.ManagerAddress{monA})
+	_, err = wrongEndpoint.DialMon(ctx, []presence.ManagerAddress{monA})
 	wrongEndpoint.Close()
-	var refusal *cephx.AuthenticationError
+	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("mon.a with another mon. secret: %v", err)
 	}
@@ -457,7 +463,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 			s.peer.Close()
 		}
 	}()
-	monServiceExchanges(t, ctx, control, admin, listener, map[string]string{
+	monServiceExchanges(t, ctx, controlDir, admin, listener, map[string]string{
 		"address": fmt.Sprintf("v2:%s/%d", advertised.Endpoint, advertised.Nonce), "id": peerID, "key": peerEncoded, "fsid": monMap.FSID,
 	}, fsid, &monPeers)
 
@@ -479,7 +485,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mgrSecret, err := cephmsgr.ParseKey(encoded)
+	mgrSecret, err := ceph.ParseKey(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,8 +493,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr dump", "format": "json"}), &mgrMap); err != nil || !mgrMap.Available {
 		t.Fatal("native MgrMap", err)
 	}
-	mgrc, err := endpoint.DialMgr(ctx, cephmsgr.MonMgrDial{Address: msgr2Address(t, mgrMap.ActiveAddrs.Addrvec), MgrGID: mgrMap.ActiveGID,
-		SecretID: rotating.ID, Secret: mgrSecret, Caps: cephmsgr.MonPeerCaps{AllowAll: true}, TTL: time.Hour})
+	mgrc, err := endpoint.DialMgr(ctx, mon.MgrDial{Address: msgr2Address(t, mgrMap.ActiveAddrs.Addrvec), MgrGID: mgrMap.ActiveGID,
+		SecretID: rotating.ID, Secret: mgrSecret, Caps: mon.PeerCaps{AllowAll: true}, TTL: time.Hour})
 	if err != nil {
 		t.Fatalf("mon-mgrc session to mgr.%s: %v", mgrMap.ActiveName, err)
 	}
@@ -503,8 +509,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// MMonJoin last: it changes the stock MonMap until monJoin removes the
 	// member again.
 	stockRanks := map[uint64]string{}
-	for _, mon := range monMap.Mons {
-		stockRanks[mon.Rank] = mon.Name
+	for _, entry := range monMap.Mons {
+		stockRanks[entry.Rank] = entry.Name
 	}
 	monJoin(t, ctx, admin, quorumPeer, listener, monPeers, fsid, peerID, advertised, stockRanks)
 

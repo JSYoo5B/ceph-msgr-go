@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // What a nonprimary data shard of an optimized erasure-coded PG holds after
@@ -413,9 +412,9 @@ func (r *partialWriteRun) changeInterval() pgIntervalReceipt {
 
 // read sends one Go read of the whole object exactly once and requires the
 // expected bytes.
-func (r *partialWriteRun) read(label string, incarnation uint32) cephmsgr.OSDReply {
+func (r *partialWriteRun) read(label string, incarnation uint32) osd.Reply {
 	r.t.Helper()
-	message := r.request(r.route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(r.data) + 64)})
+	message := r.request(r.route, osd.Operation{Code: osd.Read, Length: uint64(len(r.data) + 64)})
 	message.ClientIncarnation = incarnation
 	reply, err := r.connection.Request(r.ctx, message)
 	if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {

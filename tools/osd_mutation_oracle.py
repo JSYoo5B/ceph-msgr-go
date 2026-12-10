@@ -292,7 +292,7 @@ def collect_placement(command, pool_name, object_name, pool_id, *, attempts=5,
                 # the acting set. Replicated PGs use NO_SHARD (-1).
                 "pg_shard": erasure_shard(mapped["acting"], target, pool) if pool["type"] == 3 else -1,
                 # A caller encodes an optimized pool's shard primary-first only
-                # while the PG has a pg_temp (cephmsgr.OSDPrimaryFirst).
+                # while the PG has a pg_temp (osd.PrimaryFirst of package client/osd).
                 "pg_temp": any(isinstance(e, dict) and e.get("pgid") == mapped_pg for e in topology.get("pg_temp", [])),
                 "nonprimary_shard_count": len(set(re.findall(r"[0-9]+", str(pool.get("nonprimary_shards", ""))))),
                 "pool_type": pool["type"], "hash": int(match[2], 16),

@@ -102,7 +102,7 @@ func buildTests(ctx context.Context, project, out, arch string, p profile) error
 			cgo = "1"
 		}
 	}
-	for _, suite := range []struct{ name, pkg string }{{"api", "integration"}, {"client", "cephmsgr"}} {
+	for _, suite := range nativeSuites {
 		args := []string{"test", "-c", "-o", filepath.Join(out, suite.name+".test")}
 		if p.race == "1" {
 			args = append(args, "-race")

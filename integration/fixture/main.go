@@ -264,7 +264,7 @@ func run(ctx context.Context, project, out string, p profile, budget jobBudget) 
 		}
 	} else {
 		// The client package's final recovery test leaves MON a down. Preserve the
-		// public API -> client suite ordering within each disposable fixture,
+		// public API -> daemon -> client suite ordering within each disposable fixture,
 		// also within a suite part (suite_part.go).
 		if err := runSuites(ctx, p, suiteRunner(c, out, proxy, p, budget)); err != nil {
 			return err
@@ -313,8 +313,23 @@ const serveTestEnvironment = "test-environment.json"
 // cold-bootstrap fixture after termination; teardownReserve counts it.
 const coldBootstrapProofBudget = 30 * time.Second
 
-// suiteNames are the native suites in the order every fixture runs them.
-var suiteNames = []string{"api", "client"}
+// nativeSuites are the native suites in the order every fixture runs them:
+// each suite's name and the package directory its test binary is built from.
+// The client suite runs last: its final recovery test leaves MON a down.
+var nativeSuites = []struct{ name, pkg string }{
+	{"api", "integration"},
+	{"daemon", "daemon/mgr"},
+	{"client", "client/control"},
+}
+
+// suiteNames are the names of nativeSuites, in that order.
+var suiteNames = func() []string {
+	names := make([]string, len(nativeSuites))
+	for i, suite := range nativeSuites {
+		names[i] = suite.name
+	}
+	return names
+}()
 
 // suiteRunner binds the default path (runSuites) to the started fixture.
 // Each suite run gets the time the job budget leaves it (job_budget.go); its

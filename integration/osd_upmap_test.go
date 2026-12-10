@@ -8,6 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net/netip"
 	"os"
@@ -17,9 +22,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativeUpmapPlan struct {
@@ -72,27 +74,27 @@ type upmapControlEvidence struct {
 	AuthAfter  *upmapAuthEvidence `json:"auth_after,omitempty"`
 }
 type upmapAuthEvidence struct {
-	ObservedAt   time.Time                     `json:"observed_at"`
-	GlobalID     uint64                        `json:"global_id"`
-	MonitorReady bool                          `json:"monitor_ready"`
-	AuthTicket   cephmsgr.TicketState          `json:"auth_ticket"`
-	OSDTicket    cephmsgr.TicketState          `json:"osd_ticket"`
-	Rejection    *cephmsgr.AuthenticationError `json:"rejection,omitempty"`
+	ObservedAt   time.Time                 `json:"observed_at"`
+	GlobalID     uint64                    `json:"global_id"`
+	MonitorReady bool                      `json:"monitor_ready"`
+	AuthTicket   control.TicketState       `json:"auth_ticket"`
+	OSDTicket    control.TicketState       `json:"osd_ticket"`
+	Rejection    *ceph.AuthenticationError `json:"rejection,omitempty"`
 }
 
-func upmapAuthObservation(c *cephmsgr.Client) *upmapAuthEvidence {
+func upmapAuthObservation(c *control.Client) *upmapAuthEvidence {
 	s := c.Snapshot()
 	return &upmapAuthEvidence{time.Now().UTC(), s.GlobalID, s.Monitor.Ready, s.AuthTicket, s.OSDTicket, s.AuthRejection}
 }
 
 type upmapGoEvidence struct {
-	Stage   string              `json:"stage"`
-	Route   osdFixtureOracle    `json:"native_route"`
-	Target  cephmsgr.OSDTarget  `json:"explicit_target"`
-	Request cephmsgr.OSDRequest `json:"request"`
-	Reply   cephmsgr.OSDReply   `json:"reply"`
-	Error   string              `json:"error,omitempty"`
-	Unknown bool                `json:"outcome_unknown"`
+	Stage   string           `json:"stage"`
+	Route   osdFixtureOracle `json:"native_route"`
+	Target  osd.Target       `json:"explicit_target"`
+	Request osd.Request      `json:"request"`
+	Reply   osd.Reply        `json:"reply"`
+	Error   string           `json:"error,omitempty"`
+	Unknown bool             `json:"outcome_unknown"`
 }
 
 func upmapControl(ctx context.Context, action string) (upmapControlEvidence, error) {
@@ -322,7 +324,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("prepare native owned upmap scope", err)
 	}
-	checkUpmapScope(t, prepared, nil, base, original.Actual, c.Snapshot().FSID)
+	checkUpmapScope(t, prepared, nil, base, original.Actual, c.Snapshot().FSID.String())
 	if prepared.Phase != "prepare" {
 		t.Fatal("native upmap preparation phase differs", prepared.Phase)
 	}
@@ -347,10 +349,10 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			t.Fatal("native upmap plan is not the fixed membership/primary replacement", slot, b.Acting, target)
 		}
 	}
-	submit := func(t *testing.T, call context.Context, stage string, o *cephmsgr.OSDConnection, route osdFixtureOracle, request cephmsgr.OSDRequest) cephmsgr.OSDReply {
+	submit := func(t *testing.T, call context.Context, stage string, o *osd.Connection, route osdFixtureOracle, request osd.Request) osd.Reply {
 		r, e := o.Request(call, request)
-		var unknown *cephmsgr.OutcomeUnknownError
-		proof := upmapGoEvidence{Stage: stage, Route: route, Target: cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}, Request: request, Reply: r, Unknown: errors.As(e, &unknown)}
+		var unknown *messenger.OutcomeUnknownError
+		proof := upmapGoEvidence{Stage: stage, Route: route, Target: osd.Target{ID: route.ID, Address: route.Address}, Request: request, Reply: r, Unknown: errors.As(e, &unknown)}
 		if e != nil {
 			proof.Error = e.Error()
 		}
@@ -359,7 +361,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			t.Fatal("caller-targeted upmap request failed; original submission retained and never replayed", stage, proof.Unknown, r.Submission.Transaction, r.Submission.MapEpoch, e)
 		}
 		checkReplicatedPGReply(t, r, route)
-		if r.Submission.GlobalID != globalID || r.Submission.ClientIncarnation != request.ClientIncarnation || r.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if r.Submission.GlobalID != globalID || r.Submission.ClientIncarnation != request.ClientIncarnation || r.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("upmap reply incarnation/completion differs", stage, r.Submission, r.Flags)
 		}
 		return r
@@ -370,7 +372,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 		r := ob.Route
 		o := replicatedPGConnection(t, c, call, r)
 		defer o.Close()
-		req := replicatedPGRequest(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(ob.State.Data) + 64)})
+		req := replicatedPGRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: uint64(len(ob.State.Data) + 64)})
 		req.ClientIncarnation = 129
 		reply := submit(t, call, stage, o, r, req)
 		if len(reply.Operations) != 2 || reply.Operations[0].Result != 0 || reply.Operations[1].Result != 0 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(ob.State.Data)) || binary.LittleEndian.Uint32(reply.Operations[0].Data[8:]) != uint32(ob.State.Seconds) || binary.LittleEndian.Uint32(reply.Operations[0].Data[12:]) != uint32(ob.State.Nanos) || !bytes.Equal(reply.Operations[1].Data, ob.State.Data) || reply.UserVersion != ob.State.Version || !bytes.Equal(reply.RawData, append(bytes.Clone(reply.Operations[0].Data), reply.Operations[1].Data...)) {
@@ -387,7 +389,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			if e != nil {
 				t.Fatal("native upmap transition", slot, e)
 			}
-			checkUpmapScope(t, mapped, &prepared, base, original.Actual, c.Snapshot().FSID)
+			checkUpmapScope(t, mapped, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 			if mapped.Phase != slot || mapped.Epoch <= latest.Epoch {
 				t.Fatal("native upmap phase/map epoch did not advance", slot, mapped.Phase, mapped.Epoch, latest.Epoch)
 			}
@@ -411,15 +413,15 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			o := replicatedPGConnection(t, c, call, selected.Route)
 			defer o.Close()
 			tail := append([]byte{0, 255, 128}, []byte("upmap-"+slot+"-once-"+prepared.Token+"\x00")...)
-			request := replicatedPGRequest(selected.Route, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+			request := replicatedPGRequest(selected.Route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 			request.ClientIncarnation = uint32(131 + index*2)
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: uint32(1700001300 + index), Nanoseconds: uint32(123456789 + index)}
+			request.ModificationTime = osd.Time{Seconds: uint32(1700001300 + index), Nanoseconds: uint32(123456789 + index)}
 			reply := submit(t, call, slot+"-append-once", o, selected.Route, request)
 			observed, e := control(ctx, "observe")
 			if e != nil {
 				t.Fatal("independent native after explicit APPEND", e)
 			}
-			checkUpmapScope(t, observed, &prepared, base, original.Actual, c.Snapshot().FSID)
+			checkUpmapScope(t, observed, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 			if observed.Phase != slot || observed.Epoch < mapped.Epoch || !upmapStableRoute(observed.Observations[slot].Route, selected.Route) {
 				t.Fatal("native upmap observation changed mapped tuple", slot)
 			}
@@ -443,7 +445,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			if e != nil {
 				t.Fatal("native owned override restore", slot, e)
 			}
-			checkUpmapScope(t, restored, &prepared, base, original.Actual, c.Snapshot().FSID)
+			checkUpmapScope(t, restored, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 			if restored.Phase != "restore-"+slot || restored.Epoch <= observed.Epoch {
 				t.Fatal("native override removal epoch/phase differs", slot)
 			}
@@ -466,7 +468,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 	if finish.Schema != prepared.Schema || finish.Source != prepared.Source || finish.Token != prepared.Token || finish.FSID != prepared.FSID || !reflect.DeepEqual(finish.Plan, prepared.Plan) || finish.Phase != "finish" || !finish.Finished || finish.Cleanup == nil || !finish.Cleanup.Restored || !finish.Cleanup.ObjectsRemoved || finish.Cleanup.PoolRemoved || !finish.Cleanup.Retained || !finish.Cleanup.BaselineUnchanged || len(finish.Cleanup.Errors) != 0 || finish.Unresolved != "" || len(finish.Retained) != 1 || finish.Retained[0].Name != prepared.Plan.PoolName || finish.Retained[0].ID != prepared.Plan.PoolID || finish.Retained[0].Reason == "" || finish.PreCleanup == nil {
 		t.Fatal("upmap cleanup/explicit retained pool receipt incomplete", finish.Phase, finish.Cleanup, finish.Unresolved)
 	}
-	checkUpmapScope(t, *finish.PreCleanup, &prepared, base, original.Actual, c.Snapshot().FSID)
+	checkUpmapScope(t, *finish.PreCleanup, &prepared, base, original.Actual, c.Snapshot().FSID.String())
 	checkUpmapRestored(t, *finish.PreCleanup, prepared, states)
 	cleaned = true
 }

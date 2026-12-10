@@ -6,37 +6,40 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // serviceMGR is a synthetic MGR for service registration. It shares the Go
 // frame codec, so it checks client behavior and routing, not wire compatibility;
-// the byte layouts are pinned separately in internal/msgr/mgr_service_test.go.
+// the byte layouts are pinned separately in internal/proto/mgr/mgr_service_test.go.
 type serviceMGR struct {
 	mu        sync.Mutex
-	received  []msgr.MessageData
+	received  []message.Message
 	period    uint32 // seconds in the configure push
 	silent    bool   // never answers the open
 	ack       bool   // echoes MMgrClose
 	closeConn bool   // drops the connection after the open
 	connects  int
 	// Test-only report payloads request pushes on this exact service connection.
-	reconfigure map[string][]msgr.MessageData
+	reconfigure map[string][]message.Message
 }
 
-func (m *serviceMGR) messages(typ uint16) []msgr.MessageData {
+func (m *serviceMGR) messages(typ uint16) []message.Message {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []msgr.MessageData
+	var out []message.Message
 	for _, got := range m.received {
 		if got.Type == typ {
 			out = append(out, got)
@@ -45,9 +48,9 @@ func (m *serviceMGR) messages(typ uint16) []msgr.MessageData {
 	return out
 }
 
-func (m *serviceMGR) handle(got msgr.MessageData, send func(msgr.MessageData) error) (bool, error) {
+func (m *serviceMGR) handle(got message.Message, send func(message.Message) error) (bool, error) {
 	switch got.Type {
-	case msgr.MgrOpenMessage, msgr.MgrUpdateMessage, msgr.MgrReportMessage, msgr.MgrCloseMessage:
+	case ceph.MgrOpenMessage, ceph.MgrUpdateMessage, ceph.MgrReportMessage, ceph.MgrCloseMessage:
 	default:
 		return false, nil
 	}
@@ -57,12 +60,12 @@ func (m *serviceMGR) handle(got msgr.MessageData, send func(msgr.MessageData) er
 	pushes := m.reconfigure[string(got.Front)]
 	m.mu.Unlock()
 	switch {
-	case got.Type == msgr.MgrOpenMessage && drop:
+	case got.Type == ceph.MgrOpenMessage && drop:
 		return true, errors.New("synthetic MGR drops the connection")
-	case got.Type == msgr.MgrOpenMessage && !silent:
+	case got.Type == ceph.MgrOpenMessage && !silent:
 		return true, send(serviceConfigure(period, 3))
-	case got.Type == msgr.MgrCloseMessage && ack:
-		return true, send(msgr.MessageData{Type: msgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: got.Front})
+	case got.Type == ceph.MgrCloseMessage && ack:
+		return true, send(message.Message{Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: got.Front})
 	}
 	for _, push := range pushes {
 		if err := send(push); err != nil {
@@ -72,15 +75,15 @@ func (m *serviceMGR) handle(got msgr.MessageData, send func(msgr.MessageData) er
 	return true, nil
 }
 
-func serviceConfigure(period, threshold uint32) msgr.MessageData {
+func serviceConfigure(period, threshold uint32) message.Message {
 	front := binary.LittleEndian.AppendUint32(nil, period)
 	front = binary.LittleEndian.AppendUint32(front, threshold)
 	front = binary.LittleEndian.AppendUint32(front, 0)
 	front = append(front, 0)
-	return msgr.MessageData{Type: msgr.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
+	return message.Message{Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
 }
 
-func serviceOptions(t *testing.T, mgr *serviceMGR) cephmsgr.Options {
+func serviceOptions(t *testing.T, peerMGR *serviceMGR) control.Options {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMgrService = true
@@ -95,21 +98,21 @@ func serviceOptions(t *testing.T, mgr *serviceMGR) cephmsgr.Options {
 		default:
 			return base(ctx, network, endpoint)
 		}
-		mgr.mu.Lock()
-		mgr.connects++
-		mgr.mu.Unlock()
+		peerMGR.mu.Lock()
+		peerMGR.connects++
+		peerMGR.mu.Unlock()
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: mgr.handle})
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: peerMGR.handle})
 		return client, nil
 	}
 	return options
 }
 
-func dialClient(t *testing.T, mgr *serviceMGR) (*cephmsgr.Client, context.Context) {
+func dialClient(t *testing.T, peerMGR *serviceMGR) (*control.Client, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(cancel)
-	c, err := cephmsgr.Dial(ctx, serviceOptions(t, mgr))
+	c, err := control.Dial(ctx, serviceOptions(t, peerMGR))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,15 +121,15 @@ func dialClient(t *testing.T, mgr *serviceMGR) (*cephmsgr.Client, context.Contex
 }
 
 func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true}
+	c, ctx := dialClient(t, peerMGR)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true,
 		Metadata: map[string]string{"zone": "a"}, Status: map[string]string{"state": "up"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantOpen, _ := msgr.MgrOpen("svc", "d1", map[string]string{"zone": "a"}, map[string]string{"state": "up"})
-	opens := mgr.messages(msgr.MgrOpenMessage)
+	wantOpen, _ := mgr.MgrOpen("svc", "d1", map[string]string{"zone": "a"}, map[string]string{"state": "up"})
+	opens := peerMGR.messages(ceph.MgrOpenMessage)
 	if len(opens) != 1 || !bytes.Equal(opens[0].Front, wantOpen.Front) || opens[0].Version != 3 {
 		t.Fatalf("open = %+v", opens)
 	}
@@ -139,18 +142,18 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	if err := svc.Report(ctx, map[string]string{"state": "busy"}, map[string]string{"task": "x"}); err != nil {
 		t.Fatal(err)
 	}
-	wantUpdate, _ := msgr.MgrUpdate("svc", "d1", map[string]string{"zone": "b"})
-	wantReport, _ := msgr.MgrReport("svc", "d1", map[string]string{"state": "busy"}, map[string]string{"task": "x"})
+	wantUpdate, _ := mgr.MgrUpdate("svc", "d1", map[string]string{"zone": "b"})
+	wantReport, _ := mgr.MgrReport("svc", "d1", map[string]string{"state": "busy"}, map[string]string{"task": "x"})
 	clienttest.WaitFor(t, ctx, "update and report", func() bool {
-		return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 && len(mgr.messages(msgr.MgrReportMessage)) == 1
+		return len(peerMGR.messages(ceph.MgrUpdateMessage)) == 1 && len(peerMGR.messages(ceph.MgrReportMessage)) == 1
 	})
-	if !bytes.Equal(mgr.messages(msgr.MgrUpdateMessage)[0].Front, wantUpdate.Front) || !bytes.Equal(mgr.messages(msgr.MgrReportMessage)[0].Front, wantReport.Front) {
+	if !bytes.Equal(peerMGR.messages(ceph.MgrUpdateMessage)[0].Front, wantUpdate.Front) || !bytes.Equal(peerMGR.messages(ceph.MgrReportMessage)[0].Front, wantReport.Front) {
 		t.Fatal("update or report bytes differ")
 	}
 	if err := svc.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(mgr.messages(msgr.MgrCloseMessage)) != 1 || svc.Err() != nil {
+	if len(peerMGR.messages(ceph.MgrCloseMessage)) != 1 || svc.Err() != nil {
 		t.Fatal("close was not sent once or recorded an error")
 	}
 	select {
@@ -175,7 +178,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, mockOptions(t, 20, [16]byte{1}))
+	c, err := control.Dial(ctx, mockOptions(t, 20, [16]byte{1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,14 +186,14 @@ func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d"}); !errors.Is(err, ErrDisabled) {
 		t.Fatal("opt-in not required:", err)
 	}
-	mgr := &serviceMGR{}
-	enabled, ctx2 := dialClient(t, mgr)
+	peerMGR := &serviceMGR{}
+	enabled, ctx2 := dialClient(t, peerMGR)
 	for _, bad := range []Options{{Daemon: "d"}, {Service: "s"}, {Service: "s\x00", Daemon: "d"}} {
-		if _, err := Open(ctx2, enabled, bad); !errors.Is(err, msgr.ErrServiceRegistration) {
+		if _, err := Open(ctx2, enabled, bad); !errors.Is(err, mgr.ErrServiceRegistration) {
 			t.Fatalf("%+v: %v", bad, err)
 		}
 	}
-	if mgr.connects != 0 {
+	if peerMGR.connects != 0 {
 		t.Fatal("a refused registration dialed the MGR")
 	}
 }
@@ -198,8 +201,8 @@ func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *testing.T) {
 	for _, ending := range []string{"deadline", "cancel", "client-close"} {
 		t.Run(ending, func(t *testing.T) {
-			mgr := &serviceMGR{ack: true}
-			c, ctx := dialClient(t, mgr)
+			peerMGR := &serviceMGR{ack: true}
+			c, ctx := dialClient(t, peerMGR)
 			if _, err := c.WaitMgrMap(ctx, 0); err != nil {
 				t.Fatal(err)
 			}
@@ -230,7 +233,7 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 				want = context.Canceled
 				cancel()
 			case "client-close":
-				want = cephmsgr.ErrClosed
+				want = messenger.ErrClosed
 				if err := c.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -248,10 +251,10 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 			client.Of(c).MgrMap = original
 			client.Of(c).Signal()
 			client.Of(c).Mu.Unlock()
-			mgr.mu.Lock()
-			dials := mgr.connects
-			mgr.mu.Unlock()
-			if held != 0 || gate != 0 || dials != 0 || len(mgr.messages(msgr.MgrOpenMessage)) != 0 {
+			peerMGR.mu.Lock()
+			dials := peerMGR.connects
+			peerMGR.mu.Unlock()
+			if held != 0 || gate != 0 || dials != 0 || len(peerMGR.messages(ceph.MgrOpenMessage)) != 0 {
 				t.Fatal("wait retained capacity or sent an open", held, gate, dials)
 			}
 			if ending != "client-close" {
@@ -268,17 +271,17 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 }
 
 func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true}
+	c, ctx := dialClient(t, peerMGR)
 	first, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	opens := len(mgr.messages(msgr.MgrOpenMessage))
+	opens := len(peerMGR.messages(ceph.MgrOpenMessage))
 	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrExists) {
 		t.Fatal("duplicate:", err)
 	}
-	if len(mgr.messages(msgr.MgrOpenMessage)) != opens {
+	if len(peerMGR.messages(ceph.MgrOpenMessage)) != opens {
 		t.Fatal("a duplicate registration sent an open")
 	}
 	var open []*Service
@@ -299,8 +302,8 @@ func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
 }
 
 func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
-	mgr := &serviceMGR{ack: true, period: 1}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true, period: 1}
+	c, ctx := dialClient(t, peerMGR)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"})
 	if err != nil {
 		t.Fatal(err)
@@ -309,22 +312,22 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 	if svc.Configure().StatsPeriod != time.Second {
 		t.Fatal("period not recorded", svc.Configure())
 	}
-	clienttest.WaitFor(t, ctx, "a beacon", func() bool { return len(mgr.messages(msgr.MgrReportMessage)) >= 1 })
-	want, _ := msgr.MgrReport("svc", "d1", nil, nil)
-	if got := mgr.messages(msgr.MgrReportMessage)[0]; !bytes.Equal(got.Front, want.Front) {
+	clienttest.WaitFor(t, ctx, "a beacon", func() bool { return len(peerMGR.messages(ceph.MgrReportMessage)) >= 1 })
+	want, _ := mgr.MgrReport("svc", "d1", nil, nil)
+	if got := peerMGR.messages(ceph.MgrReportMessage)[0]; !bytes.Equal(got.Front, want.Front) {
 		t.Fatal("beacon is not the empty report")
 	}
 }
 
 func TestMgrServiceZeroPeriodAndDisabledBeaconSendNoReports(t *testing.T) {
-	mgr := &serviceMGR{ack: true, period: 0}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true, period: 0}
+	c, ctx := dialClient(t, peerMGR)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(1200 * time.Millisecond)
-	if n := len(mgr.messages(msgr.MgrReportMessage)); n != 0 {
+	if n := len(peerMGR.messages(ceph.MgrReportMessage)); n != 0 {
 		t.Fatalf("%d reports with a zero period", n)
 	}
 	svc.Close(ctx)
@@ -338,12 +341,12 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 	if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("silent MGR:", err)
 	}
-	if len(silent.messages(msgr.MgrOpenMessage)) != 1 {
+	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
 		t.Fatal("the open was not sent exactly once")
 	}
 	// The failed handle released its identity, but nothing re-opens it implicitly.
 	time.Sleep(100 * time.Millisecond)
-	if len(silent.messages(msgr.MgrOpenMessage)) != 1 {
+	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
 		t.Fatal("the library resent the open")
 	}
 
@@ -372,14 +375,14 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 		t.Fatal("dropped connection:", err)
 	}
 
-	mgr := &serviceMGR{ack: true}
-	c2, ctx2 := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true}
+	c2, ctx2 := dialClient(t, peerMGR)
 	svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The MON publishes a new active MGR: the handle is bound to the old one.
-	if _, err := c2.MonCommand(ctx2, cephmsgr.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+	if _, err := c2.MonCommand(ctx2, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	clienttest.WaitFor(t, ctx2, "the handle to fail", func() bool {
@@ -390,18 +393,18 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 			return false
 		}
 	})
-	if err := svc.Err(); !errors.Is(err, cephmsgr.ErrManagerChanged) {
+	if err := svc.Err(); !errors.Is(err, control.ErrManagerChanged) {
 		t.Fatal("failure cause:", err)
 	}
-	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, cephmsgr.ErrManagerChanged) {
+	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, control.ErrManagerChanged) {
 		t.Fatal("report on a failed handle:", err)
 	}
-	if err := svc.Close(ctx2); !errors.Is(err, cephmsgr.ErrManagerChanged) {
+	if err := svc.Close(ctx2); !errors.Is(err, control.ErrManagerChanged) {
 		t.Fatal("close on a failed handle:", err)
 	}
-	connects := mgr.connects
+	connects := peerMGR.connects
 	time.Sleep(100 * time.Millisecond)
-	if mgr.connects != connects || len(mgr.messages(msgr.MgrOpenMessage)) != 1 {
+	if peerMGR.connects != connects || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 {
 		t.Fatal("the library re-registered on its own after failover")
 	}
 }
@@ -414,7 +417,7 @@ func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Close(ctx)
-	got, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+	got, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || string(got.Data) != `{"ok":true}` {
 		t.Fatal("ordinary MGR command beside a service session:", got, err)
 	}
@@ -424,8 +427,8 @@ func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 }
 
 func TestMgrServiceCloseOfTheClientEndsHandles(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true}
+	c, ctx := dialClient(t, peerMGR)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
@@ -442,8 +445,8 @@ func TestMgrServiceCloseOfTheClientEndsHandles(t *testing.T) {
 }
 
 func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing.T) {
-	mgr := &serviceMGR{ack: false}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: false}
+	c, ctx := dialClient(t, peerMGR)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +455,7 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	defer cancelFirst()
 	first := make(chan error, 1)
 	go func() { first <- svc.Close(firstCtx) }()
-	clienttest.WaitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(mgr.messages(msgr.MgrCloseMessage)) == 1 })
+	clienttest.WaitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(peerMGR.messages(ceph.MgrCloseMessage)) == 1 })
 
 	// A second caller with a short deadline must return on its own deadline,
 	// as unconfirmed, while the first caller is still waiting.
@@ -480,14 +483,14 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	if err := svc.Close(ctx); !errors.Is(err, ErrCloseUnconfirmed) {
 		t.Fatal("a later Close turned an unconfirmed close into success:", err)
 	}
-	if n := len(mgr.messages(msgr.MgrCloseMessage)); n != 1 {
+	if n := len(peerMGR.messages(ceph.MgrCloseMessage)); n != 1 {
 		t.Fatalf("%d MMgrClose messages were sent", n)
 	}
 }
 
 func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, ctx := dialClient(t, mgr)
+	peerMGR := &serviceMGR{ack: true}
+	c, ctx := dialClient(t, peerMGR)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
@@ -501,16 +504,16 @@ func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t 
 			t.Fatal("concurrent Close:", err)
 		}
 	}
-	if n := len(mgr.messages(msgr.MgrCloseMessage)); n != 1 {
+	if n := len(peerMGR.messages(ceph.MgrCloseMessage)); n != 1 {
 		t.Fatalf("%d MMgrClose messages were sent", n)
 	}
 }
 
-func mockOptions(t *testing.T, release byte, fsid [16]byte) cephmsgr.Options {
+func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
 	t.Helper()
-	key, err := cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(clienttest.Credential()))
+	key, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(clienttest.Credential()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cephmsgr.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
+	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }

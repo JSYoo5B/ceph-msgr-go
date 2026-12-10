@@ -10,7 +10,7 @@ import go_test_annotations as parser
 
 
 MODULE = "github.com/JSYoo5B/ceph-msgr-go"
-PACKAGE = MODULE + "/cephmsgr"
+PACKAGE = MODULE + "/client/control"
 
 
 def event(action, test=None, output=None, package=PACKAGE, **fields):
@@ -168,7 +168,7 @@ class GoTestAnnotationsTest(unittest.TestCase):
             result = parser.annotations(log, 1, directory)
             self.assertEqual(len(result), 2)
             self.assertIn("file=internal/test helper/helper.go,line=5", result[1])
-            self.assertNotIn("file=cephmsgr/helper.go", result[1])
+            self.assertNotIn("file=client/control/helper.go", result[1])
             self.assertNotIn(directory, "\n".join(result))
             # Fullpath establishes the source independently of Package.
             unknown = [event("run", "TestUnknown", package="example.invalid/elsewhere"),

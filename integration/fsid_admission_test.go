@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // fsidMismatch is the refusal Client.Dial reports for an authenticated
@@ -24,8 +25,8 @@ const fsidMismatch = "ceph: monitor FSID mismatch"
 func countFSIDMismatches(err error) (mismatches, others int) {
 	var walk func(error)
 	walk = func(err error) {
-		var rejected *cephmsgr.AuthenticationError
-		var unknown *cephmsgr.OutcomeUnknownError
+		var rejected *ceph.AuthenticationError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &rejected) || errors.As(err, &unknown) {
 			others++
 			return
@@ -67,7 +68,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 		"a refusal beside a timeout":             errors.Join(refusal(), refusal(), context.DeadlineExceeded),
 		"a missing seed":                         errors.Join(refusal(), refusal()),
 		"a repeated refusal":                     errors.Join(refusal(), refusal(), refusal(), refusal()),
-		"an authentication rejection":            errors.Join(refusal(), refusal(), &cephmsgr.AuthenticationError{Method: 2, Code: -13}),
+		"an authentication rejection":            errors.Join(refusal(), refusal(), &ceph.AuthenticationError{Method: 2, Code: -13}),
 		"a different message":                    errors.Join(refusal(), refusal(), errors.New(fsidMismatch+": extra")),
 		"no error":                               nil,
 	} {
@@ -93,7 +94,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 // MonMap member is in quorum (MonmapMonitor::create_initial and
 // apply_mon_features, ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc). A
 // cluster of Tentacle MONs therefore serves 20 to clients; the refusal is
-// covered by TestMinimumReleaseAndPinnedFSID in cephmsgr.
+// covered by TestMinimumReleaseAndPinnedFSID in client/control.
 //
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates and is refused by MonMap admission; changes nothing
@@ -113,7 +114,7 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	started := time.Now()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if c != nil {
 		c.Close()
 		t.Fatal("a MON of another cluster was admitted")
@@ -125,12 +126,12 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	}
 
 	options.ExpectedFSID = fsid
-	c, err = cephmsgr.Dial(ctx, options)
+	c, err = control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("the fixture FSID was refused", err)
 	}
 	defer c.Close()
-	if state := c.Snapshot(); state.FSID != fsid || state.GlobalID == 0 || !state.Monitor.Ready || state.Monitor.MinimumRelease < 20 || state.AuthRejection != nil {
+	if state := c.Snapshot(); state.FSID.String() != fsid || state.GlobalID == 0 || !state.Monitor.Ready || state.Monitor.MinimumRelease < 20 || state.AuthRejection != nil {
 		t.Fatalf("fixture FSID admission: fsid=%s global_id=%d ready=%t min_mon_release=%d rejection=%v", state.FSID, state.GlobalID, state.Monitor.Ready, state.Monitor.MinimumRelease, state.AuthRejection)
 	}
 }

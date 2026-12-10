@@ -7,7 +7,7 @@ from scenario_checks import osd_native_clients as check
 WRITESAME = "TestCephOSDWriteSameIntegration"
 BROAD = "^TestCeph(OSD|MonOSDMaps).*Integration$"
 LISTING = {"integration": {WRITESAME: 1, "TestCephOSDIOIntegration": 1, "TestCephMonPingIntegration": 1},
-           "cephmsgr": {"TestCephOSDClientIntegration": 1}}
+           "client/control": {"TestCephOSDClientIntegration": 1}}
 
 
 def row(sid, **params):

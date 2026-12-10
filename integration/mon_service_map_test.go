@@ -3,10 +3,9 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A native client registers a service daemon (as RGW or rbd-mirror do); the Go
@@ -23,7 +22,7 @@ func TestCephMonServiceMapIntegration(t *testing.T) {
 	c, _, _, _ := fixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	watch, err := c.WatchServiceMap(ctx, cephmsgr.ServiceMapOptions{})
+	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +34,7 @@ func TestCephMonServiceMapIntegration(t *testing.T) {
 	go func() {
 		nativeDone <- nativePool(t, ctx, "service", map[string]any{"daemon": daemon, "hold_seconds": 25})
 	}()
-	var seen *cephmsgr.ServiceMap
+	var seen *control.ServiceMap
 	for seen == nil {
 		waitCtx, stop := context.WithTimeout(ctx, 30*time.Second)
 		m, err := watch.Next(waitCtx)

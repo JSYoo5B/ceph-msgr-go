@@ -5,6 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -13,10 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // This is the pinned Linux Ceph server's wire value, not the host OS errno.
@@ -81,7 +84,7 @@ func (c *securityModeConn) observe(p []byte) {
 	for len(c.pending) > 0 {
 		input := bytes.NewReader(c.pending)
 		if !c.banner {
-			_, err := msgr.ReadBanner(input, msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1})
+			_, err := transport.ReadBanner(input, transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1})
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return
 			}
@@ -91,7 +94,7 @@ func (c *securityModeConn) observe(p []byte) {
 			}
 			c.banner = true
 		} else {
-			frame, err := msgr.NewReader(input, limit).Read()
+			frame, err := transport.NewReader(input, limit).Read()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return
 			}
@@ -100,10 +103,10 @@ func (c *securityModeConn) observe(p []byte) {
 				return
 			}
 			switch frame.Tag {
-			case msgr.Hello:
-			case msgr.AuthRequest:
+			case transport.Hello:
+			case transport.AuthRequest:
 				if len(frame.Segments) != 1 {
-					c.err = msgr.ErrFrame
+					c.err = message.ErrFrame
 					return
 				}
 				d := wire.NewDecoder(frame.Segments[0])
@@ -173,7 +176,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	defer cancel()
 	assertRejection := func(err error) {
 		t.Helper()
-		var unknown *cephmsgr.OutcomeUnknownError
+		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || !matchesAuthenticationRejection(err, 2, unsupportedConnectionModeCode) {
 			t.Fatal("CRC-only listener rejection lost its known server method/code", err)
 		}
@@ -186,7 +189,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 		}
 		t.Logf("%d rejected connections each offered CephX with secure mode only", connections)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if mode == "mon" {
 		if c != nil {
 			c.Close()
@@ -200,11 +203,11 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 		t.Fatal("secure MON authentication", err)
 	}
 	defer c.Close()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Fatal("MGR mode recovery requires the disposable fixture control directory")
 	}
-	initial := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	initial := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.Name != "" && len(s.Manager.Endpoints) > 0
 	})
 	observer.mu.Lock()
@@ -219,14 +222,14 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 		if !restored {
 			restore, stop := context.WithTimeout(context.Background(), 20*time.Second)
 			defer stop()
-			if err := testcluster.ControlDaemon(restore, control, "secure", "mgr", initial.Manager.Name); err != nil {
+			if err := testcluster.ControlDaemon(restore, controlDir, "secure", "mgr", initial.Manager.Name); err != nil {
 				t.Error("restore secure fixture MGRs", err)
 			}
 		}
 	})
 	checkMonitor := func() {
 		t.Helper()
-		result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatal("MGR-only mode rejection disrupted MON status", result.Code, err)
 		}
@@ -238,7 +241,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	assertRejection(c.WaitMgrReady(ctx))
 	assertOffers()
 	checkMonitor()
-	result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 	assertRejection(err)
 	if result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 		t.Fatal("rejected MGR setup produced an application command reply", result.Code, len(result.Message), len(result.Data))
@@ -255,22 +258,22 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	// session on an owned MON. That is native registration evidence, not
 	// evidence of the secure mode or of this client's MGR session; the
 	// client's own new MGR GID and MGR command are checked below.
-	if err := testcluster.ControlDaemon(ctx, control, "secure", "mgr", initial.Manager.Name); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "secure", "mgr", initial.Manager.Name); err != nil {
 		t.Fatal("restore secure fixture MGRs", err)
 	}
 	restored = true
-	if receipt, err := os.ReadFile(filepath.Join(control, "mgr-transition-receipt.json")); err != nil || len(receipt) > 1<<20 || !json.Valid(receipt) {
+	if receipt, err := os.ReadFile(filepath.Join(controlDir, "mgr-transition-receipt.json")); err != nil || len(receipt) > 1<<20 || !json.Valid(receipt) {
 		t.Fatal("secure MGR restart lacks its transition receipt", err)
 	} else {
 		t.Logf("MGR_TRANSITION_RECEIPT %s", receipt)
 	}
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.MapEpoch > initial.Manager.MapEpoch && s.Manager.GlobalID != initial.Manager.GlobalID
 	})
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal("same client did not prepare MGR after secure mode restoration", err)
 	}
-	result, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 	if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 		t.Fatal("same client MGR read after secure mode restoration", result.Code, err)
 	}
@@ -294,9 +297,9 @@ func TestSecurityModeObserver(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
-			output.Write((msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}).Encode())
-			writer := msgr.NewWriter(&output, 4096)
-			if err := writer.Write(msgr.Frame{Tag: msgr.Hello, Segments: [][]byte{{8}}}); err != nil {
+			output.Write((transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}).Encode())
+			writer := transport.NewWriter(&output, 4096)
+			if err := writer.Write(transport.Frame{Tag: transport.Hello, Segments: [][]byte{{8}}}); err != nil {
 				t.Fatal(err)
 			}
 			for _, modes := range test.offers {
@@ -307,7 +310,7 @@ func TestSecurityModeObserver(t *testing.T) {
 					auth.U32(mode)
 				}
 				auth.Bytes([]byte("discarded fixture payload"))
-				if err := writer.Write(msgr.Frame{Tag: msgr.AuthRequest, Segments: [][]byte{auth.Data}}); err != nil {
+				if err := writer.Write(transport.Frame{Tag: transport.AuthRequest, Segments: [][]byte{auth.Data}}); err != nil {
 					t.Fatal(err)
 				}
 			}

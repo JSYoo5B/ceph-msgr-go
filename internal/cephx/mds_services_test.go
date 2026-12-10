@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Source-derived synthetic exchanges only: pinned Ceph v20.2.4 commit
@@ -31,7 +32,7 @@ func mdsAuthorizerProof(t *testing.T, a *Authorizer, mds Key, challenge []byte, 
 		t.Fatal(err)
 	}
 	d := wire.NewDecoder(payload)
-	if d.U8() != 1 || d.U64() != 42 || d.U32() != ServiceMDS || d.U8() != 1 || d.U64() != 7 || !bytes.Equal(d.Bytes(), []byte("opaque ticket")) {
+	if d.U8() != 1 || d.U64() != 42 || d.U32() != ceph.EntityTypeMDS || d.U8() != 1 || d.U64() != 7 || !bytes.Equal(d.Bytes(), []byte("opaque ticket")) {
 		t.Fatal("MDS authorizer service, identity or ticket changed")
 	}
 	proof := d.Bytes()
@@ -55,18 +56,18 @@ func TestMDSOptionalServiceAuthenticationRenewalAndAuthorizer(t *testing.T) {
 			for _, withOSD := range []bool{false, true} {
 				t.Run(fmt.Sprintf("key%d/secure%t/osd%t", kind, secure, withOSD), func(t *testing.T) {
 					key, auth, mds, mgr, osdKey := mdsTestKey(kind, 0x51), mdsTestKey(kind, 0x61), mdsTestKey(kind, 0x71), mdsTestKey(kind, 0x81), mdsTestKey(kind, 0x91)
-					services := ServiceAuth | ServiceMgr | ServiceMDS
+					services := ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS
 					if withOSD {
-						services |= ServiceOSD
+						services |= ceph.EntityTypeOSD
 					}
 					c, err := NewClient("client.mds-services", key, services)
 					if err != nil {
 						t.Fatal(err)
 					}
 					assertServiceRequest(t, c, services)
-					parts := [][]byte{testTickets(t, auth, mds, ServiceMDS, nil), testTickets(t, auth, mgr, ServiceMgr, nil)}
+					parts := [][]byte{testTickets(t, auth, mds, ceph.EntityTypeMDS, nil), testTickets(t, auth, mgr, ceph.EntityTypeMgr, nil)}
 					if withOSD {
-						parts = append(parts, testTickets(t, auth, osdKey, ServiceOSD, nil))
+						parts = append(parts, testTickets(t, auth, osdKey, ceph.EntityTypeOSD, nil))
 					}
 					var secret []byte
 					if secure {
@@ -77,7 +78,7 @@ func TestMDSOptionalServiceAuthenticationRenewalAndAuthorizer(t *testing.T) {
 					if _, got, err := c.Finish(42, response, secure); err != nil || !bytes.Equal(got, secret) || len(c.Tickets) != len(parts)+1 {
 						t.Fatal("MDS initial service exchange failed", err)
 					}
-					a, err := c.Authorizer(ServiceMDS)
+					a, err := c.Authorizer(ceph.EntityTypeMDS)
 					if err != nil || !reflect.DeepEqual(a.Key(), mds) {
 						t.Fatal("MDS authorizer selected another key", err)
 					}
@@ -126,44 +127,44 @@ func TestMDSOptionalServiceAuthenticationRenewalAndAuthorizer(t *testing.T) {
 							t.Fatal("MDS service reply accepted wrong nonce", err)
 						}
 					}
-					if other, err := c.Authorizer(ServiceMgr); err != nil || !reflect.DeepEqual(other.Key(), mgr) {
+					if other, err := c.Authorizer(ceph.EntityTypeMgr); err != nil || !reflect.DeepEqual(other.Key(), mgr) {
 						t.Fatal("MDS selection changed MGR authorizer", err)
 					}
 					if withOSD {
-						if other, err := c.Authorizer(ServiceOSD); err != nil || !reflect.DeepEqual(other.Key(), osdKey) {
+						if other, err := c.Authorizer(ceph.EntityTypeOSD); err != nil || !reflect.DeepEqual(other.Key(), osdKey) {
 							t.Fatal("MDS selection changed OSD authorizer", err)
 						}
-					} else if other, err := c.Authorizer(ServiceOSD); !errors.Is(err, ErrTicket) || other != nil {
+					} else if other, err := c.Authorizer(ceph.EntityTypeOSD); !errors.Is(err, ErrTicket) || other != nil {
 						t.Fatal("MDS selection implicitly enabled OSD")
 					}
 					before := plaintextFuzzSnapshot(c)
 					nextAuth, nextMDS, nextMgr, nextOSD := mdsTestKey(kind, 0xa1), mdsTestKey(kind, 0xb1), mdsTestKey(kind, 0xc1), mdsTestKey(kind, 0xd1)
-					oldAuth, oldMDS, oldMgr := c.Tickets[ServiceAuth], c.Tickets[ServiceMDS], c.Tickets[ServiceMgr]
-					nextMDSReply := testTickets(t, nextAuth, nextMDS, ServiceMDS, &oldMDS)
+					oldAuth, oldMDS, oldMgr := c.Tickets[ceph.EntityTypeAuth], c.Tickets[ceph.EntityTypeMDS], c.Tickets[ceph.EntityTypeMgr]
+					nextMDSReply := testTickets(t, nextAuth, nextMDS, ceph.EntityTypeMDS, &oldMDS)
 					connection = connectionSecretCiphertext(t, nextAuth, plaintextTestBytes(nil, secret))
-					badMgr := plaintextTestTicket(t, nextAuth, ServiceMgr, []byte{2}, plaintextTestBlob(), false)
+					badMgr := plaintextTestTicket(t, nextAuth, ceph.EntityTypeMgr, []byte{2}, plaintextTestBlob(), false)
 					response = authReplyWithConnection(t, key, nextAuth, &oldAuth, connection, joinedTicketReplies(nextMDSReply, badMgr))
 					if session, got, err := c.Finish(99, response, secure); !errors.Is(err, wire.ErrVersion) || session.Type() != 0 || got != nil || !reflect.DeepEqual(*c, before) {
 						t.Fatal("bad later service ticket published partial MDS renewal", err)
 					}
-					parts = [][]byte{nextMDSReply, testTickets(t, nextAuth, nextMgr, ServiceMgr, &oldMgr)}
+					parts = [][]byte{nextMDSReply, testTickets(t, nextAuth, nextMgr, ceph.EntityTypeMgr, &oldMgr)}
 					if withOSD {
-						oldOSD := c.Tickets[ServiceOSD]
-						parts = append(parts, testTickets(t, nextAuth, nextOSD, ServiceOSD, &oldOSD))
+						oldOSD := c.Tickets[ceph.EntityTypeOSD]
+						parts = append(parts, testTickets(t, nextAuth, nextOSD, ceph.EntityTypeOSD, &oldOSD))
 					}
 					response = authReplyWithConnection(t, key, nextAuth, &oldAuth, connection, joinedTicketReplies(parts...))
-					if _, got, err := c.Finish(42, response, secure); err != nil || !bytes.Equal(got, secret) || !reflect.DeepEqual(c.Tickets[ServiceMDS].Key, nextMDS) || c.Services() != services {
+					if _, got, err := c.Finish(42, response, secure); err != nil || !bytes.Equal(got, secret) || !reflect.DeepEqual(c.Tickets[ceph.EntityTypeMDS].Key, nextMDS) || c.Services() != services {
 						t.Fatal("MDS renewal lost key or immutable selection", err)
 					}
 					assertServiceRequest(t, c, services)
-					renewed, err := c.Authorizer(ServiceMDS)
+					renewed, err := c.Authorizer(ceph.EntityTypeMDS)
 					if err != nil || !reflect.DeepEqual(renewed.Key(), nextMDS) || !reflect.DeepEqual(a.Key(), mds) {
 						t.Fatal("MDS renewal mutated an existing authorizer", err)
 					}
-					ticket := c.Tickets[ServiceMDS]
+					ticket := c.Tickets[ceph.EntityTypeMDS]
 					ticket.Expires = time.Now().Add(-time.Second)
-					c.Tickets[ServiceMDS] = ticket
-					if expired, err := c.Authorizer(ServiceMDS); !errors.Is(err, ErrTicket) || expired != nil {
+					c.Tickets[ceph.EntityTypeMDS] = ticket
+					if expired, err := c.Authorizer(ceph.EntityTypeMDS); !errors.Is(err, ErrTicket) || expired != nil {
 						t.Fatal("expired MDS ticket produced authorizer", err)
 					}
 				})

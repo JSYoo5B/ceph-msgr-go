@@ -3,13 +3,13 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -37,7 +37,7 @@ type mgrServiceComparison struct {
 // returns without a removal acknowledgement (MgrClient::shutdown waits only
 // mgr_client_service_daemon_unregister_timeout), so native removal is awaited
 // through beacon grace.
-func testMgrServiceNativeComparison(t *testing.T, ctx context.Context, c *cephmsgr.Client) {
+func testMgrServiceNativeComparison(t *testing.T, ctx context.Context, c *control.Client) {
 	t.Helper()
 	receipt := struct {
 		Go           mgrServiceComparison `json:"go"`

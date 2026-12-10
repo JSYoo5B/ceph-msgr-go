@@ -4,14 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"strings"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // newCommand is a fixture consumer's JSON construction, outside the Messenger
-// product. Bulk input is supplied separately through cephmsgr.Command.Input.
-func newCommand(prefix string, arguments map[string]any) (cephmsgr.Command, error) {
+// product. Bulk input is supplied separately through ceph.Command.Input.
+func newCommand(prefix string, arguments map[string]any) (ceph.Command, error) {
 	object := make(map[string]any, len(arguments)+1)
 	for name, value := range arguments {
 		object[name] = value
@@ -19,15 +18,15 @@ func newCommand(prefix string, arguments map[string]any) (cephmsgr.Command, erro
 	object["prefix"] = prefix
 	data, err := json.Marshal(object)
 	if err != nil {
-		return cephmsgr.Command{}, err
+		return ceph.Command{}, err
 	}
-	return cephmsgr.Command{JSON: data}, nil
+	return ceph.Command{JSON: data}, nil
 }
 
 // parseTestKeyring selects the active credential from a native fixture's text
 // keyring. File handling and identity selection belong to this consumer; only
 // Ceph's encoded key is passed to the product's ParseKey.
-func parseTestKeyring(data []byte, identity string) (cephmsgr.Key, error) {
+func parseTestKeyring(data []byte, identity string) (ceph.Key, error) {
 	section, encoded := "", ""
 	found := false
 	for _, raw := range bytes.Split(data, []byte{'\n'}) {
@@ -44,12 +43,12 @@ func parseTestKeyring(data []byte, identity string) (cephmsgr.Key, error) {
 			continue
 		}
 		if found {
-			return cephmsgr.Key{}, fmt.Errorf("fixture keyring has multiple active keys for %s", identity)
+			return ceph.Key{}, fmt.Errorf("fixture keyring has multiple active keys for %s", identity)
 		}
 		encoded, found = strings.TrimSpace(value), true
 	}
 	if !found {
-		return cephmsgr.Key{}, fmt.Errorf("fixture keyring has no active key for %s", identity)
+		return ceph.Key{}, fmt.Errorf("fixture keyring has no active key for %s", identity)
 	}
-	return cephmsgr.ParseKey(encoded)
+	return ceph.ParseKey(encoded)
 }
