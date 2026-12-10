@@ -44,7 +44,7 @@ import (
 // received 1/1; MMonGetVersionReply 20 sent 2/2.
 
 // MonAuth is a received MAuth 1/1: the CephX protocol and the auth payload
-// (answered with MonPeer.CephX in this repository's API), and the MonMap
+// (answered with daemon/mon Peer.CephX in this repository's API), and the MonMap
 // epoch the client holds.
 type MonAuth struct {
 	PaxosVersion uint64

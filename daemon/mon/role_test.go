@@ -1,19 +1,20 @@
-package cephmsgr
+package mon
 
 import (
 	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"sync"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -48,8 +49,8 @@ func monTestKey(t *testing.T, kind uint16, fill byte) ceph.Key {
 type fixedKeyServer struct {
 	mu     sync.Mutex
 	admin  ceph.Key
-	auth   MonServiceSecret
-	mon    MonServiceSecret
+	auth   ServiceSecret
+	mon    ServiceSecret
 	nextID uint64
 }
 
@@ -62,21 +63,21 @@ func (k *fixedKeyServer) StartSession(e ceph.EntityName, id uint64) (uint64, err
 	}
 	return id, nil
 }
-func (k *fixedKeyServer) Entity(e ceph.EntityName) (MonEntitySecrets, bool) {
+func (k *fixedKeyServer) Entity(e ceph.EntityName) (EntitySecrets, bool) {
 	if e != (ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}) {
-		return MonEntitySecrets{}, false
+		return EntitySecrets{}, false
 	}
-	return MonEntitySecrets{Secret: k.admin}, true
+	return EntitySecrets{Secret: k.admin}, true
 }
 func (k *fixedKeyServer) UsedPendingKey(ceph.EntityName) {}
-func (k *fixedKeyServer) ServiceSecret(service uint32) (MonServiceSecret, bool) {
+func (k *fixedKeyServer) ServiceSecret(service uint32) (ServiceSecret, bool) {
 	switch service {
 	case ceph.EntityTypeAuth:
 		return k.auth, true
 	case ceph.EntityTypeMon:
 		return k.mon, true
 	}
-	return MonServiceSecret{}, false
+	return ServiceSecret{}, false
 }
 func (k *fixedKeyServer) ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool) {
 	s, ok := k.ServiceSecret(service)
@@ -85,38 +86,38 @@ func (k *fixedKeyServer) ServiceSecretByID(service uint32, id uint64) (ceph.Key,
 func (k *fixedKeyServer) Caps(e ceph.EntityName, service uint32) (bool, string, bool) {
 	return false, "allow *", e.Type == ceph.EntityTypeClient && service == ceph.EntityTypeMon
 }
-func (k *fixedKeyServer) Rotating(ceph.EntityName) ([]MonRotatingSecret, uint64, bool) {
+func (k *fixedKeyServer) Rotating(ceph.EntityName) ([]RotatingSecret, uint64, bool) {
 	return nil, 0, false
 }
 
 type monRoleFixture struct {
-	endpoint *MonEndpoint
-	listener *MonListener
+	endpoint *Endpoint
+	listener *Listener
 	addr     presence.ManagerAddress
 }
 
-func newMonRoleFixture(t *testing.T, rank uint64, secret ceph.Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error) *monRoleFixture {
+func newMonRoleFixture(t *testing.T, rank uint64, secret ceph.Key, keys KeyServer, authorize func(context.Context, PeerIdentity) error) *monRoleFixture {
 	t.Helper()
 	return newMonRoleFixtureWith(t, rank, secret, keys, authorize, nil)
 }
 
 // newMonRoleFixtureWith lets adjust change the endpoint options.
-func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error, adjust func(*MonEndpointOptions)) *monRoleFixture {
+func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys KeyServer, authorize func(context.Context, PeerIdentity) error, adjust func(*EndpointOptions)) *monRoleFixture {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	addr := presence.ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
-	options := MonEndpointOptions{
+	options := EndpointOptions{
 		Rank: rank, Addresses: []presence.ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
-		MonSecret: func() (ceph.Key, bool) { return secret, true }, MonPeerCaps: MonPeerCaps{AllowAll: true},
+		MonSecret: func() (ceph.Key, bool) { return secret, true }, MonPeerCaps: PeerCaps{AllowAll: true},
 		KeyServer: keys, Authorize: authorize, HandshakeTimeout: 5 * time.Second,
 	}
 	if adjust != nil {
 		adjust(&options)
 	}
-	e, err := NewMonEndpoint(options)
+	e, err := NewEndpoint(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,9 +129,9 @@ func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys MonK
 	return &monRoleFixture{endpoint: e, listener: l, addr: addr}
 }
 
-func admitMonPeer(context.Context, MonPeerIdentity) error { return nil }
+func admitMonPeer(context.Context, PeerIdentity) error { return nil }
 
-func accepted(t *testing.T, l *MonListener) *MonPeer {
+func accepted(t *testing.T, l *Listener) *Peer {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -143,8 +144,8 @@ func accepted(t *testing.T, l *MonListener) *MonPeer {
 
 func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	adminKey := monTestKey(t, cephx.AES256K, 0x11)
-	keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x21), TTL: time.Hour},
-		mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x22), TTL: time.Hour}}
+	keys := &fixedKeyServer{admin: adminKey, auth: ServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x21), TTL: time.Hour},
+		mon: ServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x22), TTL: time.Hour}}
 	f := newMonRoleFixture(t, 2, monTestKey(t, cephx.AES256K, 0x31), keys, admitMonPeer)
 	client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	if err != nil {
@@ -189,7 +190,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 
 func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	adminKey := monTestKey(t, cephx.AES, 0x12)
-	keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES, 0x21), TTL: time.Hour}}
+	keys := &fixedKeyServer{admin: adminKey, auth: ServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES, 0x21), TTL: time.Hour}}
 	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES, 0x31), keys, nil)
 	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
@@ -212,7 +213,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 		t.Fatal("unauthorized client admitted")
 	}
 	r, err = f.listener.WaitRefusal(ctx, r.Sequence)
-	if err != nil || !r.Refused || !errors.Is(r.Err, ErrMonPeerDenied) || r.Entity != "client.admin" {
+	if err != nil || !r.Refused || !errors.Is(r.Err, ErrPeerDenied) || r.Entity != "client.admin" {
 		t.Fatalf("record %+v %v", r, err)
 	}
 }
@@ -233,7 +234,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	if !ia.Lossless || !ia.Dialed || ia.PresentedID != 1 || ib.PresentedID != 0 || ib.Entity != "mon." || !ib.Caps.AllowAll || ia.Generation != 1 {
 		t.Fatalf("identities %+v %+v", ia, ib)
 	}
-	send := func(p *MonPeer, n byte) {
+	send := func(p *Peer, n byte) {
 		t.Helper()
 		s, err := p.Send(ctx, p.Identity().Generation, presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}})
 		if err != nil {
@@ -242,7 +243,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 		if err := s.Result(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if state, _ := s.State(); state != MonSendAcknowledged {
+		if state, _ := s.State(); state != SendAcknowledged {
 			t.Fatalf("state %d", state)
 		}
 	}
@@ -291,7 +292,7 @@ func TestMonCheckIdentity(t *testing.T) {
 		{peer(uint8(ceph.EntityTypeMDS), ceph.EntityTypeMDS, "a", 7), nil},
 		{peer(uint8(ceph.EntityTypeMgr), ceph.EntityTypeClient, "admin", 7), nil},
 	} {
-		if err := monCheckIdentity(c.peer); !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
+		if err := checkIdentity(c.peer); !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
 			t.Errorf("%+v: %v, want %v", policy.PeerTicket(c.peer.Auth), err, c.want)
 		}
 	}

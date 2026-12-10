@@ -1,4 +1,4 @@
-package cephmsgr
+package mon
 
 import (
 	"bytes"
@@ -7,15 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -23,10 +14,20 @@ import (
 	"slices"
 	"sort"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 // monServiceVector is one fixture of
-// ../internal/proto/mon/testdata/mon-service-native-provenance.json.
+// internal/proto/mon/testdata/mon-service-native-provenance.json.
 type monServiceVector struct {
 	Type      uint16 `json:"type"`
 	Version   uint16 `json:"version"`
@@ -77,7 +78,7 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 		Features     map[string]string           `json:"session_features"`
 		Fixtures     map[string]monServiceVector `json:"fixtures"`
 	}
-	raw, err := os.ReadFile("../internal/proto/mon/testdata/mon-service-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/mon/testdata/mon-service-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "tools", path))
+		b, err := os.ReadFile(filepath.Join("..", "..", "tools", path))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,16 +198,16 @@ func monInboundNames(vectors map[string]monServiceVector) []string {
 	return names
 }
 
-// monEchoValue maps a decoded inbound value to the value encodeMonMessage
+// monEchoValue maps a decoded inbound value to the value encodeMessage
 // sends for the same message, or nil for a request a MON only receives.
 func monEchoValue(v any) any {
 	switch v := v.(type) {
-	case MonProbe, MonSync, MonElection, MonPing, MonPaxos, MonJoin, MonForward, MonRoute, MonTimeCheck2,
-		MonScrub, MonGlobalID, MonUsedPendingKeys, MonHealthChecks, MonLogAck, presence.OSDMarkMeDown, presence.MDSBeacon:
+	case Probe, Sync, Election, Ping, Paxos, Join, Forward, Route, TimeCheck2,
+		Scrub, GlobalID, UsedPendingKeys, HealthChecks, LogAck, presence.OSDMarkMeDown, presence.MDSBeacon:
 		return v
-	case MonLogBatch:
-		return MonLogPush{Batch: v}
-	case MonRemoveSnaps:
+	case LogBatch:
+		return LogPush{Batch: v}
+	case RemoveSnaps:
 		return v.Snaps
 	}
 	return nil
@@ -221,12 +222,12 @@ func TestMonMessagesDecodeNative(t *testing.T) {
 	for _, name := range monInboundNames(vectors) {
 		m := monServiceMessage(t, vectors, name)
 		limit := uint32(m.FrameSize())
-		v, err := decodeMonMessage(m, limit)
+		v, err := decodeMessage(m, limit)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if _, err := decodeMonMessage(m, limit-1); err == nil {
+		if _, err := decodeMessage(m, limit-1); err == nil {
 			t.Errorf("%s: decoded above its frame limit", name)
 		}
 		monCheckNativeRequest(t, name, v)
@@ -235,7 +236,7 @@ func TestMonMessagesDecodeNative(t *testing.T) {
 			continue
 		}
 		echoed++
-		got, err := encodeMonMessage(echo, policy.MonPeerFeatures, limit)
+		got, err := encodeMessage(echo, policy.MonPeerFeatures, limit)
 		if err != nil {
 			t.Errorf("%s: re-encode: %v", name, err)
 			continue
@@ -254,22 +255,22 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 	t.Helper()
 	pool := int64(3)
 	want := map[string]any{
-		"auth":       mon.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
-		"get-osdmap": mon.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
-		"subscribe": mon.MonSubscribe{Hostname: "go-client", Entries: []mon.MonSubscription{
+		"auth":       monproto.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
+		"get-osdmap": monproto.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
+		"subscribe": monproto.MonSubscribe{Hostname: "go-client", Entries: []monproto.MonSubscription{
 			{Topic: "mdsmap.1"}, {Topic: "monmap", Start: 4, Flags: 1}, {Topic: "osdmap", Start: 41}}},
-		"mon-command": mon.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
+		"mon-command": monproto.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
 			Input: []byte("input")},
 		"command":        command.MgrCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "version"}`}},
-		"statfs":         mon.MonStatfs{FSID: monNativeFSID},
-		"statfs-pool":    mon.MonStatfs{PaxosVersion: 17, FSID: monNativeFSID, DataPool: &pool},
-		"pool-op":        mon.MonPoolOp{PaxosVersion: 21, FSID: monNativeFSID, Pool: 3, Op: 0x11, SnapID: 7, Name: "rbd", CrushRule: 1},
-		"get-pool-stats": mon.MonGetPoolStats{PaxosVersion: 22, FSID: monNativeFSID, Pools: []string{"rbd", ".mgr"}},
-		"get-config": mon.MonGetConfig{Entity: ceph.EntityName{Type: 4, ID: "3"}, Host: "go-host",
+		"statfs":         monproto.MonStatfs{FSID: monNativeFSID},
+		"statfs-pool":    monproto.MonStatfs{PaxosVersion: 17, FSID: monNativeFSID, DataPool: &pool},
+		"pool-op":        monproto.MonPoolOp{PaxosVersion: 21, FSID: monNativeFSID, Pool: 3, Op: 0x11, SnapID: 7, Name: "rbd", CrushRule: 1},
+		"get-pool-stats": monproto.MonGetPoolStats{PaxosVersion: 22, FSID: monNativeFSID, Pools: []string{"rbd", ".mgr"}},
+		"get-config": monproto.MonGetConfig{Entity: ceph.EntityName{Type: 4, ID: "3"}, Host: "go-host",
 			DeviceClass: "ssd"},
-		"get-version":      mon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
-		"mds-load-targets": mon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
-		"remove-snaps":     MonRemoveSnaps{Snaps: presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
+		"get-version":      monproto.MonGetVersionRequest{Handle: 37, What: "osdmap"},
+		"mds-load-targets": monproto.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
+		"remove-snaps":     RemoveSnaps{Snaps: presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
 		"osd-beacon": osdproto.OSDBeacon{PaxosVersion: 44, PGs: []osdproto.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
 			LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
 		"osd-pg-temp": osdproto.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
@@ -279,7 +280,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 	}[name]
 	switch name {
 	case "nvmeof-beacon", "nvmeof-beacon-enhanced":
-		b, ok := v.(MonNVMeofGwBeacon)
+		b, ok := v.(NVMeofGwBeacon)
 		if !ok || b.GatewayID != "gw-a" || b.Pool != "nvme" || b.Group != "grp" {
 			t.Errorf("%s: decoded %+v", name, v)
 		}
@@ -291,7 +292,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		}
 		return
 	case "log":
-		b, ok := v.(MonLogBatch)
+		b, ok := v.(LogBatch)
 		if !ok || b.FSID != monNativeFSID || len(b.Entries) != 1 || b.Entries[0].Message != "slow request" ||
 			b.Entries[0].Sequence != 5 || b.Entries[0].NameID != "3" || b.Entries[0].Channel != "cluster" ||
 			!reflect.DeepEqual(b.Entries[0].Addresses, monNativeAddrs(6800)) {
@@ -310,7 +311,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 func TestMonMessagesEncodeNative(t *testing.T) {
 	vectors := monServiceVectors(t)
 	structure := func(name string) []byte { return monHex(t, vectors[name].Structure) }
-	entry := mon.LogEntry{NameType: 1, NameID: "a", RankType: 1, Addresses: monNativeAddrs(3300),
+	entry := monproto.LogEntry{NameType: 1, NameID: "a", RankType: 1, Addresses: monNativeAddrs(3300),
 		Seconds: 1700000031, Nanoseconds: 10, Sequence: 6, Priority: 1, Message: "mon.a calling monitor election",
 		Channel: "cluster"}
 	cases := []struct {
@@ -318,46 +319,46 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 		features uint64
 		value    any
 	}{
-		{"auth-reply", policy.MonClientPeerFeatures, MonAuthReply{Protocol: 2, Result: -13, GlobalID: 4242,
+		{"auth-reply", policy.MonClientPeerFeatures, AuthReply{Protocol: 2, Result: -13, GlobalID: 4242,
 			Payload: []byte("cephx-reply"), Message: "denied"}},
-		{"subscribe-ack", policy.MonClientPeerFeatures, MonSubscribeAck{Interval: 300, FSID: monNativeFSID}},
-		{"mon-command-ack", policy.MonClientPeerFeatures, MonCommandAck{PaxosVersion: 23, Result: -22, Status: "bad",
+		{"subscribe-ack", policy.MonClientPeerFeatures, SubscribeAck{Interval: 300, FSID: monNativeFSID}},
+		{"mon-command-ack", policy.MonClientPeerFeatures, CommandAck{PaxosVersion: 23, Result: -22, Status: "bad",
 			Command: []string{`{"prefix": "status"}`}, Output: []byte("output")}},
-		{"command-reply", policy.MonClientPeerFeatures, MonTellCommandReply{Result: -2, Status: "missing", Output: []byte("out")}},
-		{"statfs-reply", policy.MonClientPeerFeatures, MonStatfsReply{FSID: monNativeFSID, Version: 24, KB: 1000,
+		{"command-reply", policy.MonClientPeerFeatures, TellCommandReply{Result: -2, Status: "missing", Output: []byte("out")}},
+		{"statfs-reply", policy.MonClientPeerFeatures, StatfsReply{FSID: monNativeFSID, Version: 24, KB: 1000,
 			KBUsed: 10, KBAvail: 990, Objects: 3}},
-		{"pool-op-reply", policy.MonClientPeerFeatures, MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
+		{"pool-op-reply", policy.MonClientPeerFeatures, PoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
 			Code: uint32(0xffffffef), Epoch: 25}},
-		{"pool-op-reply-data", policy.MonClientPeerFeatures, MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
+		{"pool-op-reply-data", policy.MonClientPeerFeatures, PoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
 			Epoch: 25, Response: []byte("snap")}},
-		{"get-pool-stats-reply", policy.MonClientPeerFeatures, MonGetPoolStatsReply{PaxosVersion: 27, FSID: monNativeFSID,
+		{"get-pool-stats-reply", policy.MonClientPeerFeatures, GetPoolStatsReply{PaxosVersion: 27, FSID: monNativeFSID,
 			PoolStats: structure("get-pool-stats-reply"), PerPool: true}},
-		{"log-push", policy.MonClientPeerFeatures, MonLogPush{Batch: MonLogBatch{FSID: monNativeFSID, Entries: []mon.LogEntry{entry}}}},
-		{"config", policy.MonClientPeerFeatures, MonConfig{Config: map[string]string{"debug_ms": "1", "osd_pool_default_size": "1"}}},
-		{"get-version-reply", policy.MonClientPeerFeatures, MonGetVersionReply{Handle: 37, Version: 45, OldestVersion: 1}},
-		{"monmap", policy.MonClientPeerFeatures, MonMapPush{MonMap: structure("monmap")}},
-		{"osdmap", policy.MonOSDPeerFeatures, MonOSDMap{FSID: monNativeFSID, OldestMap: 30, NewestMap: 42,
-			FullMaps:        []MonOSDMapBlob{{Epoch: 41, Data: []byte("full-osdmap-41")}},
-			IncrementalMaps: []MonOSDMapBlob{{Epoch: 42, Data: []byte("incremental-42")}}}},
-		{"mdsmap", policy.MonMDSPeerFeatures, MonMDSMap{FSID: monNativeFSID, Epoch: 2, Map: structure("mdsmap"), FSName: "cephfs"}},
-		{"fsmap", policy.MonMgrPeerFeatures, MonFSMap{Epoch: 1, Map: structure("fsmap")}},
-		{"fsmap-user", policy.MonClientPeerFeatures, MonFSMap{User: true, Epoch: 5, Map: structure("fsmap-user")}},
-		{"mgrmap", policy.MonMgrPeerFeatures, MonMgrMap{Map: structure("mgrmap")}},
-		{"servicemap", policy.MonMgrPeerFeatures, MonServiceMap{Map: structure("servicemap")}},
-		{"mgr-digest", policy.MonMgrPeerFeatures, MonMgrDigest{MonStatus: []byte(`{"quorum":[0]}`),
+		{"log-push", policy.MonClientPeerFeatures, LogPush{Batch: LogBatch{FSID: monNativeFSID, Entries: []monproto.LogEntry{entry}}}},
+		{"config", policy.MonClientPeerFeatures, Config{Config: map[string]string{"debug_ms": "1", "osd_pool_default_size": "1"}}},
+		{"get-version-reply", policy.MonClientPeerFeatures, GetVersionReply{Handle: 37, Version: 45, OldestVersion: 1}},
+		{"monmap", policy.MonClientPeerFeatures, MapPush{MonMap: structure("monmap")}},
+		{"osdmap", policy.MonOSDPeerFeatures, OSDMap{FSID: monNativeFSID, OldestMap: 30, NewestMap: 42,
+			FullMaps:        []OSDMapBlob{{Epoch: 41, Data: []byte("full-osdmap-41")}},
+			IncrementalMaps: []OSDMapBlob{{Epoch: 42, Data: []byte("incremental-42")}}}},
+		{"mdsmap", policy.MonMDSPeerFeatures, MDSMap{FSID: monNativeFSID, Epoch: 2, Map: structure("mdsmap"), FSName: "cephfs"}},
+		{"fsmap", policy.MonMgrPeerFeatures, FSMap{Epoch: 1, Map: structure("fsmap")}},
+		{"fsmap-user", policy.MonClientPeerFeatures, FSMap{User: true, Epoch: 5, Map: structure("fsmap-user")}},
+		{"mgrmap", policy.MonMgrPeerFeatures, MgrMap{Map: structure("mgrmap")}},
+		{"servicemap", policy.MonMgrPeerFeatures, ServiceMap{Map: structure("servicemap")}},
+		{"mgr-digest", policy.MonMgrPeerFeatures, MgrDigest{MonStatus: []byte(`{"quorum":[0]}`),
 			Health: []byte(`{"status":"HEALTH_OK"}`)}},
-		{"nvmeof-map", policy.MonClientPeerFeatures, MonNVMeofGwMap{Epoch: 10, Map: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}}},
+		{"nvmeof-map", policy.MonClientPeerFeatures, NVMeofGwMap{Epoch: 10, Map: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}}},
 		{"remove-snaps-push", policy.MonOSDPeerFeatures, presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
 	}
 	for _, c := range cases {
 		want := monServiceMessage(t, vectors, c.name)
 		limit := uint32(want.FrameSize())
-		got, err := encodeMonMessage(c.value, c.features, limit)
+		got, err := encodeMessage(c.value, c.features, limit)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
-		if _, err := encodeMonMessage(c.value, c.features, limit-1); err == nil {
+		if _, err := encodeMessage(c.value, c.features, limit-1); err == nil {
 			t.Errorf("%s: encoded above its frame limit", c.name)
 		}
 		got.Priority = want.Priority // the header priority is the sender's choice
@@ -391,13 +392,13 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 			whole := *segment
 			for n := 0; n < len(whole); n++ {
 				*segment = whole[:n]
-				if _, err := decodeMonMessage(m, limit); err == nil && !(segment == &m.Front && optional(name, n)) {
+				if _, err := decodeMessage(m, limit); err == nil && !(segment == &m.Front && optional(name, n)) {
 					t.Errorf("%s: decoded a %d-byte truncation", name, n)
 				}
 			}
 			*segment = append(append([]byte(nil), whole...), 0)
 			if (len(whole) > 0 || segment == &m.Front) && !optional(name, len(whole)+1) {
-				if _, err := decodeMonMessage(m, limit); err == nil {
+				if _, err := decodeMessage(m, limit); err == nil {
 					t.Errorf("%s: decoded a trailing byte", name)
 				}
 			}
@@ -416,8 +417,8 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 			t.Errorf("%s: native verdict admitted=%v", name, *v.Admitted)
 		}
 		m := monServiceMessage(t, vectors, name)
-		_, err := decodeMonMessage(m, uint32(m.FrameSize()))
-		if err == nil || (name != "mds-beacon-older" && !errors.Is(err, ErrMonMessageVersion)) {
+		_, err := decodeMessage(m, uint32(m.FrameSize()))
+		if err == nil || (name != "mds-beacon-older" && !errors.Is(err, ErrMessageVersion)) {
 			t.Errorf("%s: older form %d/%d: %v", name, v.Version, v.Compat, err)
 		}
 	}
@@ -426,15 +427,15 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 	}
 }
 
-// The decoded MMDSLoadTargets is the public MonLoadTargets, so a consumer
+// The decoded MMDSLoadTargets is the public LoadTargets, so a consumer
 // outside this module can switch on it (TestMonLoadTargetsPublicSwitch).
 func TestMonLoadTargetsDecodesToPublicType(t *testing.T) {
 	m := monServiceMessage(t, monServiceVectors(t), "mds-load-targets")
-	v, err := decodeMonMessage(m, uint32(m.FrameSize()))
+	v, err := decodeMessage(m, uint32(m.FrameSize()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := v.(MonLoadTargets)
+	got, ok := v.(LoadTargets)
 	if !ok {
 		t.Fatalf("decoded %T, not MonLoadTargets", v)
 	}

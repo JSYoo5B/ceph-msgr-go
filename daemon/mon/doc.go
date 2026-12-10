@@ -1,10 +1,12 @@
-// Package monrole is the contract for the MON daemon role (protocol stage 3,
-// SPEC.md "Protocol stages"): the sessions, authentication and messages a MON
-// endpoint uses with other daemons and clients, and the boundary between this
-// library and the consumer that implements a monitor above it. All three parts
-// are implemented, and the contract of each item now lives in the doc comments
-// of its code (listed under each part). This package keeps the shared source
-// facts and the scope each part satisfies.
+// Package mon is the MON daemon role (protocol stage 3, SPEC.md "Protocol
+// stages"): the sessions, authentication and messages a MON endpoint uses
+// with other daemons and clients (Endpoint, Listener and Peer, the MON's
+// MGR session and the MON message codecs), and the boundary between this
+// library and the consumer that implements a monitor above it. All three
+// parts of the role's contract are implemented, and the contract of each
+// item lives in the doc comments of its code (listed under each part). This
+// package documentation keeps the shared source facts and the scope each
+// part satisfies.
 //
 // The contract has three implementation parts: sessions and authentication,
 // MON-to-MON quorum and store synchronization, and client and daemon service
@@ -463,7 +465,7 @@
 // cephx.NewMonPeerVerifier), the AUTH_MODE_MON server (cephx.MonAuthServer
 // with the consumer's cephx.MonKeyServer), the mon-mgrc connector
 // (session.HandshakeMonMgrc), and the public endpoint (cephmsgr.MonEndpoint,
-// its MonListener, MonPeer and MonMgrSession). The evidence is
+// its Listener, Peer and MgrSession). The evidence is
 // TestMonRoleNativeTranscript and TestMonRoleNativeRefusals (internal/cephx),
 // TestLosslessFramesMatchNativeAssembly (messenger) and
 // TestCephMonRoleIntegration (integration). The scope below is the
@@ -578,8 +580,8 @@
 //
 // Implemented. The contract of each message is in the doc comments of its
 // code: the codecs in internal/proto/codec (codec.go) and internal/proto/mon (mon_quorum.go), the
-// public types, decoding of MonInboundMessage and MonPeer.SendMessage in
-// cephmsgr (mon_messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
+// public types, decoding of InboundMessage and Peer.SendMessage in
+// cephmsgr (messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
 // and TestMonNestedMessageBounds (internal/proto/mon), TestMonMessagesDecodeNative
 // and TestMonMessagesRefuseNative (cephmsgr, native vectors of
 // internal/proto/mon/testdata/mon-service-native-provenance.json) and
@@ -719,8 +721,8 @@
 // code: the codecs in internal/proto/mon (mon_service.go), internal/proto/osd
 // (mon_service_osd.go), internal/proto/mgr (mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go) and internal/proto/mds,
 // the client, OSD, MDS and MGR session masks in messenger
-// (mon_role.go), and the public types and MonPeer.SendMessage in cephmsgr
-// (mon_messages.go). The evidence is TestMonMessagesDecodeNative,
+// (role.go), and the public types and Peer.SendMessage in cephmsgr
+// (messages.go). The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (cephmsgr),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
 // (internal/proto/mon and internal/proto/osd, over the existing OSD-role and MPing native vectors) and
@@ -753,4 +755,4 @@
 // (native frame vectors and synthetic sessions cover them), and a stock MON
 // that dials a Go listener first, since a stock MON dials only the members
 // of its MonMap.
-package monrole
+package mon

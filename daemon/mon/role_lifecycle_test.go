@@ -1,21 +1,22 @@
-package cephmsgr
+package mon
 
 import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -113,8 +114,8 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 	deny := errors.New("rank 1 is not in the MonMap")
 	var mu sync.Mutex
-	var seen []MonPeerIdentity
-	a := newMonRoleFixture(t, 0, secret, keys, func(_ context.Context, id MonPeerIdentity) error {
+	var seen []PeerIdentity
+	a := newMonRoleFixture(t, 0, secret, keys, func(_ context.Context, id PeerIdentity) error {
 		mu.Lock()
 		seen = append(seen, id)
 		mu.Unlock()
@@ -123,7 +124,7 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	p, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
-	if p != nil || !errors.Is(err, ErrMonPeerDenied) || !errors.Is(err, deny) {
+	if p != nil || !errors.Is(err, ErrPeerDenied) || !errors.Is(err, deny) {
 		t.Fatalf("denied dial: %v %v", p, err)
 	}
 	mu.Lock()
@@ -140,7 +141,7 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 		t.Fatal("a refused session was kept")
 	}
 	c := newMonRoleFixture(t, 2, secret, keys, nil)
-	if _, err := c.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr}); !errors.Is(err, ErrMonPeerDenied) {
+	if _, err := c.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr}); !errors.Is(err, ErrPeerDenied) {
 		t.Fatalf("dial without Authorize: %v", err)
 	}
 	// An admitted dial is published.
@@ -165,7 +166,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			silent := presence.ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:9")}
 			var dials atomic.Int32
 			dialed := make(chan struct{}, 1)
-			f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x44), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) {
+			f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x44), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
 				o.HandshakeTimeout = time.Minute
 				o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 					dials.Add(1)
@@ -181,7 +182,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			dial := MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}}
+			dial := MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}}
 			mgr, err := f.endpoint.DialMgr(ctx, dial)
 			if err != nil {
 				t.Fatal(err)
@@ -195,7 +196,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				if kind == "DialMon" {
 					_, err = f.endpoint.DialMon(pending, []presence.ManagerAddress{silent})
 				} else {
-					_, err = f.endpoint.DialMgr(pending, MonMgrDial{Address: silent, SecretID: 12, Secret: mgrSecret})
+					_, err = f.endpoint.DialMgr(pending, MgrDial{Address: silent, SecretID: 12, Secret: mgrSecret})
 				}
 				done <- err
 			}()
@@ -238,10 +239,10 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 // Authorize, and the slot is free again once that peer was accepted.
 func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 	adminKey := monTestKey(t, cephx.AES256K, 0x15)
-	keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x23), TTL: time.Hour},
-		mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x24), TTL: time.Hour}}
+	keys := &fixedKeyServer{admin: adminKey, auth: ServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x23), TTL: time.Hour},
+		mon: ServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x24), TTL: time.Hour}}
 	entered, release := make(chan struct{}, 4), make(chan struct{})
-	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x33), keys, func(ctx context.Context, _ MonPeerIdentity) error {
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x33), keys, func(ctx context.Context, _ PeerIdentity) error {
 		entered <- struct{}{}
 		select {
 		case <-release:
@@ -249,7 +250,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}, func(o *MonEndpointOptions) { o.MaxPendingPeers = 1 })
+	}, func(o *EndpointOptions) { o.MaxPendingPeers = 1 })
 	target := presence.WireAddresses([]presence.ManagerAddress{f.addr})[0]
 	type result struct {
 		tr  *messenger.Transport
@@ -296,7 +297,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 		t.Fatal("second client neither refused nor admitted")
 	}
 	r, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || !r.Refused || !errors.Is(r.Err, errMonPendingFull) {
+	if err != nil || !r.Refused || !errors.Is(r.Err, errPendingFull) {
 		t.Fatalf("refusal %+v %v", r, err)
 	}
 	close(release)
@@ -318,10 +319,10 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 // the session carries the next message without a reconnect.
 func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	adminKey := monTestKey(t, cephx.AES256K, 0x16)
-	keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x25), TTL: time.Hour},
-		mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x26), TTL: time.Hour}}
+	keys := &fixedKeyServer{admin: adminKey, auth: ServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x25), TTL: time.Hour},
+		mon: ServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x26), TTL: time.Hour}}
 	secret := monTestKey(t, cephx.AES256K, 0x45)
-	small := func(o *MonEndpointOptions) { o.MaxFrameSize = 1024 }
+	small := func(o *EndpointOptions) { o.MaxFrameSize = 1024 }
 	a := newMonRoleFixtureWith(t, 0, secret, keys, admitMonPeer, small)
 	b := newMonRoleFixtureWith(t, 1, secret, keys, admitMonPeer, small)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -389,7 +390,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 
 	mgrSecret := monTestKey(t, cephx.AES256K, 0x53)
 	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-	mgr, err := a.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+	mgr, err := a.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,10 +414,10 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	mgrSecret := monTestKey(t, cephx.AES256K, 0x54)
 	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x46), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) { o.MaxBufferedMessages = 1 })
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x46), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxBufferedMessages = 1 })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +433,7 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("two undelivered messages did not overflow a bound of one")
 	}
-	if !errors.Is(mgr.Err(), ErrMonPeerOverflow) {
+	if !errors.Is(mgr.Err(), ErrPeerOverflow) {
 		t.Fatalf("ended with %v", mgr.Err())
 	}
 }
@@ -453,9 +454,9 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	defer cancel()
 	t.Run("client", func(t *testing.T) {
 		adminKey := monTestKey(t, cephx.AES256K, 0x12)
-		keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x23), TTL: time.Hour},
-			mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x24), TTL: time.Hour}}
-		f := newMonRoleFixtureWith(t, 2, monTestKey(t, cephx.AES256K, 0x32), keys, admitMonPeer, func(o *MonEndpointOptions) { o.MaxFrameSize = frame })
+		keys := &fixedKeyServer{admin: adminKey, auth: ServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x23), TTL: time.Hour},
+			mon: ServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x24), TTL: time.Hour}}
+		f := newMonRoleFixtureWith(t, 2, monTestKey(t, cephx.AES256K, 0x32), keys, admitMonPeer, func(o *EndpointOptions) { o.MaxFrameSize = frame })
 		client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 		if err != nil {
 			t.Fatal(err)
@@ -482,8 +483,8 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	t.Run("mgr", func(t *testing.T) {
 		mgrSecret := monTestKey(t, cephx.AES256K, 0x55)
 		mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) { o.MaxFrameSize = frame })
-		mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxFrameSize = frame })
+		mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -505,7 +506,7 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 	keys := &fixedKeyServer{}
 	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 	entered, verdict := make(chan struct{}, 4), make(chan error)
-	a := newMonRoleFixture(t, 0, secret, keys, func(ctx context.Context, id MonPeerIdentity) error {
+	a := newMonRoleFixture(t, 0, secret, keys, func(ctx context.Context, id PeerIdentity) error {
 		if !id.Dialed {
 			return errors.New("accepted sessions are not under test")
 		}
@@ -535,7 +536,7 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 		t.Fatalf("second dial during admission: %v %v", p, err)
 	}
 	verdict <- errors.New("refused")
-	if err := <-first; !errors.Is(err, ErrMonPeerDenied) {
+	if err := <-first; !errors.Is(err, ErrPeerDenied) {
 		t.Fatalf("first dial: %v", err)
 	}
 }
@@ -569,7 +570,7 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 						return nil, errors.New("synthetic dial failure")
 					}
 				} else {
-					authorize = func(_ context.Context, id MonPeerIdentity) error {
+					authorize = func(_ context.Context, id PeerIdentity) error {
 						if !id.Dialed {
 							return errors.New("accepted sessions are not under test")
 						}
@@ -577,14 +578,14 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 						return errors.New("refused")
 					}
 				}
-				a := newMonRoleFixtureWith(t, 0, secret, keys, authorize, func(o *MonEndpointOptions) {
+				a := newMonRoleFixtureWith(t, 0, secret, keys, authorize, func(o *EndpointOptions) {
 					if dial != nil {
 						o.Dial = dial
 					}
 				})
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				type result struct {
-					p   *MonPeer
+					p   *Peer
 					err error
 				}
 				results := make(chan result, waiters+1)
@@ -629,7 +630,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	}
 	var holds [2]atomic.Pointer[held]
 	fixture := func(i int) *monRoleFixture {
-		return newMonRoleFixtureWith(t, uint64(i), secret, keys, admitMonPeer, func(o *MonEndpointOptions) {
+		return newMonRoleFixtureWith(t, uint64(i), secret, keys, admitMonPeer, func(o *EndpointOptions) {
 			o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 				if h := holds[i].Swap(nil); h != nil {
 					close(h.entered)
@@ -654,7 +655,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	type result struct {
-		p   *MonPeer
+		p   *Peer
 		err error
 	}
 	dialed := make(chan result, 1)
@@ -698,7 +699,7 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +734,7 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	addr := presence.ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6789")}
 	endpoint := func(interval, timeout time.Duration) error {
-		e, err := NewMonEndpoint(MonEndpointOptions{
+		e, err := NewEndpoint(EndpointOptions{
 			Addresses: []presence.ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
 			MonSecret: func() (ceph.Key, bool) { return ceph.Key{}, false }, KeyServer: &fixedKeyServer{}, Authorize: admitMonPeer,
 			KeepaliveInterval: interval, KeepaliveTimeout: timeout,
@@ -759,10 +760,10 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	mgrSecret := monTestKey(t, cephx.AES256K, 0x56)
 	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *MonEndpointOptions) { o.MaxQueuedMessages = 1 })
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxQueuedMessages = 1 })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mgr, err := f.endpoint.DialMgr(ctx, MonMgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: MonPeerCaps{Text: "allow *"}})
+	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
