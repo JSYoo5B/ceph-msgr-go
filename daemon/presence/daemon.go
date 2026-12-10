@@ -634,9 +634,10 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	admission := &Admission{MaxFrameSize: d.options.MaxFrameSize}
 	delivery := d.role.MonitorInbound(admission, transport)
 	handler := &daemonSession{daemon: d, admission: admission, admitted: admitted, deliver: delivery.Deliver}
-	// A daemon role's consumer correlates its MON replies itself (the MDS
-	// role's mds.MonitorSession.SendCommand); the daemon issues no requests,
-	// so every message, MON command replies included, reaches handle.
+	// A role whose consumer correlates its MON replies itself (the MDS
+	// role's mds.MonitorSession.SendCommand) asks for an inbound session:
+	// without a reply table every message, MON command replies included,
+	// reaches handle.
 	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
 	if !delivery.Inbound {
 		config.Replies = policy.Replies()
