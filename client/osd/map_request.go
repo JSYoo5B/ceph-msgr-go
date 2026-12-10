@@ -15,15 +15,15 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSDMapRequest selects inclusive native full and incremental ranges. Each
+// MapRequest selects inclusive native full and incremental ranges. Each
 // pair must be both zero (disabled) or satisfy 0 < First <= Last.
 // The all-zero value instead requests one latest full map.
-type OSDMapRequest struct {
+type MapRequest struct {
 	FullFirst, FullLast               uint32
 	IncrementalFirst, IncrementalLast uint32
 }
 
-// RequestOSDMaps receives one raw MOSDMap on a private authenticated MON
+// RequestMaps receives one raw MOSDMap on a private authenticated MON
 // connection. The main MON's identity, subscriptions and commands are preserved.
 // Parallel requests each own a connection, bounded by MaxInFlight alongside
 // commands. ctx governs setup, transmission and the wait; control.Client.Close joins
@@ -41,31 +41,31 @@ type OSDMapRequest struct {
 // MOSDMap replies have no request correlation ID. A fresh connection isolates
 // this request from watches and prior replies. No automatic replay occurs after
 // transmission; cancellation ends only the local wait.
-func RequestOSDMaps(ctx context.Context, owner *control.Client, request OSDMapRequest) (OSDMapBatch, error) {
+func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest) (MapBatch, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
-		return OSDMapBatch{}, err
+		return MapBatch{}, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return OSDMapBatch{}, messenger.ErrClosed
+		return MapBatch{}, messenger.ErrClosed
 	}
 	for _, pair := range [][2]uint32{{request.FullFirst, request.FullLast}, {request.IncrementalFirst, request.IncrementalLast}} {
 		if (pair[0] == 0) != (pair[1] == 0) || pair[0] > pair[1] {
-			return OSDMapBatch{}, errors.New("ceph: invalid OSD map epoch range")
+			return MapBatch{}, errors.New("ceph: invalid OSD map epoch range")
 		}
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
 		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
-		return OSDMapBatch{}, ctx.Err()
+		return MapBatch{}, ctx.Err()
 	case <-c.core.Ctx.Done():
-		return OSDMapBatch{}, messenger.ErrClosed
+		return MapBatch{}, messenger.ErrClosed
 	}
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
-		return OSDMapBatch{}, messenger.ErrClosed
+		return MapBatch{}, messenger.ErrClosed
 	}
 	c.core.WG.Add(1)
 	c.core.Mu.Unlock()
@@ -74,7 +74,7 @@ func RequestOSDMaps(ctx context.Context, owner *control.Client, request OSDMapRe
 	stop := context.AfterFunc(c.core.Ctx, cancel)
 	defer func() { stop(); cancel() }()
 	if _, err := c.core.Monitor(operation); err != nil {
-		return OSDMapBatch{}, c.core.NamedMonitorError(err)
+		return MapBatch{}, c.core.NamedMonitorError(err)
 	}
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
@@ -87,9 +87,9 @@ func RequestOSDMaps(ctx context.Context, owner *control.Client, request OSDMapRe
 				continue
 			}
 			if err := operation.Err(); err != nil {
-				return OSDMapBatch{}, c.core.NamedMonitorError(errors.Join(append(failures, err)...))
+				return MapBatch{}, c.core.NamedMonitorError(errors.Join(append(failures, err)...))
 			}
-			response := make(chan OSDMapBatch, 1)
+			response := make(chan MapBatch, 1)
 			var armed atomic.Bool
 			s, err := c.core.OpenPrivateMonitor(operation, member.Name, fsid, address, func(m message.Message) error {
 				if m.Type != ceph.OSDMapMessage || !armed.Load() {
@@ -111,18 +111,18 @@ func RequestOSDMaps(ctx context.Context, owner *control.Client, request OSDMapRe
 			if err != nil {
 				failures = append(failures, err)
 				if operation.Err() != nil || !messenger.RetryableSetupError(err) {
-					return OSDMapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
+					return MapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
 				}
 				continue
 			}
 			defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 			message := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
-			if request == (OSDMapRequest{}) {
+			if request == (MapRequest{}) {
 				message = mon.OSDMapSubscribe(0, true, c.options.Hostname)
 			}
 			armed.Store(true)
 			if err := s.Send(operation, message); err != nil {
-				return OSDMapBatch{}, c.requestedOSDMapError(s, err)
+				return MapBatch{}, c.requestedOSDMapError(s, err)
 			}
 			select {
 			case batch := <-response:
@@ -135,16 +135,16 @@ func RequestOSDMaps(ctx context.Context, owner *control.Client, request OSDMapRe
 					return batch, nil
 				default:
 				}
-				return OSDMapBatch{}, c.core.NamedMonitorError(s.Err())
+				return MapBatch{}, c.core.NamedMonitorError(s.Err())
 			case <-operation.Done():
-				return OSDMapBatch{}, c.requestedOSDMapError(s, operation.Err())
+				return MapBatch{}, c.requestedOSDMapError(s, operation.Err())
 			}
 		}
 	}
 	if len(failures) != 0 {
-		return OSDMapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
+		return MapBatch{}, c.core.NamedMonitorError(errors.Join(failures...))
 	}
-	return OSDMapBatch{}, errors.New("ceph: MON map has no Messenger v2 address")
+	return MapBatch{}, errors.New("ceph: MON map has no Messenger v2 address")
 }
 
 // Operation cancellation and source failure can become visible together while

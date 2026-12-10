@@ -49,7 +49,7 @@ func validateOSDProfile(options Options) error {
 // Every profile accepts exactly one reply version (v6/compat2, or v8/compat2
 // for the ReplyV8 profiles); the received header never selects another
 // decoder. The v8 and v9 replies carry no reqid, client incarnation or shard,
-// so OSDReply.Submission keeps those locally and validation checks object,
+// so osd.Reply.Submission keeps those locally and validation checks object,
 // pool, actual PG, operation vector and retry attempt.
 type OSDProfile uint8
 
@@ -70,10 +70,10 @@ const (
 	// length 1, is_valid false), as a native build without Jaeger sends it;
 	// nonempty trace input, CRUSH, erasure coding, automatic routing and
 	// uncertain-request replay are not provided. An erasure-coded placement
-	// is refused with ErrUnsupportedOSDOperation before the request takes the
-	// call slot, consults the MON session or is given a transaction ID: the
-	// v9 request codec sends only NO_SHARD, so an EC shard has no encoding
-	// here.
+	// is refused with osd.ErrUnsupportedOperation (package client/osd)
+	// before the request takes the call slot, consults the MON session or is
+	// given a transaction ID: the v9 request codec sends only NO_SHARD, so
+	// an EC shard has no encoding here.
 	OSDProfileReplicatedPGRequestV9ReplyV8
 )
 

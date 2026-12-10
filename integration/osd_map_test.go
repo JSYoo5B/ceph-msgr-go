@@ -63,19 +63,19 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 	if err != nil || applied.Who == nil || *applied.Who != oracle.ID || applied.FSID != current.FSID || current.FSID == "" || newest < uint64(current.Epoch) || applied.Trim < 2 || uint64(applied.Trim) > newest {
 		t.Fatalf("native selected OSD applied-map receipt: target=%d who=%v fsid=%s newest=%s trim=%d error=%v", oracle.ID, applied.Who, applied.FSID, applied.Newest, applied.Trim, err)
 	}
-	target := osd.OSDTarget{ID: oracle.ID, Address: oracle.Address}
+	target := osd.Target{ID: oracle.ID, Address: oracle.Address}
 	var blobs []map[string]any
 	received := make(map[string][sha256.Size]byte)
 	for phase, epoch := range []uint32{oracle.Epoch, 1} {
 		phaseName := []string{"incremental", "full"}[phase]
 		// Fresh sessions are necessary: OSD projected_epoch suppresses maps it
 		// already sent, regardless of a later request's older epoch.
-		o, err := osd.OpenOSD(ctx, c, target)
+		o, err := osd.Open(ctx, c, target)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer o.Close()
-		request := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: 127})
+		request := osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: 127})
 		request.MapEpoch = epoch
 		call, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
@@ -127,7 +127,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 		}
 		for _, set := range []struct {
 			kind string
-			maps []osd.OSDMapBlob
+			maps []osd.MapBlob
 		}{{"full", batch.FullMaps}, {"incremental", batch.IncrementalMaps}} {
 			for _, blob := range set.maps {
 				if blob.Epoch == 0 || len(blob.Data) == 0 {
@@ -172,7 +172,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 // Fresh sessions can receive the same latest-40 window for both stale epochs.
 // Retain one native-oracle record per blob, but verify repeated bytes before
 // deduplication: overwriting a same-epoch mismatch would erase wire evidence.
-func preserveOSDMapEvidence(directory, kind string, blob osd.OSDMapBlob, received map[string][sha256.Size]byte) (bool, error) {
+func preserveOSDMapEvidence(directory, kind string, blob osd.MapBlob, received map[string][sha256.Size]byte) (bool, error) {
 	name := fmt.Sprintf("osd-map-%s-%d.bin", kind, blob.Epoch)
 	digest := sha256.Sum256(blob.Data)
 	if previous, ok := received[name]; ok {
@@ -193,7 +193,7 @@ func TestOSDMapEvidenceKeepsDistinctMapsAndRejectsChangedDuplicates(t *testing.T
 	received := make(map[string][sha256.Size]byte)
 	for _, kind := range []string{"full", "incremental"} {
 		for epoch := uint32(1); epoch <= 40; epoch++ {
-			blob := osd.OSDMapBlob{Epoch: epoch, Data: []byte{byte(epoch), 0, 255}}
+			blob := osd.MapBlob{Epoch: epoch, Data: []byte{byte(epoch), 0, 255}}
 			for attempt := 0; attempt < 2; attempt++ {
 				first, err := preserveOSDMapEvidence(directory, kind, blob, received)
 				if err != nil || first != (attempt == 0) {
@@ -216,12 +216,12 @@ func TestOSDMapEvidenceKeepsDistinctMapsAndRejectsChangedDuplicates(t *testing.T
 }
 
 type osdMapWaitResult struct {
-	batch osd.OSDMapBatch
+	batch osd.MapBatch
 	err   error
 }
 
-func waitOSDMapAndRead(ctx context.Context, read <-chan error, maps <-chan osdMapWaitResult, ancient bool) (osd.OSDMapBatch, error, error) {
-	var batch osd.OSDMapBatch
+func waitOSDMapAndRead(ctx context.Context, read <-chan error, maps <-chan osdMapWaitResult, ancient bool) (osd.MapBatch, error, error) {
+	var batch osd.MapBatch
 	var readError, mapError error
 	for read != nil || maps != nil {
 		select {

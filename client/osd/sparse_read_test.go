@@ -21,7 +21,7 @@ func TestPublicSparseReadPreservesConcatenation(t *testing.T) {
 	e.U64(1)
 	e.Bytes([]byte{0, 255, 65})
 	got := publicSparseRead(e.Data)
-	if !reflect.DeepEqual(got.Extents, []OSDExtent{{Offset: 3, Length: 2}, {Offset: 8, Length: 1}}) || !bytes.Equal(got.Data, []byte{0, 255, 65}) {
+	if !reflect.DeepEqual(got.Extents, []Extent{{Offset: 3, Length: 2}, {Offset: 8, Length: 1}}) || !bytes.Equal(got.Data, []byte{0, 255, 65}) {
 		t.Fatal(got)
 	}
 	if got := publicSparseRead(e.Data[:len(e.Data)-1]); len(got.Extents) != 0 || len(got.Data) != 0 {
@@ -42,14 +42,14 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11, Object: OSDObject{Pool: 7, Name: "sparse-read-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []OSDOperation{{Code: OSDSparseRead, Offset: 3, Length: 97, SparseRead: OSDSparseReadInput{MaxOutputBytes: 512}}}}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: "sparse-read-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{{Code: SparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}}}
 			type response struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			done := make(chan response, 1)
@@ -62,7 +62,7 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 			_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 			got := <-done
 			if tc.code < 0 {
-				var server *OSDError
+				var server *Error
 				if !errors.As(got.e, &server) || server.Code != tc.code {
 					t.Fatal(got.e)
 				}
@@ -85,25 +85,25 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 
 func TestOSDSparseReadLocalRejectionNeverSends(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	for _, edit := range []func(*OSDRequest){
-		func(r *OSDRequest) { r.Operations[0].SparseRead.MaxOutputBytes = 7 },
-		func(r *OSDRequest) { r.Operations[0].Length = 0 },
-		func(r *OSDRequest) { r.SnapContext = OSDSnapContext{Sequence: 4} },
-		func(r *OSDRequest) { r.Operations[0].Flags = OSDFailOK },
-		func(r *OSDRequest) { r.Operations = append(r.Operations, OSDOperation{Code: OSDStat}) },
+	for _, edit := range []func(*Request){
+		func(r *Request) { r.Operations[0].SparseRead.MaxOutputBytes = 7 },
+		func(r *Request) { r.Operations[0].Length = 0 },
+		func(r *Request) { r.SnapContext = SnapContext{Sequence: 4} },
+		func(r *Request) { r.Operations[0].Flags = FailOK },
+		func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
 	} {
 		input := osdValidationRequest()
-		input.ModificationTime = OSDTime{}
-		input.Operations = []OSDOperation{{Code: OSDSparseRead, Length: 16, SparseRead: OSDSparseReadInput{MaxOutputBytes: 512}}}
+		input.ModificationTime = Time{}
+		input.Operations = []Operation{{Code: SparseRead, Length: 16, SparseRead: SparseReadInput{MaxOutputBytes: 512}}}
 		edit(&input)
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid sparse read submitted", err)
 		}
 		select {

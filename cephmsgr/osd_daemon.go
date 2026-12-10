@@ -336,7 +336,7 @@ type OSDControlMessage struct {
 	Version, CompatVersion uint16
 	Front, Middle, Data    []byte
 
-	OSDMap        *osd.OSDMapBatch
+	OSDMap        *osd.MapBatch
 	MgrMap        *ManagerMap
 	PGCreate      *OSDPGCreate2
 	PurgedSnaps   *MonGetPurgedSnapsReply

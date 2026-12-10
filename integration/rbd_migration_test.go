@@ -677,13 +677,13 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 	}
 
 	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
 		}
 	}()
-	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.OSDConnection) {
+	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.Connection) {
 		t.Helper()
 		name, owned := poolNames[pool]
 		if !owned {
@@ -698,7 +698,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 			t.Fatal("caller-side RBD object placement differs", r)
 		}
 		if connections[r.Primary] == nil {
-			o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: r.Primary, Address: r.Address})
+			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD connection", err)
 			}
@@ -706,13 +706,13 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 		}
 		return r, connections[r.Primary]
 	}
-	osdRequest := func(r rbdRoute, ops ...osd.OSDOperation) osd.OSDRequest {
-		return osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+	osdRequest := func(r rbdRoute, ops ...osd.Operation) osd.Request {
+		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
 	}
-	record := func(label string, r rbdRoute, req osd.OSDRequest, reply osd.OSDReply, err error) {
+	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		if len(req.Operations) == 1 && req.Operations[0].Code == osd.OSDCall {
+		if len(req.Operations) == 1 && req.Operations[0].Code == osd.Call {
 			e.InputHex = hex.EncodeToString(req.Operations[0].Data)
 		}
 		for _, op := range reply.Operations {
@@ -721,7 +721,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 			if len(op.Data) <= 512 {
 				o.DataHex = hex.EncodeToString(op.Data)
 			}
-			if op.Code == osd.OSDCall {
+			if op.Code == osd.Call {
 				o.ClassOutput = op.Class.OutputLength
 			}
 			e.Operations = append(e.Operations, o)
@@ -733,7 +733,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 		evidence.Requests = append(evidence.Requests, e)
 		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.OSDReply, code int32) {
+	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 {
@@ -749,11 +749,11 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 			t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
 		}
 		r, o := route(t, pool, object)
-		req := osdRequest(r, osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: osd.OSDCallRead, MaxOutputBytes: 8192}})
+		req := osdRequest(r, osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}})
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if n.Code != 0 {
-			var server *osd.OSDError
+			var server *osd.Error
 			if !errors.As(err, &server) || server.Code != n.Code || n.OutputHex != "" {
 				t.Fatalf("%s: Go CALL %s.%s: native result %d, Go %v", label, class, method, n.Code, err)
 			}
@@ -912,12 +912,12 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 				for j, object := range view.Objects {
 					objectName := fmt.Sprintf("rbd_data.%s.%016x", v.ImageID, j)
 					r, o := route(t, pool, objectName)
-					req := osdRequest(r, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: objectSize})
+					req := osdRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: objectSize})
 					req.ReadSnapshot = view.SnapID
 					reply, err := o.Request(ctx, req)
 					record(fmt.Sprintf("%s_read_%s_%d", label, view.Label, j), r, req, reply, err)
 					if !object.Exists {
-						var server *osd.OSDError
+						var server *osd.Error
 						if !errors.As(err, &server) || server.Code != -2 {
 							t.Fatalf("%s %s %s object %d: native librados reports ENOENT, Go %v", phase, key, view.Label, j, err)
 						}
@@ -1089,7 +1089,7 @@ func TestCephRBDMigrationIntegration(t *testing.T) {
 		wr, wo := route(t, pool, header)
 		req := osdRequest(wr)
 		req.Operations = nil
-		w, reply, err := wo.WatchObject(ctx, req, osd.OSDWatchOptions{TimeoutSeconds: 30})
+		w, reply, err := wo.WatchObject(ctx, req, osd.WatchOptions{TimeoutSeconds: 30})
 		record(label+"_watch_register", wr, req, reply, err)
 		if err != nil {
 			t.Fatal("Go header watch", label, err)

@@ -81,11 +81,11 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
-	op := osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}}
+	op := osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}}
 	go func() {
 		r, e := o.Request(callCtx, osdObjectRequest(target, op))
 		finished <- result{r, e}
@@ -124,7 +124,7 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	}
 	armed.Store(false)
 	o = mutationConnection(t, c, ctx, target)
-	read, err := o.Request(ctx, osdObjectRequest(target, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(baseline) + 32)}))
+	read, err := o.Request(ctx, osdObjectRequest(target, osd.Operation{Code: osd.Read, Length: uint64(len(baseline) + 32)}))
 	if err != nil || read.Transaction <= got.reply.Submission.Transaction || !bytes.Equal(read.Operations[0].Data, baseline) {
 		t.Fatal("fresh session identity/readback", err)
 	}

@@ -54,10 +54,10 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	}
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
-	send := func(configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
+	send := func(configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(route, ops...)
-		if ops[0].Code != osd.OSDRead && ops[0].Code != osd.OSDListSnapshots {
-			r.ModificationTime = osd.OSDTime{Seconds: 1700003200}
+		if ops[0].Code != osd.Read && ops[0].Code != osd.ListSnapshots {
+			r.ModificationTime = osd.Time{Seconds: 1700003200}
 		}
 		if configure != nil {
 			configure(&r)
@@ -65,8 +65,8 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 		return o.Request(ctx, r)
 	}
 	newHead := bytes.Repeat([]byte("new EC head\x00"), 700)
-	written, err := send(nil, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(newHead)), Data: newHead})
-	if err != nil || written.Flags&osd.OSDReplyOnDisk == 0 {
+	written, err := send(nil, osd.Operation{Code: osd.WriteFull, Length: uint64(len(newHead)), Data: newHead})
+	if err != nil || written.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("head overwrite in a pool-snapshot EC pool", err)
 	}
 	head := poolObserve(t, ctx, 1, object, "", "")
@@ -74,15 +74,15 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	if !bytes.Equal(head.Data, newHead) || head.Version != written.UserVersion || !bytes.Equal(clone.Data, original) || xattrInventory(clone)["ec-snap-attr"] != string([]byte{1, 2}) {
 		t.Fatalf("native head/clone differ: head %d bytes, clone %d bytes", len(head.Data), len(clone.Data))
 	}
-	reply, err := send(func(r *osd.OSDRequest) { r.ReadSnapshot = snap.SnapID }, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(original) + 64)})
+	reply, err := send(func(r *osd.Request) { r.ReadSnapshot = snap.SnapID }, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 64)})
 	if err != nil || !bytes.Equal(reply.Operations[0].Data, original) {
 		t.Fatal("Go read at the pool snapshot", err)
 	}
-	headRead, err := send(nil, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(newHead) + 64)})
+	headRead, err := send(nil, osd.Operation{Code: osd.Read, Length: uint64(len(newHead) + 64)})
 	if err != nil || !bytes.Equal(headRead.Operations[0].Data, newHead) {
 		t.Fatal("Go read of the head", err)
 	}
-	listed, err := send(nil, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
+	listed, err := send(nil, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
 	if err != nil {
 		t.Fatal("list snapshots", err)
 	}

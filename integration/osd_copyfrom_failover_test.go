@@ -98,13 +98,13 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 		publishReplicaOSDRouting(t, dir, adoptMutationPlacement(t, base, fresh))
 	}()
 	started := time.Now()
-	r := pools.request(dstRoute, osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
-	r.ModificationTime = osd.OSDTime{Seconds: 1700006000}
+	r := pools.request(dstRoute, osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
+	r.ModificationTime = osd.Time{Seconds: 1700006000}
 	call, stop := context.WithTimeout(ctx, 150*time.Second)
 	reply, err := o.Request(call, r)
 	stop()
 	elapsed := time.Since(started)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("copy while the source primary was frozen", elapsed, err)
 	}
 	moved := poolPlace(t, ctx, 1, source, "")
@@ -200,10 +200,10 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	}
 	defer restore()
 
-	r := pools.request(dstRoute, osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
-	r.ModificationTime = osd.OSDTime{Seconds: 1700006100}
+	r := pools.request(dstRoute, osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
+	r.ModificationTime = osd.Time{Seconds: 1700006100}
 	type outcome struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan outcome, 1)

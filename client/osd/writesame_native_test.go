@@ -17,26 +17,26 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			ops := []OSDOperation{{Code: OSDWriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}, {Code: OSDWriteSame, Offset: 7, Data: []byte{0xaa}}, {Code: OSDAppend, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}}}
+			ops := []Operation{{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}, {Code: WriteSame, Offset: 7, Data: []byte{0xaa}}, {Code: Append, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}}}
 			aggregate, perop := int32(0), int32(0)
 			if kind == "refused" {
 				aggregate, perop = -27, -27
 			}
 			if kind == "failok" {
-				ops[0].Flags = OSDFailOK
+				ops[0].Flags = FailOK
 				perop = -27
 			}
 			if kind == "zero" {
 				ops = ops[1:2]
 			}
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11, Object: OSDObject{Pool: 7, Name: "writesame-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, ModificationTime: OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}, Operations: ops}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: "writesame-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, ModificationTime: Time{Seconds: 1700000000, Nanoseconds: 123456789}, Operations: ops}
 			type result struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			done := make(chan result, 1)
@@ -54,7 +54,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 			}
 			got := <-done
 			if aggregate < 0 {
-				var server *OSDError
+				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &server) || server.Code != aggregate || errors.As(got.e, &unknown) {
 					t.Fatal("native signed refusal lost", got.e)

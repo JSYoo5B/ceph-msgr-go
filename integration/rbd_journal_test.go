@@ -628,7 +628,7 @@ func decodeRBDJournalObject(number uint64, data []byte) ([]rbdJournalEntry, erro
 }
 
 // rbdJournalWriteEvent is EventEntry{AioWriteEvent} with its metadata.
-func rbdJournalWriteEvent(offset uint64, data []byte, at osd.OSDTime) []byte {
+func rbdJournalWriteEvent(offset uint64, data []byte, at osd.Time) []byte {
 	p := binary.LittleEndian.AppendUint32(nil, rbdJournalEventWrite)
 	p = append(append(p, rbdLE64(offset)...), rbdLE64(uint64(len(data)))...)
 	p = append(p, rbdJournalBL(data)...)
@@ -701,8 +701,8 @@ func rbdJournalCommitPosition(previous []rbdJournalPosition, committed []rbdJour
 // transmission had started without a reply, and any other error is treated
 // the same way, conservatively: the mutation may or may not have been
 // applied. The caller never resends a mutation of any class.
-func rbdMutationOutcome(reply osd.OSDReply, err error) (class, detail string) {
-	var server *osd.OSDError
+func rbdMutationOutcome(reply osd.Reply, err error) (class, detail string) {
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	switch {
 	case err == nil && reply.Code == 0:
@@ -723,17 +723,17 @@ func TestRBDMutationOutcomeLedger(t *testing.T) {
 	// so the unknown-result classes are checked here; the live session
 	// covers applied and refused.
 	for _, c := range []struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 		want  string
 	}{
-		{osd.OSDReply{Transaction: 7}, nil, "applied"},
-		{osd.OSDReply{Transaction: 7, Code: -17}, nil, "refused"},
-		{osd.OSDReply{Transaction: 7, Code: -16}, &osd.OSDError{Code: -16}, "refused"},
-		{osd.OSDReply{}, fmt.Errorf("wrapped: %w", &osd.OSDError{Code: -2}), "refused"},
-		{osd.OSDReply{}, &messenger.OutcomeUnknownError{Cause: context.Canceled}, "uncertain"},
-		{osd.OSDReply{}, fmt.Errorf("wrapped: %w", &messenger.OutcomeUnknownError{Cause: errors.New("connection reset")}), "uncertain"},
-		{osd.OSDReply{}, context.DeadlineExceeded, "uncertain"},
+		{osd.Reply{Transaction: 7}, nil, "applied"},
+		{osd.Reply{Transaction: 7, Code: -17}, nil, "refused"},
+		{osd.Reply{Transaction: 7, Code: -16}, &osd.Error{Code: -16}, "refused"},
+		{osd.Reply{}, fmt.Errorf("wrapped: %w", &osd.Error{Code: -2}), "refused"},
+		{osd.Reply{}, &messenger.OutcomeUnknownError{Cause: context.Canceled}, "uncertain"},
+		{osd.Reply{}, fmt.Errorf("wrapped: %w", &messenger.OutcomeUnknownError{Cause: errors.New("connection reset")}), "uncertain"},
+		{osd.Reply{}, context.DeadlineExceeded, "uncertain"},
 	} {
 		class, detail := rbdMutationOutcome(c.reply, c.err)
 		if class != c.want || (c.err == nil) != (detail == "") {
@@ -812,7 +812,7 @@ func TestRBDJournalTestOnlyEncodings(t *testing.T) {
 	if _, err := decodeRBDJournalObject(0, broken); err == nil {
 		t.Fatal("corrupt Entry payload accepted")
 	}
-	event := rbdJournalWriteEvent(4096, []byte{1, 2, 3}, osd.OSDTime{Seconds: 7, Nanoseconds: 9})
+	event := rbdJournalWriteEvent(4096, []byte{1, 2, 3}, osd.Time{Seconds: 7, Nanoseconds: 9})
 	if hex.EncodeToString(event) != "0501"+"1b000000"+"01000000"+"0010000000000000"+"0300000000000000"+"03000000"+"010203"+"0101"+"08000000"+"07000000"+"09000000" {
 		t.Fatalf("AioWrite EventEntry differs: %x", event)
 	}
@@ -1125,13 +1125,13 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	checkImage(t, setup)
 
 	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
 		}
 	}()
-	route := func(t *testing.T, object string) (rbdRoute, *osd.OSDConnection) {
+	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
 		t.Helper()
 		p, err := recoveryObjectPlacement(ctx, c, plan.Pool, object)
 		if err != nil {
@@ -1142,7 +1142,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			t.Fatal("caller-side RBD object placement differs", r)
 		}
 		if connections[r.Primary] == nil {
-			o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: r.Primary, Address: r.Address})
+			o, err := osd.Open(ctx, c, osd.Target{ID: r.Primary, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD connection", err)
 			}
@@ -1150,13 +1150,13 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		}
 		return r, connections[r.Primary]
 	}
-	request := func(r rbdRoute, ops ...osd.OSDOperation) osd.OSDRequest {
-		return osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+	request := func(r rbdRoute, ops ...osd.Operation) osd.Request {
+		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
 	}
-	record := func(label string, r rbdRoute, req osd.OSDRequest, reply osd.OSDReply, err error) {
+	record := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.OSDTime{}) {
+		if req.ModificationTime != (osd.Time{}) {
 			mtime := req.ModificationTime
 			e.ModificationTime = &mtime
 		}
@@ -1164,7 +1164,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			sum := sha256.Sum256(op.Data)
 			in := rbdOperationInputEvidence{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length, DataLength: len(op.Data), DataSHA256: hex.EncodeToString(sum[:]),
 				Class: op.Class.Class, Method: op.Class.Method, Mode: uint8(op.Class.Mode)}
-			if op.Code == osd.OSDSetAllocHint {
+			if op.Code == osd.SetAllocHint {
 				hint := op.AllocHint
 				in.AllocHint = &hint
 			}
@@ -1179,7 +1179,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			if len(op.Data) <= 512 {
 				o.DataHex = hex.EncodeToString(op.Data)
 			}
-			if op.Code == osd.OSDCall {
+			if op.Code == osd.Call {
 				o.ClassOutput = op.Class.OutputLength
 			}
 			e.Operations = append(e.Operations, o)
@@ -1191,34 +1191,34 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		evidence.Requests = append(evidence.Requests, e)
 		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply osd.OSDReply, code int32, mutation bool) {
+	checkReply := func(t *testing.T, r rbdRoute, reply osd.Reply, code int32, mutation bool) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&osd.OSDReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutation && code == 0 && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
 		}
 	}
-	now := func() osd.OSDTime {
+	now := func() osd.Time {
 		t := time.Now()
-		return osd.OSDTime{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
+		return osd.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
 	}
-	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	// onMutation, when set, receives every mutation vector's reply and error
 	// right after the raw record and before any assertion, so a classified
 	// outcome is kept even when the vector then fails the test.
-	var onMutation func(label string, reply osd.OSDReply, err error)
+	var onMutation func(label string, reply osd.Reply, err error)
 	// vector sends one request and requires the aggregate code; write
 	// vectors carry a modification time and no SnapContext, as librados
 	// sends the journal's metadata operations.
-	vector := func(t *testing.T, label, object string, code int32, ops ...osd.OSDOperation) osd.OSDReply {
+	vector := func(t *testing.T, label, object string, code int32, ops ...osd.Operation) osd.Reply {
 		t.Helper()
 		r, o := route(t, object)
 		req := request(r, ops...)
-		mutation := slices.ContainsFunc(ops, func(op osd.OSDOperation) bool {
-			return op.Code == osd.OSDCall && op.Class.Mode == osd.OSDCallWrite || op.Code == osd.OSDAppend || op.Code == osd.OSDWrite
+		mutation := slices.ContainsFunc(ops, func(op osd.Operation) bool {
+			return op.Code == osd.Call && op.Class.Mode == osd.CallWrite || op.Code == osd.Append || op.Code == osd.Write
 		})
 		if mutation {
 			req.ModificationTime = now()
@@ -1228,7 +1228,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		if mutation && onMutation != nil {
 			onMutation(label, reply, err)
 		}
-		var server *osd.OSDError
+		var server *osd.Error
 		if code != 0 && errors.As(err, &server) && server.Code == code {
 			err = nil
 		}
@@ -1240,12 +1240,12 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			t.Fatal(label, "per-op results missing")
 		}
 		for i, op := range reply.Operations {
-			if ops[i].Code != osd.OSDCall {
+			if ops[i].Code != osd.Call {
 				continue
 			}
 			in := ops[i].Class
 			if op.Class.ClassLength != uint8(len(in.Class)) || op.Class.MethodLength != uint8(len(in.Method)) || op.Class.InputLength != uint32(len(ops[i].Data)) ||
-				op.Class.OutputLength != uint64(len(op.Data)) || in.Mode == osd.OSDCallWrite && len(op.Data) != 0 {
+				op.Class.OutputLength != uint64(len(op.Data)) || in.Mode == osd.CallWrite && len(op.Data) != 0 {
 				t.Fatalf("%s: CALL %s.%s union echo differs: %+v", label, in.Class, in.Method, op.Class)
 			}
 			evidence.ClassOutputs[fmt.Sprintf("%s#%d", label, i)] = hex.EncodeToString(op.Data)
@@ -1255,10 +1255,10 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	readRaw := func(t *testing.T, label, object string, limit uint64) []byte {
 		t.Helper()
 		r, o := route(t, object)
-		req := request(r, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: limit})
+		req := request(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: limit})
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
-		var server *osd.OSDError
+		var server *osd.Error
 		if errors.As(err, &server) && server.Code == -2 {
 			checkReply(t, r, reply, -2, false)
 			return nil
@@ -1296,16 +1296,16 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		empty := []byte{}
 		// JournalMetadata C_ImmutableMetadata and C_MutableMetadata: one
 		// read vector each; the client list and single-client reads alone.
-		r := vector(t, label+"_immutable", journalHeader, 0, classOp("journal", "get_order", osd.OSDCallRead, empty),
-			classOp("journal", "get_splay_width", osd.OSDCallRead, empty), classOp("journal", "get_pool_id", osd.OSDCallRead, empty))
+		r := vector(t, label+"_immutable", journalHeader, 0, classOp("journal", "get_order", osd.CallRead, empty),
+			classOp("journal", "get_splay_width", osd.CallRead, empty), classOp("journal", "get_pool_id", osd.CallRead, empty))
 		for _, op := range r.Operations {
 			outputs, codes = append(outputs, op.Data), append(codes, op.Result)
 		}
-		r = vector(t, label+"_mutable", journalHeader, 0, classOp("journal", "get_minimum_set", osd.OSDCallRead, empty), classOp("journal", "get_active_set", osd.OSDCallRead, empty))
+		r = vector(t, label+"_mutable", journalHeader, 0, classOp("journal", "get_minimum_set", osd.CallRead, empty), classOp("journal", "get_active_set", osd.CallRead, empty))
 		for _, op := range r.Operations {
 			outputs, codes = append(outputs, op.Data), append(codes, op.Result)
 		}
-		r = vector(t, label+"_client_list", journalHeader, 0, classOp("journal", "client_list", osd.OSDCallRead, rbdJournalClientListInput()))
+		r = vector(t, label+"_client_list", journalHeader, 0, classOp("journal", "client_list", osd.CallRead, rbdJournalClientListInput()))
 		outputs, codes = append(outputs, r.Operations[0].Data), append(codes, 0)
 		for _, id := range clientIDs {
 			want := int32(0)
@@ -1314,12 +1314,12 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 					want = call.Code
 				}
 			}
-			r = vector(t, label+"_get_client_"+id, journalHeader, want, classOp("journal", "get_client", osd.OSDCallRead, rbdString(id)))
+			r = vector(t, label+"_get_client_"+id, journalHeader, want, classOp("journal", "get_client", osd.CallRead, rbdString(id)))
 			outputs, codes = append(outputs, r.Operations[0].Data), append(codes, r.Operations[0].Result)
 		}
-		r = vector(t, label+"_next_tag", journalHeader, 0, classOp("journal", "get_next_tag_tid", osd.OSDCallRead, empty))
+		r = vector(t, label+"_next_tag", journalHeader, 0, classOp("journal", "get_next_tag_tid", osd.CallRead, empty))
 		outputs, codes = append(outputs, r.Operations[0].Data), append(codes, 0)
-		r = vector(t, label+"_tag_list", journalHeader, 0, classOp("journal", "tag_list", osd.OSDCallRead, rbdJournalTagListInput("", 0)))
+		r = vector(t, label+"_tag_list", journalHeader, 0, classOp("journal", "tag_list", osd.CallRead, rbdJournalTagListInput("", 0)))
 		outputs, codes = append(outputs, r.Operations[0].Data), append(codes, 0)
 		inputs := [][]byte{empty, empty, empty, empty, empty, rbdJournalClientListInput(), rbdString(""), rbdString(plan.GoClient), rbdString(plan.OracleClient), empty, rbdJournalTagListInput("", 0)}
 		methods := []string{"get_order", "get_splay_width", "get_pool_id", "get_minimum_set", "get_active_set", "client_list", "get_client", "get_client", "get_client", "get_next_tag_tid", "tag_list"}
@@ -1591,16 +1591,16 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	defer func() {
 		if registered {
 			r, o := route(t, journalHeader)
-			req := request(r, classOp("journal", "client_unregister", osd.OSDCallWrite, rbdString(plan.GoClient)))
+			req := request(r, classOp("journal", "client_unregister", osd.CallWrite, rbdString(plan.GoClient)))
 			req.ModificationTime = now()
 			reply, err := o.Request(context.Background(), req)
 			record("compensate_client_unregister", r, req, reply, err)
 		}
 	}()
 	t.Run("go_client_commit", func(t *testing.T) {
-		vector(t, "client_register", journalHeader, 0, classOp("journal", "client_register", osd.OSDCallWrite, append(rbdString(plan.GoClient), rbdJournalBL(goData)...)))
+		vector(t, "client_register", journalHeader, 0, classOp("journal", "client_register", osd.CallWrite, append(rbdString(plan.GoClient), rbdJournalBL(goData)...)))
 		registered = true
-		r := vector(t, "get_client_registered", journalHeader, 0, classOp("journal", "get_client", osd.OSDCallRead, rbdString(plan.GoClient)))
+		r := vector(t, "get_client_registered", journalHeader, 0, classOp("journal", "get_client", osd.CallRead, rbdString(plan.GoClient)))
 		client, err := decodeRBDJournalClient(r.Operations[0].Data)
 		// client_register records the minimum commit position of the
 		// connected clients: the oracle's empty one.
@@ -1610,7 +1610,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		// A consumer that replayed every setup entry commits the position
 		// JournalMetadata would.
 		goPosition = rbdJournalCommitPosition(nil, plainEntries(setupEntries), uint64(setupView.Splay))
-		vector(t, "client_commit_setup", journalHeader, 0, classOp("journal", "client_commit", osd.OSDCallWrite, append(rbdString(plan.GoClient), rbdJournalPositionsEncode(goPosition)...)))
+		vector(t, "client_commit_setup", journalHeader, 0, classOp("journal", "client_commit", osd.CallWrite, append(rbdString(plan.GoClient), rbdJournalPositionsEncode(goPosition)...)))
 		n := native(t, "observe-registered")
 		checkImage(t, n)
 		v := headerReads(t, "observe_registered", n)
@@ -1628,7 +1628,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		hr, ho := route(t, journalHeader)
 		watchRequest := request(hr)
 		watchRequest.Operations = nil
-		w, reply, err := ho.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: 30})
+		w, reply, err := ho.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 		record("journal_watch_register", hr, watchRequest, reply, err)
 		if err != nil {
 			t.Fatal("Go journal header watch", err)
@@ -1682,7 +1682,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 				// header update with an empty payload and refreshes.
 				n := rbdJournalNotification{AfterMS: float64(time.Since(watchStarted).Microseconds()) / 1000, NotifyID: event.NotifyID, NotifierGlobalID: event.NotifierGlobalID,
 					Cookie: event.Cookie, Opcode: event.Opcode, PayloadHex: hex.EncodeToString(event.Payload)}
-				if event.Opcode != osd.OSDWatchNotification || event.Cookie != w.Cookie() {
+				if event.Opcode != osd.WatchNotification || event.Cookie != w.Cookie() {
 					mu.Lock()
 					failure = fmt.Errorf("unexpected journal header watch event %d", event.Opcode)
 					mu.Unlock()
@@ -1776,7 +1776,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			t.Fatal("Go journal client moved", v.Go.Positions)
 		}
 		goPosition = rbdJournalCommitPosition(goPosition, plainEntries(writeEntries), uint64(v.Splay))
-		vector(t, "client_commit_write", journalHeader, 0, classOp("journal", "client_commit", osd.OSDCallWrite, append(rbdString(plan.GoClient), rbdJournalPositionsEncode(goPosition)...)))
+		vector(t, "client_commit_write", journalHeader, 0, classOp("journal", "client_commit", osd.CallWrite, append(rbdString(plan.GoClient), rbdJournalPositionsEncode(goPosition)...)))
 		o := native(t, "observe-committed")
 		checkImage(t, o)
 		v = headerReads(t, "observe_committed", o)
@@ -1785,9 +1785,9 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		}
 		evidence.Positions["go_after_write"] = goPosition
 		evidence.Positions["image_after_write"] = v.Image.Positions
-		vector(t, "client_unregister", journalHeader, 0, classOp("journal", "client_unregister", osd.OSDCallWrite, rbdString(plan.GoClient)))
+		vector(t, "client_unregister", journalHeader, 0, classOp("journal", "client_unregister", osd.CallWrite, rbdString(plan.GoClient)))
 		registered = false
-		vector(t, "get_client_unregistered", journalHeader, -2, classOp("journal", "get_client", osd.OSDCallRead, rbdString(plan.GoClient)))
+		vector(t, "get_client_unregistered", journalHeader, -2, classOp("journal", "get_client", osd.CallRead, rbdString(plan.GoClient)))
 		setupView = v
 		setupEntries = all
 	})
@@ -1802,7 +1802,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		hr, ho := route(t, header)
 		watchRequest := request(hr)
 		watchRequest.Operations = nil
-		w, reply, err := ho.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: 30})
+		w, reply, err := ho.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 		record("image_watch_register", hr, watchRequest, reply, err)
 		if err != nil {
 			t.Fatal("Go image header watch", err)
@@ -1814,7 +1814,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			defer stop()
 			if locked && !unlocked {
 				r, o := route(t, header)
-				req := request(r, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(cookie)))
+				req := request(r, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(cookie)))
 				req.ModificationTime = now()
 				reply, err := o.Request(cleanup, req)
 				record("lock_unlock_compensate", r, req, reply, err)
@@ -1826,8 +1826,8 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		}()
 		lockStarted := time.Now()
 		locked = true
-		vector(t, "lock_lock", header, 0, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInput(cookie)))
-		r := vector(t, "lock_get_info", header, 0, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput()))
+		vector(t, "lock_lock", header, 0, classOp("lock", "lock", osd.CallWrite, rbdLockLockInput(cookie)))
+		r := vector(t, "lock_get_info", header, 0, classOp("lock", "get_info", osd.CallRead, rbdLockGetInfoInput()))
 		info, err := decodeRBDLockInfo(r.Operations[0].Data)
 		if err != nil || len(info.Lockers) != 1 || info.Lockers[0].NameNumber != int64(gid) || info.Lockers[0].Cookie != cookie || info.Tag != rbdLockTag {
 			t.Fatal("Go does not hold the image's exclusive lock", info, err)
@@ -1835,7 +1835,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		// Journal open after lock acquisition (librbd/Journal.cc
 		// allocate_local_tag): the image client's cached commit front is
 		// the predecessor of a new tag in the image client's tag class.
-		r = vector(t, "get_client_image", journalHeader, 0, classOp("journal", "get_client", osd.OSDCallRead, rbdString("")))
+		r = vector(t, "get_client_image", journalHeader, 0, classOp("journal", "get_client", osd.CallRead, rbdString("")))
 		image, err := decodeRBDJournalClient(r.Operations[0].Data)
 		if err != nil || !reflect.DeepEqual(image, *before.Image) {
 			t.Fatal("image journal client changed", image, err)
@@ -1844,15 +1844,15 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r = vector(t, "get_next_tag_tid", journalHeader, 0, classOp("journal", "get_next_tag_tid", osd.OSDCallRead, nil))
+		r = vector(t, "get_next_tag_tid", journalHeader, 0, classOp("journal", "get_next_tag_tid", osd.CallRead, nil))
 		tag := binary.LittleEndian.Uint64(r.Operations[0].Data)
 		front := image.Positions[0]
 		tagData := rbdJournalTagDataEncode(rbdJournalTagData{CommitValid: true, PredecessorTag: front.Tag, PredecessorEnt: front.Entry})
 		tagInput := append(append(rbdLE64(tag), rbdLE64(class)...), rbdJournalBL(tagData)...)
-		vector(t, "tag_create", journalHeader, 0, classOp("journal", "tag_create", osd.OSDCallWrite, tagInput))
+		vector(t, "tag_create", journalHeader, 0, classOp("journal", "tag_create", osd.CallWrite, tagInput))
 		// A second tag_create with the same tid is refused (-EEXIST) and
 		// changes nothing.
-		vector(t, "tag_create_repeat", journalHeader, -17, classOp("journal", "tag_create", osd.OSDCallWrite, tagInput))
+		vector(t, "tag_create_repeat", journalHeader, -17, classOp("journal", "tag_create", osd.CallWrite, tagInput))
 		softMax := rbdLE64(1 << before.Order)
 		for i, e := range plan.GoWrites {
 			at := now()
@@ -1861,14 +1861,14 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			name := prefix + strconv.FormatUint(object, 10)
 			old := readRaw(t, fmt.Sprintf("append_%d_before", i), name, 256<<10)
 			label := "journal_append"
-			ops := []osd.OSDOperation{classOp("journal", "append", osd.OSDCallWrite, append(slices.Clone(softMax), rbdJournalBL(entry)...))}
+			ops := []osd.Operation{classOp("journal", "append", osd.CallWrite, append(slices.Clone(softMax), rbdJournalBL(entry)...))}
 			if i == 1 {
 				// ObjectRecorder's compat form (require_osd_release before
 				// octopus): guard_append then a plain APPEND. librbd sets
 				// FADVISE_DONTNEED on the APPEND, which the client cannot
 				// express; the OSD treats it as a hint.
 				label = "journal_guard_append"
-				ops = []osd.OSDOperation{classOp("journal", "guard_append", osd.OSDCallWrite, softMax), {Code: osd.OSDAppend, Data: entry, Length: uint64(len(entry))}}
+				ops = []osd.Operation{classOp("journal", "guard_append", osd.CallWrite, softMax), {Code: osd.Append, Data: entry, Length: uint64(len(entry))}}
 			}
 			reply := vector(t, label, name, 0, ops...)
 			got := readRaw(t, fmt.Sprintf("append_%d_after", i), name, 256<<10)
@@ -1884,7 +1884,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 					return codes
 				}(), "user_version": reply.UserVersion, "timestamp": at})
 		}
-		vector(t, "lock_unlock", header, 0, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(cookie)))
+		vector(t, "lock_unlock", header, 0, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(cookie)))
 		unlocked = true
 		evidence.Timings["go_lock_held"] = time.Since(lockStarted).String()
 		// Go closes its image as librbd does after releasing the lock: the
@@ -1972,7 +1972,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		splay := uint64(before.Splay)
 		// The outcome ledger: every Go mutation of the session, classified
 		// before any assertion; a failed mutation is never resent.
-		outcome := func(label string, reply osd.OSDReply, err error) {
+		outcome := func(label string, reply osd.Reply, err error) {
 			class, detail := rbdMutationOutcome(reply, err)
 			o := map[string]any{"label": label, "transaction": reply.Transaction, "submission": reply.Submission.Transaction, "code": reply.Code,
 				"user_version": reply.UserVersion, "outcome": class}
@@ -2076,7 +2076,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		hr, ho := route(t, header)
 		watchRequest := request(hr)
 		watchRequest.Operations = nil
-		w, reply, err := ho.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: 30})
+		w, reply, err := ho.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: 30})
 		record("concurrent_watch_register", hr, watchRequest, reply, err)
 		if err != nil {
 			t.Fatal("Go image header watch", err)
@@ -2131,14 +2131,14 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 			defer stop()
 			if lockSent && !unlocked {
-				req := request(hr, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(cookie)))
+				req := request(hr, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(cookie)))
 				req.ModificationTime = now()
 				reply, err := ho.Request(cleanup, req)
 				record("concurrent_unlock_compensate", hr, req, reply, err)
 				outcome("concurrent_unlock_compensate", reply, err)
 				notify := request(hr)
 				notify.Operations = nil
-				if n, reply, err := ho.NotifyObject(cleanup, notify, rbdLockNotify(rbdNotifyReleasedLock, goID), osd.OSDWatchOptions{TimeoutSeconds: 5}); err == nil {
+				if n, reply, err := ho.NotifyObject(cleanup, notify, rbdLockNotify(rbdNotifyReleasedLock, goID), osd.WatchOptions{TimeoutSeconds: 5}); err == nil {
 					record("concurrent_released_lock_compensate", hr, notify, reply, err)
 					_, _ = n.Next(cleanup)
 					n.Close()
@@ -2192,7 +2192,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			req := request(r)
 			req.Operations = nil
 			notifyStarted := time.Now()
-			n, reply, err := o.NotifyObject(ctx, req, payload, osd.OSDWatchOptions{TimeoutSeconds: 5})
+			n, reply, err := o.NotifyObject(ctx, req, payload, osd.WatchOptions{TimeoutSeconds: 5})
 			record(label, r, req, reply, err)
 			if err != nil {
 				t.Fatal("Go notify", label, err)
@@ -2215,11 +2215,11 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			evidenceMu.Lock()
 			evidence.ConcurrentNotifies = append(evidence.ConcurrentNotifies, e)
 			evidenceMu.Unlock()
-			if completion.Opcode != osd.OSDWatchCompletion || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 ||
+			if completion.Opcode != osd.WatchCompletion || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 ||
 				time.Since(notifyStarted) >= rbdNotifyTimeout {
 				t.Fatalf("%s completion differs: %+v", label, e)
 			}
-			if _, err := n.Next(ctx); !errors.Is(err, osd.ErrOSDNotifyComplete) {
+			if _, err := n.Next(ctx); !errors.Is(err, osd.ErrNotifyComplete) {
 				t.Fatal("notify stream did not end after its completion", label, err)
 			}
 			return e
@@ -2268,9 +2268,9 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 
 		// Go takes the lock as librbd's AcquireRequest does and announces it.
 		lockSent = true
-		vector(t, "concurrent_lock_lock", header, 0, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInput(cookie)))
+		vector(t, "concurrent_lock_lock", header, 0, classOp("lock", "lock", osd.CallWrite, rbdLockLockInput(cookie)))
 		responder.setOwning(true)
-		r := vector(t, "concurrent_lock_get_info", header, 0, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput()))
+		r := vector(t, "concurrent_lock_get_info", header, 0, classOp("lock", "get_info", osd.CallRead, rbdLockGetInfoInput()))
 		info, err := decodeRBDLockInfo(r.Operations[0].Data)
 		if err != nil || len(info.Lockers) != 1 || info.Lockers[0].NameNumber != int64(gid) || info.Lockers[0].Cookie != cookie || info.Tag != rbdLockTag {
 			t.Fatal("Go does not hold the image's exclusive lock", info, err)
@@ -2282,21 +2282,21 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		// client, the tags and every entry of object set 0. The native owner
 		// must have committed every entry when it released the lock; Go does
 		// not replay a journal, so an uncommitted entry stops the test.
-		r = vector(t, "concurrent_immutable", journalHeader, 0, classOp("journal", "get_order", osd.OSDCallRead, nil),
-			classOp("journal", "get_splay_width", osd.OSDCallRead, nil), classOp("journal", "get_pool_id", osd.OSDCallRead, nil))
+		r = vector(t, "concurrent_immutable", journalHeader, 0, classOp("journal", "get_order", osd.CallRead, nil),
+			classOp("journal", "get_splay_width", osd.CallRead, nil), classOp("journal", "get_pool_id", osd.CallRead, nil))
 		if !bytes.Equal(r.Operations[0].Data, []byte{before.Order}) || !bytes.Equal(r.Operations[1].Data, []byte{before.Splay}) {
 			t.Fatal("journal immutable metadata changed")
 		}
-		r = vector(t, "concurrent_mutable", journalHeader, 0, classOp("journal", "get_minimum_set", osd.OSDCallRead, nil), classOp("journal", "get_active_set", osd.OSDCallRead, nil))
+		r = vector(t, "concurrent_mutable", journalHeader, 0, classOp("journal", "get_minimum_set", osd.CallRead, nil), classOp("journal", "get_active_set", osd.CallRead, nil))
 		if binary.LittleEndian.Uint64(r.Operations[0].Data) != before.MinimumSet || binary.LittleEndian.Uint64(r.Operations[1].Data) != before.ActiveSet {
 			t.Fatal("journal object sets changed")
 		}
-		r = vector(t, "concurrent_get_client_image", journalHeader, 0, classOp("journal", "get_client", osd.OSDCallRead, rbdString("")))
+		r = vector(t, "concurrent_get_client_image", journalHeader, 0, classOp("journal", "get_client", osd.CallRead, rbdString("")))
 		imageAtLock, err := decodeRBDJournalClient(r.Operations[0].Data)
 		if err != nil {
 			t.Fatal(err)
 		}
-		r = vector(t, "concurrent_tag_list", journalHeader, 0, classOp("journal", "tag_list", osd.OSDCallRead, rbdJournalTagListInput("", 0)))
+		r = vector(t, "concurrent_tag_list", journalHeader, 0, classOp("journal", "tag_list", osd.CallRead, rbdJournalTagListInput("", 0)))
 		tagsAtLock, err := decodeRBDJournalTags(r.Operations[0].Data)
 		if err != nil || len(tagsAtLock) != len(before.Tags)+1 || !reflect.DeepEqual(tagsAtLock[:len(before.Tags)], before.Tags) {
 			t.Fatal("native owner did not allocate exactly one new tag", tagsAtLock, err)
@@ -2347,7 +2347,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 
 		// Tag allocation (Journal::allocate_local_tag): the predecessor is
 		// the image client's commit front, the native owner's last entry.
-		r = vector(t, "concurrent_get_next_tag_tid", journalHeader, 0, classOp("journal", "get_next_tag_tid", osd.OSDCallRead, nil))
+		r = vector(t, "concurrent_get_next_tag_tid", journalHeader, 0, classOp("journal", "get_next_tag_tid", osd.CallRead, nil))
 		goTag := binary.LittleEndian.Uint64(r.Operations[0].Data)
 		front := imageAtLock.Positions[0]
 		if goTag != ownerTag.TID+1 || front.Tag != ownerTag.TID || front.Entry != uint64(len(ownerEntries)-1) {
@@ -2355,10 +2355,10 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		}
 		tagData := rbdJournalTagDataEncode(rbdJournalTagData{CommitValid: true, PredecessorTag: front.Tag, PredecessorEnt: front.Entry})
 		tagInput := append(append(rbdLE64(goTag), rbdLE64(class)...), rbdJournalBL(tagData)...)
-		vector(t, "concurrent_tag_create", journalHeader, 0, classOp("journal", "tag_create", osd.OSDCallWrite, tagInput))
+		vector(t, "concurrent_tag_create", journalHeader, 0, classOp("journal", "tag_create", osd.CallWrite, tagInput))
 		// A live server refusal through the ledger: the same tag_create again
 		// is refused with -EEXIST, changes nothing and is not resent.
-		vector(t, "concurrent_tag_create_repeat", journalHeader, -17, classOp("journal", "tag_create", osd.OSDCallWrite, tagInput))
+		vector(t, "concurrent_tag_create_repeat", journalHeader, -17, classOp("journal", "tag_create", osd.CallWrite, tagInput))
 		if o := ledgerOf("concurrent_tag_create_repeat"); o == nil || o["outcome"] != "refused" || o["code"] != int32(-17) {
 			t.Fatal("refused tag_create is not in the outcome ledger as refused", o)
 		}
@@ -2366,7 +2366,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 
 		softMax := rbdLE64(1 << before.Order)
 		entries := make([][]byte, len(plan.GoConcurrentWrites))
-		stamps := make([]osd.OSDTime, len(entries))
+		stamps := make([]osd.Time, len(entries))
 		names := make([]string, len(entries))
 		for i, e := range plan.GoConcurrentWrites {
 			stamps[i] = now()
@@ -2374,7 +2374,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			names[i] = prefix + strconv.FormatUint(before.ActiveSet*splay+uint64(i)%splay, 10)
 		}
 		// Entry 0 in librbd's form while the native writer is idle.
-		reply = vector(t, "concurrent_append_0", names[0], 0, classOp("journal", "append", osd.OSDCallWrite, append(slices.Clone(softMax), rbdJournalBL(entries[0])...)))
+		reply = vector(t, "concurrent_append_0", names[0], 0, classOp("journal", "append", osd.CallWrite, append(slices.Clone(softMax), rbdJournalBL(entries[0])...)))
 
 		// The native writer issues its aio writes now; librbd queues them and
 		// asks Go, the lock owner, for the lock.
@@ -2399,16 +2399,16 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		// protocol's alone.
 		type sent struct {
 			route rbdRoute
-			ops   []osd.OSDOperation
-			reply osd.OSDReply
+			ops   []osd.Operation
+			reply osd.Reply
 			err   error
 		}
 		concurrent := make([]sent, len(entries)-1)
-		conns := make([]*osd.OSDConnection, len(concurrent))
+		conns := make([]*osd.Connection, len(concurrent))
 		for j := range concurrent {
 			i := j + 1
 			concurrent[j].route, conns[j] = route(t, names[i])
-			concurrent[j].ops = []osd.OSDOperation{classOp("journal", "append", osd.OSDCallWrite, append(slices.Clone(softMax), rbdJournalBL(entries[i])...))}
+			concurrent[j].ops = []osd.Operation{classOp("journal", "append", osd.CallWrite, append(slices.Clone(softMax), rbdJournalBL(entries[i])...))}
 		}
 		var wg sync.WaitGroup
 		for j := range concurrent {
@@ -2456,8 +2456,8 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			data := rbdJournalPattern(token, "go-concurrent", e.Offset, e.Length)
 			label := fmt.Sprintf("concurrent_data_write_%d", i)
 			reply = vector(t, label, fmt.Sprintf("%s.%016x", setup.Stat.Prefix, number),
-				0, osd.OSDOperation{Code: osd.OSDSetAllocHint, Flags: osd.OSDFailOK, AllocHint: osd.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
-				osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: e.Length, Data: data})
+				0, osd.Operation{Code: osd.SetAllocHint, Flags: osd.FailOK, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
+				osd.Operation{Code: osd.Write, Offset: offset, Length: e.Length, Data: data})
 			copy(expected[e.Offset:], data)
 		}
 		// The commit position of the applied entries
@@ -2468,8 +2468,8 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			goEntries[i] = rbdJournalEntry{Object: object, Tag: goTag, EntryID: uint64(i)}
 		}
 		goCommitted := rbdJournalCommitPosition(imageAtLock.Positions, goEntries, splay)
-		vector(t, "concurrent_client_commit", journalHeader, 0, classOp("journal", "client_commit", osd.OSDCallWrite, append(rbdString(""), rbdJournalPositionsEncode(goCommitted)...)))
-		r = vector(t, "concurrent_get_client_committed", journalHeader, 0, classOp("journal", "get_client", osd.OSDCallRead, rbdString("")))
+		vector(t, "concurrent_client_commit", journalHeader, 0, classOp("journal", "client_commit", osd.CallWrite, append(rbdString(""), rbdJournalPositionsEncode(goCommitted)...)))
+		r = vector(t, "concurrent_get_client_committed", journalHeader, 0, classOp("journal", "get_client", osd.CallRead, rbdString("")))
 		if c, err := decodeRBDJournalClient(r.Operations[0].Data); err != nil || !reflect.DeepEqual(c.Positions, goCommitted) {
 			t.Fatal("image client commit after Go's entries differs", c, err)
 		}
@@ -2499,7 +2499,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		mark = notifications()
 		responder.setOwning(false)
 		releaseSentNS := time.Now().UnixNano()
-		vector(t, "concurrent_lock_unlock", header, 0, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(cookie)))
+		vector(t, "concurrent_lock_unlock", header, 0, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(cookie)))
 		unlocked = true
 		evidence.Timings["concurrent_go_lock_held"] = time.Since(lockedAt).String()
 		imageNotify(t, "concurrent_notify_released_lock", rbdLockNotify(rbdNotifyReleasedLock, goID))

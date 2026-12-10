@@ -98,7 +98,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		t.Logf("Go %s; native aggregate %d", rcSummary(ops, reply), native.Native.Aggregate)
 		checkReadCompound(t, "data-shard-eio", ops, 0, -1, model, reply, err, native)
 	})
-	var failed osd.OSDReply
+	var failed osd.Reply
 	t.Run("three-shard-eio-mid-vector", func(t *testing.T) {
 		injectDataError(t, ctx, route.Acting[0], object, 0)
 		injectDataError(t, ctx, route.Acting[2], object, 2)
@@ -107,7 +107,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		native := nativeReadCompoundRun(t, ctx, 1, object, ops)
 		failed = reply
 		t.Logf("Go %s; native aggregate %d", rcSummary(ops, reply), native.Native.Aggregate)
-		var server *osd.OSDError
+		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -5 || reply.Code != -5 || native.Native.Aggregate != -5 {
 			t.Fatalf("want a known aggregate -EIO in Go and natively, got Go %d (%v), native %d", reply.Code, err, native.Native.Aggregate)

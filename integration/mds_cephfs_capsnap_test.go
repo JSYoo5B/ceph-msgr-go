@@ -29,7 +29,7 @@ type cephfsCapSnapResubmission struct {
 
 type cephfsCapSnap struct {
 	Ino                                               uint64
-	Context                                           osd.OSDSnapContext
+	Context                                           osd.SnapContext
 	Caps                                              cephmsgr.MDSCaps
 	Buffered                                          bool
 	WritebackStarted, WritebackCompleted, Sent, Acked time.Time
@@ -69,11 +69,11 @@ func (a *cephfsCapAgent) enableCapSnaps(realms map[uint64]cephmsgr.MDSSnapRealm)
 	}
 }
 
-func (a *cephfsCapAgent) oldDirtySnapContextsLocked() map[uint64]osd.OSDSnapContext {
+func (a *cephfsCapAgent) oldDirtySnapContextsLocked() map[uint64]osd.SnapContext {
 	if a.capSnaps == nil {
 		return nil
 	}
-	old := map[uint64]osd.OSDSnapContext{}
+	old := map[uint64]osd.SnapContext{}
 	for ino, d := range a.dirty {
 		if d.Dirty == 0 {
 			continue
@@ -92,7 +92,7 @@ func (a *cephfsCapAgent) oldDirtySnapContextsLocked() map[uint64]osd.OSDSnapCont
 	return old
 }
 
-func (a *cephfsCapAgent) queueChangedCapSnapsLocked(old map[uint64]osd.OSDSnapContext) {
+func (a *cephfsCapAgent) queueChangedCapSnapsLocked(old map[uint64]osd.SnapContext) {
 	for ino, before := range old {
 		c, d := a.caps[ino], a.dirty[ino]
 		after, err := cephfsSnapContext(a.realms, c.Realm)
@@ -109,7 +109,7 @@ func (a *cephfsCapAgent) queueChangedCapSnapsLocked(old map[uint64]osd.OSDSnapCo
 	}
 }
 
-func (a *cephfsCapAgent) queueCapSnapLocked(c *cephfsCap, d *cephfsDirtyFile, old osd.OSDSnapContext) error {
+func (a *cephfsCapAgent) queueCapSnapLocked(c *cephfsCap, d *cephfsDirtyFile, old osd.SnapContext) error {
 	key := cephfsFlushSnapKey{c.Ino, old.Sequence}
 	if _, exists := a.capSnaps[key]; exists || d.writing || d.Latch != nil || d.Dirty == 0 || d.Buffered && d.WriteBack == nil {
 		return fmt.Errorf("invalid or duplicate dirty cap snap %d/%d", c.Ino, old.Sequence)
@@ -402,12 +402,12 @@ func (a *cephfsCapAgent) drainCapSnapsWith(ino uint64, send func(context.Context
 }
 
 // capSnapContext reads the latest decoded realm graph held by the agent.
-func (a *cephfsCapAgent) capSnapContext(ino uint64) (osd.OSDSnapContext, error) {
+func (a *cephfsCapAgent) capSnapContext(ino uint64) (osd.SnapContext, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := a.caps[ino]
 	if c == nil {
-		return osd.OSDSnapContext{}, fmt.Errorf("unknown inode %d", ino)
+		return osd.SnapContext{}, fmt.Errorf("unknown inode %d", ino)
 	}
 	return cephfsSnapContext(a.realms, c.Realm)
 }

@@ -51,12 +51,12 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	if len(route.Acting) != 3 {
 		t.Fatalf("expected a three-OSD acting set: %+v", route)
 	}
-	target := osd.OSDTarget{ID: route.ID, Address: route.Address}
-	o, err := osd.OpenOSD(ctx, c, target)
+	target := osd.Target{ID: route.ID, Address: route.Address}
+	o, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, _, err := o.WatchObject(ctx, osdObjectRequest(route), osd.OSDWatchOptions{TimeoutSeconds: 30})
+	watch, _, err := o.WatchObject(ctx, osdObjectRequest(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -106,7 +106,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 		t.Logf("the watch handle ended after the interval change: %v", err)
 	}
 	ping, err := watch.Ping(ctx, moved.Epoch)
-	var server *osd.OSDError
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -110 || ping.Code != -110 {
 		t.Fatal("ping after the interval change must be a known -110 (ETIMEDOUT)", ping.Code, err)
@@ -117,7 +117,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	}
 
 	o.Close()
-	n, err := osd.OpenOSD(ctx, c, target)
+	n, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}

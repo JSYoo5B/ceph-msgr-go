@@ -55,8 +55,8 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 			name := fmt.Sprintf("replica-bounce-filler-%d", fill)
 			if r := poolPlace(t, ctx, 1, name, ""); r.PGID == route.PGID {
 				o := mutationConnection(t, c, ctx, r)
-				w := pools.request(r, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 6, Data: []byte("filler")})
-				w.ModificationTime = osd.OSDTime{Seconds: 1700001300}
+				w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
+				w.ModificationTime = osd.Time{Seconds: 1700001300}
 				_, err := o.Request(ctx, w)
 				o.Close()
 				if err != nil {
@@ -67,26 +67,26 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 			}
 		}
 	}
-	write := func(t *testing.T, data []byte) osd.OSDReply {
+	write := func(t *testing.T, data []byte) osd.Reply {
 		t.Helper()
 		r := poolPlace(t, ctx, 1, object, "")
 		o := mutationConnection(t, c, ctx, r)
 		defer o.Close()
-		w := pools.request(r, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data})
-		w.ModificationTime = osd.OSDTime{Seconds: 1700001301}
+		w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		w.ModificationTime = osd.Time{Seconds: 1700001301}
 		reply, err := o.Request(ctx, w)
-		if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("subject write", err)
 		}
 		return reply
 	}
 	// balancedRead sends one BALANCE_READS read to osd id.
-	balancedRead := func(t *testing.T, id int32) (osd.OSDReply, error) {
+	balancedRead := func(t *testing.T, id int32) (osd.Reply, error) {
 		t.Helper()
 		r := poolPlaceOn(t, ctx, 1, object, "", &id)
 		o := mutationConnection(t, c, ctx, r)
 		defer o.Close()
-		req := pools.request(r, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
+		req := pools.request(r, osd.Operation{Code: osd.Read, Length: 64})
 		if req.Placement != nil {
 			req.Placement.Primary = r.PrimaryID
 		}
@@ -98,7 +98,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 	expectBounce := func(t *testing.T, id int32, why string) {
 		t.Helper()
 		reply, err := balancedRead(t, id)
-		var server *osd.OSDError
+		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || reply.RetryAttempt != 0 {
 			t.Fatalf("osd.%d: %s: expected a known -EAGAIN reply at attempt 0, got code %d: %v", id, why, reply.Code, err)
@@ -174,7 +174,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 			time.Sleep(2 * time.Second)
 		}
 		// Peering can lag the map; poll until the rejoined replica answers.
-		var reply osd.OSDReply
+		var reply osd.Reply
 		var err error
 		for i := 0; i < 15; i++ {
 			if reply, err = balancedRead(t, victim); err != nil && reply.Code == -11 {

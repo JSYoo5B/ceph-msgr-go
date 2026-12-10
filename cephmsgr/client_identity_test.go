@@ -113,12 +113,12 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 				t.Fatal("dialed client has no address nonce")
 			}
 			var seen []clientIdent
-			osd0, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+			osd0, err := osd.Open(ctx, c, osd.Target{ID: 0, Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.1:6804"))
-			if _, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: 1, Address: "192.0.2.2:6804"}); err != nil {
+			if _, err := osd.Open(ctx, c, osd.Target{ID: 1, Address: "192.0.2.2:6804"}); err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.2:6804"))
@@ -134,7 +134,7 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 			if err := osd0.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
+			if _, err := osd.Open(ctx, c, osd.Target{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.1:6804"))
@@ -153,7 +153,7 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 			if other.Snapshot().AddressNonce == 0 || other.Snapshot().AddressNonce == shared {
 				t.Fatal("a new client did not sample its own nonce", other.Snapshot().AddressNonce, shared)
 			}
-			if _, err := osd.OpenOSD(ctx, other, osd.OSDTarget{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
+			if _, err := osd.Open(ctx, other, osd.Target{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
 				t.Fatal(err)
 			}
 			if got := nextClientIdent(t, ctx, idents, "192.0.2.1:6804"); got.nonce != other.Snapshot().AddressNonce {

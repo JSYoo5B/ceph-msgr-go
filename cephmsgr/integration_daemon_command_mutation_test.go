@@ -435,9 +435,9 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 // caller still supplies every target explicitly; this is test-only routing.
 type osdCommandFixture struct {
 	options  control.Options
-	target   osd.OSDTarget
+	target   osd.Target
 	endpoint string
-	pg       osd.OSDCommandPG
+	pg       osd.CommandPG
 	pgid     string
 }
 
@@ -498,14 +498,14 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 		for _, address := range entry.Public.Addrvec {
 			if entry.ID == primary && address.Type == "v2" && fixture.endpoint == "" {
 				fixture.endpoint = address.Addr
-				fixture.target = osd.OSDTarget{ID: primary, Address: "v2:" + address.Addr + "/" + strconv.FormatUint(address.Nonce, 10)}
+				fixture.target = osd.Target{ID: primary, Address: "v2:" + address.Addr + "/" + strconv.FormatUint(address.Nonce, 10)}
 			}
 		}
 	}
 	if fixture.endpoint == "" {
 		t.Fatal("native osd dump lacks the primary's v2 address", primary)
 	}
-	fixture.pg = osd.OSDCommandPG{Pool: uint64(oracle.Pool), Seed: oracle.Seed, Primary: primary, MapEpoch: placement.Epoch}
+	fixture.pg = osd.CommandPG{Pool: uint64(oracle.Pool), Seed: oracle.Seed, Primary: primary, MapEpoch: placement.Epoch}
 	return fixture, ctx
 }
 
@@ -516,12 +516,12 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 		cell.target.PGID = f.pgid
 	}
 	cell.open = func(ctx context.Context, c *control.Client) (daemonCommandHandle, error) {
-		o, err := osd.OpenOSD(ctx, c, f.target)
+		o, err := osd.Open(ctx, c, f.target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
 		return daemonCommandHandle{close: func() { o.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
-			var result osd.OSDCommandResult
+			var result osd.CommandResult
 			var err error
 			if kind == "pg" {
 				result, err = o.PGCommand(ctx, f.pg, command)
@@ -534,7 +534,7 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 	return cell
 }
 
-// One applied OSDConnection.Command whose reply is withheld: the daemon-local
+// One applied osd.Connection.Command whose reply is withheld: the daemon-local
 // runtime option of the explicitly targeted OSD process, the same reversible
 // command and bound as the MON and MGR Tell cells.
 // OSD::handle_command queues an MCommand from an allow-all session to the
@@ -586,7 +586,7 @@ func parsePGScrubSessions(pgid string, data []byte) (int64, bool) {
 	return 0, true
 }
 
-// One applied OSDConnection.PGCommand whose reply is withheld. PG-routed
+// One applied osd.Connection.PGCommand whose reply is withheld. PG-routed
 // commands of the pinned OSD have exactly one reversible, synchronously
 // applied state: the scrubber's "sessions" debug flag. A sets it, the native
 // overwrite B unsets it again, so a replay of A would list the counter again.

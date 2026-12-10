@@ -6,48 +6,48 @@ import (
 )
 
 const (
-	OSDGetOmapKeys         OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetKeys)
-	OSDGetOmapValues       OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetValues)
-	OSDGetOmapHeader       OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetHeader)
-	OSDGetOmapValuesByKeys OSDOpcode = OSDOpcode(ceph.OSDOpOmapGetValuesByKeys)
-	OSDCompareOmap         OSDOpcode = OSDOpcode(ceph.OSDOpOmapCompare)
-	OSDSetOmapValues       OSDOpcode = OSDOpcode(ceph.OSDOpOmapSetValues)
-	OSDSetOmapHeader       OSDOpcode = OSDOpcode(ceph.OSDOpOmapSetHeader)
-	OSDClearOmap           OSDOpcode = OSDOpcode(ceph.OSDOpOmapClear)
-	OSDRemoveOmapKeys      OSDOpcode = OSDOpcode(ceph.OSDOpOmapRemoveKeys)
-	OSDRemoveOmapKeyRange  OSDOpcode = OSDOpcode(ceph.OSDOpOmapRemoveKeyRange)
+	GetOmapKeys         Opcode = Opcode(ceph.OSDOpOmapGetKeys)
+	GetOmapValues       Opcode = Opcode(ceph.OSDOpOmapGetValues)
+	GetOmapHeader       Opcode = Opcode(ceph.OSDOpOmapGetHeader)
+	GetOmapValuesByKeys Opcode = Opcode(ceph.OSDOpOmapGetValuesByKeys)
+	CompareOmap         Opcode = Opcode(ceph.OSDOpOmapCompare)
+	SetOmapValues       Opcode = Opcode(ceph.OSDOpOmapSetValues)
+	SetOmapHeader       Opcode = Opcode(ceph.OSDOpOmapSetHeader)
+	ClearOmap           Opcode = Opcode(ceph.OSDOpOmapClear)
+	RemoveOmapKeys      Opcode = Opcode(ceph.OSDOpOmapRemoveKeys)
+	RemoveOmapKeyRange  Opcode = Opcode(ceph.OSDOpOmapRemoveKeyRange)
 )
 
-// OSDOmapEntry is one SetOmapValues key/value pair. Key holds length-aware
+// OmapEntry is one SetOmapValues key/value pair. Key holds length-aware
 // wire bytes. A nil or empty Value stores an empty value; it never removes
 // the key.
-type OSDOmapEntry struct {
+type OmapEntry struct {
 	Key   string
 	Value []byte
 }
 
-// OSDOmapComparison is a native OMAP_CMP identifier. Unlike
-// OSDXattrComparison, the stored value is the LEFT operand: OSDOmapLess
+// OmapComparison is a native OMAP_CMP identifier. Unlike
+// XattrComparison, the stored value is the LEFT operand: OmapLess
 // asserts stored < Value. Ordering follows the pinned server's bufferlist
 // comparison, which compares bytes as signed char (Tentacle builds with
 // -fsigned-char), then length; it is not bytes.Compare order.
-type OSDOmapComparison int32
+type OmapComparison int32
 
 const (
-	OSDOmapEqual   OSDOmapComparison = OSDOmapComparison(osdproto.OmapCompareEqual)
-	OSDOmapGreater OSDOmapComparison = OSDOmapComparison(osdproto.OmapCompareGreater)
-	OSDOmapLess    OSDOmapComparison = OSDOmapComparison(osdproto.OmapCompareLess)
+	OmapEqual   OmapComparison = OmapComparison(osdproto.OmapCompareEqual)
+	OmapGreater OmapComparison = OmapComparison(osdproto.OmapCompareGreater)
+	OmapLess    OmapComparison = OmapComparison(osdproto.OmapCompareLess)
 )
 
-// OSDOmapAssertion is one CompareOmap assertion. Key holds length-aware wire
+// OmapAssertion is one CompareOmap assertion. Key holds length-aware wire
 // bytes; a missing key is compared as an empty value by the server.
-type OSDOmapAssertion struct {
+type OmapAssertion struct {
 	Key        string
 	Value      []byte
-	Comparison OSDOmapComparison
+	Comparison OmapComparison
 }
 
-// OSDOmapInput selects one raw OMAP read page, one explicit key set, one
+// OmapInput selects one raw OMAP read page, one explicit key set, one
 // header read, one comparison set or one OMAP mutation. Each opcode admits only its own fields;
 // StartAfter, Prefix, Keys and entry keys contain length-aware wire bytes and
 // no text normalization occurs.
@@ -67,9 +67,9 @@ type OSDOmapAssertion struct {
 // ClearOmap removes the server's header as well as its values.
 //
 // The server evaluates assertions in that key order and stops at the first
-// failure with -ECANCELED; a missing object is -ENOENT. Only OSDOmapEqual,
-// OSDOmapGreater and OSDOmapLess are sent; other identifiers are rejected
-// with ErrUnsupportedOSDOperation. CompareOmap returns no output.
+// failure with -ECANCELED; a missing object is -ENOENT. Only OmapEqual,
+// OmapGreater and OmapLess are sent; other identifiers are rejected
+// with ErrUnsupportedOperation. CompareOmap returns no output.
 //
 // MaxOutputBytes is a positive local receipt budget for the four reads and
 // zero for comparisons and mutations; it is not a remote byte limit. Page output is a native
@@ -82,17 +82,17 @@ type OSDOmapAssertion struct {
 // exceed that cap; GetOmapValuesByKeys is not capped. There is no automatic
 // pagination or consistency guarantee across separate requests.
 // An OMAP read or comparison after any OMAP mutation or Delete in the same
-// vector, including FAILOK, is rejected with ErrUnsupportedOSDOperation;
+// vector, including FAILOK, is rejected with ErrUnsupportedOperation;
 // compare-before-write is supported. In a vector containing a
 // mutation, Tentacle refuses any per-op output above its configured
 // osd_max_write_op_reply_len (64 bytes by default) with -EOVERFLOW and does not
 // commit the transaction; the client returns that server code unchanged.
-type OSDOmapInput struct {
+type OmapInput struct {
 	StartAfter, Prefix   string
 	MaxEntries           uint64
 	Keys                 []string
-	Entries              []OSDOmapEntry
-	Assertions           []OSDOmapAssertion
+	Entries              []OmapEntry
+	Assertions           []OmapAssertion
 	Header               []byte
 	RangeBegin, RangeEnd string
 	MaxOutputBytes       uint32
@@ -100,7 +100,7 @@ type OSDOmapInput struct {
 
 // omapWireInput copies only entry/assertion headers; key and value bytes are copied by
 // the encoder after the complete request has been bounded.
-func omapWireInput(input OSDOmapInput) osdproto.OmapInput {
+func omapWireInput(input OmapInput) osdproto.OmapInput {
 	result := osdproto.OmapInput{StartAfter: input.StartAfter, Prefix: input.Prefix,
 		MaxEntries: input.MaxEntries, Keys: input.Keys, Header: input.Header,
 		RangeBegin: input.RangeBegin, RangeEnd: input.RangeEnd, MaxOutputBytes: input.MaxOutputBytes}

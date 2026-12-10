@@ -97,7 +97,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U32(0)
 	e.U32(5)
 	e.U32(1)
-	e.U16(uint16(OSDRead))
+	e.U16(uint16(Read))
 	e.U32(0)
 	e.U64(0)
 	e.U64(1)
@@ -162,27 +162,27 @@ func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.
 	return c, peers, &dials
 }
 
-func osdTestRequest() OSDRequest {
-	return OSDRequest{MapEpoch: 5, Object: OSDObject{Pool: 1, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}}
+func osdTestRequest() Request {
+	return Request{MapEpoch: 5, Object: Object{Pool: 1, Name: "object"}, Operations: []Operation{{Code: Read, Length: 1}}}
 }
 
 func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	cancel() // The setup context does not own the established connection.
-	other, err := OpenOSD(context.Background(), c, OSDTarget{Address: "v2:192.0.2.1:6804/0"})
+	other, err := Open(context.Background(), c, Target{Address: "v2:192.0.2.1:6804/0"})
 	if err != nil || other != o || dials.Load() != 1 {
 		t.Fatal("OSD sharing", err, dials.Load())
 	}
-	if _, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6805"}); !errors.Is(err, ErrOSDTargetChanged) {
+	if _, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6805"}); !errors.Is(err, ErrTargetChanged) {
 		t.Fatal(err)
 	}
-	if _, err := OpenOSD(context.Background(), c, OSDTarget{ID: 1, Address: "192.0.2.1:6804"}); !errors.Is(err, ErrOSDConnectionLimit) {
+	if _, err := Open(context.Background(), c, Target{ID: 1, Address: "192.0.2.1:6804"}); !errors.Is(err, ErrConnectionLimit) {
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
@@ -202,7 +202,7 @@ func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-peer.done
-	o, err = OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err = Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 
 func TestOSDCancelSentRequestAndConsumeLateReply(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,12 +251,12 @@ func TestOSDCancelSentRequestAndConsumeLateReply(t *testing.T) {
 func TestOSDDisabledAndInvalidTargetsDoNotDial(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	refOf(c).options.EnableOSD = false
-	if _, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"}); !errors.Is(err, control.ErrOSDDisabled) {
+	if _, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"}); !errors.Is(err, control.ErrOSDDisabled) {
 		t.Fatal(err)
 	}
 	refOf(c).options.EnableOSD = true
-	for _, target := range []OSDTarget{{ID: -1, Address: "192.0.2.1:6804"}, {Address: "v1:192.0.2.1:6804"}, {Address: "osd.example:6804"}} {
-		if _, err := OpenOSD(context.Background(), c, target); err == nil {
+	for _, target := range []Target{{ID: -1, Address: "192.0.2.1:6804"}, {Address: "v1:192.0.2.1:6804"}, {Address: "osd.example:6804"}} {
+		if _, err := Open(context.Background(), c, target); err == nil {
 			t.Fatal("invalid OSD target", target)
 		}
 	}

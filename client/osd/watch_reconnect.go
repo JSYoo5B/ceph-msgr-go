@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	ErrOSDWatchReconnect  = errors.New("ceph: watch has no usable confirmed registration for reconnect")
-	ErrOSDWatchSuperseded = errors.New("ceph: watch delivery moved to a newer connection")
+	ErrWatchReconnect  = errors.New("ceph: watch has no usable confirmed registration for reconnect")
+	ErrWatchSuperseded = errors.New("ceph: watch delivery moved to a newer connection")
 )
 
 // A private receipt proves an initial successful WATCH, not current liveness.
@@ -26,14 +26,14 @@ var (
 type osdWatchRegistration struct {
 	client                  *clientRef
 	globalID                uint64
-	owner                   *OSDWatchStream // guarded by client.mu, as are the following fields
+	owner                   *WatchStream // guarded by client.mu, as are the following fields
 	lastSessionGeneration   uint64
 	generation              uint32
 	removed, removalUnknown bool
 	gate                    chan struct{} // serializes explicit controls and ownership transfer
 }
 
-func (w *OSDWatchStream) confirmWatchRegistration() {
+func (w *WatchStream) confirmWatchRegistration() {
 	c := w.connection.client
 	r := &osdWatchRegistration{client: c, globalID: w.connection.globalID, owner: w, lastSessionGeneration: w.connection.generation, generation: w.options.RegistrationGeneration, gate: make(chan struct{}, 1)}
 	r.gate <- struct{}{}
@@ -61,7 +61,7 @@ func (r *osdWatchRegistration) acquire(ctx context.Context) error {
 }
 func (r *osdWatchRegistration) release() { r.gate <- struct{}{} }
 
-func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32, op OSDOperation) (OSDReply, error) {
+func (w *WatchStream) performWatchOperation(ctx context.Context, epoch uint32, op Operation) (Reply, error) {
 	r := w.registration
 	if r == nil {
 		return w.performRequest(ctx, epoch, op)
@@ -74,10 +74,10 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 	current := r.owner == w
 	r.client.core.Mu.Unlock()
 	if !current {
-		return OSDReply{}, ErrOSDWatchSuperseded
+		return Reply{}, ErrWatchSuperseded
 	}
 	if err := r.acquire(ctx); err != nil {
-		return OSDReply{}, err
+		return Reply{}, err
 	}
 	defer r.release()
 	r.client.core.Mu.Lock()
@@ -85,13 +85,13 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 	removed := r.removed
 	r.client.core.Mu.Unlock()
 	if !current {
-		return OSDReply{}, ErrOSDWatchSuperseded
+		return Reply{}, ErrWatchSuperseded
 	}
 	if removed {
-		return OSDReply{}, ErrOSDWatchReconnect
+		return Reply{}, ErrWatchReconnect
 	}
 	reply, err := w.performRequest(ctx, epoch, op)
-	if op.Code == OSDWatchOperation && op.Watch.Action == OSDWatchUnwatch {
+	if op.Code == WatchOperation && op.Watch.Action == WatchUnwatch {
 		r.client.core.Mu.Lock()
 		if err == nil {
 			r.removed = true
@@ -111,12 +111,12 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 // than duplicating its epoch, time, snapshot, feature and size constraints.
 // Generation is fixed-width and accepts every uint32; its checked increment is
 // assigned only after acquiring the registration gate.
-func (o *OSDConnection) preflightWatchReconnect(request OSDRequest, cookie uint64) error {
+func (o *Connection) preflightWatchReconnect(request Request, cookie uint64) error {
 	input := osdproto.Request{
 		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
 		Locator:    osdproto.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: osdproto.WatchInput{Cookie: cookie, Action: OSDWatchReconnect}}},
+		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: osdproto.WatchInput{Cookie: cookie, Action: WatchReconnect}}},
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
 	}
 	var err error
@@ -157,75 +157,75 @@ func (o *OSDConnection) preflightWatchReconnect(request OSDRequest, cookie uint6
 // connect can redeliver pending notifications, so deduplication across
 // generations is the caller's; an old-generation event cannot be acknowledged
 // through the new handle. The OSD's original watch timeout stays in force.
-func (o *OSDConnection) ReconnectWatch(ctx context.Context, previous *OSDWatch, request OSDRequest) (*OSDWatch, OSDReply, error) {
+func (o *Connection) ReconnectWatch(ctx context.Context, previous *Watch, request Request) (*Watch, Reply, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
-	if previous == nil || previous.OSDWatchStream == nil || previous.notifier || previous.registration == nil {
-		return nil, OSDReply{}, ErrOSDWatchReconnect
+	if previous == nil || previous.WatchStream == nil || previous.notifier || previous.registration == nil {
+		return nil, Reply{}, ErrWatchReconnect
 	}
-	old := previous.OSDWatchStream
+	old := previous.WatchStream
 	r := old.registration
 	if r.client != o.client || request.Object != old.request.Object || request.ClientIncarnation != old.request.ClientIncarnation {
-		return nil, OSDReply{}, ErrOSDWatchReconnect
+		return nil, Reply{}, ErrWatchReconnect
 	}
 	request, options, err := o.prepareWatchStream(request, old.options)
 	if err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
 	if err := o.preflightWatchReconnect(request, old.cookie); err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
 	if err := r.acquire(ctx); err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
 	defer r.release()
 	c := o.client
 	c.core.Mu.Lock()
 	if r.owner != old {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, ErrOSDWatchSuperseded
+		return nil, Reply{}, ErrWatchSuperseded
 	}
 	if r.removed || r.removalUnknown || r.generation == math.MaxUint32 || o.generation <= r.lastSessionGeneration || o == old.connection {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, ErrOSDWatchReconnect
+		return nil, Reply{}, ErrWatchReconnect
 	}
 	if c.core.Closed || o.closed || o.session == nil || c.osdConns().conns.Get(o.target.ID) != o {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, messenger.ErrClosed
+		return nil, Reply{}, messenger.ErrClosed
 	}
 	if c.core.Auth.GlobalID != r.globalID || o.globalID != r.globalID {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, ErrOSDWatchReconnect
+		return nil, Reply{}, ErrWatchReconnect
 	}
 	if err := o.session.Err(); err != nil {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
 	if o.watchState == nil {
-		o.watchState = &osdWatchState{streams: make(map[uint64]*OSDWatchStream)}
+		o.watchState = &osdWatchState{streams: make(map[uint64]*WatchStream)}
 	}
 	if len(o.watchState.streams) >= 64 {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, ErrOSDWatchLimit
+		return nil, Reply{}, ErrWatchLimit
 	}
 	if o.watchState.streams[old.cookie] != nil {
 		c.core.Mu.Unlock()
-		return nil, OSDReply{}, ErrOSDWatchReconnect
+		return nil, Reply{}, ErrWatchReconnect
 	}
 	r.generation++
 	options.RegistrationGeneration = r.generation
-	next := &OSDWatchStream{connection: o, cookie: old.cookie, request: request, options: options, changed: make(chan struct{}), registration: r}
+	next := &WatchStream{connection: o, cookie: old.cookie, request: request, options: options, changed: make(chan struct{}), registration: r}
 	// Each cookie/session pair is used once. Merely incrementing the WATCH
 	// generation cannot fence late events: MWatchNotify carries no such field.
-	old.finishLocked(ErrOSDWatchSuperseded)
+	old.finishLocked(ErrWatchSuperseded)
 	r.owner, r.lastSessionGeneration = next, o.generation
 	o.watchState.streams[next.cookie] = next
 	c.core.Mu.Unlock()
-	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: next.cookie, Action: OSDWatchReconnect, Generation: r.generation}}
+	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: next.cookie, Action: WatchReconnect, Generation: r.generation}}
 	reply, err := next.performRequest(ctx, request.MapEpoch, op)
 	if err != nil {
 		next.finish(err)
 	}
-	return &OSDWatch{next}, reply, err
+	return &Watch{next}, reply, err
 }

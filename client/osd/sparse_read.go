@@ -5,15 +5,15 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-// OSDSparseRead reads allocated ranges and their bytes from an explicitly
+// SparseRead reads allocated ranges and their bytes from an explicitly
 // targeted replicated-pool object: the head, or at ReadSnapshot the clone (or
 // head) the OSD resolves for that snapshot. Only fadvise cache hints are
 // accepted as operation flags; there is no write context or implicit
 // whole-object range. Length must be positive and bounded. Allocation
 // granularity depends on the backing object store.
 //
-// It may be standalone, or combined only with further OSDSparseRead and
-// OSDRead operations (the native librbd object read) in a request to the
+// It may be standalone, or combined only with further SparseRead and
+// Read operations (the native librbd object read) in a request to the
 // replicated primary at the head or at ReadSnapshot, without FAILOK, extent
 // truncate fields or resubmission. With BalanceReads or LocalizeReads, as
 // librbd sends it under its replica-read policy, the same compound may target
@@ -30,28 +30,28 @@ import (
 // work nor truncates output: output over budget fails the session. Guards in
 // compounds, MAPEXT, ISDIRTY or UNDIRTY in compounds and EC are not
 // supported.
-const OSDSparseRead OSDOpcode = OSDOpcode(ceph.OSDOpSparseRead)
+const SparseRead Opcode = Opcode(ceph.OSDOpSparseRead)
 
-// OSDSparseReadInput bounds accepted encoded output, including eight bytes of
+// SparseReadInput bounds accepted encoded output, including eight bytes of
 // counts and sixteen bytes per extent. It is not sent to the server.
-type OSDSparseReadInput struct{ MaxOutputBytes uint32 }
+type SparseReadInput struct{ MaxOutputBytes uint32 }
 
-// OSDSparseReadResult preserves ordered allocated ranges and their
-// concatenated bytes; holes are omitted. OSDOperationResult.Data retains the
+// SparseReadResult preserves ordered allocated ranges and their
+// concatenated bytes; holes are omitted. OperationResult.Data retains the
 // original encoded map and byte buffer. Its Length is the returned byte count.
-type OSDSparseReadResult struct {
-	Extents []OSDExtent
+type SparseReadResult struct {
+	Extents []Extent
 	Data    []byte
 }
 
-func publicSparseRead(data []byte) OSDSparseReadResult {
+func publicSparseRead(data []byte) SparseReadResult {
 	decoded, err := osdproto.DecodeSparseRead(data)
 	if err != nil {
-		return OSDSparseReadResult{}
+		return SparseReadResult{}
 	}
-	result := OSDSparseReadResult{Extents: make([]OSDExtent, len(decoded.Extents)), Data: decoded.Data}
+	result := SparseReadResult{Extents: make([]Extent, len(decoded.Extents)), Data: decoded.Data}
 	for i, e := range decoded.Extents {
-		result.Extents[i] = OSDExtent{Offset: e.Offset, Length: e.Length}
+		result.Extents[i] = Extent{Offset: e.Offset, Length: e.Length}
 	}
 	return result
 }

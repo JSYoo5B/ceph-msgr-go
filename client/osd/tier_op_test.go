@@ -18,10 +18,10 @@ import (
 // tierTestRequest is the native request shape of one tier operation:
 // promote is a write (an mtime is the caller's); flush and evict are reads
 // with IgnoreCache and IgnoreOverlay.
-func tierTestRequest(code OSDOpcode) OSDRequest {
-	r := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: code}}}
-	if code == OSDTierPromote {
-		r.ModificationTime = OSDTime{Seconds: 1700000000}
+func tierTestRequest(code Opcode) Request {
+	r := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{{Code: code}}}
+	if code == TierPromote {
+		r.ModificationTime = Time{Seconds: 1700000000}
 	} else {
 		r.IgnoreCache, r.IgnoreOverlay = true, true
 	}
@@ -34,69 +34,69 @@ func TestOSDTierOperationPreflight(t *testing.T) {
 	if o.client.options.EnableOSDCachePools || o.features&osdproto.FeatureCachePool != 0 {
 		t.Fatal("unit connection unexpectedly carries the cache-pool capability")
 	}
-	for _, code := range []OSDOpcode{OSDTierPromote, OSDTierFlush, OSDTierEvict} {
+	for _, code := range []Opcode{TierPromote, TierFlush, TierEvict} {
 		r := tierTestRequest(code)
-		for name, check := range map[string]func(OSDRequest) error{"tier": o.validateTierOperation, "ignore-cache": o.validateIgnoreCache, "cache": o.validateCacheOperation} {
+		for name, check := range map[string]func(Request) error{"tier": o.validateTierOperation, "ignore-cache": o.validateIgnoreCache, "cache": o.validateCacheOperation} {
 			if err := check(r); err != nil {
 				t.Fatalf("%#x native shape refused by %s preflight: %v", code, name, err)
 			}
 		}
 	}
-	for _, r := range []OSDRequest{{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}}, {Operations: []OSDOperation{{Code: OSDSetChunk}}}} {
+	for _, r := range []Request{{Operations: []Operation{{Code: Read, Length: 1}}}, {Operations: []Operation{{Code: SetChunk}}}} {
 		if err := o.validateTierOperation(r); err != nil {
 			t.Fatal("request without a tier operation changed", err)
 		}
 	}
 	// IgnoreOverlay and IgnoreCache stay refused or gated elsewhere.
-	if err := o.validateCacheOperation(OSDRequest{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, IgnoreOverlay: true}); !errors.Is(err, osdproto.ErrRequest) {
+	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted on a READ", err)
 	}
-	if err := o.validateIgnoreCache(OSDRequest{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, IgnoreCache: true}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreCache: true}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal("IgnoreCache READ admitted without EnableOSDCachePools", err)
 	}
 }
 
 func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
-	op := func(r *OSDRequest) *OSDOperation { return &r.Operations[0] }
-	edits := map[string]func(*OSDRequest){
-		"flags":          func(r *OSDRequest) { op(r).Flags = OSDFailOK },
-		"with-reference": func(r *OSDRequest) { op(r).Flags = OSDWithReference },
-		"extent":         func(r *OSDRequest) { op(r).Length = 1 },
-		"input":          func(r *OSDRequest) { op(r).Data = []byte{1} },
-		"chunk":          func(r *OSDRequest) { op(r).Chunk.SourceLength = 1 },
-		"redirect":       func(r *OSDRequest) { op(r).Redirect.TargetName = "x" },
-		"invalid-nanos":  func(r *OSDRequest) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
-		"compound":       func(r *OSDRequest) { r.Operations = append(r.Operations, OSDOperation{Code: OSDStat}) },
-		"resubmit":       func(r *OSDRequest) { r.Resubmit = &OSDSubmission{Transaction: 1} },
-		"retry":          func(r *OSDRequest) { r.RetryAttempt = 1 },
-		"snapshot":       func(r *OSDRequest) { r.ReadSnapshot = 1 },
-		"snapc":          func(r *OSDRequest) { r.SnapContext.Sequence = 1 },
-		"rwordered":      func(r *OSDRequest) { r.OrderReadsWrites = true },
-		"skiplocks":      func(r *OSDRequest) { r.SkipRWLocks = true },
-		"redirect-flag":  func(r *OSDRequest) { r.IgnoreRedirect = true },
-		"balance":        func(r *OSDRequest) { r.BalanceReads = true },
-		"fullforce":      func(r *OSDRequest) { r.FullForce = true },
+	op := func(r *Request) *Operation { return &r.Operations[0] }
+	edits := map[string]func(*Request){
+		"flags":          func(r *Request) { op(r).Flags = FailOK },
+		"with-reference": func(r *Request) { op(r).Flags = WithReference },
+		"extent":         func(r *Request) { op(r).Length = 1 },
+		"input":          func(r *Request) { op(r).Data = []byte{1} },
+		"chunk":          func(r *Request) { op(r).Chunk.SourceLength = 1 },
+		"redirect":       func(r *Request) { op(r).Redirect.TargetName = "x" },
+		"invalid-nanos":  func(r *Request) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
+		"compound":       func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
+		"resubmit":       func(r *Request) { r.Resubmit = &Submission{Transaction: 1} },
+		"retry":          func(r *Request) { r.RetryAttempt = 1 },
+		"snapshot":       func(r *Request) { r.ReadSnapshot = 1 },
+		"snapc":          func(r *Request) { r.SnapContext.Sequence = 1 },
+		"rwordered":      func(r *Request) { r.OrderReadsWrites = true },
+		"skiplocks":      func(r *Request) { r.SkipRWLocks = true },
+		"redirect-flag":  func(r *Request) { r.IgnoreRedirect = true },
+		"balance":        func(r *Request) { r.BalanceReads = true },
+		"fullforce":      func(r *Request) { r.FullForce = true },
 		// Flush and evict must carry both native flags and no mtime; promote
 		// must carry neither flag.
-		"flags-flipped": func(r *OSDRequest) { r.IgnoreCache, r.IgnoreOverlay = !r.IgnoreCache, !r.IgnoreOverlay },
-		"overlay-only":  func(r *OSDRequest) { r.IgnoreCache = !r.IgnoreCache },
-		"cache-only":    func(r *OSDRequest) { r.IgnoreOverlay = !r.IgnoreOverlay },
-		"erasure": func(r *OSDRequest) {
+		"flags-flipped": func(r *Request) { r.IgnoreCache, r.IgnoreOverlay = !r.IgnoreCache, !r.IgnoreOverlay },
+		"overlay-only":  func(r *Request) { r.IgnoreCache = !r.IgnoreCache },
+		"cache-only":    func(r *Request) { r.IgnoreOverlay = !r.IgnoreOverlay },
+		"erasure": func(r *Request) {
 			if r.Placement != nil {
 				r.Placement.Erasure, r.Placement.Shard = true, 0
 			} else {
-				r.Resubmit = &OSDSubmission{Transaction: 1}
+				r.Resubmit = &Submission{Transaction: 1}
 			}
 		},
 	}
-	readEdits := map[string]func(*OSDRequest){"mtime": func(r *OSDRequest) { r.ModificationTime.Seconds = 1 }}
+	readEdits := map[string]func(*Request){"mtime": func(r *Request) { r.ModificationTime.Seconds = 1 }}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		for _, code := range []OSDOpcode{OSDTierPromote, OSDTierFlush, OSDTierEvict} {
-			cases := map[string]func(*OSDRequest){}
+		for _, code := range []Opcode{TierPromote, TierFlush, TierEvict} {
+			cases := map[string]func(*Request){}
 			for name, edit := range edits {
 				cases[name] = edit
 			}
-			if code != OSDTierPromote {
+			if code != TierPromote {
 				for name, edit := range readEdits {
 					cases[name] = edit
 				}
@@ -110,7 +110,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 					o.client.core.Calls <- struct{}{}
 					r := tierTestRequest(code)
 					if profile.ReplicatedPG() {
-						r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+						r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 					}
 					edit(&r)
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -127,33 +127,33 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 
 // tierTestOpen opens one OSD connection of the profile and returns the
 // request input with its placement and the request-flag offset of the front.
-func tierTestOpen(t *testing.T, profile control.OSDProfile, code OSDOpcode) (*OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32, OSDRequest, int) {
+func tierTestOpen(t *testing.T, profile control.OSDProfile, code Opcode) (*Connection, *osdTestPeer, context.Context, *atomic.Uint32, Request, int) {
 	t.Helper()
 	ctx := context.Background()
 	input := osdValidationRequest()
 	input.ClientIncarnation = 23
-	input.Operations = []OSDOperation{{Code: code}}
-	input.ModificationTime = OSDTime{}
+	input.Operations = []Operation{{Code: code}}
+	input.ModificationTime = Time{}
 	input.IgnoreCache, input.IgnoreOverlay = false, false
-	if code == OSDTierPromote {
-		input.ModificationTime = OSDTime{Seconds: 1700000000, Nanoseconds: 5}
+	if code == TierPromote {
+		input.ModificationTime = Time{Seconds: 1700000000, Nanoseconds: 5}
 	} else {
 		input.IgnoreCache, input.IgnoreOverlay = true, true
 	}
 	if profile == control.OSDProfileObjectHash {
 		c, peers, dials := osdTestClient(t)
-		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return o, <-peers, ctx, dials, input, 8
 	}
 	_, o, peer, ctx, dials := replicatedReplyV8ProfileOpen(t, profile)
-	input.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+	input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 	return o, peer, ctx, dials, input, 32
 }
 
-func tierTestReply(t *testing.T, profile control.OSDProfile, input OSDRequest, perOp, code int32, flags uint64) message.Message {
+func tierTestReply(t *testing.T, profile control.OSDProfile, input Request, perOp, code int32, flags uint64) message.Message {
 	t.Helper()
 	if profile == control.OSDProfileObjectHash {
 		return osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)
@@ -168,19 +168,19 @@ func tierTestReply(t *testing.T, profile control.OSDProfile, input OSDRequest, p
 // transaction: no redial and no resend.
 func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 	type result struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, tc := range []struct {
-			code  OSDOpcode
+			code  Opcode
 			flags uint64
 			// refusal is a source-derived signed result of the handler.
 			refusal int32
 		}{
-			{OSDTierPromote, osdproto.FlagWrite, -2},
-			{OSDTierFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
-			{OSDTierEvict, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
+			{TierPromote, osdproto.FlagWrite, -2},
+			{TierFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
+			{TierEvict, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay, -22},
 		} {
 			t.Run(fmt.Sprintf("%s/%#x", profileNameForCacheTest(profile), uint16(tc.code)), func(t *testing.T) {
 				o, peer, ctx, dials, input, offset := tierTestOpen(t, profile, tc.code)
@@ -197,13 +197,13 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				if !containsPackedInputless(sent.Front, uint16(tc.code)) {
 					t.Fatal("tier operation not transmitted as one inputless packed op")
 				}
-				reply := tierTestReply(t, profile, input, tc.refusal, tc.refusal, OSDReplyAck|OSDReplyOnDisk)
+				reply := tierTestReply(t, profile, input, tc.refusal, tc.refusal, ReplyAck|ReplyOnDisk)
 				reply.Transaction = sent.Transaction
 				if err := osdMapsWrite(peer, reply); err != nil {
 					t.Fatal(err)
 				}
 				got := <-done
-				var server *OSDError
+				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.e, &server) || server.Code != tc.refusal || errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 					t.Fatal("signed tier refusal lost", got.r, got.e)
@@ -251,18 +251,18 @@ func containsPackedInputless(front []byte, code uint16) bool {
 // a signed refusal without ONDISK stays a server result.
 func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 	type result struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
-		for _, code := range []OSDOpcode{OSDTierPromote, OSDTierFlush, OSDTierEvict} {
+		for _, code := range []Opcode{TierPromote, TierFlush, TierEvict} {
 			for _, tc := range []struct {
 				name  string
 				flags uint64
 				code  int32
 				ok    bool
-			}{{"ack-only", OSDReplyAck, 0, false}, {"onnvram-only", OSDReplyOnNVRAM, 0, false}, {"ack-onnvram", OSDReplyAck | OSDReplyOnNVRAM, 0, false},
-				{"ondisk", OSDReplyOnDisk, 0, true}, {"ack-ondisk", OSDReplyAck | OSDReplyOnDisk, 0, true}, {"ack-only-refusal", OSDReplyAck, -2, true}} {
+			}{{"ack-only", ReplyAck, 0, false}, {"onnvram-only", ReplyOnNVRAM, 0, false}, {"ack-onnvram", ReplyAck | ReplyOnNVRAM, 0, false},
+				{"ondisk", ReplyOnDisk, 0, true}, {"ack-ondisk", ReplyAck | ReplyOnDisk, 0, true}, {"ack-only-refusal", ReplyAck, -2, true}} {
 				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), tc.name), func(t *testing.T) {
 					o, peer, ctx, _, input, _ := tierTestOpen(t, profile, code)
 					done := make(chan result, 1)
@@ -280,14 +280,14 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 						t.Fatal("tier reply did not complete locally")
 					}
 					var unknown *messenger.OutcomeUnknownError
-					var server *OSDError
+					var server *Error
 					switch {
 					case tc.ok && tc.code < 0:
 						if !errors.As(got.e, &server) || server.Code != tc.code || errors.As(got.e, &unknown) {
 							t.Fatal("signed tier refusal without ONDISK was not kept", got.r.Flags, got.e)
 						}
 					case tc.ok:
-						if got.e != nil || got.r.Code != 0 || got.r.Flags&OSDReplyOnDisk == 0 {
+						if got.e != nil || got.r.Code != 0 || got.r.Flags&ReplyOnDisk == 0 {
 							t.Fatal("ONDISK tier success refused", got.r.Flags, got.e)
 						}
 					default:
@@ -313,22 +313,22 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 // leaves the outcome unknown without resend.
 func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 	type result struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, tc := range []struct {
 			name  string
-			code  OSDOpcode
+			code  Opcode
 			perOp int32
 			flags uint64
 			ok    bool
 		}{
-			{"flush-eagain-ondisk", OSDTierFlush, -11, OSDReplyOnDisk, true},
-			{"flush-eagain-ack-only", OSDTierFlush, -11, OSDReplyAck, false},
-			{"flush-ebusy", OSDTierFlush, -16, OSDReplyOnDisk, false},
-			{"evict-eagain", OSDTierEvict, -11, OSDReplyOnDisk, false},
-			{"promote-eagain", OSDTierPromote, -11, OSDReplyOnDisk, false},
+			{"flush-eagain-ondisk", TierFlush, -11, ReplyOnDisk, true},
+			{"flush-eagain-ack-only", TierFlush, -11, ReplyAck, false},
+			{"flush-ebusy", TierFlush, -16, ReplyOnDisk, false},
+			{"evict-eagain", TierEvict, -11, ReplyOnDisk, false},
+			{"promote-eagain", TierPromote, -11, ReplyOnDisk, false},
 		} {
 			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
 				o, peer, ctx, _, input, _ := tierTestOpen(t, profile, tc.code)

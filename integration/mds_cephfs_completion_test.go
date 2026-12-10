@@ -1416,13 +1416,13 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.OSDAddress = osdDumpAddresses(t, ctx, clientC)[e.Placement.Primary]
-			primary, err := osd.OpenOSD(ctx, clientC, osd.OSDTarget{ID: e.Placement.Primary, Address: e.OSDAddress})
+			primary, err := osd.Open(ctx, clientC, osd.Target{ID: e.Placement.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal("open primary OSD", err)
 			}
-			request := func(p recoveryPlacement) osd.OSDRequest {
-				return osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: oracle.DataPool, Name: e.Object, Hash: p.Hash},
-					Operations: []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: uint64(len(payload))}}}
+			request := func(p recoveryPlacement) osd.Request {
+				return osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: oracle.DataPool, Name: e.Object, Hash: p.Hash},
+					Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: uint64(len(payload))}}}
 			}
 			e.ReadBefore = recoveryOSDRead(ctx, primary, request(e.Placement), payload)
 			if r := e.ReadBefore; r.Error != "" || r.Code != 0 || !r.DataEqual || r.GlobalID != gidC {
@@ -1490,7 +1490,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			}
 			reader := recoveryClient(t, ctx, identity, keyFile, newRecoveryDials(true), func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 			nativeControl.goGIDs[reader.Snapshot().GlobalID] = true
-			readerOSD, err := osd.OpenOSD(ctx, reader, osd.OSDTarget{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
+			readerOSD, err := osd.Open(ctx, reader, osd.Target{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal(err)
 			}

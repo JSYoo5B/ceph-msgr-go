@@ -17,13 +17,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func sparseReadCompoundInput() OSDRequest {
+func sparseReadCompoundInput() Request {
 	r := osdValidationRequest()
 	r.ClientIncarnation = 52
-	r.Operations = []OSDOperation{
-		{Code: OSDSparseRead, Length: 64, SparseRead: OSDSparseReadInput{MaxOutputBytes: 4096}},
-		{Code: OSDRead, Offset: 64, Length: 4},
-		{Code: OSDSparseRead, Offset: 128, Length: 64, Flags: OSDOperationFlags(osdproto.OpFadviseSequential), SparseRead: OSDSparseReadInput{MaxOutputBytes: 4096}},
+	r.Operations = []Operation{
+		{Code: SparseRead, Length: 64, SparseRead: SparseReadInput{MaxOutputBytes: 4096}},
+		{Code: Read, Offset: 64, Length: 4},
+		{Code: SparseRead, Offset: 128, Length: 64, Flags: OperationFlags(osdproto.OpFadviseSequential), SparseRead: SparseReadInput{MaxOutputBytes: 4096}},
 	}
 	return r
 }
@@ -43,7 +43,7 @@ func sparseReadCompoundPayload(offset uint64, data []byte) []byte {
 
 // Authenticated synthetic transcript, deliberately not a native byte oracle.
 // lengths overrides each reply union's extent length (the returned bytes).
-func sparseReadCompoundMessage(input OSDRequest, profile control.OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
+func sparseReadCompoundMessage(input Request, profile control.OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
 	m := checksumCompoundMessage(input, profile, outputs, results, aggregate, false)
 	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	for i := range input.Operations {
@@ -53,36 +53,36 @@ func sparseReadCompoundMessage(input OSDRequest, profile control.OSDProfile, out
 }
 
 func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
-	for name, edit := range map[string]func(*OSDRequest){
-		"snapdir": func(r *OSDRequest) { r.ReadSnapshot = osdproto.SnapDir },
-		"snapcontext": func(r *OSDRequest) {
-			r.ReadSnapshot, r.SnapContext = 3, OSDSnapContext{Sequence: 3, Snapshots: []uint64{3}}
+	for name, edit := range map[string]func(*Request){
+		"snapdir": func(r *Request) { r.ReadSnapshot = osdproto.SnapDir },
+		"snapcontext": func(r *Request) {
+			r.ReadSnapshot, r.SnapContext = 3, SnapContext{Sequence: 3, Snapshots: []uint64{3}}
 		},
-		"cache":         func(r *OSDRequest) { r.IgnoreCache = true },
-		"resubmit":      func(r *OSDRequest) { r.Resubmit = &OSDSubmission{} },
-		"retry":         func(r *OSDRequest) { r.RetryAttempt = 1 },
-		"balance-retry": func(r *OSDRequest) { r.BalanceReads, r.RetryAttempt = true, 1 },
-		"localize-resubmit": func(r *OSDRequest) {
-			r.LocalizeReads, r.Resubmit = true, &OSDSubmission{}
+		"cache":         func(r *Request) { r.IgnoreCache = true },
+		"resubmit":      func(r *Request) { r.Resubmit = &Submission{} },
+		"retry":         func(r *Request) { r.RetryAttempt = 1 },
+		"balance-retry": func(r *Request) { r.BalanceReads, r.RetryAttempt = true, 1 },
+		"localize-resubmit": func(r *Request) {
+			r.LocalizeReads, r.Resubmit = true, &Submission{}
 		},
-		"balance-snapdir": func(r *OSDRequest) { r.BalanceReads, r.ReadSnapshot = true, osdproto.SnapDir },
-		"balance-FAILOK":  func(r *OSDRequest) { r.BalanceReads, r.Operations[0].Flags = true, OSDFailOK },
-		"localize-mapext": func(r *OSDRequest) {
+		"balance-snapdir": func(r *Request) { r.BalanceReads, r.ReadSnapshot = true, osdproto.SnapDir },
+		"balance-FAILOK":  func(r *Request) { r.BalanceReads, r.Operations[0].Flags = true, FailOK },
+		"localize-mapext": func(r *Request) {
 			r.LocalizeReads = true
-			r.Operations[1] = OSDOperation{Code: OSDMapExt, Length: 8, MapExt: OSDMapExtInput{MaxOutputBytes: 64}}
+			r.Operations[1] = Operation{Code: MapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}
 		},
-		"balance-isdirty": func(r *OSDRequest) { r.BalanceReads, r.Operations[1] = true, OSDOperation{Code: OSDIsdirty} },
-		"FAILOK-sparse":   func(r *OSDRequest) { r.Operations[0].Flags = OSDFailOK },
-		"FAILOK-read":     func(r *OSDRequest) { r.Operations[1].Flags = OSDFailOK },
-		"truncate":        func(r *OSDRequest) { r.Operations[1].TruncateSize, r.Operations[1].TruncateSequence = 4, 2 },
-		"stat":            func(r *OSDRequest) { r.Operations[1] = OSDOperation{Code: OSDStat} },
-		"write":           func(r *OSDRequest) { r.Operations[1] = OSDOperation{Code: OSDWriteFull, Length: 1, Data: []byte{1}} },
-		"mapext": func(r *OSDRequest) {
-			r.Operations[1] = OSDOperation{Code: OSDMapExt, Length: 8, MapExt: OSDMapExtInput{MaxOutputBytes: 64}}
+		"balance-isdirty": func(r *Request) { r.BalanceReads, r.Operations[1] = true, Operation{Code: Isdirty} },
+		"FAILOK-sparse":   func(r *Request) { r.Operations[0].Flags = FailOK },
+		"FAILOK-read":     func(r *Request) { r.Operations[1].Flags = FailOK },
+		"truncate":        func(r *Request) { r.Operations[1].TruncateSize, r.Operations[1].TruncateSequence = 4, 2 },
+		"stat":            func(r *Request) { r.Operations[1] = Operation{Code: Stat} },
+		"write":           func(r *Request) { r.Operations[1] = Operation{Code: WriteFull, Length: 1, Data: []byte{1}} },
+		"mapext": func(r *Request) {
+			r.Operations[1] = Operation{Code: MapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}
 		},
-		"isdirty":          func(r *OSDRequest) { r.Operations[1] = OSDOperation{Code: OSDIsdirty} },
-		"isdirty-snapshot": func(r *OSDRequest) { r.ReadSnapshot, r.Operations[1] = 3, OSDOperation{Code: OSDIsdirty} },
-		"undirty":          func(r *OSDRequest) { r.Operations[1] = OSDOperation{Code: OSDUndirty} },
+		"isdirty":          func(r *Request) { r.Operations[1] = Operation{Code: Isdirty} },
+		"isdirty-snapshot": func(r *Request) { r.ReadSnapshot, r.Operations[1] = 3, Operation{Code: Isdirty} },
+		"undirty":          func(r *Request) { r.Operations[1] = Operation{Code: Undirty} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := backoffUnitConnection()
@@ -94,14 +94,14 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 			defer cancel()
 			got, err := o.Request(ctx, r)
 			var unknown *messenger.OutcomeUnknownError
-			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+			if err == nil || errors.As(err, &unknown) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("invalid compound consumed shared admission/identity", got, err)
 			}
 		})
 	}
 	o := backoffUnitConnection()
 	r := sparseReadCompoundInput()
-	r.Placement = &OSDPlacement{Erasure: true}
+	r.Placement = &Placement{Erasure: true}
 	if err := o.validateChecksumCompound(r); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("erasure compound admitted", err)
 	}
@@ -133,7 +133,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 					kind, r.ReadSnapshot = snapshot, 3
 				}
 				if profile.ReplicatedPG() {
-					r.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
+					r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 					if replica != 0 {
 						// The PG's primary is another OSD: only the replica
 						// flag lets this connection serve the read.
@@ -156,13 +156,13 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 					}
 				}
 				done := make(chan struct {
-					reply OSDReply
+					reply Reply
 					err   error
 				}, 1)
 				go func() {
 					got, err := o.Request(ctx, r)
 					done <- struct {
-						reply OSDReply
+						reply Reply
 						err   error
 					}{got, err}
 				}()
@@ -179,7 +179,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				if err := osdMapsWrite(peer, m); err != nil {
 					t.Fatal(err)
 				}
-				var got OSDReply
+				var got Reply
 				var err error
 				select {
 				case result := <-done:
@@ -190,7 +190,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				if got.Submission.Transaction != sent.Transaction || got.Submission.ClientIncarnation != 52 || !reflect.DeepEqual(got.Submission.Placement, r.Placement) {
 					t.Fatal("compound submission identity lost", got)
 				}
-				var server *OSDError
+				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if errors.As(err, &unknown) || aggregate < 0 && (!errors.As(err, &server) || server.Code != aggregate) || aggregate == 0 && err != nil {
 					t.Fatal("valid compound outcome misreported", got, err)
@@ -198,10 +198,10 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				if !bytes.Equal(got.RawData, bytes.Join(outputs, nil)) {
 					t.Fatal("compound raw data lost")
 				}
-				wantFirst := OSDSparseReadResult{Extents: []OSDExtent{{Offset: 0, Length: 4}}, Data: []byte{0, 255, 'A', '\n'}}
+				wantFirst := SparseReadResult{Extents: []Extent{{Offset: 0, Length: 4}}, Data: []byte{0, 255, 'A', '\n'}}
 				switch kind {
 				case "success":
-					if !reflect.DeepEqual(got.Operations[0].SparseRead, wantFirst) || !bytes.Equal(got.Operations[1].Data, read) || !reflect.DeepEqual(got.Operations[2].SparseRead, OSDSparseReadResult{Extents: []OSDExtent{{Offset: 132, Length: 2}}, Data: []byte{9, 8}}) {
+					if !reflect.DeepEqual(got.Operations[0].SparseRead, wantFirst) || !bytes.Equal(got.Operations[1].Data, read) || !reflect.DeepEqual(got.Operations[2].SparseRead, SparseReadResult{Extents: []Extent{{Offset: 132, Length: 2}}, Data: []byte{9, 8}}) {
 						t.Fatal("validated compound outputs not decoded", got.Operations)
 					}
 				case "terminal":
@@ -233,18 +233,18 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 			r := sparseReadCompoundInput()
-			r.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
+			r.Placement = &Placement{PG: PG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 			if kind == "budget" {
 				r.Operations[0].SparseRead.MaxOutputBytes = 8
 			}
 			done := make(chan struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}, 1)
 			go func() {
 				got, err := o.Request(ctx, r)
 				done <- struct {
-					reply OSDReply
+					reply Reply
 					err   error
 				}{got, err}
 			}()

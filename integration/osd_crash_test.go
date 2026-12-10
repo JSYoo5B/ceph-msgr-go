@@ -40,10 +40,10 @@ func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	want := bytes.Repeat([]byte{0, 255, 128, 10, 1, 0, 254, 127}, 1024)
-	request := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(want)), Data: want})
-	request.ModificationTime = osd.OSDTime{Seconds: 1700000002, Nanoseconds: 314159265}
+	request := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want})
+	request.ModificationTime = osd.Time{Seconds: 1700000002, Nanoseconds: 314159265}
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("ONDISK write before forced termination", err)
 	}
 	checkOSDMetadata(t, reply, oracle)
@@ -86,7 +86,7 @@ func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	publishReplicaOSDRouting(t, dir, oracle)
 	o = mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
-	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want))}))
+	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want))}))
 	if err != nil {
 		t.Fatal("Go readback after forced termination", err)
 	}

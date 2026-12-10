@@ -94,7 +94,7 @@ func TestCephOSDCopyFromPrecommitReplicaLossIntegration(t *testing.T) {
 	}
 }
 
-func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed time.Time, guard *copyStallGuard, h *copyChunkHold, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt, triggerConn *osd.OSDConnection, blocked <-chan copyChunkOutcome, cancelTrigger context.CancelFunc, triggerEpoch uint32, trigger string, written []byte) {
+func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed time.Time, guard *copyStallGuard, h *copyChunkHold, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt, triggerConn *osd.Connection, blocked <-chan copyChunkOutcome, cancelTrigger context.CancelFunc, triggerEpoch uint32, trigger string, written []byte) {
 	t, ctx := r.t, r.ctx
 	loss, stalled := receipt.Replica, &receipt.Stalled
 	loss.Source = nativeDigest(copied)

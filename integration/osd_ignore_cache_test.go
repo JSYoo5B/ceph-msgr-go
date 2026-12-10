@@ -74,8 +74,8 @@ type cachePoolNative struct {
 type cachePoolGoRecord struct {
 	Case    string             `json:"case"`
 	Route   cachePoolPlacement `json:"native_route"`
-	Request osd.OSDRequest     `json:"request"`
-	Reply   osd.OSDReply       `json:"reply"`
+	Request osd.Request        `json:"request"`
+	Reply   osd.Reply          `json:"reply"`
 	Error   string             `json:"error,omitempty"`
 	Unknown bool               `json:"unknown_outcome"`
 }
@@ -111,27 +111,27 @@ func cachePoolRoute(t *testing.T, n cachePoolNative, pool, name string) cachePoo
 	return p
 }
 
-func cachePoolRequest(route cachePoolPlacement, which string) osd.OSDRequest {
+func cachePoolRequest(route cachePoolPlacement, which string) osd.Request {
 	op, mode, _ := strings.Cut(which, "-")
-	operation := osd.OSDOperation{}
+	operation := osd.Operation{}
 	switch op {
 	case "stat":
-		operation.Code = osd.OSDStat
+		operation.Code = osd.Stat
 	case "read":
-		operation.Code = osd.OSDRead
+		operation.Code = osd.Read
 		operation.Length = 4096
 	case "writefull":
-		operation.Code = osd.OSDWriteFull
+		operation.Code = osd.WriteFull
 		operation.Length = uint64(len(cachePoolChanged))
 		operation.Data = cachePoolChanged
 	case "delete":
-		operation.Code = osd.OSDDelete
+		operation.Code = osd.Delete
 	default:
 		panic("closed cache operation")
 	}
-	r := osd.OSDRequest{MapEpoch: route.Epoch, Object: osd.OSDObject{Pool: route.Pool, Name: route.Name, Namespace: route.Namespace, Hash: route.Hash}, Operations: []osd.OSDOperation{operation}, IgnoreCache: mode == "ignore"}
+	r := osd.Request{MapEpoch: route.Epoch, Object: osd.Object{Pool: route.Pool, Name: route.Name, Namespace: route.Namespace, Hash: route.Hash}, Operations: []osd.Operation{operation}, IgnoreCache: mode == "ignore"}
 	if op == "writefull" || op == "delete" {
-		r.ModificationTime = osd.OSDTime{Seconds: 1700000800}
+		r.ModificationTime = osd.Time{Seconds: 1700000800}
 	}
 	return r
 }
@@ -145,7 +145,7 @@ func cachePoolOwnUnchanged(t *testing.T, label string, before, after cachePoolSt
 		t.Fatal("owned object changed", label, before, after)
 	}
 }
-func cachePoolCompare(t *testing.T, which string, r osd.OSDReply, baseline cachePoolPair, p cachePoolCaseEvidence, nativeBefore cachePoolPair) {
+func cachePoolCompare(t *testing.T, which string, r osd.Reply, baseline cachePoolPair, p cachePoolCaseEvidence, nativeBefore cachePoolPair) {
 	t.Helper()
 	op, mode, _ := strings.Cut(which, "-")
 	want := int32(0)
@@ -391,9 +391,9 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	}) {
 		return
 	}
-	subject := func(t *testing.T, c *control.Client, which string, r osd.OSDRequest, route cachePoolPlacement) osd.OSDReply {
+	subject := func(t *testing.T, c *control.Client, which string, r osd.Request, route cachePoolPlacement) osd.Reply {
 		t.Helper()
-		o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
@@ -412,7 +412,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 			t.Fatal("successful reply returned error", err)
 		}
 		if reply.Code < 0 {
-			var remote *osd.OSDError
+			var remote *osd.Error
 			if !errors.As(err, &remote) || remote.Code != reply.Code {
 				t.Fatal("signed server refusal lost its raw error", reply.Code, err)
 			}
@@ -449,7 +449,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		cases := []struct {
 			name  string
 			c     *control.Client
-			r     osd.OSDRequest
+			r     osd.Request
 			route cachePoolPlacement
 		}{
 			{"read-only-write", ro, cachePoolRequest(route, "writefull-ignore"), route},
@@ -476,7 +476,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		cases = append(cases, struct {
 			name  string
 			c     *control.Client
-			r     osd.OSDRequest
+			r     osd.Request
 			route cachePoolPlacement
 		}{"tier-only-base-read", rw, cachePoolRequest(baseRoute, "read-ignore"), baseRoute})
 		for _, item := range cases {

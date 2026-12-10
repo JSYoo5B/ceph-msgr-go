@@ -313,7 +313,7 @@ type copyPrimaryRecovery struct {
 	// before any second source write or resubmission, and at stage
 	// "resubmitted" with the resubmission's reply, before recovery. It may
 	// only observe.
-	degraded func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.OSDReply)
+	degraded func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.Reply)
 }
 
 func copyMonCommand(ctx context.Context, c *control.Client, command string) error {
@@ -531,10 +531,10 @@ func (r *copyPrimaryRecovery) restore(t *testing.T) {
 // copyPrimaryChangeCase is one opcode of a primary-change cell.
 type copyPrimaryChangeCase struct {
 	name string
-	code osd.OSDOpcode
+	code osd.Opcode
 }
 
-var copyPrimaryChangeCases = []copyPrimaryChangeCase{{"COPY_FROM", osd.OSDCopyFrom}, {"COPY_FROM2", osd.OSDCopyFrom2}}
+var copyPrimaryChangeCases = []copyPrimaryChangeCase{{"COPY_FROM", osd.CopyFrom}, {"COPY_FROM2", osd.CopyFrom2}}
 
 // copyPrimaryChangeRun is the shared state of one subtest: one client for
 // every request (resubmission is bound to its GlobalID), the owned pools,
@@ -656,12 +656,12 @@ func (r *copyPrimaryChangeRun) fault(endpoint string) *atomic.Bool {
 
 // send issues one Go request once on a new connection to route and requires
 // a committed success with a reply that names its own submission.
-func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, request osd.OSDRequest) osd.OSDReply {
+func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, request osd.Request) osd.Reply {
 	r.t.Helper()
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	defer o.Close()
 	reply, err := o.Request(r.ctx, request)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 	}
 	if reply.Transaction == 0 || reply.GlobalID != r.gid || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != request.ClientIncarnation ||
@@ -676,12 +676,12 @@ func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, reques
 
 // writeSource replaces the source head with one Go WRITEFULL and SETXATTR,
 // routed by the source's current placement.
-func (r *copyPrimaryChangeRun) writeSource(label string, seconds uint32, data, attr []byte) (osd.OSDReply, nativeXattrSnapshot) {
+func (r *copyPrimaryChangeRun) writeSource(label string, seconds uint32, data, attr []byte) (osd.Reply, nativeXattrSnapshot) {
 	r.t.Helper()
 	r.srcRoute = poolPlace(r.t, r.ctx, 1, r.source, "")
-	request := r.pools.request(r.srcRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "copy-primary-attr"}, Data: attr})
-	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, osd.OSDTime{Seconds: seconds}
+	request := r.pools.request(r.srcRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: attr})
+	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: seconds}
 	reply := r.send(label, r.srcRoute, request)
 	native := poolObserve(r.t, r.ctx, 1, r.source, "", "")
 	if native.Code != 0 || !bytes.Equal(native.Data, data) || attrNames(native)["copy-primary-attr"] != string(attr) || native.Version != reply.UserVersion {
@@ -693,9 +693,9 @@ func (r *copyPrimaryChangeRun) writeSource(label string, seconds uint32, data, a
 // copyRequest is the copy of the source onto the destination under the copy
 // incarnation, routed to route; a resubmission keeps its operations and
 // modification time.
-func (r *copyPrimaryChangeRun) copyRequest(code osd.OSDOpcode, route osdFixtureOracle) osd.OSDRequest {
-	request := r.pools.request(route, osd.OSDOperation{Code: code, CopyFrom: osd.OSDCopyFromInput{SourcePool: r.pools.ids[1], SourceName: r.source}})
-	request.ClientIncarnation, request.ModificationTime = copyPrimaryCopyIncarnation, osd.OSDTime{Seconds: 1700009100}
+func (r *copyPrimaryChangeRun) copyRequest(code osd.Opcode, route osdFixtureOracle) osd.Request {
+	request := r.pools.request(route, osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: r.pools.ids[1], SourceName: r.source}})
+	request.ClientIncarnation, request.ModificationTime = copyPrimaryCopyIncarnation, osd.Time{Seconds: 1700009100}
 	return request
 }
 
@@ -785,7 +785,7 @@ func (r *copyPrimaryChangeRun) finish(want nativeXattrSnapshot, last uint64, cop
 		r.t.FailNow()
 	}
 	route := r.waitReturned()
-	read := r.pools.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want.Data) + 64)})
+	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	reply, err := o.Request(r.ctx, read)
 	o.Close()
@@ -862,7 +862,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 			call, cancel := context.WithCancel(ctx)
 			defer cancel()
 			type outcome struct {
-				reply osd.OSDReply
+				reply osd.Reply
 				err   error
 			}
 			done := make(chan outcome, 1)
@@ -976,7 +976,7 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 			call, cancel := context.WithCancel(ctx)
 			defer cancel()
 			type outcome struct {
-				reply osd.OSDReply
+				reply osd.Reply
 				err   error
 			}
 			done := make(chan outcome, 1)

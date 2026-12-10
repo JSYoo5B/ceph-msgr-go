@@ -86,10 +86,10 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	}
 	defer c.Close()
 	tail := []byte("\x00once-across-restart\xff")
-	build := func(r osdFixtureOracle) osd.OSDRequest {
-		req := request(r, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	build := func(r osdFixtureOracle) osd.Request {
+		req := request(r, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 		req.ClientIncarnation = 13
-		req.ModificationTime = osd.OSDTime{Seconds: 1700001500}
+		req.ModificationTime = osd.Time{Seconds: 1700001500}
 		return req
 	}
 	o := mutationConnection(t, c, ctx, target)
@@ -97,7 +97,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	call, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -150,7 +150,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 		t.Fatal("resubmission to the restarted OSD", err)
 	}
 	t.Logf("resubmitted to osd.%d after its restart (primary before osd.%d): code=%d flags=%#x user=%d epoch %d -> %d", fresh.ID, target.ID, resolved.Code, resolved.Flags, resolved.UserVersion, target.Epoch, fresh.Epoch)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

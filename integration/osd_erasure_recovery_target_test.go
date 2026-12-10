@@ -268,7 +268,7 @@ func erasureRecoveryTargetWriteScenario(t *testing.T, width erasureWidth, kind r
 		t.Fatal(err)
 	}
 	route, since := r.healthy(object)
-	first := r.write("first full write", route, contents[0], 1700014000, osd.OSDSnapContext{})
+	first := r.write("first full write", route, contents[0], 1700014000, osd.SnapContext{})
 	r.heldThrough("the first full write", object, route)
 	r.requireContent("native read of the first write", object, route, contents[0], first.UserVersion)
 
@@ -285,9 +285,9 @@ func erasureRecoveryTargetWriteScenario(t *testing.T, width erasureWidth, kind r
 	outage := r.kill(route.Acting[victim])
 	absent := r.waitState("active without the data shard", object, func(o pgIntervalObservation) error { return o.activeWithout(route, []int{victim}, since) })
 	away := *absent.After
-	var second osd.OSDReply
+	var second osd.Reply
 	for i := range writes {
-		second = r.write(fmt.Sprintf("full write %d of %d without the data shard", i+1, writes), away, contents[1], 1700014001, osd.OSDSnapContext{})
+		second = r.write(fmt.Sprintf("full write %d of %d without the data shard", i+1, writes), away, contents[1], 1700014001, osd.SnapContext{})
 	}
 	r.heldThrough("the writes without the data shard", object, away)
 	r.requireContent("native read without the data shard", object, away, contents[1], second.UserVersion)
@@ -309,10 +309,10 @@ func erasureRecoveryTargetWriteScenario(t *testing.T, width erasureWidth, kind r
 	defer o.Close()
 	value := []byte{0, 0xff, 'a'}
 	request := r.request(target,
-		osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(contents[2])), Data: contents[2]},
-		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value})
+		osd.Operation{Code: osd.WriteFull, Length: uint64(len(contents[2])), Data: contents[2]},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attr}, Data: value})
 	request.ClientIncarnation = incarnation
-	request.ModificationTime = osd.OSDTime{Seconds: mutated}
+	request.ModificationTime = osd.Time{Seconds: mutated}
 	if request.Placement == nil || int(request.Placement.Shard) != int(target.Shard) || request.Placement.PrimaryFirst == nil {
 		t.Fatalf("the request carries %+v; want the primary's actual shard %d with primary-first numbering for the pg_temp", request.Placement, target.Shard)
 	}
@@ -321,7 +321,7 @@ func erasureRecoveryTargetWriteScenario(t *testing.T, width erasureWidth, kind r
 	took := time.Since(sent)
 	t.Logf("write %s: tid %d code %d flags %#x user version %d replay %s epoch %d, results %v, %v after it was sent",
 		label, reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch, operationResults(reply), took.Round(time.Millisecond))
-	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 0 || reply.Transaction == 0 ||
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 0 || reply.Transaction == 0 ||
 		reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != incarnation ||
 		!reflect.DeepEqual(reply.Submission.Placement, request.Placement) || len(reply.Operations) != 2 || reply.Operations[0].Result != 0 || reply.Operations[1].Result != 0 {
 		t.Fatalf("the write %s: err=%v code=%d flags=%#x results %v; not resent", label, err, reply.Code, reply.Flags, operationResults(reply))
@@ -369,7 +369,7 @@ func (r *ecEpochRun) logPeers(label string, o pgIntervalObservation) {
 }
 
 // operationResults lists each operation's result of a reply.
-func operationResults(reply osd.OSDReply) []int32 {
+func operationResults(reply osd.Reply) []int32 {
 	results := make([]int32, 0, len(reply.Operations))
 	for _, op := range reply.Operations {
 		results = append(results, op.Result)

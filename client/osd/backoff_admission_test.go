@@ -58,7 +58,7 @@ func TestOSDBackoffAdmissionMatchesOnlyActualPGAndHeadObjectRange(t *testing.T) 
 			object, pg, shard, epoch, snap := base, block.PG, int8(-1), uint32(15), uint64(0)
 			tc.edit(&object, &pg, &shard, &epoch, &snap)
 			err := o.beforeWriteBackoff(backoffUnitRequest(t, object, pg, shard, epoch, snap))
-			if tc.want && !errors.Is(err, ErrOSDBackoff) || !tc.want && err != nil {
+			if tc.want && !errors.Is(err, ErrBackoff) || !tc.want && err != nil {
 				t.Fatal("range admission differs", err)
 			}
 		})
@@ -79,7 +79,7 @@ func TestOSDBackoffAdmissionGatesEveryShardOfAnErasurePG(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := o.beforeWriteBackoff(backoffUnitRequest(t, object, osdproto.PG{Pool: 7, Seed: 3}, tc.shard, 16, 0))
-		if tc.want && !errors.Is(err, ErrOSDBackoff) || !tc.want && err != nil {
+		if tc.want && !errors.Is(err, ErrBackoff) || !tc.want && err != nil {
 			t.Fatal("erasure shard gate differs", tc.shard, err)
 		}
 	}
@@ -102,7 +102,7 @@ func TestOSDBackoffAdmissionHalfOpenRangesAndEffectiveKey(t *testing.T) {
 				object := osdproto.PGCursor{Pool: 7, Object: name, Key: key}
 				err := o.beforeWriteBackoff(backoffUnitRequest(t, object, osdproto.PG{Pool: 7, Seed: 3}, -1, 16, 0))
 				blocked := name == "b" || !singleton && name == "c"
-				if blocked && !errors.Is(err, ErrOSDBackoff) || !blocked && err != nil {
+				if blocked && !errors.Is(err, ErrBackoff) || !blocked && err != nil {
 					t.Fatal("singleton/half-open range or equivalent locator key differs", singleton, name, key, err)
 				}
 			}
@@ -132,7 +132,7 @@ func TestOSDBackoffAdmissionPGNLSUsesEmptyHeadTargetNotCursor(t *testing.T) {
 	if err := b.accept(o, block, 11, 7); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(list); !errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(list); !errors.Is(err, ErrBackoff) {
 		t.Fatal("matching empty-object PGNLS target bypassed gate", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestOSDBackoffAdmissionMalformedOutgoingRequestFailsClosed(t *testing.T) {
 	if err := b.accept(o, backoffUnitControl(t, 1, osdproto.BackoffBlock), 11, 7); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(message.Message{Type: ceph.OSDOpMessage, Version: 8, CompatVersion: 3}); !errors.Is(err, message.ErrFrame) || errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(message.Message{Type: ceph.OSDOpMessage, Version: 8, CompatVersion: 3}); !errors.Is(err, message.ErrFrame) || errors.Is(err, ErrBackoff) {
 		t.Fatal("unidentifiable queued request was admitted or called an object match", err)
 	}
 }

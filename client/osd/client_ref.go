@@ -33,7 +33,7 @@ func refOf(owner *control.Client) *clientRef {
 
 // osdMapWatchState holds the MON OSDMap watch of a client.
 type osdMapWatchState struct {
-	watch *OSDMapStream
+	watch *MapStream
 }
 
 var osdMapWatchKind = client.NewKind[osdMapWatchState]("MON OSDMap watch")
@@ -85,7 +85,7 @@ func (c *clientRef) osdMaps() *osdMapWatchState {
 // transaction IDs.
 type osdConnectionState struct {
 	// conns generations are local connection identities, separate from TIDs.
-	conns client.Registry[int32, *OSDConnection]
+	conns client.Registry[int32, *Connection]
 	next  atomic.Uint64 // last issued OSD transaction ID; not guarded by the core lock
 }
 

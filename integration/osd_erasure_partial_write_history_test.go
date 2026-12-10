@@ -344,7 +344,7 @@ type partialWriteRun struct {
 	t       *testing.T
 	ctx     context.Context
 	client  *control.Client
-	request func(osdFixtureOracle, ...osd.OSDOperation) osd.OSDRequest
+	request func(osdFixtureOracle, ...osd.Operation) osd.Request
 	width   erasureWidth
 	facts   erasureFacts
 	// stripe is the pool's stripe_width from the Go client's own map dump.
@@ -353,7 +353,7 @@ type partialWriteRun struct {
 	// route is the native placement the requests use and connection the
 	// session to its primary.
 	route      osdFixtureOracle
-	connection *osd.OSDConnection
+	connection *osd.Connection
 	// data is the object's expected content after the acknowledged writes.
 	data []byte
 }
@@ -443,13 +443,13 @@ func (r *partialWriteRun) plan(offset uint64, length int) (written, skipped []in
 
 // send issues one Go request exactly once under its own incarnation and
 // requires an acknowledged ONDISK reply that keeps the submission's identity.
-func (r *partialWriteRun) send(label string, incarnation uint32, seconds uint32, op osd.OSDOperation) osd.OSDReply {
+func (r *partialWriteRun) send(label string, incarnation uint32, seconds uint32, op osd.Operation) osd.Reply {
 	r.t.Helper()
 	message := r.request(r.route, op)
 	message.ClientIncarnation = incarnation
-	message.ModificationTime = osd.OSDTime{Seconds: seconds}
+	message.ModificationTime = osd.Time{Seconds: seconds}
 	reply, err := r.connection.Request(r.ctx, message)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 	}
 	if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != incarnation ||
@@ -461,7 +461,7 @@ func (r *partialWriteRun) send(label string, incarnation uint32, seconds uint32,
 
 // observe is the independent native readback: the object holds exactly the
 // expected bytes at the reply's user version.
-func (r *partialWriteRun) observe(label string, reply osd.OSDReply) {
+func (r *partialWriteRun) observe(label string, reply osd.Reply) {
 	r.t.Helper()
 	if native := poolObserve(r.t, r.ctx, partialWriteSlot, partialWriteObject, "", ""); native.Code != 0 || !bytes.Equal(native.Data, r.data) || native.Version != reply.UserVersion || reply.UserVersion == 0 {
 		r.t.Fatalf("native object after the %s differs: code=%d, %d bytes, version %d, reply version %d", label, native.Code, len(native.Data), native.Version, reply.UserVersion)
@@ -470,19 +470,19 @@ func (r *partialWriteRun) observe(label string, reply osd.OSDReply) {
 
 // overwrite sends one WRITE inside the object and reads the result back
 // natively.
-func (r *partialWriteRun) overwrite(label string, incarnation uint32, seconds uint32, offset uint64, patch []byte) osd.OSDReply {
+func (r *partialWriteRun) overwrite(label string, incarnation uint32, seconds uint32, offset uint64, patch []byte) osd.Reply {
 	r.t.Helper()
-	reply := r.send(label, incarnation, seconds, osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: uint64(len(patch)), Data: patch})
+	reply := r.send(label, incarnation, seconds, osd.Operation{Code: osd.Write, Offset: offset, Length: uint64(len(patch)), Data: patch})
 	copy(r.data[offset:], patch)
 	r.observe(label, reply)
 	return reply
 }
 
-func (r *partialWriteRun) key(incarnation int32, reply osd.OSDReply) pgHistoryTarget {
+func (r *partialWriteRun) key(incarnation int32, reply osd.Reply) pgHistoryTarget {
 	return pgHistoryTarget{Type: "client", Num: r.gid, Inc: incarnation, TID: reply.Transaction}
 }
 
-func replayVersion(reply osd.OSDReply) string {
+func replayVersion(reply osd.Reply) string {
 	return fmt.Sprintf("%d'%d", reply.ReplayVersion.Epoch, reply.ReplayVersion.Version)
 }
 
@@ -536,7 +536,7 @@ func (r *partialWriteRun) capture(keys, misses []pgHistoryTarget, past []int) (p
 // partialOverwrite is the acknowledged state every partial-overwrite control
 // starts from: one full write and one overwrite confined to shard 0's chunk.
 type partialOverwrite struct {
-	full, patched     osd.OSDReply
+	full, patched     osd.Reply
 	fullKey, patchKey pgHistoryTarget
 	// misses are near-miss identities that must have no position anywhere.
 	misses []pgHistoryTarget
@@ -567,7 +567,7 @@ func (r *partialWriteRun) partialOverwrite() partialOverwrite {
 	for i := range data {
 		data[i] = byte(i*7 + i>>8)
 	}
-	full := r.send("full write", fullIncarnation, 1700009100, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data})
+	full := r.send("full write", fullIncarnation, 1700009100, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 	r.data = data
 	r.observe("full write", full)
 	written, skipped := r.plan(partialWriteOffset, len(patch))

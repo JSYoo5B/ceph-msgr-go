@@ -470,7 +470,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range data {
 		data[i] = byte(i*67 + i>>8 + 37)
 	}
-	write := r.writeSourceHead("source write", 1700010100, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700010100, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -498,8 +498,8 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range written {
 		written[i] = byte(i*71 + i>>9 + 41)
 	}
-	request := r.pools.request(triggerAt, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(written)), Data: written})
-	request.ClientIncarnation, request.ModificationTime = copyStallTriggerIncarnation, osd.OSDTime{Seconds: 1700010110}
+	request := r.pools.request(triggerAt, osd.Operation{Code: osd.WriteFull, Length: uint64(len(written)), Data: written})
+	request.ClientIncarnation, request.ModificationTime = copyStallTriggerIncarnation, osd.Time{Seconds: 1700010110}
 	blocked := make(chan copyChunkOutcome, 1)
 	call, cancel := context.WithTimeout(ctx, 300*time.Second)
 	t.Cleanup(cancel)
@@ -637,7 +637,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 // outcome, the copy executed natively and logged once on the new primary,
 // one explicit resubmission answered from that log, and after recovery the
 // single copy on the original primary (finish).
-func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.OSDOpcode, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt) {
+func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.Opcode, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	primary := h.route.ID
@@ -714,7 +714,7 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.OS
 // log already holds was answered from the log: the original transaction,
 // attempt 1, one op, 0, and the user version of the copied object, not of a
 // later source.
-func judgeLoggedResubmission(reply osd.OSDReply, tid, user uint64) error {
+func judgeLoggedResubmission(reply osd.Reply, tid, user uint64) error {
 	if reply.Transaction != tid || reply.RetryAttempt != 1 || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || reply.UserVersion != user {
 		return fmt.Errorf("the resubmission was not answered from the log: tid %d attempt %d code %d ops %d user %d; want tid %d, attempt 1, 0, user %d",
 			reply.Transaction, reply.RetryAttempt, reply.Code, len(reply.Operations), reply.UserVersion, tid, user)
@@ -1003,14 +1003,14 @@ func TestCopyFromPrecommitJudgements(t *testing.T) {
 		t.Fatal("a closed gate admitted a cell:", err)
 	}
 
-	answered := osd.OSDReply{Transaction: 5, RetryAttempt: 1, UserVersion: 12, Operations: []osd.OSDOperationResult{{Result: 0}}}
+	answered := osd.Reply{Transaction: 5, RetryAttempt: 1, UserVersion: 12, Operations: []osd.OperationResult{{Result: 0}}}
 	if err := judgeLoggedResubmission(answered, 5, 12); err != nil {
 		t.Fatal(err)
 	}
-	for name, edit := range map[string]func(*osd.OSDReply){
-		"executed again": func(r *osd.OSDReply) { r.UserVersion = 14 },
-		"new request":    func(r *osd.OSDReply) { r.Transaction, r.RetryAttempt = 9, 0 },
-		"refused":        func(r *osd.OSDReply) { r.Code = -2 },
+	for name, edit := range map[string]func(*osd.Reply){
+		"executed again": func(r *osd.Reply) { r.UserVersion = 14 },
+		"new request":    func(r *osd.Reply) { r.Transaction, r.RetryAttempt = 9, 0 },
+		"refused":        func(r *osd.Reply) { r.Code = -2 },
 	} {
 		r := answered
 		edit(&r)

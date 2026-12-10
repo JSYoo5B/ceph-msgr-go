@@ -27,25 +27,25 @@ import (
 func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 	for _, tc := range []struct {
 		kind, request, reply, suffix string
-		op                           OSDOperation
+		op                           Operation
 		code                         int32
 	}{
-		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "populated", OSDOperation{Code: OSDMapExt, Offset: 3, Length: 97, MapExt: OSDMapExtInput{MaxOutputBytes: 512}}, 0},
-		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "empty", OSDOperation{Code: OSDMapExt, Offset: 3, Length: 97, MapExt: OSDMapExtInput{MaxOutputBytes: 512}}, 0},
-		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "enoent", OSDOperation{Code: OSDMapExt, Offset: 3, Length: 97, MapExt: OSDMapExtInput{MaxOutputBytes: 512}}, -2},
-		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "eacces", OSDOperation{Code: OSDMapExt, Offset: 3, Length: 97, MapExt: OSDMapExtInput{MaxOutputBytes: 512}}, -13},
-		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "success", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
-		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "trimmed", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
-		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "eof", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
-		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "unaligned", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, -22},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "success", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "trimmed", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "eof", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "unaligned", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, -22},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "success", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "trimmed", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "eof", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "unaligned", OSDOperation{Code: OSDChecksum, Offset: 2, Length: 8, Checksum: OSDChecksumInput{Type: OSDChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, -22},
+		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "populated", Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}, 0},
+		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "empty", Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}, 0},
+		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "enoent", Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}, -2},
+		{"mapext", "mapext-native-request-v6-map", "mapext-native-reply-v6-", "eacces", Operation{Code: MapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}, -13},
+		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
+		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
+		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
+		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, -22},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, -22},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, -22},
 	} {
 		snapshots := []uint64{0, 4}
 		for _, snapshot := range snapshots {
@@ -53,14 +53,14 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 				c, peers, dials := osdTestClient(t)
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+				o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 				if err != nil {
 					t.Fatal(err)
 				}
 				peer := <-peers
-				input := OSDRequest{ReadSnapshot: snapshot, ClientIncarnation: 1, MapEpoch: 11, Object: OSDObject{Pool: 7, Name: tc.kind + "-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []OSDOperation{tc.op}}
+				input := Request{ReadSnapshot: snapshot, ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: tc.kind + "-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{tc.op}}
 				type response struct {
-					r OSDReply
+					r Reply
 					e error
 				}
 				done := make(chan response, 1)
@@ -84,7 +84,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 					if errors.As(got.e, &unknown) {
 						t.Fatal("known metadata refusal became unknown", got.e)
 					}
-					var server *OSDError
+					var server *Error
 					if !errors.As(got.e, &server) || server.Code != tc.code {
 						t.Fatal(got.e)
 					}
@@ -107,7 +107,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 						want = 1
 					}
 					wantFirst := uint64(0x11223344)
-					if tc.op.Checksum.Type == OSDChecksumXXHash64 {
+					if tc.op.Checksum.Type == ChecksumXXHash64 {
 						wantFirst = 0x1122334455667788
 					}
 					if len(op.Checksum.Values) != want || want > 0 && op.Checksum.Values[0] != wantFirst {

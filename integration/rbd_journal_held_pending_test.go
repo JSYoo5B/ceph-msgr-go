@@ -396,8 +396,8 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(s.mode)
 	separate := erasure || multi
-	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	headerRoute := s.route(t, s.header)
@@ -606,10 +606,10 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// The appends, each submitted once and never again.
 	type call struct {
 		route  rbdRoute
-		req    osd.OSDRequest
+		req    osd.Request
 		cancel context.CancelFunc
 		done   chan struct{}
-		reply  osd.OSDReply
+		reply  osd.Reply
 		err    error
 	}
 	appendConn := s.conn
@@ -627,14 +627,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	}()
 	// request builds entry i's one append; an append sent after the fence
 	// is built only then.
-	request := func(t *testing.T, i int) (rbdRoute, osd.OSDRequest) {
+	request := func(t *testing.T, i int) (rbdRoute, osd.Request) {
 		t.Helper()
 		c := &p.Calls[i]
 		route := s.route(t, c.Entry.ObjectName)
 		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) && !(three && i == 2 && route.Primary == h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
-		req := s.request(route, classOp("journal", "append", osd.OSDCallWrite, inputs[i]))
+		req := s.request(route, classOp("journal", "append", osd.CallWrite, inputs[i]))
 		req.MapEpoch = c.NamedEpoch
 		req.ModificationTime = s.now()
 		return route, req
@@ -683,7 +683,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// returned within bound.
 	// told records what the caller of entry i was told about its one
 	// invocation.
-	told := func(i int, reply osd.OSDReply, err error) {
+	told := func(i int, reply osd.Reply, err error) {
 		var unknown *messenger.OutcomeUnknownError
 		class, detail := rbdMutationOutcome(reply, err)
 		p.Calls[i].Outcome = &rbdJournalLostAppendOutcome{Label: p.Calls[i].Label, CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown),
@@ -768,7 +768,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		if multiFenced {
 			// A stat of an object of PG B on the connection to B's primary.
 			route := probeRoute(h.Multi.ProbeB)
-			req := s.request(route, osd.OSDOperation{Code: osd.OSDStat})
+			req := s.request(route, osd.Operation{Code: osd.Stat})
 			probeCtx, cancelProbe := context.WithTimeout(ctx, rbdJournalFencedStatWait)
 			reply, err := s.connect(t, route).Request(probeCtx, req)
 			cancelProbe()
@@ -813,7 +813,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 			s.native(t, "observe-answered")
 			s.judge(t, "observe-answered")
-			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
+			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(r.LockCookie)))
 			s.unlocked()
 			s.done("unlock")
 			reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)

@@ -14,20 +14,20 @@ import (
 // Mutate an independently checked two-op native reply envelope to inject
 // result combinations. These fault inputs test public request semantics;
 // they are not native encoder proof or observed server misbehavior.
-func osdGuardMutationReply(t *testing.T, aggregate, guard int32, flags OSDOperationFlags, onDisk bool) message.Message {
+func osdGuardMutationReply(t *testing.T, aggregate, guard int32, flags OperationFlags, onDisk bool) message.Message {
 	t.Helper()
 	m := osdValidationFixture(t, "reply-v6-success")
 	completion := uint64(0)
 	if onDisk {
-		completion = OSDReplyOnDisk
+		completion = ReplyOnDisk
 	}
 	binary.LittleEndian.PutUint64(m.Front[30:38], completion)
 	binary.LittleEndian.PutUint32(m.Front[38:42], uint32(aggregate))
-	binary.LittleEndian.PutUint16(m.Front[62:64], uint16(OSDAssertVersion))
+	binary.LittleEndian.PutUint16(m.Front[62:64], uint16(AssertVersion))
 	binary.LittleEndian.PutUint32(m.Front[64:68], uint32(flags))
 	binary.LittleEndian.PutUint64(m.Front[76:84], 19)
 	binary.LittleEndian.PutUint32(m.Front[96:100], 0)
-	binary.LittleEndian.PutUint16(m.Front[100:102], uint16(OSDAppend))
+	binary.LittleEndian.PutUint16(m.Front[100:102], uint16(Append))
 	binary.LittleEndian.PutUint64(m.Front[106:114], 0)
 	binary.LittleEndian.PutUint64(m.Front[114:122], 1)
 	binary.LittleEndian.PutUint32(m.Front[134:138], 0)
@@ -41,11 +41,11 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		aggregate, guard int32
-		flags            OSDOperationFlags
+		flags            OperationFlags
 		onDisk, invalid  bool
 	}{
 		{name: "contradictory-success", aggregate: 0, guard: -34, onDisk: true, invalid: true},
-		{name: "failok-retains-failure", aggregate: 0, guard: -34, flags: OSDFailOK, onDisk: true},
+		{name: "failok-retains-failure", aggregate: 0, guard: -34, flags: FailOK, onDisk: true},
 		{name: "known-refusal-unexecuted-append", aggregate: -34, guard: -34},
 		{name: "positive-codes-preserved", aggregate: 1, guard: 1, onDisk: true},
 	} {
@@ -53,19 +53,19 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
 			input.ClientIncarnation = 9
-			input.Operations = []OSDOperation{
-				{Code: OSDAssertVersion, Version: 19, Flags: tc.flags},
-				{Code: OSDAppend, Length: 1, Data: []byte{255}},
+			input.Operations = []Operation{
+				{Code: AssertVersion, Version: 19, Flags: tc.flags},
+				{Code: Append, Length: 1, Data: []byte{255}},
 			}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -83,12 +83,12 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("result validation left mutation pending", ctx.Err())
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 9, MapEpoch: 11}
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 9, MapEpoch: 11}
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.Code != tc.aggregate || len(got.reply.Operations) != 2 || got.reply.Operations[0].Result != tc.guard || got.reply.Operations[1].Result != 0 || len(got.reply.RawFront) == 0 {
 				t.Fatal("wire results or local submission identity lost", got.reply, got.err)
 			}
 			var unknown *messenger.OutcomeUnknownError
-			var serverError *OSDError
+			var serverError *Error
 			switch {
 			case tc.invalid:
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &serverError) {

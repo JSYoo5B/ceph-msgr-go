@@ -23,7 +23,7 @@ type nativeMapExtRange struct {
 	Offset         uint64              `json:"offset"`
 	Length         uint64              `json:"length"`
 	Snap           *uint64             `json:"snap"`
-	Extents        []osd.OSDExtent     `json:"extents"`
+	Extents        []osd.Extent        `json:"extents"`
 	Before         nativeXattrSnapshot `json:"before"`
 	After          nativeXattrSnapshot `json:"after"`
 	SelectedBefore nativeXattrSnapshot `json:"selected_before"`
@@ -120,7 +120,7 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 		t.Logf("native listsnaps %s: %s", object, listing.JSON)
 	}
 	routes := map[string]osdFixtureOracle{}
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -139,7 +139,7 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 	type step struct {
 		Name   string             `json:"name"`
 		Native nativeMapExtRange  `json:"native"`
-		Go     osd.OSDReply       `json:"go"`
+		Go     osd.Reply          `json:"go"`
 		After  *nativeMapExtRange `json:"after_go,omitempty"`
 	}
 	var evidence []step
@@ -186,12 +186,12 @@ func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 				t.Fatal("native clone/head selection differs from setup model", native)
 			}
 			route := routes[tc.object]
-			req := osdObjectRequest(route, osd.OSDOperation{Code: osd.OSDMapExt, Offset: tc.offset, Length: tc.length, MapExt: osd.OSDMapExtInput{MaxOutputBytes: 4096}})
+			req := osdObjectRequest(route, osd.Operation{Code: osd.MapExt, Offset: tc.offset, Length: tc.length, MapExt: osd.MapExtInput{MaxOutputBytes: 4096}})
 			req.ReadSnapshot = tc.snap
 			reply, err := connections[route.ID].Request(ctx, req)
 			evidence = append(evidence, step{tc.name, native, reply, nil})
 			if native.Code < 0 {
-				var server *osd.OSDError
+				var server *osd.Error
 				if !errors.As(err, &server) || server.Code != native.Code || reply.Code != native.Code || len(reply.RawData) != 0 {
 					t.Fatal("snapshot MAPEXT error differs", native, reply, err)
 				}

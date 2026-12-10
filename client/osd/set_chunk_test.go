@@ -16,59 +16,59 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-func setChunkTestOperation() OSDOperation {
-	return OSDOperation{Code: OSDSetChunk, Flags: OSDWithReference, Chunk: OSDChunkInput{SourceLength: 8, TargetPool: 9, TargetName: "chunk-target", TargetNamespace: "tenant", TargetOffset: 4096}}
+func setChunkTestOperation() Operation {
+	return Operation{Code: SetChunk, Flags: WithReference, Chunk: ChunkInput{SourceLength: 8, TargetPool: 9, TargetName: "chunk-target", TargetNamespace: "tenant", TargetOffset: 4096}}
 }
 
 func TestOSDSetChunkPreflight(t *testing.T) {
 	o := backoffUnitConnection()
-	good := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{setChunkTestOperation()}}
+	good := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 	// SET_CHUNK on a plain pool needs neither EnableOSDCachePools nor bit 35.
 	if err := o.validateSetChunk(good); err != nil {
 		t.Fatal("native SET_CHUNK shape refused", err)
 	}
-	for _, r := range []OSDRequest{{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}}, {Operations: []OSDOperation{{Code: OSDCacheFlush}}}} {
+	for _, r := range []Request{{Operations: []Operation{{Code: Read, Length: 1}}}, {Operations: []Operation{{Code: CacheFlush}}}} {
 		if err := o.validateSetChunk(r); err != nil {
 			t.Fatal("request without SET_CHUNK changed", err)
 		}
 	}
-	if err := o.validateSetChunk(OSDRequest{Operations: []OSDOperation{{Code: OSDRead, Length: 1, Chunk: OSDChunkInput{SourceLength: 1}}}}); !errors.Is(err, osdproto.ErrRequest) {
+	if err := o.validateSetChunk(Request{Operations: []Operation{{Code: Read, Length: 1, Chunk: ChunkInput{SourceLength: 1}}}}); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("chunk input admitted outside OSDSetChunk", err)
 	}
 }
 
 func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
-	op := func(r *OSDRequest) *OSDOperation { return &r.Operations[0] }
-	edits := map[string]func(*OSDRequest){
-		"without-reference": func(r *OSDRequest) { op(r).Flags = 0 },
-		"failok":            func(r *OSDRequest) { op(r).Flags |= OSDFailOK },
-		"nonzero-offset":    func(r *OSDRequest) { op(r).Chunk.SourceOffset = 16 },
-		"zero-length":       func(r *OSDRequest) { op(r).Chunk.SourceLength = 0 },
-		"no-target":         func(r *OSDRequest) { op(r).Chunk.TargetName = "" },
-		"negative-pool":     func(r *OSDRequest) { op(r).Chunk.TargetPool = -1 },
-		"self-target": func(r *OSDRequest) {
-			op(r).Chunk = OSDChunkInput{SourceLength: 8, TargetPool: r.Object.Pool, TargetName: r.Object.Name}
+	op := func(r *Request) *Operation { return &r.Operations[0] }
+	edits := map[string]func(*Request){
+		"without-reference": func(r *Request) { op(r).Flags = 0 },
+		"failok":            func(r *Request) { op(r).Flags |= FailOK },
+		"nonzero-offset":    func(r *Request) { op(r).Chunk.SourceOffset = 16 },
+		"zero-length":       func(r *Request) { op(r).Chunk.SourceLength = 0 },
+		"no-target":         func(r *Request) { op(r).Chunk.TargetName = "" },
+		"negative-pool":     func(r *Request) { op(r).Chunk.TargetPool = -1 },
+		"self-target": func(r *Request) {
+			op(r).Chunk = ChunkInput{SourceLength: 8, TargetPool: r.Object.Pool, TargetName: r.Object.Name}
 		},
-		"extent":    func(r *OSDRequest) { op(r).Length = 1 },
-		"input":     func(r *OSDRequest) { op(r).Data = []byte{1} },
-		"redirect":  func(r *OSDRequest) { op(r).Redirect.TargetName = "x" },
-		"compound":  func(r *OSDRequest) { r.Operations = append(r.Operations, OSDOperation{Code: OSDStat}) },
-		"mtime":     func(r *OSDRequest) { r.ModificationTime.Seconds = 1 },
-		"resubmit":  func(r *OSDRequest) { r.Resubmit = &OSDSubmission{Transaction: 1} },
-		"retry":     func(r *OSDRequest) { r.RetryAttempt = 1 },
-		"snapshot":  func(r *OSDRequest) { r.ReadSnapshot = 1 },
-		"snapc":     func(r *OSDRequest) { r.SnapContext.Sequence = 1 },
-		"rwordered": func(r *OSDRequest) { r.OrderReadsWrites = true },
-		"skiplocks": func(r *OSDRequest) { r.SkipRWLocks = true },
-		"ignore":    func(r *OSDRequest) { r.IgnoreCache = true },
-		"overlay":   func(r *OSDRequest) { r.IgnoreOverlay = true },
-		"balance":   func(r *OSDRequest) { r.BalanceReads = true },
-		"fulltry":   func(r *OSDRequest) { r.FullTry = true },
-		"erasure": func(r *OSDRequest) {
+		"extent":    func(r *Request) { op(r).Length = 1 },
+		"input":     func(r *Request) { op(r).Data = []byte{1} },
+		"redirect":  func(r *Request) { op(r).Redirect.TargetName = "x" },
+		"compound":  func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
+		"mtime":     func(r *Request) { r.ModificationTime.Seconds = 1 },
+		"resubmit":  func(r *Request) { r.Resubmit = &Submission{Transaction: 1} },
+		"retry":     func(r *Request) { r.RetryAttempt = 1 },
+		"snapshot":  func(r *Request) { r.ReadSnapshot = 1 },
+		"snapc":     func(r *Request) { r.SnapContext.Sequence = 1 },
+		"rwordered": func(r *Request) { r.OrderReadsWrites = true },
+		"skiplocks": func(r *Request) { r.SkipRWLocks = true },
+		"ignore":    func(r *Request) { r.IgnoreCache = true },
+		"overlay":   func(r *Request) { r.IgnoreOverlay = true },
+		"balance":   func(r *Request) { r.BalanceReads = true },
+		"fulltry":   func(r *Request) { r.FullTry = true },
+		"erasure": func(r *Request) {
 			if r.Placement != nil {
 				r.Placement.Erasure, r.Placement.Shard = true, 0
 			} else {
-				r.Resubmit = &OSDSubmission{Transaction: 1}
+				r.Resubmit = &Submission{Transaction: 1}
 			}
 		},
 	}
@@ -80,9 +80,9 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
-				r := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{setChunkTestOperation()}}
+				r := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 				if profile.ReplicatedPG() {
-					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+					r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(&r)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -102,29 +102,29 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 // unknown with its transaction: no redial and no resend.
 func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 	type result struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
-			var o *OSDConnection
+			var o *Connection
 			var peer *osdTestPeer
 			var dials *atomic.Uint32
 			ctx := context.Background()
 			input := osdValidationRequest()
 			input.ClientIncarnation = 23
-			input.Operations = []OSDOperation{setChunkTestOperation()}
+			input.Operations = []Operation{setChunkTestOperation()}
 			offset := 8
 			if profile == control.OSDProfileObjectHash {
 				c, peers, d := osdTestClient(t)
 				var err error
-				if o, err = OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
+				if o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"}); err != nil {
 					t.Fatal(err)
 				}
 				peer, dials = <-peers, d
 			} else {
 				_, o, peer, ctx, dials = replicatedReplyV8ProfileOpen(t, profile)
-				input.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+				input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				offset = 32
 			}
 			done := make(chan result, 1)
@@ -144,16 +144,16 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// live); both pass through unchanged.
 			var reply message.Message
 			if profile == control.OSDProfileObjectHash {
-				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, OSDReplyOnDisk)
+				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, ReplyOnDisk)
 			} else {
-				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, OSDReplyOnDisk, false)
+				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, ReplyOnDisk, false)
 			}
 			reply.Transaction = sent.Transaction
 			if err := osdMapsWrite(peer, reply); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
-			var server *OSDError
+			var server *Error
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(got.e, &server) || server.Code != -2 || errors.As(got.e, &unknown) || got.r.Operations[0].Result != -115 || got.r.Submission.Transaction != sent.Transaction {
 				t.Fatal("signed SET_CHUNK refusal lost", got.r, got.e)
@@ -185,7 +185,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 // successes leave the outcome unknown (see the internal/proto/osd package doc) on v6, v8/v8 and v9/v8.
 func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 	type result struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
@@ -193,23 +193,23 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 			name  string
 			flags uint64
 			ok    bool
-		}{{"ack-only", OSDReplyAck, false}, {"onnvram-only", OSDReplyOnNVRAM, false}, {"ack-onnvram", OSDReplyAck | OSDReplyOnNVRAM, false}, {"ondisk", OSDReplyOnDisk, true}, {"ack-ondisk", OSDReplyAck | OSDReplyOnDisk, true}} {
+		}{{"ack-only", ReplyAck, false}, {"onnvram-only", ReplyOnNVRAM, false}, {"ack-onnvram", ReplyAck | ReplyOnNVRAM, false}, {"ondisk", ReplyOnDisk, true}, {"ack-ondisk", ReplyAck | ReplyOnDisk, true}} {
 			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
-				var o *OSDConnection
+				var o *Connection
 				var peer *osdTestPeer
 				ctx := context.Background()
 				input := osdValidationRequest()
-				input.Operations = []OSDOperation{setChunkTestOperation()}
+				input.Operations = []Operation{setChunkTestOperation()}
 				if profile == control.OSDProfileObjectHash {
 					c, peers, _ := osdTestClient(t)
 					var err error
-					if o, err = OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
+					if o, err = Open(ctx, c, Target{Address: "192.0.2.1:6804"}); err != nil {
 						t.Fatal(err)
 					}
 					peer = <-peers
 				} else {
 					_, o, peer, ctx, _ = replicatedReplyV8ProfileOpen(t, profile)
-					input.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+					input.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
@@ -232,7 +232,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				}
 				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
-					if got.e != nil || got.r.Code != 0 || got.r.Flags&OSDReplyOnDisk == 0 {
+					if got.e != nil || got.r.Code != 0 || got.r.Flags&ReplyOnDisk == 0 {
 						t.Fatal("ONDISK SET_CHUNK success refused", got.r.Flags, got.e)
 					}
 					return

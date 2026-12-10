@@ -14,7 +14,7 @@ import (
 var nextStreamFixtures = map[string]clienttest.StreamFactory{
 	"OSD map": func(lifetime, ctx context.Context, cancel context.CancelFunc) clienttest.StreamCase {
 		c := &clientRef{core: &client.Core{Ctx: lifetime, Auth: &cephx.Client{}}}
-		s := &OSDMapStream{client: c, ctx: ctx, cancel: cancel, changed: make(chan struct{})}
+		s := &MapStream{client: c, ctx: ctx, cancel: cancel, changed: make(chan struct{})}
 		return clienttest.StreamCase{
 			Next:   func(ctx context.Context) error { _, err := s.Next(ctx); return err },
 			Accept: func() { s.queue = []queuedOSDMap{{}} }, Stop: s.stop, Lock: &c.core.Mu,

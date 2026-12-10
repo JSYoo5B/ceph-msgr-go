@@ -277,8 +277,8 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 	r, ol, x := s.record, s.record.OwnerLoss, s.record.Trim
 	ctx := s.ctx
 	x.SoftMax, x.Reads = s.softMax, map[string][]rbdJournalTrimRead{}
-	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	object := func(n uint64) string { return s.prefix + strconv.FormatUint(n, 10) }
 	tag := s.entry.Tag
@@ -294,7 +294,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		route := s.route(t, s.journalHeader)
 		req := s.request(route)
 		req.Operations = nil
-		n, reply, err := s.conn.NotifyObject(ctx, req, nil, osd.OSDWatchOptions{TimeoutSeconds: 5})
+		n, reply, err := s.conn.NotifyObject(ctx, req, nil, osd.WatchOptions{TimeoutSeconds: 5})
 		s.keep(label, route, req, reply, err)
 		if err != nil {
 			t.Fatal("Go journal header notify", label, err)
@@ -303,7 +303,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		completion, err := n.Next(wait)
-		if err != nil || completion.Opcode != osd.OSDWatchCompletion || completion.ReturnCode != 0 || len(completion.Missed) != 0 {
+		if err != nil || completion.Opcode != osd.WatchCompletion || completion.ReturnCode != 0 || len(completion.Missed) != 0 {
 			t.Fatal("Go journal header notify completion", label, err)
 		}
 		x.Notifies = append(x.Notifies, label)
@@ -323,7 +323,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 			}
 			label := fmt.Sprintf("journal_append_%d_object_%d", i, n)
 			route := s.route(t, object(n))
-			req := s.request(route, classOp("journal", "append", osd.OSDCallWrite, append(rbdLE64(s.softMax), rbdJournalBL(data)...)))
+			req := s.request(route, classOp("journal", "append", osd.CallWrite, append(rbdLE64(s.softMax), rbdJournalBL(data)...)))
 			req.ModificationTime = s.now()
 			reply, err := s.conn.Request(ctx, req)
 			s.keep(label, route, req, reply, err)
@@ -339,7 +339,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 				t.Fatalf("Go %s: not applied and not the one known overflow of object set 0; nothing is sent again: %+v", label, outcome)
 			}
 			// JournalRecorder closes the full set and moves to the next one.
-			reply = s.send(t, s.conn, s.gid, "journal_set_active_set_1", s.journalHeader, classOp("journal", "set_active_set", osd.OSDCallWrite, rbdLE64(1)))
+			reply = s.send(t, s.conn, s.gid, "journal_set_active_set_1", s.journalHeader, classOp("journal", "set_active_set", osd.CallWrite, rbdLE64(1)))
 			attempt := rbdLockOwnerLossOutcome("journal_set_active_set_1", reply, nil)
 			x.ActiveSet = &attempt
 			notify(t, "journal_notify_active_set")
@@ -361,8 +361,8 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		data := rbdJournalPattern(s.token, "go-trim", e.ImageOffset, e.ImageLength)
 		name := fmt.Sprintf("%s.%016x", s.setup.Stat.Prefix, e.ImageOffset/objectSize)
 		route := s.route(t, name)
-		req := s.request(route, osd.OSDOperation{Code: osd.OSDSetAllocHint, Flags: osd.OSDFailOK, AllocHint: osd.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
-			osd.OSDOperation{Code: osd.OSDWrite, Offset: e.ImageOffset % objectSize, Length: e.ImageLength, Data: data})
+		req := s.request(route, osd.Operation{Code: osd.SetAllocHint, Flags: osd.FailOK, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
+			osd.Operation{Code: osd.Write, Offset: e.ImageOffset % objectSize, Length: e.ImageLength, Data: data})
 		req.ModificationTime = s.now()
 		label := fmt.Sprintf("data_write_%d", i)
 		reply, err := s.conn.Request(ctx, req)
@@ -382,7 +382,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		committed = append(committed, rbdJournalEntry{Object: e.Object, Tag: e.Tag, EntryID: e.EntryTID})
 	}
 	x.CommitPositions = rbdJournalCommitPosition(s.imagePositions, committed, s.splay)
-	reply := s.send(t, s.conn, s.gid, "client_commit_image", s.journalHeader, classOp("journal", "client_commit", osd.OSDCallWrite, append(rbdString(""), rbdJournalPositionsEncode(x.CommitPositions)...)))
+	reply := s.send(t, s.conn, s.gid, "client_commit_image", s.journalHeader, classOp("journal", "client_commit", osd.CallWrite, append(rbdString(""), rbdJournalPositionsEncode(x.CommitPositions)...)))
 	attempt := rbdLockOwnerLossOutcome("client_commit_image", reply, nil)
 	x.Commit = &attempt
 	notify(t, "journal_notify_commit")
@@ -390,7 +390,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 
 	// reads compares the journal header calls and the journal objects, read
 	// on o, with what the native observation of stage returned.
-	reads := func(t *testing.T, stage string, o *osd.OSDConnection, n *nativeRBDJournal) {
+	reads := func(t *testing.T, stage string, o *osd.Connection, n *nativeRBDJournal) {
 		t.Helper()
 		route := s.route(t, s.journalHeader)
 		for _, c := range []struct {
@@ -398,13 +398,13 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 			method string
 			input  []byte
 		}{{3, "get_minimum_set", nil}, {4, "get_active_set", nil}, {5, "client_list", rbdJournalClientListInput()}, {6, "get_client", rbdString("")}, {8, "get_client", rbdString(s.plan.OracleClient)}} {
-			req := s.request(route, classOp("journal", c.method, osd.OSDCallRead, c.input))
+			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
 			reply, err := o.Request(ctx, req)
 			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
 			s.keep(label, route, req, reply, err)
 			native := n.ClassCalls[c.index]
 			read := rbdJournalTrimRead{Label: label, Object: s.journalHeader, Method: c.method, InputHex: hex.EncodeToString(c.input), Number: -1, NativeExists: true, Code: reply.Code}
-			var server *osd.OSDError
+			var server *osd.Error
 			if errors.As(err, &server) {
 				read.Code = server.Code
 			}
@@ -418,12 +418,12 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		nativeBlob := readRBDBlob(t, s.dir, n.Blobs["journal_objects"])
 		for _, no := range n.JournalObjects {
 			route := s.route(t, no.Object)
-			req := s.request(route, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: 256 << 10})
+			req := s.request(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 256 << 10})
 			reply, err := o.Request(ctx, req)
 			label := fmt.Sprintf("%s_read_journal_object_%d", stage, no.Number)
 			s.keep(label, route, req, reply, err)
 			read := rbdJournalTrimRead{Label: label, Object: no.Object, Number: int(no.Number), NativeExists: no.Exists, Code: reply.Code}
-			var server *osd.OSDError
+			var server *osd.Error
 			if errors.As(err, &server) {
 				read.Code = server.Code
 			}
@@ -514,7 +514,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 	}
 	// The observer reads what the takeover left: the subject is fenced.
 	hr := s.route(t, s.journalHeader)
-	oc, err := osd.OpenOSD(ctx, s.observer, osd.OSDTarget{ID: hr.Primary, Address: hr.Address})
+	oc, err := osd.Open(ctx, s.observer, osd.Target{ID: hr.Primary, Address: hr.Address})
 	if err != nil {
 		t.Fatal("observer journal connection", err)
 	}
@@ -810,7 +810,7 @@ func rbdJournalTrimClaims(r *rbdJournalLostAppendRecord, stage string) []string 
 	// the minimum set.
 	for _, req := range r.Requests {
 		for _, in := range req.Inputs {
-			if in.Method == "set_minimum_set" || in.Code == uint16(osd.OSDDelete) {
+			if in.Method == "set_minimum_set" || in.Code == uint16(osd.Delete) {
 				fail("trim: the subject sent %s (%s %d)", req.Label, in.Method, in.Code)
 			}
 		}

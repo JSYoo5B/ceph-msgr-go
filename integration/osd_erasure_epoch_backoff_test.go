@@ -61,7 +61,7 @@ type ecBackoffAck struct {
 // from client gid, within a bounded number of reads, and returns it. A
 // history without it after the bound fails the test: the history is
 // bounded, so that is not shown absent, only not observed.
-func (r *ecEpochRun) backoffAck(object string, osd int32, block osd.OSDBackoffEvent, gid uint64) ecBackoffAck {
+func (r *ecEpochRun) backoffAck(object string, osd int32, block osd.BackoffEvent, gid uint64) ecBackoffAck {
 	r.t.Helper()
 	client := "client." + strconv.FormatUint(gid, 10)
 	var seen []ecBackoffAck
@@ -209,14 +209,14 @@ func (o pgIntervalObservation) degradedOn(origin osdFixtureOracle, since uint32)
 // checkObjectBackoff requires a native backoff event to be the object-scope
 // one of route's head object on its primary's actual shard: begin and end
 // are the same head object of route's pool, hash and name.
-func checkObjectBackoff(event osd.OSDBackoffEvent, op uint8, route osdFixtureOracle, globalID uint64) error {
+func checkObjectBackoff(event osd.BackoffEvent, op uint8, route osdFixtureOracle, globalID uint64) error {
 	if event.Op != op || event.Pool != uint64(route.Pool) || event.Seed != route.PG || event.Shard != route.Shard || event.ID == 0 ||
 		event.Source.ID != route.ID || event.GlobalID != globalID || event.SessionGeneration == 0 || len(event.RawFront) == 0 {
 		return fmt.Errorf("event op %d pg %d.%x shard %d id %d from osd.%d gid %d is not op %d for %s shard %d from osd.%d gid %d",
 			event.Op, event.Pool, event.Seed, event.Shard, event.ID, event.Source.ID, event.GlobalID, op, route.PGID, route.Shard, route.ID, globalID)
 	}
-	for _, c := range []osd.OSDPGCursor{event.Begin, event.End} {
-		if c.Max || c.Pool != route.Pool || c.Hash != route.Hash || c.Object != route.Name || c.Key != "" || c.Namespace != "" || c.Snapshot != osd.OSDHeadSnapshot {
+	for _, c := range []osd.PGCursor{event.Begin, event.End} {
+		if c.Max || c.Pool != route.Pool || c.Hash != route.Hash || c.Object != route.Name || c.Key != "" || c.Namespace != "" || c.Snapshot != osd.HeadSnapshot {
 			return fmt.Errorf("the range bound %+v is not the head of %s (hash %#x)", c, route.Name, route.Hash)
 		}
 	}
@@ -234,11 +234,11 @@ type heldCall struct {
 }
 
 type heldResult struct {
-	reply osd.OSDReply
+	reply osd.Reply
 	err   error
 }
 
-func startHeldCall(ctx context.Context, o *osd.OSDConnection, request osd.OSDRequest) heldCall {
+func startHeldCall(ctx context.Context, o *osd.Connection, request osd.Request) heldCall {
 	callCtx, cancel := context.WithCancel(ctx)
 	h := heldCall{finished: make(chan heldResult, 1), cancel: cancel}
 	go func() {
@@ -250,7 +250,7 @@ func startHeldCall(ctx context.Context, o *osd.OSDConnection, request osd.OSDReq
 
 // block takes the next backoff event of o within 30 seconds while the call
 // is unanswered.
-func (h heldCall) block(t *testing.T, ctx context.Context, o *osd.OSDConnection) osd.OSDBackoffEvent {
+func (h heldCall) block(t *testing.T, ctx context.Context, o *osd.Connection) osd.BackoffEvent {
 	t.Helper()
 	eventCtx, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
@@ -273,7 +273,7 @@ func (h heldCall) block(t *testing.T, ctx context.Context, o *osd.OSDConnection)
 
 // end cancels the local wait of a call nothing answers and returns its
 // result, which must be an unknown outcome under the original identity.
-func (h heldCall) end(t *testing.T, gid uint64, incarnation uint32, route osdFixtureOracle) osd.OSDSubmission {
+func (h heldCall) end(t *testing.T, gid uint64, incarnation uint32, route osdFixtureOracle) osd.Submission {
 	t.Helper()
 	h.cancel()
 	lost := <-h.finished
@@ -288,11 +288,11 @@ func (h heldCall) end(t *testing.T, gid uint64, incarnation uint32, route osdFix
 
 // refusedLocally requires request to be refused by the connection's backoff
 // gate as a known unsent request.
-func refusedLocally(t *testing.T, ctx context.Context, o *osd.OSDConnection, label string, request osd.OSDRequest) {
+func refusedLocally(t *testing.T, ctx context.Context, o *osd.Connection, label string, request osd.Request) {
 	t.Helper()
 	reply, err := o.Request(ctx, request)
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, osd.ErrOSDBackoff) || errors.As(err, &unknown) || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
+	if !errors.Is(err, osd.ErrBackoff) || errors.As(err, &unknown) || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
 		reply.Submission.Transaction == 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) {
 		t.Fatal(label, "was not refused locally as an unsent request", reply.Transaction, reply.Submission, err)
 	}
@@ -340,7 +340,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	)
 	route, _ := r.healthy(object)
 	seed := bytes.Repeat([]byte{0x52, 0, 0xff, 'P'}, 1500)
-	r.write("seed", route, seed, seeded, osd.OSDSnapContext{})
+	r.write("seed", route, seed, seeded, osd.SnapContext{})
 	route, since := r.healthy(object)
 	pre := poolObserve(t, r.ctx, 1, object, "", "")
 	if pre.Code != 0 || !bytes.Equal(pre.Data, seed) || pre.Seconds != seeded || xattrInventory(pre)[attr] != "" {
@@ -370,7 +370,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	gid := client.Snapshot().GlobalID
 	o := mutationConnection(t, client.Client, r.ctx, fresh)
 	defer func() { o.Close() }()
-	probe := r.request(fresh, osd.OSDOperation{Code: osd.OSDStat})
+	probe := r.request(fresh, osd.Operation{Code: osd.Stat})
 	probe.ClientIncarnation = readIncarnation
 	if reply, err := o.Request(r.ctx, probe); err != nil || reply.Code != 0 {
 		t.Fatal("STAT through the replacement before the second outage", err, reply.Code)
@@ -385,19 +385,19 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 
 	tail := []byte("replaced-backoff\x00\xff" + object)
 	value := []byte{0, 0xff, 'r'}
-	ops := []osd.OSDOperation{
-		{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
+	ops := []osd.Operation{
+		{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
+		{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attr}, Data: value},
 	}
 	held := r.request(now, ops...)
 	held.ClientIncarnation = heldIncarnation
-	held.ModificationTime = osd.OSDTime{Seconds: mutated}
+	held.ModificationTime = osd.Time{Seconds: mutated}
 	if held.Placement.PrimaryFirst == nil || int8(held.Placement.Shard) != fresh.Shard {
 		t.Fatal("the request does not carry the replacement's shard with primary-first numbering", held.Placement)
 	}
 	call := startHeldCall(r.ctx, o, held)
 	block := call.block(t, r.ctx, o)
-	if err := checkPGBackoff(block, osd.OSDBackoffBlock, now, r.pgNum, gid); err != nil {
+	if err := checkPGBackoff(block, osd.BackoffBlock, now, r.pgNum, gid); err != nil {
 		t.Fatal("native BLOCK:", err)
 	}
 	if block.MapEpoch < peered.Query.Epoch || block.Matched {
@@ -407,10 +407,10 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err := o.AckBackoff(r.ctx, block); err != nil {
 		t.Fatal("explicit ACK of the BLOCK", err)
 	}
-	read := r.request(now, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
+	read := r.request(now, osd.Operation{Code: osd.Read, Length: 64})
 	read.ClientIncarnation = readIncarnation
 	refusedLocally(t, r.ctx, o, "READ of the blocked object with primary-first numbering", read)
-	actual := r.request(now, osd.OSDOperation{Code: osd.OSDStat})
+	actual := r.request(now, osd.Operation{Code: osd.Stat})
 	actual.ClientIncarnation = readIncarnation
 	actual.Placement.PrimaryFirst = nil
 	refusedLocally(t, r.ctx, o, "STAT naming the actual shard without primary-first numbering", actual)
@@ -437,7 +437,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("no native UNBLOCK after the interval change", err)
 	}
-	if err := checkPGBackoff(unblock, osd.OSDBackoffUnblock, now, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
+	if err := checkPGBackoff(unblock, osd.BackoffUnblock, now, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
 		unblock.SessionGeneration != block.SessionGeneration || unblock.MapEpoch <= block.MapEpoch ||
 		!bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatalf("native UNBLOCK %+v does not release BLOCK %d of epoch %d: %v", unblock, block.ID, block.MapEpoch, err)
@@ -467,7 +467,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	// connection without an answer. A read shows it; a bounded wait cannot
 	// show that no answer will ever come, only that none came.
 	current := *active.After
-	stale := r.request(current, osd.OSDOperation{Code: osd.OSDStat})
+	stale := r.request(current, osd.Operation{Code: osd.Stat})
 	stale.ClientIncarnation = readIncarnation
 	staleCtx, stopStale := context.WithTimeout(r.ctx, 20*time.Second)
 	dropped, err := o.Request(staleCtx, stale)
@@ -494,7 +494,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("explicit resubmission on a new connection", err)
 	}
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
 		reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}
@@ -551,9 +551,9 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("no name of 64 candidates maps to the PG of", object, route.PGID)
 	}
 	seed := bytes.Repeat([]byte{0x4f, 0, 0xff, 'O'}, 1500)
-	r.write("seed", route, seed, seeded, osd.OSDSnapContext{})
+	r.write("seed", route, seed, seeded, osd.SnapContext{})
 	otherData := []byte("another object of the same PG\x00\xff")
-	r.write("seed the other object", r.place(other), otherData, seeded, osd.OSDSnapContext{})
+	r.write("seed the other object", r.place(other), otherData, seeded, osd.SnapContext{})
 	route, since := r.healthy(object)
 
 	enabled := false
@@ -591,7 +591,7 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	parity := r.kill(route.Acting[last])
 	absent := r.waitState("active without the last parity shard", object, func(o pgIntervalObservation) error { return o.activeWithout(route, []int{last}, since) })
 	degraded := bytes.Repeat([]byte("written while shard "+strconv.Itoa(last)+" is away\x01"), 120)
-	written := r.write("overwrite while the shard is away", *absent.After, degraded, degradedAt, osd.OSDSnapContext{})
+	written := r.write("overwrite while the shard is away", *absent.After, degraded, degradedAt, osd.SnapContext{})
 	r.heldThrough("the overwrite while the shard is away", object, *absent.After)
 
 	// Registered after the run's own cleanups, so its cleanup runs before
@@ -617,16 +617,16 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	defer o.Close()
 	tail := []byte("object-backoff\x00\xff" + object)
 	value := []byte{0, 0xff, 'o'}
-	ops := []osd.OSDOperation{
-		{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
+	ops := []osd.Operation{
+		{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
+		{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attr}, Data: value},
 	}
 	held := r.request(now, ops...)
 	held.ClientIncarnation = heldIncarnation
-	held.ModificationTime = osd.OSDTime{Seconds: mutated}
+	held.ModificationTime = osd.Time{Seconds: mutated}
 	call := startHeldCall(r.ctx, o, held)
 	block := call.block(t, r.ctx, o)
-	if err := checkObjectBackoff(block, osd.OSDBackoffBlock, now, gid); err != nil {
+	if err := checkObjectBackoff(block, osd.BackoffBlock, now, gid); err != nil {
 		t.Fatal("native BLOCK:", err)
 	}
 	if block.MapEpoch < now.Epoch || block.Matched {
@@ -636,10 +636,10 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 
 	// Before the ACK: the blocked object is refused, another object of the
 	// same PG is not.
-	read := r.request(now, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
+	read := r.request(now, osd.Operation{Code: osd.Read, Length: 64})
 	read.ClientIncarnation = readIncarnation
 	refusedLocally(t, r.ctx, o, "READ of the blocked object", read)
-	stat := r.request(otherRoute, osd.OSDOperation{Code: osd.OSDStat})
+	stat := r.request(otherRoute, osd.Operation{Code: osd.Stat})
 	stat.ClientIncarnation = readIncarnation
 	if reply, err := o.Request(r.ctx, stat); err != nil || reply.Code != 0 || len(reply.Operations) != 1 {
 		t.Fatal("STAT of another object of the blocked PG", err, reply.Code)
@@ -653,7 +653,7 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("no native UNBLOCK while the recovery flags are set", err)
 	}
-	if err := checkObjectBackoff(unblock, osd.OSDBackoffUnblock, now, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
+	if err := checkObjectBackoff(unblock, osd.BackoffUnblock, now, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
 		unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) {
 		t.Fatalf("native UNBLOCK %+v does not release BLOCK %d: %v", unblock, block.ID, err)
 	}
@@ -675,7 +675,7 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	retryCtx, stopRetry := context.WithTimeout(r.ctx, 30*time.Second)
 	reply, err := o.Request(retryCtx, retry)
 	stopRetry()
-	if err != nil || reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version {
+	if err != nil || reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version {
 		t.Fatal("explicit resubmission after the UNBLOCK", err, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}
 	want := append(bytes.Clone(degraded), tail...)
@@ -867,25 +867,25 @@ func TestPGDegradedOn(t *testing.T) {
 
 func TestCheckObjectBackoff(t *testing.T) {
 	_, route := pgIntervalChange()
-	head := osd.OSDPGCursor{Object: route.Name, Snapshot: osd.OSDHeadSnapshot, Hash: route.Hash, Pool: route.Pool, Raw: []byte{1, 2, 3}}
-	event := osd.OSDBackoffEvent{Op: osd.OSDBackoffBlock, Pool: uint64(route.Pool), Seed: route.PG, Shard: route.Shard, ID: 4, Begin: head, End: head,
-		Source: osd.OSDTarget{ID: route.ID}, GlobalID: 9, SessionGeneration: 1, RawFront: []byte{1}}
-	if err := checkObjectBackoff(event, osd.OSDBackoffBlock, route, 9); err != nil {
+	head := osd.PGCursor{Object: route.Name, Snapshot: osd.HeadSnapshot, Hash: route.Hash, Pool: route.Pool, Raw: []byte{1, 2, 3}}
+	event := osd.BackoffEvent{Op: osd.BackoffBlock, Pool: uint64(route.Pool), Seed: route.PG, Shard: route.Shard, ID: 4, Begin: head, End: head,
+		Source: osd.Target{ID: route.ID}, GlobalID: 9, SessionGeneration: 1, RawFront: []byte{1}}
+	if err := checkObjectBackoff(event, osd.BackoffBlock, route, 9); err != nil {
 		t.Fatal("object BLOCK refused:", err)
 	}
-	for name, edit := range map[string]func(*osd.OSDBackoffEvent){
-		"unblock":       func(e *osd.OSDBackoffEvent) { e.Op = osd.OSDBackoffUnblock },
-		"another shard": func(e *osd.OSDBackoffEvent) { e.Shard = 2 },
-		"another OSD":   func(e *osd.OSDBackoffEvent) { e.Source.ID = 1 },
-		"another name":  func(e *osd.OSDBackoffEvent) { e.End.Object = "other" },
-		"a snapshot":    func(e *osd.OSDBackoffEvent) { e.Begin.Snapshot = 4 },
-		"a range":       func(e *osd.OSDBackoffEvent) { e.End.Raw = []byte{1, 2, 4} },
-		"another hash":  func(e *osd.OSDBackoffEvent) { e.Begin.Hash++ },
-		"the maximum":   func(e *osd.OSDBackoffEvent) { e.End.Max = true },
+	for name, edit := range map[string]func(*osd.BackoffEvent){
+		"unblock":       func(e *osd.BackoffEvent) { e.Op = osd.BackoffUnblock },
+		"another shard": func(e *osd.BackoffEvent) { e.Shard = 2 },
+		"another OSD":   func(e *osd.BackoffEvent) { e.Source.ID = 1 },
+		"another name":  func(e *osd.BackoffEvent) { e.End.Object = "other" },
+		"a snapshot":    func(e *osd.BackoffEvent) { e.Begin.Snapshot = 4 },
+		"a range":       func(e *osd.BackoffEvent) { e.End.Raw = []byte{1, 2, 4} },
+		"another hash":  func(e *osd.BackoffEvent) { e.Begin.Hash++ },
+		"the maximum":   func(e *osd.BackoffEvent) { e.End.Max = true },
 	} {
 		changed := event
 		edit(&changed)
-		if err := checkObjectBackoff(changed, osd.OSDBackoffBlock, route, 9); err == nil {
+		if err := checkObjectBackoff(changed, osd.BackoffBlock, route, 9); err == nil {
 			t.Error("event accepted:", name)
 		}
 	}

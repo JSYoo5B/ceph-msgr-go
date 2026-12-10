@@ -65,7 +65,7 @@ type copyChunkReply struct {
 	Front       int     `json:"raw_front_bytes"`
 }
 
-func newCopyChunkReply(reply osd.OSDReply) copyChunkReply {
+func newCopyChunkReply(reply osd.Reply) copyChunkReply {
 	r := copyChunkReply{Code: reply.Code, TID: reply.Transaction, Attempt: reply.RetryAttempt, Flags: uint32(reply.Flags),
 		UserVersion: reply.UserVersion, Replay: replayVersion(reply), Front: len(reply.RawFront)}
 	for _, op := range reply.Operations {
@@ -111,7 +111,7 @@ type copyChunkMutationReceipt struct {
 // when want is 0, otherwise the aggregate want with the copy's per-op result
 // still -EINPROGRESS. Either way it is the held client op, its first attempt,
 // with one op.
-func judgeChunkAnswer(want int32, reply osd.OSDReply, tid, user uint64) error {
+func judgeChunkAnswer(want int32, reply osd.Reply, tid, user uint64) error {
 	if reply.Transaction != tid || reply.RetryAttempt != 0 || len(reply.Operations) != 1 {
 		return fmt.Errorf("the answer is tid %d attempt %d with %d ops; want tid %d, attempt 0, one op", reply.Transaction, reply.RetryAttempt, len(reply.Operations), tid)
 	}
@@ -121,7 +121,7 @@ func judgeChunkAnswer(want int32, reply osd.OSDReply, tid, user uint64) error {
 		}
 		return nil
 	}
-	if reply.Code != 0 || reply.Operations[0].Result != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.UserVersion != user {
+	if reply.Code != 0 || reply.Operations[0].Result != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion != user {
 		return fmt.Errorf("the copy answered %d (per-op %d, flags %#x, user %d); want a committed 0 with user version %d",
 			reply.Code, reply.Operations[0].Result, reply.Flags, reply.UserVersion, user)
 	}
@@ -131,7 +131,7 @@ func judgeChunkAnswer(want int32, reply osd.OSDReply, tid, user uint64) error {
 // awaitHeld clears pauserd and waits for the one answer of the held copy on
 // its original connection; a failure must be a server error with the reply's
 // code, never an unknown outcome.
-func (r *copyPrimaryChangeRun) awaitHeld(h *copyChunkHold, receipt *copyChunkMutationReceipt) osd.OSDReply {
+func (r *copyPrimaryChangeRun) awaitHeld(h *copyChunkHold, receipt *copyChunkMutationReceipt) osd.Reply {
 	t := r.t
 	t.Helper()
 	h.pending(t, "before pause was cleared")
@@ -145,7 +145,7 @@ func (r *copyPrimaryChangeRun) awaitHeld(h *copyChunkHold, receipt *copyChunkMut
 	receipt.Reply = newCopyChunkReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, receipt.Reply.Replay, got.err)
-	var server *osd.OSDError
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	if got.reply.Code == 0 && got.err != nil || got.reply.Code != 0 && (!errors.As(got.err, &server) || server.Code != got.reply.Code || errors.As(got.err, &unknown)) {
 		t.Fatalf("the held copy ended with %v (code %d)", got.err, got.reply.Code)
@@ -163,7 +163,7 @@ func (r *copyPrimaryChangeRun) awaitHeld(h *copyChunkHold, receipt *copyChunkMut
 // success it holds the copy once: bound to the first source request, the
 // head write copied, when bound is true, and without any source request ID
 // otherwise (a clone's copy).
-func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.OSDReply, seeded, copied nativeXattrSnapshot, sourceKeys []pgHistoryTarget, bound bool, receipt *copyChunkMutationReceipt) nativeXattrSnapshot {
+func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.Reply, seeded, copied nativeXattrSnapshot, sourceKeys []pgHistoryTarget, bound bool, receipt *copyChunkMutationReceipt) nativeXattrSnapshot {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	route := h.route
@@ -204,7 +204,7 @@ func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.OSDRe
 		t.Fatalf("the destination PG log names the failed copy or a source request: %+v %+v", s.Targets[0].Locations, others)
 	}
 
-	read := r.pools.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want.Data) + 64)})
+	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(t, r.client, ctx, route)
 	fresh, err := o.Request(ctx, read)
 	o.Close()
@@ -246,32 +246,32 @@ func copyChunkReceipts(t *testing.T, recovery *copyPrimaryRecovery, name string)
 // copyOmapEdit is the OMAP edit between chunks: the value of the entry the
 // second chunk stopped on and of the last entry replaced, the 41st entry
 // removed and the header replaced. It returns the edited model and header.
-func copyOmapEdit(entries []osd.OSDOmapEntry, stop int) ([]osd.OSDOperation, map[string][]byte, []byte) {
+func copyOmapEdit(entries []osd.OmapEntry, stop int) ([]osd.Operation, map[string][]byte, []byte) {
 	model := map[string][]byte{}
 	for _, entry := range entries {
 		model[entry.Key] = entry.Value
 	}
-	set := []osd.OSDOmapEntry{{Key: entries[stop].Key, Value: []byte("edited between chunks")}, {Key: entries[len(entries)-1].Key, Value: []byte("edited last entry")}}
+	set := []osd.OmapEntry{{Key: entries[stop].Key, Value: []byte("edited between chunks")}, {Key: entries[len(entries)-1].Key, Value: []byte("edited last entry")}}
 	removed := entries[40].Key
 	header := []byte("edited header \x01")
 	for _, entry := range set {
 		model[entry.Key] = entry.Value
 	}
 	delete(model, removed)
-	return []osd.OSDOperation{
-		{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: set}},
-		{Code: osd.OSDRemoveOmapKeys, Omap: osd.OSDOmapInput{Keys: []string{removed}}},
-		{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: header}},
+	return []osd.Operation{
+		{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: set}},
+		{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{removed}}},
+		{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}},
 	}, model, header
 }
 
 // sendSourceHead sends ops to the source head once under snapc with the
 // write incarnation and returns the committed reply.
-func (r *copyPrimaryChangeRun) sendSourceHead(label string, seconds uint32, snapc osd.OSDSnapContext, ops ...osd.OSDOperation) osd.OSDReply {
+func (r *copyPrimaryChangeRun) sendSourceHead(label string, seconds uint32, snapc osd.SnapContext, ops ...osd.Operation) osd.Reply {
 	r.t.Helper()
 	r.srcRoute = poolPlace(r.t, r.ctx, 1, r.source, "")
 	request := r.pools.request(r.srcRoute, ops...)
-	request.ClientIncarnation, request.ModificationTime, request.SnapContext = copyPrimaryWriteIncarnation, osd.OSDTime{Seconds: seconds}, snapc
+	request.ClientIncarnation, request.ModificationTime, request.SnapContext = copyPrimaryWriteIncarnation, osd.Time{Seconds: seconds}, snapc
 	return r.send(label, r.srcRoute, request)
 }
 
@@ -279,16 +279,16 @@ func (r *copyPrimaryChangeRun) sendSourceHead(label string, seconds uint32, snap
 // the head's clone of it with one Go SETXATTR under it, which leaves the data
 // and OMAP of the head alone; the clone must natively be copied. It returns
 // the snap id, the SnapContext and the cloning write's reply.
-func (r *copyPrimaryChangeRun) cloneSource(copied nativeXattrSnapshot) (uint64, osd.OSDSnapContext, osd.OSDReply) {
+func (r *copyPrimaryChangeRun) cloneSource(copied nativeXattrSnapshot) (uint64, osd.SnapContext, osd.Reply) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	snap := nativePool(t, ctx, "selfmanaged", map[string]any{"slot": 1, "action": "create"}).SnapID
 	if snap == 0 {
 		t.Fatal("native self-managed snapshot allocation")
 	}
-	snapc := osd.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+	snapc := osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	cloning := r.sendSourceHead("cloning head write", 1700009410, snapc,
-		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "copy-cloning-attr"}, Data: []byte{3}})
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-cloning-attr"}, Data: []byte{3}})
 	if clone := poolObserveSnap(t, ctx, 1, r.source, "", "", snap); !sameNative(clone, copied) {
 		t.Fatalf("the clone at snap %d is not the copied source: %s; source %s", snap, nativeDigest(clone), nativeDigest(copied))
 	}
@@ -322,7 +322,7 @@ func copyPinnedSuffix(pinned bool) string {
 // read, when pinned, and returns the version the first copy-get must assert:
 // that version (_copy_some, PrimaryLogPG.cc:9564-9573, asserts a version the
 // CopyOp knows from its request, PrimaryLogPG.h:184), zero otherwise.
-func pinCopy(request *osd.OSDRequest, pinned bool, version uint64) uint64 {
+func pinCopy(request *osd.Request, pinned bool, version uint64) uint64 {
 	if !pinned {
 		return 0
 	}
@@ -422,9 +422,9 @@ func copyChunkOmapEdit(t *testing.T, ctx context.Context, pools ownedPools, reco
 	copied := source.nativeXattrSnapshot
 	receipt.CopiedUser = copied.Version
 	sourceKeys := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}}
-	var snapc osd.OSDSnapContext
+	var snapc osd.SnapContext
 	if cell.snapshot {
-		var cloning osd.OSDReply
+		var cloning osd.Reply
 		receipt.SnapID, snapc, cloning = r.cloneSource(copied)
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: cloning.Transaction})
 	}
@@ -619,16 +619,16 @@ func copyChunkSourceRemoval(t *testing.T, ctx context.Context, pools ownedPools,
 		data[i] = byte(i*23 + i>>9 + 7)
 	}
 	receipt.SourceBytes, receipt.Cursors = len(data), []int{0, 0}
-	first := r.writeSourceHead("source write", 1700009400, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	first := r.writeSourceHead("source write", 1700009400, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != first.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, first.UserVersion)
 	}
 	receipt.CopiedUser = copied.Version
 	sourceKeys := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: first.Transaction}}
-	var snapc osd.OSDSnapContext
+	var snapc osd.SnapContext
 	if cell.snapshot() {
-		var cloning osd.OSDReply
+		var cloning osd.Reply
 		receipt.SnapID, snapc, cloning = r.cloneSource(copied)
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: cloning.Transaction})
 	}
@@ -659,7 +659,7 @@ func copyChunkSourceRemoval(t *testing.T, ctx context.Context, pools ownedPools,
 		t.Logf("snap %d removed and pending trim under nosnaptrim: removed_snaps_queue %v, snap_trimq %v at epoch %d",
 			receipt.SnapID, receipt.Removal.RemovedSnapQueue, receipt.Removal.SnapTrimQueue, receipt.Removal.OSDMapEpoch)
 	} else {
-		removed := r.sendSourceHead("head removal between chunks", 1700009430, snapc, osd.OSDOperation{Code: osd.OSDDelete})
+		removed := r.sendSourceHead("head removal between chunks", 1700009430, snapc, osd.Operation{Code: osd.Delete})
 		receipt.MutationUser = removed.UserVersion
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: removed.Transaction})
 	}
@@ -710,7 +710,7 @@ func TestCopyFromChunkMutationJudgements(t *testing.T) {
 
 	// A pinned cell asserts the copied version from the first copy-get on;
 	// an unversioned one sends no version and asserts none first.
-	request := osd.OSDRequest{Operations: []osd.OSDOperation{{Code: osd.OSDCopyFrom}}}
+	request := osd.Request{Operations: []osd.Operation{{Code: osd.CopyFrom}}}
 	if first := pinCopy(&request, false, 7); first != 0 || request.Operations[0].CopyFrom.SourceVersion != 0 {
 		t.Fatal("unversioned copy pinned")
 	}
@@ -740,29 +740,29 @@ func TestCopyFromChunkMutationJudgements(t *testing.T) {
 		}
 	}
 
-	failed := osd.OSDReply{Code: -2, Transaction: 7, Operations: []osd.OSDOperationResult{{Result: -115}}}
+	failed := osd.Reply{Code: -2, Transaction: 7, Operations: []osd.OperationResult{{Result: -115}}}
 	if err := judgeChunkAnswer(-2, failed, 7, 0); err != nil {
 		t.Fatal("removed source refused:", err)
 	}
-	done := osd.OSDReply{Code: 0, Transaction: 7, Flags: osd.OSDReplyOnDisk, UserVersion: 3, Operations: []osd.OSDOperationResult{{Result: 0}}}
+	done := osd.Reply{Code: 0, Transaction: 7, Flags: osd.ReplyOnDisk, UserVersion: 3, Operations: []osd.OperationResult{{Result: 0}}}
 	if err := judgeChunkAnswer(0, done, 7, 3); err != nil {
 		t.Fatal("copy refused:", err)
 	}
 	for name, c := range map[string]struct {
 		want int32
-		edit func(*osd.OSDReply)
+		edit func(*osd.Reply)
 	}{
-		"failure copied":       {-2, func(r *osd.OSDReply) { r.Code, r.Operations[0].Result = 0, 0 }},
-		"another failure":      {-2, func(r *osd.OSDReply) { r.Code = -34 }},
-		"failure per-op":       {-2, func(r *osd.OSDReply) { r.Operations[0].Result = -2 }},
-		"failure another tid":  {-2, func(r *osd.OSDReply) { r.Transaction = 8 }},
-		"failure retried":      {-2, func(r *osd.OSDReply) { r.RetryAttempt = 1 }},
-		"failure two ops":      {-2, func(r *osd.OSDReply) { r.Operations = append(r.Operations, r.Operations[0]) }},
-		"copy failed":          {0, func(r *osd.OSDReply) { r.Code, r.Operations[0].Result = -2, -115 }},
-		"copy another version": {0, func(r *osd.OSDReply) { r.UserVersion = 4 }},
-		"copy uncommitted":     {0, func(r *osd.OSDReply) { r.Flags = 0 }},
-		"copy per-op":          {0, func(r *osd.OSDReply) { r.Operations[0].Result = -115 }},
-		"copy another tid":     {0, func(r *osd.OSDReply) { r.Transaction = 9 }},
+		"failure copied":       {-2, func(r *osd.Reply) { r.Code, r.Operations[0].Result = 0, 0 }},
+		"another failure":      {-2, func(r *osd.Reply) { r.Code = -34 }},
+		"failure per-op":       {-2, func(r *osd.Reply) { r.Operations[0].Result = -2 }},
+		"failure another tid":  {-2, func(r *osd.Reply) { r.Transaction = 8 }},
+		"failure retried":      {-2, func(r *osd.Reply) { r.RetryAttempt = 1 }},
+		"failure two ops":      {-2, func(r *osd.Reply) { r.Operations = append(r.Operations, r.Operations[0]) }},
+		"copy failed":          {0, func(r *osd.Reply) { r.Code, r.Operations[0].Result = -2, -115 }},
+		"copy another version": {0, func(r *osd.Reply) { r.UserVersion = 4 }},
+		"copy uncommitted":     {0, func(r *osd.Reply) { r.Flags = 0 }},
+		"copy per-op":          {0, func(r *osd.Reply) { r.Operations[0].Result = -115 }},
+		"copy another tid":     {0, func(r *osd.Reply) { r.Transaction = 9 }},
 	} {
 		r := failed
 		if c.want == 0 {

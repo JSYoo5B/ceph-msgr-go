@@ -64,7 +64,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 
 	o := mutationConnection(t, c, ctx, osdFixtureOracle{ID: outside, Address: addresses[outside]})
 	defer o.Close()
-	pg := osd.OSDCommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
+	pg := osd.CommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
 	result, err := o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 	var commandErr *ceph.CommandError
 	var unknown *messenger.OutcomeUnknownError

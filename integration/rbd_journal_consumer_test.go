@@ -209,10 +209,10 @@ type rbdJournalConsumerSteps struct {
 	prefix        string
 	before        []byte
 	route         func(*testing.T, string) rbdRoute
-	request       func(rbdRoute, ...osd.OSDOperation) osd.OSDRequest
-	keep          func(string, rbdRoute, osd.OSDRequest, osd.OSDReply, error)
-	now           func() osd.OSDTime
-	connect       func(*testing.T, rbdRoute) *osd.OSDConnection
+	request       func(rbdRoute, ...osd.Operation) osd.Request
+	keep          func(string, rbdRoute, osd.Request, osd.Reply, error)
+	now           func() osd.Time
+	connect       func(*testing.T, rbdRoute) *osd.Connection
 	native        func(*testing.T, string) *nativeRBDJournal
 	nativeRead    func(*testing.T, string) *nativeRBDJournal
 	judge         func(*testing.T, string)
@@ -277,16 +277,16 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	r, x := s.record, s.record.Consumer
 	ctx := s.ctx
 	x.Phases, x.Reads, x.GoEntries = map[string]*rbdJournalConsumerPhase{}, map[string][]rbdJournalTrimRead{}, map[string][]rbdJournalPosition{}
-	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	headerRoute := s.route(t, s.journalHeader)
 	conn := s.connect(t, headerRoute)
-	call := func(t *testing.T, label, method string, mode osd.OSDCallMode, input []byte) (osd.OSDReply, rbdLockOwnerLossAttempt) {
+	call := func(t *testing.T, label, method string, mode osd.CallMode, input []byte) (osd.Reply, rbdLockOwnerLossAttempt) {
 		t.Helper()
 		route := s.route(t, s.journalHeader)
 		req := s.request(route, classOp("journal", method, mode, input))
-		if mode == osd.OSDCallWrite {
+		if mode == osd.CallWrite {
 			req.ModificationTime = s.now()
 		}
 		reply, err := conn.Request(ctx, req)
@@ -295,7 +295,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	}
 	readClient := func(t *testing.T, label string) *rbdJournalClient {
 		t.Helper()
-		reply, got := call(t, label, "get_client", osd.OSDCallRead, rbdString(s.plan.GoClient))
+		reply, got := call(t, label, "get_client", osd.CallRead, rbdString(s.plan.GoClient))
 		if got.Class != "applied" || len(reply.Operations) != 1 {
 			t.Fatal("Go journal client read", label, got.Error)
 		}
@@ -309,7 +309,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	// The Go client registers as a mirroring peer would.
 	goData := rbdJournalMirrorPeerData("ceph-msgr-go-"+s.token[:8], rbdJournalMirrorReplaying)
 	x.GoDataHex = hex.EncodeToString(goData)
-	_, reg := call(t, "client_register", "client_register", osd.OSDCallWrite, append(rbdString(s.plan.GoClient), rbdJournalBL(goData)...))
+	_, reg := call(t, "client_register", "client_register", osd.CallWrite, append(rbdString(s.plan.GoClient), rbdJournalBL(goData)...))
 	x.Register = &reg
 	if reg.Class != "applied" || reg.Code != 0 {
 		t.Fatal("Go journal client registration", reg.Error)
@@ -415,13 +415,13 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 			input  []byte
 		}{{3, "get_minimum_set", nil}, {4, "get_active_set", nil}, {5, "client_list", rbdJournalClientListInput()}, {6, "get_client", rbdString("")},
 			{7, "get_client", rbdString(s.plan.GoClient)}, {8, "get_client", rbdString(s.plan.OracleClient)}} {
-			req := s.request(route, classOp("journal", c.method, osd.OSDCallRead, c.input))
+			req := s.request(route, classOp("journal", c.method, osd.CallRead, c.input))
 			reply, err := conn.Request(ctx, req)
 			label := fmt.Sprintf("%s_%s_%d", stage, c.method, c.index)
 			s.keep(label, route, req, reply, err)
 			nc := calls[c.index]
 			read := rbdJournalTrimRead{Label: label, Object: s.journalHeader, Method: c.method, InputHex: hex.EncodeToString(c.input), Number: -1, NativeExists: true, Code: reply.Code}
-			var server *osd.OSDError
+			var server *osd.Error
 			if errors.As(err, &server) {
 				read.Code = server.Code
 			}
@@ -439,12 +439,12 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 		}
 		for _, no := range objects {
 			route := s.route(t, no.Object)
-			req := s.request(route, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: 256 << 10})
+			req := s.request(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: 256 << 10})
 			reply, err := conn.Request(ctx, req)
 			label := fmt.Sprintf("%s_read_journal_object_%d", stage, no.Number)
 			s.keep(label, route, req, reply, err)
 			read := rbdJournalTrimRead{Label: label, Object: no.Object, Number: int(no.Number), NativeExists: no.Exists, Code: reply.Code}
-			var server *osd.OSDError
+			var server *osd.Error
 			if errors.As(err, &server) {
 				read.Code = server.Code
 			}
@@ -487,7 +487,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 		route := s.route(t, s.journalHeader)
 		req := s.request(route)
 		req.Operations = nil
-		nt, reply, err := conn.NotifyObject(ctx, req, nil, osd.OSDWatchOptions{TimeoutSeconds: 5})
+		nt, reply, err := conn.NotifyObject(ctx, req, nil, osd.WatchOptions{TimeoutSeconds: 5})
 		s.keep(label, route, req, reply, err)
 		if err != nil {
 			t.Fatal("Go journal header notify", label, err)
@@ -496,7 +496,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		completion, err := nt.Next(wait)
-		if err != nil || completion.Opcode != osd.OSDWatchCompletion || completion.ReturnCode != 0 || len(completion.Missed) != 0 {
+		if err != nil || completion.Opcode != osd.WatchCompletion || completion.ReturnCode != 0 || len(completion.Missed) != 0 {
 			t.Fatal("Go journal header notify completion", label, err)
 		}
 		x.Notified = true
@@ -512,7 +512,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	x.ProducerTag = imageClient.Positions[0].Tag
 	s.judge(t, "produced")
 	x.CommitPositions = rbdJournalCommitPosition(nil, producerEntries(goEntries), rbdJournalSplay)
-	_, commit := call(t, "client_commit", "client_commit", osd.OSDCallWrite, append(rbdString(s.plan.GoClient), rbdJournalPositionsEncode(x.CommitPositions)...))
+	_, commit := call(t, "client_commit", "client_commit", osd.CallWrite, append(rbdString(s.plan.GoClient), rbdJournalPositionsEncode(x.CommitPositions)...))
 	x.Commit = &commit
 	if commit.Class != "applied" || commit.Code != 0 {
 		t.Fatal("Go journal client commit", commit.Error)
@@ -532,7 +532,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 	// The disconnected client commits the position after the entries its own
 	// reads of the second batch found.
 	x.LatePositions = rbdJournalCommitPosition(x.CommitPositions, producerEntries(goEntries), rbdJournalSplay)
-	_, late := call(t, "client_commit_disconnected", "client_commit", osd.OSDCallWrite, append(rbdString(s.plan.GoClient), rbdJournalPositionsEncode(x.LatePositions)...))
+	_, late := call(t, "client_commit_disconnected", "client_commit", osd.CallWrite, append(rbdString(s.plan.GoClient), rbdJournalPositionsEncode(x.LatePositions)...))
 	x.LateCommit = &late
 	x.LateRecord = readClient(t, "get_client_disconnected")
 	s.done("committed_disconnected")

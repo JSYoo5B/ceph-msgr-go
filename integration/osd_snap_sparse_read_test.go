@@ -78,14 +78,14 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	t.Logf("allocated self-managed snaps %d and %d", s1, s2)
 
 	type step struct {
-		Name   string        `json:"name"`
-		Native any           `json:"native,omitempty"`
-		Go     *osd.OSDReply `json:"go_reply,omitempty"`
-		Object string        `json:"object,omitempty"`
-		Snap   uint64        `json:"snap"`
-		Offset uint64        `json:"offset"`
-		Length uint64        `json:"length"`
-		Store  string        `json:"store,omitempty"`
+		Name   string     `json:"name"`
+		Native any        `json:"native,omitempty"`
+		Go     *osd.Reply `json:"go_reply,omitempty"`
+		Object string     `json:"object,omitempty"`
+		Snap   uint64     `json:"snap"`
+		Offset uint64     `json:"offset"`
+		Length uint64     `json:"length"`
+		Store  string     `json:"store,omitempty"`
 	}
 	var evidence []step
 	defer func() {
@@ -166,7 +166,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	}
 
 	routes := map[string]osdFixtureOracle{}
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -226,7 +226,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := sparseReadOracleAt(t, ctx, tc.object, tc.offset, tc.length, tc.snap)
-			op := osd.OSDOperation{Code: osd.OSDSparseRead, Offset: tc.offset, Length: tc.length, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: 1 << 17}}
+			op := osd.Operation{Code: osd.SparseRead, Offset: tc.offset, Length: tc.length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 1 << 17}}
 			route := routes[tc.object]
 			req := osdObjectRequest(route, op)
 			req.ReadSnapshot = tc.snap
@@ -237,7 +237,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 				t.Fatalf("reply identity differs: %+v", reply)
 			}
 			if native.Code < 0 {
-				var server *osd.OSDError
+				var server *osd.Error
 				if exists || !errors.As(err, &server) || server.Code != native.Code || reply.Code != native.Code || len(reply.RawData) != 0 {
 					t.Fatal("native snapshot SPARSE_READ error differs", native.Code, reply.Code, err, exists)
 				}
@@ -272,7 +272,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 			}
 			// The same range by READ at the same snap: the product's
 			// characterized snapshot READ returns the zero-filled bytes.
-			readReq := osdObjectRequest(route, osd.OSDOperation{Code: osd.OSDRead, Offset: tc.offset, Length: tc.length})
+			readReq := osdObjectRequest(route, osd.Operation{Code: osd.Read, Offset: tc.offset, Length: tc.length})
 			readReq.ReadSnapshot = tc.snap
 			readReply, err := connections[route.ID].Request(ctx, readReq)
 			if err != nil || !bytes.Equal(readReply.Operations[0].Data, want) || readReply.UserVersion != reply.UserVersion {

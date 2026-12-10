@@ -48,10 +48,10 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	version := ceph.Command{JSON: []byte(`{"prefix":"version"}`)}
-	pg := osd.OSDCommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: base.ID, MapEpoch: base.Epoch}
+	pg := osd.CommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: base.ID, MapEpoch: base.Epoch}
 	query := ceph.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"query","pgid":%q}`, base.PGID))}
 	forms := []string{"Command", "PGCommand"}
-	call := func(ctx context.Context, o *osd.OSDConnection, form string) (osd.OSDCommandResult, error) {
+	call := func(ctx context.Context, o *osd.Connection, form string) (osd.CommandResult, error) {
 		if form == "PGCommand" {
 			return o.PGCommand(ctx, pg, query)
 		}
@@ -60,7 +60,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	// The commands of the unaware side are padded, so that their one local
 	// write is told apart from acknowledgements without decoding a frame.
 	// A little over 8 KiB fits the socket buffer of a peer that is gone.
-	padded := func(ctx context.Context, o *osd.OSDConnection, form string) (osd.OSDCommandResult, error) {
+	padded := func(ctx context.Context, o *osd.Connection, form string) (osd.CommandResult, error) {
 		padding := strings.Repeat(" ", 8<<10)
 		if form == "PGCommand" {
 			return o.PGCommand(ctx, pg, ceph.Command{JSON: append(append([]byte(nil), query.JSON...), padding...)})
@@ -78,7 +78,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	// single command) parks every read from before the kill.
 	type side struct {
 		hold   *commandHold
-		handle *osd.OSDConnection
+		handle *osd.Connection
 	}
 	open := func(configure func(*control.Options)) side {
 		t.Helper()
@@ -153,7 +153,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	}
 	for _, form := range forms {
 		type outcome struct {
-			result osd.OSDCommandResult
+			result osd.CommandResult
 			err    error
 		}
 		hold := unaware[form].hold
@@ -219,7 +219,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer probe.Close()
-	if handle, err := osd.OpenOSD(ctx, probe, osd.OSDTarget{ID: base.ID, Address: base.Address}); err == nil {
+	if handle, err := osd.Open(ctx, probe, osd.Target{ID: base.ID, Address: base.Address}); err == nil {
 		handle.Close()
 		t.Fatal("the target of the killed incarnation was admitted by the restarted OSD")
 	} else if !refusedBeforeSubmission(err) {
@@ -229,13 +229,13 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		dials, _, _ := stale.counts()
 		t.Logf("the target of the killed incarnation %s (restarted at %s, same endpoint %v, connections %d): refused: %v", base.Address, fresh.Address, sameEndpoint, dials, err)
 	}
-	if handle, err := osd.OpenOSD(ctx, probe, osd.OSDTarget{ID: fresh.ID, Address: fresh.Address}); err != nil {
+	if handle, err := osd.Open(ctx, probe, osd.Target{ID: fresh.ID, Address: fresh.Address}); err != nil {
 		t.Fatal("the restarted incarnation's target did not open after the stale refusal", err)
 	} else if result, err := handle.Command(ctx, version); err != nil || string(result.Data) != string(first.Data) {
 		t.Fatal("the restarted incarnation's target did not answer", err)
 	}
 	// The old handles stay failed after the restart.
-	for _, handle := range []*osd.OSDConnection{ended.handle, unaware["Command"].handle} {
+	for _, handle := range []*osd.Connection{ended.handle, unaware["Command"].handle} {
 		if result, err := handle.Command(ctx, version); !knownUnsent(result.Result, err) {
 			t.Fatal("an old connection silently recovered", err)
 		}
@@ -277,7 +277,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		}
 		bench := ceph.Command{JSON: []byte(`{"prefix":"bench","count":1073741824,"size":4096,"object_size":4194304,"object_num":1}`)}
 		type outcome struct {
-			result osd.OSDCommandResult
+			result osd.CommandResult
 			err    error
 		}
 		done := make(chan outcome, 1)

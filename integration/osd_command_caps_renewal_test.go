@@ -64,8 +64,8 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	target := osd.OSDTarget{ID: base.ID, Address: base.Address}
-	version := func(o *osd.OSDConnection) int32 {
+	target := osd.Target{ID: base.ID, Address: base.Address}
+	version := func(o *osd.Connection) int32 {
 		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		var command *ceph.CommandError
 		var unknown *messenger.OutcomeUnknownError
@@ -74,7 +74,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		}
 		return result.Code
 	}
-	held, err := osd.OpenOSD(ctx, client, target)
+	held, err := osd.Open(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	}
 	heldAfter := version(held)
 	held.Close()
-	reopened, err := osd.OpenOSD(ctx, client, target)
+	reopened, err := osd.Open(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}

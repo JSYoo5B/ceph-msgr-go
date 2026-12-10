@@ -13,7 +13,7 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-func writeSameSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {
+func writeSameSyntheticReply(t *testing.T, input Request, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
 	var m message.Message
@@ -26,7 +26,7 @@ func writeSameSyntheticReply(t *testing.T, input OSDRequest, results []int32, ag
 	// length, independent of extent truncate fields and output payload length.
 	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	for i, op := range input.Operations {
-		if op.Code == OSDWriteSame {
+		if op.Code == WriteSame {
 			binary.LittleEndian.PutUint64(m.Front[start+38*i+22:], uint64(len(op.Data)))
 		}
 	}
@@ -43,33 +43,33 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 		edit      func(*message.Message)
 		invalid   bool
 	}{
-		{name: "committed", results: []int32{0}, flags: OSDReplyOnDisk},
+		{name: "committed", results: []int32{0}, flags: ReplyOnDisk},
 		{name: "known refusal", aggregate: -27, results: []int32{-27}},
-		{name: "FAILOK with following append", results: []int32{-27, 0}, flags: OSDReplyOnDisk, failok: true},
-		{name: "ACK alone", results: []int32{0}, flags: OSDReplyAck, invalid: true},
-		{name: "unmasked per-op error", results: []int32{-27}, flags: OSDReplyOnDisk, invalid: true},
-		{name: "changed pattern echo", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[84:], 2) }},
-		{name: "changed logical extent", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:], 3) }},
-		{name: "nonzero padding", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[92] = 1 }},
+		{name: "FAILOK with following append", results: []int32{-27, 0}, flags: ReplyOnDisk, failok: true},
+		{name: "ACK alone", results: []int32{0}, flags: ReplyAck, invalid: true},
+		{name: "unmasked per-op error", results: []int32{-27}, flags: ReplyOnDisk, invalid: true},
+		{name: "changed pattern echo", results: []int32{0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[84:], 2) }},
+		{name: "changed logical extent", results: []int32{0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:], 3) }},
+		{name: "nonzero padding", results: []int32{0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[92] = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
 			input.ClientIncarnation = 19
-			input.Operations = []OSDOperation{{Code: OSDWriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}}
+			input.Operations = []Operation{{Code: WriteSame, Offset: 17, Length: 12, Data: []byte{0, 255, 'x'}}}
 			if tc.failok {
-				input.Operations[0].Flags = OSDFailOK
-				input.Operations = append(input.Operations, OSDOperation{Code: OSDAppend, Length: 1, Data: []byte{9}})
+				input.Operations[0].Flags = FailOK
+				input.Operations = append(input.Operations, Operation{Code: Append, Length: 1, Data: []byte{9}})
 			}
 			type result struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			done := make(chan result, 1)
@@ -92,7 +92,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 			}
 			got := <-done
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			if tc.invalid {
 				if !errors.As(got.e, &unknown) {
 					t.Fatal("contradictory receipt was accepted", got.e)
@@ -127,15 +127,15 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 		_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 		input := backoffTransportRequest()
 		input.Placement.Primary = o.target.ID
-		input.Operations = []OSDOperation{{Code: OSDWriteSame, Offset: 2, Length: 8, Data: []byte{0, 255}}}
+		input.Operations = []Operation{{Code: WriteSame, Offset: 2, Length: 8, Data: []byte{0, 255}}}
 		type result struct {
-			r OSDReply
+			r Reply
 			e error
 		}
 		done := make(chan result, 1)
 		go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 		sent := peer.next(t)
-		reply := writeSameSyntheticReply(t, input, []int32{0}, 0, OSDReplyOnDisk, true)
+		reply := writeSameSyntheticReply(t, input, []int32{0}, 0, ReplyOnDisk, true)
 		reply.Transaction = sent.Transaction
 		if err := osdMapsWrite(peer, reply); err != nil {
 			t.Fatal(err)
@@ -147,17 +147,17 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 	})
 	t.Run("sent cancellation", func(t *testing.T) {
 		c, peers, _ := osdTestClient(t)
-		o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		peer := <-peers
 		input := osdValidationRequest()
-		input.Operations = []OSDOperation{{Code: OSDWriteSame, Length: 8, Data: []byte{0, 255}}}
+		input.Operations = []Operation{{Code: WriteSame, Length: 8, Data: []byte{0, 255}}}
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		type result struct {
-			r OSDReply
+			r Reply
 			e error
 		}
 		done := make(chan result, 1)
@@ -180,17 +180,17 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 
 func TestOSDWriteSameRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	for _, ops := range [][]OSDOperation{{{Code: OSDWriteSame}}, {{Code: OSDWriteSame, Length: 3, Data: []byte{1, 2}}}, {{Code: OSDWriteSame, Length: 6, Data: []byte{1}}, {Code: OSDRead, Length: 6}}, {{Code: OSDWriteSame, Length: ^uint64(0), Data: []byte{1}}}} {
+	for _, ops := range [][]Operation{{{Code: WriteSame}}, {{Code: WriteSame, Length: 3, Data: []byte{1, 2}}}, {{Code: WriteSame, Length: 6, Data: []byte{1}}, {Code: Read, Length: 6}}, {{Code: WriteSame, Length: ^uint64(0), Data: []byte{1}}}} {
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || before != refOf(c).osdConns().next.Load() {
+		if err == nil || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
 			t.Fatal("invalid writesame allocated submission", reply, err)
 		}
 	}

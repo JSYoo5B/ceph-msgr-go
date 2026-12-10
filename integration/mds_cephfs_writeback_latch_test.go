@@ -154,7 +154,7 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	h.a.mu.Lock()
 	c, dirty := h.a.caps[cephfsLatchTestIno], h.a.dirty[cephfsLatchTestIno]
 	dirty.Dirty = cephCapFileWR
-	snapErr := h.a.queueCapSnapLocked(c, dirty, osd.OSDSnapContext{Sequence: 1})
+	snapErr := h.a.queueCapSnapLocked(c, dirty, osd.SnapContext{Sequence: 1})
 	dirty.Dirty = 0
 	h.a.mu.Unlock()
 	if snapErr == nil {

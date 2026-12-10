@@ -35,11 +35,11 @@ func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 	conn := mutationConnection(t, c, ctx, route)
 	defer conn.Close()
 
-	op := func(o osd.OSDOperation) osd.OSDReply {
+	op := func(o osd.Operation) osd.Reply {
 		t.Helper()
 		req := pools.request(route, o)
-		if o.Code != osd.OSDIsdirty {
-			req.ModificationTime = osd.OSDTime{Seconds: 1700008000}
+		if o.Code != osd.Isdirty {
+			req.ModificationTime = osd.Time{Seconds: 1700008000}
 		}
 		reply, err := conn.Request(ctx, req)
 		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
@@ -48,15 +48,15 @@ func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 		return reply
 	}
 	isDirty := func() bool {
-		r := op(osd.OSDOperation{Code: osd.OSDIsdirty})
+		r := op(osd.Operation{Code: osd.Isdirty})
 		if r.Operations[0].PayloadLength != 1 {
 			t.Fatalf("ISDIRTY output length %d, want 1", r.Operations[0].PayloadLength)
 		}
 		return r.Operations[0].Dirty
 	}
 	undirty := func() {
-		r := op(osd.OSDOperation{Code: osd.OSDUndirty})
-		if r.Flags&osd.OSDReplyOnDisk == 0 {
+		r := op(osd.Operation{Code: osd.Undirty})
+		if r.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("UNDIRTY lacks ONDISK completion")
 		}
 	}
@@ -75,7 +75,7 @@ func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 	}
 	// A Go write re-dirties it; UNDIRTY clears it again.
 	rewrite := []byte("rewritten by the Go client")
-	op(osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(rewrite)), Data: rewrite})
+	op(osd.Operation{Code: osd.WriteFull, Length: uint64(len(rewrite)), Data: rewrite})
 	if !isDirty() {
 		t.Fatal("object is not dirty after a Go WRITEFULL")
 	}

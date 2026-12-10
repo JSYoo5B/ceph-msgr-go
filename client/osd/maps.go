@@ -11,33 +11,33 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// ErrOSDMapOverflow fails an OSD session whose unread map queue exceeded its
+// ErrMapOverflow fails an OSD session whose unread map queue exceeded its
 // byte or batch limit. Accepted batches remain readable; none are coalesced.
-var ErrOSDMapOverflow = errors.New("ceph: OSD map queue exceeded")
+var ErrMapOverflow = errors.New("ceph: OSD map queue exceeded")
 
-// OSDMapBlob preserves one encoded full map or incremental update. Data is
+// MapBlob preserves one encoded full map or incremental update. Data is
 // opaque: the caller's map layer must decode and validate it before use.
-type OSDMapBlob struct {
+type MapBlob struct {
 	Epoch uint32
 	Data  []byte
 }
 
-// OSDMapBatch preserves a MOSDMap publication from an authenticated MON or OSD.
+// MapBatch preserves a MOSDMap publication from an authenticated MON or OSD.
 // OldestMap and NewestMap are the server's advertised trim/latest epochs,
 // which can extend beyond the included blobs; both are absent (zero) in v1.
 // They do not describe a map applied by this library. Each slice belongs to the
 // caller; blob Data slices are views into RawFront's complete envelope.
 // No map is applied here.
-type OSDMapBatch struct {
+type MapBatch struct {
 	FSID                      ceph.FSID
 	Version, CompatVersion    uint16
 	OldestMap, NewestMap      uint32
-	FullMaps, IncrementalMaps []OSDMapBlob
+	FullMaps, IncrementalMaps []MapBlob
 	RawFront                  []byte
 }
 
 type queuedOSDMap struct {
-	batch OSDMapBatch
+	batch MapBatch
 	bytes uint64
 }
 
@@ -50,10 +50,10 @@ type queuedOSDMap struct {
 // Concurrent calls each receive a batch at most once. ctx cancels only this
 // wait, and an already canceled context consumes nothing. Accepted batches
 // drain before the stable terminal cause of a failed or closed connection.
-func (o *OSDConnection) NextMap(ctx context.Context) (OSDMapBatch, error) {
+func (o *Connection) NextMap(ctx context.Context) (MapBatch, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return OSDMapBatch{}, err
+			return MapBatch{}, err
 		}
 		c := o.client
 		c.core.Mu.Lock()
@@ -68,7 +68,7 @@ func (o *OSDConnection) NextMap(ctx context.Context) (OSDMapBatch, error) {
 		terminal, changed, s := o.mapTerminal, o.mapChanged, o.session
 		c.core.Mu.Unlock()
 		if terminal != nil {
-			return OSDMapBatch{}, terminal
+			return MapBatch{}, terminal
 		}
 		// Session.Err is inspected outside the client lock. Fail publishes
 		// its cause before potentially delayed connection cleanup/onClose.
@@ -95,35 +95,35 @@ func (o *OSDConnection) NextMap(ctx context.Context) (OSDMapBatch, error) {
 		case <-done:
 		case <-baseDone:
 		case <-ctx.Done():
-			return OSDMapBatch{}, ctx.Err()
+			return MapBatch{}, ctx.Err()
 		}
 	}
 }
 
-func (o *OSDConnection) signalMapsLocked() {
+func (o *Connection) signalMapsLocked() {
 	close(o.mapChanged)
 	o.mapChanged = make(chan struct{})
 }
 
-func (o *OSDConnection) stopMapsLocked(err error) {
+func (o *Connection) stopMapsLocked(err error) {
 	if o.mapTerminal == nil {
 		o.mapTerminal = err
 		o.signalMapsLocked()
 	}
 }
 
-func (o *OSDConnection) stopMaps(err error) {
+func (o *Connection) stopMaps(err error) {
 	o.client.core.Mu.Lock()
 	o.stopMapsLocked(err)
 	o.client.core.Mu.Unlock()
 }
 
-func (o *OSDConnection) acceptsMapLocked(source *messenger.Session) bool {
+func (o *Connection) acceptsMapLocked(source *messenger.Session) bool {
 	c := o.client
 	return !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && o.mapTerminal == nil && c.core.Auth.GlobalID == o.globalID
 }
 
-func (o *OSDConnection) handleMap(source *messenger.Session, m message.Message) error {
+func (o *Connection) handleMap(source *messenger.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	accept, fsid := o.acceptsMapLocked(source), c.core.FSID
@@ -154,7 +154,7 @@ func (o *OSDConnection) handleMap(source *messenger.Session, m message.Message) 
 		return err
 	}
 	if len(o.mapQueue) >= 64 || size > uint64(c.options.MaxBufferedOSDMapBytes)-o.mapBytes {
-		return ErrOSDMapOverflow
+		return ErrMapOverflow
 	}
 	o.mapQueue = append(o.mapQueue, queuedOSDMap{batch: batch, bytes: size})
 	o.mapBytes += size
@@ -162,21 +162,21 @@ func (o *OSDConnection) handleMap(source *messenger.Session, m message.Message) 
 	return nil
 }
 
-func publicOSDMapBatch(m message.Message, decoded maps.OSDMessage) OSDMapBatch {
-	return OSDMapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
+func publicOSDMapBatch(m message.Message, decoded maps.OSDMessage) MapBatch {
+	return MapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
 }
 
-func osdMapBatchBytes(batch OSDMapBatch) uint64 {
+func osdMapBatchBytes(batch MapBatch) uint64 {
 	return 512 + uint64(len(batch.RawFront)) + 64*uint64(len(batch.FullMaps)+len(batch.IncrementalMaps))
 }
 
-func publicOSDMapBlobs(blobs []maps.OSDBlob) []OSDMapBlob {
+func publicOSDMapBlobs(blobs []maps.OSDBlob) []MapBlob {
 	if len(blobs) == 0 {
 		return nil
 	}
-	result := make([]OSDMapBlob, len(blobs))
+	result := make([]MapBlob, len(blobs))
 	for i, blob := range blobs {
-		result[i] = OSDMapBlob{Epoch: blob.Epoch, Data: blob.Data}
+		result[i] = MapBlob{Epoch: blob.Epoch, Data: blob.Data}
 	}
 	return result
 }

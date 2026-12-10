@@ -10,11 +10,11 @@ import (
 
 func TestOSDErasurePlacementSendsTheShard(t *testing.T) {
 	_, o, peer, ctx, _ := replyV8ProfileOpen(t)
-	send := func(p OSDPlacement) byte {
+	send := func(p Placement) byte {
 		t.Helper()
 		input := backoffTransportRequest()
 		input.Placement = &p
-		input.Operations = []OSDOperation{{Code: OSDStat}}
+		input.Operations = []Operation{{Code: Stat}}
 		go o.Request(ctx, input)
 		m := peer.next(t)
 		// spg_t opens the v8 front: 6-byte struct header, pg_t (17), then shard.
@@ -32,7 +32,7 @@ func TestOSDErasurePlacementSendsTheShard(t *testing.T) {
 	}
 	// k=2,m=1 optimized with pg_temp: actual shard 2 travels as 1, which the
 	// OSD maps back to 2 for a client without SERVER_TENTACLE.
-	erasure.PrimaryFirst = &OSDPrimaryFirst{PoolSize: 3, NonprimaryShards: 1}
+	erasure.PrimaryFirst = &PrimaryFirst{PoolSize: 3, NonprimaryShards: 1}
 	if got := send(erasure); got != 1 {
 		t.Fatal("primary-first placement did not send the pre-Tentacle shard", got)
 	}
@@ -47,12 +47,12 @@ func TestOSDErasurePlacementSendsTheShard(t *testing.T) {
 // every mapping is a permutation that keeps shard 0.
 func TestOSDPrimaryFirstShard(t *testing.T) {
 	for _, tc := range []struct {
-		f    OSDPrimaryFirst
+		f    PrimaryFirst
 		want []uint8
 	}{
-		{OSDPrimaryFirst{PoolSize: 6, NonprimaryShards: 3}, []uint8{0, 3, 4, 5, 1, 2}},
-		{OSDPrimaryFirst{PoolSize: 3, NonprimaryShards: 1}, []uint8{0, 2, 1}},
-		{OSDPrimaryFirst{PoolSize: 3, NonprimaryShards: 0}, []uint8{0, 1, 2}},
+		{PrimaryFirst{PoolSize: 6, NonprimaryShards: 3}, []uint8{0, 3, 4, 5, 1, 2}},
+		{PrimaryFirst{PoolSize: 3, NonprimaryShards: 1}, []uint8{0, 2, 1}},
+		{PrimaryFirst{PoolSize: 3, NonprimaryShards: 0}, []uint8{0, 1, 2}},
 	} {
 		for shard, want := range tc.want {
 			if got := primaryFirstShard(uint8(shard), &tc.f); got != want {
@@ -83,7 +83,7 @@ func TestOSDPrimaryFirstNumericDomain(t *testing.T) {
 			for shard := 1; shard <= nonprimary; shard++ {
 				order = append(order, shard)
 			}
-			facts := &OSDPrimaryFirst{PoolSize: uint8(size), NonprimaryShards: uint8(nonprimary)}
+			facts := &PrimaryFirst{PoolSize: uint8(size), NonprimaryShards: uint8(nonprimary)}
 			seen := make([]bool, size)
 			for position, actual := range order {
 				if !validShardPlacement(true, uint8(actual), facts) {
@@ -106,19 +106,19 @@ func TestOSDPrimaryFirstNumericDomain(t *testing.T) {
 				t.Fatalf("%+v: out-of-pool shard %d accepted", facts, size)
 			}
 			// The caller's placement keeps its actual shard (no in-place edit).
-			placement := OSDPlacement{Erasure: true, Shard: uint8(size - 1), PrimaryFirst: facts}
+			placement := Placement{Erasure: true, Shard: uint8(size - 1), PrimaryFirst: facts}
 			wire := placement.wireShard()
 			if placement.Shard != uint8(size-1) || int(wire) != slices.Index(order, size-1) {
 				t.Fatal("wire numbering modified the actual shard or differs from the reference", wire)
 			}
 			pairs++
 		}
-		if validShardPlacement(true, 0, &OSDPrimaryFirst{PoolSize: uint8(size), NonprimaryShards: uint8(size)}) {
+		if validShardPlacement(true, 0, &PrimaryFirst{PoolSize: uint8(size), NonprimaryShards: uint8(size)}) {
 			t.Fatalf("nonprimary count equal to pool size %d accepted", size)
 		}
 	}
 	for _, size := range []int{0, 1, 129, 255} {
-		if validShardPlacement(true, 0, &OSDPrimaryFirst{PoolSize: uint8(size)}) {
+		if validShardPlacement(true, 0, &PrimaryFirst{PoolSize: uint8(size)}) {
 			t.Fatalf("pool size %d outside 2..128 accepted", size)
 		}
 	}
@@ -129,23 +129,23 @@ func TestOSDPrimaryFirstNumericDomain(t *testing.T) {
 
 func TestOSDErasurePlacementRefusesMeaninglessShards(t *testing.T) {
 	_, o, _, ctx, _ := replyV8ProfileOpen(t)
-	for name, edit := range map[string]func(*OSDPlacement){
-		"shard without erasure": func(p *OSDPlacement) { p.Shard = 1 },
-		"shard above int8":      func(p *OSDPlacement) { p.Erasure, p.Shard = true, 128 },
-		"primary-first without erasure": func(p *OSDPlacement) {
-			p.PrimaryFirst = &OSDPrimaryFirst{PoolSize: 3, NonprimaryShards: 1}
+	for name, edit := range map[string]func(*Placement){
+		"shard without erasure": func(p *Placement) { p.Shard = 1 },
+		"shard above int8":      func(p *Placement) { p.Erasure, p.Shard = true, 128 },
+		"primary-first without erasure": func(p *Placement) {
+			p.PrimaryFirst = &PrimaryFirst{PoolSize: 3, NonprimaryShards: 1}
 		},
-		"shard beyond the pool": func(p *OSDPlacement) {
-			p.Erasure, p.Shard, p.PrimaryFirst = true, 3, &OSDPrimaryFirst{PoolSize: 3, NonprimaryShards: 1}
+		"shard beyond the pool": func(p *Placement) {
+			p.Erasure, p.Shard, p.PrimaryFirst = true, 3, &PrimaryFirst{PoolSize: 3, NonprimaryShards: 1}
 		},
-		"all shards nonprimary": func(p *OSDPlacement) {
-			p.Erasure, p.PrimaryFirst = true, &OSDPrimaryFirst{PoolSize: 3, NonprimaryShards: 3}
+		"all shards nonprimary": func(p *Placement) {
+			p.Erasure, p.PrimaryFirst = true, &PrimaryFirst{PoolSize: 3, NonprimaryShards: 3}
 		},
 	} {
 		input := backoffTransportRequest()
 		input.Placement.Primary = o.target.ID
 		edit(input.Placement)
-		input.Operations = []OSDOperation{{Code: OSDStat}}
+		input.Operations = []Operation{{Code: Stat}}
 		if _, err := o.Request(ctx, input); !errors.Is(err, osdproto.ErrRequest) {
 			t.Fatal("meaningless shard accepted", name, err)
 		}

@@ -29,34 +29,34 @@ import (
 // authentication.
 func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 	// Deliberately unsorted; the native request received a std::map.
-	compare := OSDOperation{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: []OSDOmapAssertion{
-		{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: OSDOmapGreater},
-		{Key: "z", Value: []byte("Z"), Comparison: OSDOmapEqual},
-		{Key: "\x00", Value: []byte{0x80}, Comparison: OSDOmapLess},
-		{Key: "", Comparison: OSDOmapEqual},
+	compare := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: []OmapAssertion{
+		{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: OmapGreater},
+		{Key: "z", Value: []byte("Z"), Comparison: OmapEqual},
+		{Key: "\x00", Value: []byte{0x80}, Comparison: OmapLess},
+		{Key: "", Comparison: OmapEqual},
 	}}}
-	set := OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k", Value: []byte("v")}}}}
-	failOKCompare := OSDOperation{Code: OSDCompareOmap, Flags: OSDFailOK, Omap: OSDOmapInput{Assertions: []OSDOmapAssertion{{Key: "k", Value: []byte("x"), Comparison: OSDOmapEqual}}}}
-	missing := OSDOperation{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: []OSDOmapAssertion{{Key: "k", Comparison: OSDOmapEqual}}}}
+	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}
+	failOKCompare := Operation{Code: CompareOmap, Flags: FailOK, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: OmapEqual}}}}
+	missing := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Comparison: OmapEqual}}}}
 	read, write := uint64(osdproto.FlagRead), uint64(osdproto.FlagWrite)
 	returnVec := uint64(osdproto.FlagReturnVec)
 	for _, tc := range []struct {
 		fixture            string
-		ops                []OSDOperation
+		ops                []Operation
 		flags              uint64
 		code               int32
 		results            []int32
 		lengths            []uint64
 		matchNativeRequest bool
 	}{
-		{fixture: "omap-cmp-native-reply-v6-success", matchNativeRequest: true, ops: []OSDOperation{compare, set},
-			flags: OSDReplyOnDisk | read | write | returnVec, results: []int32{0, 0}, lengths: []uint64{62, 14}},
-		{fixture: "omap-cmp-native-reply-v6-canceled", ops: []OSDOperation{compare, set},
-			flags: OSDReplyAck | OSDReplyOnDisk | read | write | returnVec, code: -125, results: []int32{-125, 0}, lengths: []uint64{62, 14}},
-		{fixture: "omap-cmp-native-reply-v6-failok", ops: []OSDOperation{failOKCompare, set},
-			flags: OSDReplyOnDisk | read | write | returnVec, results: []int32{-125, 0}, lengths: []uint64{18, 14}},
-		{fixture: "omap-cmp-native-reply-v6-enoent", ops: []OSDOperation{missing},
-			flags: OSDReplyAck | OSDReplyOnDisk | read | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}},
+		{fixture: "omap-cmp-native-reply-v6-success", matchNativeRequest: true, ops: []Operation{compare, set},
+			flags: ReplyOnDisk | read | write | returnVec, results: []int32{0, 0}, lengths: []uint64{62, 14}},
+		{fixture: "omap-cmp-native-reply-v6-canceled", ops: []Operation{compare, set},
+			flags: ReplyAck | ReplyOnDisk | read | write | returnVec, code: -125, results: []int32{-125, 0}, lengths: []uint64{62, 14}},
+		{fixture: "omap-cmp-native-reply-v6-failok", ops: []Operation{failOKCompare, set},
+			flags: ReplyOnDisk | read | write | returnVec, results: []int32{-125, 0}, lengths: []uint64{18, 14}},
+		{fixture: "omap-cmp-native-reply-v6-enoent", ops: []Operation{missing},
+			flags: ReplyAck | ReplyOnDisk | read | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
@@ -73,18 +73,18 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-				Object: OSDObject{Pool: 7, Name: "omap-cmp-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11,
+				Object: Object{Pool: 7, Name: "omap-cmp-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			if tc.flags&write != 0 {
-				input.ModificationTime = OSDTime{Seconds: 1700000000, Nanoseconds: 5}
+				input.ModificationTime = Time{Seconds: 1700000000, Nanoseconds: 5}
 			}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -104,7 +104,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 				t.Fatal("fresh native payload left public request pending", ctx.Err())
 			}
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			if tc.code < 0 {
 				// A known server refusal is not an uncertain outcome.
 				if !errors.As(got.err, &server) || server.Code != tc.code || errors.As(got.err, &unknown) {
@@ -113,15 +113,15 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			} else if got.err != nil {
 				t.Fatal("native OMAP comparison reply rejected", got.err)
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != tc.code || got.reply.Object != input.Object.Name ||
-				got.reply.PG != (OSDPG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags != tc.flags || got.reply.MapEpoch != 11 || got.reply.UserVersion != 19 ||
+				got.reply.PG != (PG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags != tc.flags || got.reply.MapEpoch != 11 || got.reply.UserVersion != 19 ||
 				!bytes.Equal(got.reply.RawFront, front) || len(got.reply.RawData) != 0 || len(got.reply.Operations) != len(tc.ops) {
 				t.Fatal("native OMAP comparison identity, completion flags or raw payload changed", got.reply)
 			}
 			for i, result := range got.reply.Operations {
 				if result.Code != tc.ops[i].Code || result.Flags != uint32(tc.ops[i].Flags) || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
-					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (OSDXattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
+					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
 					t.Fatal("native per-op result or echoed comparison input union changed", i, result)
 				}
 			}

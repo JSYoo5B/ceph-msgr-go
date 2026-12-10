@@ -17,7 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func nativeReplyV8Connection(profile control.OSDProfile) *OSDConnection {
+func nativeReplyV8Connection(profile control.OSDProfile) *Connection {
 	// The fixed request/placement/backoff capabilities are separate from the
 	// newly selected reply encoding. No MON admission features are included.
 	features := policy.Features | 1<<8 | 1<<9
@@ -27,7 +27,7 @@ func nativeReplyV8Connection(profile control.OSDProfile) *OSDConnection {
 	if profile == control.OSDProfileReplicatedPGReplyV8 {
 		features |= 1 << 58
 	}
-	return &OSDConnection{client: &clientRef{options: &control.Options{OSDProfile: profile, MaxFrameSize: wire.DefaultLimit}, core: &client.Core{}}, features: features}
+	return &Connection{client: &clientRef{options: &control.Options{OSDProfile: profile, MaxFrameSize: wire.DefaultLimit}, core: &client.Core{}}, features: features}
 }
 
 func nativeReplyV8Message(t *testing.T, name string) message.Message {
@@ -65,22 +65,22 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 			o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)
 			r, err := o.decodeReply(m)
 			if tc.redirect {
-				if !errors.Is(err, ErrOSDRedirect) {
+				if !errors.Is(err, ErrRedirect) {
 					t.Fatal("native conditional redirect lost its error", err)
 				}
 			} else if err != nil {
 				t.Fatal(err)
 			}
 			got := publicOSDReply(r)
-			want := OSDReply{
-				Object: "reply-v8-codec", PG: OSDPG{Pool: 7, Seed: 0x44},
+			want := Reply{
+				Object: "reply-v8-codec", PG: PG{Pool: 7, Seed: 0x44},
 				Flags: osdproto.FlagRead | osdproto.FlagReturnVec | osdproto.FlagAck | osdproto.FlagOnDisk,
 				Code:  tc.code, MapEpoch: 12, UserVersion: 13,
-				LegacyVersion: OSDVersion{Epoch: 8, Version: 13}, ReplayVersion: OSDVersion{Epoch: 8, Version: 91},
-				Redirect: OSDRedirect{Pool: -1, Hash: -1}, RawFront: front, RawData: data,
-				Operations: []OSDOperationResult{
-					{Code: OSDStat, Result: tc.code, Data: []byte{}},
-					{Code: OSDRead, Offset: 2, Length: 5, Data: []byte{}},
+				LegacyVersion: Version{Epoch: 8, Version: 13}, ReplayVersion: Version{Epoch: 8, Version: 91},
+				Redirect: Redirect{Pool: -1, Hash: -1}, RawFront: front, RawData: data,
+				Operations: []OperationResult{
+					{Code: Stat, Result: tc.code, Data: []byte{}},
+					{Code: Read, Offset: 2, Length: 5, Data: []byte{}},
 				},
 			}
 			request := osdproto.Request{Object: "reply-v8-codec", Locator: osdproto.Locator{Pool: 7}, Hash: 0x44,
@@ -93,12 +93,12 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 			}
 			if tc.mutation {
 				want.Flags = osdproto.FlagWrite | osdproto.FlagReturnVec | osdproto.FlagAck
-				want.Operations = []OSDOperationResult{{Code: OSDWriteFull, Length: 3, Data: []byte{}}}
+				want.Operations = []OperationResult{{Code: WriteFull, Length: 3, Data: []byte{}}}
 				request.Operations = []osdproto.Operation{{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("abc")}}
 			}
 			if tc.redirect {
 				want.Operations[0].Result = 0
-				want.Redirect = OSDRedirect{Pool: 9, Key: "redirect-key", Namespace: "redirect-namespace", Hash: -1, Object: "redirect-object", LegacyInstructions: []byte{}}
+				want.Redirect = Redirect{Pool: 9, Key: "redirect-key", Namespace: "redirect-namespace", Hash: -1, Object: "redirect-object", LegacyInstructions: []byte{}}
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("public v8 reply lost native signed status, flags, versions, operation output or redirect\ngot:  %+v\nwant: %+v", got, want)

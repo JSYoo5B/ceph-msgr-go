@@ -28,8 +28,8 @@ func watchSyntheticEvent(opcode uint8, cookie, id uint64, payload, data []byte) 
 	return message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
 }
 
-func watchSyntheticReply(t *testing.T, request message.Message, op OSDOperation, data []byte) message.Message {
-	m := osdXattrSyntheticReply(t, []OSDOperation{op}, [][]byte{data}, []int32{0}, 0, osdproto.FlagOnDisk|osdproto.FlagAck)
+func watchSyntheticReply(t *testing.T, request message.Message, op Operation, data []byte) message.Message {
+	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{0}, 0, osdproto.FlagOnDisk|osdproto.FlagAck)
 	e := wire.Encoder{}
 	osdproto.EncodeWatchUnion(&e, osdproto.Operation{Code: uint16(op.Code), Watch: watchWireInput(op.Watch)})
 	copy(m.Front[68:96], e.Data)
@@ -37,37 +37,37 @@ func watchSyntheticReply(t *testing.T, request message.Message, op OSDOperation,
 	return m
 }
 
-func watchTestRoute() OSDRequest { r := osdValidationRequest(); r.Operations = nil; return r }
+func watchTestRoute() Request { r := osdValidationRequest(); r.Operations = nil; return r }
 
 func TestOSDWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	type opened struct {
-		w *OSDWatch
-		r OSDReply
+		w *Watch
+		r Reply
 		e error
 	}
 	done := make(chan opened, 1)
 	go func() {
-		w, r, e := o.WatchObject(ctx, watchTestRoute(), OSDWatchOptions{TimeoutSeconds: 37, RegistrationGeneration: 7})
+		w, r, e := o.WatchObject(ctx, watchTestRoute(), WatchOptions{TimeoutSeconds: 37, RegistrationGeneration: 7})
 		done <- opened{w, r, e}
 	}()
 	req := peer.next(t)
 	client.Of(c).Mu.Lock()
-	var stream *OSDWatchStream
+	var stream *WatchStream
 	for _, s := range o.watchState.streams {
 		stream = s
 	}
 	client.Of(c).Mu.Unlock()
-	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: stream.cookie, Action: OSDWatchRegister, Generation: 7, TimeoutSeconds: 37}}
+	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: stream.cookie, Action: WatchRegister, Generation: 7, TimeoutSeconds: 37}}
 	// An event carrying the outstanding request TID cannot complete WATCH.
-	event := watchSyntheticEvent(OSDWatchNotification, stream.cookie, 99, []byte{0, 255, 1}, nil)
+	event := watchSyntheticEvent(WatchNotification, stream.cookie, 99, []byte{0, 255, 1}, nil)
 	event.Transaction = req.Transaction
 	if err := osdMapsWrite(peer, event); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestOSDWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	if !bytes.Equal(req.Data, []byte{99, 0, 0, 0, 0, 0, 0, 0, byte(stream.cookie), 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 255}) {
 		t.Fatal("explicit ACK bytes differ", req.Data)
 	}
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, OSDOperation{Code: OSDNotifyAckOperation}, nil)); err != nil {
+	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: NotifyAckOperation}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-ack; err != nil {
@@ -118,7 +118,7 @@ func TestOSDWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { _, e := registered.w.Unwatch(ctx, 11); closed <- e }()
 	req = peer.next(t)
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: stream.cookie, Action: OSDWatchUnwatch}}, nil)); err != nil {
+	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: stream.cookie, Action: WatchUnwatch}}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-closed; err != nil {
@@ -143,18 +143,18 @@ func TestOSDNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	type opened struct {
-		n *OSDNotify
+		n *Notify
 		e error
 	}
 	done := make(chan opened, 1)
 	go func() {
-		n, _, e := o.NotifyObject(ctx, watchTestRoute(), []byte{0, 255}, OSDWatchOptions{TimeoutSeconds: 1})
+		n, _, e := o.NotifyObject(ctx, watchTestRoute(), []byte{0, 255}, WatchOptions{TimeoutSeconds: 1})
 		done <- opened{n, e}
 	}()
 	req := peer.next(t)
@@ -172,7 +172,7 @@ func TestOSDNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	d.U32(1)
 	d.U64(52)
 	d.U64(82)
-	event := watchSyntheticEvent(OSDWatchCompletion, cookie, 99, nil, d.Data)
+	event := watchSyntheticEvent(WatchCompletion, cookie, 99, nil, d.Data)
 	binary.LittleEndian.PutUint32(event.Front[len(event.Front)-12:], 0xffffff92)
 	event.Transaction = req.Transaction
 	if err := osdMapsWrite(peer, event); err != nil {
@@ -185,7 +185,7 @@ func TestOSDNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	}
 	output := make([]byte, 8)
 	binary.LittleEndian.PutUint64(output, 99)
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, OSDOperation{Code: OSDNotifyOperation, Watch: OSDWatchInput{Cookie: cookie}}, output)); err != nil {
+	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: WatchInput{Cookie: cookie}}, output)); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -196,7 +196,7 @@ func TestOSDNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 	if err != nil || next.ReturnCode != -110 || next.NotifyID != 99 || len(next.Replies) != 1 || !bytes.Equal(next.Replies[0].Data, []byte{0, 255}) || len(next.Missed) != 1 {
 		t.Fatal(next, err)
 	}
-	if _, err := got.n.Next(ctx); !errors.Is(err, ErrOSDNotifyComplete) {
+	if _, err := got.n.Next(ctx); !errors.Is(err, ErrNotifyComplete) {
 		t.Fatal(err)
 	}
 }
@@ -205,17 +205,17 @@ func TestOSDWatchQueuesOverflowAndCloseKeepFirstCause(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-peers
-	w, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{MaxBufferedBytes: 640}, false)
+	w, err := o.newWatchStream(watchTestRoute(), WatchOptions{MaxBufferedBytes: 640}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := uint64(1); i <= 3; i++ {
-		if err := o.handleWatch(o.session, watchSyntheticEvent(OSDWatchNotification, w.cookie, i, nil, nil)); err != nil {
+		if err := o.handleWatch(o.session, watchSyntheticEvent(WatchNotification, w.cookie, i, nil, nil)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -227,14 +227,14 @@ func TestOSDWatchQueuesOverflowAndCloseKeepFirstCause(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := w.Next(ctx); !errors.Is(err, ErrOSDWatchOverflow) {
+		if _, err := w.Next(ctx); !errors.Is(err, ErrWatchOverflow) {
 			t.Fatal("stable overflow cause lost", err)
 		}
 	}
 	if err := o.session.Err(); err != nil {
 		t.Fatal("stream overflow damaged shared session", err)
 	}
-	w2, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{}, false)
+	w2, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,12 +255,12 @@ func TestOSDWatchRechecksIdentityBeforePublication(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-peers
-	w, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{}, false)
+	w, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestOSDWatchRechecksIdentityBeforePublication(t *testing.T) {
 		t.Fatal("authenticated event was ineligible")
 	}
 	client.Of(c).Mu.Unlock()
-	decoded, err := osdproto.DecodeWatchEvent(watchSyntheticEvent(OSDWatchNotification, w.cookie, 99, []byte{0, 255}, nil), refOf(c).options.MaxFrameSize)
+	decoded, err := osdproto.DecodeWatchEvent(watchSyntheticEvent(WatchNotification, w.cookie, 99, []byte{0, 255}, nil), refOf(c).options.MaxFrameSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,17 +291,17 @@ func TestOSDWatchRechecksIdentityBeforePublication(t *testing.T) {
 
 func TestOSDWatchRawRequestCannotBypassCookieReservation(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	for _, code := range []OSDOpcode{OSDWatchOperation, OSDNotifyOperation, OSDNotifyAckOperation} {
+	for _, code := range []Opcode{WatchOperation, NotifyOperation, NotifyAckOperation} {
 		request := watchTestRoute()
-		request.Operations = []OSDOperation{{Code: code, Watch: OSDWatchInput{Cookie: 71}}}
+		request.Operations = []Operation{{Code: code, Watch: WatchInput{Cookie: 71}}}
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), request)
-		if !errors.Is(err, ErrUnsupportedOSDOperation) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if !errors.Is(err, ErrUnsupportedOperation) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("raw watch operation reached submission", code, reply, err)
 		}
 		select {
@@ -316,17 +316,17 @@ func TestOSDWatchConcurrentNextAndDisconnect(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-peers
-	w, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{}, false)
+	w, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	type result struct {
-		event OSDWatchEvent
+		event WatchEvent
 		err   error
 	}
 	results := make(chan result, 8)
@@ -334,7 +334,7 @@ func TestOSDWatchConcurrentNextAndDisconnect(t *testing.T) {
 		go func() { event, err := w.Next(ctx); results <- result{event, err} }()
 	}
 	for id := uint64(1); id <= 8; id++ {
-		if err := o.handleWatch(o.session, watchSyntheticEvent(OSDWatchNotification, w.cookie, id, []byte{byte(id)}, nil)); err != nil {
+		if err := o.handleWatch(o.session, watchSyntheticEvent(WatchNotification, w.cookie, id, []byte{byte(id)}, nil)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -346,15 +346,15 @@ func TestOSDWatchConcurrentNextAndDisconnect(t *testing.T) {
 		}
 		seen[got.event.NotifyID] = true
 	}
-	if err := o.handleWatch(o.session, watchSyntheticEvent(OSDWatchDisconnect, w.cookie, 0, nil, nil)); err != nil {
+	if err := o.handleWatch(o.session, watchSyntheticEvent(WatchDisconnect, w.cookie, 0, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	event, err := w.Next(ctx)
-	if err != nil || event.Opcode != OSDWatchDisconnect || event.Cookie != w.cookie {
+	if err != nil || event.Opcode != WatchDisconnect || event.Cookie != w.cookie {
 		t.Fatal(event, err)
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := w.Next(ctx); !errors.Is(err, ErrOSDWatchDisconnected) {
+		if _, err := w.Next(ctx); !errors.Is(err, ErrWatchDisconnected) {
 			t.Fatal("disconnect cause lost", err)
 		}
 	}
@@ -367,12 +367,12 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	w, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{}, true)
+	w, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		r := watchTestRoute()
-		r.Operations = []OSDOperation{{Code: OSDWriteFull, Length: 1, Data: []byte{1}}}
+		r.Operations = []Operation{{Code: WriteFull, Length: 1, Data: []byte{1}}}
 		_, e := o.Request(ctx, r)
 		done <- e
 	}()
@@ -391,7 +391,7 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	d := wire.Encoder{}
 	d.U32(0)
 	d.U32(0)
-	event := watchSyntheticEvent(OSDWatchCompletion, w.cookie, 100, nil, d.Data)
+	event := watchSyntheticEvent(WatchCompletion, w.cookie, 100, nil, d.Data)
 	event.Transaction = request.Transaction
 	if err := osdMapsWrite(peer, event); err != nil {
 		t.Fatal(err)
@@ -418,18 +418,18 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	type response struct {
-		n   *OSDNotify
+		n   *Notify
 		err error
 	}
 	done := make(chan response, 1)
 	go func() {
-		n, _, err := o.NotifyObject(ctx, watchTestRoute(), nil, OSDWatchOptions{})
+		n, _, err := o.NotifyObject(ctx, watchTestRoute(), nil, WatchOptions{})
 		done <- response{n, err}
 	}()
 	req := peer.next(t)
@@ -441,13 +441,13 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 	data := wire.Encoder{}
 	data.U32(0)
 	data.U32(0)
-	event := watchSyntheticEvent(OSDWatchCompletion, cookie, 100, nil, data.Data)
+	event := watchSyntheticEvent(WatchCompletion, cookie, 100, nil, data.Data)
 	if err := osdMapsWrite(peer, event); err != nil {
 		t.Fatal(err)
 	}
 	output := make([]byte, 8)
 	binary.LittleEndian.PutUint64(output, 99)
-	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, OSDOperation{Code: OSDNotifyOperation, Watch: OSDWatchInput{Cookie: cookie}}, output)); err != nil {
+	if err := osdMapsWrite(peer, watchSyntheticReply(t, req, Operation{Code: NotifyOperation, Watch: WatchInput{Cookie: cookie}}, output)); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -463,20 +463,20 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	registration, stop := context.WithCancel(ctx)
 	type result struct {
-		watch *OSDWatch
-		reply OSDReply
+		watch *Watch
+		reply Reply
 		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
-		w, r, e := o.WatchObject(registration, watchTestRoute(), OSDWatchOptions{})
+		w, r, e := o.WatchObject(registration, watchTestRoute(), WatchOptions{})
 		done <- result{w, r, e}
 	}()
 	sent := peer.next(t)
@@ -497,7 +497,7 @@ func TestOSDWatchCanceledRegistrationRetainsCookieForExplicitCleanup(t *testing.
 	cleaned := make(chan error, 1)
 	go func() { _, err := got.watch.Unwatch(ctx, 11); cleaned <- err }()
 	cleanup := peer.next(t)
-	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: got.watch.Cookie(), Action: OSDWatchUnwatch}}
+	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: got.watch.Cookie(), Action: WatchUnwatch}}
 	if err := osdMapsWrite(peer, watchSyntheticReply(t, cleanup, op, nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -516,19 +516,19 @@ func TestOSDWatchQueuesAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-peers
-	w, err := o.newWatchStream(watchTestRoute(), OSDWatchOptions{}, false)
+	w, err := o.newWatchStream(watchTestRoute(), WatchOptions{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	limit := uint64(refOf(c).options.MaxFrameSize)
 	event := func(id uint64) message.Message {
-		base := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, nil, nil).FrameSize()
-		m := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, make([]byte, limit-base), nil)
+		base := watchSyntheticEvent(WatchNotification, w.cookie, id, nil, nil).FrameSize()
+		m := watchSyntheticEvent(WatchNotification, w.cookie, id, make([]byte, limit-base), nil)
 		if m.FrameSize() != limit {
 			t.Fatal("frame size", m.FrameSize(), limit)
 		}
@@ -543,7 +543,7 @@ func TestOSDWatchQueuesAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if got, err := w.Next(ctx); err != nil || got.NotifyID != 1 || uint64(len(got.RawFront)) != limit-41 {
 		t.Fatal("maximum frame not delivered", got.NotifyID, err)
 	}
-	if _, err := w.Next(ctx); !errors.Is(err, ErrOSDWatchOverflow) {
+	if _, err := w.Next(ctx); !errors.Is(err, ErrWatchOverflow) {
 		t.Fatal("second maximum frame admitted", err)
 	}
 	if err := o.session.Err(); err != nil {

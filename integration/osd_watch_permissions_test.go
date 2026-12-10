@@ -38,7 +38,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -64,7 +64,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	} else {
 		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	target := osd.OSDTarget{ID: route.ID, Address: route.Address}
+	target := osd.Target{ID: route.ID, Address: route.Address}
 
 	options := integrationOptions(t)
 	encoded, err := os.ReadFile(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "readonly.key"))
@@ -84,14 +84,14 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer readonly.Close()
-	ro, err := osd.OpenOSD(ctx, readonly, target)
+	ro, err := osd.Open(ctx, readonly, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ro.Close()
 
-	refused, reply, err := ro.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: 30})
-	var server *osd.OSDError
+	refused, reply, err := ro.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -1 || reply.Code != -1 {
 		t.Fatal("a read-only WATCH must be a known EPERM", reply.Code, err)
@@ -103,22 +103,22 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal("the refused WATCH left a registration", listed, err)
 	}
 
-	admin, err := osd.OpenOSD(ctx, c, target)
+	admin, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	watch, _, err := admin.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: 30})
+	watch, _, err := admin.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("admin watch", err)
 	}
-	pending, _, err := ro.NotifyObject(ctx, requestFor(route), []byte("ro"), osd.OSDWatchOptions{TimeoutSeconds: 10})
+	pending, _, err := ro.NotifyObject(ctx, requestFor(route), []byte("ro"), osd.WatchOptions{TimeoutSeconds: 10})
 	if err != nil {
 		t.Fatal("a read-only NOTIFY must be accepted", err)
 	}
 	defer pending.Close()
 	event, err := watch.Next(ctx)
-	if err != nil || event.Opcode != osd.OSDWatchNotification || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
+	if err != nil || event.Opcode != osd.WatchNotification || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
 		t.Fatal("read-only notification", event, err)
 	}
 	if _, err := watch.Acknowledge(ctx, route.Epoch, event, []byte("ok")); err != nil {

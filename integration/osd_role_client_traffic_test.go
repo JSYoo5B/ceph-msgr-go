@@ -126,9 +126,9 @@ func (s *osdMapStore) share(from uint32) (cephmsgr.OSDMapShare, bool) {
 	}
 	for e := from + 1; e <= s.top && e-from <= 40; e++ {
 		if data, ok := s.inc[e]; ok {
-			out.IncrementalMaps = append(out.IncrementalMaps, osd.OSDMapBlob{Epoch: e, Data: data})
+			out.IncrementalMaps = append(out.IncrementalMaps, osd.MapBlob{Epoch: e, Data: data})
 		} else if data, ok := s.full[e]; ok {
-			out.FullMaps = append(out.FullMaps, osd.OSDMapBlob{Epoch: e, Data: data})
+			out.FullMaps = append(out.FullMaps, osd.MapBlob{Epoch: e, Data: data})
 		} else {
 			return out, false
 		}
@@ -153,8 +153,8 @@ type osdClientNotify struct {
 	object   string
 	notifier *cephmsgr.OSDPeerSession
 	cookie   uint64
-	waiting  map[osd.OSDNotifyIdentity]bool
-	replies  []osd.OSDNotifyReply
+	waiting  map[osd.NotifyIdentity]bool
+	replies  []osd.NotifyReply
 }
 
 // osdClientRecord is one operation the consumer received.
@@ -323,8 +323,8 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 	c.mu.Lock()
 	if op.Object == c.backoff && !c.blocked {
 		c.blocked = true
-		cursor := osd.OSDPGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snapshot: osdproto.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
-		c.blockRange = cephmsgr.OSDClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: osd.OSDBackoffBlock, ID: 1, Begin: cursor, End: cursor}
+		cursor := osd.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snapshot: osdproto.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
+		c.blockRange = cephmsgr.OSDClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: osd.BackoffBlock, ID: 1, Begin: cursor, End: cursor}
 		block := c.blockRange
 		record.Result = 1 // held, not answered
 		c.records = append(c.records, record)
@@ -419,11 +419,11 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			}
 			c.nextID++
 			notifyID := c.nextID
-			n := &osdClientNotify{object: key, notifier: s, cookie: binary.LittleEndian.Uint64(o.Union[0:8]), waiting: map[osd.OSDNotifyIdentity]bool{}}
+			n := &osdClientNotify{object: key, notifier: s, cookie: binary.LittleEndian.Uint64(o.Union[0:8]), waiting: map[osd.NotifyIdentity]bool{}}
 			c.notifies[notifyID] = n
 			watchers := slices.Clone(c.watchers[key])
 			for _, w := range watchers {
-				n.waiting[osd.OSDNotifyIdentity{GlobalID: w.gid, Cookie: w.cookie}] = true
+				n.waiting[osd.NotifyIdentity{GlobalID: w.gid, Cookie: w.cookie}] = true
 			}
 			e := wire.Encoder{}
 			e.U64(notifyID)
@@ -431,7 +431,7 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			notifier := id.GlobalID
 			after = append(after, func() {
 				for _, w := range watchers {
-					if err := w.session.SendWatchNotify(c.ctx, cephmsgr.OSDWatchNotifyMessage{Opcode: osd.OSDWatchNotification, Cookie: w.cookie,
+					if err := w.session.SendWatchNotify(c.ctx, cephmsgr.OSDWatchNotifyMessage{Opcode: osd.WatchNotification, Cookie: w.cookie,
 						Version: versionOf(object), NotifyID: notifyID, Payload: bytes.Clone(payload), NotifierGlobalID: notifier}); err != nil {
 						c.fail("notify to watcher: %v", err)
 					}
@@ -447,10 +447,10 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 				break
 			}
 			if n := c.notifies[notifyID]; n != nil {
-				who := osd.OSDNotifyIdentity{GlobalID: id.GlobalID, Cookie: cookie}
+				who := osd.NotifyIdentity{GlobalID: id.GlobalID, Cookie: cookie}
 				if n.waiting[who] {
 					delete(n.waiting, who)
-					n.replies = append(n.replies, osd.OSDNotifyReply{OSDNotifyIdentity: who, Data: bytes.Clone(reply)})
+					n.replies = append(n.replies, osd.NotifyReply{NotifyIdentity: who, Data: bytes.Clone(reply)})
 					c.ackSession = id.Generation
 					after = append(after, func() { c.completeNotify(notifyID) })
 				}
@@ -479,7 +479,7 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 	c.mu.Unlock()
 	flags := uint64(op.Flags)&^(osdproto.FlagAck|osdproto.FlagOnDisk|osdproto.FlagOnNVRAM) | osdproto.FlagAck | osdproto.FlagOnDisk
 	reply := cephmsgr.OSDClientOpReply{Object: op.Object, PG: op.PG, Flags: flags, Result: result, MapEpoch: epoch,
-		ReplayVersion: osd.OSDVersion{Epoch: epoch, Version: userVersion}, BadReplayVersion: osd.OSDVersion{Epoch: epoch, Version: userVersion},
+		ReplayVersion: osd.Version{Epoch: epoch, Version: userVersion}, BadReplayVersion: osd.Version{Epoch: epoch, Version: userVersion},
 		UserVersion: userVersion, RetryAttempt: op.RetryAttempt, Operations: replies}
 	if err := op.Reply(c.ctx, reply); err != nil {
 		c.fail("reply to %s %v: %v", id.Entity, record.Codes, err)
@@ -509,7 +509,7 @@ func (c *osdClientConsumer) completeNotify(id uint64) {
 	delete(c.notifies, id)
 	replies := slices.Clone(n.replies)
 	c.mu.Unlock()
-	if err := n.notifier.SendWatchNotify(c.ctx, cephmsgr.OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Cookie: n.cookie,
+	if err := n.notifier.SendWatchNotify(c.ctx, cephmsgr.OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Cookie: n.cookie,
 		NotifyID: id, Replies: replies}); err != nil {
 		c.fail("notify completion: %v", err)
 	}
@@ -525,7 +525,7 @@ func (c *osdClientConsumer) backoffAck(s *cephmsgr.OSDPeerSession, b *cephmsgr.O
 	}
 	c.acked = true
 	unblock := c.blockRange
-	unblock.Op = osd.OSDBackoffUnblock
+	unblock.Op = osd.BackoffUnblock
 	c.signal()
 	c.mu.Unlock()
 	if err := s.SendBackoff(c.ctx, unblock); err != nil {

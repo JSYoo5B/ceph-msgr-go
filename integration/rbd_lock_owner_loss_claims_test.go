@@ -77,18 +77,18 @@ func rbdLockOwnerLossSample(stage string) *rbdLockOwnerLossRecord {
 		request := note(rbdNotifyRequestLock, n.id())
 		request.NotifyID = 100 + i
 		r.Notifications = append(r.Notifications, request)
-		r.ZombieEvents = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: osd.OSDWatchNotification, NotifyID: 100 + i, NotifierGlobalID: n.GlobalID, Op: rbdNotifyRequestLock, Client: n.id()})
+		r.ZombieEvents = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: osd.WatchNotification, NotifyID: 100 + i, NotifierGlobalID: n.GlobalID, Op: rbdNotifyRequestLock, Client: n.id()})
 	}
 	r.Notifications = append(r.Notifications, note(rbdNotifyAcquiredLock, n.id()))
-	r.ZombieEvents, r.ZombieWatchEnd = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: osd.OSDWatchDisconnect}), "disconnected"
+	r.ZombieEvents, r.ZombieWatchEnd = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: osd.WatchDisconnect}), "disconnected"
 	r.ZombieLastTransaction = 9
 	for i, label := range rbdLockOwnerLossFenced {
 		tid := uint64(10 + i)
 		r.Fenced = append(r.Fenced, rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted, Error: "refused",
-			Submission: osd.OSDSubmission{Transaction: tid, GlobalID: z.GlobalID, MapEpoch: 26}, ReplyTransaction: tid, ReplyMapEpoch: 26})
+			Submission: osd.Submission{Transaction: tid, GlobalID: z.GlobalID, MapEpoch: 26}, ReplyTransaction: tid, ReplyMapEpoch: 26})
 	}
 	r.NewConnection = &rbdLockOwnerLossAttempt{Label: "new_connection_lock_get_info", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
-		Error: "ceph: OSD result code -108", Submission: osd.OSDSubmission{Transaction: 13, GlobalID: z.GlobalID}, ReplyTransaction: 13}
+		Error: "ceph: OSD result code -108", Submission: osd.Submission{Transaction: 13, GlobalID: z.GlobalID}, ReplyTransaction: 13}
 	r.Fresh = &rbdLockOwnerLossFresh{HeaderLockHex: r.Views["takeover"].HeaderLockHex, MapRawHex: r.Views["takeover"].MapRawHex, Objects: slices.Clone(r.Views["takeover"].Objects)}
 	exit := -9
 	r.TakeoverExit = &exit

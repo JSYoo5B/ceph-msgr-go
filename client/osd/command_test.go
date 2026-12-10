@@ -41,15 +41,15 @@ func decodeOSDTell(t *testing.T, m message.Message) ([16]byte, []string) {
 
 func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	pg := OSDCommandPG{Pool: 2, Seed: 0x1f, Primary: 0, MapEpoch: 9}
+	pg := CommandPG{Pool: 2, Seed: 0x1f, Primary: 0, MapEpoch: 9}
 	for _, tc := range []struct {
 		name string
-		pg   *OSDCommandPG
+		pg   *CommandPG
 		json string
 		in   []byte
 		want error
@@ -59,27 +59,27 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		{name: "null JSON", json: `null`},
 		{name: "numeric prefix", json: `{"prefix":7}`},
 		{name: "blank prefix", json: `{"prefix":" "}`},
-		{name: "plain command with pgid", json: `{"prefix":"query","pgid":"2.1f"}`, want: ErrOSDCommandTarget},
-		{name: "PG command without pgid", pg: &pg, json: `{"prefix":"query"}`, want: ErrOSDCommandTarget},
-		{name: "PG command decimal seed", pg: &pg, json: `{"prefix":"query","pgid":"2.31"}`, want: ErrOSDCommandTarget},
-		{name: "PG command different pool", pg: &pg, json: `{"prefix":"query","pgid":"3.1f"}`, want: ErrOSDCommandTarget},
-		{name: "PG command shard suffix", pg: &pg, json: `{"prefix":"query","pgid":"2.1fs0"}`, want: ErrOSDCommandTarget},
-		{name: "PG command numeric pgid", pg: &pg, json: `{"prefix":"query","pgid":2}`, want: ErrOSDCommandTarget},
-		{name: "PG command other primary", pg: &OSDCommandPG{Pool: 2, Seed: 0x1f, Primary: 4}, json: `{"prefix":"query","pgid":"2.1f"}`, want: ErrOSDCommandTarget},
+		{name: "plain command with pgid", json: `{"prefix":"query","pgid":"2.1f"}`, want: ErrCommandTarget},
+		{name: "PG command without pgid", pg: &pg, json: `{"prefix":"query"}`, want: ErrCommandTarget},
+		{name: "PG command decimal seed", pg: &pg, json: `{"prefix":"query","pgid":"2.31"}`, want: ErrCommandTarget},
+		{name: "PG command different pool", pg: &pg, json: `{"prefix":"query","pgid":"3.1f"}`, want: ErrCommandTarget},
+		{name: "PG command shard suffix", pg: &pg, json: `{"prefix":"query","pgid":"2.1fs0"}`, want: ErrCommandTarget},
+		{name: "PG command numeric pgid", pg: &pg, json: `{"prefix":"query","pgid":2}`, want: ErrCommandTarget},
+		{name: "PG command other primary", pg: &CommandPG{Pool: 2, Seed: 0x1f, Primary: 4}, json: `{"prefix":"query","pgid":"2.1f"}`, want: ErrCommandTarget},
 		{name: "oversized input", json: `{"prefix":"version"}`, in: make([]byte, refOf(c).options.MaxFrameSize), want: messenger.ErrLimitExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			before := refOf(c).osdConns().next.Load()
-			var result OSDCommandResult
+			var result CommandResult
 			var err error
 			if tc.pg != nil {
 				result, err = o.PGCommand(ctx, *tc.pg, ceph.Command{JSON: []byte(tc.json), Input: tc.in})
 			} else {
 				result, err = o.Command(ctx, ceph.Command{JSON: []byte(tc.json), Input: tc.in})
 			}
-			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (OSDCommandSubmission{}) || refOf(c).osdConns().next.Load() != before {
+			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (CommandSubmission{}) || refOf(c).osdConns().next.Load() != before {
 				t.Fatalf("invalid OSD command reached submission: %+v %v", result, err)
 			}
 			select {
@@ -98,13 +98,13 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	type response struct {
-		result OSDCommandResult
+		result CommandResult
 		err    error
 	}
 	input := []byte{0, 0xff, 'b', 'u', 'l', 'k'}
@@ -141,10 +141,10 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 }
 
 func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
-	pg := OSDCommandPG{Pool: 2, Seed: 0x1f, Primary: 0, MapEpoch: 9}
+	pg := CommandPG{Pool: 2, Seed: 0x1f, Primary: 0, MapEpoch: 9}
 	for _, tc := range []struct {
 		name    string
-		pg      *OSDCommandPG
+		pg      *CommandPG
 		reply   func(uint64) message.Message
 		code    int32
 		invalid bool
@@ -173,18 +173,18 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{ID: 0, Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			type response struct {
-				result OSDCommandResult
+				result CommandResult
 				err    error
 			}
 			done := make(chan response, 1)
 			go func() {
-				var r OSDCommandResult
+				var r CommandResult
 				var err error
 				if tc.pg != nil {
 					r, err = o.PGCommand(ctx, *tc.pg, ceph.Command{JSON: []byte(`{"prefix":"query","pgid":"2.1f"}`)})
@@ -242,14 +242,14 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 
 func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	ctx, cancel := context.WithCancel(context.Background())
 	type response struct {
-		result OSDCommandResult
+		result CommandResult
 		err    error
 	}
 	done := make(chan response, 1)
@@ -294,7 +294,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}

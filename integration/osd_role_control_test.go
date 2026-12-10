@@ -1265,7 +1265,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	defer readerClient.Close()
 	stockPublic := nativeV2Address(t, stock.Public.Addrvec)
-	osd0, err := osd.OpenOSD(ctx, readerClient, osd.OSDTarget{ID: 0, Address: fmt.Sprintf("v2:%v/%d", stockPublic.Endpoint, stockPublic.Nonce)})
+	osd0, err := osd.Open(ctx, readerClient, osd.Target{ID: 0, Address: fmt.Sprintf("v2:%v/%d", stockPublic.Endpoint, stockPublic.Nonce)})
 	if err != nil {
 		t.Fatal("open osd.0", err)
 	}

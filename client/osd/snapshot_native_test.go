@@ -13,49 +13,49 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func nativeSnapRequest(ops ...OSDOperation) OSDRequest {
-	return OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-		Object: OSDObject{Pool: 7, Name: "snap-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: ops}
+func nativeSnapRequest(ops ...Operation) Request {
+	return Request{ClientIncarnation: 1, MapEpoch: 11,
+		Object: Object{Pool: 7, Name: "snap-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: ops}
 }
 
-func nativeSnapWrite(r OSDRequest) OSDRequest {
-	r.ModificationTime = OSDTime{Seconds: 1739999999, Nanoseconds: 5}
-	r.SnapContext = OSDSnapContext{Sequence: 7, Snapshots: []uint64{7, 4, 2}}
+func nativeSnapWrite(r Request) Request {
+	r.ModificationTime = Time{Seconds: 1739999999, Nanoseconds: 5}
+	r.SnapContext = SnapContext{Sequence: 7, Snapshots: []uint64{7, 4, 2}}
 	return r
 }
 
 // Each public request must submit the fresh native front/data; the matching
 // native reply then completes it with the same identity, results and outputs.
 func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
-	read := nativeSnapRequest(OSDOperation{Code: OSDRead, Length: 4}, OSDOperation{Code: OSDStat})
+	read := nativeSnapRequest(Operation{Code: Read, Length: 4}, Operation{Code: Stat})
 	read.ReadSnapshot = 4
-	ordered := nativeSnapWrite(nativeSnapRequest(OSDOperation{Code: OSDWriteFull, Length: 2, Data: []byte("v2")}))
+	ordered := nativeSnapWrite(nativeSnapRequest(Operation{Code: WriteFull, Length: 2, Data: []byte("v2")}))
 	ordered.OrderSnapshots = true
 	for _, tc := range []struct {
 		request, reply string
-		input          OSDRequest
+		input          Request
 		code           int32
-		check          func(*testing.T, OSDReply)
+		check          func(*testing.T, Reply)
 	}{
-		{"snap-native-request-v6-read", "snap-native-reply-v6-read", read, 0, func(t *testing.T, r OSDReply) {
+		{"snap-native-request-v6-read", "snap-native-reply-v6-read", read, 0, func(t *testing.T, r Reply) {
 			if string(r.Operations[0].Data) != "v1v1" || len(r.Operations[1].Data) != 16 || r.UserVersion != 3 {
 				t.Fatal("native read-at-snapshot reply changed", r.Operations)
 			}
 		}},
-		{"snap-native-request-v6-write", "snap-native-reply-v6-eoldsnapc", ordered, OSDOldSnapContext, func(t *testing.T, r OSDReply) {
+		{"snap-native-request-v6-write", "snap-native-reply-v6-eoldsnapc", ordered, OldSnapContext, func(t *testing.T, r Reply) {
 			if r.UserVersion != 0 || r.Operations[0].Result != 0 || r.Flags&uint64(osdproto.FlagAck) != 0 {
 				t.Fatal("native EOLDSNAPC refusal changed", r)
 			}
 		}},
-		{"snap-native-request-v6-rollback", "snap-native-reply-v6-rollback", nativeSnapWrite(nativeSnapRequest(OSDOperation{Code: OSDRollback, Snapshot: 4})), 0, func(t *testing.T, r OSDReply) {
+		{"snap-native-request-v6-rollback", "snap-native-reply-v6-rollback", nativeSnapWrite(nativeSnapRequest(Operation{Code: Rollback, Snapshot: 4})), 0, func(t *testing.T, r Reply) {
 			if r.Operations[0].Snapshot != 4 || r.UserVersion != 21 || r.Flags&uint64(osdproto.FlagOnDisk) == 0 {
 				t.Fatal("native ROLLBACK completion changed", r)
 			}
 		}},
-		{"snap-native-request-v6-list", "snap-native-reply-v6-list", nativeSnapRequest(OSDOperation{Code: OSDListSnapshots, ListSnapshots: OSDListSnapshotsInput{MaxOutputBytes: 512}}), 0, func(t *testing.T, r OSDReply) {
+		{"snap-native-request-v6-list", "snap-native-reply-v6-list", nativeSnapRequest(Operation{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 512}}), 0, func(t *testing.T, r Reply) {
 			l := r.Operations[0].Snapshots
-			if l.Sequence != 7 || len(l.Clones) != 3 || l.Clones[1].ID != 7 || len(l.Clones[1].Overlap) != 2 || l.Clones[1].Overlap[1] != (OSDExtent{4, 4}) ||
-				l.Clones[2].ID != OSDHeadSnapshot || l.Clones[2].Size != 11 || len(r.Operations[0].Data) != 180 {
+			if l.Sequence != 7 || len(l.Clones) != 3 || l.Clones[1].ID != 7 || len(l.Clones[1].Overlap) != 2 || l.Clones[1].Overlap[1] != (Extent{4, 4}) ||
+				l.Clones[2].ID != HeadSnapshot || l.Clones[2].Size != 11 || len(r.Operations[0].Data) != 180 {
 				t.Fatalf("native listing not decoded: %+v", l)
 			}
 		}},
@@ -64,13 +64,13 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
@@ -82,7 +82,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 			front, data := nativeAllocHintFixture(t, tc.reply, "front"), nativeAllocHintFixture(t, tc.reply, "data")
 			_ = osdMapsWrite(peer, message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data})
 			got := <-done
-			var server *OSDError
+			var server *Error
 			if tc.code < 0 && (!errors.As(got.err, &server) || server.Code != tc.code) || tc.code == 0 && got.err != nil {
 				t.Fatal("native snapshot reply outcome changed", got.err)
 			}

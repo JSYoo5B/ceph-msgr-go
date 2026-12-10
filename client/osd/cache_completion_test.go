@@ -17,19 +17,19 @@ import (
 // They do not identify a live daemon branch or establish crash persistence.
 func TestOSDCacheOperationCompletion(t *testing.T) {
 	type result struct {
-		reply OSDReply
+		reply Reply
 		err   error
 	}
 	operations := []struct {
 		name  string
-		code  OSDOpcode
+		code  Opcode
 		flags uint64
 	}{
-		{"flush", OSDCacheFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay},
-		{"try-flush", OSDCacheTryFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay | osdproto.FlagSkipRWLocks},
-		{"evict", OSDCacheEvict, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay | osdproto.FlagSkipRWLocks},
-		{"pin", OSDCachePin, osdproto.FlagWrite | osdproto.FlagIgnoreCache},
-		{"unpin", OSDCacheUnpin, osdproto.FlagWrite | osdproto.FlagIgnoreCache},
+		{"flush", CacheFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay},
+		{"try-flush", CacheTryFlush, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay | osdproto.FlagSkipRWLocks},
+		{"evict", CacheEvict, osdproto.FlagRead | osdproto.FlagIgnoreCache | osdproto.FlagIgnoreOverlay | osdproto.FlagSkipRWLocks},
+		{"pin", CachePin, osdproto.FlagWrite | osdproto.FlagIgnoreCache},
+		{"unpin", CacheUnpin, osdproto.FlagWrite | osdproto.FlagIgnoreCache},
 	}
 	completions := []struct {
 		name     string
@@ -37,10 +37,10 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 		code     int32
 		complete bool
 	}{
-		{"no-completion", 0, 0, false}, {"ack-only", OSDReplyAck, 0, false},
-		{"onnvram-only", OSDReplyOnNVRAM, 0, false}, {"ack-onnvram", OSDReplyAck | OSDReplyOnNVRAM, 0, false},
-		{"ondisk", OSDReplyOnDisk, 0, true}, {"ack-ondisk", OSDReplyAck | OSDReplyOnDisk, 0, true},
-		{"signed-enoent-no-completion", 0, -2, true}, {"signed-enoent-ack-only", OSDReplyAck, -2, true},
+		{"no-completion", 0, 0, false}, {"ack-only", ReplyAck, 0, false},
+		{"onnvram-only", ReplyOnNVRAM, 0, false}, {"ack-onnvram", ReplyAck | ReplyOnNVRAM, 0, false},
+		{"ondisk", ReplyOnDisk, 0, true}, {"ack-ondisk", ReplyAck | ReplyOnDisk, 0, true},
+		{"signed-enoent-no-completion", 0, -2, true}, {"signed-enoent-ack-only", ReplyAck, -2, true},
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, op := range operations {
@@ -49,16 +49,16 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 					_, o, peer, ctx, dials := replicatedReplyV8ProfileOpenWithCache(t, profile, true)
 					request := osdValidationRequest()
 					request.ClientIncarnation = 23
-					request.Operations = []OSDOperation{{Code: op.code}}
+					request.Operations = []Operation{{Code: op.code}}
 					request.IgnoreCache = true
-					request.IgnoreOverlay = op.code == OSDCacheFlush || op.code == OSDCacheTryFlush || op.code == OSDCacheEvict
-					request.SkipRWLocks = op.code == OSDCacheTryFlush || op.code == OSDCacheEvict
-					if op.code == OSDCachePin || op.code == OSDCacheUnpin {
-						request.ModificationTime = OSDTime{Seconds: 1700000900}
+					request.IgnoreOverlay = op.code == CacheFlush || op.code == CacheTryFlush || op.code == CacheEvict
+					request.SkipRWLocks = op.code == CacheTryFlush || op.code == CacheEvict
+					if op.code == CachePin || op.code == CacheUnpin {
+						request.ModificationTime = Time{Seconds: 1700000900}
 					}
 					offset := 8
 					if profile.ReplicatedPG() {
-						request.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+						request.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 						offset = 32
 					}
 					done := make(chan result, 1)
@@ -68,7 +68,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 						t.Fatal("cache completion changed native request mode/flags", flags)
 					}
 					perOp := int32(0)
-					if tc.code < 0 && (op.code == OSDCachePin || op.code == OSDCacheUnpin) {
+					if tc.code < 0 && (op.code == CachePin || op.code == CacheUnpin) {
 						perOp = tc.code
 					}
 					var response message.Message
@@ -92,7 +92,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 						t.Fatal("cache completion lost raw fields or original submission", got.reply.Submission, got.err)
 					}
 					var unknown *messenger.OutcomeUnknownError
-					var server *OSDError
+					var server *Error
 					switch {
 					case !tc.complete:
 						if !errors.As(got.err, &unknown) {

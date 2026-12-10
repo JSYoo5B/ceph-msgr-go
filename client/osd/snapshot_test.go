@@ -15,41 +15,41 @@ import (
 
 func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	write := []OSDOperation{{Code: OSDWrite, Length: 1, Data: []byte{1}}}
-	rollback := []OSDOperation{{Code: OSDRollback, Snapshot: 4}}
-	list := []OSDOperation{{Code: OSDListSnapshots, ListSnapshots: OSDListSnapshotsInput{MaxOutputBytes: 256}}}
+	write := []Operation{{Code: Write, Length: 1, Data: []byte{1}}}
+	rollback := []Operation{{Code: Rollback, Snapshot: 4}}
+	list := []Operation{{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 256}}}
 	for _, tc := range []struct {
 		name string
-		edit func(*OSDRequest)
+		edit func(*Request)
 		want error
 	}{
-		{"write at a snapshot", func(r *OSDRequest) { r.Operations, r.ReadSnapshot = write, 4 }, osdproto.ErrRequest},
-		{"SnapContext on a read", func(r *OSDRequest) { r.SnapContext = OSDSnapContext{Sequence: 2, Snapshots: []uint64{2}} }, osdproto.ErrRequest},
-		{"ORDERSNAP on a read", func(r *OSDRequest) { r.OrderSnapshots = true }, osdproto.ErrRequest},
-		{"unordered snapshots", func(r *OSDRequest) {
-			r.Operations, r.SnapContext = write, OSDSnapContext{Sequence: 5, Snapshots: []uint64{2, 5}}
+		{"write at a snapshot", func(r *Request) { r.Operations, r.ReadSnapshot = write, 4 }, osdproto.ErrRequest},
+		{"SnapContext on a read", func(r *Request) { r.SnapContext = SnapContext{Sequence: 2, Snapshots: []uint64{2}} }, osdproto.ErrRequest},
+		{"ORDERSNAP on a read", func(r *Request) { r.OrderSnapshots = true }, osdproto.ErrRequest},
+		{"unordered snapshots", func(r *Request) {
+			r.Operations, r.SnapContext = write, SnapContext{Sequence: 5, Snapshots: []uint64{2, 5}}
 		}, osdproto.ErrRequest},
-		{"rollback beside a guard", func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDAssertVersion, Version: 1}, rollback[0]}
-		}, ErrUnsupportedOSDOperation},
-		{"rollback to snap 0", func(r *OSDRequest) { r.Operations = []OSDOperation{{Code: OSDRollback}} }, osdproto.ErrRequest},
-		{"listing at a snapshot", func(r *OSDRequest) { r.Operations, r.ReadSnapshot = list, 3 }, osdproto.ErrRequest},
-		{"listing beside STAT", func(r *OSDRequest) { r.Operations = append([]OSDOperation{{Code: OSDStat}}, list...) }, ErrUnsupportedOSDOperation},
-		{"read at SNAPDIR", func(r *OSDRequest) { r.ReadSnapshot = ^uint64(0) }, osdproto.ErrRequest},
+		{"rollback beside a guard", func(r *Request) {
+			r.Operations = []Operation{{Code: AssertVersion, Version: 1}, rollback[0]}
+		}, ErrUnsupportedOperation},
+		{"rollback to snap 0", func(r *Request) { r.Operations = []Operation{{Code: Rollback}} }, osdproto.ErrRequest},
+		{"listing at a snapshot", func(r *Request) { r.Operations, r.ReadSnapshot = list, 3 }, osdproto.ErrRequest},
+		{"listing beside STAT", func(r *Request) { r.Operations = append([]Operation{{Code: Stat}}, list...) }, ErrUnsupportedOperation},
+		{"read at SNAPDIR", func(r *Request) { r.ReadSnapshot = ^uint64(0) }, osdproto.ErrRequest},
 	} {
 		input := osdValidationRequest()
 		tc.edit(&input)
-		if input.Operations[0].Code == OSDWrite || input.Operations[0].Code == OSDRollback {
-			input.ModificationTime = OSDTime{Seconds: 1}
+		if input.Operations[0].Code == Write || input.Operations[0].Code == Rollback {
+			input.ModificationTime = Time{Seconds: 1}
 		}
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 		select {
@@ -63,7 +63,7 @@ func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	}
 }
 
-func osdSnapListBytes(clones []OSDClone, seq uint64) []byte {
+func osdSnapListBytes(clones []Clone, seq uint64) []byte {
 	body := wire.Encoder{}
 	body.U32(uint32(len(clones)))
 	for _, c := range clones {
@@ -89,56 +89,56 @@ func osdSnapListBytes(clones []OSDClone, seq uint64) []byte {
 
 func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 	ondisk := uint64(osdproto.FlagOnDisk | osdproto.FlagAck)
-	listing := osdSnapListBytes([]OSDClone{{ID: 2, Snapshots: []uint64{2}, Overlap: []OSDExtent{{0, 3}}, Size: 3}, {ID: OSDHeadSnapshot, Size: 9}}, 2)
-	rollback := OSDOperation{Code: OSDRollback, Snapshot: 4}
-	list := OSDOperation{Code: OSDListSnapshots, ListSnapshots: OSDListSnapshotsInput{MaxOutputBytes: 256}}
+	listing := osdSnapListBytes([]Clone{{ID: 2, Snapshots: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: HeadSnapshot, Size: 9}}, 2)
+	rollback := Operation{Code: Rollback, Snapshot: 4}
+	list := Operation{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 256}}
 	for _, tc := range []struct {
 		name    string
-		input   func(*OSDRequest)
-		reply   OSDOperation // synthetic union: Offset carries the ROLLBACK snap id
+		input   func(*Request)
+		reply   Operation // synthetic union: Offset carries the ROLLBACK snap id
 		output  []byte
 		code    int32
 		flags   uint64
 		snap    uint64
 		invalid bool
 	}{
-		{name: "read at a snapshot", input: func(r *OSDRequest) { r.ReadSnapshot = 4; r.Operations = []OSDOperation{{Code: OSDStat}} },
-			reply: OSDOperation{Code: OSDStat}, output: make([]byte, 16), flags: ondisk, snap: 4},
-		{name: "ordered write refused as old", input: func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDWriteFull, Length: 2, Data: []byte("v2")}}
-			r.SnapContext, r.OrderSnapshots = OSDSnapContext{Sequence: 3, Snapshots: []uint64{3}}, true
-		}, reply: OSDOperation{Code: OSDWriteFull, Length: 2}, code: OSDOldSnapContext, flags: uint64(osdproto.FlagOnDisk), snap: osdproto.NoSnap},
-		{name: "rollback committed", input: func(r *OSDRequest) {
-			r.Operations, r.SnapContext = []OSDOperation{rollback}, OSDSnapContext{Sequence: 7, Snapshots: []uint64{7, 4}}
-		}, reply: OSDOperation{Code: OSDRollback, Offset: 4}, flags: ondisk, snap: osdproto.NoSnap},
-		{name: "rollback echo changed", input: func(r *OSDRequest) { r.Operations = []OSDOperation{rollback} },
-			reply: OSDOperation{Code: OSDRollback, Offset: 5}, flags: ondisk, snap: osdproto.NoSnap, invalid: true},
-		{name: "rollback without ONDISK", input: func(r *OSDRequest) { r.Operations = []OSDOperation{rollback} },
-			reply: OSDOperation{Code: OSDRollback, Offset: 4}, flags: uint64(osdproto.FlagAck), snap: osdproto.NoSnap, invalid: true},
-		{name: "snapshot listing", input: func(r *OSDRequest) { r.Operations = []OSDOperation{list} },
-			reply: OSDOperation{Code: OSDListSnapshots}, output: listing, flags: ondisk, snap: osdproto.SnapDir},
-		{name: "listing above budget", input: func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDListSnapshots, ListSnapshots: OSDListSnapshotsInput{MaxOutputBytes: uint32(len(listing) - 1)}}}
-		}, reply: OSDOperation{Code: OSDListSnapshots}, output: listing, flags: ondisk, snap: osdproto.SnapDir, invalid: true},
-		{name: "malformed listing", input: func(r *OSDRequest) { r.Operations = []OSDOperation{list} },
-			reply: OSDOperation{Code: OSDListSnapshots}, output: listing[:len(listing)-1], flags: ondisk, snap: osdproto.SnapDir, invalid: true},
+		{name: "read at a snapshot", input: func(r *Request) { r.ReadSnapshot = 4; r.Operations = []Operation{{Code: Stat}} },
+			reply: Operation{Code: Stat}, output: make([]byte, 16), flags: ondisk, snap: 4},
+		{name: "ordered write refused as old", input: func(r *Request) {
+			r.Operations = []Operation{{Code: WriteFull, Length: 2, Data: []byte("v2")}}
+			r.SnapContext, r.OrderSnapshots = SnapContext{Sequence: 3, Snapshots: []uint64{3}}, true
+		}, reply: Operation{Code: WriteFull, Length: 2}, code: OldSnapContext, flags: uint64(osdproto.FlagOnDisk), snap: osdproto.NoSnap},
+		{name: "rollback committed", input: func(r *Request) {
+			r.Operations, r.SnapContext = []Operation{rollback}, SnapContext{Sequence: 7, Snapshots: []uint64{7, 4}}
+		}, reply: Operation{Code: Rollback, Offset: 4}, flags: ondisk, snap: osdproto.NoSnap},
+		{name: "rollback echo changed", input: func(r *Request) { r.Operations = []Operation{rollback} },
+			reply: Operation{Code: Rollback, Offset: 5}, flags: ondisk, snap: osdproto.NoSnap, invalid: true},
+		{name: "rollback without ONDISK", input: func(r *Request) { r.Operations = []Operation{rollback} },
+			reply: Operation{Code: Rollback, Offset: 4}, flags: uint64(osdproto.FlagAck), snap: osdproto.NoSnap, invalid: true},
+		{name: "snapshot listing", input: func(r *Request) { r.Operations = []Operation{list} },
+			reply: Operation{Code: ListSnapshots}, output: listing, flags: ondisk, snap: osdproto.SnapDir},
+		{name: "listing above budget", input: func(r *Request) {
+			r.Operations = []Operation{{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: uint32(len(listing) - 1)}}}
+		}, reply: Operation{Code: ListSnapshots}, output: listing, flags: ondisk, snap: osdproto.SnapDir, invalid: true},
+		{name: "malformed listing", input: func(r *Request) { r.Operations = []Operation{list} },
+			reply: Operation{Code: ListSnapshots}, output: listing[:len(listing)-1], flags: ondisk, snap: osdproto.SnapDir, invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
 			tc.input(&input)
-			if input.Operations[0].Code != OSDStat && input.Operations[0].Code != OSDListSnapshots {
-				input.ModificationTime = OSDTime{Seconds: 1700000000}
+			if input.Operations[0].Code != Stat && input.Operations[0].Code != ListSnapshots {
+				input.ModificationTime = Time{Seconds: 1700000000}
 			}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
@@ -155,12 +155,12 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			if seq := binary.LittleEndian.Uint64(m.Front[tail+8 : tail+16]); seq != input.SnapContext.Sequence {
 				t.Fatal("snap_seq differs", seq)
 			}
-			reply := osdXattrSyntheticReply(t, []OSDOperation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
+			reply := osdXattrSyntheticReply(t, []Operation{tc.reply}, [][]byte{tc.output}, []int32{0}, tc.code, tc.flags)
 			reply.Transaction = m.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			switch {
 			case tc.invalid:
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
@@ -178,13 +178,13 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 			}
 			op := got.reply.Operations[0]
 			switch tc.reply.Code {
-			case OSDRollback:
+			case Rollback:
 				if op.Snapshot != 4 || len(op.Data) != 0 {
 					t.Fatal("rollback echo lost", op)
 				}
-			case OSDListSnapshots:
+			case ListSnapshots:
 				l := op.Snapshots
-				if l.Sequence != 2 || len(l.Clones) != 2 || l.Clones[0].ID != 2 || l.Clones[0].Overlap[0] != (OSDExtent{0, 3}) || l.Clones[1].ID != OSDHeadSnapshot || l.Clones[1].Size != 9 || len(op.Data) != len(listing) {
+				if l.Sequence != 2 || len(l.Clones) != 2 || l.Clones[0].ID != 2 || l.Clones[0].Overlap[0] != (Extent{0, 3}) || l.Clones[1].ID != HeadSnapshot || l.Clones[1].Size != 9 || len(op.Data) != len(listing) {
 					t.Fatalf("snapshot listing not decoded: %+v", l)
 				}
 			}

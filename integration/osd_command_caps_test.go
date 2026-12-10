@@ -65,8 +65,8 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 		t.Cleanup(func() { client.Close() })
 		return client
 	}
-	target := osd.OSDTarget{ID: base.ID, Address: base.Address}
-	version := func(o *osd.OSDConnection) int32 {
+	target := osd.Target{ID: base.ID, Address: base.Address}
+	version := func(o *osd.Connection) int32 {
 		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		var command *ceph.CommandError
 		var unknown *messenger.OutcomeUnknownError
@@ -76,7 +76,7 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 		return result.Code
 	}
 	first := dial()
-	o, err := osd.OpenOSD(ctx, first, target)
+	o, err := osd.Open(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +87,13 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	sameSession := version(o)
 	o.Close()
-	o, err = osd.OpenOSD(ctx, first, target)
+	o, err = osd.Open(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
 	sameClient := version(o)
-	fresh, err := osd.OpenOSD(ctx, dial(), target)
+	fresh, err := osd.Open(ctx, dial(), target)
 	if err != nil {
 		t.Fatal(err)
 	}

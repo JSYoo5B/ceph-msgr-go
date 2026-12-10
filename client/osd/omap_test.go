@@ -20,14 +20,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func osdOmapOp(code OSDOpcode) OSDOperation {
-	op := OSDOperation{Code: code, Omap: OSDOmapInput{MaxOutputBytes: 64}}
+func osdOmapOp(code Opcode) Operation {
+	op := Operation{Code: code, Omap: OmapInput{MaxOutputBytes: 64}}
 	switch code {
-	case OSDGetOmapKeys:
+	case GetOmapKeys:
 		op.Omap.StartAfter, op.Omap.MaxEntries = "\x00", 2
-	case OSDGetOmapValues:
+	case GetOmapValues:
 		op.Omap.StartAfter, op.Omap.Prefix, op.Omap.MaxEntries = "a", "b", 2
-	case OSDGetOmapValuesByKeys:
+	case GetOmapValuesByKeys:
 		op.Omap.Keys = []string{"missing", "\xff", "", "\x00"}
 	}
 	return op
@@ -35,18 +35,18 @@ func osdOmapOp(code OSDOpcode) OSDOperation {
 
 func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	check := func(name string, ops []OSDOperation) {
+	check := func(name string, ops []Operation) {
 		t.Helper()
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission: %+v %v", name, reply, err)
 		}
 		select {
@@ -55,25 +55,25 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		default:
 		}
 	}
-	for _, code := range []OSDOpcode{OSDGetOmapKeys, OSDGetOmapValues, OSDGetOmapValuesByKeys} {
+	for _, code := range []Opcode{GetOmapKeys, GetOmapValues, GetOmapValuesByKeys} {
 		base := osdOmapOp(code)
 		for _, budget := range []uint32{0, 3, refOf(c).options.MaxFrameSize, math.MaxUint32} {
 			op := base
 			op.Omap.MaxOutputBytes = budget
-			check("missing/oversized complete reply budget", []OSDOperation{op})
+			check("missing/oversized complete reply budget", []Operation{op})
 		}
-		if code != OSDGetOmapValuesByKeys {
+		if code != GetOmapValuesByKeys {
 			op := base
 			op.Omap.MaxOutputBytes = 4
-			check("page budget omits required more byte", []OSDOperation{op})
+			check("page budget omits required more byte", []Operation{op})
 			op = base
 			op.Omap.Keys = []string{}
-			check("even empty explicit keys conflict with page", []OSDOperation{op})
+			check("even empty explicit keys conflict with page", []Operation{op})
 		}
-		for _, flags := range []OSDOperationFlags{OSDExclusiveCreate, 1 << 31} {
+		for _, flags := range []OperationFlags{ExclusiveCreate, 1 << 31} {
 			op := base
 			op.Flags = flags
-			check("unsupported OMAP flags", []OSDOperation{op})
+			check("unsupported OMAP flags", []Operation{op})
 		}
 		for _, field := range []string{"offset", "length", "version", "data", "xattr"} {
 			op := base
@@ -89,14 +89,14 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			case "xattr":
 				op.Xattr.Name = "attr"
 			}
-			check("conflicting "+field+" union", []OSDOperation{op})
+			check("conflicting "+field+" union", []Operation{op})
 		}
 	}
-	keys := osdOmapOp(OSDGetOmapKeys)
+	keys := osdOmapOp(GetOmapKeys)
 	keys.Omap.Prefix = "prefix"
-	check("prefix on keys-only page", []OSDOperation{keys})
+	check("prefix on keys-only page", []Operation{keys})
 	for _, field := range []string{"cursor", "prefix", "count", "duplicates"} {
-		op := osdOmapOp(OSDGetOmapValuesByKeys)
+		op := osdOmapOp(GetOmapValuesByKeys)
 		switch field {
 		case "cursor":
 			op.Omap.StartAfter = "a"
@@ -107,33 +107,33 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		case "duplicates":
 			op.Omap.Keys = []string{"a", "\x00", "a"}
 		}
-		check("by-key invalid "+field, []OSDOperation{op})
+		check("by-key invalid "+field, []Operation{op})
 	}
 	large := strings.Repeat("x", int(refOf(c).options.MaxFrameSize))
-	keys = osdOmapOp(OSDGetOmapKeys)
+	keys = osdOmapOp(GetOmapKeys)
 	keys.Omap.StartAfter = large
-	check("large cursor", []OSDOperation{keys})
-	values := osdOmapOp(OSDGetOmapValues)
+	check("large cursor", []Operation{keys})
+	values := osdOmapOp(GetOmapValues)
 	values.Omap.Prefix = large
-	check("large prefix", []OSDOperation{values})
-	bykeys := osdOmapOp(OSDGetOmapValuesByKeys)
+	check("large prefix", []Operation{values})
+	bykeys := osdOmapOp(GetOmapValuesByKeys)
 	bykeys.Omap.Keys = []string{large}
-	check("large explicit key", []OSDOperation{bykeys})
-	values = osdOmapOp(OSDGetOmapValues)
+	check("large explicit key", []Operation{bykeys})
+	values = osdOmapOp(GetOmapValues)
 	values.Omap.MaxOutputBytes = refOf(c).options.MaxFrameSize / 2
-	check("aggregate vector output budget", []OSDOperation{values, values})
-	for _, code := range []OSDOpcode{OSDRead, OSDStat, OSDGetXattrs, OSDGetOmapHeader, OSDCompareOmap, OSDSetOmapValues, OSDSetOmapHeader, OSDClearOmap, OSDRemoveOmapKeyRange, 0x220f} {
-		op := OSDOperation{Code: code, Omap: OSDOmapInput{Keys: []string{}}}
-		if code == OSDRead {
+	check("aggregate vector output budget", []Operation{values, values})
+	for _, code := range []Opcode{Read, Stat, GetXattrs, GetOmapHeader, CompareOmap, SetOmapValues, SetOmapHeader, ClearOmap, RemoveOmapKeyRange, 0x220f} {
+		op := Operation{Code: code, Omap: OmapInput{Keys: []string{}}}
+		if code == Read {
 			op.Length = 1
 		}
-		if code == OSDGetOmapHeader {
+		if code == GetOmapHeader {
 			op.Omap.MaxOutputBytes = 8 // only the Keys variant is invalid
 		}
-		if code == OSDGetXattrs {
+		if code == GetXattrs {
 			op.Xattr.MaxOutputBytes = 4
 		}
-		check(fmt.Sprintf("wrong union or unsupported watch %x", code), []OSDOperation{op})
+		check(fmt.Sprintf("wrong union or unsupported watch %x", code), []Operation{op})
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
 		t.Fatal("local OMAP rejection failed/reconnected session", o.session.Err(), dials.Load())
@@ -150,12 +150,12 @@ func osdOmapLiteral(t *testing.T, literal string) []byte {
 }
 
 func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
-	keys, values, bykeys := osdOmapOp(OSDGetOmapKeys), osdOmapOp(OSDGetOmapValues), osdOmapOp(OSDGetOmapValuesByKeys)
+	keys, values, bykeys := osdOmapOp(GetOmapKeys), osdOmapOp(GetOmapValues), osdOmapOp(GetOmapValuesByKeys)
 	// Explicit source-derived wire literals are synthetic fault inputs, not
 	// native encoder proof or observed server behavior. Values remain opaque.
 	for _, tc := range []struct {
 		name           string
-		op             OSDOperation
+		op             Operation
 		input, output  string
 		code, result   int32
 		edit           func(*message.Message)
@@ -164,11 +164,11 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		{name: "binary keys and more retained", op: keys, input: "01000000 00 0200000000000000", output: "02000000 02000000 6100 01000000 ff 01"},
 		{name: "filtered binary map and empty value", op: values, input: "01000000 61 0200000000000000 01000000 62", output: "02000000 01000000 62 00000000 02000000 6200 02000000 00ff 00"},
 		{name: "bykeys omit missing and preserve empty NUL FF keys", op: bykeys, input: "04000000 00000000 01000000 00 07000000 6d697373696e67 01000000 ff", output: "03000000 00000000 00000000 01000000 00 02000000 00ff 01000000 ff 00000000"},
-		{name: "zero count page retains true more", op: OSDOperation{Code: OSDGetOmapKeys, Omap: OSDOmapInput{MaxOutputBytes: 5}}, input: "00000000 0000000000000000", output: "00000000 01"},
-		{name: "empty explicit key set", op: OSDOperation{Code: OSDGetOmapValuesByKeys, Omap: OSDOmapInput{Keys: []string{}, MaxOutputBytes: 4}}, input: "00000000", output: "00000000"},
-		{name: "uint64 count retained bounded empty page", op: OSDOperation{Code: OSDGetOmapKeys, Omap: OSDOmapInput{MaxEntries: math.MaxUint64, MaxOutputBytes: 5}}, input: "00000000 ffffffffffffffff", output: "00000000 00"},
+		{name: "zero count page retains true more", op: Operation{Code: GetOmapKeys, Omap: OmapInput{MaxOutputBytes: 5}}, input: "00000000 0000000000000000", output: "00000000 01"},
+		{name: "empty explicit key set", op: Operation{Code: GetOmapValuesByKeys, Omap: OmapInput{Keys: []string{}, MaxOutputBytes: 4}}, input: "00000000", output: "00000000"},
+		{name: "uint64 count retained bounded empty page", op: Operation{Code: GetOmapKeys, Omap: OmapInput{MaxEntries: math.MaxUint64, MaxOutputBytes: 5}}, input: "00000000 ffffffffffffffff", output: "00000000 00"},
 		{name: "known ENOENT does not require a collection", op: keys, input: "01000000 00 0200000000000000", code: -2},
-		{name: "failed FAILOK output remains negative", op: func() OSDOperation { op := keys; op.Flags = OSDFailOK; return op }(), input: "01000000 00 0200000000000000", result: -61},
+		{name: "failed FAILOK output remains negative", op: func() Operation { op := keys; op.Flags = FailOK; return op }(), input: "01000000 00 0200000000000000", result: -61},
 		{name: "count exceeds requested page", op: keys, output: "03000000 01000000 61 01000000 62 01000000 63 00", invalid: true},
 		{name: "malformed count", op: keys, output: "ffffffff 00", invalid: true},
 		{name: "missing Tentacle more suffix", op: keys, output: "00000000", invalid: true},
@@ -181,7 +181,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		{name: "truncated value length", op: values, output: "01000000 01000000 62 ffffffff 00", invalid: true},
 		{name: "bykeys unrequested member", op: bykeys, output: "01000000 01000000 61 00000000", invalid: true},
 		{name: "bykeys invented more suffix", op: bykeys, output: "00000000 00", invalid: true},
-		{name: "received output exceeds caller budget", op: OSDOperation{Code: OSDGetOmapKeys, Omap: OSDOmapInput{MaxEntries: 1, MaxOutputBytes: 5}}, output: "01000000 01000000 61 00", invalid: true, limit: true},
+		{name: "received output exceeds caller budget", op: Operation{Code: GetOmapKeys, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}, output: "01000000 01000000 61 00", invalid: true, limit: true},
 		{name: "reply changed encoded input length", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:84], 0) }},
 		{name: "reply changed offset", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
 		{name: "reply changed truncate union", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { m.Front[95] = 1 }},
@@ -190,16 +190,16 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
-			input.ClientIncarnation, input.Operations = 59, []OSDOperation{tc.op}
+			input.ClientIncarnation, input.Operations = 59, []Operation{tc.op}
 			callerKeys := append([]string{}, tc.op.Omap.Keys...)
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -216,7 +216,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			replyOp := tc.op
 			replyOp.Length = uint64(len(request.Data))
 			data := osdOmapLiteral(t, tc.output)
-			m := osdXattrSyntheticReply(t, []OSDOperation{replyOp}, [][]byte{data}, []int32{tc.result}, tc.code, 0)
+			m := osdXattrSyntheticReply(t, []Operation{replyOp}, [][]byte{data}, []int32{tc.result}, tc.code, 0)
 			if tc.edit != nil {
 				tc.edit(&m)
 			}
@@ -228,12 +228,12 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("OMAP validation left submitted page pending", ctx.Err())
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 59, MapEpoch: 11}
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 59, MapEpoch: 11}
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
 				t.Fatal("OMAP local identity or raw partial reply lost", got.reply, got.err)
 			}
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			switch {
 			case tc.invalid:
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) {
@@ -259,7 +259,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 					t.Fatal("valid collection failed session or lost aggregate", got.reply, o.session.Err())
 				}
 				op := got.reply.Operations[0]
-				if op.Code != tc.op.Code || op.Result != tc.result || op.Offset != 0 || op.Length != uint64(len(request.Data)) || op.Xattr != (OSDXattrResult{}) || op.PayloadLength != uint32(len(data)) || !bytes.Equal(op.Data, data) {
+				if op.Code != tc.op.Code || op.Result != tc.result || op.Offset != 0 || op.Length != uint64(len(request.Data)) || op.Xattr != (XattrResult{}) || op.PayloadLength != uint32(len(data)) || !bytes.Equal(op.Data, data) {
 					t.Fatal("OMAP opaque data/extent/signed result rewritten", op)
 				}
 			}
@@ -297,25 +297,25 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 	cursor, prefix := "a\x00\xff", "b\x00\x80"
 	for _, tc := range []struct {
 		fixture            string
-		ops                []OSDOperation
+		ops                []Operation
 		lengths            []uint64
 		outputs            []string
 		matchNativeRequest bool
 	}{
 		{fixture: "omap-native-reply-v6-read-mixed", matchNativeRequest: true,
-			ops: []OSDOperation{
-				{Code: OSDGetOmapKeys, Omap: OSDOmapInput{MaxOutputBytes: 5}},
-				{Code: OSDGetOmapKeys, Omap: OSDOmapInput{StartAfter: cursor, MaxEntries: 2, MaxOutputBytes: 21}},
-				{Code: OSDGetOmapValues, Omap: OSDOmapInput{StartAfter: cursor, Prefix: prefix, MaxEntries: 2, MaxOutputBytes: 21}},
-				{Code: OSDGetOmapValuesByKeys, Omap: OSDOmapInput{Keys: []string{"z", "b\x80", "", cursor}, MaxOutputBytes: 29}},
+			ops: []Operation{
+				{Code: GetOmapKeys, Omap: OmapInput{MaxOutputBytes: 5}},
+				{Code: GetOmapKeys, Omap: OmapInput{StartAfter: cursor, MaxEntries: 2, MaxOutputBytes: 21}},
+				{Code: GetOmapValues, Omap: OmapInput{StartAfter: cursor, Prefix: prefix, MaxEntries: 2, MaxOutputBytes: 21}},
+				{Code: GetOmapValuesByKeys, Omap: OmapInput{Keys: []string{"z", "b\x80", "", cursor}, MaxOutputBytes: 29}},
 			}, lengths: []uint64{12, 15, 22, 26}, outputs: []string{
 				"00000000 01", "02000000 04000000 62008078 04000000 62008079 01",
 				"01000000 04000000 62008078 04000000 00ff410a 01",
 				"02000000 03000000 6100ff 00000000 02000000 6280 04000000 00ff410a",
 			}},
-		{fixture: "omap-native-reply-v6-keys-final", ops: []OSDOperation{{Code: OSDGetOmapKeys, Omap: OSDOmapInput{MaxEntries: 2, MaxOutputBytes: 18}}}, lengths: []uint64{12}, outputs: []string{"02000000 03000000 6100ff 02000000 6280 00"}},
-		{fixture: "omap-native-reply-v6-vals-empty", ops: []OSDOperation{{Code: OSDGetOmapValues, Omap: OSDOmapInput{MaxEntries: 1, MaxOutputBytes: 5}}}, lengths: []uint64{16}, outputs: []string{"00000000 00"}},
-		{fixture: "omap-native-reply-v6-bykeys-empty-value", ops: []OSDOperation{{Code: OSDGetOmapValuesByKeys, Omap: OSDOmapInput{Keys: []string{cursor}, MaxOutputBytes: 15}}}, lengths: []uint64{11}, outputs: []string{"01000000 03000000 6100ff 00000000"}},
+		{fixture: "omap-native-reply-v6-keys-final", ops: []Operation{{Code: GetOmapKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 18}}}, lengths: []uint64{12}, outputs: []string{"02000000 03000000 6100ff 02000000 6280 00"}},
+		{fixture: "omap-native-reply-v6-vals-empty", ops: []Operation{{Code: GetOmapValues, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}}, lengths: []uint64{16}, outputs: []string{"00000000 00"}},
+		{fixture: "omap-native-reply-v6-bykeys-empty-value", ops: []Operation{{Code: GetOmapValuesByKeys, Omap: OmapInput{Keys: []string{cursor}, MaxOutputBytes: 15}}}, lengths: []uint64{11}, outputs: []string{"01000000 03000000 6100ff 00000000"}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
@@ -329,15 +329,15 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-				Object: OSDObject{Pool: 7, Name: "omap-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11,
+				Object: Object{Pool: 7, Name: "omap-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: tc.ops}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -359,14 +359,14 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			if got.err != nil {
 				t.Fatal(got.err)
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
-			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != 0 || got.reply.Object != input.Object.Name || got.reply.PG != (OSDPG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags&OSDReplyAck == 0 || got.reply.Flags&OSDReplyOnDisk != 0 || !bytes.Equal(got.reply.RawFront, front) || !bytes.Equal(got.reply.RawData, data) || len(got.reply.Operations) != len(tc.ops) {
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
+			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != 0 || got.reply.Object != input.Object.Name || got.reply.PG != (PG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags&ReplyAck == 0 || got.reply.Flags&ReplyOnDisk != 0 || !bytes.Equal(got.reply.RawFront, front) || !bytes.Equal(got.reply.RawData, data) || len(got.reply.Operations) != len(tc.ops) {
 				t.Fatal("native OMAP identity, completion flags or raw payload changed", got.reply)
 			}
 			var joined []byte
 			for i, result := range got.reply.Operations {
 				output := osdOmapLiteral(t, tc.outputs[i])
-				if result.Code != tc.ops[i].Code || result.Result != 0 || result.Offset != 0 || result.Length != tc.lengths[i] || result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (OSDXattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
+				if result.Code != tc.ops[i].Code || result.Result != 0 || result.Offset != 0 || result.Length != tc.lengths[i] || result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
 					t.Fatal("native raw collection or echoed input union changed", result)
 				}
 				joined = append(joined, output...)

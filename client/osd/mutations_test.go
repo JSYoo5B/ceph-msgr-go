@@ -41,20 +41,20 @@ func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 
 func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	ctx, cancel := context.WithCancel(context.Background())
 	type result struct {
-		reply OSDReply
+		reply Reply
 		err   error
 	}
 	finished := make(chan result, 1)
 	r := osdTestRequest()
 	r.ClientIncarnation = 9
-	r.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+	r.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 	go func() { reply, err := o.Request(ctx, r); finished <- result{reply, err} }()
 	m := peer.next(t)
 	cancel()
@@ -73,21 +73,21 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 
 func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	r := osdTestRequest()
-	for _, write := range []OSDOpcode{OSDWrite, OSDWriteFull, OSDAppend} {
-		for _, read := range []OSDOpcode{OSDRead, OSDCompareExtent} {
-			op := OSDOperation{Code: read, Length: 3}
-			if read == OSDCompareExtent {
+	for _, write := range []Opcode{Write, WriteFull, Append} {
+		for _, read := range []Opcode{Read, CompareExtent} {
+			op := Operation{Code: read, Length: 3}
+			if read == CompareExtent {
 				op.Data = []byte{99, 0, 254}
 			}
-			r.Operations = []OSDOperation{{Code: write, Length: 3, Data: []byte{99, 0, 254}}, op}
+			r.Operations = []Operation{{Code: write, Length: 3, Data: []byte{99, 0, 254}}, op}
 			reply, err := o.Request(context.Background(), r)
-			if !errors.Is(err, ErrUnsupportedOSDOperation) || reply.Submission.Transaction != 0 {
+			if !errors.Is(err, ErrUnsupportedOperation) || reply.Submission.Transaction != 0 {
 				t.Fatal("unsafe compound reached submission", write, read, reply, err)
 			}
 		}
@@ -95,21 +95,21 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 	// A newer truncate sequence can clip a 12-byte offset-zero WRITE to
 	// six bytes; a six-byte prefix read then covers the whole staged object.
 	// No remote state is needed to enforce this source-derived local refusal.
-	for _, read := range []OSDOpcode{OSDRead, OSDCompareExtent} {
-		for _, flags := range []OSDOperationFlags{0, OSDFailOK} {
+	for _, read := range []Opcode{Read, CompareExtent} {
+		for _, flags := range []OperationFlags{0, FailOK} {
 			for _, truncateFirst := range []bool{false, true} {
-				op := OSDOperation{Code: read, Length: 6}
-				if read == OSDCompareExtent {
+				op := Operation{Code: read, Length: 6}
+				if read == CompareExtent {
 					op.Data = make([]byte, 6)
 				}
 				r.Operations = nil
 				if truncateFirst {
-					r.Operations = append(r.Operations, OSDOperation{Code: OSDTruncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2})
+					r.Operations = append(r.Operations, Operation{Code: Truncate, Offset: 6, TruncateSize: 6, TruncateSequence: 2})
 				}
-				r.Operations = append(r.Operations, OSDOperation{Code: OSDWrite, Flags: flags, Length: 12, Data: make([]byte, 12)}, op)
+				r.Operations = append(r.Operations, Operation{Code: Write, Flags: flags, Length: 12, Data: make([]byte, 12)}, op)
 				reply, err := o.Request(context.Background(), r)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || reply.Submission.Transaction != 0 || reply.Transaction != 0 || len(reply.RawFront) != 0 {
+				if !errors.Is(err, ErrUnsupportedOperation) || errors.As(err, &unknown) || reply.Submission.Transaction != 0 || reply.Transaction != 0 || len(reply.RawFront) != 0 {
 					t.Fatal("possible clipped prefix read reached submission", reply, err)
 				}
 			}

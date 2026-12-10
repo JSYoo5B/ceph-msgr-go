@@ -183,7 +183,7 @@ type copyErasurePairLossAfter func(*testing.T, context.Context, *copyPrimaryChan
 // copyErasurePairLossDegraded runs inside settleDestinationLoss while the
 // destination PG is degraded (copyPrimaryRecovery.degraded), with the cell's
 // destination facts and receipt.
-type copyErasurePairLossDegraded func(*testing.T, context.Context, *copyPrimaryChangeRun, *copyChunkHold, erasureFacts, *copyErasurePairLossReceipt, string, osdFixtureOracle, *osd.OSDReply)
+type copyErasurePairLossDegraded func(*testing.T, context.Context, *copyPrimaryChangeRun, *copyChunkHold, erasureFacts, *copyErasurePairLossReceipt, string, osdFixtureOracle, *osd.Reply)
 
 // copyErasurePairLossHooks are a row's additions to its cells; nil hooks add
 // nothing.
@@ -227,7 +227,7 @@ func runCopyErasurePairLoss(t *testing.T, pair erasureCopyPair, name string, cel
 				mu.Unlock()
 			})
 			if hooks.degraded != nil {
-				recovery.degraded = func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.OSDReply) {
+				recovery.degraded = func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.Reply) {
 					hooks.degraded(t, ctx, r, h, dstFacts, &receipt, stage, route, answered)
 				}
 				t.Cleanup(func() { recovery.degraded = nil })
@@ -280,7 +280,7 @@ func (r *copyPrimaryChangeRun) snapshotWant(source nativeXattrSnapshot, data []b
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	var want copySnapshotLossWant
-	var cloning osd.OSDReply
+	var cloning osd.Reply
 	want.snap, _, cloning = r.cloneSource(source)
 	want.clone, want.head = source, poolObserve(t, ctx, 1, r.source, "", "")
 	if want.head.Code != 0 || !bytes.Equal(want.head.Data, data) || want.head.Version != cloning.UserVersion || want.head.Version <= source.Version {

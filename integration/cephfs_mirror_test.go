@@ -483,15 +483,15 @@ func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 	summary["initial_sync_seconds"] = r.Initial.SyncSeconds
 
 	// The Go session to the same source OSD exists before the fault.
-	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("source OSD session", err)
 	}
-	readOracle := func(label string) osd.OSDReply {
+	readOracle := func(label string) osd.Reply {
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: oracle.Size}))
+		reply, err := o.Request(call, osdObjectRequest(oracle, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: oracle.Size}))
 		if err != nil {
 			t.Fatal(label, "Go read", err)
 		}

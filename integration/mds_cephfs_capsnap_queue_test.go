@@ -17,7 +17,7 @@ func TestCephFSCapSnapGenerations(t *testing.T) {
 	c := &cephfsCap{Ino: 17, CapID: 4, Realm: 1, Issued: cephCapFileWR | cephCapFileBuffer, Size: 10, MTime: cephmsgr.MDSTime{Seconds: 100}, ChangeAttr: 5}
 	d := &cephfsDirtyFile{Ino: 17, Dirty: cephCapFileWR, Buffered: true, WriteBack: func() error { return nil }}
 	a.caps[17], a.dirty[17] = c, d
-	old := osd.OSDSnapContext{Sequence: 2, Snapshots: []uint64{2}}
+	old := osd.SnapContext{Sequence: 2, Snapshots: []uint64{2}}
 	if err := a.queueCapSnapLocked(c, d, old); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestCephFSCapSnapGenerations(t *testing.T) {
 	}
 	c.Size, c.MTime, c.ChangeAttr = 20, cephmsgr.MDSTime{Seconds: 200}, 6
 	d.Dirty, d.Buffered, d.WriteBack = cephCapFileWR, true, func() error { return nil }
-	if err := a.queueCapSnapLocked(c, d, osd.OSDSnapContext{Sequence: 3, Snapshots: []uint64{3, 2}}); err != nil {
+	if err := a.queueCapSnapLocked(c, d, osd.SnapContext{Sequence: 3, Snapshots: []uint64{3, 2}}); err != nil {
 		t.Fatal(err)
 	}
 	first, second := a.capSnaps[cephfsFlushSnapKey{17, 2}], a.capSnaps[cephfsFlushSnapKey{17, 3}]
@@ -41,7 +41,7 @@ func TestCephFSCapSnapGenerations(t *testing.T) {
 	}
 	// A duplicate push must not overwrite either pending generation.
 	d.Dirty = cephCapFileWR
-	if err := a.queueCapSnapLocked(c, d, osd.OSDSnapContext{Sequence: 2}); err == nil || first != a.capSnaps[cephfsFlushSnapKey{17, 2}] {
+	if err := a.queueCapSnapLocked(c, d, osd.SnapContext{Sequence: 2}); err == nil || first != a.capSnaps[cephfsFlushSnapKey{17, 2}] {
 		t.Fatal("duplicate generation was replaced")
 	}
 }

@@ -27,16 +27,16 @@ func TestOSDXattrU64PublicFreshNativeReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			op := publicU64XattrOperation(0xfedcba9876543210)
 			op.Xattr.Name = "number"
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11, Object: OSDObject{Pool: 7, Name: "u64-xattr-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []OSDOperation{op}}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: "u64-xattr-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{op}}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
@@ -52,7 +52,7 @@ func TestOSDXattrU64PublicFreshNativeReplies(t *testing.T) {
 			}
 			got := <-done
 			if tc.code < 0 {
-				var server *OSDError
+				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &server) || server.Code != tc.code || errors.As(got.err, &unknown) {
 					t.Fatal(got.err)

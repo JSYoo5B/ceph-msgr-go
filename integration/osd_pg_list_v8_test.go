@@ -32,7 +32,7 @@ type pgListV8Evidence struct {
 	Name, Namespace           string
 	Placement                 osdFixtureOracle
 	Native                    nativePGList
-	Pages                     []osd.OSDPGListReply
+	Pages                     []osd.PGListReply
 	NativeAfter               nativePGList
 	ObjectBefore, ObjectAfter mutationSnapshot
 }
@@ -57,8 +57,8 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 	prepared, namespaceOwned, defaultClean, namespaceClean := false, false, false, false
 	namespace := "pg-list-v8-isolated"
 	var nsRoute osdFixtureOracle
-	var nsConn *osd.OSDConnection
-	connections := map[int32]*osd.OSDConnection{}
+	var nsConn *osd.Connection
+	connections := map[int32]*osd.Connection{}
 	var evidence []pgListV8Evidence
 	t.Cleanup(func() {
 		defer func() {
@@ -79,8 +79,8 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		// OpenOSD aliases one connection per target. Remove the isolated head
 		// before closing any shared alias, then run independent native cleanup.
 		if namespaceOwned && nsConn != nil {
-			_, err := nsConn.Request(cleanup, replicatedPGRequest(nsRoute, osd.OSDOperation{Code: osd.OSDDelete}))
-			var server *osd.OSDError
+			_, err := nsConn.Request(cleanup, replicatedPGRequest(nsRoute, osd.Operation{Code: osd.Delete}))
+			var server *osd.Error
 			if err != nil && !(errors.As(err, &server) && server.Code == -2) {
 				t.Error("isolated v8 listing head cleanup", err)
 			}
@@ -107,7 +107,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 	owned := replicatedPGOwned(t, ctx, base, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("v8 namespace inventory")}, Reserve: 8})
 	prepared = true
 	groups := map[uint32][]osdFixtureOracle{}
-	connection := func(route osdFixtureOracle) *osd.OSDConnection {
+	connection := func(route osdFixtureOracle) *osd.Connection {
 		if conn := connections[route.ID]; conn != nil {
 			return conn
 		}
@@ -123,8 +123,8 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		}
 		groups[route.PG] = append(groups[route.PG], route)
 		if observed.Actual.Code == -2 {
-			ops := []osd.OSDOperation{{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}, {Code: osd.OSDWriteFull, Length: 1, Data: []byte{42}}}
-			if reply, err := connection(route).Request(ctx, replicatedPGRequest(route, ops...)); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+			ops := []osd.Operation{{Code: osd.Create, Flags: osd.ExclusiveCreate}, {Code: osd.WriteFull, Length: 1, Data: []byte{42}}}
+			if reply, err := connection(route).Request(ctx, replicatedPGRequest(route, ops...)); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatal("owned v8 listing object create", reply, err)
 			}
 		} else if observed.Actual.Code != 0 {
@@ -151,14 +151,14 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		t.Fatal("new isolated namespace head already exists", nsNative)
 	}
 	namespaceOwned = true
-	create := replicatedPGRequest(nsRoute, osd.OSDOperation{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 2, Data: []byte{0, 255}})
-	if reply, err := nsConn.Request(ctx, create); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	create := replicatedPGRequest(nsRoute, osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate}, osd.Operation{Code: osd.WriteFull, Length: 2, Data: []byte{0, 255}})
+	if reply, err := nsConn.Request(ctx, create); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("isolated v8 listing head create", reply, err)
 	}
 	for _, tc := range []struct {
 		name, namespace string
 		route           osdFixtureOracle
-		conn            *osd.OSDConnection
+		conn            *osd.Connection
 	}{
 		{"default actual PG count-one pages", "", defaultRoute, defaultConn},
 		{"isolated namespace actual PG count-one pages", namespace, nsRoute, nsConn},
@@ -171,8 +171,8 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 			if record.Native.Pool != uint64(tc.route.Pool) {
 				t.Fatal("native PG inventory pool differs")
 			}
-			request := osd.OSDPGListRequest{ClientIncarnation: 81, MapEpoch: tc.route.Epoch, PG: osd.OSDPGListTarget{Pool: uint64(tc.route.Pool), Seed: tc.route.PG, Primary: tc.route.ID}, Namespace: tc.namespace, Count: 1, StartEpoch: tc.route.Epoch, MaxOutputBytes: 8192}
-			var got []osd.OSDPGListEntry
+			request := osd.PGListRequest{ClientIncarnation: 81, MapEpoch: tc.route.Epoch, PG: osd.PGListTarget{Pool: uint64(tc.route.Pool), Seed: tc.route.PG, Primary: tc.route.ID}, Namespace: tc.namespace, Count: 1, StartEpoch: tc.route.Epoch, MaxOutputBytes: 8192}
+			var got []osd.PGListEntry
 			seen := map[string]bool{}
 			for n := 0; n < 128; n++ {
 				reply, err := tc.conn.ListPG(ctx, request)
@@ -220,8 +220,8 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		})
 	}
 	t.Run("wrong explicit primary is a local refusal", func(t *testing.T) {
-		reply, err := defaultConn.ListPG(ctx, osd.OSDPGListRequest{MapEpoch: defaultRoute.Epoch, PG: osd.OSDPGListTarget{Pool: uint64(defaultRoute.Pool), Seed: defaultRoute.PG, Primary: defaultRoute.ID + 100}, Count: 1, MaxOutputBytes: 8192})
-		if !errors.Is(err, osd.ErrOSDPGListTarget) || reply.Submission.Transaction != 0 || len(reply.RawFront) != 0 {
+		reply, err := defaultConn.ListPG(ctx, osd.PGListRequest{MapEpoch: defaultRoute.Epoch, PG: osd.PGListTarget{Pool: uint64(defaultRoute.Pool), Seed: defaultRoute.PG, Primary: defaultRoute.ID + 100}, Count: 1, MaxOutputBytes: 8192})
+		if !errors.Is(err, osd.ErrPGListTarget) || reply.Submission.Transaction != 0 || len(reply.RawFront) != 0 {
 			t.Fatal("invalid v8 primary reached submission", reply, err)
 		}
 	})

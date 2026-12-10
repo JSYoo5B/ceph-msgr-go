@@ -90,9 +90,9 @@ func upmapAuthObservation(c *control.Client) *upmapAuthEvidence {
 type upmapGoEvidence struct {
 	Stage   string           `json:"stage"`
 	Route   osdFixtureOracle `json:"native_route"`
-	Target  osd.OSDTarget    `json:"explicit_target"`
-	Request osd.OSDRequest   `json:"request"`
-	Reply   osd.OSDReply     `json:"reply"`
+	Target  osd.Target       `json:"explicit_target"`
+	Request osd.Request      `json:"request"`
+	Reply   osd.Reply        `json:"reply"`
 	Error   string           `json:"error,omitempty"`
 	Unknown bool             `json:"outcome_unknown"`
 }
@@ -349,10 +349,10 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			t.Fatal("native upmap plan is not the fixed membership/primary replacement", slot, b.Acting, target)
 		}
 	}
-	submit := func(t *testing.T, call context.Context, stage string, o *osd.OSDConnection, route osdFixtureOracle, request osd.OSDRequest) osd.OSDReply {
+	submit := func(t *testing.T, call context.Context, stage string, o *osd.Connection, route osdFixtureOracle, request osd.Request) osd.Reply {
 		r, e := o.Request(call, request)
 		var unknown *messenger.OutcomeUnknownError
-		proof := upmapGoEvidence{Stage: stage, Route: route, Target: osd.OSDTarget{ID: route.ID, Address: route.Address}, Request: request, Reply: r, Unknown: errors.As(e, &unknown)}
+		proof := upmapGoEvidence{Stage: stage, Route: route, Target: osd.Target{ID: route.ID, Address: route.Address}, Request: request, Reply: r, Unknown: errors.As(e, &unknown)}
 		if e != nil {
 			proof.Error = e.Error()
 		}
@@ -361,7 +361,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			t.Fatal("caller-targeted upmap request failed; original submission retained and never replayed", stage, proof.Unknown, r.Submission.Transaction, r.Submission.MapEpoch, e)
 		}
 		checkReplicatedPGReply(t, r, route)
-		if r.Submission.GlobalID != globalID || r.Submission.ClientIncarnation != request.ClientIncarnation || r.Flags&osd.OSDReplyOnDisk == 0 {
+		if r.Submission.GlobalID != globalID || r.Submission.ClientIncarnation != request.ClientIncarnation || r.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("upmap reply incarnation/completion differs", stage, r.Submission, r.Flags)
 		}
 		return r
@@ -372,7 +372,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 		r := ob.Route
 		o := replicatedPGConnection(t, c, call, r)
 		defer o.Close()
-		req := replicatedPGRequest(r, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(ob.State.Data) + 64)})
+		req := replicatedPGRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: uint64(len(ob.State.Data) + 64)})
 		req.ClientIncarnation = 129
 		reply := submit(t, call, stage, o, r, req)
 		if len(reply.Operations) != 2 || reply.Operations[0].Result != 0 || reply.Operations[1].Result != 0 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(ob.State.Data)) || binary.LittleEndian.Uint32(reply.Operations[0].Data[8:]) != uint32(ob.State.Seconds) || binary.LittleEndian.Uint32(reply.Operations[0].Data[12:]) != uint32(ob.State.Nanos) || !bytes.Equal(reply.Operations[1].Data, ob.State.Data) || reply.UserVersion != ob.State.Version || !bytes.Equal(reply.RawData, append(bytes.Clone(reply.Operations[0].Data), reply.Operations[1].Data...)) {
@@ -413,9 +413,9 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			o := replicatedPGConnection(t, c, call, selected.Route)
 			defer o.Close()
 			tail := append([]byte{0, 255, 128}, []byte("upmap-"+slot+"-once-"+prepared.Token+"\x00")...)
-			request := replicatedPGRequest(selected.Route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
+			request := replicatedPGRequest(selected.Route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 			request.ClientIncarnation = uint32(131 + index*2)
-			request.ModificationTime = osd.OSDTime{Seconds: uint32(1700001300 + index), Nanoseconds: uint32(123456789 + index)}
+			request.ModificationTime = osd.Time{Seconds: uint32(1700001300 + index), Nanoseconds: uint32(123456789 + index)}
 			reply := submit(t, call, slot+"-append-once", o, selected.Route, request)
 			observed, e := control(ctx, "observe")
 			if e != nil {

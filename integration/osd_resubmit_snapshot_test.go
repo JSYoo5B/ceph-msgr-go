@@ -76,14 +76,14 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	o := mutationConnection(t, client, ctx, route)
 
 	updated := bytes.Repeat([]byte("snap-updated\xff"), 180)
-	snapWrite := request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(updated)), Data: updated})
+	snapWrite := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(updated)), Data: updated})
 	snapWrite.ClientIncarnation = 23
-	snapWrite.ModificationTime = osd.OSDTime{Seconds: 1700009100}
-	snapWrite.SnapContext = osd.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+	snapWrite.ModificationTime = osd.Time{Seconds: 1700009100}
+	snapWrite.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	call, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	type result struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -129,7 +129,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 		t.Fatal("resubmission of the snapshotted write", err)
 	}
 	t.Logf("resubmitted snapshotted write: code=%d flags=%#x user=%d (native head version %d)", resolved.Code, resolved.Flags, resolved.UserVersion, executed.Version)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d native=%d", resolved.Transaction, resolved.UserVersion, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

@@ -208,18 +208,18 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			t.Fatal("isolated test xattr already exists", []byte(name))
 		}
 	}
-	set := func(name string, value []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: value}
+	set := func(name string, value []byte) osd.Operation {
+		return osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value}
 	}
-	remove := func(name string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: name}}
+	remove := func(name string) osd.Operation {
+		return osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}}
 	}
-	get := func(name string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: name, MaxOutputBytes: 1024}}
+	get := func(name string) osd.Operation {
+		return osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: name, MaxOutputBytes: 1024}}
 	}
-	all := osd.OSDOperation{Code: osd.OSDGetXattrs, Xattr: osd.OSDXattrInput{MaxOutputBytes: 64 << 10}}
-	cmp := func(name string, comparison osd.OSDXattrComparison, operand []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDCompareXattr, Xattr: osd.OSDXattrInput{Name: name, Comparison: comparison, Mode: osd.OSDXattrString}, Data: operand}
+	all := osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 64 << 10}}
+	cmp := func(name string, comparison osd.XattrComparison, operand []byte) osd.Operation {
+		return osd.Operation{Code: osd.CompareXattr, Xattr: osd.XattrInput{Name: name, Comparison: comparison, Mode: osd.XattrString}, Data: operand}
 	}
 	defer func() {
 		restore, stop := context.WithTimeout(context.Background(), 15*time.Second)
@@ -229,19 +229,19 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 		if err := o.Close(); err != nil {
 			t.Error("close xattr acceptance session before cleanup", err)
 		}
-		cleanup, err := osd.OpenOSD(restore, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := osd.Open(restore, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error("open explicitly targeted xattr cleanup session", err)
 			return
 		}
 		defer cleanup.Close()
-		ops := make([]osd.OSDOperation, 0, len(names)+1)
+		ops := make([]osd.Operation, 0, len(names)+1)
 		for _, name := range names {
 			ops = append(ops, remove(name))
 		}
-		ops = append(ops, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(original)), Data: original})
+		ops = append(ops, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
 		r := osdObjectRequest(oracle, ops...)
-		r.ModificationTime = osd.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
+		r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 		if _, err := cleanup.Request(restore, r); err != nil {
 			t.Error("restore fixture bytes/mtime and remove owned test attrs", err)
 			return
@@ -275,7 +275,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 	}
 	seed := func(t *testing.T) {
 		t.Helper()
-		ops := []osd.OSDOperation{{Code: osd.OSDWriteFull, Length: uint64(len(baseline)), Data: baseline}}
+		ops := []osd.Operation{{Code: osd.WriteFull, Length: uint64(len(baseline)), Data: baseline}}
 		for _, name := range names {
 			ops = append(ops, remove(name))
 		}
@@ -285,24 +285,24 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			}
 		}
 		r := osdObjectRequest(oracle, ops...)
-		r.ModificationTime = osd.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}
-		if reply, err := o.Request(ctx, r); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		r.ModificationTime = osd.Time{Seconds: 1700000000, Nanoseconds: 123456789}
+		if reply, err := o.Request(ctx, r); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("seed xattr native baseline", err)
 		}
 	}
 	operators := []string{"", "eq", "ne", "gt", "gte", "lt", "lte"}
-	nativeOps := func(ops []osd.OSDOperation) []xattrNativeAction {
+	nativeOps := func(ops []osd.Operation) []xattrNativeAction {
 		result := make([]xattrNativeAction, 0, len(ops))
 		for _, op := range ops {
 			action := xattrNativeAction{Name: b64([]byte(op.Xattr.Name)), Value: b64(op.Data), Flags: uint32(op.Flags)}
 			switch op.Code {
-			case osd.OSDCompareXattr:
+			case osd.CompareXattr:
 				action.Op, action.Comparison = "cmp", operators[op.Xattr.Comparison]
-			case osd.OSDSetXattr:
+			case osd.SetXattr:
 				action.Op = "set"
-			case osd.OSDRemoveXattr:
+			case osd.RemoveXattr:
 				action.Op = "remove"
-			case osd.OSDGetXattrs:
+			case osd.GetXattrs:
 				action.Op = "list"
 			default:
 				t.Fatal("operation unavailable in native C compound API", op.Code)
@@ -313,20 +313,20 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 	}
 	type xattrCase struct {
 		name    string
-		ops     []osd.OSDOperation
+		ops     []osd.Operation
 		results []int32
 		code    int32
 		write   bool
 		missing bool
 	}
 	cases := []xattrCase{{name: "binary empty underscore nonUTF8 SET and RM", write: true,
-		ops: []osd.OSDOperation{set(names[0], []byte{0xff, 0, 'r', 0}), set(names[1], nil), set(names[2], []byte{0, 0xff}), set(names[3], []byte{0xff, 0, 10}), remove(names[7])}, results: []int32{0, 0, 0, 0, 0}}}
+		ops: []osd.Operation{set(names[0], []byte{0xff, 0, 'r', 0}), set(names[1], nil), set(names[2], []byte{0, 0xff}), set(names[3], []byte{0xff, 0, 10}), remove(names[7])}, results: []int32{0, 0, 0, 0, 0}}}
 	for _, kind := range []string{"read", "write"} {
-		for comparison := osd.OSDXattrEqual; comparison <= osd.OSDXattrLessEqual; comparison++ {
+		for comparison := osd.XattrEqual; comparison <= osd.XattrLessEqual; comparison++ {
 			for index, operand := range [][]byte{[]byte("m\x00y"), []byte("m\x00z"), []byte("m\x00{")} {
 				ordering := bytes.Compare(operand, attrs[names[4]])
 				truth := []bool{false, ordering == 0, ordering != 0, ordering > 0, ordering >= 0, ordering < 0, ordering <= 0}[comparison]
-				entry := xattrCase{name: fmt.Sprintf("%s %s caller-order-%d", kind, operators[comparison], index-1), write: kind == "write", ops: []osd.OSDOperation{cmp(names[4], comparison, operand)}}
+				entry := xattrCase{name: fmt.Sprintf("%s %s caller-order-%d", kind, operators[comparison], index-1), write: kind == "write", ops: []osd.Operation{cmp(names[4], comparison, operand)}}
 				if entry.write {
 					entry.ops = append(entry.ops, set(names[5], []byte("marker\x00")), remove(names[1]))
 				} else {
@@ -341,16 +341,16 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			}
 		}
 	}
-	falseGuard := cmp(names[4], osd.OSDXattrEqual, []byte("wrong\x00"))
+	falseGuard := cmp(names[4], osd.XattrEqual, []byte("wrong\x00"))
 	cases = append(cases,
 		// SET/RM before CMP is intentionally unsupported: the getter reads
 		// committed attrs. Keep the native-only staged rollback experiment
 		// separate, and verify this supported guard-before-write ordering.
-		xattrCase{name: "false guard prevents later SET and RM", write: true, code: -125, ops: []osd.OSDOperation{falseGuard, set(names[0], []byte("uncommitted\x00")), remove(names[1])}, results: []int32{-125, 0, 0}},
-		xattrCase{name: "FAILOK false guard allows SET RM commit", write: true, ops: []osd.OSDOperation{func() osd.OSDOperation { op := falseGuard; op.Flags = osd.OSDFailOK; return op }(), set(names[0], []byte("committed\x00")), remove(names[1])}, results: []int32{-125, 0, 0}},
-		xattrCase{name: "missing attribute compares equal to empty STRING", ops: []osd.OSDOperation{cmp(names[6], osd.OSDXattrEqual, nil), all}, results: []int32{1, 0}},
-		xattrCase{name: "missing attribute false comparison", code: -125, ops: []osd.OSDOperation{cmp(names[6], osd.OSDXattrNotEqual, nil), all}, results: []int32{-125, 0}},
-		xattrCase{name: "missing object is known ENOENT", missing: true, code: -2, ops: []osd.OSDOperation{cmp(names[6], osd.OSDXattrEqual, nil)}, results: []int32{0}},
+		xattrCase{name: "false guard prevents later SET and RM", write: true, code: -125, ops: []osd.Operation{falseGuard, set(names[0], []byte("uncommitted\x00")), remove(names[1])}, results: []int32{-125, 0, 0}},
+		xattrCase{name: "FAILOK false guard allows SET RM commit", write: true, ops: []osd.Operation{func() osd.Operation { op := falseGuard; op.Flags = osd.FailOK; return op }(), set(names[0], []byte("committed\x00")), remove(names[1])}, results: []int32{-125, 0, 0}},
+		xattrCase{name: "missing attribute compares equal to empty STRING", ops: []osd.Operation{cmp(names[6], osd.XattrEqual, nil), all}, results: []int32{1, 0}},
+		xattrCase{name: "missing attribute false comparison", code: -125, ops: []osd.Operation{cmp(names[6], osd.XattrNotEqual, nil), all}, results: []int32{-125, 0}},
+		xattrCase{name: "missing object is known ENOENT", missing: true, code: -2, ops: []osd.Operation{cmp(names[6], osd.XattrEqual, nil)}, results: []int32{0}},
 	)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -359,7 +359,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			request := osdObjectRequest(oracle, tc.ops...)
 			if tc.write {
 				input.Kind, input.Seconds, input.Nanos = "write", 1700000001, 987654321
-				request.ModificationTime = osd.OSDTime{Seconds: input.Seconds, Nanoseconds: input.Nanos}
+				request.ModificationTime = osd.Time{Seconds: input.Seconds, Nanoseconds: input.Nanos}
 			}
 			if tc.missing {
 				input.Object = oracle.Name + "-absent"
@@ -371,7 +371,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 				t.Fatalf("independent native aggregate=%d; want=%d", native.Vector.Code, tc.code)
 			}
 			reply, err := o.Request(ctx, request)
-			var server *osd.OSDError
+			var server *osd.Error
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatalf("known native refusal differs: aggregate=%d error=%v", reply.Code, err)
@@ -382,7 +382,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			if reply.Code != tc.code || reply.Transaction == 0 || reply.GlobalID == 0 || reply.Object != request.Object.Name || reply.PG.Pool != uint64(oracle.Pool) || reply.PG.Seed != oracle.Hash || reply.MapEpoch < oracle.Epoch || len(reply.Operations) != len(tc.ops) {
 				t.Fatal("xattr reply routing/result identity differs", reply)
 			}
-			if tc.write && tc.code >= 0 && reply.Flags&osd.OSDReplyOnDisk == 0 {
+			if tc.write && tc.code >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatal("metadata mutation lacks server ONDISK completion")
 			}
 			var raw []byte
@@ -390,7 +390,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 				if result.Code != tc.ops[i].Code || result.Result != tc.results[i] || result.Xattr.NameLength != uint32(len(tc.ops[i].Xattr.Name)) || result.Offset != 0 || result.Length != 0 || result.PayloadLength != uint32(len(result.Data)) {
 					t.Fatalf("op %d raw signed result/union differs: %+v", i, result)
 				}
-				if result.Code == osd.OSDCompareXattr && (result.Xattr.ComparisonOp != uint8(tc.ops[i].Xattr.Comparison) || result.Xattr.ComparisonMode != 1 || result.Xattr.ValueLength != uint32(len(tc.ops[i].Data))) {
+				if result.Code == osd.CompareXattr && (result.Xattr.ComparisonOp != uint8(tc.ops[i].Xattr.Comparison) || result.Xattr.ComparisonMode != 1 || result.Xattr.ValueLength != uint32(len(tc.ops[i].Data))) {
 					t.Fatal("STRING union/operand length changed", result)
 				}
 				raw = append(raw, result.Data...)
@@ -430,7 +430,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 	t.Run("GET GETALL READ STAT and missing attr", func(t *testing.T) {
 		seed(t)
 		before := nativeXattrCompare(t, ctx, oracle, observation).Actual
-		ops := []osd.OSDOperation{get(names[0]), all, get(names[1]), get(names[2]), get(names[3]), {Code: osd.OSDRead, Offset: 1, Length: 4}, {Code: osd.OSDStat}}
+		ops := []osd.Operation{get(names[0]), all, get(names[1]), get(names[2]), get(names[3]), {Code: osd.Read, Offset: 1, Length: 4}, {Code: osd.Stat}}
 		reply, err := o.Request(ctx, osdObjectRequest(oracle, ops...))
 		if err != nil {
 			t.Fatal("mixed raw xattr/object reads", err)
@@ -448,7 +448,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			if value, exists := wantValues[i]; exists && !bytes.Equal(result.Data, value) {
 				t.Fatal("binary GET/read value differs", i, result.Data)
 			}
-			if ops[i].Code == osd.OSDGetXattr && (result.Xattr.NameLength != uint32(len(ops[i].Xattr.Name)) || result.Xattr.ValueLength != uint32(len(result.Data))) {
+			if ops[i].Code == osd.GetXattr && (result.Xattr.NameLength != uint32(len(ops[i].Xattr.Name)) || result.Xattr.ValueLength != uint32(len(result.Data))) {
 				t.Fatal("GET output normalization differs", result)
 			}
 			joined = append(joined, result.Data...)
@@ -461,7 +461,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			t.Fatal("mixed native stat2 output differs")
 		}
 		missing, err := o.Request(ctx, osdObjectRequest(oracle, get(names[6])))
-		var server *osd.OSDError
+		var server *osd.Error
 		if !errors.As(err, &server) || server.Code != -61 || missing.Code != -61 || len(missing.Operations) != 1 || missing.Operations[0].Result != -61 || len(missing.Operations[0].Data) != 0 {
 			t.Fatal("missing attribute differs from known ENODATA", missing, err)
 		}

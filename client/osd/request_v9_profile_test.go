@@ -26,12 +26,12 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	route := backoffTransportRequest()
 	route.Operations = nil
 	type registered struct {
-		w   *OSDWatch
+		w   *Watch
 		err error
 	}
 	initial := make(chan registered, 1)
 	go func() {
-		w, _, err := old.WatchObject(ctx, route, OSDWatchOptions{RegistrationGeneration: 7})
+		w, _, err := old.WatchObject(ctx, route, WatchOptions{RegistrationGeneration: 7})
 		initial <- registered{w, err}
 	}()
 	sent := oldPeer.next(t)
@@ -41,16 +41,16 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	for cookie = range old.watchState.streams {
 	}
 	client.Of(c).Mu.Unlock()
-	replyWatch := func(peer *osdTestPeer, req message.Message, input OSDRequest, action uint8, generation uint32) {
+	replyWatch := func(peer *osdTestPeer, req message.Message, input Request, action uint8, generation uint32) {
 		t.Helper()
-		input.Operations = []OSDOperation{{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: cookie, Action: action, Generation: generation}}}
+		input.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Cookie: cookie, Action: action, Generation: generation}}}
 		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, osdproto.FlagAck|osdproto.FlagOnDisk, false)
 		reply.Transaction = req.Transaction
 		if err := osdMapsWrite(peer, reply); err != nil {
 			t.Fatal(err)
 		}
 	}
-	replyWatch(oldPeer, sent, route, OSDWatchRegister, 7)
+	replyWatch(oldPeer, sent, route, WatchRegister, 7)
 	watch := <-initial
 	if watch.err != nil {
 		t.Fatal(watch.err)
@@ -61,21 +61,21 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	if err := next.preflightWatchReconnect(nextRoute, cookie); err != nil {
 		t.Fatal("v9 preflight refused", err)
 	}
-	for _, edit := range []func(*OSDRequest){
-		func(r *OSDRequest) { r.MapEpoch = 0 },
-		func(r *OSDRequest) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
-		func(r *OSDRequest) { r.Placement.PG.Pool++ },
+	for _, edit := range []func(*Request){
+		func(r *Request) { r.MapEpoch = 0 },
+		func(r *Request) { r.ModificationTime.Nanoseconds = 1_000_000_000 },
+		func(r *Request) { r.Placement.PG.Pool++ },
 	} {
 		bad := nextRoute
 		bad.Placement = cloneOSDPlacement(nextRoute.Placement)
 		edit(&bad)
 		before := refOf(c).osdConns().next.Load()
 		w, result, err := next.ReconnectWatch(ctx, watch.w, bad)
-		if w != nil || err == nil || result.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if w != nil || err == nil || result.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("failed preflight submitted", result, err)
 		}
 		client.Of(c).Mu.Lock()
-		unchanged := watch.w.registration.owner == watch.w.OSDWatchStream && watch.w.registration.generation == 7 && watch.w.terminal == nil && (next.watchState == nil || len(next.watchState.streams) == 0)
+		unchanged := watch.w.registration.owner == watch.w.WatchStream && watch.w.registration.generation == 7 && watch.w.terminal == nil && (next.watchState == nil || len(next.watchState.streams) == 0)
 		client.Of(c).Mu.Unlock()
 		if !unchanged {
 			t.Fatal("failed preflight consumed old authority")
@@ -91,7 +91,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	go func() { _, err := watch.w.Ping(ctx, route.MapEpoch); pinged <- err }()
 	ping := oldPeer.next(t)
 	assertReplicatedRequestProfile(t, refOf(c).options.OSDProfile, ping)
-	replyWatch(oldPeer, ping, route, OSDWatchPing, 7)
+	replyWatch(oldPeer, ping, route, WatchPing, 7)
 	if err := <-pinged; err != nil {
 		t.Fatal("old owner lost Ping", err)
 	}
@@ -102,12 +102,12 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	if err != nil || decoded.PG.Seed != nextRoute.Placement.PG.Seed {
 		t.Fatal("reconnect lost explicit PG", decoded, err)
 	}
-	replyWatch(nextPeer, reconnect, nextRoute, OSDWatchReconnect, 8)
+	replyWatch(nextPeer, reconnect, nextRoute, WatchReconnect, 8)
 	got := <-done
 	if got.err != nil || got.watch == nil || got.watch.options.RegistrationGeneration != 8 || got.reply.Submission.Transaction != reconnect.Transaction || dials.Load() != 2 {
 		t.Fatal("explicit reconnect failed", got, dials.Load())
 	}
-	if _, err := watch.w.Ping(ctx, route.MapEpoch); !errors.Is(err, ErrOSDWatchSuperseded) {
+	if _, err := watch.w.Ping(ctx, route.MapEpoch); !errors.Is(err, ErrWatchSuperseded) {
 		t.Fatal("old owner still sends after transfer", err)
 	}
 	select {
@@ -129,9 +129,9 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 			ctx, cancel := context.WithCancel(base)
 			defer cancel()
 			input := backoffTransportRequest()
-			input.Operations = []OSDOperation{{Code: OSDAppend, Length: 2, Data: []byte{0, 255}}}
+			input.Operations = []Operation{{Code: Append, Length: 2, Data: []byte{0, 255}}}
 			type result struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan result, 1)
@@ -253,7 +253,7 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(m); !errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(m); !errors.Is(err, ErrBackoff) {
 		t.Fatal("PGNLS point escaped exact head-object range", err)
 	}
 	for _, edit := range []func(*osdproto.PGListRequest){func(r *osdproto.PGListRequest) { r.Namespace = "unrelated" }, func(r *osdproto.PGListRequest) { r.PG.Seed++ }} {
@@ -287,11 +287,11 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 // the same placements. Synthetic transport only; no native v9 EC request is
 // claimed.
 func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T) {
-	placements := map[string]func(*OSDPlacement){
-		"shard 0":          func(p *OSDPlacement) { p.Erasure, p.Shard = true, 0 },
-		"nonprimary shard": func(p *OSDPlacement) { p.Erasure, p.Shard = true, 2 },
-		"primary-first pg_temp": func(p *OSDPlacement) {
-			p.Erasure, p.Shard, p.PrimaryFirst = true, 2, &OSDPrimaryFirst{PoolSize: 4, NonprimaryShards: 1}
+	placements := map[string]func(*Placement){
+		"shard 0":          func(p *Placement) { p.Erasure, p.Shard = true, 0 },
+		"nonprimary shard": func(p *Placement) { p.Erasure, p.Shard = true, 2 },
+		"primary-first pg_temp": func(p *Placement) {
+			p.Erasure, p.Shard, p.PrimaryFirst = true, 2, &PrimaryFirst{PoolSize: 4, NonprimaryShards: 1}
 		},
 	}
 	for name, edit := range placements {
@@ -308,7 +308,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			result, err := o.Request(ctx, r)
-			if !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+			if !errors.Is(err, ErrUnsupportedOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 			}
 			o.client.options.OSDProfile = control.OSDProfileReplicatedPGReplyV8
@@ -323,10 +323,10 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 	r := backoffTransportRequest()
 	r.Placement.Primary = o.target.ID
-	r.Operations = []OSDOperation{{Code: OSDStat}}
+	r.Operations = []Operation{{Code: Stat}}
 	erasure := r
-	erasure.Placement = &OSDPlacement{PG: r.Placement.PG, Primary: r.Placement.Primary, Erasure: true, Shard: 0}
-	if result, err := o.Request(ctx, erasure); !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 {
+	erasure.Placement = &Placement{PG: r.Placement.PG, Primary: r.Placement.Primary, Erasure: true, Shard: 0}
+	if result, err := o.Request(ctx, erasure); !errors.Is(err, ErrUnsupportedOperation) || result.Submission.Transaction != 0 {
 		t.Fatal("live v9 session sent an erasure placement", err, result.Submission)
 	}
 	pending, stop := context.WithCancel(ctx)

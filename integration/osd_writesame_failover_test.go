@@ -72,11 +72,11 @@ func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, target)
 	defer o.Close()
 	pattern := []byte{0, 255, 'x'}
-	op := osd.OSDOperation{Code: osd.OSDWriteSame, Offset: 2, Length: 12, Data: pattern}
+	op := osd.Operation{Code: osd.WriteSame, Offset: 2, Length: 12, Data: pattern}
 	req := request(target, op)
-	req.ModificationTime = osd.OSDTime{Seconds: 1700000400, Nanoseconds: 141421356}
+	req.ModificationTime = osd.Time{Seconds: 1700000400, Nanoseconds: 141421356}
 	reply, err := o.Request(ctx, req)
-	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("ONDISK writesame before primary termination", err)
 	}
 	want := bytes.Clone(baseline)
@@ -122,7 +122,7 @@ func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 	}
 	o = mutationConnection(t, c, ctx, fresh)
 	defer o.Close()
-	read, err := o.Request(ctx, request(fresh, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 8)}))
+	read, err := o.Request(ctx, request(fresh, osd.Operation{Code: osd.Read, Length: uint64(len(want) + 8)}))
 	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != before.Version || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("replacement primary lost committed bytes/version or identity", err)
 	}

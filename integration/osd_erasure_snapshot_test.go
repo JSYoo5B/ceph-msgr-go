@@ -117,14 +117,14 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 	}
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	t.Logf("EC pool %d %s optimized=%v size=%d min_size=%d nonprimary shards %v", created.PoolID, width, optimized, facts.size, facts.minSize, facts.nonprimary)
-	writeOn := func(t *testing.T, route osdFixtureOracle, data []byte, snap uint64) osd.OSDReply {
+	writeOn := func(t *testing.T, route osdFixtureOracle, data []byte, snap uint64) osd.Reply {
 		t.Helper()
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		r := request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data})
-		r.ModificationTime = osd.OSDTime{Seconds: 1700004000}
+		r := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
+		r.ModificationTime = osd.Time{Seconds: 1700004000}
 		if snap != 0 {
-			r.SnapContext = osd.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+			r.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 		}
 		reply, err := o.Request(ctx, r)
 		if err != nil {
@@ -132,7 +132,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		}
 		return reply
 	}
-	write := func(t *testing.T, object string, data []byte, snap uint64) osd.OSDReply {
+	write := func(t *testing.T, object string, data []byte, snap uint64) osd.Reply {
 		t.Helper()
 		return writeOn(t, poolPlace(t, ctx, 1, object, ""), data, snap)
 	}
@@ -153,7 +153,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		route := poolPlace(t, ctx, 1, "ec-snap", "")
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		read := request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(original) + 64)})
+		read := request(route, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 64)})
 		read.ReadSnapshot = snap
 		reply, err := o.Request(ctx, read)
 		if err != nil || !bytes.Equal(reply.Operations[0].Data, original) {
@@ -199,7 +199,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		// counts as a degraded write only if that interval held around it.
 		// It is never resent.
 		payload := bytes.Repeat([]byte{0x5a, 0, 0xff, 0x11}, 3000)
-		var reply osd.OSDReply
+		var reply osd.Reply
 		degraded, _, err := erasureHeldRequests(1, func() (osdFixtureOracle, error) {
 			o, err := erasureAwaitPG(t, ctx, object, fmt.Sprintf("PG without osd.%d", victim), func(o pgIntervalObservation) error {
 				return o.activeWithout(route, []int{position}, since)
@@ -220,7 +220,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		if err != nil {
 			t.Fatal("degraded write:", err)
 		}
-		if reply.Flags&osd.OSDReplyOnDisk == 0 {
+		if reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("degraded write lacks ONDISK")
 		}
 		t.Logf("degraded write at epoch %d acting %v primary osd.%d shard %d, interval held: user version %d", degraded.Epoch, degraded.Acting, degraded.ID, degraded.Shard, reply.UserVersion)

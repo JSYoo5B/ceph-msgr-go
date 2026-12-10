@@ -331,7 +331,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	call, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	type outcome struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan outcome, 1)

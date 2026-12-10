@@ -13,13 +13,13 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-func copyFromRequest(code OSDOpcode) OSDOperation {
-	return OSDOperation{Code: code, CopyFrom: OSDCopyFromInput{SourcePool: 3, SourceName: "src", SourceKey: "k", SourceNamespace: "ns", SourceVersion: 0x0102030405060708}}
+func copyFromRequest(code Opcode) Operation {
+	return Operation{Code: code, CopyFrom: CopyFromInput{SourcePool: 3, SourceName: "src", SourceKey: "k", SourceNamespace: "ns", SourceVersion: 0x0102030405060708}}
 }
 
 // copyFromSyntheticReply is fault-injection construction only: the packed
 // union is the request echo (snapid, source version, flags, fadvise, padding).
-func copyFromSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {
+func copyFromSyntheticReply(t *testing.T, input Request, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
 	var m message.Message
@@ -30,7 +30,7 @@ func copyFromSyntheticReply(t *testing.T, input OSDRequest, results []int32, agg
 	}
 	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	for i, op := range input.Operations {
-		if op.Code == OSDCopyFrom || op.Code == OSDCopyFrom2 {
+		if op.Code == CopyFrom || op.Code == CopyFrom2 {
 			u := m.Front[start+38*i+6:]
 			snap := op.CopyFrom.SourceSnapshot
 			if snap == 0 {
@@ -48,38 +48,38 @@ func copyFromSyntheticReply(t *testing.T, input OSDRequest, results []int32, agg
 func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		code      OSDOpcode
+		code      Opcode
 		truncate  bool
 		aggregate int32
 		flags     uint64
 		badEcho   bool
 		invalid   bool
 	}{
-		{name: "committed copy-from2", code: OSDCopyFrom2, flags: OSDReplyOnDisk},
-		{name: "committed copy-from", code: OSDCopyFrom, flags: OSDReplyOnDisk},
-		{name: "committed truncate sequence", code: OSDCopyFrom2, truncate: true, flags: OSDReplyOnDisk},
-		{name: "source missing", code: OSDCopyFrom2, aggregate: -2},
-		{name: "source version changed", code: OSDCopyFrom2, aggregate: -34},
-		{name: "ACK alone", code: OSDCopyFrom2, flags: OSDReplyAck, invalid: true},
-		{name: "changed source version echo", code: OSDCopyFrom2, flags: OSDReplyOnDisk, invalid: true, badEcho: true},
+		{name: "committed copy-from2", code: CopyFrom2, flags: ReplyOnDisk},
+		{name: "committed copy-from", code: CopyFrom, flags: ReplyOnDisk},
+		{name: "committed truncate sequence", code: CopyFrom2, truncate: true, flags: ReplyOnDisk},
+		{name: "source missing", code: CopyFrom2, aggregate: -2},
+		{name: "source version changed", code: CopyFrom2, aggregate: -34},
+		{name: "ACK alone", code: CopyFrom2, flags: ReplyAck, invalid: true},
+		{name: "changed source version echo", code: CopyFrom2, flags: ReplyOnDisk, invalid: true, badEcho: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
 			input.ClientIncarnation = 23
-			input.Operations = []OSDOperation{copyFromRequest(tc.code)}
+			input.Operations = []Operation{copyFromRequest(tc.code)}
 			if tc.truncate {
 				input.Operations[0].CopyFrom.TruncateSequence, input.Operations[0].CopyFrom.TruncateSize = 5, 9
 			}
 			type result struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			done := make(chan result, 1)
@@ -99,7 +99,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			}
 			got := <-done
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			if tc.invalid {
 				if !errors.As(got.e, &unknown) {
 					t.Fatal("contradictory receipt was accepted", got.e)
@@ -134,15 +134,15 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		_, o, peer, ctx, _ := replyV8ProfileOpen(t)
 		input := backoffTransportRequest()
 		input.Placement.Primary = o.target.ID
-		input.Operations = []OSDOperation{copyFromRequest(OSDCopyFrom2)}
+		input.Operations = []Operation{copyFromRequest(CopyFrom2)}
 		type result struct {
-			r OSDReply
+			r Reply
 			e error
 		}
 		done := make(chan result, 1)
 		go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 		sent := peer.next(t)
-		reply := copyFromSyntheticReply(t, input, []int32{0}, 0, OSDReplyOnDisk, true)
+		reply := copyFromSyntheticReply(t, input, []int32{0}, 0, ReplyOnDisk, true)
 		reply.Transaction = sent.Transaction
 		if err := osdMapsWrite(peer, reply); err != nil {
 			t.Fatal(err)
@@ -154,17 +154,17 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 	})
 	t.Run("sent cancellation", func(t *testing.T) {
 		c, peers, _ := osdTestClient(t)
-		o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		peer := <-peers
 		input := osdValidationRequest()
-		input.Operations = []OSDOperation{copyFromRequest(OSDCopyFrom2)}
+		input.Operations = []Operation{copyFromRequest(CopyFrom2)}
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		type result struct {
-			r OSDReply
+			r Reply
 			e error
 		}
 		done := make(chan result, 1)
@@ -187,28 +187,28 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 
 func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	good := copyFromRequest(OSDCopyFrom2)
-	edit := func(f func(*OSDOperation)) OSDOperation { o := good; f(&o); return o }
-	for _, ops := range [][]OSDOperation{
-		{{Code: OSDCopyFrom2}},
-		{edit(func(o *OSDOperation) { o.CopyFrom.SourceName = "" })},
-		{edit(func(o *OSDOperation) { o.CopyFrom.SourcePool = -1 })},
-		{edit(func(o *OSDOperation) { o.CopyFrom.TruncateSize = 4 })},
-		{edit(func(o *OSDOperation) { o.Code = OSDCopyFrom; o.CopyFrom.TruncateSequence = 2 })},
-		{edit(func(o *OSDOperation) { o.Flags = OSDFailOK })},
-		{good, {Code: OSDStat}},
-		{{Code: OSDStat, CopyFrom: good.CopyFrom}},
+	good := copyFromRequest(CopyFrom2)
+	edit := func(f func(*Operation)) Operation { o := good; f(&o); return o }
+	for _, ops := range [][]Operation{
+		{{Code: CopyFrom2}},
+		{edit(func(o *Operation) { o.CopyFrom.SourceName = "" })},
+		{edit(func(o *Operation) { o.CopyFrom.SourcePool = -1 })},
+		{edit(func(o *Operation) { o.CopyFrom.TruncateSize = 4 })},
+		{edit(func(o *Operation) { o.Code = CopyFrom; o.CopyFrom.TruncateSequence = 2 })},
+		{edit(func(o *Operation) { o.Flags = FailOK })},
+		{good, {Code: Stat}},
+		{{Code: Stat, CopyFrom: good.CopyFrom}},
 	} {
 		input := osdValidationRequest()
 		input.Operations = ops
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || before != refOf(c).osdConns().next.Load() {
+		if err == nil || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
 			t.Fatal("invalid copy allocated submission", reply, err)
 		}
 	}
@@ -224,22 +224,22 @@ func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 // next TID, because the OSD itself answers it with -EINVAL.
 func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
 	target := osdValidationRequest().Object
-	self := OSDCopyFromInput{SourcePool: target.Pool, SourceName: target.Name, SourceKey: target.Key, SourceNamespace: target.Namespace}
-	for _, code := range []OSDOpcode{OSDCopyFrom, OSDCopyFrom2} {
-		for _, snap := range []uint64{1, 42, OSDMaxSnapshot} {
+	self := CopyFromInput{SourcePool: target.Pool, SourceName: target.Name, SourceKey: target.Key, SourceNamespace: target.Namespace}
+	for _, code := range []Opcode{CopyFrom, CopyFrom2} {
+		for _, snap := range []uint64{1, 42, MaxSnapshot} {
 			in := self
 			in.SourceSnapshot = snap
 			input := osdValidationRequest()
-			input.Operations = []OSDOperation{{Code: code, CopyFrom: in}}
+			input.Operations = []Operation{{Code: code, CopyFrom: in}}
 			before := refOf(c).osdConns().next.Load()
 			reply, err := o.Request(context.Background(), input)
-			if !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (OSDSubmission{}) || before != refOf(c).osdConns().next.Load() {
+			if !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (Submission{}) || before != refOf(c).osdConns().next.Load() {
 				t.Fatal("self source at a snap allocated a submission", code, snap, reply, err)
 			}
 		}
@@ -251,7 +251,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	}
 	before := refOf(c).osdConns().next.Load()
 	input := osdValidationRequest()
-	input.Operations = []OSDOperation{{Code: OSDCopyFrom2, CopyFrom: self}}
+	input.Operations = []Operation{{Code: CopyFrom2, CopyFrom: self}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)

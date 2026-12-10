@@ -69,13 +69,13 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		return r
 	}
 	const incarnation = 7
-	appendOp := func(tail string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: []byte(tail)}
+	appendOp := func(tail string) osd.Operation {
+		return osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: []byte(tail)}
 	}
-	build := func(target osdFixtureOracle, tail string) osd.OSDRequest {
+	build := func(target osdFixtureOracle, tail string) osd.Request {
 		r := request(target, appendOp(tail))
 		r.ClientIncarnation = incarnation
-		r.ModificationTime = osd.OSDTime{Seconds: 1700001000}
+		r.ModificationTime = osd.Time{Seconds: 1700001000}
 		return r
 	}
 
@@ -101,7 +101,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			t.Fatal("resubmission", err)
 		}
 		t.Logf("resubmitted reply: flags=%#x user=%d replay=%+v attempt=%d ops=%+v", second.Flags, second.UserVersion, second.ReplayVersion, second.RetryAttempt, second.Operations)
-		if second.Transaction != first.Transaction || second.RetryAttempt != 1 || second.UserVersion != first.UserVersion || second.Flags&osd.OSDReplyOnDisk == 0 {
+		if second.Transaction != first.Transaction || second.RetryAttempt != 1 || second.UserVersion != first.UserVersion || second.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("resubmitted receipt differs from the original", second.Transaction, second.UserVersion)
 		}
 		afterSecond := observe(owned.Objects[0])
@@ -155,7 +155,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		defer cancel()
 		request := build(target, "lost")
 		type result struct {
-			reply osd.OSDReply
+			reply osd.Reply
 			err   error
 		}
 		finished := make(chan result, 1)
@@ -199,7 +199,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("resubmission of the unknown outcome", err)
 		}
-		if resolved.Transaction != lost.reply.Submission.Transaction || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
+		if resolved.Transaction != lost.reply.Submission.Transaction || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -215,23 +215,23 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		client, _, _, _ := fixture(t)
 		for _, tc := range []struct {
 			name, object string
-			prepare      []osd.OSDOperation
-			ops          []osd.OSDOperation
+			prepare      []osd.Operation
+			ops          []osd.Operation
 			check        func(t *testing.T, state omapWriteState)
 		}{
-			{name: "exclusive create", object: owned.Objects[2], ops: []osd.OSDOperation{{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}},
+			{name: "exclusive create", object: owned.Objects[2], ops: []osd.Operation{{Code: osd.Create, Flags: osd.ExclusiveCreate}},
 				check: func(t *testing.T, s omapWriteState) {
 					if s.Code != 0 || len(s.Data) != 0 {
 						t.Fatal("created object differs", s.Code, len(s.Data))
 					}
 				}},
-			{name: "delete", object: owned.Objects[3], prepare: []osd.OSDOperation{appendOp("doomed")}, ops: []osd.OSDOperation{{Code: osd.OSDDelete}},
+			{name: "delete", object: owned.Objects[3], prepare: []osd.Operation{appendOp("doomed")}, ops: []osd.Operation{{Code: osd.Delete}},
 				check: func(t *testing.T, s omapWriteState) {
 					if s.Code != -2 {
 						t.Fatal("object survived the delete", s.Code)
 					}
 				}},
-			{name: "append with xattr", object: owned.Objects[4], ops: []osd.OSDOperation{appendOp("ab"), {Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "k"}, Data: []byte("v")}},
+			{name: "append with xattr", object: owned.Objects[4], ops: []osd.Operation{appendOp("ab"), {Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "k"}, Data: []byte("v")}},
 				check: func(t *testing.T, s omapWriteState) {
 					if s.Code != 0 || !bytes.Equal(s.Data, []byte("ab")) || len(s.Attributes) != 1 {
 						t.Fatalf("compound state differs: %q %v", s.Data, s.Attributes)
@@ -240,20 +240,20 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			// Opcodes beyond plain data: OMAP edits, an object-class write
 			// method (a second record_hello would answer EEXIST) and COPY_FROM2.
 			{name: "omap set and remove", object: owned.Objects[5],
-				prepare: []osd.OSDOperation{{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "a", Value: []byte("1")}}}}},
-				ops:     []osd.OSDOperation{{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "b", Value: []byte("2")}}}}, {Code: osd.OSDRemoveOmapKeys, Omap: osd.OSDOmapInput{Keys: []string{"a"}}}},
+				prepare: []osd.Operation{{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "a", Value: []byte("1")}}}}},
+				ops:     []osd.Operation{{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "b", Value: []byte("2")}}}}, {Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{"a"}}}},
 				check: func(t *testing.T, s omapWriteState) {
 					if s.Code != 0 {
 						t.Fatal("omap object missing", s.Code)
 					}
 				}},
-			{name: "class write method", object: owned.Objects[6], ops: []osd.OSDOperation{{Code: osd.OSDCall, Class: osd.OSDClassInput{Class: "hello", Method: "record_hello", Mode: osd.OSDCallWrite, MaxOutputBytes: 4096}}},
+			{name: "class write method", object: owned.Objects[6], ops: []osd.Operation{{Code: osd.Call, Class: osd.ClassInput{Class: "hello", Method: "record_hello", Mode: osd.CallWrite, MaxOutputBytes: 4096}}},
 				check: func(t *testing.T, s omapWriteState) {
 					if s.Code != 0 || len(s.Data) == 0 {
 						t.Fatal("record_hello object differs", s.Code, len(s.Data))
 					}
 				}},
-			{name: "copy from", object: owned.Objects[7], ops: []osd.OSDOperation{{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: owned.Objects[0]}}},
+			{name: "copy from", object: owned.Objects[7], ops: []osd.Operation{{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: owned.Objects[0]}}},
 				check: func(t *testing.T, s omapWriteState) {
 					if source := observe(owned.Objects[0]); s.Code != 0 || !bytes.Equal(s.Data, source.Data) {
 						t.Fatal("copied object differs from its source", s.Code, len(s.Data))
@@ -264,13 +264,13 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			o := mutationConnection(t, client, ctx, target)
 			if len(tc.prepare) > 0 {
 				prepared := request(target, tc.prepare...)
-				prepared.ClientIncarnation, prepared.ModificationTime = incarnation, osd.OSDTime{Seconds: 1700001001}
+				prepared.ClientIncarnation, prepared.ModificationTime = incarnation, osd.Time{Seconds: 1700001001}
 				if _, err := o.Request(ctx, prepared); err != nil {
 					t.Fatal(tc.name, "prepare", err)
 				}
 			}
 			original := request(target, tc.ops...)
-			original.ClientIncarnation, original.ModificationTime = incarnation, osd.OSDTime{Seconds: 1700001002}
+			original.ClientIncarnation, original.ModificationTime = incarnation, osd.Time{Seconds: 1700001002}
 			first, err := o.Request(ctx, original)
 			if err != nil {
 				t.Fatal(tc.name, "first", err)
@@ -282,7 +282,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: resubmission was re-executed or refused: %v", tc.name, err)
 			}
-			if second.Code != first.Code || second.UserVersion != first.UserVersion || len(second.Operations) != len(first.Operations) || second.Flags&osd.OSDReplyOnDisk == 0 {
+			if second.Code != first.Code || second.UserVersion != first.UserVersion || len(second.Operations) != len(first.Operations) || second.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatalf("%s: resubmitted receipt differs: first=%+v second=%+v", tc.name, first, second)
 			}
 			for i := range first.Operations {

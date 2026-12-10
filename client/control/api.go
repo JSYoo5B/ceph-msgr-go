@@ -75,7 +75,7 @@ type Options struct {
 	// without fallback.
 	ConnectionMode messenger.ConnectionMode
 	// EnableOSD requests and renews OSD service tickets in addition to MON/MGR
-	// credentials. cephmsgr.OpenOSD requires this explicit opt-in. It does not
+	// credentials. osd.Open requires this explicit opt-in. It does not
 	// subscribe to OSDMap or enable placement, routing or automatic object
 	// retries.
 	EnableOSD bool
@@ -147,7 +147,7 @@ type Options struct {
 	OSDProfile OSDProfile
 	// MaxOSDConnections bounds OSD connections and concurrent setups held by
 	// this client. Defaults to 16; valid values are 1 through 1024. Close a
-	// cephmsgr.OSDConnection to release its slot. It is independent of
+	// osd.Connection to release its slot. It is independent of
 	// MaxInFlight.
 	MaxOSDConnections int
 	// MaxBufferedOSDMapBytes bounds each OSD connection's unread map queue.

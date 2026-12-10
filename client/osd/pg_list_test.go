@@ -15,8 +15,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func pgListRequest() OSDPGListRequest {
-	return OSDPGListRequest{MapEpoch: 11, PG: OSDPGListTarget{Pool: 7, Seed: 0}, Namespace: "tenant", Count: 2, StartEpoch: 9, MaxOutputBytes: 512}
+func pgListRequest() PGListRequest {
+	return PGListRequest{MapEpoch: 11, PG: PGListTarget{Pool: 7, Seed: 0}, Namespace: "tenant", Count: 2, StartEpoch: 9, MaxOutputBytes: 512}
 }
 func pgListData() []byte {
 	c := wire.Encoder{}
@@ -37,14 +37,14 @@ func pgListData() []byte {
 	e.Struct(1, 1, b.Data)
 	return e.Data
 }
-func pgListSyntheticReply(t *testing.T, r OSDPGListRequest, data []byte, code int32) message.Message {
+func pgListSyntheticReply(t *testing.T, r PGListRequest, data []byte, code int32) message.Message {
 	t.Helper()
-	op := OSDOperation{Code: OSDOpcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}
+	op := Operation{Code: Opcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}
 	result := int32(0)
 	if code < 0 {
 		result = code
 	}
-	m := osdXattrSyntheticReply(t, []OSDOperation{op}, [][]byte{data}, []int32{result}, code, osdproto.FlagOnDisk|osdproto.FlagAck)
+	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, osdproto.FlagOnDisk|osdproto.FlagAck)
 	// This independent synthetic helper's object identity is osd-codec (9 bytes).
 	n := int(binary.LittleEndian.Uint32(m.Front))
 	m.Front = append(make([]byte, 4), m.Front[4+n:]...)
@@ -53,18 +53,18 @@ func pgListSyntheticReply(t *testing.T, r OSDPGListRequest, data []byte, code in
 }
 func TestOSDPGListLocalRejectionNeverSends(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
 	peer := <-peers
-	for _, edit := range []func(*OSDPGListRequest){func(r *OSDPGListRequest) { r.PG.Primary = 99 }, func(r *OSDPGListRequest) { r.MapEpoch = 0 }, func(r *OSDPGListRequest) { r.Count = 0 }, func(r *OSDPGListRequest) { r.Cursor = []byte{0} }, func(r *OSDPGListRequest) { r.MaxOutputBytes = 48 }} {
+	for _, edit := range []func(*PGListRequest){func(r *PGListRequest) { r.PG.Primary = 99 }, func(r *PGListRequest) { r.MapEpoch = 0 }, func(r *PGListRequest) { r.Count = 0 }, func(r *PGListRequest) { r.Cursor = []byte{0} }, func(r *PGListRequest) { r.MaxOutputBytes = 48 }} {
 		r := pgListRequest()
 		edit(&r)
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.ListPG(context.Background(), r)
-		if err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid listing submitted", err)
 		}
 		select {
@@ -80,7 +80,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 				r.Count = 1
 			}
 			type outcome struct {
-				r OSDPGListReply
+				r PGListReply
 				e error
 			}
 			done := make(chan outcome, 1)
@@ -127,7 +127,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 					t.Fatal(got.r, got.e)
 				}
 			case "refusal":
-				var server *OSDError
+				var server *Error
 				if !errors.As(got.e, &server) || server.Code != -13 {
 					t.Fatal(got.e)
 				}
@@ -155,14 +155,14 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer o.Close()
 			peer := <-peers
 			type outcome struct {
-				r OSDPGListReply
+				r PGListReply
 				e error
 			}
 			done := make(chan outcome, 1)
@@ -179,7 +179,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 				t.Fatal("submitted listing outcome lost", got.r, got.e)
 			}
 			placement := got.r.Submission.Placement
-			if placement == nil || placement.PG != (OSDPG{Pool: 7, Seed: 0}) || placement.Primary != 0 {
+			if placement == nil || placement.PG != (PG{Pool: 7, Seed: 0}) || placement.Primary != 0 {
 				t.Fatal("submitted listing lost explicit PG selection", got.r.Submission)
 			}
 			if closeConnection && !errors.Is(got.e, messenger.ErrClosed) {

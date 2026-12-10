@@ -50,20 +50,20 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 		List snapToolResult `json:"list_snaps"`
 	}
 	type cell struct {
-		Name        string               `json:"name"`
-		Input       osd.OSDCopyFromInput `json:"input"`
-		SnapContext osd.OSDSnapContext   `json:"snap_context"`
-		OrderSnap   bool                 `json:"order_snap"`
-		Seeds       []osd.OSDReply       `json:"seed_replies"`
-		Before      state                `json:"before"`
-		Reply       osd.OSDReply         `json:"reply"`
-		Error       string               `json:"error,omitempty"`
-		After       state                `json:"after"`
-		Clone       *snapOracleRead      `json:"destination_clone,omitempty"`
+		Name        string            `json:"name"`
+		Input       osd.CopyFromInput `json:"input"`
+		SnapContext osd.SnapContext   `json:"snap_context"`
+		OrderSnap   bool              `json:"order_snap"`
+		Seeds       []osd.Reply       `json:"seed_replies"`
+		Before      state             `json:"before"`
+		Reply       osd.Reply         `json:"reply"`
+		Error       string            `json:"error,omitempty"`
+		After       state             `json:"after"`
+		Clone       *snapOracleRead   `json:"destination_clone,omitempty"`
 	}
 	receipt := struct {
 		Snaps          []uint64       `json:"snaps"`
-		SourceTruncate osd.OSDReply   `json:"source_truncate_reply"`
+		SourceTruncate osd.Reply      `json:"source_truncate_reply"`
 		Clone          snapOracleRead `json:"source_clone"`
 		Head           snapOracleRead `json:"source_head"`
 		Source         snapToolResult `json:"source_list_snaps"`
@@ -117,8 +117,8 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	if s2 <= s1 {
 		t.Fatal("native snap ids must increase", snaps)
 	}
-	cur := osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}}
-	newer := osd.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}
+	cur := osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1}}
+	newer := osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}
 
 	// Truncate the source head under snapshot s1: make_writeable clones the
 	// untruncated object first, and TRUNCATE with a newer sequence records
@@ -128,13 +128,13 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
 	defer sourceConn.Close()
 	truncate := request(srcRoute,
-		osd.OSDOperation{Code: osd.OSDTruncate, Offset: sourceSize, TruncateSize: sourceSize, TruncateSequence: sourceSeq},
-		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "marker"}, Data: []byte("head")})
+		osd.Operation{Code: osd.Truncate, Offset: sourceSize, TruncateSize: sourceSize, TruncateSequence: sourceSeq},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("head")})
 	truncate.SnapContext = cur
-	truncate.ModificationTime = osd.OSDTime{Seconds: 1700050000, Nanoseconds: 7}
+	truncate.ModificationTime = osd.Time{Seconds: 1700050000, Nanoseconds: 7}
 	truncateReply, err := sourceConn.Request(ctx, truncate)
 	receipt.SourceTruncate = truncateReply
-	if err != nil || truncateReply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || truncateReply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("source truncate", truncateReply, err)
 	}
 	t.Logf("source truncate reply ops: %+v", truncateReply.Operations)
@@ -166,7 +166,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	// bytes, size, user xattrs (destination-only removed), user version, mtime
 	// and the truncate pair, which is the client's when TRUNCATE_SEQ is set
 	// and the source object_info's otherwise.
-	copied := func(t *testing.T, what string, after snapOracleRead, source snapOracleRead, seq uint32, size uint64, reply osd.OSDReply) {
+	copied := func(t *testing.T, what string, after snapOracleRead, source snapOracleRead, seq uint32, size uint64, reply osd.Reply) {
 		t.Helper()
 		oi := after.ObjectInfo
 		so := source.Operations[0]
@@ -178,13 +178,13 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 			t.Fatalf("%s: native destination differs from the copied source (want truncate %d/%d): after=%+v oi=%+v reply-uv=%d", what, seq, size, after.Operations[:3], oi, reply.UserVersion)
 		}
 	}
-	accepted := func(t *testing.T, what string, reply osd.OSDReply, err error, dst string, input osd.OSDCopyFromInput, code osd.OSDOpcode, route osdFixtureOracle) {
+	accepted := func(t *testing.T, what string, reply osd.Reply, err error, dst string, input osd.CopyFromInput, code osd.Opcode, route osdFixtureOracle) {
 		t.Helper()
 		wantSnap := input.SourceSnapshot
 		if wantSnap == 0 {
-			wantSnap = osd.OSDHeadSnapshot
+			wantSnap = osd.HeadSnapshot
 		}
-		if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction ||
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction ||
 			reply.Object != dst || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != 1 || len(reply.RawData) != 0 {
 			t.Fatalf("%s: copy reply %+v %v", what, reply, err)
 		}
@@ -194,30 +194,30 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 		}
 	}
 	mtime := uint32(0)
-	seed := func(t *testing.T, o *osd.OSDConnection, route osdFixtureOracle, label string, snapc osd.OSDSnapContext, seq uint32) osd.OSDReply {
+	seed := func(t *testing.T, o *osd.Connection, route osdFixtureOracle, label string, snapc osd.SnapContext, seq uint32) osd.Reply {
 		t.Helper()
 		data := []byte(label)
-		ops := []osd.OSDOperation{
-			{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data},
-			{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "marker"}, Data: data},
-			{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "destination-only"}, Data: data},
+		ops := []osd.Operation{
+			{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+			{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: data},
+			{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "destination-only"}, Data: data},
 		}
 		if seq != 0 {
-			ops = append(ops, osd.OSDOperation{Code: osd.OSDTruncate, Offset: uint64(len(data)), TruncateSize: uint64(len(data)), TruncateSequence: seq})
+			ops = append(ops, osd.Operation{Code: osd.Truncate, Offset: uint64(len(data)), TruncateSize: uint64(len(data)), TruncateSequence: seq})
 		}
 		r := request(route, ops...)
 		r.SnapContext = snapc
 		mtime++
-		r.ModificationTime = osd.OSDTime{Seconds: 1700060000, Nanoseconds: mtime}
+		r.ModificationTime = osd.Time{Seconds: 1700060000, Nanoseconds: mtime}
 		reply, err := o.Request(ctx, r)
-		if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("destination seed", label, reply, err)
 		}
 		return reply
 	}
 	// seeded verifies a seed natively: bytes, both xattrs, version and the
 	// truncate pair (the seed's own sequence and length when sequenced).
-	seeded := func(t *testing.T, what string, s state, label string, reply osd.OSDReply, seq uint32) {
+	seeded := func(t *testing.T, what string, s state, label string, reply osd.Reply, seq uint32) {
 		t.Helper()
 		oi := s.Read.ObjectInfo
 		want := map[string]string{"marker": label, "destination-only": label}
@@ -236,19 +236,19 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 		}
 	}
 
-	for index, code := range []osd.OSDOpcode{osd.OSDCopyFrom, osd.OSDCopyFrom2} {
+	for index, code := range []osd.Opcode{osd.CopyFrom, osd.CopyFrom2} {
 		t.Run(fmt.Sprintf("opcode-%x", code), func(t *testing.T) {
 			dsts := owned.Objects[1+4*index : 5+4*index]
 			routes := make([]osdFixtureOracle, len(dsts))
-			conns := make([]*osd.OSDConnection, len(dsts))
+			conns := make([]*osd.Connection, len(dsts))
 			for i, dst := range dsts {
 				routes[i] = place(dst)
 				conns[i] = mutationConnection(t, c, ctx, routes[i])
 				defer conns[i].Close()
 			}
-			good := osd.OSDOperation{Code: code, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}}
+			good := osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}}
 			truncated := good
-			if code == osd.OSDCopyFrom2 {
+			if code == osd.CopyFrom2 {
 				truncated.CopyFrom.TruncateSequence, truncated.CopyFrom.TruncateSize = 9, 4
 			}
 
@@ -257,42 +257,42 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 			// client's stricter zero-id rule) rejects. TIDs stay consecutive.
 			t.Run("local-refusals", func(t *testing.T) {
 				o, route, dst := conns[0], routes[0], dsts[0]
-				seed(t, o, route, fmt.Sprintf("refusal-%x", code), osd.OSDSnapContext{}, 0)
-				readReq := request(route, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
+				seed(t, o, route, fmt.Sprintf("refusal-%x", code), osd.SnapContext{}, 0)
+				readReq := request(route, osd.Operation{Code: osd.Read, Length: 64})
 				first, err := o.Request(ctx, readReq)
 				if err != nil {
 					t.Fatal(err)
 				}
 				before := observe(t, dst)
-				trunc := osd.OSDOperation{Code: osd.OSDTruncate, Offset: 4, TruncateSize: 4, TruncateSequence: 9}
+				trunc := osd.Operation{Code: osd.Truncate, Offset: 4, TruncateSize: 4, TruncateSequence: 9}
 				refusals := []struct {
 					name string
-					edit func(*osd.OSDRequest)
+					edit func(*osd.Request)
 				}{
-					{"copy-then-truncate", func(r *osd.OSDRequest) { r.Operations = append(r.Operations, trunc) }},
-					{"truncate-then-copy", func(r *osd.OSDRequest) {
-						r.Operations = append([]osd.OSDOperation{trunc}, r.Operations...)
+					{"copy-then-truncate", func(r *osd.Request) { r.Operations = append(r.Operations, trunc) }},
+					{"truncate-then-copy", func(r *osd.Request) {
+						r.Operations = append([]osd.Operation{trunc}, r.Operations...)
 					}},
-					{"snap-above-seq", func(r *osd.OSDRequest) {
-						r.SnapContext = osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s2}}
+					{"snap-above-seq", func(r *osd.Request) {
+						r.SnapContext = osd.SnapContext{Sequence: s1, Snapshots: []uint64{s2}}
 					}},
-					{"ascending-snaps", func(r *osd.OSDRequest) {
-						r.SnapContext = osd.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s1, s2}}
+					{"ascending-snaps", func(r *osd.Request) {
+						r.SnapContext = osd.SnapContext{Sequence: s2, Snapshots: []uint64{s1, s2}}
 					}},
-					{"zero-snap", func(r *osd.OSDRequest) {
-						r.SnapContext = osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1, 0}}
+					{"zero-snap", func(r *osd.Request) {
+						r.SnapContext = osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1, 0}}
 					}},
-					{"seq-above-maxsnap", func(r *osd.OSDRequest) {
-						r.SnapContext = osd.OSDSnapContext{Sequence: osd.OSDMaxSnapshot + 1}
+					{"seq-above-maxsnap", func(r *osd.Request) {
+						r.SnapContext = osd.SnapContext{Sequence: osd.MaxSnapshot + 1}
 					}},
 				}
 				for _, refusal := range refusals {
 					r := request(route, truncated)
 					refusal.edit(&r)
 					reply, err := o.Request(ctx, r)
-					var server *osd.OSDError
+					var server *osd.Error
 					var unknown *messenger.OutcomeUnknownError
-					if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.OSDSubmission{}) || reply.Transaction != 0 {
+					if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
 						t.Fatal("local refusal was submitted", refusal.name, reply, err)
 					}
 					receipt.Refusals = append(receipt.Refusals, fmt.Sprintf("%x/%s", code, refusal.name))
@@ -319,7 +319,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 					override bool
 				}
 				cases := []tcase{{"head", "head", sourceSeq, sourceSize, false}, {"clone", "clone", 0, 0, false}}
-				if code == osd.OSDCopyFrom2 {
+				if code == osd.CopyFrom2 {
 					cases = append(cases,
 						tcase{"head-truncate-seq", "head", 7, 4, true},
 						tcase{"clone-truncate-seq", "clone", 7, 4, true},
@@ -337,15 +337,15 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 					// The sequenced seed always exceeds every copied sequence,
 					// so each case starts from a distinct truncate pair.
 					seedSeq := uint32(200 + i)
-					seedReply := seed(t, o, route, label, osd.OSDSnapContext{}, seedSeq)
+					seedReply := seed(t, o, route, label, osd.SnapContext{}, seedSeq)
 					before := observe(t, dst)
 					seeded(t, tc.name, before, label, seedReply, seedSeq)
 					headOnly(t, tc.name+" before", before.List.listing(t), 0, uint64(len(label)))
 					r := request(route, op)
-					r.ModificationTime = osd.OSDTime{Seconds: 1700070000}
+					r.ModificationTime = osd.Time{Seconds: 1700070000}
 					reply, err := o.Request(ctx, r)
 					after := observe(t, dst)
-					entry := cell{Name: fmt.Sprintf("%x/truncate/%s", code, tc.name), Input: op.CopyFrom, Seeds: []osd.OSDReply{seedReply}, Before: before, Reply: reply, After: after}
+					entry := cell{Name: fmt.Sprintf("%x/truncate/%s", code, tc.name), Input: op.CopyFrom, Seeds: []osd.Reply{seedReply}, Before: before, Reply: reply, After: after}
 					if err != nil {
 						entry.Error = err.Error()
 					}
@@ -364,12 +364,12 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 			clone := sources["clone"]
 			op := good
 			op.CopyFrom.SourceSnapshot = s1
-			run := func(t *testing.T, name string, o *osd.OSDConnection, route osdFixtureOracle, dst string, snapc osd.OSDSnapContext, order bool, seeds []osd.OSDReply) (cell, error) {
+			run := func(t *testing.T, name string, o *osd.Connection, route osdFixtureOracle, dst string, snapc osd.SnapContext, order bool, seeds []osd.Reply) (cell, error) {
 				t.Helper()
 				before := observe(t, dst)
 				r := request(route, op)
 				r.SnapContext, r.OrderSnapshots = snapc, order
-				r.ModificationTime = osd.OSDTime{Seconds: 1700080000}
+				r.ModificationTime = osd.Time{Seconds: 1700080000}
 				reply, err := o.Request(ctx, r)
 				entry := cell{Name: fmt.Sprintf("%x/snapc/%s", code, name), Input: op.CopyFrom, SnapContext: snapc, OrderSnap: order, Seeds: seeds, Before: before, Reply: reply, After: observe(t, dst)}
 				if err != nil {
@@ -385,7 +385,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 				o, route, dst := conns[1], routes[1], dsts[1]
 				label := fmt.Sprintf("current-sentinel-%x", code)
 				first := seed(t, o, route, label, cur, 0)
-				entry, err := run(t, "current", o, route, dst, cur, false, []osd.OSDReply{first})
+				entry, err := run(t, "current", o, route, dst, cur, false, []osd.Reply{first})
 				record(entry)
 				seeded(t, "current", entry.Before, label, first, 0)
 				headOnly(t, "current before", entry.Before.List.listing(t), s1, uint64(len(label)))
@@ -399,7 +399,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 				// the clone keeps no overlap with the new head.
 				label = fmt.Sprintf("newer-sentinel-%x", code)
 				second := seed(t, o, route, label, cur, 0)
-				entry, err = run(t, "newer", o, route, dst, newer, false, []osd.OSDReply{second})
+				entry, err = run(t, "newer", o, route, dst, newer, false, []osd.Reply{second})
 				destClone := read(t, dst, s2)
 				entry.Clone = &destClone
 				record(entry)
@@ -426,17 +426,17 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 				o, route, dst = conns[2], routes[2], dsts[2]
 				label = fmt.Sprintf("stale-sentinel-%x", code)
 				third := seed(t, o, route, label, newer, 0)
-				entry, err = run(t, "stale-ordersnap", o, route, dst, cur, true, []osd.OSDReply{third})
+				entry, err = run(t, "stale-ordersnap", o, route, dst, cur, true, []osd.Reply{third})
 				record(entry)
 				seeded(t, "stale-ordersnap", entry.Before, label, third, 0)
 				headOnly(t, "stale-ordersnap before", entry.Before.List.listing(t), s2, uint64(len(label)))
-				var server *osd.OSDError
+				var server *osd.Error
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(err, &server) || server.Code != osd.OSDOldSnapContext || errors.As(err, &unknown) || entry.Reply.Code != osd.OSDOldSnapContext || entry.Reply.UserVersion != 0 || len(entry.Reply.Operations) != 1 ||
+				if !errors.As(err, &server) || server.Code != osd.OldSnapContext || errors.As(err, &unknown) || entry.Reply.Code != osd.OldSnapContext || entry.Reply.UserVersion != 0 || len(entry.Reply.Operations) != 1 ||
 					entry.Reply.Operations[0].Result != 0 || entry.Reply.Transaction == 0 {
 					t.Fatalf("stale-ordersnap: reply %+v %s", entry.Reply, entry.Error)
 				}
-				if after, err := o.Request(ctx, request(route, osd.OSDOperation{Code: osd.OSDRead, Length: 64})); err != nil || after.Transaction != entry.Reply.Transaction+1 {
+				if after, err := o.Request(ctx, request(route, osd.Operation{Code: osd.Read, Length: 64})); err != nil || after.Transaction != entry.Reply.Transaction+1 {
 					t.Fatal("connection after EOLDSNAPC", after, err)
 				}
 				if !reflect.DeepEqual(entry.Before, entry.After) {

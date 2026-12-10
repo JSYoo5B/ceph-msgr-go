@@ -16,52 +16,52 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-var ErrOSDConnectionLimit = errors.New("ceph: OSD connection limit reached")
-var ErrOSDTargetChanged = errors.New("ceph: OSD ID already has a different connection target")
+var ErrConnectionLimit = errors.New("ceph: OSD connection limit reached")
+var ErrTargetChanged = errors.New("ceph: OSD ID already has a different connection target")
 
-// OSDTarget is chosen by the caller's routing layer. ID is the nonnegative OSD
+// Target is chosen by the caller's routing layer. ID is the nonnegative OSD
 // number, including osd.0. Address is a numeric Messenger v2 IP:port with an
 // optional v2: prefix and /nonce suffix. IPv6 is bracketed; zones are unsupported.
 // The caller is responsible for obtaining this target from its cluster map.
-type OSDTarget struct {
+type Target struct {
 	ID      int32
 	Address string
 }
 
 // Compression reports the negotiated msgr2.1 onwire method on this OSD
 // connection: "" (none), "snappy" or "zstd".
-func (o *OSDConnection) Compression() string {
+func (o *Connection) Compression() string {
 	o.client.core.Mu.Lock()
 	defer o.client.core.Mu.Unlock()
 	return connect.CompressionName(o.compression)
 }
 
-// OSDConnection is a client-owned, explicitly targeted lossy Messenger session
-// to one OSD. OpenOSD creates it and requires control.Options.EnableOSD
-// before control.Dial, plus an OSDTarget that the caller selected from its
+// Connection is a client-owned, explicitly targeted lossy Messenger session
+// to one OSD. Open creates it and requires control.Options.EnableOSD
+// before control.Dial, plus an Target that the caller selected from its
 // own cluster map.
 // The client calculates no placement, follows no redirect and resubmits no
 // request automatically; replies carry the wire placement and epoch fields
 // for the caller's routing layer.
 //
-// OpenOSD returns one shared handle for the same OSD ID and wire address, so
+// Open returns one shared handle for the same OSD ID and wire address, so
 // Close by any holder ends it for all of them. A different address for an
-// open OSD ID fails with ErrOSDTargetChanged until the old handle is closed.
+// open OSD ID fails with ErrTargetChanged until the old handle is closed.
 // Close releases the MaxOSDConnections slot and waits for cleanup; a request
 // whose transmission had started then returns an messenger.OutcomeUnknownError.
 // control.Client.Close also ends the handle. A failed handle stays failed and is never
-// reconnected, and its requests are never replayed: Close it and call OpenOSD
+// reconnected, and its requests are never replayed: Close it and call Open
 // again for a fresh connection.
 //
 // Every OSD connection of a client, including one opened again after Close,
 // identifies with the client's one address (State.AddressNonce), as all OSD
 // sessions of one librados client share its Messenger's address. A blocklist
 // entry for that exact address therefore refuses requests on every OSD
-// connection of the client (OSDBlocklisted), not only on the connection whose
+// connection of the client (Blocklisted), not only on the connection whose
 // address a lock record or watch listing showed.
-type OSDConnection struct {
+type Connection struct {
 	client       *clientRef
-	target       OSDTarget
+	target       Target
 	address      ceph.Address
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -82,12 +82,12 @@ type OSDConnection struct {
 	mapChanged   chan struct{}
 }
 
-// OpenOSD authenticates an OSD service connection using this client's MON-issued
+// Open authenticates an OSD service connection using this client's MON-issued
 // ticket. ctx governs setup and waiting for a concurrent setup, not the returned
 // handle's lifetime. It does not discover an address, calculate placement, or
 // advertise the MON-only CRUSH admission exception. Unsupported OSD feature
 // requirements fail with ErrUnsupportedFeatures before object transmission.
-func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSDConnection, error) {
+func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSD
 	if held := c.osdConns().conns.Get(target.ID); held != nil {
 		if held.address != address {
 			c.core.Mu.Unlock()
-			return nil, ErrOSDTargetChanged
+			return nil, ErrTargetChanged
 		}
 		c.core.Mu.Unlock()
 		select {
@@ -138,7 +138,7 @@ func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSD
 	}
 	if c.osdConns().conns.Len() >= c.options.MaxOSDConnections {
 		c.core.Mu.Unlock()
-		return nil, ErrOSDConnectionLimit
+		return nil, ErrConnectionLimit
 	}
 	generation, ok := c.osdConns().conns.NextGeneration()
 	if !ok {
@@ -146,7 +146,7 @@ func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSD
 		return nil, errors.New("ceph: OSD connection generations exhausted")
 	}
 	base, cancel := context.WithCancel(c.core.Ctx)
-	o := &OSDConnection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
+	o := &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
 	c.osdConns().conns.Put(target.ID, o)
 	c.core.WG.Add(1)
 	c.core.Mu.Unlock()
@@ -177,7 +177,7 @@ func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSD
 	return o, nil
 }
 
-func (o *OSDConnection) open(ctx context.Context) error {
+func (o *Connection) open(ctx context.Context) error {
 	c := o.client
 	for {
 		if err := ctx.Err(); err != nil {
@@ -268,7 +268,7 @@ func (c *clientRef) nextOSDTransaction() (uint64, error) {
 // Close ends this shared handle for every holder, fails its session with
 // messenger.ErrClosed and waits for setup and transport cleanup. It is idempotent and
 // always returns nil.
-func (o *OSDConnection) Close() error {
+func (o *Connection) Close() error {
 	o.closeOnce.Do(func() {
 		c := o.client
 		c.core.Mu.Lock()

@@ -20,47 +20,47 @@ import (
 func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		code     OSDOpcode
-		edit     func(*OSDCopyFromInput)
+		code     Opcode
+		edit     func(*CopyFromInput)
 		cache    bool
 		want     uint8
 		badEcho  bool
 		refusal  error
 		snapshot uint64
 	}{
-		{name: "clone id copy-from", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, snapshot: 6, want: osdproto.CopyFromMapSnapClone},
-		{name: "clone id copy-from2 truncate", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) {
+		{name: "clone id copy-from", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, snapshot: 6, want: osdproto.CopyFromMapSnapClone},
+		{name: "clone id copy-from2 truncate", code: CopyFrom2, edit: func(in *CopyFromInput) {
 			in.SourceCloneID, in.TruncateSequence, in.TruncateSize = true, 5, 9
 		}, snapshot: 6, want: osdproto.CopyFromMapSnapClone | osdproto.CopyFromTruncateSequence},
-		{name: "ignore overlay", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreOverlay = true }, cache: true, want: osdproto.CopyFromIgnoreOverlay},
-		{name: "ignore cache", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreCache = true }, cache: true, want: osdproto.CopyFromIgnoreCache},
-		{name: "every read flag", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) {
+		{name: "ignore overlay", code: CopyFrom2, edit: func(in *CopyFromInput) { in.SourceIgnoreOverlay = true }, cache: true, want: osdproto.CopyFromIgnoreOverlay},
+		{name: "ignore cache", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceIgnoreCache = true }, cache: true, want: osdproto.CopyFromIgnoreCache},
+		{name: "every read flag", code: CopyFrom2, edit: func(in *CopyFromInput) {
 			in.SourceCloneID, in.SourceIgnoreOverlay, in.SourceIgnoreCache = true, true, true
 		}, cache: true, snapshot: 9, want: osdproto.CopyFromMapSnapClone | osdproto.CopyFromIgnoreOverlay | osdproto.CopyFromIgnoreCache},
-		{name: "changed flag echo", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, snapshot: 6, want: osdproto.CopyFromMapSnapClone, badEcho: true},
-		{name: "ignore cache without opt-in", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreCache = true }, refusal: control.ErrUnsupportedFeatures},
-		{name: "ignore overlay without opt-in", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreOverlay = true }, refusal: control.ErrUnsupportedFeatures},
-		{name: "clone id at the head", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, refusal: osdproto.ErrRequest},
-		{name: "clone id at nosnap", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, snapshot: OSDHeadSnapshot, refusal: osdproto.ErrRequest},
+		{name: "changed flag echo", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, snapshot: 6, want: osdproto.CopyFromMapSnapClone, badEcho: true},
+		{name: "ignore cache without opt-in", code: CopyFrom2, edit: func(in *CopyFromInput) { in.SourceIgnoreCache = true }, refusal: control.ErrUnsupportedFeatures},
+		{name: "ignore overlay without opt-in", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceIgnoreOverlay = true }, refusal: control.ErrUnsupportedFeatures},
+		{name: "clone id at the head", code: CopyFrom2, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, refusal: osdproto.ErrRequest},
+		{name: "clone id at nosnap", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, snapshot: HeadSnapshot, refusal: osdproto.ErrRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			o.client.options.EnableOSDCachePools = tc.cache
 			peer := <-peers
 			input := osdValidationRequest()
-			input.Operations = []OSDOperation{copyFromRequest(tc.code)}
+			input.Operations = []Operation{copyFromRequest(tc.code)}
 			input.Operations[0].CopyFrom.SourceSnapshot = tc.snapshot
 			tc.edit(&input.Operations[0].CopyFrom)
 			if tc.refusal != nil {
 				r, err := o.Request(ctx, input)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, tc.refusal) || errors.As(err, &unknown) || r.Transaction != 0 || r.Submission != (OSDSubmission{}) {
+				if !errors.Is(err, tc.refusal) || errors.As(err, &unknown) || r.Transaction != 0 || r.Submission != (Submission{}) {
 					t.Fatal("refused copy flag was submitted", r, err)
 				}
 				select {
@@ -71,7 +71,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 				return
 			}
 			type result struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			done := make(chan result, 1)
@@ -82,7 +82,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			binary.LittleEndian.PutUint16(packed[:], uint16(tc.code))
 			snap := tc.snapshot
 			if snap == 0 {
-				snap = OSDHeadSnapshot
+				snap = HeadSnapshot
 			}
 			binary.LittleEndian.PutUint64(packed[6:], snap)
 			binary.LittleEndian.PutUint64(packed[14:], input.Operations[0].CopyFrom.SourceVersion)
@@ -91,7 +91,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 				t.Fatalf("copy flag byte at %d of %x, want %02x", at, sent.Front, tc.want)
 			}
 			start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
-			reply := copyFromSyntheticReply(t, input, []int32{0}, 0, OSDReplyOnDisk, false)
+			reply := copyFromSyntheticReply(t, input, []int32{0}, 0, ReplyOnDisk, false)
 			reply.Transaction = sent.Transaction
 			if tc.badEcho {
 				reply.Front[start+6+16] ^= osdproto.CopyFromIgnoreCache

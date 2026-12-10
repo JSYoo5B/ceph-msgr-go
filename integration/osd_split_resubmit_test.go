@@ -102,14 +102,14 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	defer c.Close()
 	before := replicatedPGNative(t, ctx, name).Actual
 	tail := []byte("\x00appended-once-across-split\xff")
-	appendOp := osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail}
+	appendOp := osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail}
 	request := replicatedPGRequest(route, appendOp)
 	request.ClientIncarnation = 101
-	request.ModificationTime = osd.OSDTime{Seconds: 1700001200}
+	request.ModificationTime = osd.Time{Seconds: 1700001200}
 	o := replicatedPGConnection(t, c, ctx, route)
 	call, stopCall := context.WithCancel(ctx)
 	type completion struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan completion, 1)
@@ -157,7 +157,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		t.Fatal("resubmission to the split child", err)
 	}
 	t.Logf("resubmitted to %s (parent %s): code=%d flags=%#x user=%d epoch %d -> %d", child.Placement.PGID, route.PGID, resolved.Code, resolved.Flags, resolved.UserVersion, route.Epoch, child.Placement.Epoch)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resubmitted receipt differs: tid=%d user=%d native=%d", resolved.Transaction, resolved.UserVersion, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -168,10 +168,10 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	// The reverse direction: an APPEND in the child whose reply is withheld,
 	// then the merge back into the parent, then a resubmission to the parent.
 	tail2 := []byte("\x00appended-once-across-merge\xfe")
-	appendOp2 := osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail2)), Data: tail2}
+	appendOp2 := osd.Operation{Code: osd.Append, Length: uint64(len(tail2)), Data: tail2}
 	request2 := replicatedPGRequest(child.Placement, appendOp2)
 	request2.ClientIncarnation = request.ClientIncarnation
-	request2.ModificationTime = osd.OSDTime{Seconds: 1700001201}
+	request2.ModificationTime = osd.Time{Seconds: 1700001201}
 	call2, stopCall2 := context.WithCancel(ctx)
 	defer stopCall2()
 	armed.Store(true)
@@ -218,7 +218,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		t.Fatal("resubmission to the merged parent", err)
 	}
 	t.Logf("resubmitted to %s (merged from %s): code=%d flags=%#x user=%d epoch %d -> %d", parent.Placement.PGID, child.Placement.PGID, resolved2.Code, resolved2.Flags, resolved2.UserVersion, child.Placement.Epoch, parent.Placement.Epoch)
-	if resolved2.Transaction != lost2.reply.Submission.Transaction || resolved2.Code != 0 || resolved2.UserVersion != executed2.Version || resolved2.Flags&osd.OSDReplyOnDisk == 0 {
+	if resolved2.Transaction != lost2.reply.Submission.Transaction || resolved2.Code != 0 || resolved2.UserVersion != executed2.Version || resolved2.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resubmitted receipt after the merge differs: tid=%d user=%d native=%d", resolved2.Transaction, resolved2.UserVersion, executed2.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

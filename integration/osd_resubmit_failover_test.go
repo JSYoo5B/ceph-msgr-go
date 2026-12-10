@@ -98,26 +98,26 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	}
 	defer lc.Close()
 	const incarnation = 11
-	build := func(target osdFixtureOracle, seconds uint32, ops ...osd.OSDOperation) osd.OSDRequest {
+	build := func(target osdFixtureOracle, seconds uint32, ops ...osd.Operation) osd.Request {
 		r := request(target, ops...)
 		r.ClientIncarnation = incarnation
-		r.ModificationTime = osd.OSDTime{Seconds: seconds}
+		r.ModificationTime = osd.Time{Seconds: seconds}
 		return r
 	}
 	o := mutationConnection(t, lc, ctx, target)
-	createRequest := build(target, 1700002000, osd.OSDOperation{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate})
+	createRequest := build(target, 1700002000, osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate})
 	created, err := o.Request(ctx, createRequest)
-	if err != nil || created.Code != 0 || created.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || created.Code != 0 || created.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("exclusive create before failover", err, created.Code)
 	}
 
 	tail := []byte("lost-across-failover")
-	appendRequest := build(target, 1700002001, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	appendRequest := build(target, 1700002001, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 	armed.Store(true)
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -173,7 +173,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatal("resubmitted exclusive create was re-executed or refused", err)
 	}
 	t.Logf("resubmitted create: code=%d flags=%#x user=%d ops=%+v", recreated.Code, recreated.Flags, recreated.UserVersion, recreated.Operations)
-	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&osd.OSDReplyOnDisk == 0 {
+	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resubmitted create receipt differs: tid=%d code=%d user=%d want user %d", recreated.Transaction, recreated.Code, recreated.UserVersion, created.UserVersion)
 	}
 
@@ -184,7 +184,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatal("resubmission of the unknown outcome", err)
 	}
 	t.Logf("resubmitted append: code=%d flags=%#x user=%d", resolved.Code, resolved.Flags, resolved.UserVersion)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

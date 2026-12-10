@@ -87,7 +87,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		t.Fatal("checksum fixture ownership missing")
 	}
 	main, absent := owned.Objects[0], owned.Objects[1]
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, conn := range connections {
 			conn.Close()
@@ -98,7 +98,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		Type   uint8                 `json:"type"`
 		Seed   uint64                `json:"seed"`
 		Native checksumNativeReceipt `json:"native"`
-		Go     osd.OSDReply          `json:"go"`
+		Go     osd.Reply             `json:"go"`
 	}
 	var evidence []caseReceipt
 	defer func() {
@@ -113,7 +113,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 	for _, algorithm := range []struct {
 		name string
 		kind uint8
-	}{{"CRC32C", osd.OSDChecksumCRC32C}, {"XXHASH32", osd.OSDChecksumXXHash32}, {"XXHASH64", osd.OSDChecksumXXHash64}} {
+	}{{"CRC32C", osd.ChecksumCRC32C}, {"XXHASH32", osd.ChecksumXXHash32}, {"XXHASH64", osd.ChecksumXXHash64}} {
 		for _, tc := range []struct {
 			name, object   string
 			offset, length uint64
@@ -132,7 +132,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		} {
 			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
 				seed := tc.seed
-				if algorithm.kind == osd.OSDChecksumXXHash64 && seed != 0 {
+				if algorithm.kind == osd.ChecksumXXHash64 && seed != 0 {
 					seed |= 0xfedcba9800000000 // Exercise bits that a uint32 projection would lose.
 				}
 				native := nativeChecksum(t, ctx, tc.object, tc.offset, tc.length, tc.chunk, seed, algorithm.kind, 0)
@@ -143,10 +143,10 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 				if connections[selected.ID] == nil {
 					connections[selected.ID] = mutationConnection(t, c, ctx, selected)
 				}
-				op := osd.OSDOperation{Code: osd.OSDChecksum, Offset: tc.offset, Length: tc.length, Checksum: osd.OSDChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: seed}}
+				op := osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: osd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: seed}}
 				reply, err := connections[selected.ID].Request(ctx, osdObjectRequest(selected, op))
 				if tc.code < 0 {
-					var server *osd.OSDError
+					var server *osd.Error
 					if !errors.As(err, &server) || server.Code != tc.code {
 						t.Fatal("checksum signed error", err)
 					}

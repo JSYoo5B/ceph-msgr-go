@@ -105,7 +105,7 @@ func rbdJournalForcedBreakSample() *rbdJournalLostAppendRecord {
 	}
 	r := &rbdJournalLostAppendRecord{SubjectGlobalID: base.SubjectGlobalID, ObserverGlobalID: base.ObserverGlobalID, ConnectionMode: "crc", WatchCookie: base.WatchCookie,
 		LockCookie: base.LockCookie, Entry: base.Entry, Order: slices.Clone(rbdJournalForcedBreakOrder),
-		Outcome: &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "applied", Submission: osd.OSDSubmission{Transaction: 9, GlobalID: base.SubjectGlobalID},
+		Outcome: &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "applied", Submission: osd.Submission{Transaction: 9, GlobalID: base.SubjectGlobalID},
 			ReplyTransaction: 9, RecordedUTC: "2023-11-14T22:13:21Z"},
 		Views: map[string]*rbdJournalLostAppendView{"setup": base.Views["setup"], "observe-locked": base.Views["observe-locked"], "observe-appended": appended,
 			"force-break": free(clone("observe-recorded", "force-break")), "observe-fenced": free(clone("observe-recorded", "observe-fenced")),
@@ -114,7 +114,7 @@ func rbdJournalForcedBreakSample() *rbdJournalLostAppendRecord {
 	r.Gate = base.Gate
 	r.Gate.Bound, r.Gate.Connections, r.Gate.LargeWrites = false, 1, 0
 	fenced := func(label string) rbdLockOwnerLossAttempt {
-		return rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", ErrorCode: -108, Error: "ceph: OSD result code -108", Submission: osd.OSDSubmission{Transaction: 12}}
+		return rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", ErrorCode: -108, Error: "ceph: OSD result code -108", Submission: osd.Submission{Transaction: 12}}
 	}
 	r.OwnerLoss = &rbdJournalOwnerLoss{Forced: true, LockerAddress: rbdJournalOwnerLossSampleAddress,
 		Break: &rbdJournalBreak{Owners: []string{rbdJournalOwnerLossSampleAddress}, OwnersAfter: []string{}, BreakNS: 3000, LockerBefore: "client.4321", LockerCookieBefore: base.LockCookie,

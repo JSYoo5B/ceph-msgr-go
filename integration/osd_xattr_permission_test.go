@@ -74,14 +74,14 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 		if err := writer.Close(); err != nil {
 			t.Error("close permission seed handle", err)
 		}
-		cleanup, err := osd.OpenOSD(restore, admin, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := osd.Open(restore, admin, osd.Target{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error("open explicitly targeted permission cleanup", err)
 			return
 		}
 		defer cleanup.Close()
-		r := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: name}})
-		r.ModificationTime = osd.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
+		r := osdObjectRequest(oracle, osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}})
+		r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 		if _, err := cleanup.Request(restore, r); err != nil {
 			t.Error("remove owned permission attr and restore fixture mtime", err)
 			return
@@ -91,10 +91,10 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 			t.Error("permission cleanup changed original bytes/attrs/mtime")
 		}
 	}()
-	seed := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: value})
-	seed.ModificationTime = osd.OSDTime{Seconds: 1700000700, Nanoseconds: 123456789}
+	seed := osdObjectRequest(oracle, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value})
+	seed.ModificationTime = osd.Time{Seconds: 1700000700, Nanoseconds: 123456789}
 	seedReply, err := writer.Request(ctx, seed)
-	if err != nil || seedReply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("privileged seed for permission test", err)
 	}
 	before := nativeXattrCompare(t, ctx, oracle, observation).Actual
@@ -119,11 +119,11 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 	defer reader.Close()
 	o := mutationConnection(t, reader, ctx, oracle)
 	defer o.Close()
-	all := osd.OSDOperation{Code: osd.OSDGetXattrs, Xattr: osd.OSDXattrInput{MaxOutputBytes: 64 << 10}}
-	read := func(t *testing.T) osd.OSDReply {
+	all := osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 64 << 10}}
+	read := func(t *testing.T) osd.Reply {
 		t.Helper()
 		r, err := o.Request(ctx, osdObjectRequest(oracle,
-			osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: name, MaxOutputBytes: uint32(len(value))}}, all))
+			osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: name, MaxOutputBytes: uint32(len(value))}}, all))
 		if err != nil {
 			t.Fatal("GET/GETALL under native allow-r capability", err)
 		}
@@ -144,11 +144,11 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		op     osd.OSDOperation
+		op     osd.Operation
 		native xattrNativeAction
 	}{
-		{name: "SET denied", op: osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: []byte{0xff, 0, 'x'}}, native: xattrNativeAction{Op: "set", Name: b64([]byte(name)), Value: b64([]byte{0xff, 0, 'x'})}},
-		{name: "RM denied", op: osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: name}}, native: xattrNativeAction{Op: "remove", Name: b64([]byte(name))}},
+		{name: "SET denied", op: osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: []byte{0xff, 0, 'x'}}, native: xattrNativeAction{Op: "set", Name: b64([]byte(name)), Value: b64([]byte{0xff, 0, 'x'})}},
+		{name: "RM denied", op: osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}}, native: xattrNativeAction{Op: "remove", Name: b64([]byte(name))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := nativeInput
@@ -162,11 +162,11 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 			}
 			request := osdObjectRequest(oracle, tc.op)
 			request.ClientIncarnation = 53
-			request.ModificationTime = osd.OSDTime{Seconds: input.Seconds, Nanoseconds: input.Nanos}
+			request.ModificationTime = osd.Time{Seconds: input.Seconds, Nanoseconds: input.Nanos}
 			reply, err := o.Request(ctx, request)
-			var server *osd.OSDError
+			var server *osd.Error
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) || reply.Code != -1 || len(reply.Operations) != 1 || reply.Transaction <= initialRead.Transaction || reply.Submission != (osd.OSDSubmission{Transaction: reply.Transaction, GlobalID: reader.Snapshot().GlobalID, ClientIncarnation: 53, MapEpoch: oracle.Epoch}) || len(reply.RawFront) == 0 || len(reply.RawData) != 0 {
+			if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) || reply.Code != -1 || len(reply.Operations) != 1 || reply.Transaction <= initialRead.Transaction || reply.Submission != (osd.Submission{Transaction: reply.Transaction, GlobalID: reader.Snapshot().GlobalID, ClientIncarnation: 53, MapEpoch: oracle.Epoch}) || len(reply.RawFront) == 0 || len(reply.RawData) != 0 {
 				t.Fatal("known permission refusal lost raw result/local submission or became unknown", reply, err)
 			}
 			op := reply.Operations[0]
@@ -186,7 +186,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 			}
 			evidence := struct {
 				NativeCode  int32               `json:"native_aggregate"`
-				Reply       osd.OSDReply        `json:"go_reply"`
+				Reply       osd.Reply           `json:"go_reply"`
 				Unknown     bool                `json:"outcome_unknown"`
 				Before      nativeXattrSnapshot `json:"actual_before"`
 				After       nativeXattrSnapshot `json:"actual_after"`

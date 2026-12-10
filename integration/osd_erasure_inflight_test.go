@@ -254,8 +254,8 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		seedRoute := poolPlace(t, ctx, 1, object, "")
 		facts.checkPlacement(t, seedRoute)
 		so := mutationConnection(t, c, ctx, seedRoute)
-		r := request(seedRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(seed)), Data: seed})
-		r.ModificationTime = osd.OSDTime{Seconds: seeded}
+		r := request(seedRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
+		r.ModificationTime = osd.Time{Seconds: seeded}
 		if _, err := so.Request(ctx, r); err != nil {
 			t.Fatal("seed", err)
 		}
@@ -277,19 +277,19 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		o := mutationConnection(t, fc.Client, ctx, route)
 		tail := []byte("in-flight\x00\xff" + object)
 		value := []byte{0, 0xff, 'I'}
-		ops := []osd.OSDOperation{
-			{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
-			{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
+		ops := []osd.Operation{
+			{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
+			{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attr}, Data: value},
 		}
 		first := request(route, ops...)
 		first.ClientIncarnation = incarnation
-		first.ModificationTime = osd.OSDTime{Seconds: mutated}
+		first.ModificationTime = osd.Time{Seconds: mutated}
 		if retryApplied {
 			first.ModificationTime.Nanoseconds = 123456789
 		}
 		// This fingerprints semantic input, excluding the explicitly changed
 		// routing and retry envelope. It is not a hash of captured wire bytes.
-		fingerprint := func(r osd.OSDRequest) [32]byte {
+		fingerprint := func(r osd.Request) [32]byte {
 			r.MapEpoch, r.Placement, r.Resubmit, r.RetryAttempt = 0, nil, nil, 0
 			data, err := json.Marshal(r)
 			if err != nil {
@@ -301,7 +301,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		want := append(bytes.Clone(seed), tail...)
 
 		type result struct {
-			reply osd.OSDReply
+			reply osd.Reply
 			err   error
 		}
 		finished := make(chan result, 1)
@@ -368,7 +368,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 			lost = <-finished
 		}
 		var unknown *messenger.OutcomeUnknownError
-		var server *osd.OSDError
+		var server *osd.Error
 		sub := lost.reply.Submission
 		t.Logf("first attempt ended by %s: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",
 			ended, lost.err, sub.Transaction, sub.GlobalID, sub.ClientIncarnation, sub.MapEpoch, sub.Attempt, sub.Placement)
@@ -453,7 +453,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				t.Fatalf("resubmission completed outside the observation window: %s", elapsed)
 			}
 			t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %+v attempt %d epoch %d operations %+v", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, reply.ReplayVersion, reply.RetryAttempt, reply.MapEpoch, reply.Operations)
-			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 ||
+			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 ||
 				reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != fresh.Epoch ||
 				reply.Submission.GlobalID != sub.GlobalID || reply.Submission.ClientIncarnation != sub.ClientIncarnation || reply.Submission.Attempt != sub.Attempt {
 				t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.Submission.MapEpoch)
@@ -480,7 +480,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				control.ModificationTime = first.ModificationTime
 				control.ModificationTime.Seconds++
 				controlReply, err := ro.Request(ctx, control)
-				if err != nil || controlReply.Transaction == sub.Transaction || controlReply.Flags&osd.OSDReplyOnDisk == 0 {
+				if err != nil || controlReply.Transaction == sub.Transaction || controlReply.Flags&osd.ReplyOnDisk == 0 {
 					t.Fatal("fresh-transaction append control", err, controlReply.Transaction, controlReply.Flags)
 				}
 				controlState := poolObserve(t, ctx, 1, object, "", "")

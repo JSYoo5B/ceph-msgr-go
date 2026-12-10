@@ -50,13 +50,13 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 	defer restoreMutationObject(t, c, oracle, original)
 	o := mutationConnection(t, c, ctx, oracle)
 	baseline := []byte{0, 255, 65, 66, 67, 68, 69, 70, 128, 10, 88, 89}
-	write := func(code osd.OSDOpcode, offset uint64, data []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: code, Offset: offset, Length: uint64(len(data)), Data: data}
+	write := func(code osd.Opcode, offset uint64, data []byte) osd.Operation {
+		return osd.Operation{Code: code, Offset: offset, Length: uint64(len(data)), Data: data}
 	}
-	read := func(offset, length uint64) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length}
+	read := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.Read, Offset: offset, Length: length}
 	}
-	stat := osd.OSDOperation{Code: osd.OSDStat}
+	stat := osd.Operation{Code: osd.Stat}
 	type output struct {
 		data   []byte
 		size   *uint64
@@ -73,50 +73,50 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 	// They are not a native reconstruction of this mixed READ/WRITE vector.
 	cases := []struct {
 		name    string
-		ops     []osd.OSDOperation
+		ops     []osd.Operation
 		outputs []output
 		after   []byte
 		code    int32
 	}{
 		{
 			name: "interleaved payload boundaries",
-			ops: []osd.OSDOperation{read(1, 3), stat, write(osd.OSDWrite, 2, []byte{9, 0}), read(1, 4),
-				write(osd.OSDAppend, 0, []byte{254, 0}), stat, read(11, 8)},
+			ops: []osd.Operation{read(1, 3), stat, write(osd.Write, 2, []byte{9, 0}), read(1, 4),
+				write(osd.Append, 0, []byte{254, 0}), stat, read(11, 8)},
 			outputs: []output{{data: baseline[1:4]}, statOutput(12), {}, {data: baseline[1:5]}, {}, statOutput(14), {data: baseline[11:]}},
 			after:   []byte{0, 255, 9, 0, 67, 68, 69, 70, 128, 10, 88, 89, 254, 0},
 		},
 		{
 			name:    "writefull stages size before read",
-			ops:     []osd.OSDOperation{stat, write(osd.OSDWriteFull, 0, []byte{99, 0, 254}), read(1, 2), stat, read(3, 5)},
+			ops:     []osd.Operation{stat, write(osd.WriteFull, 0, []byte{99, 0, 254}), read(1, 2), stat, read(3, 5)},
 			outputs: []output{statOutput(12), {}, {data: baseline[1:3]}, statOutput(3), {}},
 			after:   []byte{99, 0, 254},
 		},
 		{
 			name:    "truncate growth reads prior storage EOF",
-			ops:     []osd.OSDOperation{{Code: osd.OSDTruncate, Offset: 16}, stat, read(10, 6)},
+			ops:     []osd.Operation{{Code: osd.Truncate, Offset: 16}, stat, read(10, 6)},
 			outputs: []output{{}, statOutput(16), {data: baseline[10:]}},
 			after:   append(append([]byte(nil), baseline...), 0, 0, 0, 0),
 		},
 		{
 			name: "failed guard rolls back staged mutation and preserves earlier output",
-			ops: []osd.OSDOperation{read(1, 2), {Code: osd.OSDTruncate, Offset: 4}, stat, read(0, 10),
-				{Code: osd.OSDAssertVersion}, write(osd.OSDAppend, 0, []byte{77}), read(1, 1)},
+			ops: []osd.Operation{read(1, 2), {Code: osd.Truncate, Offset: 4}, stat, read(0, 10),
+				{Code: osd.AssertVersion}, write(osd.Append, 0, []byte{77}), read(1, 1)},
 			outputs: []output{{data: baseline[1:3]}, {}, statOutput(4), {data: baseline[:4]}, {result: -75}, {}, {}},
 			after:   baseline,
 			code:    -75,
 		},
 		{
 			name: "failok stat keeps error and later create commits",
-			ops: []osd.OSDOperation{{Code: osd.OSDDelete}, {Code: osd.OSDStat, Flags: osd.OSDFailOK},
-				{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}, stat, read(0, 2)},
+			ops: []osd.Operation{{Code: osd.Delete}, {Code: osd.Stat, Flags: osd.FailOK},
+				{Code: osd.Create, Flags: osd.ExclusiveCreate}, stat, read(0, 2)},
 			outputs: []output{{}, {result: -2}, {}, statOutput(0), {}},
 			after:   []byte{},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			seed := osdObjectRequest(oracle, write(osd.OSDWriteFull, 0, baseline))
-			seed.ModificationTime = osd.OSDTime{Seconds: 1700000100, Nanoseconds: 234567890}
+			seed := osdObjectRequest(oracle, write(osd.WriteFull, 0, baseline))
+			seed.ModificationTime = osd.Time{Seconds: 1700000100, Nanoseconds: 234567890}
 			if _, err := o.Request(ctx, seed); err != nil {
 				t.Fatal("seed", err)
 			}
@@ -125,14 +125,14 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 				t.Fatalf("independent native baseline: %+v", before)
 			}
 			for i := range tc.ops {
-				if tc.ops[i].Code == osd.OSDAssertVersion {
+				if tc.ops[i].Code == osd.AssertVersion {
 					tc.ops[i].Version = before.Version + 1
 				}
 			}
 			r := osdObjectRequest(oracle, tc.ops...)
-			r.ModificationTime = osd.OSDTime{Seconds: 1700000101, Nanoseconds: 987654321}
+			r.ModificationTime = osd.Time{Seconds: 1700000101, Nanoseconds: 987654321}
 			reply, err := o.Request(ctx, r)
-			var server *osd.OSDError
+			var server *osd.Error
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatalf("aggregate=%d error=%v", reply.Code, err)
@@ -140,7 +140,7 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if reply.Code != tc.code || len(reply.Operations) != len(tc.outputs) || reply.Flags&osd.OSDReplyOnDisk == 0 {
+			if reply.Code != tc.code || len(reply.Operations) != len(tc.outputs) || reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatalf("compound completion: %+v", reply)
 			}
 			var joined []byte

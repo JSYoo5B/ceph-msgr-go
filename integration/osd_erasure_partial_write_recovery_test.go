@@ -500,7 +500,7 @@ func shardLogRecovered(writes []shardWrite, shards int) (shardLogState, error) {
 // readVersion sends one Go read of the whole object exactly once and requires
 // the expected bytes and the user version of the acknowledged write that
 // produced them.
-func (r *partialWriteRun) readVersion(label string, incarnation uint32, write osd.OSDReply) {
+func (r *partialWriteRun) readVersion(label string, incarnation uint32, write osd.Reply) {
 	r.t.Helper()
 	if read := r.read(label, incarnation); read.UserVersion != write.UserVersion {
 		r.t.Fatalf("%s returned user version %d; the acknowledged write's is %d", label, read.UserVersion, write.UserVersion)

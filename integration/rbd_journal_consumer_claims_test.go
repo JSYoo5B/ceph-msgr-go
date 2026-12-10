@@ -342,7 +342,7 @@ func rbdJournalConsumerClaims(r *rbdJournalLostAppendRecord, stage string) []str
 	// The trimming and the disconnect are native.
 	for _, req := range r.Requests {
 		for _, in := range req.Inputs {
-			if in.Method == "set_minimum_set" || in.Method == "client_update_state" || in.Method == "client_unregister" || in.Code == uint16(osd.OSDDelete) {
+			if in.Method == "set_minimum_set" || in.Method == "client_update_state" || in.Method == "client_unregister" || in.Code == uint16(osd.Delete) {
 				fail("consumer: the Go client sent %s (%s %d)", req.Label, in.Method, in.Code)
 			}
 		}

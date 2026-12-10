@@ -12,37 +12,37 @@ import (
 	"strings"
 )
 
-// OSDCommandPG identifies an actual placement group selected by the caller's
+// CommandPG identifies an actual placement group selected by the caller's
 // routing layer. Seed is the already folded PG seed from the caller's OSDMap,
 // not an object placement hash. Primary must equal the connection's OSD ID.
 // MapEpoch is local submission metadata only; MCommand carries no epoch and
 // the OSD resolves the pgid against its own current map.
-type OSDCommandPG struct {
+type CommandPG struct {
 	Pool     uint64
 	Seed     uint32
 	Primary  int32
 	MapEpoch uint32
 }
 
-// OSDCommandSubmission is local metadata retained when an admitted command
+// CommandSubmission is local metadata retained when an admitted command
 // ends with an error. It is not a server reply or proof of execution.
-type OSDCommandSubmission struct {
+type CommandSubmission struct {
 	Transaction, GlobalID uint64
 	OSD                   int32
-	PG                    *OSDCommandPG
+	PG                    *CommandPG
 }
 
-// OSDCommandResult preserves the raw MCommandReply output. Result.Code is the
+// CommandResult preserves the raw MCommandReply output. Result.Code is the
 // server's signed wire errno (Linux numbering), not a host errno constant.
-type OSDCommandResult struct {
+type CommandResult struct {
 	ceph.Result
-	Submission OSDCommandSubmission
+	Submission CommandSubmission
 }
 
-// ErrOSDCommandTarget rejects a PG command whose JSON pgid or primary differs
+// ErrCommandTarget rejects a PG command whose JSON pgid or primary differs
 // from the caller's explicit PG metadata, or a plain OSD command containing a
 // pgid. It is returned before transmission.
-var ErrOSDCommandTarget = errors.New("ceph: OSD command target differs from its explicit metadata")
+var ErrCommandTarget = errors.New("ceph: OSD command target differs from its explicit metadata")
 
 // Command sends one raw daemon-local command (MCommand) to this explicitly
 // targeted OSD on the same lossy session as object requests. The OSD requires
@@ -51,7 +51,7 @@ var ErrOSDCommandTarget = errors.New("ceph: OSD command target differs from its 
 // local wait including MaxInFlight admission; cancellation after transmission
 // starts returns messenger.OutcomeUnknownError. Commands are never retried or resent
 // after reconnection, an EAGAIN reply or a map change.
-func (o *OSDConnection) Command(ctx context.Context, command ceph.Command) (OSDCommandResult, error) {
+func (o *Connection) Command(ctx context.Context, command ceph.Command) (CommandResult, error) {
 	return o.command(ctx, command, nil)
 }
 
@@ -60,12 +60,12 @@ func (o *OSDConnection) Command(ctx context.Context, command ceph.Command) (OSDC
 // "<pool>.<hex seed>" of pg; the client validates and never injects or rewrites
 // it. A non-primary OSD replies -11 (EAGAIN) and an OSD without the PG -2
 // (ENOENT); neither executed the command and neither is retried or redirected.
-func (o *OSDConnection) PGCommand(ctx context.Context, pg OSDCommandPG, command ceph.Command) (OSDCommandResult, error) {
+func (o *Connection) PGCommand(ctx context.Context, pg CommandPG, command ceph.Command) (CommandResult, error) {
 	return o.command(ctx, command, &pg)
 }
 
-func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSDCommandPG) (OSDCommandResult, error) {
-	var result OSDCommandResult
+func (o *Connection) command(ctx context.Context, input ceph.Command, pg *CommandPG) (CommandResult, error) {
+	var result CommandResult
 	c := o.client
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -98,11 +98,11 @@ func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSD
 		return result, errors.New("ceph: command JSON requires a string prefix")
 	}
 	if raw, ok := object["pgid"]; pg == nil && ok {
-		return result, fmt.Errorf("%w: pgid requires PGCommand", ErrOSDCommandTarget)
+		return result, fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
 	} else if pg != nil {
 		var pgid string
 		if !ok || json.Unmarshal(raw, &pgid) != nil || pgid != fmt.Sprintf("%d.%x", pg.Pool, pg.Seed) || pg.Primary != o.target.ID {
-			return result, ErrOSDCommandTarget
+			return result, ErrCommandTarget
 		}
 	}
 	if _, err := c.core.Monitor(operation); err != nil {
@@ -122,7 +122,7 @@ func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSD
 	}
 	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
 	reply, err := s.Call(operation, request)
-	result.Submission = OSDCommandSubmission{Transaction: reply.Transaction, GlobalID: o.globalID, OSD: o.target.ID}
+	result.Submission = CommandSubmission{Transaction: reply.Transaction, GlobalID: o.globalID, OSD: o.target.ID}
 	if pg != nil {
 		copied := *pg
 		result.Submission.PG = &copied

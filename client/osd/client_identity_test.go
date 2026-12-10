@@ -10,7 +10,7 @@ import (
 )
 
 // TestFencedClientStaysFencedAcrossOSDReopen checks what a fenced client
-// reports. The synthetic OSD answers OSDBlocklisted, as the pinned
+// reports. The synthetic OSD answers Blocklisted, as the pinned
 // PrimaryLogPG::do_op answers a request whose source address the map
 // blocklists. The client returns that known refusal with the raw reply and
 // sends nothing again; a handle opened after Close presents the same address,
@@ -20,20 +20,20 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	target := OSDTarget{ID: 0, Address: "192.0.2.1:6804"}
-	refusedOn := func(o *OSDConnection, peer *osdTestPeer) OSDReply {
+	target := Target{ID: 0, Address: "192.0.2.1:6804"}
+	refusedOn := func(o *Connection, peer *osdTestPeer) Reply {
 		t.Helper()
 		type outcome struct {
-			reply OSDReply
+			reply Reply
 			err   error
 		}
 		done := make(chan outcome, 1)
 		go func() { r, err := o.Request(ctx, osdTestRequest()); done <- outcome{r, err} }()
 		request := peer.next(t)
-		peer.replyCode(t, request, OSDBlocklisted)
+		peer.replyCode(t, request, Blocklisted)
 		got := <-done
-		var osdErr *OSDError
-		if !errors.As(got.err, &osdErr) || osdErr.Code != OSDBlocklisted || got.reply.Code != OSDBlocklisted || got.reply.Transaction != request.Transaction || len(got.reply.RawFront) == 0 {
+		var osdErr *Error
+		if !errors.As(got.err, &osdErr) || osdErr.Code != Blocklisted || got.reply.Code != Blocklisted || got.reply.Transaction != request.Transaction || len(got.reply.RawFront) == 0 {
 			t.Fatalf("blocklisted refusal not returned as a known result: %+v %v", got.reply, got.err)
 		}
 		select {
@@ -43,7 +43,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 		}
 		return got.reply
 	}
-	first, err := OpenOSD(ctx, c, target)
+	first, err := Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	second, err := OpenOSD(ctx, c, target)
+	second, err := Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}

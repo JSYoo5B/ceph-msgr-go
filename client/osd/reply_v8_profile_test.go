@@ -23,15 +23,15 @@ import (
 
 // These authenticated synthetic peers exercise public transport and admission;
 // they do not establish live Ceph interoperability or pool compatibility.
-func replyV8ProfileOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func replyV8ProfileOpen(t *testing.T) (*control.Client, *Connection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	return replicatedReplyV8ProfileOpen(t, control.OSDProfileReplicatedPGReplyV8)
 }
 
-func replicatedReplyV8ProfileOpen(t *testing.T, profile control.OSDProfile) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func replicatedReplyV8ProfileOpen(t *testing.T, profile control.OSDProfile) (*control.Client, *Connection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	return replicatedReplyV8ProfileOpenWithCache(t, profile, false)
 }
 
-func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProfile, cachePools bool) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProfile, cachePools bool) (*control.Client, *Connection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD = true
@@ -107,7 +107,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 // Construct fault-injection v8 replies from the documented layout. The retained
 // independent native vectors are verified separately; these inputs deliberately
 // exercise both valid and contradictory operation/completion metadata.
-func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, aggregate int32, flags uint64, redirect bool) message.Message {
+func replyV8ProfileMessage(input Request, outputs [][]byte, results []int32, aggregate int32, flags uint64, redirect bool) message.Message {
 	e := wire.Encoder{}
 	e.String(input.Object.Name)
 	e.U8(1)
@@ -145,7 +145,7 @@ func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, 
 		} else {
 			e.U64(op.Offset)
 			length := op.Length
-			if op.Code == OSDAssertVersion {
+			if op.Code == AssertVersion {
 				length = op.Version
 			}
 			e.U64(length)
@@ -199,7 +199,7 @@ func TestOSDReplyV8ProfilePlacementAdmission(t *testing.T) {
 		if err := o.validatePlacement(request); err != nil {
 			t.Fatal(profile, err)
 		}
-		for _, edit := range []func(*OSDRequest){func(r *OSDRequest) { r.Placement = nil }, func(r *OSDRequest) { r.Placement.Primary++ }, func(r *OSDRequest) { r.Placement.PG.Pool++ }} {
+		for _, edit := range []func(*Request){func(r *Request) { r.Placement = nil }, func(r *Request) { r.Placement.Primary++ }, func(r *Request) { r.Placement.PG.Pool++ }} {
 			bad := request
 			bad.Placement = cloneOSDPlacement(request.Placement)
 			edit(&bad)
@@ -234,22 +234,22 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 				results[0] = aggregate
 				outputs[0] = nil
 			case "mutation-ondisk", "mutation-ack-only", "disconnect":
-				input.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+				input.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 				outputs[0] = nil
 				if kind == "mutation-ack-only" {
 					flags = osdproto.FlagAck
 				}
 			case "failed-guard", "failok":
-				input.Operations = []OSDOperation{{Code: OSDAssertVersion, Version: 19}, {Code: OSDAppend, Length: 1, Data: []byte{255}}}
+				input.Operations = []Operation{{Code: AssertVersion, Version: 19}, {Code: Append, Length: 1, Data: []byte{255}}}
 				if kind == "failok" {
-					input.Operations[0].Flags = OSDFailOK
+					input.Operations[0].Flags = FailOK
 				}
 				outputs, results = [][]byte{nil, nil}, []int32{-34, 0}
 			case "redirect":
 				outputs[0] = nil
 			}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
@@ -286,7 +286,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 			}
 			invalid := kind == "mutation-ack-only" || kind == "failed-guard" || kind == "wrong-pg" || kind == "wrong-version" || kind == "wrong-compat" || kind == "disconnect"
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			switch {
 			case invalid:
 				if !errors.As(got.err, &unknown) {
@@ -297,7 +297,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 					t.Fatal(got.reply, got.err)
 				}
 			case kind == "redirect":
-				if !errors.Is(got.err, ErrOSDRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" {
+				if !errors.Is(got.err, ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" {
 					t.Fatal(got.reply, got.err)
 				}
 			default:
@@ -344,14 +344,14 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 			r.PG.Primary = 0
 			r.PG.Seed = 7
 			type response struct {
-				reply OSDPGListReply
+				reply PGListReply
 				err   error
 			}
 			done := make(chan response, 1)
 			go func() { reply, err := o.ListPG(ctx, r); done <- response{reply, err} }()
 			sent := peer.next(t)
 			assertReplicatedRequestProfile(t, profile, sent)
-			input := OSDRequest{MapEpoch: r.MapEpoch, Object: OSDObject{Pool: int64(r.PG.Pool)}, Placement: &OSDPlacement{PG: OSDPG{Pool: r.PG.Pool, Seed: r.PG.Seed}}, Operations: []OSDOperation{{Code: OSDOpcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}}}
+			input := Request{MapEpoch: r.MapEpoch, Object: Object{Pool: int64(r.PG.Pool)}, Placement: &Placement{PG: PG{Pool: r.PG.Pool, Seed: r.PG.Seed}}, Operations: []Operation{{Code: Opcode(ceph.OSDOpPGNLS), Offset: r.Count, Length: uint64(r.StartEpoch)}}}
 			data, aggregate := pgListData(), int32(0)
 			if kind == "end" {
 				aggregate = 1
@@ -373,7 +373,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 					t.Fatal(got.err)
 				}
 			case "redirect":
-				if !errors.Is(got.err, ErrOSDRedirect) || got.reply.Redirect.Object != "redirect-object" {
+				if !errors.Is(got.err, ErrRedirect) || got.reply.Redirect.Object != "redirect-object" {
 					t.Fatal(got.reply, got.err)
 				}
 			default:
@@ -410,10 +410,10 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 		t.Fatal(ack)
 	}
 	input := backoffTransportRequest()
-	input.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+	input.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 	blocked, err := o.Request(ctx, input)
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || blocked.Submission.Transaction == 0 {
+	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || blocked.Submission.Transaction == 0 {
 		t.Fatal(blocked, err)
 	}
 	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, osdproto.BackoffUnblock, 6)); err != nil {
@@ -429,7 +429,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	default:
 	}
 	type response struct {
-		reply OSDReply
+		reply Reply
 		err   error
 	}
 	done := make(chan response, 1)
@@ -439,7 +439,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	m.Transaction = sent.Transaction
 	_ = osdMapsWrite(peer, m)
 	got := <-done
-	if got.err != nil || got.reply.Flags&OSDReplyOnDisk == 0 {
+	if got.err != nil || got.reply.Flags&ReplyOnDisk == 0 {
 		t.Fatal(got.reply, got.err)
 	}
 	if dials.Load() != 1 {

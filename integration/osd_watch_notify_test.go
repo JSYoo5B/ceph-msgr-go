@@ -68,8 +68,8 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	prepared, watching, notifying := false, false, false
-	var w *osd.OSDWatch
-	var conn *osd.OSDConnection
+	var w *osd.Watch
+	var conn *osd.Connection
 	var epoch uint32
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 45*time.Second)
@@ -107,11 +107,11 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 	if native.Object != name || native.GlobalID == 0 || len(native.Cookies) != 2 {
 		t.Fatal("native watchers do not own object", native)
 	}
-	var replies []osd.OSDReply
-	var events []osd.OSDWatchEvent
+	var replies []osd.Reply
+	var events []osd.WatchEvent
 	payload := []byte{0, 255, 'n', 'o', 't', 'i', 'f', 'y', 0}
 	t.Run("Go notifier completes through two native watchers", func(t *testing.T) {
-		n, reply, err := conn.NotifyObject(ctx, request, payload, osd.OSDWatchOptions{TimeoutSeconds: 3})
+		n, reply, err := conn.NotifyObject(ctx, request, payload, osd.WatchOptions{TimeoutSeconds: 3})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		events = append(events, completion)
-		if completion.Opcode != osd.OSDWatchCompletion || completion.ReturnCode != 0 || completion.NotifyID == 0 || completion.Cookie != n.Cookie() || len(completion.Replies) != 2 || len(completion.Missed) != 0 || len(completion.Payload) != 0 {
+		if completion.Opcode != osd.WatchCompletion || completion.ReturnCode != 0 || completion.NotifyID == 0 || completion.Cookie != n.Cookie() || len(completion.Replies) != 2 || len(completion.Missed) != 0 || len(completion.Payload) != 0 {
 			t.Fatal("native completion differs", completion)
 		}
 		for _, r := range completion.Replies {
@@ -136,12 +136,12 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 				t.Fatal("native watcher ACK identity lost", r)
 			}
 		}
-		if _, err := n.Next(ctx); !errors.Is(err, osd.ErrOSDNotifyComplete) {
+		if _, err := n.Next(ctx); !errors.Is(err, osd.ErrNotifyComplete) {
 			t.Fatal(err)
 		}
 	})
 	var err error
-	w, _, err = conn.WatchObject(ctx, request, osd.OSDWatchOptions{TimeoutSeconds: 37})
+	w, _, err = conn.WatchObject(ctx, request, osd.WatchOptions{TimeoutSeconds: 37})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 		replies = append(replies, reply)
 	})
 	t.Run("partial timeout preserves native replies and unacknowledged Go watch", func(t *testing.T) {
-		n, reply, err := conn.NotifyObject(ctx, request, payload, osd.OSDWatchOptions{TimeoutSeconds: 1})
+		n, reply, err := conn.NotifyObject(ctx, request, payload, osd.WatchOptions{TimeoutSeconds: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +164,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		events = append(events, notification)
-		if notification.Opcode != osd.OSDWatchNotification || notification.Cookie != w.Cookie() || !bytes.Equal(notification.Payload, payload) || notification.NotifierGlobalID != reply.GlobalID {
+		if notification.Opcode != osd.WatchNotification || notification.Cookie != w.Cookie() || !bytes.Equal(notification.Payload, payload) || notification.NotifierGlobalID != reply.GlobalID {
 			t.Fatal("Go notification binary metadata lost", notification)
 		}
 		completion, err := n.Next(ctx)
@@ -232,14 +232,14 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		w = nil
-		listed, err := conn.Request(ctx, osdObjectRequest(route, osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}}))
+		listed, err := conn.Request(ctx, osdObjectRequest(route, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}}))
 		if err != nil || len(listed.Operations[0].Watchers) != 2 {
 			t.Fatal("unwatch affected native registrations", err)
 		}
 	})
 	data, err := json.Marshal(struct {
-		Replies []osd.OSDReply
-		Events  []osd.OSDWatchEvent
+		Replies []osd.Reply
+		Events  []osd.WatchEvent
 	}{replies, events})
 	if err != nil {
 		t.Fatal(err)

@@ -7,43 +7,43 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-// OSDInconsistentRequest asks a PG's primary for one page of the scrub errors
+// InconsistentRequest asks a PG's primary for one page of the scrub errors
 // it retained from the PG's last scrub (SCRUBLS, as librados
 // get_inconsistent_objects and get_inconsistent_snapsets send). Interval zero
 // accepts the current interval; a nonzero Interval no longer current is
 // refused with -EAGAIN, so pages of one listing can pin the interval of the
 // first. StartAfter is the last object of the previous page (zero for the
 // first). MaxReturn bounds the values; MaxOutputBytes the reply payload.
-type OSDInconsistentRequest struct {
+type InconsistentRequest struct {
 	ClientIncarnation, MapEpoch uint32
-	PG                          OSDPGListTarget
+	PG                          PGListTarget
 	Interval                    uint32
 	Snapsets                    bool
-	StartAfter                  OSDScrubObject
+	StartAfter                  ScrubObject
 	MaxReturn                   uint64
 	MaxOutputBytes              uint32
 }
 
-// OSDScrubObject names an object in a scrub listing.
-type OSDScrubObject struct {
+// ScrubObject names an object in a scrub listing.
+type ScrubObject struct {
 	Name, Namespace string
 	Snap            uint64
 }
 
-// OSDInconsistentReply carries the PG interval the errors belong to and each
+// InconsistentReply carries the PG interval the errors belong to and each
 // value as the raw encoded inconsistent object or snapset wrapper
 // (common/scrub_types.h); interpreting them belongs to the caller. A PG the
 // primary has no scrub results for is refused with -ENOENT.
-type OSDInconsistentReply struct {
-	OSDReply
+type InconsistentReply struct {
+	Reply
 	Interval uint32
 	Values   [][]byte
 }
 
 // ListInconsistent sends exactly one SCRUBLS to the explicit primary. It is a
 // read: nothing is scrubbed, repaired or retried.
-func (o *OSDConnection) ListInconsistent(ctx context.Context, request OSDInconsistentRequest) (OSDInconsistentReply, error) {
-	var result OSDInconsistentReply
+func (o *Connection) ListInconsistent(ctx context.Context, request InconsistentRequest) (InconsistentReply, error) {
+	var result InconsistentReply
 	input := osdproto.ScrubListRequest{ClientInc: request.ClientIncarnation, MapEpoch: request.MapEpoch, PG: osdproto.PG{Pool: request.PG.Pool, Seed: request.PG.Seed},
 		Erasure: request.PG.Erasure, Shard: primaryFirstShard(request.PG.Shard, request.PG.PrimaryFirst), Interval: request.Interval, Snapsets: request.Snapsets,
 		StartAfter: osdproto.ScrubObject{Name: request.StartAfter.Name, Namespace: request.StartAfter.Namespace, Snap: request.StartAfter.Snap}, MaxReturn: request.MaxReturn, MaxOutputBytes: request.MaxOutputBytes}
@@ -60,7 +60,7 @@ func (o *OSDConnection) ListInconsistent(ctx context.Context, request OSDInconsi
 		return osdproto.ValidateScrubListReply(input, decoded, redirect)
 	}
 	reply, decoded, err := o.pgOperation(ctx, request.PG, request.ClientIncarnation, request.MapEpoch, "scrub listing", encode, validate)
-	result.OSDReply = reply
+	result.Reply = reply
 	if err != nil {
 		return result, err
 	}

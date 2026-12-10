@@ -20,10 +20,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// These tests exercise actual Dial/OpenOSD/session callbacks with synthetic
+// These tests exercise actual Dial/Open/session callbacks with synthetic
 // peers. They prove concurrency and control policy, not native Ceph interop.
 
-func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func backoffTransportOpen(t *testing.T) (*control.Client, *Connection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD = true
@@ -79,7 +79,7 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTe
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +92,11 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTe
 	return c, o, peer, ctx, &dials
 }
 
-func backoffTransportRequest() OSDRequest {
+func backoffTransportRequest() Request {
 	r := osdTestRequest()
 	r.ClientIncarnation = 9
 	r.Object.Hash = 0x12345678
-	r.Placement = &OSDPlacement{PG: OSDPG{Pool: 1, Seed: 0}, Primary: 0}
+	r.Placement = &Placement{PG: PG{Pool: 1, Seed: 0}, Primary: 0}
 	return r
 }
 func backoffTransportControl(t *testing.T, id uint64, op uint8, epoch uint32) message.Message {
@@ -116,7 +116,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
-	if err != nil || event.ID != 17 || event.Op != OSDBackoffBlock || o.client.options.OSDProfile != control.OSDProfileReplicatedPG {
+	if err != nil || event.ID != 17 || event.Op != BackoffBlock || o.client.options.OSDProfile != control.OSDProfileReplicatedPG {
 		t.Fatal(event, err)
 	}
 	select {
@@ -125,7 +125,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	default:
 	}
 	// Intervening maps must not replace the epoch copied into ACK_BLOCK.
-	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
+	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []MapBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := o.NextMap(ctx); err != nil {
@@ -139,27 +139,27 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	if err != nil || ack.Priority != 127 || ack.Transaction != 0 || decoded.Op != osdproto.BackoffAckBlock || decoded.ID != 17 || decoded.MapEpoch != 5 || decoded.PG != (osdproto.PG{Pool: 1, Seed: 0}) || decoded.Shard != -1 || !bytes.Equal(decoded.Begin.Raw, event.Begin.Raw) || !bytes.Equal(decoded.End.Raw, event.End.Raw) {
 		t.Fatal("ACK changed original control identity", decoded, err)
 	}
-	if err := o.AckBackoff(ctx, event); !errors.Is(err, ErrOSDBackoffAcknowledged) {
+	if err := o.AckBackoff(ctx, event); !errors.Is(err, ErrBackoffAcknowledged) {
 		t.Fatal("duplicate ACK was queued", err)
 	}
 	request := backoffTransportRequest()
-	request.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+	request.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 	rejected, err := o.Request(ctx, request)
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 || rejected.Submission.GlobalID != 42 || rejected.Submission.ClientIncarnation != 9 || rejected.Submission.MapEpoch != 5 || rejected.Submission.Placement == nil || *rejected.Submission.Placement != *request.Placement || rejected.Transaction != 0 || len(rejected.RawFront) != 0 {
+	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 || rejected.Submission.GlobalID != 42 || rejected.Submission.ClientIncarnation != 9 || rejected.Submission.MapEpoch != 5 || rejected.Submission.Placement == nil || *rejected.Submission.Placement != *request.Placement || rejected.Transaction != 0 || len(rejected.RawFront) != 0 {
 		t.Fatal("blocked object lost known unsent outcome or submission", rejected, err)
 	}
 	if err := osdMapsWrite(peer, backoffTransportControl(t, 17, osdproto.BackoffUnblock, 8)); err != nil {
 		t.Fatal(err)
 	}
 	released, err := o.NextBackoff(ctx)
-	if err != nil || released.Op != OSDBackoffUnblock || !released.Matched || released.MapEpoch != 8 {
+	if err != nil || released.Op != BackoffUnblock || !released.Matched || released.MapEpoch != 8 {
 		t.Fatal(released, err)
 	}
 	// UNBLOCK only releases local admission. A new caller submission is the
 	// next object observed by the peer; the refused mutation is never replayed.
 	type completed struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	done := make(chan completed, 1)
@@ -186,11 +186,11 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	_, o, peer, ctx, _ := backoffTransportOpen(t)
 	input := backoffTransportRequest()
-	input.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+	input.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type completed struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	pending := make(chan completed, 1)
@@ -203,7 +203,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	route.Operations = nil
 	// Reserve synthetic local event ownership. Native watch registration is
 	// covered separately; this isolates event dispatch while the gate is active.
-	stream, err := o.newWatchStream(route, OSDWatchOptions{}, false)
+	stream, err := o.newWatchStream(route, WatchOptions{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	if !errors.Is(got.e, context.Canceled) || !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 		t.Fatal("backoff altered a started request outcome", got.r, got.e)
 	}
-	if err := osdMapsWrite(peer, watchSyntheticEvent(OSDWatchNotification, stream.cookie, 99, []byte{0, 255}, nil)); err != nil {
+	if err := osdMapsWrite(peer, watchSyntheticEvent(WatchNotification, stream.cookie, 99, []byte{0, 255}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	notification, err := stream.Next(ctx)
@@ -276,7 +276,7 @@ func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []uint8{OSDBackoffBlock, OSDBackoffUnblock} {
+	for _, op := range []uint8{BackoffBlock, BackoffUnblock} {
 		event, err := o.NextBackoff(ctx)
 		if err != nil || event.Op != op || event.ID != 31 {
 			t.Fatal("Close discarded accepted backoff", event, err)
@@ -291,7 +291,7 @@ func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 
 func TestOSDBackoffDefaultProfileRejectsConsumerImmediately(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,10 +318,10 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 		t.Fatal(released, err)
 	}
 	request := backoffTransportRequest()
-	request.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+	request.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 	rejected, err := o.Request(ctx, request)
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 {
+	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 {
 		t.Fatal("UNBLOCK discarded its unacknowledged server tombstone gate", rejected, err)
 	}
 	// The original BLOCK, not the newer UNBLOCK, supplies the late ACK epoch.
@@ -331,7 +331,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 	}
 	cancel() // A successfully queued protocol ACK cannot now be withdrawn.
 	type completed struct {
-		r OSDReply
+		r Reply
 		e error
 	}
 	done := make(chan completed, 1)
@@ -351,7 +351,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 // The two fixed public profiles select different reply envelopes while sharing
 // the same v8 request identity. These replies only drive synthetic lifetime and
 // correlation checks; they are not independent native operation vectors.
-func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OSDProfile, input OSDRequest, sent message.Message) {
+func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OSDProfile, input Request, sent message.Message) {
 	t.Helper()
 	m := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, osdproto.FlagAck|osdproto.FlagOnDisk, false)
 	if profile == control.OSDProfileReplicatedPG {
@@ -384,7 +384,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 		t.Run(string(rune('0'+profile)), func(t *testing.T) {
 			open := backoffTransportOpen
 			if profile.ReplyV8() {
-				open = func(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+				open = func(t *testing.T) (*control.Client, *Connection, *osdTestPeer, context.Context, *atomic.Uint32) {
 					return replicatedReplyV8ProfileOpen(t, profile)
 				}
 			}
@@ -397,7 +397,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 				t.Fatal(err)
 			}
 			type outcome struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			for _, released := range []bool{false, true} {
@@ -410,11 +410,11 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 					}
 				}
 				blocked := backoffTransportRequest()
-				blocked.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+				blocked.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 				blocked.MapEpoch = 99 // A newer request epoch cannot evade this range.
 				refused, err := o.Request(ctx, blocked)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, ErrOSDBackoff) || errors.As(err, &unknown) || refused.Submission.Transaction == 0 || refused.Transaction != 0 {
+				if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || refused.Submission.Transaction == 0 || refused.Transaction != 0 {
 					t.Fatal("matching object escaped or lost known unsent identity", released, refused, err)
 				}
 				for _, anotherPG := range []bool{false, true} {

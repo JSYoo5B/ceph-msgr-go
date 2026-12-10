@@ -7,4 +7,4 @@ import (
 
 // osdConversions are package client/osd's conversions between its public
 // types and the OSD codec types, which the daemon roles share with it.
-var osdConversions = clientconv.OSDOf[osd.OSDOperation, osd.OSDReply, osd.OSDPGCursor, osd.OSDMapBatch]()
+var osdConversions = clientconv.OSDOf[osd.Operation, osd.Reply, osd.PGCursor, osd.MapBatch]()

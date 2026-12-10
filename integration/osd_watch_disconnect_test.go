@@ -40,7 +40,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		}
 		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -63,16 +63,16 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		t.Fatal("owned watch objects differ", seeded.Objects)
 	}
 	globalID := c.Snapshot().GlobalID
-	expectDisconnect := func(t *testing.T, w *osd.OSDWatch, within time.Duration) time.Duration {
+	expectDisconnect := func(t *testing.T, w *osd.Watch, within time.Duration) time.Duration {
 		t.Helper()
 		started := time.Now()
 		wait, stop := context.WithTimeout(ctx, within)
 		defer stop()
 		event, err := w.Next(wait)
-		if err != nil || event.Opcode != osd.OSDWatchDisconnect || event.Cookie != w.Cookie() || event.GlobalID != globalID {
+		if err != nil || event.Opcode != osd.WatchDisconnect || event.Cookie != w.Cookie() || event.GlobalID != globalID {
 			t.Fatalf("expected a DISCONNECT event for cookie %d: %+v %v", w.Cookie(), event, err)
 		}
-		if _, err := w.Next(ctx); !errors.Is(err, osd.ErrOSDWatchDisconnected) {
+		if _, err := w.Next(ctx); !errors.Is(err, osd.ErrWatchDisconnected) {
 			t.Fatal("the handle did not end after DISCONNECT", err)
 		}
 		return time.Since(started)
@@ -81,13 +81,13 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 	t.Run("timeout without pings", func(t *testing.T) {
 		name := seeded.Objects[0]
 		route := place(name)
-		o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer o.Close()
 		const timeout = 5
-		w, _, err := o.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: timeout})
+		w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: timeout})
 		if err != nil {
 			t.Fatal("watch", err)
 		}
@@ -106,7 +106,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 			t.Fatal("native watcher list still holds the timed-out registration", listed, err)
 		}
 		// The connection itself stays usable for other requests.
-		if _, err := o.Request(ctx, requestFor(route, osd.OSDOperation{Code: osd.OSDStat})); err != nil {
+		if _, err := o.Request(ctx, requestFor(route, osd.Operation{Code: osd.Stat})); err != nil {
 			t.Fatal("connection after the watch timeout", err)
 		}
 		t.Logf("DISCONNECT %s after registration with a %ds timeout", elapsed.Round(100*time.Millisecond), timeout)
@@ -115,17 +115,17 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 	t.Run("object deleted by another client", func(t *testing.T) {
 		name := seeded.Objects[1]
 		route := place(name)
-		o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer o.Close()
-		create := requestFor(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 4, Data: []byte("gone")})
-		create.ModificationTime = osd.OSDTime{Seconds: 1700003300}
+		create := requestFor(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("gone")})
+		create.ModificationTime = osd.Time{Seconds: 1700003300}
 		if _, err := o.Request(ctx, create); err != nil {
 			t.Fatal("create", err)
 		}
-		w, _, err := o.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: 30})
+		w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 		if err != nil {
 			t.Fatal("watch", err)
 		}
@@ -140,12 +140,12 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer deleter.Close()
-		d, err := osd.OpenOSD(ctx, deleter, osd.OSDTarget{ID: route.ID, Address: route.Address})
+		d, err := osd.Open(ctx, deleter, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
-		remove := requestFor(route, osd.OSDOperation{Code: osd.OSDDelete})
-		remove.ModificationTime = osd.OSDTime{Seconds: 1700003301}
+		remove := requestFor(route, osd.Operation{Code: osd.Delete})
+		remove.ModificationTime = osd.Time{Seconds: 1700003301}
 		if _, err := d.Request(ctx, remove); err != nil {
 			t.Fatal("delete by the other client", err)
 		}

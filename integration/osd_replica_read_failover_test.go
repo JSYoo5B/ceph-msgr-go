@@ -55,8 +55,8 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 		name := fmt.Sprintf("replica-failover-filler-%d", i)
 		if r := poolPlace(t, ctx, 1, name, ""); r.PGID == route.PGID {
 			o := mutationConnection(t, c, ctx, r)
-			w := pools.request(r, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 6, Data: []byte("filler")})
-			w.ModificationTime = osd.OSDTime{Seconds: 1700001400}
+			w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
+			w.ModificationTime = osd.Time{Seconds: 1700001400}
 			_, err := o.Request(ctx, w)
 			o.Close()
 			if err != nil {
@@ -76,8 +76,8 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	at := poolPlaceOn(t, ctx, 1, object, "", &replica)
 	o := mutationConnection(t, c, ctx, at)
 	defer o.Close()
-	read := func(timeout time.Duration) (osd.OSDReply, time.Duration, error) {
-		req := pools.request(at, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
+	read := func(timeout time.Duration) (osd.Reply, time.Duration, error) {
+		req := pools.request(at, osd.Operation{Code: osd.Read, Length: 64})
 		if req.Placement != nil {
 			req.Placement.Primary = at.PrimaryID
 		}
@@ -88,9 +88,9 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 		reply, err := o.Request(call, req)
 		return reply, time.Since(started), err
 	}
-	check := func(label string, reply osd.OSDReply, err error, elapsed time.Duration) {
+	check := func(label string, reply osd.Reply, err error, elapsed time.Duration) {
 		t.Helper()
-		var server *osd.OSDError
+		var server *osd.Error
 		switch {
 		case err == nil:
 			if len(reply.Operations) != 1 || !bytes.Equal(reply.Operations[0].Data, data) {

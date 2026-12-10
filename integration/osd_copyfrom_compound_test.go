@@ -103,8 +103,8 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 	sourceRoute := place(sourceName)
 	sourceConn := mutationConnection(t, c, ctx, sourceRoute)
 	defer sourceConn.Close()
-	sourceSetup := request(sourceRoute, osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: header}})
-	sourceSetup.ModificationTime = osd.OSDTime{Seconds: 1700009000, Nanoseconds: 123456789}
+	sourceSetup := request(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}})
+	sourceSetup.ModificationTime = osd.Time{Seconds: 1700009000, Nanoseconds: 123456789}
 	if _, err := sourceConn.Request(ctx, sourceSetup); err != nil {
 		t.Fatal("source header setup", err)
 	}
@@ -130,13 +130,13 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 	}
 	for slot, tc := range []struct {
 		name      string
-		code      osd.OSDOpcode
+		code      osd.Opcode
 		populated bool
 	}{
-		{"copy-from/absent", osd.OSDCopyFrom, false},
-		{"copy-from/populated", osd.OSDCopyFrom, true},
-		{"copy-from2/absent", osd.OSDCopyFrom2, false},
-		{"copy-from2/populated", osd.OSDCopyFrom2, true},
+		{"copy-from/absent", osd.CopyFrom, false},
+		{"copy-from/populated", osd.CopyFrom, true},
+		{"copy-from2/absent", osd.CopyFrom2, false},
+		{"copy-from2/populated", osd.CopyFrom2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dst := owned.Objects[slot+1]
@@ -145,11 +145,11 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			defer o.Close()
 			if tc.populated {
 				prefill := request(route,
-					osd.OSDOperation{Code: osd.OSDWriteFull, Length: 5, Data: []byte("stale")},
-					osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "stale"}, Data: []byte("old")},
-					osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "stale", Value: []byte("old")}}}},
-					osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte("old")}})
-				prefill.ModificationTime = osd.OSDTime{Seconds: 1700009001}
+					osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")},
+					osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "stale"}, Data: []byte("old")},
+					osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "stale", Value: []byte("old")}}}},
+					osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("old")}})
+				prefill.ModificationTime = osd.Time{Seconds: 1700009001}
 				if _, err := o.Request(ctx, prefill); err != nil {
 					t.Fatal("destination prefill", err)
 				}
@@ -158,18 +158,18 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			if tc.populated && (before.Code != 0 || !bytes.Equal(before.Data, []byte("stale")) || xattrInventory(before.nativeXattrSnapshot)["stale"] != "old" || !equalOmapModel(omapWriteInventory(t, before), map[string][]byte{"stale": []byte("old")})) || !tc.populated && before.Code != -2 {
 				t.Fatal("native destination precondition differs")
 			}
-			copyOp := osd.OSDOperation{Code: tc.code, CopyFrom: osd.OSDCopyFromInput{
+			copyOp := osd.Operation{Code: tc.code, CopyFrom: osd.CopyFromInput{
 				SourcePool: base.Pool, SourceName: sourceName, SourceVersion: receipt.Source.Version,
-				SourceFadvise: osd.OSDFadviseSequential,
+				SourceFadvise: osd.FadviseSequential,
 			}}
-			setx := osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "added"}, Data: []byte{0, 'a'}}
-			rmx := osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: "drop"}}
+			setx := osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "added"}, Data: []byte{0, 'a'}}
+			rmx := osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: "drop"}}
 			r := request(route, copyOp, setx, rmx)
 			// finish_copyfrom preserves the source mtime and clears ctx->mtime;
 			// the suffix xattr writes must not restore this distinct caller stamp.
-			r.ModificationTime = osd.OSDTime{Seconds: 1700009002, Nanoseconds: 987654321}
+			r.ModificationTime = osd.Time{Seconds: 1700009002, Nanoseconds: 987654321}
 			reply, err := o.Request(ctx, r)
-			if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || len(reply.Operations) != 3 ||
+			if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || len(reply.Operations) != 3 ||
 				reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != dst ||
 				reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || reply.GlobalID == 0 || reply.Submission.GlobalID != reply.GlobalID || len(reply.RawData) != 0 {
 				t.Fatal("compound copy receipt", err, reply)
@@ -181,7 +181,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 				}
 				results = append(results, op.Result)
 			}
-			if reply.Operations[0].CopyFromVersion != receipt.Source.Version || reply.Operations[0].CopyFromSnapshot != osd.OSDHeadSnapshot {
+			if reply.Operations[0].CopyFromVersion != receipt.Source.Version || reply.Operations[0].CopyFromSnapshot != osd.HeadSnapshot {
 				t.Fatal("copy source union differs")
 			}
 			after := observe(dst)
@@ -195,17 +195,17 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 				after.Version != reply.UserVersion || after.Version <= before.Version || after.Seconds != receipt.Source.Seconds || after.Nanos != receipt.Source.Nanos {
 				t.Fatal("native destination data/metadata/version/mtime differs", after)
 			}
-			refused := [][]osd.OSDOperation{
-				{setx, copyOp}, {copyOp, {Code: osd.OSDRead, Length: 1}},
-				{copyOp, {Code: osd.OSDWriteFull, Length: 1, Data: []byte("x")}},
-				{copyOp, {Code: osd.OSDStat}}, {copyOp, copyOp},
+			refused := [][]osd.Operation{
+				{setx, copyOp}, {copyOp, {Code: osd.Read, Length: 1}},
+				{copyOp, {Code: osd.WriteFull, Length: 1, Data: []byte("x")}},
+				{copyOp, {Code: osd.Stat}}, {copyOp, copyOp},
 			}
 			for _, ops := range refused {
 				bad := request(route, ops...)
 				bad.ModificationTime = r.ModificationTime
 				badReply, err := o.Request(ctx, bad)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, osd.ErrUnsupportedOSDOperation) || errors.As(err, &unknown) || badReply.Submission != (osd.OSDSubmission{}) || badReply.Transaction != 0 || len(badReply.RawFront)+len(badReply.RawData) != 0 {
+				if !errors.Is(err, osd.ErrUnsupportedOperation) || errors.As(err, &unknown) || badReply.Submission != (osd.Submission{}) || badReply.Transaction != 0 || len(badReply.RawFront)+len(badReply.RawData) != 0 {
 					t.Fatal("unsupported compound was not known-unsent", err)
 				}
 			}
@@ -214,8 +214,8 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			if !reflect.DeepEqual(afterRefusals, after) || !reflect.DeepEqual(sourceAfter, receipt.Source) {
 				t.Fatal("refused vectors changed destination or copy changed source")
 			}
-			stat, err := o.Request(ctx, request(route, osd.OSDOperation{Code: osd.OSDStat}))
-			if err != nil || stat.Transaction != reply.Transaction+1 || len(stat.Operations) != 1 || stat.Operations[0].Code != osd.OSDStat || stat.Operations[0].Result != 0 || len(stat.Operations[0].Data) != 16 ||
+			stat, err := o.Request(ctx, request(route, osd.Operation{Code: osd.Stat}))
+			if err != nil || stat.Transaction != reply.Transaction+1 || len(stat.Operations) != 1 || stat.Operations[0].Code != osd.Stat || stat.Operations[0].Result != 0 || len(stat.Operations[0].Data) != 16 ||
 				binary.LittleEndian.Uint64(stat.Operations[0].Data) != uint64(len(data)) || stat.UserVersion != after.Version ||
 				binary.LittleEndian.Uint32(stat.Operations[0].Data[8:]) != uint32(after.Seconds) || binary.LittleEndian.Uint32(stat.Operations[0].Data[12:]) != uint32(after.Nanos) {
 				t.Fatal("refused vectors allocated a TID or damaged connection", err, stat)

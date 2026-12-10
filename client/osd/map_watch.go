@@ -13,14 +13,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-var ErrOSDMapWatchActive = errors.New("ceph: an OSD map watch is already active")
+var ErrMapWatchActive = errors.New("ceph: an OSD map watch is already active")
 
-// ErrOSDMapWatchOverflow ends only the watch, preserving queued batches and
+// ErrMapWatchOverflow ends only the watch, preserving queued batches and
 // other operations on the shared MON connection.
-var ErrOSDMapWatchOverflow = errors.New("ceph: MON OSD map watch buffer exceeded")
-var ErrOSDMapStreamClosed = errors.New("ceph: OSD map stream closed")
+var ErrMapWatchOverflow = errors.New("ceph: MON OSD map watch buffer exceeded")
+var ErrMapStreamClosed = errors.New("ceph: OSD map stream closed")
 
-type OSDMapOptions struct {
+type MapOptions struct {
 	// StartEpoch is inclusive. Zero requests a latest full baseline. A positive
 	// epoch requests available history, with a full fallback when it was trimmed.
 	StartEpoch uint32
@@ -29,12 +29,12 @@ type OSDMapOptions struct {
 	MaxBufferedBytes uint32
 }
 
-// OSDMapStream delivers raw MON maps without applying them. Next calls can run
+// MapStream delivers raw MON maps without applying them. Next calls can run
 // concurrently; each batch is delivered once. Accepted batches drain before the
 // stable terminal cause. Ordinary MON disconnection triggers resubscription.
 // History can be trimmed and batches duplicated; no complete-chain guarantee
 // is implied. Overflow ends this watch instead of dropping incremental data.
-type OSDMapStream struct {
+type MapStream struct {
 	client     *clientRef
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -52,7 +52,7 @@ type OSDMapStream struct {
 	changed          chan struct{}
 }
 
-// WatchOSDMaps creates the client's single explicitly requested MON OSDMap
+// WatchMaps creates the client's single explicitly requested MON OSDMap
 // subscription. It requires no OSD connection or EnableOSD ticket opt-in.
 // ctx owns the watch lifetime and recovery; Next's context owns only that wait.
 // Success means local registration, not server permission or map delivery.
@@ -61,7 +61,7 @@ type OSDMapStream struct {
 // the epoch last consumed by Next. This is a delivery cursor, not an applied map.
 // Closing is local: no remote unsubscribe is implied. MOSDMap has no generation
 // identifier, so late batches from a prior watch on the same MON may arrive.
-func WatchOSDMaps(ctx context.Context, owner *control.Client, options OSDMapOptions) (*OSDMapStream, error) {
+func WatchMaps(ctx context.Context, owner *control.Client, options MapOptions) (*MapStream, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -77,7 +77,7 @@ func WatchOSDMaps(ctx context.Context, owner *control.Client, options OSDMapOpti
 		return nil, errors.New("ceph: invalid OSD map watch buffer limit")
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
-	s := &OSDMapStream{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), startEpoch: uint64(options.StartEpoch), limit: uint64(limit), changed: make(chan struct{})}
+	s := &MapStream{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), startEpoch: uint64(options.StartEpoch), limit: uint64(limit), changed: make(chan struct{})}
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
@@ -87,7 +87,7 @@ func WatchOSDMaps(ctx context.Context, owner *control.Client, options OSDMapOpti
 	if c.osdMaps().watch != nil {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrOSDMapWatchActive
+		return nil, ErrMapWatchActive
 	}
 	c.osdMaps().watch = s
 	c.core.WG.Add(1)
@@ -96,12 +96,12 @@ func WatchOSDMaps(ctx context.Context, owner *control.Client, options OSDMapOpti
 	return s, nil
 }
 
-func (s *OSDMapStream) signalLocked() {
+func (s *MapStream) signalLocked() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
 
-func (s *OSDMapStream) stopLocked(err error) bool {
+func (s *MapStream) stopLocked(err error) bool {
 	if s.terminal != nil {
 		return false
 	}
@@ -113,7 +113,7 @@ func (s *OSDMapStream) stopLocked(err error) bool {
 	return true
 }
 
-func (s *OSDMapStream) stop(err error) {
+func (s *MapStream) stop(err error) {
 	// Lifetime cancellation can run before a failed source finishes custom
 	// connection cleanup/onClose. Preserve its already published fatal cause,
 	// as Close does, before releasing the watch slot. Inspect errors outside mu.
@@ -133,8 +133,8 @@ func (s *OSDMapStream) stop(err error) {
 
 // Close releases the watch slot and waits for its registration worker to exit.
 // Accepted batches remain readable. Closing an active watch sets its terminal
-// cause to ErrOSDMapStreamClosed; an existing terminal cause remains unchanged.
-func (s *OSDMapStream) Close() error {
+// cause to ErrMapStreamClosed; an existing terminal cause remains unchanged.
+func (s *MapStream) Close() error {
 	s.client.core.Mu.Lock()
 	source := s.observed
 	s.client.core.Mu.Unlock()
@@ -144,7 +144,7 @@ func (s *OSDMapStream) Close() error {
 			s.failCurrent(source, err)
 		}
 	}
-	s.stop(ErrOSDMapStreamClosed)
+	s.stop(ErrMapStreamClosed)
 	<-s.done
 	return nil
 }
@@ -152,8 +152,8 @@ func (s *OSDMapStream) Close() error {
 // Next waits for one accepted batch. Canceling ctx ends only this call and
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
-func (s *OSDMapStream) Next(ctx context.Context) (OSDMapBatch, error) {
-	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (OSDMapBatch, bool, error, <-chan struct{}) {
+func (s *MapStream) Next(ctx context.Context) (MapBatch, error) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (MapBatch, bool, error, <-chan struct{}) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedOSDMap{}
@@ -161,7 +161,7 @@ func (s *OSDMapStream) Next(ctx context.Context) (OSDMapBatch, error) {
 			s.bufferedBytes -= next.bytes
 			return next.batch, true, nil, nil
 		}
-		return OSDMapBatch{}, false, s.terminal, s.changed
+		return MapBatch{}, false, s.terminal, s.changed
 	}, s.stop)
 }
 
@@ -186,7 +186,7 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	}
 }
 
-func (s *OSDMapStream) failCurrent(source *messenger.Session, err error) bool {
+func (s *MapStream) failCurrent(source *messenger.Session, err error) bool {
 	c := s.client
 	c.core.Mu.Lock()
 	current := s.terminal == nil && c.osdMaps().watch == s && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
@@ -200,7 +200,7 @@ func (s *OSDMapStream) failCurrent(source *messenger.Session, err error) bool {
 	return current
 }
 
-func (s *OSDMapStream) run() {
+func (s *MapStream) run() {
 	defer s.client.core.WG.Done()
 	defer close(s.done)
 	for {
@@ -324,14 +324,14 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 		return err
 	}
 	if len(s.queue) >= 64 || size > s.limit-s.bufferedBytes {
-		s.stopLocked(ErrOSDMapWatchOverflow)
+		s.stopLocked(ErrMapWatchOverflow)
 		c.core.Mu.Unlock()
 		s.cancel()
 		return nil
 	}
 	s.queue = append(s.queue, queuedOSDMap{batch: batch, bytes: size})
 	s.bufferedBytes += size
-	for _, blobs := range [][]OSDMapBlob{batch.FullMaps, batch.IncrementalMaps} {
+	for _, blobs := range [][]MapBlob{batch.FullMaps, batch.IncrementalMaps} {
 		for _, blob := range blobs {
 			if !s.hasEpoch || uint64(blob.Epoch) > s.lastEpoch {
 				s.lastEpoch, s.hasEpoch = uint64(blob.Epoch), true
@@ -343,7 +343,7 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 	return nil
 }
 
-func (s *OSDMapStream) acceptsLocked(source *messenger.Session) bool {
+func (s *MapStream) acceptsLocked(source *messenger.Session) bool {
 	c := s.client
 	return c.osdMaps().watch == s && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }

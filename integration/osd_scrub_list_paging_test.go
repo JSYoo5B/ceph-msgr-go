@@ -58,7 +58,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 			break
 		}
 	}
-	r, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: replica, Address: poolPlaceOn(t, ctx, 1, first, "", &replica).Address})
+	r, err := osd.Open(ctx, c, osd.Target{ID: replica, Address: poolPlaceOn(t, ctx, 1, first, "", &replica).Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +92,14 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
-	target := osd.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
-	list := func(interval uint32, after osd.OSDScrubObject, max uint64) (osd.OSDInconsistentReply, error) {
-		return o.ListInconsistent(ctx, osd.OSDInconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, StartAfter: after, MaxReturn: max, MaxOutputBytes: 64 << 10})
+	target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
+	list := func(interval uint32, after osd.ScrubObject, max uint64) (osd.InconsistentReply, error) {
+		return o.ListInconsistent(ctx, osd.InconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, StartAfter: after, MaxReturn: max, MaxOutputBytes: 64 << 10})
 	}
-	var server *osd.OSDError
-	var all osd.OSDInconsistentReply
+	var server *osd.Error
+	var all osd.InconsistentReply
 	for deadline := time.Now().Add(150 * time.Second); ; {
-		all, err = list(0, osd.OSDScrubObject{}, 16)
+		all, err = list(0, osd.ScrubObject{}, 16)
 		if err == nil && len(all.Values) == len(objects) {
 			break
 		}
@@ -127,7 +127,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 	}
 
 	var paged []string
-	after := osd.OSDScrubObject{}
+	after := osd.ScrubObject{}
 	for page := 0; ; page++ {
 		if page > len(objects) {
 			t.Fatal("paging did not end", paged)
@@ -144,7 +144,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 		}
 		name := nameOf(reply.Values[0])
 		paged = append(paged, name)
-		after = osd.OSDScrubObject{Name: name, Snap: ^uint64(1)} // CEPH_NOSNAP, the head
+		after = osd.ScrubObject{Name: name, Snap: ^uint64(1)} // CEPH_NOSNAP, the head
 	}
 	n := nativePool(t, ctx, "inconsistent", map[string]any{"pgid": route.PGID})
 	sortedNative := slices.Clone(n.ScrubObjects.Names)

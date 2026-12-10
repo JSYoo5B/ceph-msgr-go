@@ -14,85 +14,85 @@ import (
 )
 
 const (
-	OSDWatchOperation     OSDOpcode = OSDOpcode(ceph.OSDOpWatch)
-	OSDNotifyOperation    OSDOpcode = OSDOpcode(ceph.OSDOpNotify)
-	OSDNotifyAckOperation OSDOpcode = OSDOpcode(ceph.OSDOpNotifyAck)
-	OSDWatchUnwatch       uint8     = osdproto.WatchUnwatch
-	OSDWatchRegister      uint8     = osdproto.WatchRegister
-	OSDWatchReconnect     uint8     = osdproto.WatchReconnect
-	OSDWatchPing          uint8     = osdproto.WatchPing
-	OSDWatchNotification  uint8     = osdproto.WatchEventNotify
-	OSDWatchCompletion    uint8     = osdproto.WatchEventComplete
-	OSDWatchDisconnect    uint8     = osdproto.WatchEventDisconnect
+	WatchOperation     Opcode = Opcode(ceph.OSDOpWatch)
+	NotifyOperation    Opcode = Opcode(ceph.OSDOpNotify)
+	NotifyAckOperation Opcode = Opcode(ceph.OSDOpNotifyAck)
+	WatchUnwatch       uint8  = osdproto.WatchUnwatch
+	WatchRegister      uint8  = osdproto.WatchRegister
+	WatchReconnect     uint8  = osdproto.WatchReconnect
+	WatchPing          uint8  = osdproto.WatchPing
+	WatchNotification  uint8  = osdproto.WatchEventNotify
+	WatchCompletion    uint8  = osdproto.WatchEventComplete
+	WatchDisconnect    uint8  = osdproto.WatchEventDisconnect
 )
 
-// OSDWatchInput is the active input for WATCH, NOTIFY and NOTIFY_ACK.
+// WatchInput is the active input for WATCH, NOTIFY and NOTIFY_ACK.
 // Operation.Data is the user notification or acknowledgement blob. NOTIFY
 // uses ProtocolVersion 1; WATCH uses Action, Generation and TimeoutSeconds.
 // Direct Request submission is rejected: WatchObject and NotifyObject reserve
 // a unique cookie and event consumer before transmitting these operations.
-type OSDWatchInput struct {
+type WatchInput struct {
 	Cookie, Version, NotifyID                   uint64
 	Generation, TimeoutSeconds, ProtocolVersion uint32
 	Action                                      uint8
 }
 
-func watchWireInput(w OSDWatchInput) osdproto.WatchInput {
+func watchWireInput(w WatchInput) osdproto.WatchInput {
 	return osdproto.WatchInput{Cookie: w.Cookie, Version: w.Version, NotifyID: w.NotifyID, Generation: w.Generation, TimeoutSeconds: w.TimeoutSeconds, ProtocolVersion: w.ProtocolVersion, Action: w.Action}
 }
 
 var (
-	ErrOSDWatchOverflow     = errors.New("ceph: OSD watch event queue exceeded")
-	ErrOSDWatchLimit        = errors.New("ceph: OSD watch stream limit reached")
-	ErrOSDWatchDisconnected = errors.New("ceph: OSD watch registration disconnected")
-	ErrOSDNotifyComplete    = errors.New("ceph: OSD notify completion received")
+	ErrWatchOverflow     = errors.New("ceph: OSD watch event queue exceeded")
+	ErrWatchLimit        = errors.New("ceph: OSD watch stream limit reached")
+	ErrWatchDisconnected = errors.New("ceph: OSD watch registration disconnected")
+	ErrNotifyComplete    = errors.New("ceph: OSD notify completion received")
 )
 
-// OSDWatchOptions bounds the retained queue, at most 64 events. The default
+// WatchOptions bounds the retained queue, at most 64 events. The default
 // byte budget is MaxFrameSize; this conservative estimate is not a heap cap.
 // An event is always queued when no other event is undelivered, so the budget
 // never refuses a single event the frame limit admitted.
 // TimeoutSeconds is sent unchanged. The caller owns explicit Ping scheduling;
 // there is no automatic renewal, reconnection or re-registration.
-type OSDWatchOptions struct{ TimeoutSeconds, RegistrationGeneration, MaxBufferedBytes uint32 }
+type WatchOptions struct{ TimeoutSeconds, RegistrationGeneration, MaxBufferedBytes uint32 }
 
-type OSDNotifyIdentity struct{ GlobalID, Cookie uint64 }
-type OSDNotifyReply struct {
-	OSDNotifyIdentity
+type NotifyIdentity struct{ GlobalID, Cookie uint64 }
+type NotifyReply struct {
+	NotifyIdentity
 	Data []byte
 }
 
-// OSDWatchEvent preserves the authenticated source connection, cookie, notify
+// WatchEvent preserves the authenticated source connection, cookie, notify
 // identity, signed server status and distinct front/data payloads. The source
 // GlobalID is this authenticated client; NotifierGlobalID is the remote sender.
 // Version is the obsolete raw u64 event field, not the message header version.
 // A notification is never acknowledged merely by receiving or dequeuing it.
-type OSDWatchEvent struct {
+type WatchEvent struct {
 	Opcode                                      uint8
 	Cookie, Version, NotifyID, NotifierGlobalID uint64
 	ReturnCode                                  int32
-	Source                                      OSDTarget
+	Source                                      Target
 	GlobalID, SessionGeneration                 uint64
 	Payload, RawFront, RawData                  []byte
-	Replies                                     []OSDNotifyReply
-	Missed                                      []OSDNotifyIdentity
+	Replies                                     []NotifyReply
+	Missed                                      []NotifyIdentity
 }
 
-type osdWatchState struct{ streams map[uint64]*OSDWatchStream }
+type osdWatchState struct{ streams map[uint64]*WatchStream }
 type queuedOSDWatchEvent struct {
-	event OSDWatchEvent
+	event WatchEvent
 	bytes uint64
 }
 
-// OSDWatchStream is bound to one connection generation and one non-reused
+// WatchStream is bound to one connection generation and one non-reused
 // locally allocated cookie. Close releases local delivery only; it sends no
 // remote UNWATCH or ACK. Accepted events drain before the stable first error.
-type OSDWatchStream struct {
-	connection     *OSDConnection
+type WatchStream struct {
+	connection     *Connection
 	cookie         uint64
 	notifier       bool
-	request        OSDRequest
-	options        OSDWatchOptions
+	request        Request
+	options        WatchOptions
 	queue          []queuedOSDWatchEvent // all mutable state guarded by client.mu
 	bytes          uint64
 	terminal       error
@@ -104,17 +104,17 @@ type OSDWatchStream struct {
 	registration   *osdWatchRegistration // immutable after construction/initial successful WATCH
 }
 
-// OSDWatch is an explicitly registered watch, without an automatic ping loop.
-type OSDWatch struct{ *OSDWatchStream }
+// Watch is an explicitly registered watch, without an automatic ping loop.
+type Watch struct{ *WatchStream }
 
-// OSDNotify retains asynchronous completion separately from its MOSDOpReply.
-type OSDNotify struct{ *OSDWatchStream }
+// Notify retains asynchronous completion separately from its MOSDOpReply.
+type Notify struct{ *WatchStream }
 
 // Cookie returns the locally allocated watch cookie carried by this stream's
 // operations and events.
-func (w *OSDWatchStream) Cookie() uint64 { return w.cookie }
+func (w *WatchStream) Cookie() uint64 { return w.cookie }
 
-func (o *OSDConnection) newWatchStream(request OSDRequest, options OSDWatchOptions, notifier bool) (*OSDWatchStream, error) {
+func (o *Connection) newWatchStream(request Request, options WatchOptions, notifier bool) (*WatchStream, error) {
 	request, options, err := o.prepareWatchStream(request, options)
 	if err != nil {
 		return nil, err
@@ -123,7 +123,7 @@ func (o *OSDConnection) newWatchStream(request OSDRequest, options OSDWatchOptio
 	if err != nil {
 		return nil, err
 	}
-	w := &OSDWatchStream{connection: o, cookie: cookie, request: request, options: options, notifier: notifier, changed: make(chan struct{})}
+	w := &WatchStream{connection: o, cookie: cookie, request: request, options: options, notifier: notifier, changed: make(chan struct{})}
 	c := o.client
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
@@ -134,21 +134,21 @@ func (o *OSDConnection) newWatchStream(request OSDRequest, options OSDWatchOptio
 		return nil, err
 	}
 	if o.watchState == nil {
-		o.watchState = &osdWatchState{streams: make(map[uint64]*OSDWatchStream)}
+		o.watchState = &osdWatchState{streams: make(map[uint64]*WatchStream)}
 	}
 	if len(o.watchState.streams) >= 64 {
-		return nil, ErrOSDWatchLimit
+		return nil, ErrWatchLimit
 	}
 	o.watchState.streams[cookie] = w
 	return w, nil
 }
 
-func (o *OSDConnection) prepareWatchStream(request OSDRequest, options OSDWatchOptions) (OSDRequest, OSDWatchOptions, error) {
+func (o *Connection) prepareWatchStream(request Request, options WatchOptions) (Request, WatchOptions, error) {
 	if err := o.validatePlacement(request); err != nil {
 		return request, options, err
 	}
 	request.Placement = cloneOSDPlacement(request.Placement)
-	if len(request.Operations) != 0 || request.ReadSnapshot != 0 && request.ReadSnapshot != OSDHeadSnapshot || request.SnapContext.Sequence != 0 || len(request.SnapContext.Snapshots) != 0 || request.OrderSnapshots || request.EnforceSnapContext {
+	if len(request.Operations) != 0 || request.ReadSnapshot != 0 && request.ReadSnapshot != HeadSnapshot || request.SnapContext.Sequence != 0 || len(request.SnapContext.Snapshots) != 0 || request.OrderSnapshots || request.EnforceSnapContext {
 		return request, options, osdproto.ErrRequest
 	}
 	if options.MaxBufferedBytes == 0 {
@@ -168,23 +168,23 @@ func (o *OSDConnection) prepareWatchStream(request OSDRequest, options OSDWatchO
 // version; the OSD excludes it from user_modify. NOTIFY and NOTIFY_ACK are
 // reads whose success says nothing about durability or notify completion. An
 // identity with only read capability is refused WATCH with EPERM yet may
-// NOTIFY. A DISCONNECT event ends the stream with ErrOSDWatchDisconnected; it
+// NOTIFY. A DISCONNECT event ends the stream with ErrWatchDisconnected; it
 // proves neither remote unwatch nor notify success.
-func (o *OSDConnection) WatchObject(ctx context.Context, request OSDRequest, options OSDWatchOptions) (*OSDWatch, OSDReply, error) {
+func (o *Connection) WatchObject(ctx context.Context, request Request, options WatchOptions) (*Watch, Reply, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
 	w, err := o.newWatchStream(request, options, false)
 	if err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: w.cookie, Action: OSDWatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
+	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
 	if err != nil {
 		w.finish(err)
 	} else {
 		w.confirmWatchRegistration()
 	}
-	return &OSDWatch{w}, reply, err
+	return &Watch{w}, reply, err
 }
 
 // NotifyObject reserves completion delivery before NOTIFY. Its ordinary reply
@@ -196,24 +196,24 @@ func (o *OSDConnection) WatchObject(ctx context.Context, request OSDRequest, opt
 // The completion carries the message-data map (watcher GlobalID, cookie) to
 // reply followed by the missed watchers; on -ETIMEDOUT it keeps the partial
 // replies and is still delivered, and the stream then ends with
-// ErrOSDNotifyComplete. A completion whose header TID equals a pending call's
+// ErrNotifyComplete. A completion whose header TID equals a pending call's
 // cannot complete that call. An ACK after the timeout does not change the
 // completion already delivered.
-func (o *OSDConnection) NotifyObject(ctx context.Context, request OSDRequest, payload []byte, options OSDWatchOptions) (*OSDNotify, OSDReply, error) {
+func (o *Connection) NotifyObject(ctx context.Context, request Request, payload []byte, options WatchOptions) (*Notify, Reply, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
 	if options.RegistrationGeneration != 0 {
-		return nil, OSDReply{}, osdproto.ErrRequest
+		return nil, Reply{}, osdproto.ErrRequest
 	}
 	w, err := o.newWatchStream(request, options, true)
 	if err != nil {
-		return nil, OSDReply{}, err
+		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, OSDOperation{Code: OSDNotifyOperation, Data: payload, Watch: OSDWatchInput{Cookie: w.cookie, TimeoutSeconds: options.TimeoutSeconds, ProtocolVersion: 1}})
+	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: NotifyOperation, Data: payload, Watch: WatchInput{Cookie: w.cookie, TimeoutSeconds: options.TimeoutSeconds, ProtocolVersion: 1}})
 	if err != nil {
 		w.finish(err)
-		return &OSDNotify{w}, reply, err
+		return &Notify{w}, reply, err
 	}
 	id := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 	c := o.client
@@ -229,38 +229,38 @@ func (o *OSDConnection) NotifyObject(ctx context.Context, request OSDRequest, pa
 		w.bytes = 0
 		w.finishLocked(err)
 	} else if w.completionSeen {
-		w.finishLocked(ErrOSDNotifyComplete)
+		w.finishLocked(ErrNotifyComplete)
 	}
 	c.core.Mu.Unlock()
 	if mismatch {
 		o.session.Fail(err)
 	}
-	return &OSDNotify{w}, reply, err
+	return &Notify{w}, reply, err
 }
 
-func (w *OSDWatchStream) perform(ctx context.Context, epoch uint32, op OSDOperation) (OSDReply, error) {
+func (w *WatchStream) perform(ctx context.Context, epoch uint32, op Operation) (Reply, error) {
 	return w.performWatchOperation(ctx, epoch, op)
 }
 
-func (w *OSDWatchStream) performRequest(ctx context.Context, epoch uint32, op OSDOperation) (OSDReply, error) {
+func (w *WatchStream) performRequest(ctx context.Context, epoch uint32, op Operation) (Reply, error) {
 	r := w.request
 	r.MapEpoch = epoch
-	r.Operations = []OSDOperation{op}
+	r.Operations = []Operation{op}
 	return w.connection.request(ctx, r, w)
 }
 
 // Ping explicitly renews the existing registration on this session. The caller
 // supplies its chosen current map epoch; a failed ping does not reconnect.
-func (w *OSDWatch) Ping(ctx context.Context, epoch uint32) (OSDReply, error) {
-	return w.perform(ctx, epoch, OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: w.cookie, Action: OSDWatchPing, Generation: w.options.RegistrationGeneration}})
+func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
+	return w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: WatchPing, Generation: w.options.RegistrationGeneration}})
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
 // successful server reply, which confirms the removal. An messenger.OutcomeUnknownError
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
-func (w *OSDWatch) Unwatch(ctx context.Context, epoch uint32) (OSDReply, error) {
-	r, err := w.perform(ctx, epoch, OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: w.cookie, Action: OSDWatchUnwatch}})
+func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {
+	r, err := w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: WatchUnwatch}})
 	if err == nil {
 		w.finish(messenger.ErrClosed)
 	}
@@ -269,15 +269,15 @@ func (w *OSDWatch) Unwatch(ctx context.Context, epoch uint32) (OSDReply, error) 
 
 // Acknowledge sends the user's explicit reply to one notification. Handler
 // success is the caller's decision; receiving Next never invokes this method.
-func (w *OSDWatch) Acknowledge(ctx context.Context, epoch uint32, event OSDWatchEvent, payload []byte) (OSDReply, error) {
+func (w *Watch) Acknowledge(ctx context.Context, epoch uint32, event WatchEvent, payload []byte) (Reply, error) {
 	o := w.connection
-	if event.Opcode != OSDWatchNotification || event.Cookie != w.cookie || event.NotifyID == 0 || event.Source != o.target || event.GlobalID != o.globalID || event.SessionGeneration != o.generation {
-		return OSDReply{}, osdproto.ErrRequest
+	if event.Opcode != WatchNotification || event.Cookie != w.cookie || event.NotifyID == 0 || event.Source != o.target || event.GlobalID != o.globalID || event.SessionGeneration != o.generation {
+		return Reply{}, osdproto.ErrRequest
 	}
-	return w.perform(ctx, epoch, OSDOperation{Code: OSDNotifyAckOperation, Data: payload, Watch: OSDWatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
+	return w.perform(ctx, epoch, Operation{Code: NotifyAckOperation, Data: payload, Watch: WatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
 }
 
-func (w *OSDWatchStream) finishLocked(err error) {
+func (w *WatchStream) finishLocked(err error) {
 	if w.terminal != nil {
 		return
 	}
@@ -288,7 +288,7 @@ func (w *OSDWatchStream) finishLocked(err error) {
 	close(w.changed)
 	w.changed = make(chan struct{})
 }
-func (w *OSDWatchStream) finish(err error) {
+func (w *WatchStream) finish(err error) {
 	w.connection.client.core.Mu.Lock()
 	w.finishLocked(err)
 	w.connection.client.core.Mu.Unlock()
@@ -296,17 +296,17 @@ func (w *OSDWatchStream) finish(err error) {
 
 // Close ends local delivery for this cookie. Accepted events still drain;
 // messenger.ErrClosed then becomes the terminal cause only when no earlier cause, such
-// as ErrOSDWatchOverflow or a session failure, was recorded. Close sends no
+// as ErrWatchOverflow or a session failure, was recorded. Close sends no
 // remote UNWATCH or ACK and says nothing about the watch on the OSD: only a
-// successful OSDWatch.Unwatch confirms its removal. It always returns nil.
-func (w *OSDWatchStream) Close() error { w.finish(messenger.ErrClosed); return nil }
+// successful Watch.Unwatch confirms its removal. It always returns nil.
+func (w *WatchStream) Close() error { w.finish(messenger.ErrClosed); return nil }
 
 // Next consumes one event at most once, including with concurrent waiters.
 // Canceling the local wait consumes nothing and sends no remote operation.
-func (w *OSDWatchStream) Next(ctx context.Context) (OSDWatchEvent, error) {
+func (w *WatchStream) Next(ctx context.Context) (WatchEvent, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return OSDWatchEvent{}, err
+			return WatchEvent{}, err
 		}
 		c := w.connection.client
 		c.core.Mu.Lock()
@@ -321,7 +321,7 @@ func (w *OSDWatchStream) Next(ctx context.Context) (OSDWatchEvent, error) {
 		terminal, changed, s := w.terminal, w.changed, w.connection.session
 		c.core.Mu.Unlock()
 		if terminal != nil {
-			return OSDWatchEvent{}, terminal
+			return WatchEvent{}, terminal
 		}
 		if s != nil {
 			if err := s.Err(); err != nil {
@@ -333,12 +333,12 @@ func (w *OSDWatchStream) Next(ctx context.Context) (OSDWatchEvent, error) {
 		case <-changed:
 		case <-s.Done():
 		case <-ctx.Done():
-			return OSDWatchEvent{}, ctx.Err()
+			return WatchEvent{}, ctx.Err()
 		}
 	}
 }
 
-func (o *OSDConnection) stopWatch(err error) {
+func (o *Connection) stopWatch(err error) {
 	o.client.core.Mu.Lock()
 	defer o.client.core.Mu.Unlock()
 	if o.watchState != nil {
@@ -348,12 +348,12 @@ func (o *OSDConnection) stopWatch(err error) {
 	}
 }
 
-func (o *OSDConnection) acceptsWatchLocked(source *messenger.Session) bool {
+func (o *Connection) acceptsWatchLocked(source *messenger.Session) bool {
 	c := o.client
 	return !c.core.Closed && !o.closed && o.session == source && c.osdConns().conns.Get(o.target.ID) == o && c.core.Auth.GlobalID == o.globalID
 }
 
-func (o *OSDConnection) handleWatch(source *messenger.Session, m message.Message) error {
+func (o *Connection) handleWatch(source *messenger.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	active := o.acceptsWatchLocked(source)
@@ -372,14 +372,14 @@ func (o *OSDConnection) handleWatch(source *messenger.Session, m message.Message
 	return o.publishWatchEvent(source, e)
 }
 
-func (o *OSDConnection) publishWatchEvent(source *messenger.Session, e osdproto.WatchEvent) error {
+func (o *Connection) publishWatchEvent(source *messenger.Session, e osdproto.WatchEvent) error {
 	c := o.client
-	event := OSDWatchEvent{Opcode: e.Opcode, Cookie: e.Cookie, Version: e.Version, NotifyID: e.NotifyID, NotifierGlobalID: e.NotifierGlobalID, ReturnCode: e.ReturnCode, Payload: e.Payload, RawFront: e.RawFront, RawData: e.RawData, Source: o.target, GlobalID: o.globalID, SessionGeneration: o.generation}
+	event := WatchEvent{Opcode: e.Opcode, Cookie: e.Cookie, Version: e.Version, NotifyID: e.NotifyID, NotifierGlobalID: e.NotifierGlobalID, ReturnCode: e.ReturnCode, Payload: e.Payload, RawFront: e.RawFront, RawData: e.RawData, Source: o.target, GlobalID: o.globalID, SessionGeneration: o.generation}
 	for _, r := range e.Replies {
-		event.Replies = append(event.Replies, OSDNotifyReply{OSDNotifyIdentity: OSDNotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie}, Data: r.Data})
+		event.Replies = append(event.Replies, NotifyReply{NotifyIdentity: NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie}, Data: r.Data})
 	}
 	for _, r := range e.Missed {
-		event.Missed = append(event.Missed, OSDNotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie})
+		event.Missed = append(event.Missed, NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie})
 	}
 	size := uint64(len(e.RawFront)) + uint64(len(e.RawData)) + 256 + uint64(len(e.Replies))*48 + uint64(len(e.Missed))*16
 	c.core.Mu.Lock()
@@ -405,7 +405,7 @@ func (o *OSDConnection) publishWatchEvent(source *messenger.Session, e osdproto.
 	// An event the frame reader admitted always fits an empty queue; the
 	// budget refuses only what would accumulate behind undelivered events.
 	if len(w.queue) >= 64 || len(w.queue) != 0 && w.bytes+size > uint64(w.options.MaxBufferedBytes) {
-		w.finishLocked(ErrOSDWatchOverflow)
+		w.finishLocked(ErrWatchOverflow)
 		return nil
 	}
 	w.queue = append(w.queue, queuedOSDWatchEvent{event: event, bytes: size})
@@ -413,12 +413,12 @@ func (o *OSDConnection) publishWatchEvent(source *messenger.Session, e osdproto.
 	close(w.changed)
 	w.changed = make(chan struct{})
 	if e.Opcode == osdproto.WatchEventDisconnect {
-		w.finishLocked(ErrOSDWatchDisconnected)
+		w.finishLocked(ErrWatchDisconnected)
 	}
 	if e.Opcode == osdproto.WatchEventComplete {
 		w.completionSeen, w.completionID = true, e.NotifyID
 		if w.notifyIDKnown {
-			w.finishLocked(ErrOSDNotifyComplete)
+			w.finishLocked(ErrNotifyComplete)
 		}
 	}
 	return nil

@@ -6,7 +6,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/internal/clientconv"
 // OSDMap batches with this package's conversions, which it installs before
 // any of them can run.
 func init() {
-	clientconv.SetOSD(clientconv.OSD[OSDOperation, OSDReply, OSDPGCursor, OSDMapBatch]{
+	clientconv.SetOSD(clientconv.OSD[Operation, Reply, PGCursor, MapBatch]{
 		Operation: wireOperation, Reply: publicOSDReply, PGCursor: backoffCursor, MapBatch: publicOSDMapBatch,
 	})
 }

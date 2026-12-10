@@ -38,7 +38,7 @@ func TestOSDMapWaitAllowsDeliveredMapAndAncientDroppedRead(t *testing.T) {
 	read := make(chan error, 1)
 	maps := make(chan osdMapWaitResult, 1)
 	read <- context.DeadlineExceeded
-	maps <- osdMapWaitResult{batch: osd.OSDMapBatch{FSID: ceph.FSID{0xf1}, Version: 1}}
+	maps <- osdMapWaitResult{batch: osd.MapBatch{FSID: ceph.FSID{0xf1}, Version: 1}}
 	batch, first, err := waitOSDMapAndRead(context.Background(), read, maps, true)
 	if err != nil || !errors.Is(first, context.DeadlineExceeded) || batch.FSID != (ceph.FSID{0xf1}) {
 		t.Fatal("native map receipt was equated with ancient read success", batch, first, err)

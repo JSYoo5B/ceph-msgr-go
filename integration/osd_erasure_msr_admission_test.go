@@ -164,12 +164,12 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	stat := func(client *control.Client) error {
 		attempt, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
-		o, err := osd.OpenOSD(attempt, client, osd.OSDTarget{ID: base.ID, Address: base.Address})
+		o, err := osd.Open(attempt, client, osd.Target{ID: base.ID, Address: base.Address})
 		if err != nil {
 			return err
 		}
 		defer o.Close()
-		_, err = o.Request(attempt, replicatedPGRequest(base, osd.OSDOperation{Code: osd.OSDStat}))
+		_, err = o.Request(attempt, replicatedPGRequest(base, osd.Operation{Code: osd.Stat}))
 		return err
 	}
 	pause := func() { time.Sleep(500 * time.Millisecond) }

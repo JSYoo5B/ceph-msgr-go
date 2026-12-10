@@ -732,7 +732,7 @@ type recoveryOSDResult struct {
 	Micros      int64
 }
 
-func recoveryOSDRead(ctx context.Context, o *osd.OSDConnection, request osd.OSDRequest, payload []byte) recoveryOSDResult {
+func recoveryOSDRead(ctx context.Context, o *osd.Connection, request osd.Request, payload []byte) recoveryOSDResult {
 	begin := time.Now()
 	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
@@ -740,7 +740,7 @@ func recoveryOSDRead(ctx context.Context, o *osd.OSDConnection, request osd.OSDR
 	r := recoveryOSDResult{Code: reply.Code, Transaction: reply.Transaction, GlobalID: reply.GlobalID, MapEpoch: reply.MapEpoch, PGPool: reply.PG.Pool, PGSeed: reply.PG.Seed, Micros: time.Since(begin).Microseconds()}
 	if err != nil {
 		r.Error = err.Error()
-		var osdErr *osd.OSDError
+		var osdErr *osd.Error
 		if errors.As(err, &osdErr) {
 			r.OSDErrCode = osdErr.Code
 		}
@@ -1329,13 +1329,13 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("data object placement names another pool", fencing.Placement)
 		}
 		fencing.OSDAddress = osdDumpAddresses(t, ctx, clientF)[fencing.Placement.Primary]
-		primary, err := osd.OpenOSD(ctx, clientF, osd.OSDTarget{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
+		primary, err := osd.Open(ctx, clientF, osd.Target{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the CephFS client", err)
 		}
-		request := func(p recoveryPlacement) osd.OSDRequest {
-			return osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: oracle.DataPool, Name: fencing.Object, Hash: p.Hash},
-				Operations: []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: uint64(len(payload))}}}
+		request := func(p recoveryPlacement) osd.Request {
+			return osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: oracle.DataPool, Name: fencing.Object, Hash: p.Hash},
+				Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: uint64(len(payload))}}}
 		}
 		fencing.ReadBefore = recoveryOSDRead(ctx, primary, request(fencing.Placement), payload)
 		if r := fencing.ReadBefore; r.Error != "" || r.Code != 0 || !r.DataEqual || r.StatSize != uint64(len(payload)) || r.GlobalID != fencing.ClientGlobalID {
@@ -1390,7 +1390,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		reader := recoveryClient(t, ctx, identity, keyFile, dialsP, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 		fencing.ReaderGlobalID, fencing.ReaderNonce = reader.Snapshot().GlobalID, reader.Snapshot().AddressNonce
 		nativeControl.goGIDs[fencing.ReaderGlobalID] = true
-		readerOSD, err := osd.OpenOSD(ctx, reader, osd.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
+		readerOSD, err := osd.Open(ctx, reader, osd.Target{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the separate client", err)
 		}

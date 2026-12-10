@@ -17,9 +17,9 @@ import (
 	"time"
 )
 
-func monMapEpoch(batch osd.OSDMapBatch) uint32 {
+func monMapEpoch(batch osd.MapBatch) uint32 {
 	var epoch uint32
-	for _, blobs := range [][]osd.OSDMapBlob{batch.FullMaps, batch.IncrementalMaps} {
+	for _, blobs := range [][]osd.MapBlob{batch.FullMaps, batch.IncrementalMaps} {
 		for _, blob := range blobs {
 			epoch = max(epoch, blob.Epoch)
 		}
@@ -27,7 +27,7 @@ func monMapEpoch(batch osd.OSDMapBatch) uint32 {
 	return epoch
 }
 
-func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, batches ...osd.OSDMapBatch) {
+func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, batches ...osd.MapBatch) {
 	t.Helper()
 	var records []map[string]any
 	var fsid string
@@ -39,7 +39,7 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, b
 		fsid = batch.FSID.String()
 		for _, set := range []struct {
 			kind  string
-			blobs []osd.OSDMapBlob
+			blobs []osd.MapBlob
 		}{{"full", batch.FullMaps}, {"incremental", batch.IncrementalMaps}} {
 			for _, blob := range set.blobs {
 				name := fmt.Sprintf("osd-map-%s-%d.bin", set.kind, blob.Epoch)
@@ -85,7 +85,7 @@ func changeMonMapOnce(t *testing.T, ctx context.Context, c *control.Client, set 
 	return current.Epoch
 }
 
-func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *osd.OSDMapStream, epoch uint32) osd.OSDMapBatch {
+func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *osd.MapStream, epoch uint32) osd.MapBatch {
 	t.Helper()
 	for {
 		batch, err := s.Next(ctx)
@@ -104,16 +104,16 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 60*time.Second)
 	initial := c.Snapshot()
-	latest, err := osd.RequestOSDMaps(ctx, c, osd.OSDMapRequest{})
+	latest, err := osd.RequestMaps(ctx, c, osd.MapRequest{})
 	if err != nil || latest.FSID != initial.FSID || len(latest.FullMaps) != 1 || len(latest.IncrementalMaps) != 0 {
 		t.Fatal("native latest full map", err, len(latest.FullMaps))
 	}
 	epoch := latest.FullMaps[0].Epoch
-	full, err := osd.RequestOSDMaps(ctx, c, osd.OSDMapRequest{FullFirst: epoch, FullLast: epoch})
+	full, err := osd.RequestMaps(ctx, c, osd.MapRequest{FullFirst: epoch, FullLast: epoch})
 	if err != nil || len(full.FullMaps) != 1 || full.FullMaps[0].Epoch != epoch || !bytes.Equal(full.FullMaps[0].Data, latest.FullMaps[0].Data) {
 		t.Fatal("native fixed-epoch full request", err)
 	}
-	stream, err := osd.WatchOSDMaps(ctx, c, osd.OSDMapOptions{})
+	stream, err := osd.WatchMaps(ctx, c, osd.MapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,19 +129,19 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 		changeMonMapOnce(t, restore, c, false)
 	}()
 	publication := waitMonOSDEpoch(t, ctx, stream, newEpoch)
-	incremental, err := osd.RequestOSDMaps(ctx, c, osd.OSDMapRequest{IncrementalFirst: newEpoch, IncrementalLast: newEpoch})
+	incremental, err := osd.RequestMaps(ctx, c, osd.MapRequest{IncrementalFirst: newEpoch, IncrementalLast: newEpoch})
 	if err != nil || len(incremental.IncrementalMaps) != 1 || incremental.IncrementalMaps[0].Epoch != newEpoch || len(incremental.FullMaps) != 0 {
 		t.Fatal("native fixed-epoch incremental request", err)
 	}
 	// This live watch and two concurrent private requests must not steal each
 	// other's uncorrelated replies or change the main CephX identity.
 	type received struct {
-		batch osd.OSDMapBatch
+		batch osd.MapBatch
 		err   error
 	}
 	results := make(chan received, 2)
-	for _, request := range []osd.OSDMapRequest{{FullFirst: newEpoch, FullLast: newEpoch}, {IncrementalFirst: newEpoch, IncrementalLast: newEpoch}} {
-		go func(r osd.OSDMapRequest) { b, e := osd.RequestOSDMaps(ctx, c, r); results <- received{b, e} }(request)
+	for _, request := range []osd.MapRequest{{FullFirst: newEpoch, FullLast: newEpoch}, {IncrementalFirst: newEpoch, IncrementalLast: newEpoch}} {
+		go func(r osd.MapRequest) { b, e := osd.RequestMaps(ctx, c, r); results <- received{b, e} }(request)
 	}
 	var fullSeen, incSeen bool
 	for range 2 {
@@ -155,14 +155,14 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	if !fullSeen || !incSeen {
 		t.Fatal("concurrent range replies crossed")
 	}
-	empty, err := osd.RequestOSDMaps(ctx, c, osd.OSDMapRequest{FullFirst: math.MaxUint32, FullLast: math.MaxUint32})
+	empty, err := osd.RequestMaps(ctx, c, osd.MapRequest{FullFirst: math.MaxUint32, FullLast: math.MaxUint32})
 	if err != nil || len(empty.FullMaps)+len(empty.IncrementalMaps) != 0 || empty.NewestMap < newEpoch {
 		t.Fatal("future epoch did not return empty native envelope", err)
 	}
 	if empty.OldestMap > 1 {
 		// The opt-in OSD fixture has independently trimmed early history. A
 		// direct range request reports absence, unlike subscription fallback.
-		trimmed, err := osd.RequestOSDMaps(ctx, c, osd.OSDMapRequest{FullFirst: 1, FullLast: 1})
+		trimmed, err := osd.RequestMaps(ctx, c, osd.MapRequest{FullFirst: 1, FullLast: 1})
 		if err != nil || len(trimmed.FullMaps)+len(trimmed.IncrementalMaps) != 0 || trimmed.OldestMap <= 1 {
 			t.Fatal("trimmed exact range manufactured a full fallback", err)
 		}
@@ -203,7 +203,7 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	stream, err := osd.WatchOSDMaps(ctx, c, osd.OSDMapOptions{})
+	stream, err := osd.WatchMaps(ctx, c, osd.MapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := c.Snapshot()
-	var batches = []osd.OSDMapBatch{initial}
+	var batches = []osd.MapBatch{initial}
 	for cycle := 1; cycle <= 2; cycle++ {
 		deadline := previous.AuthTicket.Expires
 		renewal, stop := context.WithDeadline(ctx, deadline)

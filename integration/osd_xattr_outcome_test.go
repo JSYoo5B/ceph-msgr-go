@@ -41,16 +41,16 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	defer func() {
 		restore, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
-		cleanup, err := osd.OpenOSD(restore, observer, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := osd.Open(restore, observer, osd.Target{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error("open explicitly targeted metadata outcome cleanup", err)
 			return
 		}
 		defer cleanup.Close()
 		request := osdObjectRequest(oracle,
-			osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: name}},
-			osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(original)), Data: original})
-		request.ModificationTime = osd.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
+			osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}},
+			osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
+		request.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 		if _, err := cleanup.Request(restore, request); err != nil {
 			t.Error("restore original fixture bytes/mtime and remove owned outcome attribute", err)
 			return
@@ -92,12 +92,12 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	armed.Store(true)
 	tail := []byte{0, 0xff, 0x80, 10, 'x', 'a', 't', 't', 'r', '-', 'o', 'n', 'c', 'e', 0}
 	request := osdObjectRequest(oracle,
-		osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: value})
+		osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value})
 	request.ClientIncarnation = 47
-	request.ModificationTime = osd.OSDTime{Seconds: 1700000600, Nanoseconds: 987654321}
+	request.ModificationTime = osd.Time{Seconds: 1700000600, Nanoseconds: 987654321}
 	type completion struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan completion, 1)
@@ -153,16 +153,16 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	if ctx.Err() != nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, messenger.ErrClosed) || submission.Transaction == 0 || submission.GlobalID != c.Snapshot().GlobalID || submission.ClientIncarnation != 47 || submission.MapEpoch != oracle.Epoch || submission.Attempt != 0 || result.reply.Transaction != 0 || result.reply.GlobalID != 0 || result.reply.Code != 0 || result.reply.Flags != 0 || len(result.reply.Operations) != 0 || len(result.reply.RawFront) != 0 || len(result.reply.RawData) != 0 {
 		t.Fatalf("absent mixed reply lost unknown outcome/local submission: %+v err=%v caller=%v", result.reply, result.err, ctx.Err())
 	}
-	if reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: 1})); !errors.Is(err, messenger.ErrClosed) || reply.Submission != (osd.OSDSubmission{}) {
+	if reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: 1})); !errors.Is(err, messenger.ErrClosed) || reply.Submission != (osd.Submission{}) {
 		t.Fatal("closed metadata handle admitted another request", reply, err)
 	}
 	armed.Store(false)
 	fresh := mutationConnection(t, c, ctx, oracle)
 	defer fresh.Close()
 	read, err := fresh.Request(ctx, osdObjectRequest(oracle,
-		osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: name, MaxOutputBytes: uint32(len(value))}},
-		osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 32)},
-		osd.OSDOperation{Code: osd.OSDStat}))
+		osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: name, MaxOutputBytes: uint32(len(value))}},
+		osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)},
+		osd.Operation{Code: osd.Stat}))
 	if err != nil {
 		t.Fatal("fresh explicitly targeted GET/read after metadata Close", err)
 	}

@@ -23,19 +23,19 @@ import (
 // resolve to: the pinned rados mapext full map and the native bytes and stat
 // of the head, observed just before the write that cloned it.
 type snapLifecycleModel struct {
-	Full  []osd.OSDExtent     `json:"native_full_extents"`
+	Full  []osd.Extent        `json:"native_full_extents"`
 	State nativeXattrSnapshot `json:"state"`
 }
 
 // snapLifecycleClones is one native rados listsnaps listing as clone id to
-// its sorted snapshot ids; the head is osd.OSDHeadSnapshot.
+// its sorted snapshot ids; the head is osd.HeadSnapshot.
 func snapLifecycleClones(t *testing.T, listing snapCLIListing) map[uint64][]uint64 {
 	t.Helper()
 	clones := map[uint64][]uint64{}
 	for _, clone := range listing.Clones {
 		id := clone.ID.ID
 		if clone.ID.Head {
-			id = osd.OSDHeadSnapshot
+			id = osd.HeadSnapshot
 		}
 		if _, ok := clones[id]; ok {
 			t.Fatal("native listsnaps repeats a clone", id)
@@ -57,7 +57,7 @@ func TestSnapLifecycleClones(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := snapLifecycleClones(t, listing)
-	want := map[uint64][]uint64{5: {4, 5}, osd.OSDHeadSnapshot: {}}
+	want := map[uint64][]uint64{5: {4, 5}, osd.HeadSnapshot: {}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("clones %v, want %v", got, want)
 	}
@@ -134,13 +134,13 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	defer cancel()
 
 	type cell struct {
-		Phase   string       `json:"phase"`
-		Name    string       `json:"name"`
-		Snap    uint64       `json:"snap"`
-		Reply   osd.OSDReply `json:"reply"`
-		Error   string       `json:"error,omitempty"`
-		Native  int          `json:"native_code"`
-		Version uint64       `json:"native_version"`
+		Phase   string    `json:"phase"`
+		Name    string    `json:"name"`
+		Snap    uint64    `json:"snap"`
+		Reply   osd.Reply `json:"reply"`
+		Error   string    `json:"error,omitempty"`
+		Native  int       `json:"native_code"`
+		Version uint64    `json:"native_version"`
 	}
 	receipt := struct {
 		Pool         int64                                     `json:"pool_id"`
@@ -200,7 +200,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	conn := mutationConnection(t, c, ctx, routes[shared])
 	defer func() { conn.Close() }()
 	epoch := uint32(0)
-	send := func(name string, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
+	send := func(name string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(routes[name], ops...)
 		r.MapEpoch = max(r.MapEpoch, epoch)
 		if configure != nil {
@@ -209,22 +209,22 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		return conn.Request(ctx, r)
 	}
 	tick := uint32(0)
-	write := func(name string, snapc osd.OSDSnapContext, op osd.OSDOperation) {
+	write := func(name string, snapc osd.SnapContext, op osd.Operation) {
 		t.Helper()
 		tick++
-		reply, err := send(name, func(r *osd.OSDRequest) {
+		reply, err := send(name, func(r *osd.Request) {
 			r.SnapContext = snapc
-			r.ModificationTime = osd.OSDTime{Seconds: 1700012000 + tick, Nanoseconds: tick}
+			r.ModificationTime = osd.Time{Seconds: 1700012000 + tick, Nanoseconds: tick}
 		}, op)
-		if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("owned snapshot lifecycle write", name, reply.Code, err)
 		}
 	}
-	data := func(offset uint64, label byte, n int) osd.OSDOperation {
+	data := func(offset uint64, label byte, n int) osd.Operation {
 		b := bytes.Repeat([]byte{label, 0, 255, byte(offset >> 12)}, (n+3)/4)[:n]
-		return osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: uint64(n), Data: b}
+		return osd.Operation{Code: osd.Write, Offset: offset, Length: uint64(n), Data: b}
 	}
-	undirty := osd.OSDOperation{Code: osd.OSDUndirty}
+	undirty := osd.Operation{Code: osd.Undirty}
 	model := func(key, name string) {
 		t.Helper()
 		m := poolSparseMapAt(t, ctx, name, "").SparseMap
@@ -247,20 +247,20 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	// head on dirty and an undirtied head on clean.
 	for _, name := range []string{shared, split, deleted} {
 		for _, offset := range []uint64{8192, 0x11000, 0x20000} {
-			write(name, osd.OSDSnapContext{}, data(offset, 'p', 4))
+			write(name, osd.SnapContext{}, data(offset, 'p', 4))
 		}
 	}
-	write(unchanged, osd.OSDSnapContext{}, data(0, 'u', 64))
-	write(unchanged, osd.OSDSnapContext{}, data(0x9000, 'u', 16))
-	write(dirty, osd.OSDSnapContext{}, data(0, 'd', 32))
-	write(clean, osd.OSDSnapContext{}, data(0, 'd', 32))
-	write(clean, osd.OSDSnapContext{}, undirty)
+	write(unchanged, osd.SnapContext{}, data(0, 'u', 64))
+	write(unchanged, osd.SnapContext{}, data(0x9000, 'u', 16))
+	write(dirty, osd.SnapContext{}, data(0, 'd', 32))
+	write(clean, osd.SnapContext{}, data(0, 'd', 32))
+	write(clean, osd.SnapContext{}, undirty)
 	s1, s2 := allocate("s1"), allocate("s2")
 	if s1 >= s2 {
 		t.Fatal("native snap ids must increase", s1, s2)
 	}
-	c1 := osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}}
-	c2 := osd.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}
+	c1 := osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1}}
+	c2 := osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}
 	// The split object is cloned twice: under c1 (clone s1 naming s1), then
 	// under c2 (clone s2 naming only s2, because s1 is not above the
 	// snapset seq any more).
@@ -275,10 +275,10 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	write(shared, c2, data(0x10000, 'h', 64))
 	write(shared, c2, data(0x24000, 'h', 4))
 	model("deleted", deleted)
-	write(deleted, c2, osd.OSDOperation{Code: osd.OSDDelete})
+	write(deleted, c2, osd.Operation{Code: osd.Delete})
 	model("dirty", dirty)
 	write(dirty, c2, data(32, 'e', 8))
-	write(dirty, osd.OSDSnapContext{}, undirty)
+	write(dirty, osd.SnapContext{}, undirty)
 	model("clean", clean)
 	write(clean, c2, data(32, 'e', 8))
 	model("unchanged", unchanged)
@@ -305,7 +305,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	}
 	// listing checks the native clone lists against the model: before the
 	// trim both snaps, after it s2 only, and split's clone s1 deleted.
-	head := osd.OSDHeadSnapshot
+	head := osd.HeadSnapshot
 	listing := func(t *testing.T, label string, trimmed bool) {
 		t.Helper()
 		s := observe(t, label, objects)
@@ -335,25 +335,25 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	}
 	listing(t, "live-listed", false)
 
-	sr := func(offset, length uint64) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDSparseRead, Offset: offset, Length: length, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
+	sr := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.SparseRead, Offset: offset, Length: length, SparseRead: osd.SparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
 	}
-	rd := func(offset, length uint64) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length}
+	rd := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.Read, Offset: offset, Length: length}
 	}
-	hint := func(op osd.OSDOperation, flags uint32) osd.OSDOperation {
-		op.Flags = osd.OSDOperationFlags(flags)
+	hint := func(op osd.Operation, flags uint32) osd.Operation {
+		op.Flags = osd.OperationFlags(flags)
 		return op
 	}
 	const sequential, noCache = 0x8, 0x40
-	vector := []osd.OSDOperation{sr(0, 0x10000), hint(rd(0x10000, 0x1000), noCache), hint(sr(0x11000, 0x20000), sequential), rd(8190, 10)}
+	vector := []osd.Operation{sr(0, 0x10000), hint(rd(0x10000, 0x1000), noCache), hint(sr(0x11000, 0x20000), sequential), rd(8190, 10)}
 
 	// compound reads object at snap and compares it with the model the snap
 	// id is expected to resolve to; an empty key expects -ENOENT.
 	compound := func(t *testing.T, phase, object string, snap uint64, key string) {
 		t.Helper()
 		native := poolObserveSnap(t, ctx, 1, object, "", "", snap)
-		at := func(r *osd.OSDRequest) { r.ReadSnapshot = snap }
+		at := func(r *osd.Request) { r.ReadSnapshot = snap }
 		reply, err := send(object, at, vector...)
 		entry := cell{Phase: phase, Name: object, Snap: snap, Reply: reply, Native: native.Code, Version: native.Version}
 		if err != nil {
@@ -361,7 +361,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		}
 		receipt.Cells = append(receipt.Cells, entry)
 		if key == "" {
-			var remote *osd.OSDError
+			var remote *osd.Error
 			var unknown *messenger.OutcomeUnknownError
 			if native.Code != -2 || errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(vector) || reply.Submission.Transaction == 0 {
 				t.Fatalf("%s %s@%d: compound differs from the expected native -ENOENT (native %d): code %d err %v", phase, object, snap, native.Code, reply.Code, err)
@@ -391,7 +391,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			if got.Code != op.Code || got.Flags != uint32(op.Flags) || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 				t.Fatalf("%s %s@%d: per-op %d union/result differs from the native model: %+v, length %d", phase, object, snap, i, got, length)
 			}
-			if op.Code == osd.OSDRead {
+			if op.Code == osd.Read {
 				if !bytes.Equal(got.Data, want) {
 					t.Fatalf("%s %s@%d: READ %d bytes differ from the native model", phase, object, snap, i)
 				}
@@ -415,14 +415,14 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	isDirty := func(t *testing.T, phase, object string, snap uint64, key string, want *bool) {
 		t.Helper()
 		native := poolObserveSnap(t, ctx, 1, object, "", "", snap)
-		reply, err := send(object, func(r *osd.OSDRequest) { r.ReadSnapshot = snap }, osd.OSDOperation{Code: osd.OSDIsdirty})
+		reply, err := send(object, func(r *osd.Request) { r.ReadSnapshot = snap }, osd.Operation{Code: osd.Isdirty})
 		entry := cell{Phase: phase, Name: object + "/isdirty", Snap: snap, Reply: reply, Native: native.Code, Version: native.Version}
 		if err != nil {
 			entry.Error = err.Error()
 		}
 		receipt.Cells = append(receipt.Cells, entry)
 		if want == nil {
-			var remote *osd.OSDError
+			var remote *osd.Error
 			if native.Code != -2 || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || reply.Operations[0].PayloadLength != 0 {
 				t.Fatalf("%s %s@%d: ISDIRTY differs from the expected native -ENOENT (native %d): code %d err %v", phase, object, snap, native.Code, reply.Code, err)
 			}
@@ -470,25 +470,25 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	t.Run("live", func(t *testing.T) {
 		cells(t, "live", false)
 		t.Run("refused-shapes-not-sent", func(t *testing.T) {
-			at := func(r *osd.OSDRequest) { r.ReadSnapshot = s2 }
-			baseline := []osd.OSDOperation{sr(0, 8), rd(0, 8)}
+			at := func(r *osd.Request) { r.ReadSnapshot = s2 }
+			baseline := []osd.Operation{sr(0, 8), rd(0, 8)}
 			first, err := send(shared, at, baseline...)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for name, tc := range map[string]struct {
-				configure func(*osd.OSDRequest)
-				ops       []osd.OSDOperation
+				configure func(*osd.Request)
+				ops       []osd.Operation
 			}{
-				"snapcontext": {func(r *osd.OSDRequest) { at(r); r.SnapContext = c2 }, baseline},
-				"mapext":      {at, []osd.OSDOperation{{Code: osd.OSDMapExt, Length: 8, MapExt: osd.OSDMapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
-				"isdirty":     {at, []osd.OSDOperation{sr(0, 8), {Code: osd.OSDIsdirty}}},
-				"failok":      {at, []osd.OSDOperation{hint(sr(0, 8), uint32(osd.OSDFailOK)), rd(0, 8)}},
+				"snapcontext": {func(r *osd.Request) { at(r); r.SnapContext = c2 }, baseline},
+				"mapext":      {at, []osd.Operation{{Code: osd.MapExt, Length: 8, MapExt: osd.MapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
+				"isdirty":     {at, []osd.Operation{sr(0, 8), {Code: osd.Isdirty}}},
+				"failok":      {at, []osd.Operation{hint(sr(0, 8), uint32(osd.FailOK)), rd(0, 8)}},
 			} {
 				reply, err := send(shared, tc.configure, tc.ops...)
-				var server *osd.OSDError
+				var server *osd.Error
 				var unknown *messenger.OutcomeUnknownError
-				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.OSDSubmission{}) || reply.Transaction != 0 {
+				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
 					t.Fatal("unreviewed self-managed snapshot shape was transmitted", name, reply.Submission, err)
 				}
 			}

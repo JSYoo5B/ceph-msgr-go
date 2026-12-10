@@ -12,11 +12,11 @@ import (
 func TestOSDProfilePlacementAdmission(t *testing.T) {
 	o := backoffUnitConnection()
 	o.client.options.OSDProfile = control.OSDProfileObjectHash
-	request := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object", Hash: 0x89abcdef}, Operations: []OSDOperation{{Code: OSDStat}}}
+	request := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object", Hash: 0x89abcdef}, Operations: []Operation{{Code: Stat}}}
 	if err := o.validatePlacement(request); err != nil {
 		t.Fatal(err)
 	}
-	request.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: 3}
+	request.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: 3}
 	if _, err := o.Request(context.Background(), request); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("object-hash profile accepted actual PG", err)
 	}
@@ -24,11 +24,11 @@ func TestOSDProfilePlacementAdmission(t *testing.T) {
 	if err := o.validatePlacement(request); err != nil {
 		t.Fatal("actual PG should differ from raw hash", err)
 	}
-	for _, edit := range []func(*OSDRequest){
-		func(r *OSDRequest) { r.Placement = nil },
-		func(r *OSDRequest) { r.Placement.Primary++ },
-		func(r *OSDRequest) { r.Placement.PG.Pool++ },
-		func(r *OSDRequest) { r.Object.Pool = -1 },
+	for _, edit := range []func(*Request){
+		func(r *Request) { r.Placement = nil },
+		func(r *Request) { r.Placement.Primary++ },
+		func(r *Request) { r.Placement.PG.Pool++ },
+		func(r *Request) { r.Object.Pool = -1 },
 	} {
 		invalid := request
 		invalid.Placement = cloneOSDPlacement(request.Placement)

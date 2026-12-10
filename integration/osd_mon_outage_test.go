@@ -99,7 +99,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +124,8 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 			default:
 			}
 			b := []byte{byte(i), byte(i >> 8), 'w'}
-			r := request(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(b)), Data: b})
-			r.ModificationTime = osd.OSDTime{Seconds: 1700005000}
+			r := request(route, osd.Operation{Code: osd.Append, Length: uint64(len(b)), Data: b})
+			r.ModificationTime = osd.Time{Seconds: 1700005000}
 			call, done := context.WithTimeout(ctx, 10*time.Second)
 			_, err := o.Request(call, r)
 			done()

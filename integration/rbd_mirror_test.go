@@ -379,15 +379,15 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 	}
 
 	// The Go session to the same source OSD exists before the fault.
-	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.Open(ctx, c, osd.Target{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("source OSD session", err)
 	}
-	readOracle := func(label string) osd.OSDReply {
+	readOracle := func(label string) osd.Reply {
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: oracle.Size}))
+		reply, err := o.Request(call, osdObjectRequest(oracle, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: oracle.Size}))
 		if err != nil {
 			t.Fatal(label, "Go read", err)
 		}
@@ -531,7 +531,7 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 // user-namespace sync point snapshot with their OpFinishEvents
 // (tools/rbd_mirror/image_sync/SyncPointCreateRequest.cc and
 // SyncPointPruneRequest.cc).
-func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, r rbdMirrorReceipt, summary map[string]any) {
+func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, r rbdMirrorReceipt, summary map[string]any) {
 	t.Helper()
 	g := r.JournalGroupSnapshot
 	if g.Image != "jpath" || g.Group != "msgr-mirror-jgroup" || g.Snapshot != "msgr-mirror-jgsnap" || g.SourceImageID == "" || !slices.Contains(g.Features, "journaling") ||
@@ -689,7 +689,7 @@ func decodeRBDMirrorJournalEvent(data []byte) (rbdMirrorJournalEvent, error) {
 
 // rbdMirrorGoObject reads one object of the mirrored pool whole through the
 // Go session to the source OSD, its stat's size and its bytes agreeing.
-func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, name string) []byte {
+func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, name string) []byte {
 	t.Helper()
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
 	if err != nil {
@@ -697,8 +697,8 @@ func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *
 	}
 	call, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
-	reply, err := o.Request(call, osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: p.PoolID, Name: name, Hash: p.Hash},
-		Operations: []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: 4 << 20}}})
+	reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: name, Hash: p.Hash},
+		Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 4 << 20}}})
 	if err != nil || len(reply.Operations) != 2 || len(reply.Operations[0].Data) != 16 || binary.LittleEndian.Uint64(reply.Operations[0].Data) != uint64(len(reply.Operations[1].Data)) {
 		t.Fatal("Go read of source object", name, err)
 	}
@@ -709,7 +709,7 @@ func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *
 // the Go session to the source OSD, the first set's four objects and any
 // later one up to the first that does not exist, and decodes their entries
 // in tag and entry order.
-func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, poolID int64, imageID string) []rbdJournalEntry {
+func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, poolID int64, imageID string) []rbdJournalEntry {
 	t.Helper()
 	var entries []rbdJournalEntry
 	for n := uint64(0); n < 8; n++ {
@@ -719,10 +719,10 @@ func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *control.Client, o 
 			t.Fatal("source journal object placement", err)
 		}
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
-		reply, err := o.Request(call, osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: p.PoolID, Name: name, Hash: p.Hash},
-			Operations: []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: 1 << 20}}})
+		reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: name, Hash: p.Hash},
+			Operations: []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 1 << 20}}})
 		stop()
-		var server *osd.OSDError
+		var server *osd.Error
 		if errors.As(err, &server) && server.Code == -2 {
 			// An object of the first set may stay absent; one beyond the
 			// default splay width of 4 ends the journal.
@@ -843,7 +843,7 @@ func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
 
 // rbdMirrorGoSnapshots reads the source image's snapshot context and each
 // snapshot's record through the Go session to the source OSD.
-func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, imageID string) []rbdMirrorGoSnapshot {
+func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, o *osd.Connection, imageID string) []rbdMirrorGoSnapshot {
 	t.Helper()
 	header := "rbd_header." + imageID
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", header)
@@ -854,8 +854,8 @@ func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, 
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: p.PoolID, Name: header, Hash: p.Hash},
-			Operations: []osd.OSDOperation{{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: "rbd", Method: method, Mode: osd.OSDCallRead, MaxOutputBytes: 8192}}}})
+		reply, err := o.Request(call, osd.Request{MapEpoch: p.Epoch, Object: osd.Object{Pool: p.PoolID, Name: header, Hash: p.Hash},
+			Operations: []osd.Operation{{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: "rbd", Method: method, Mode: osd.CallRead, MaxOutputBytes: 8192}}}})
 		if err != nil || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatal("Go source", method, err)
 		}
@@ -961,7 +961,7 @@ func TestRBDMirrorJournalEventDecoding(t *testing.T) {
 	if e, err := decodeRBDMirrorJournalEvent(opFinish(7, 7, -16)); err != nil || e.Type != rbdJournalEventOpFinish || e.OpTID != 7 || e.Result != -16 {
 		t.Fatal("OpFinishEvent", e, err)
 	}
-	write := rbdJournalWriteEvent(4096, []byte("abcd"), osd.OSDTime{Seconds: 1})
+	write := rbdJournalWriteEvent(4096, []byte("abcd"), osd.Time{Seconds: 1})
 	if e, err := decodeRBDMirrorJournalEvent(write); err != nil || e.Type != rbdJournalEventWrite || e.Offset != 4096 || e.Length != 4 {
 		t.Fatal("AioWriteEvent", e, err)
 	}

@@ -118,32 +118,32 @@ func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	s, err := d.OpenOSD(ctx, osd.OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	s, err := d.OpenOSD(ctx, osd.Target{ID: 3, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	<-fake.conns
 	const hash, pool = 0x1234abcd, 2
-	mtime := osd.OSDTime{Seconds: 1700000000, Nanoseconds: 5}
-	object := func(name string) osd.OSDObject { return osd.OSDObject{Pool: pool, Name: name, Hash: hash} }
+	mtime := osd.Time{Seconds: 1700000000, Nanoseconds: 5}
+	object := func(name string) osd.Object { return osd.Object{Pool: pool, Name: name, Hash: hash} }
 	for _, c := range []struct {
 		name    string
-		request osd.OSDRequest
+		request osd.Request
 	}{
-		{"mds-osd-journal-write", osd.OSDRequest{Object: object("200.00000001"), ModificationTime: mtime, Operations: []osd.OSDOperation{
-			{Code: osd.OSDWrite, Offset: 4194304, Length: 21, Data: []byte("journal entry payload")}}}},
-		{"mds-osd-dirfrag-commit", osd.OSDRequest{Object: object("10000000000.00000000"), ModificationTime: mtime, Operations: []osd.OSDOperation{
-			{Code: osd.OSDCreate},
-			{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte("fnode\x00\x01")}},
-			{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "a_head", Value: []byte("A")}, {Key: "c_head", Value: []byte("CC")}}}},
-			{Code: osd.OSDRemoveOmapKeys, Omap: osd.OSDOmapInput{Keys: []string{"b_head"}}}}}},
-		{"mds-osd-backtrace-store", osd.OSDRequest{Object: object("10000000001.00000000"), ModificationTime: mtime, Operations: []osd.OSDOperation{
-			{Code: osd.OSDSetXattr, Data: []byte("\x05\x04backtrace"), Xattr: osd.OSDXattrInput{Name: "parent"}}}}},
-		{"mds-osd-dirfrag-fetch", osd.OSDRequest{Object: object("10000000000.00000000"), Operations: []osd.OSDOperation{
-			{Code: osd.OSDGetOmapHeader, Omap: osd.OSDOmapInput{MaxOutputBytes: 4096}},
-			{Code: osd.OSDGetOmapValues, Omap: osd.OSDOmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
-			{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: "parent", MaxOutputBytes: 4096}}}}},
+		{"mds-osd-journal-write", osd.Request{Object: object("200.00000001"), ModificationTime: mtime, Operations: []osd.Operation{
+			{Code: osd.Write, Offset: 4194304, Length: 21, Data: []byte("journal entry payload")}}}},
+		{"mds-osd-dirfrag-commit", osd.Request{Object: object("10000000000.00000000"), ModificationTime: mtime, Operations: []osd.Operation{
+			{Code: osd.Create},
+			{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("fnode\x00\x01")}},
+			{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "a_head", Value: []byte("A")}, {Key: "c_head", Value: []byte("CC")}}}},
+			{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{"b_head"}}}}}},
+		{"mds-osd-backtrace-store", osd.Request{Object: object("10000000001.00000000"), ModificationTime: mtime, Operations: []osd.Operation{
+			{Code: osd.SetXattr, Data: []byte("\x05\x04backtrace"), Xattr: osd.XattrInput{Name: "parent"}}}}},
+		{"mds-osd-dirfrag-fetch", osd.Request{Object: object("10000000000.00000000"), Operations: []osd.Operation{
+			{Code: osd.GetOmapHeader, Omap: osd.OmapInput{MaxOutputBytes: 4096}},
+			{Code: osd.GetOmapValues, Omap: osd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
+			{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "parent", MaxOutputBytes: 4096}}}}},
 	} {
 		v, ok := vectors[c.name]
 		if !ok {

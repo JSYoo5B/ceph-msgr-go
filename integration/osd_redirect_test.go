@@ -44,30 +44,30 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	targetState := poolObserve(t, ctx, 2, "redirect-target", "", "")
 	poolSeed(t, ctx, 1, "redirected", "", []byte("original bytes"), nil)
 	poolSeed(t, ctx, 1, "plain", "", []byte("plain"), nil)
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
 		}
 	}()
-	send := func(object string, op osd.OSDOperation) (osd.OSDReply, error) {
+	send := func(object string, op osd.Operation) (osd.Reply, error) {
 		route := poolPlace(t, ctx, 1, object, "")
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
 		r := pools.request(route, op)
-		if op.Code != osd.OSDRead {
-			r.ModificationTime = osd.OSDTime{Seconds: 1700007000}
+		if op.Code != osd.Read {
+			r.ModificationTime = osd.Time{Seconds: 1700007000}
 		}
 		return connections[route.ID].Request(ctx, r)
 	}
-	redirect := func(name string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDSetRedirect, Redirect: osd.OSDRedirectInput{TargetPool: pools.ids[2], TargetName: name, TargetVersion: targetState.Version}}
+	redirect := func(name string) osd.Operation {
+		return osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[2], TargetName: name, TargetVersion: targetState.Version}}
 	}
-	read := osd.OSDOperation{Code: osd.OSDRead, Length: 4096}
+	read := osd.Operation{Code: osd.Read, Length: 4096}
 
 	reply, err := send("redirected", redirect("redirect-target"))
-	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("set redirect", err)
 	}
 	got, err := send("redirected", read)
@@ -82,7 +82,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	}
 	// IGNORE_REDIRECT serves the manifest object itself (truncated, empty);
 	// RWORDERED changes nothing visible.
-	flagged := func(edit func(*osd.OSDRequest)) []byte {
+	flagged := func(edit func(*osd.Request)) []byte {
 		route := poolPlace(t, ctx, 1, "redirected", "")
 		r := pools.request(route, read)
 		edit(&r)
@@ -92,33 +92,33 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 		}
 		return reply.Operations[0].Data
 	}
-	if got := flagged(func(r *osd.OSDRequest) { r.IgnoreRedirect = true }); len(got) != 0 {
+	if got := flagged(func(r *osd.Request) { r.IgnoreRedirect = true }); len(got) != 0 {
 		t.Fatalf("IGNORE_REDIRECT still followed the redirect: %q", got)
 	}
-	if got := flagged(func(r *osd.OSDRequest) { r.OrderReadsWrites = true }); !bytes.Equal(got, target) {
+	if got := flagged(func(r *osd.Request) { r.OrderReadsWrites = true }); !bytes.Equal(got, target) {
 		t.Fatalf("RWORDERED read differs: %q", got)
 	}
-	if got := flagged(func(r *osd.OSDRequest) { r.SkipRWLocks = true }); !bytes.Equal(got, target) {
+	if got := flagged(func(r *osd.Request) { r.SkipRWLocks = true }); !bytes.Equal(got, target) {
 		t.Fatalf("SKIPRWLOCKS read differs: %q", got)
 	}
 
 	written := []byte("written through the redirect")
-	wreply, werr := send("redirected", osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(written)), Data: written})
+	wreply, werr := send("redirected", osd.Operation{Code: osd.WriteFull, Length: uint64(len(written)), Data: written})
 	tgt := poolObserve(t, ctx, 2, "redirect-target", "", "")
 	src := poolObserve(t, ctx, 1, "redirected", "", "")
 	// The OSD proxies the write to the target: the target changes and the
 	// redirect keeps reading it.
-	if werr != nil || wreply.Flags&osd.OSDReplyOnDisk == 0 || !bytes.Equal(tgt.Data, written) || !bytes.Equal(src.Data, written) {
+	if werr != nil || wreply.Flags&osd.ReplyOnDisk == 0 || !bytes.Equal(tgt.Data, written) || !bytes.Equal(src.Data, written) {
 		t.Fatalf("write through the redirect: err=%v target %q redirected %q", werr, tgt.Data, src.Data)
 	}
 	// Other writes are proxied too: an APPEND and a SETXATTR land on the
 	// target, which native observation reads directly.
 	tail := []byte("+appended")
-	for _, op := range []osd.OSDOperation{
-		{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "via-redirect"}, Data: []byte("proxied")},
+	for _, op := range []osd.Operation{
+		{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
+		{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "via-redirect"}, Data: []byte("proxied")},
 	} {
-		if r, err := send("redirected", op); err != nil || r.Flags&osd.OSDReplyOnDisk == 0 {
+		if r, err := send("redirected", op); err != nil || r.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatalf("opcode %#x through the redirect: %v", op.Code, err)
 		}
 	}
@@ -132,19 +132,19 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	// An OMAP write is proxied too; the target's OMAP, read directly in pool 2
 	// (not through the redirect), holds the new value.
 	omapValue := []byte("omap through the redirect")
-	if r, err := send("redirected", osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&osd.OSDReplyOnDisk == 0 {
+	if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("OMAP write through the redirect", err)
 	}
 	direct := poolPlace(t, ctx, 2, "redirect-target", "")
 	if connections[direct.ID] == nil {
 		connections[direct.ID] = mutationConnection(t, c, ctx, direct)
 	}
-	omap, err := connections[direct.ID].Request(ctx, pools.request(direct, osd.OSDOperation{Code: osd.OSDGetOmapValuesByKeys, Omap: osd.OSDOmapInput{Keys: []string{"via-redirect"}, MaxOutputBytes: 4096}}))
+	omap, err := connections[direct.ID].Request(ctx, pools.request(direct, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: []string{"via-redirect"}, MaxOutputBytes: 4096}}))
 	if err != nil || len(omap.Operations) != 1 || !bytes.Contains(omap.Operations[0].Data, omapValue) {
 		t.Fatal("the target's OMAP lacks the proxied value", err)
 	}
 
-	if _, err := send("redirected", osd.OSDOperation{Code: osd.OSDUnsetManifest}); err != nil {
+	if _, err := send("redirected", osd.Operation{Code: osd.UnsetManifest}); err != nil {
 		t.Fatal("unset manifest", err)
 	}
 	got, err = send("redirected", read)
@@ -155,35 +155,35 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 		t.Fatalf("native object after unset: code %d %q", n.Code, n.Data)
 	}
 
-	var server *osd.OSDError
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	for name, tc := range map[string]struct {
 		object string
-		op     osd.OSDOperation
+		op     osd.Operation
 		code   int32
 	}{
 		"redirect of an absent object": {"redirect-absent", redirect("redirect-target"), -2},
-		"unset on a plain object":      {"plain", osd.OSDOperation{Code: osd.OSDUnsetManifest}, -95},
+		"unset on a plain object":      {"plain", osd.Operation{Code: osd.UnsetManifest}, -95},
 	} {
 		if _, err := send(tc.object, tc.op); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.code {
 			t.Fatal(name, "expected a known refusal", tc.code, err)
 		}
 	}
-	self := osd.OSDOperation{Code: osd.OSDSetRedirect, Redirect: osd.OSDRedirectInput{TargetPool: pools.ids[1], TargetName: "plain"}}
+	self := osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[1], TargetName: "plain"}}
 	if _, err := send("plain", self); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -22 {
 		t.Fatal("a self redirect must be a known -EINVAL", err)
 	}
 	// SKIPRWLOCKS on a writing vector is refused locally.
 	if route := poolPlace(t, ctx, 1, "plain", ""); true {
-		w := pools.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 1, Data: []byte{1}})
-		w.ModificationTime, w.SkipRWLocks = osd.OSDTime{Seconds: 1700007001}, true
-		if reply, err := connections[route.ID].Request(ctx, w); err == nil || reply.Submission != (osd.OSDSubmission{}) {
+		w := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
+		w.ModificationTime, w.SkipRWLocks = osd.Time{Seconds: 1700007001}, true
+		if reply, err := connections[route.ID].Request(ctx, w); err == nil || reply.Submission != (osd.Submission{}) {
 			t.Fatal("SKIPRWLOCKS on a write was submitted", err)
 		}
 	}
 	// Local refusals: a target without the opcode, and the opcode with COPY_FROM input.
-	for _, op := range []osd.OSDOperation{{Code: osd.OSDRead, Length: 1, Redirect: osd.OSDRedirectInput{TargetName: "x"}}, {Code: osd.OSDSetRedirect}} {
-		if reply, err := send("plain", op); err == nil || reply.Submission != (osd.OSDSubmission{}) {
+	for _, op := range []osd.Operation{{Code: osd.Read, Length: 1, Redirect: osd.RedirectInput{TargetName: "x"}}, {Code: osd.SetRedirect}} {
+		if reply, err := send("plain", op); err == nil || reply.Submission != (osd.Submission{}) {
 			t.Fatal("a malformed redirect was submitted", op.Code, err)
 		}
 	}
@@ -194,14 +194,14 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	poolSeed(t, ctx, 2, "doomed-target", "", []byte("doomed target"), nil)
 	doomedTarget := poolObserve(t, ctx, 2, "doomed-target", "", "")
 	poolSeed(t, ctx, 1, "doomed", "", []byte("doomed"), nil)
-	if _, err := send("doomed", osd.OSDOperation{Code: osd.OSDSetRedirect, Redirect: osd.OSDRedirectInput{TargetPool: pools.ids[2], TargetName: "doomed-target", TargetVersion: doomedTarget.Version}}); err != nil {
+	if _, err := send("doomed", osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[2], TargetName: "doomed-target", TargetVersion: doomedTarget.Version}}); err != nil {
 		t.Fatal("set the second redirect", err)
 	}
-	if reply, err := send("doomed", osd.OSDOperation{Code: osd.OSDDelete}); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if reply, err := send("doomed", osd.Operation{Code: osd.Delete}); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("delete of a redirected object", err)
 	}
 	route := poolPlace(t, ctx, 1, "doomed", "")
-	probe := pools.request(route, osd.OSDOperation{Code: osd.OSDStat})
+	probe := pools.request(route, osd.Operation{Code: osd.Stat})
 	probe.IgnoreRedirect = true
 	_, probeErr := connections[route.ID].Request(ctx, probe)
 	if probeErr != nil {

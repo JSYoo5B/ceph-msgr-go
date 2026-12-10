@@ -17,25 +17,25 @@ import (
 
 func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	check := func(name string, want error, ops ...OSDOperation) {
+	check := func(name string, want error, ops ...Operation) {
 		t.Helper()
 		input := osdValidationRequest()
 		input.Operations = ops
 		for _, op := range ops {
 			if op.Code&0x2000 != 0 { // native CEPH_OSD_OP_MODE_WR
-				input.ModificationTime = OSDTime{Seconds: 1}
+				input.ModificationTime = Time{Seconds: 1}
 			}
 		}
 		before := refOf(c).osdConns().next.Load()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		reply, err := o.Request(ctx, input)
-		if !errors.Is(err, want) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if !errors.Is(err, want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %+v %v", name, reply, err)
 		}
 		select {
@@ -44,31 +44,31 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		default:
 		}
 	}
-	valid := OSDOmapAssertion{Key: "k", Value: []byte{0x80}, Comparison: OSDOmapLess}
-	compare := OSDOperation{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: []OSDOmapAssertion{valid}}}
-	for _, id := range []OSDOmapComparison{0, 2, 4, 6, -1} {
+	valid := OmapAssertion{Key: "k", Value: []byte{0x80}, Comparison: OmapLess}
+	compare := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: []OmapAssertion{valid}}}
+	for _, id := range []OmapComparison{0, 2, 4, 6, -1} {
 		op := compare
-		op.Omap.Assertions = []OSDOmapAssertion{valid, {Key: "z", Comparison: id}}
-		check("unsupported comparison identifier", ErrUnsupportedOSDOperation, op)
+		op.Omap.Assertions = []OmapAssertion{valid, {Key: "z", Comparison: id}}
+		check("unsupported comparison identifier", ErrUnsupportedOperation, op)
 	}
-	for _, edit := range []func(*OSDOperation){
-		func(op *OSDOperation) { op.Omap.MaxOutputBytes = 1 },
-		func(op *OSDOperation) { op.Omap.Keys = []string{} },
-		func(op *OSDOperation) { op.Omap.Header = []byte{} },
-		func(op *OSDOperation) { op.Data = []byte{1} },
-		func(op *OSDOperation) {
-			op.Omap.Assertions = []OSDOmapAssertion{valid, {Key: "k", Comparison: OSDOmapEqual}}
+	for _, edit := range []func(*Operation){
+		func(op *Operation) { op.Omap.MaxOutputBytes = 1 },
+		func(op *Operation) { op.Omap.Keys = []string{} },
+		func(op *Operation) { op.Omap.Header = []byte{} },
+		func(op *Operation) { op.Data = []byte{1} },
+		func(op *Operation) {
+			op.Omap.Assertions = []OmapAssertion{valid, {Key: "k", Comparison: OmapEqual}}
 		},
 	} {
 		op := compare
 		edit(&op)
 		check("comparison variant or duplicate", osdproto.ErrRequest, op)
 	}
-	check("assertions on another opcode", osdproto.ErrRequest, OSDOperation{Code: OSDStat, Omap: OSDOmapInput{Assertions: []OSDOmapAssertion{}}})
-	set := OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k"}}}}
-	check("comparison after staged OMAP write", ErrUnsupportedOSDOperation, set, compare)
-	check("comparison after staged DELETE", ErrUnsupportedOSDOperation, OSDOperation{Code: OSDDelete}, compare)
-	if err := osdOmapEntryBound([]OSDOperation{{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: make([]OSDOmapAssertion, 6)}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
+	check("assertions on another opcode", osdproto.ErrRequest, Operation{Code: Stat, Omap: OmapInput{Assertions: []OmapAssertion{}}})
+	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k"}}}}
+	check("comparison after staged OMAP write", ErrUnsupportedOperation, set, compare)
+	check("comparison after staged DELETE", ErrUnsupportedOperation, Operation{Code: Delete}, compare)
+	if err := osdOmapEntryBound([]Operation{{Code: CompareOmap, Omap: OmapInput{Assertions: make([]OmapAssertion, 6)}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("impossible assertion count was copied before encoding", err)
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
@@ -77,16 +77,16 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 }
 
 func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
-	assertions := []OSDOmapAssertion{{Key: "z", Value: []byte("Z"), Comparison: OSDOmapEqual}, {Key: "\x00", Value: []byte{0x80}, Comparison: OSDOmapLess}}
-	compare := OSDOperation{Code: OSDCompareOmap, Omap: OSDOmapInput{Assertions: assertions}}
+	assertions := []OmapAssertion{{Key: "z", Value: []byte("Z"), Comparison: OmapEqual}, {Key: "\x00", Value: []byte{0x80}, Comparison: OmapLess}}
+	compare := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: assertions}}
 	failOK := compare
-	failOK.Flags = OSDFailOK
-	set := OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k", Value: []byte("v")}}}}
+	failOK.Flags = FailOK
+	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}
 	ondisk := uint64(osdproto.FlagOnDisk | osdproto.FlagAck)
 	// Source-derived literals are synthetic inputs, not native encoder proof.
 	for _, tc := range []struct {
 		name    string
-		ops     []OSDOperation
+		ops     []Operation
 		input   string
 		lengths []uint64
 		outputs []string
@@ -96,22 +96,22 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 		edit    func(*message.Message)
 		invalid bool
 	}{
-		{name: "read-only comparison succeeds", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""},
+		{name: "read-only comparison succeeds", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""},
 			input: "02000000 01000000 00 01000000 80 05000000 01000000 7a 01000000 5a 01000000"},
-		{name: "compare-before-write commits", ops: []OSDOperation{compare, set}, flags: ondisk, lengths: []uint64{32, 14}, outputs: []string{"", ""}},
-		{name: "failed assertion cancels the vector", ops: []OSDOperation{compare, set}, code: -125, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}},
-		{name: "FAILOK assertion failure before committed write", ops: []OSDOperation{failOK, set}, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}},
-		{name: "missing object is known ENOENT", ops: []OSDOperation{compare}, code: -2, flags: ondisk, results: []int32{-2}, lengths: []uint64{32}, outputs: []string{""}},
-		{name: "ordinary failed comparison in successful vector", ops: []OSDOperation{compare, set}, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}, invalid: true},
-		{name: "comparison returns data", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{"00"}, invalid: true},
-		{name: "comparison reply changed input length", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{31}, outputs: []string{""}, invalid: true},
-		{name: "comparison reply changed offset", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
+		{name: "compare-before-write commits", ops: []Operation{compare, set}, flags: ondisk, lengths: []uint64{32, 14}, outputs: []string{"", ""}},
+		{name: "failed assertion cancels the vector", ops: []Operation{compare, set}, code: -125, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}},
+		{name: "FAILOK assertion failure before committed write", ops: []Operation{failOK, set}, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}},
+		{name: "missing object is known ENOENT", ops: []Operation{compare}, code: -2, flags: ondisk, results: []int32{-2}, lengths: []uint64{32}, outputs: []string{""}},
+		{name: "ordinary failed comparison in successful vector", ops: []Operation{compare, set}, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}, invalid: true},
+		{name: "comparison returns data", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{"00"}, invalid: true},
+		{name: "comparison reply changed input length", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{31}, outputs: []string{""}, invalid: true},
+		{name: "comparison reply changed offset", ops: []Operation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,11 +119,11 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			input := osdValidationRequest()
 			input.ClientIncarnation, input.Operations = 67, tc.ops
 			if len(tc.ops) > 1 {
-				input.ModificationTime = OSDTime{Seconds: 1700000000, Nanoseconds: 9}
+				input.ModificationTime = Time{Seconds: 1700000000, Nanoseconds: 9}
 			}
-			callerAssertions := append([]OSDOmapAssertion(nil), assertions...)
+			callerAssertions := append([]OmapAssertion(nil), assertions...)
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -139,7 +139,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {
 				t.Fatalf("source literal comparison bytes changed: %x", request.Data)
 			}
-			replyOps := make([]OSDOperation, len(tc.ops))
+			replyOps := make([]Operation, len(tc.ops))
 			outputs := make([][]byte, len(tc.ops))
 			results := make([]int32, len(tc.ops))
 			for i, op := range tc.ops {
@@ -162,12 +162,12 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("OMAP comparison validation left the request pending", ctx.Err())
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 67, MapEpoch: 11}
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 67, MapEpoch: 11}
 			if got.reply.Submission != want || !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {
 				t.Fatal("OMAP comparison identity or raw reply lost", got.reply, got.err)
 			}
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			switch {
 			case tc.invalid:
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) {

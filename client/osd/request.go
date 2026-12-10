@@ -8,40 +8,40 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-type OSDOpcode uint16
+type Opcode uint16
 
 const (
-	OSDRead      OSDOpcode = OSDOpcode(ceph.OSDOpRead)
-	OSDStat      OSDOpcode = OSDOpcode(ceph.OSDOpStat)
-	OSDWrite     OSDOpcode = OSDOpcode(ceph.OSDOpWrite)
-	OSDWriteFull OSDOpcode = OSDOpcode(ceph.OSDOpWriteFull)
-	OSDWriteSame OSDOpcode = OSDOpcode(ceph.OSDOpWriteSame)
-	OSDCopyFrom  OSDOpcode = OSDOpcode(ceph.OSDOpCopyFrom)
-	OSDCopyFrom2 OSDOpcode = OSDOpcode(ceph.OSDOpCopyFrom2)
-	// OSDSetRedirect turns the targeted object into a manifest redirect to the
+	Read      Opcode = Opcode(ceph.OSDOpRead)
+	Stat      Opcode = Opcode(ceph.OSDOpStat)
+	Write     Opcode = Opcode(ceph.OSDOpWrite)
+	WriteFull Opcode = Opcode(ceph.OSDOpWriteFull)
+	WriteSame Opcode = Opcode(ceph.OSDOpWriteSame)
+	CopyFrom  Opcode = Opcode(ceph.OSDOpCopyFrom)
+	CopyFrom2 Opcode = Opcode(ceph.OSDOpCopyFrom2)
+	// SetRedirect turns the targeted object into a manifest redirect to the
 	// head of Redirect's target (librados set_redirect without
 	// WITH_REFERENCE): its data is truncated, later reads are served from
-	// the target, and its user version becomes TargetVersion. OSDUnsetManifest
+	// the target, and its user version becomes TargetVersion. UnsetManifest
 	// removes the manifest again. Both are standalone and flagless.
-	OSDSetRedirect   OSDOpcode = OSDOpcode(ceph.OSDOpSetRedirect)
-	OSDUnsetManifest OSDOpcode = OSDOpcode(ceph.OSDOpUnsetManifest)
-	// OSDIsdirty reports the targeted head object's committed object_info dirty
+	SetRedirect   Opcode = Opcode(ceph.OSDOpSetRedirect)
+	UnsetManifest Opcode = Opcode(ceph.OSDOpUnsetManifest)
+	// Isdirty reports the targeted head object's committed object_info dirty
 	// flag as the result's Dirty bool (its per-op result is always 0); an
-	// ordinary write sets that flag. OSDUndirty clears it and commits (per-op
+	// ordinary write sets that flag. Undirty clears it and commits (per-op
 	// result always 0, no output). Both are inputless, standalone and flagless,
 	// and reach the handler on a plain replicated pool without a cache-tier
 	// overlay.
-	OSDIsdirty       OSDOpcode = OSDOpcode(ceph.OSDOpIsdirty)
-	OSDUndirty       OSDOpcode = OSDOpcode(ceph.OSDOpUndirty)
-	OSDAppend        OSDOpcode = OSDOpcode(ceph.OSDOpAppend)
-	OSDTruncate      OSDOpcode = OSDOpcode(ceph.OSDOpTruncate)
-	OSDZero          OSDOpcode = OSDOpcode(ceph.OSDOpZero)
-	OSDCreate        OSDOpcode = OSDOpcode(ceph.OSDOpCreate)
-	OSDDelete        OSDOpcode = OSDOpcode(ceph.OSDOpDelete)
-	OSDAssertVersion OSDOpcode = OSDOpcode(ceph.OSDOpAssertVersion)
-	OSDCompareExtent OSDOpcode = OSDOpcode(ceph.OSDOpCompareExtent)
-	// OSDCacheFlush, OSDCacheTryFlush and OSDCacheEvict write back or evict
-	// the targeted cache-tier head; OSDCachePin and OSDCacheUnpin set or clear
+	Isdirty       Opcode = Opcode(ceph.OSDOpIsdirty)
+	Undirty       Opcode = Opcode(ceph.OSDOpUndirty)
+	Append        Opcode = Opcode(ceph.OSDOpAppend)
+	Truncate      Opcode = Opcode(ceph.OSDOpTruncate)
+	Zero          Opcode = Opcode(ceph.OSDOpZero)
+	Create        Opcode = Opcode(ceph.OSDOpCreate)
+	Delete        Opcode = Opcode(ceph.OSDOpDelete)
+	AssertVersion Opcode = Opcode(ceph.OSDOpAssertVersion)
+	CompareExtent Opcode = Opcode(ceph.OSDOpCompareExtent)
+	// CacheFlush, CacheTryFlush and CacheEvict write back or evict
+	// the targeted cache-tier head; CachePin and CacheUnpin set or clear
 	// its pin flag. Each is inputless, standalone and flagless, requires
 	// EnableOSDCachePools, and takes exactly the native request flags:
 	// flush IgnoreCache and IgnoreOverlay; try-flush and evict also
@@ -49,35 +49,35 @@ const (
 	// targets the tier pool itself. Results are the OSD's signed codes (for
 	// example EBUSY for a dirty evict, EPERM for a pinned object), and a lost
 	// reply after transmission remains an unknown outcome.
-	OSDCacheFlush    OSDOpcode = OSDOpcode(ceph.OSDOpCacheFlush)
-	OSDCacheTryFlush OSDOpcode = OSDOpcode(ceph.OSDOpCacheTryFlush)
-	OSDCacheEvict    OSDOpcode = OSDOpcode(ceph.OSDOpCacheEvict)
-	OSDCachePin      OSDOpcode = OSDOpcode(ceph.OSDOpCachePin)
-	OSDCacheUnpin    OSDOpcode = OSDOpcode(ceph.OSDOpCacheUnpin)
-	// OSDSetChunk records Chunk's source extent in the targeted object's
+	CacheFlush    Opcode = Opcode(ceph.OSDOpCacheFlush)
+	CacheTryFlush Opcode = Opcode(ceph.OSDOpCacheTryFlush)
+	CacheEvict    Opcode = Opcode(ceph.OSDOpCacheEvict)
+	CachePin      Opcode = Opcode(ceph.OSDOpCachePin)
+	CacheUnpin    Opcode = Opcode(ceph.OSDOpCacheUnpin)
+	// SetChunk records Chunk's source extent in the targeted object's
 	// chunked manifest after the OSD has its own client take a cls_cas
 	// reference on the chunk target (librados set_chunk, as `rados
 	// set-chunk` sends it). It is standalone, requires exactly the
-	// OSDWithReference flag and Chunk, and takes no request flag, mtime,
+	// WithReference flag and Chunk, and takes no request flag, mtime,
 	// snapshot context, resubmission or erasure-coded placement. Only
 	// SourceOffset zero and a target other than the object itself are
-	// admitted (see OSDChunkInput). The source keeps its bytes, user version
+	// admitted (see ChunkInput). The source keeps its bytes, user version
 	// and mtime. Results are the OSD's signed codes (for example ENOENT for an
 	// absent source or target, ERANGE beyond the source size, EOPNOTSUPP for
 	// an overlapping chunk), and a lost reply after transmission remains an
 	// unknown outcome that is never resent.
-	OSDSetChunk OSDOpcode = OSDOpcode(ceph.OSDOpSetChunk)
-	// OSDTierPromote, OSDTierFlush and OSDTierEvict act on the targeted
+	SetChunk Opcode = Opcode(ceph.OSDOpSetChunk)
+	// TierPromote, TierFlush and TierEvict act on the targeted
 	// manifest object of a pool that is not a cache tier (librados
 	// tier_promote, tier_flush and tier_evict). Each is inputless, standalone
 	// and flagless and takes exactly the native request flags: promote is a
 	// write with no IgnoreCache or IgnoreOverlay; flush and evict are reads
 	// that require IgnoreCache and IgnoreOverlay and no mtime. None needs
 	// EnableOSDCachePools, resubmission or erasure-coded placement.
-	// OSDTierPromote copies a redirect target, or every chunk target of a
+	// TierPromote copies a redirect target, or every chunk target of a
 	// chunked manifest, into the object (a plain object is a no-op);
-	// OSDTierEvict marks every chunk missing and zeroes its local range
-	// (EINVAL for a plain object); OSDTierFlush runs the dedup flush that the
+	// TierEvict marks every chunk missing and zeroes its local range
+	// (EINVAL for a plain object); TierFlush runs the dedup flush that the
 	// pool's own dedup options configure for a dirty or plain non-empty object
 	// (EINVAL without them) and reports a clean manifest or an empty object as
 	// done. A successful dedup flush keeps the per-op Result -11 (EAGAIN) the
@@ -88,53 +88,53 @@ const (
 	// a lost reply after transmission remains an unknown outcome that is never
 	// resent. Choosing objects, chunking and dedup pools stays
 	// with the caller.
-	OSDTierPromote OSDOpcode = OSDOpcode(ceph.OSDOpTierPromote)
-	OSDTierFlush   OSDOpcode = OSDOpcode(ceph.OSDOpTierFlush)
-	OSDTierEvict   OSDOpcode = OSDOpcode(ceph.OSDOpTierEvict)
+	TierPromote Opcode = Opcode(ceph.OSDOpTierPromote)
+	TierFlush   Opcode = Opcode(ceph.OSDOpTierFlush)
+	TierEvict   Opcode = Opcode(ceph.OSDOpTierEvict)
 )
 
 // OSD reply completion flags are native OSD flags, not Messenger ACKs.
 // ONDISK is a server completion report whose persistence depends on its store.
 const (
-	OSDReplyAck     = osdproto.FlagAck
-	OSDReplyOnNVRAM = osdproto.FlagOnNVRAM
-	OSDReplyOnDisk  = osdproto.FlagOnDisk
+	ReplyAck     = osdproto.FlagAck
+	ReplyOnNVRAM = osdproto.FlagOnNVRAM
+	ReplyOnDisk  = osdproto.FlagOnDisk
 )
 
-// OSDObject contains wire locator metadata prepared by the routing layer.
+// Object contains wire locator metadata prepared by the routing layer.
 // Hash is the raw object-placement hash, not an actual PG number. The client
 // performs no hashing or CRUSH calculation. The initial v6 encoding supports
 // replicated-pool requests and no independently targeted erasure-code shard.
-type OSDObject struct {
+type Object struct {
 	Pool           int64
 	Name           string
 	Key, Namespace string
 	Hash           uint32
 }
 
-type OSDOperationFlags uint32
+type OperationFlags uint32
 
 const (
-	OSDExclusiveCreate OSDOperationFlags = OSDOperationFlags(osdproto.OpExclusive)
-	// OSDFailOK continues a compound vector after this operation's error. Its
+	ExclusiveCreate OperationFlags = OperationFlags(osdproto.OpExclusive)
+	// FailOK continues a compound vector after this operation's error. Its
 	// negative per-op result is retained even if later mutations commit.
-	OSDFailOK OSDOperationFlags = OSDOperationFlags(osdproto.OpFailOK)
-	// OSDWithReference is CEPH_OSD_OP_FLAG_WITH_REFERENCE, a per-operation
-	// flag that OSDSetChunk requires and every other opcode refuses.
-	OSDWithReference OSDOperationFlags = OSDOperationFlags(osdproto.OpWithReference)
+	FailOK OperationFlags = OperationFlags(osdproto.OpFailOK)
+	// WithReference is CEPH_OSD_OP_FLAG_WITH_REFERENCE, a per-operation
+	// flag that SetChunk requires and every other opcode refuses.
+	WithReference OperationFlags = OperationFlags(osdproto.OpWithReference)
 	// OSDFadvise* are cache hints (rados.h CEPH_OSD_OP_FLAG_FADVISE_*) that
 	// READ, SPARSE_READ, CHECKSUM, CMPEXT, WRITE, WRITEFULL, WRITESAME and
 	// APPEND pass to the OSD's object store; other opcodes refuse them before
 	// submission. They change no result: the reply echoes them (the OSD may
 	// add DONTNEED to a write) and only EXCL and FAILOK are compared.
-	OSDFadviseRandom     OSDOperationFlags = OSDOperationFlags(osdproto.OpFadviseRandom)
-	OSDFadviseSequential OSDOperationFlags = OSDOperationFlags(osdproto.OpFadviseSequential)
-	OSDFadviseWillNeed   OSDOperationFlags = OSDOperationFlags(osdproto.OpFadviseWillNeed)
-	OSDFadviseDontNeed   OSDOperationFlags = OSDOperationFlags(osdproto.OpFadviseDontNeed)
-	OSDFadviseNoCache    OSDOperationFlags = OSDOperationFlags(osdproto.OpFadviseNoCache)
+	FadviseRandom     OperationFlags = OperationFlags(osdproto.OpFadviseRandom)
+	FadviseSequential OperationFlags = OperationFlags(osdproto.OpFadviseSequential)
+	FadviseWillNeed   OperationFlags = OperationFlags(osdproto.OpFadviseWillNeed)
+	FadviseDontNeed   OperationFlags = OperationFlags(osdproto.OpFadviseDontNeed)
+	FadviseNoCache    OperationFlags = OperationFlags(osdproto.OpFadviseNoCache)
 )
 
-// OSDOperation is one ordered operation on the request's object. Write,
+// Operation is one ordered operation on the request's object. Write,
 // WriteFull, Append and CompareExtent require Length == len(Data).
 // WriteFull/Append have Offset 0.
 // WriteSame repeats nonempty Data over Length bytes at Offset: Length must
@@ -144,9 +144,9 @@ const (
 // echoes the requested logical extent, not the nested WRITE's clipped extent.
 // An offset-zero positive WriteSame refuses every subsequent offset-zero
 // positive Read/CompareExtent in the vector because that clipped size is unknown.
-// OSDCopyFrom and OSDCopyFrom2 copy the source selected by CopyFrom; the OSD
+// CopyFrom and CopyFrom2 copy the source selected by CopyFrom; the OSD
 // fetches it itself. A copy may stand alone or lead only SetXattr/RemoveXattr
-// operations. Other source/snapshot/truncate limits are in OSDCopyFromInput.
+// operations. Other source/snapshot/truncate limits are in CopyFromInput.
 // Truncate uses Offset as the new size. Create/Delete/Stat have zero extents.
 // AssertVersion uses Version, with zero extents and no payload. Only Create
 // accepts ExclusiveCreate. TruncateSize/TruncateSequence are the extent
@@ -162,48 +162,48 @@ const (
 // their extent and Version fields are zero. Data holds the SET/CMP bytes.
 // Omap is the active input for the OMAP reads and mutations, with zero
 // extent, Version, Data and Xattr. Its wire input length is derived locally.
-// Class is the active input for OSDCall, with zero extent, Version, Xattr
+// Class is the active input for Call, with zero extent, Version, Xattr
 // and Omap; Data holds the method input. AllocHint is the active input for
-// OSDSetAllocHint, with every other field zero. Snapshot is the ROLLBACK
-// target (1 through OSDMaxSnapshot) and ListSnapshots the OSDListSnapshots
+// SetAllocHint, with every other field zero. Snapshot is the ROLLBACK
+// target (1 through MaxSnapshot) and ListSnapshots the ListSnapshots
 // budget; both opcodes carry no other field and no flags. ListWatchers is the
-// local output budget for head-only, standalone OSDListWatchers. MapExt selects
+// local output budget for head-only, standalone ListWatchers. MapExt selects
 // a bounded standalone extent read at ReadSnapshot; Checksum selects a bounded read at ReadSnapshot using Offset/Length. Head
 // checksum compounds admit only Read/Stat/AssertVersion/CompareExtent alongside
 // checksums, without FAILOK, CALL or writing operations.
 // Caller must not mutate the vector, Data or Omap inputs until Request returns.
-type OSDOperation struct {
-	Code           OSDOpcode
-	Flags          OSDOperationFlags
+type Operation struct {
+	Code           Opcode
+	Flags          OperationFlags
 	Offset, Length uint64
 	Data           []byte
 	Version        uint64
-	Xattr          OSDXattrInput
-	Omap           OSDOmapInput
-	Class          OSDClassInput
-	AllocHint      OSDAllocHint
+	Xattr          XattrInput
+	Omap           OmapInput
+	Class          ClassInput
+	AllocHint      AllocHint
 	Snapshot       uint64
-	Watch          OSDWatchInput
-	SparseRead     OSDSparseReadInput
-	MapExt         OSDMapExtInput
-	Checksum       OSDChecksumInput
-	ListWatchers   OSDListWatchersInput
-	ListSnapshots  OSDListSnapshotsInput
-	CopyFrom       OSDCopyFromInput
-	Redirect       OSDRedirectInput
-	Chunk          OSDChunkInput
+	Watch          WatchInput
+	SparseRead     SparseReadInput
+	MapExt         MapExtInput
+	Checksum       ChecksumInput
+	ListWatchers   ListWatchersInput
+	ListSnapshots  ListSnapshotsInput
+	CopyFrom       CopyFromInput
+	Redirect       RedirectInput
+	Chunk          ChunkInput
 
 	TruncateSize     uint64
 	TruncateSequence uint32
 }
 
-// OSDCopyFromInput is the active input for OSDCopyFrom and OSDCopyFrom2. The
+// CopyFromInput is the active input for CopyFrom and CopyFrom2. The
 // source is the object SourceName in SourcePool/SourceKey/SourceNamespace at
 // SourceSnapshot; the OSD computes the source PG and fetches it with its own
 // connection, so the caller supplies no source placement. SourceSnapshot zero
-// (or OSDHeadSnapshot) is the head; 1 through OSDMaxSnapshot names a snap id
+// (or HeadSnapshot) is the head; 1 through MaxSnapshot names a snap id
 // the OSD resolves like a read at that id. An id above the source's snapset
-// seq copies the head: OSDMaxSnapshot, an unallocated id, and a snapshot
+// seq copies the head: MaxSnapshot, an unallocated id, and a snapshot
 // removed after the source's last write, whether its removal is pending trim
 // or trimmed. An id at or below that seq that resolves to no readable clone
 // fails with ENOENT: an id the covering clone does not list, a removed
@@ -215,7 +215,7 @@ type OSDOperation struct {
 // higher one (up to the largest value) with EOVERFLOW, checked against the
 // object the snapshot selected. TruncateSequence selects COPY_FROM2's
 // TRUNCATE_SEQ form: the destination gets TruncateSequence (nonzero) and
-// TruncateSize instead of the source's values; it is refused on OSDCopyFrom.
+// TruncateSize instead of the source's values; it is refused on CopyFrom.
 // SourceFadvise carries FADVISE hints for the source read. SourceCloneID,
 // SourceIgnoreOverlay and SourceIgnoreCache select the copy's source-read
 // flags on both opcodes (see their fields); the cache-tier flush and
@@ -238,7 +238,7 @@ type OSDOperation struct {
 // longer dropped: a context naming it can make a clone that lists the removed
 // snapshot. That clone is readable at its id right after the copy; whether a
 // later purged-snapshot scrub requeues and trims it is not verified.
-type OSDCopyFromInput struct {
+type CopyFromInput struct {
 	SourcePool                 int64
 	SourceName                 string
 	SourceKey, SourceNamespace string
@@ -248,7 +248,7 @@ type OSDCopyFromInput struct {
 	TruncateSize               uint64
 	// SourceFadvise is the FADVISE hint mask for the OSD's read of the
 	// source (librados copy_from src_fadvise_flags); the reply echoes it.
-	SourceFadvise OSDOperationFlags
+	SourceFadvise OperationFlags
 	// SourceCloneID (MAP_SNAP_CLONE) makes the OSD take SourceSnapshot as a
 	// clone id instead of resolving it to the clone that covers it. An id
 	// above the source's snapset seq still copies the head; at or below it the
@@ -266,18 +266,18 @@ type OSDCopyFromInput struct {
 	SourceIgnoreOverlay, SourceIgnoreCache bool
 }
 
-// OSDRedirectInput is the active input for OSDSetRedirect: the target head
+// RedirectInput is the active input for SetRedirect: the target head
 // named by pool, name, key and namespace (the OSD computes its PG; the target
 // must differ from the redirected object), and the user version the
 // redirected object reports afterwards.
-type OSDRedirectInput struct {
+type RedirectInput struct {
 	TargetPool                 int64
 	TargetName                 string
 	TargetKey, TargetNamespace string
 	TargetVersion              uint64
 }
 
-// OSDChunkInput is the active input for OSDSetChunk: the source extent of the
+// ChunkInput is the active input for SetChunk: the source extent of the
 // targeted object and the chunk target named by pool, name, key and namespace
 // (the OSD computes its PG) at TargetOffset. The target must exist; the OSD
 // takes a reference on it before recording the chunk.
@@ -289,7 +289,7 @@ type OSDRedirectInput struct {
 // requests are refused before transmission. A target equal to the targeted
 // object is refused because the OSD's own reference request would wait on the
 // object it has blocked.
-type OSDChunkInput struct {
+type ChunkInput struct {
 	SourceOffset, SourceLength uint64
 	TargetPool                 int64
 	TargetName                 string
@@ -297,32 +297,32 @@ type OSDChunkInput struct {
 	TargetOffset               uint64
 }
 
-// OSDTime is Tentacle's raw utime_t. Zero preserves the server's zero-mtime
+// Time is Tentacle's raw utime_t. Zero preserves the server's zero-mtime
 // semantics; the client does not substitute its own clock. Nanoseconds < 1e9.
-type OSDTime struct{ Seconds, Nanoseconds uint32 }
+type Time struct{ Seconds, Nanoseconds uint32 }
 
-// OSDRequest is one ordered, atomic object vector on an explicitly targeted
+// Request is one ordered, atomic object vector on an explicitly targeted
 // replicated OSD. Mutation replies request only ONDISK completion, not a
 // separate preliminary ACK. There is no automatic epoch refresh, redirect,
 // placement calculation, retry or mutation replay.
 //
 // ReadSnapshot selects the clone a read-only vector observes: zero (or
-// OSDHeadSnapshot) is the head, and 1 through OSDMaxSnapshot name a snap id.
+// HeadSnapshot) is the head, and 1 through MaxSnapshot name a snap id.
 // The reply does not echo it. SnapContext and OrderSnapshots apply only to
 // vectors that write, which always target the head. OrderSnapshots sets
 // CEPH_OSD_FLAG_ORDERSNAP so an older SnapContext is refused with
-// OSDOldSnapContext instead of writing without a clone.
-type OSDRequest struct {
+// OldSnapContext instead of writing without a clone.
+type Request struct {
 	ClientIncarnation uint32
-	ModificationTime  OSDTime
+	ModificationTime  Time
 	MapEpoch          uint32
-	Object            OSDObject
+	Object            Object
 	// Placement is mandatory for replicated PG profiles and absent for
 	// OSDProfileObjectHash. The caller owns map application and target choice.
-	Placement      *OSDPlacement
-	Operations     []OSDOperation
+	Placement      *Placement
+	Operations     []Operation
 	ReadSnapshot   uint64
-	SnapContext    OSDSnapContext
+	SnapContext    SnapContext
 	OrderSnapshots bool
 	// EnforceSnapContext sends CEPH_OSD_FLAG_ENFORCE_SNAPC on a writing
 	// vector: the server uses the supplied SnapContext even in pool-snapshot
@@ -345,7 +345,7 @@ type OSDRequest struct {
 	// last in its PG can be bounced until another write lands there. A vector
 	// the OSD will not serve on a non-primary is dropped unanswered. Both are
 	// refused before submission for an erasure-coded placement
-	// (ErrUnsupportedOSDOperation, see OSDPlacement).
+	// (ErrUnsupportedOperation, see Placement).
 	BalanceReads, LocalizeReads bool
 	// IgnoreRedirect (CEPH_OSD_FLAG_IGNORE_REDIRECT) makes the OSD serve a
 	// manifest redirect object itself rather than its target.
@@ -360,15 +360,15 @@ type OSDRequest struct {
 	// only standalone head STAT/READ/WRITEFULL/DELETE on replicated placement
 	// are admitted, without request replay, snapshot, replica-read, ordering,
 	// redirect, lock-bypass, per-op flags or extent-truncate combinations.
-	// The cache-tier operations and OSDTierFlush/OSDTierEvict carry it under
+	// The cache-tier operations and TierFlush/TierEvict carry it under
 	// their own contracts; the tier operations need no EnableOSDCachePools.
 	// Cache promotion/proxy is bypassed; dirty tracking remains. This neither
 	// selects the base pool nor guarantees absence of snapshot whiteouts.
 	IgnoreCache bool
 	// IgnoreOverlay sends CEPH_OSD_FLAG_IGNORE_OVERLAY. Native clients read it
 	// when they choose a target; here the caller supplies the target, so it
-	// is sent only with OSDCacheFlush, OSDCacheTryFlush, OSDCacheEvict,
-	// OSDTierFlush and OSDTierEvict, which native callers submit with it.
+	// is sent only with CacheFlush, CacheTryFlush, CacheEvict,
+	// TierFlush and TierEvict, which native callers submit with it.
 	// Every other request refuses it.
 	IgnoreOverlay bool
 	// Resubmit explicitly repeats an earlier request of this client under its
@@ -392,26 +392,26 @@ type OSDRequest struct {
 	// attempt differs only by its echoed attempt and fails the session as an
 	// unknown outcome, so resubmit on a fresh connection after the original's
 	// ended. Nothing resubmits automatically.
-	Resubmit     *OSDSubmission
+	Resubmit     *Submission
 	RetryAttempt int32
 }
 
-// OSDMaxRetryAttempt bounds RetryAttempt.
-const OSDMaxRetryAttempt int32 = osdproto.MaxRetryAttempt
+// MaxRetryAttempt bounds RetryAttempt.
+const MaxRetryAttempt int32 = osdproto.MaxRetryAttempt
 
-type OSDPG struct {
+type PG struct {
 	Pool uint64
 	// Seed is the actual PG for replicated-PG requests and ListPG; object-hash
 	// profile replies instead echo the raw object-placement hash.
 	Seed uint32
 }
 
-type OSDVersion struct {
+type Version struct {
 	Epoch   uint32
 	Version uint64
 }
 
-// OSDOperationResult preserves each operation's wire metadata and raw output.
+// OperationResult preserves each operation's wire metadata and raw output.
 // Read and CompareExtent may report a shorter Length at EOF. CompareExtent
 // compares bytes beyond EOF with zero without returning a payload.
 // Stat's bytes describe size and mtime; this layer does not convert them into a
@@ -421,40 +421,40 @@ type OSDVersion struct {
 // GetOmapHeader and ClearOmap). Data retains the raw collection framing,
 // including the page's more suffix, or the raw header; comparisons and
 // mutations return none.
-type OSDOperationResult struct {
+type OperationResult struct {
 	// WriteSamePatternLength preserves the WRITESAME data_length union field.
 	WriteSamePatternLength       uint64
-	Code                         OSDOpcode
+	Code                         Opcode
 	Flags                        uint32
 	Offset, Length, TruncateSize uint64
 	TruncateSequence             uint32
 	PayloadLength                uint32
 	Result                       int32
 	Data                         []byte
-	Xattr                        OSDXattrResult
-	Class                        OSDClassResult
-	AllocHint                    OSDAllocHint
+	Xattr                        XattrResult
+	Class                        ClassResult
+	AllocHint                    AllocHint
 	// CopyFromVersion and CopyFromSnapshot echo the COPY_FROM source version
-	// and source snapid (OSDHeadSnapshot for the head).
+	// and source snapid (HeadSnapshot for the head).
 	CopyFromVersion, CopyFromSnapshot uint64
 	// Snapshot echoes the ROLLBACK target. Snapshots is decoded from Data
-	// for a successful OSDListSnapshots, which also keeps the raw bytes.
+	// for a successful ListSnapshots, which also keeps the raw bytes.
 	Snapshot  uint64
-	Snapshots OSDSnapshotList
-	// Watchers is decoded on a successful OSDListWatchers; Data keeps raw bytes.
-	Watchers []OSDWatcher
+	Snapshots SnapshotList
+	// Watchers is decoded on a successful ListWatchers; Data keeps raw bytes.
+	Watchers []Watcher
 	// Extents decodes successful MAPEXT output; Data preserves the raw map.
-	Extents    []OSDExtent
-	SparseRead OSDSparseReadResult
-	Watch      OSDWatchInput
+	Extents    []Extent
+	SparseRead SparseReadResult
+	Watch      WatchInput
 	// Checksum retains the union on all replies; successful output adds Values.
-	Checksum OSDChecksumResult
+	Checksum ChecksumResult
 	// Dirty decodes the ISDIRTY output bool on a successful read; Data keeps
-	// the raw byte. It is meaningful only when Code is OSDIsdirty.
+	// the raw byte. It is meaningful only when Code is Isdirty.
 	Dirty bool
 }
 
-type OSDRedirect struct {
+type Redirect struct {
 	Pool               int64
 	Key, Namespace     string
 	Hash               int64
@@ -462,43 +462,43 @@ type OSDRedirect struct {
 	LegacyInstructions []byte
 }
 
-// OSDSubmission is local request metadata, retained when an admitted request
+// Submission is local request metadata, retained when an admitted request
 // ends with an error. It is not a server reply or proof of execution.
-type OSDSubmission struct {
+type Submission struct {
 	Transaction, GlobalID       uint64
 	ClientIncarnation, MapEpoch uint32
 	Attempt                     uint32
-	Placement                   *OSDPlacement
+	Placement                   *Placement
 }
 
-// OSDReply preserves the server's completion metadata and operation outputs.
+// Reply preserves the server's completion metadata and operation outputs.
 // Flags are raw Ceph OSD flags, independent of Messenger ACKs. A read-only
 // success does not establish any write durability guarantee. A mutation
 // success, SET_CHUNK and successful cache operations require the server ONDISK
 // flag. Cache no-op completion does not prove a state change; durability is
 // storage/profile dependent (MemStore contents do not survive OSD restart).
-type OSDReply struct {
-	Submission                   OSDSubmission
+type Reply struct {
+	Submission                   Submission
 	Transaction, GlobalID        uint64
 	Object                       string
-	PG                           OSDPG
+	PG                           PG
 	Flags                        uint64
 	Code                         int32
 	MapEpoch                     uint32
 	RetryAttempt                 int32
-	LegacyVersion, ReplayVersion OSDVersion
+	LegacyVersion, ReplayVersion Version
 	UserVersion                  uint64
-	Operations                   []OSDOperationResult
-	Redirect                     OSDRedirect
+	Operations                   []OperationResult
+	Redirect                     Redirect
 	Trace                        [3]uint64
 	RawFront, RawData            []byte
 }
 
-// ErrOSDRedirect accompanies a decoded redirect reply. The routing layer may
+// ErrRedirect accompanies a decoded redirect reply. The routing layer may
 // inspect it; this client never follows a redirect automatically.
-var ErrOSDRedirect = osdproto.ErrRedirect
+var ErrRedirect = osdproto.ErrRedirect
 
-// ErrUnsupportedOSDOperation rejects unknown opcodes, flags and unsupported
+// ErrUnsupportedOperation rejects unknown opcodes, flags and unsupported
 // compound combinations before object-request transmission. In Tentacle,
 // offset-zero READ/CMPEXT after a possible full write can compare committed
 // bytes with a staged digest; these combinations are conservatively rejected.
@@ -508,27 +508,27 @@ var ErrOSDRedirect = osdproto.ErrRedirect
 // OMAP and xattr reads after a staged write of the same metadata kind or a
 // DELETE, which may read committed rather than staged state, are rejected the
 // same way.
-var ErrUnsupportedOSDOperation = osdproto.ErrOperation
+var ErrUnsupportedOperation = osdproto.ErrOperation
 
-type OSDError struct{ Code int32 }
+type Error struct{ Code int32 }
 
-// OSDBlocklisted is EBLOCKLISTED (108, include/rados.h; ESHUTDOWN on Linux),
+// Blocklisted is EBLOCKLISTED (108, include/rados.h; ESHUTDOWN on Linux),
 // the pinned OSD's answer to a request whose source address the PG's OSDMap
 // blocklists (PrimaryLogPG::do_op checks it at admission). Such a reply is a
-// known refusal: Request returns it with an OSDError and the raw reply, and
+// known refusal: Request returns it with an Error and the raw reply, and
 // the request was not executed. The client never changes its address nonce
 // (State.AddressNonce) to get around the fence; every later request of the
 // same client, on any OSD connection, is refused the same way while the
 // entry holds. A request sent before the fence that loses its connection
 // still ends with an messenger.OutcomeUnknownError.
-const OSDBlocklisted int32 = -108
+const Blocklisted int32 = -108
 
-func (e *OSDError) Error() string { return fmt.Sprintf("ceph: OSD result code %d", e.Code) }
+func (e *Error) Error() string { return fmt.Sprintf("ceph: OSD result code %d", e.Code) }
 
 // Request transmits one explicitly targeted ordered object vector. ctx
 // governs the full local wait, including MaxInFlight admission. Cancellation
 // after transmission starts preserves messenger.OutcomeUnknownError. Replies expose the
 // wire pg_t, epoch and versions for the caller's routing layer; no retry occurs.
-func (o *OSDConnection) Request(ctx context.Context, request OSDRequest) (OSDReply, error) {
+func (o *Connection) Request(ctx context.Context, request Request) (Reply, error) {
 	return o.request(ctx, request, nil)
 }

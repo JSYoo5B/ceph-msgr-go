@@ -132,7 +132,7 @@ type rbdJournalResubmission struct {
 	Error             string
 	Primary           int32
 	RetryAttempt      int32
-	Submission        osd.OSDSubmission
+	Submission        osd.Submission
 	ReplyTransaction  uint64
 	ReplyCode         int32
 	ReplyRetryAttempt int32
@@ -172,7 +172,7 @@ type rbdJournalLostAppendEntry struct {
 	Offset, Length           int
 	SHA256                   string
 	ImageOffset, ImageLength uint64
-	Timestamp                osd.OSDTime
+	Timestamp                osd.Time
 }
 
 type rbdJournalLostAppendEvent struct {
@@ -262,7 +262,7 @@ type rbdJournalLostAppendOutcome struct {
 	UnknownOutcome    bool
 	Canceled          bool
 	Error             string
-	Submission        osd.OSDSubmission
+	Submission        osd.Submission
 	ReplyTransaction  uint64
 	ReplyCode         int32
 	// ReplyMapEpoch is the map epoch of the PG that answered.
@@ -1231,13 +1231,13 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		}
 		return r
 	}
-	request := func(r rbdRoute, ops ...osd.OSDOperation) osd.OSDRequest {
-		return osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+	request := func(r rbdRoute, ops ...osd.Operation) osd.Request {
+		return osd.Request{MapEpoch: r.Epoch, Object: osd.Object{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
 	}
-	keep := func(label string, r rbdRoute, req osd.OSDRequest, reply osd.OSDReply, err error) {
+	keep := func(label string, r rbdRoute, req osd.Request, reply osd.Reply, err error) {
 		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (osd.OSDTime{}) {
+		if req.ModificationTime != (osd.Time{}) {
 			mtime := req.ModificationTime
 			e.ModificationTime = &mtime
 		}
@@ -1253,25 +1253,25 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		}
 		record.Requests = append(record.Requests, e)
 	}
-	now := func() osd.OSDTime {
+	now := func() osd.Time {
 		t := time.Now()
-		return osd.OSDTime{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
+		return osd.Time{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
 	}
-	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.CallMode, input []byte) osd.Operation {
+		return osd.Operation{Code: osd.Call, Data: input, Class: osd.ClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	// The subject keeps one connection per OSD it talks to. On the single-OSD
 	// fixture that is one connection until it is closed. dialOf is the
 	// position of each connection in the subject's OSD dials, which is how
 	// the gate numbers them.
-	conns, dialOf := map[int32]*osd.OSDConnection{}, map[*osd.OSDConnection]int{}
-	connect := func(t *testing.T, r rbdRoute) *osd.OSDConnection {
+	conns, dialOf := map[int32]*osd.Connection{}, map[*osd.Connection]int{}
+	connect := func(t *testing.T, r rbdRoute) *osd.Connection {
 		t.Helper()
 		if o := conns[r.Primary]; o != nil {
 			return o
 		}
 		dials := osdDials.Load()
-		o, err := osd.OpenOSD(ctx, subject, osd.OSDTarget{ID: r.Primary, Address: r.Address})
+		o, err := osd.Open(ctx, subject, osd.Target{ID: r.Primary, Address: r.Address})
 		if err != nil {
 			t.Fatalf("subject explicit connection to osd.%d: %v", r.Primary, err)
 		}
@@ -1292,15 +1292,15 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	// send issues one request and requires a successful reply with the
 	// subject's identity. Without a connection it uses the subject's
 	// connection to the object's primary.
-	send := func(t *testing.T, o *osd.OSDConnection, id uint64, label, object string, ops ...osd.OSDOperation) osd.OSDReply {
+	send := func(t *testing.T, o *osd.Connection, id uint64, label, object string, ops ...osd.Operation) osd.Reply {
 		t.Helper()
 		r := route(t, object)
 		if o == nil {
 			o = connect(t, r)
 		}
 		req := request(r, ops...)
-		mutation := slices.ContainsFunc(ops, func(op osd.OSDOperation) bool {
-			return op.Code == osd.OSDCall && op.Class.Mode == osd.OSDCallWrite
+		mutation := slices.ContainsFunc(ops, func(op osd.Operation) bool {
+			return op.Code == osd.Call && op.Class.Mode == osd.CallWrite
 		})
 		if mutation {
 			req.ModificationTime = now()
@@ -1312,7 +1312,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		}
 		if reply.Code != 0 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != id || reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) ||
 			reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != len(ops) ||
-			mutation && (reply.Flags&osd.OSDReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutation && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("Go %s: OSD reply identity differs: code=%d tid=%d gid=%d", label, reply.Code, reply.Transaction, reply.GlobalID)
 		}
 		return reply
@@ -1333,7 +1333,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	if mode := rbdJournalHeldMode(variant); mode == rbdJournalVariantPrimaryRestart || mode == rbdJournalVariantPrimaryRestartBeforeDown {
 		watchTimeout = rbdJournalPrimaryRestartWatchTimeout
 	}
-	w, reply, err := first.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: watchTimeout})
+	w, reply, err := first.WatchObject(ctx, watchRequest, osd.WatchOptions{TimeoutSeconds: watchTimeout})
 	keep("image_watch_register", headerRoute, watchRequest, reply, err)
 	if err != nil {
 		t.Fatal("subject image header watch", err)
@@ -1360,8 +1360,8 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			if p, err := recoveryObjectPlacement(cleanup, observer, plan.Pool, header); err == nil && addresses[p.Primary] != "" {
 				r.Epoch, r.Primary, r.Address = p.Epoch, p.Primary, addresses[p.Primary]
 			}
-			if o, err := osd.OpenOSD(cleanup, subject, osd.OSDTarget{ID: r.Primary, Address: r.Address}); err == nil {
-				req := request(r, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(lockCookie)))
+			if o, err := osd.Open(cleanup, subject, osd.Target{ID: r.Primary, Address: r.Address}); err == nil {
+				req := request(r, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(lockCookie)))
 				req.ModificationTime = now()
 				reply, err := o.Request(cleanup, req)
 				keep("lock_unlock_compensate", r, req, reply, err)
@@ -1369,8 +1369,8 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		}
 	}()
 	locked = true
-	send(t, nil, gid, "lock_lock", header, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInput(lockCookie)))
-	r := send(t, nil, gid, "lock_get_info", header, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput()))
+	send(t, nil, gid, "lock_lock", header, classOp("lock", "lock", osd.CallWrite, rbdLockLockInput(lockCookie)))
+	r := send(t, nil, gid, "lock_get_info", header, classOp("lock", "get_info", osd.CallRead, rbdLockGetInfoInput()))
 	info, err := decodeRBDLockInfo(r.Operations[0].Data)
 	if err != nil || len(info.Lockers) != 1 || info.Lockers[0].NameNumber != int64(gid) || info.Lockers[0].Cookie != lockCookie || info.Tag != rbdLockTag {
 		t.Fatal("the subject does not hold the image's exclusive lock", info, err)
@@ -1378,15 +1378,15 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	done("lock")
 	// Journal open after lock acquisition (librbd/Journal.cc
 	// allocate_local_tag), as in the journal acceptance.
-	r = send(t, nil, gid, "get_client_image", journalHeader, classOp("journal", "get_client", osd.OSDCallRead, rbdString("")))
+	r = send(t, nil, gid, "get_client_image", journalHeader, classOp("journal", "get_client", osd.CallRead, rbdString("")))
 	if !bytes.Equal(r.Operations[0].Data, imageOutput) {
 		t.Fatal("image journal client changed since the native setup observation")
 	}
-	r = send(t, nil, gid, "get_next_tag_tid", journalHeader, classOp("journal", "get_next_tag_tid", osd.OSDCallRead, nil))
+	r = send(t, nil, gid, "get_next_tag_tid", journalHeader, classOp("journal", "get_next_tag_tid", osd.CallRead, nil))
 	tag := binary.LittleEndian.Uint64(r.Operations[0].Data)
 	front := imageClient.Positions[0]
 	tagData := rbdJournalTagDataEncode(rbdJournalTagData{CommitValid: true, PredecessorTag: front.Tag, PredecessorEnt: front.Entry})
-	send(t, nil, gid, "tag_create", journalHeader, classOp("journal", "tag_create", osd.OSDCallWrite, append(append(rbdLE64(tag), rbdLE64(class)...), rbdJournalBL(tagData)...)))
+	send(t, nil, gid, "tag_create", journalHeader, classOp("journal", "tag_create", osd.CallWrite, append(append(rbdLE64(tag), rbdLE64(class)...), rbdJournalBL(tagData)...)))
 	done("tag_create")
 
 	// The owned entry: the first Go write of the journal plan as entry 0 of
@@ -1433,7 +1433,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	// a stat beside it would answer its size and mtime once per run
 	// (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc execute_ctx,
 	// OpContext::finish_read), which the client refuses as a malformed reply.
-	ops := []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: 256 << 10}}
+	ops := []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 256 << 10}}
 	if erasure {
 		ops = ops[1:]
 	}
@@ -1459,7 +1459,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		steps := rbdJournalHeldSteps{rbdJournalForcedBreakSteps: rbdJournalForcedBreakSteps{ctx: ctx, record: &record, entry: entry, header: header, plan: plan,
 			token: token, gid: gid, w: w, conn: first, appendInput: append(rbdLE64(1<<order), rbdJournalBL(entryBytes)...), splay: uint64(splay), locked: lockedNative,
 			route: route, request: request, keep: keep, now: now, send: send, native: native, judge: judge, done: done, released: func() { unlocked = true }},
-			mode: variant, dir: dir, observer: observer, fresh: func() (*control.Client, error) { return control.Dial(ctx, options) }, dials: &osdDials, dialOf: func(o *osd.OSDConnection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
+			mode: variant, dir: dir, observer: observer, fresh: func() (*control.Client, error) { return control.Dial(ctx, options) }, dials: &osdDials, dialOf: func(o *osd.Connection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
 			outcome: writeOutcome, unlocked: func() { unlocked = true }, address: func(osd int32) string { return addresses[osd] },
 			readdress: func(t *testing.T) {
 				for osd, address := range osdDumpAddresses(t, ctx, observer) {
@@ -1527,12 +1527,12 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		pc.Objects = []string{header, entry.ObjectName, journalHeader}
 		pc.LockPrimary, pc.AppendPrimary, pc.AppendConnection = headerRoute.Primary, targetRoute.Primary, dialOf[appendConn]
 	}
-	appendRequest := request(targetRoute, classOp("journal", "append", osd.OSDCallWrite, append(rbdLE64(1<<order), rbdJournalBL(entryBytes)...)))
+	appendRequest := request(targetRoute, classOp("journal", "append", osd.CallWrite, append(rbdLE64(1<<order), rbdJournalBL(entryBytes)...)))
 	appendRequest.ModificationTime = now()
 	callCtx, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	type result struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -1566,7 +1566,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		// No frame can be identified. Wait on the state itself: the observer
 		// reads the object's size until it is the earlier size plus the
 		// entry. Any other size, or the end of the caller, fails at once.
-		o, err := osd.OpenOSD(ctx, observer, osd.OSDTarget{ID: targetRoute.Primary, Address: targetRoute.Address})
+		o, err := osd.Open(ctx, observer, osd.Target{ID: targetRoute.Primary, Address: targetRoute.Address})
 		if err != nil {
 			t.Fatal("observer explicit OSD connection", err)
 		}
@@ -1581,7 +1581,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 				t.Fatal("the append was not applied", ctx.Err())
 			case <-time.After(20 * time.Millisecond):
 			}
-			stat, err := o.Request(ctx, request(targetRoute, osd.OSDOperation{Code: osd.OSDStat}))
+			stat, err := o.Request(ctx, request(targetRoute, osd.Operation{Code: osd.Stat}))
 			polls++
 			if err != nil || len(stat.Operations) != 1 || len(stat.Operations[0].Data) < 8 {
 				t.Fatal("observer size read", err)
@@ -1725,13 +1725,13 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		// changes nothing the earlier stages judged.
 		ol := record.OwnerLoss
 		hr := route(t, header)
-		oc, err := osd.OpenOSD(ctx, observer, osd.OSDTarget{ID: hr.Primary, Address: hr.Address})
+		oc, err := osd.Open(ctx, observer, osd.Target{ID: hr.Primary, Address: hr.Address})
 		if err != nil {
 			t.Fatal("observer header connection", err)
 		}
 		observerWatch := request(hr)
 		observerWatch.Operations = nil
-		ow, _, err := oc.WatchObject(ctx, observerWatch, osd.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
+		ow, _, err := oc.WatchObject(ctx, observerWatch, osd.WatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
 		if err != nil {
 			t.Fatal("observer header watch", err)
 		}
@@ -1834,7 +1834,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		t.Fatal("subject image header watch reconnect", err)
 	}
 	done("watch_reconnected")
-	r = send(t, nil, gid, "lock_get_info_after", header, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput()))
+	r = send(t, nil, gid, "lock_get_info_after", header, classOp("lock", "get_info", osd.CallRead, rbdLockGetInfoInput()))
 	if info, err = decodeRBDLockInfo(r.Operations[0].Data); err != nil || len(info.Lockers) != 1 || info.Lockers[0].NameNumber != int64(gid) || info.Lockers[0].Cookie != lockCookie {
 		t.Fatal("the subject lost the image's exclusive lock", info, err)
 	}
@@ -1843,7 +1843,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		// lock.lock, and the watch record that of the connection that
 		// registered it: reattaching the watch does not rewrite it.
 		pc.LockerAddress = fmt.Sprintf("%s/%d", info.Lockers[0].Address.Endpoint, info.Lockers[0].Address.Nonce)
-		listed := send(t, nil, gid, "list_watchers_after", header, osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}})
+		listed := send(t, nil, gid, "list_watchers_after", header, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
 		for _, watcher := range listed.Operations[0].Watchers {
 			if uint64(watcher.NameNumber) == gid && watcher.Cookie == cookie {
 				pc.WatcherAddress = fmt.Sprintf("%s/%d", watcher.Address.Endpoint, watcher.Address.Nonce)
@@ -1855,7 +1855,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		// back is recorded before it is judged, and nothing follows an
 		// answer that is not a known 0.
 		version := func(label string) uint64 {
-			return send(t, nil, gid, label, entry.ObjectName, osd.OSDOperation{Code: osd.OSDStat}).UserVersion
+			return send(t, nil, gid, label, entry.ObjectName, osd.Operation{Code: osd.Stat}).UserVersion
 		}
 		pc.VersionBefore = version("append_version_before")
 		newRoute := route(t, entry.ObjectName)
@@ -1869,7 +1869,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		class, detail := rbdMutationOutcome(reply, err)
 		pc.Resubmission = &rbdJournalResubmission{CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown), Error: detail, Primary: newRoute.Primary, RetryAttempt: retry.RetryAttempt,
 			Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyCode: reply.Code, ReplyRetryAttempt: reply.RetryAttempt, ReplyMapEpoch: reply.MapEpoch,
-			OnDisk: reply.Flags&osd.OSDReplyOnDisk != 0, UserVersion: reply.UserVersion, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+			OnDisk: reply.Flags&osd.ReplyOnDisk != 0, UserVersion: reply.UserVersion, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 		if err != nil || reply.Code != 0 {
 			t.Fatal("the resubmitted append was not answered with a known 0; nothing is sent again", reply.Code, err)
 		}
@@ -1878,7 +1878,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		native(t, "observe-resubmitted")
 		judge(t, "observe-resubmitted")
 	}
-	send(t, nil, gid, "lock_unlock", header, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(lockCookie)))
+	send(t, nil, gid, "lock_unlock", header, classOp("lock", "unlock", osd.CallWrite, rbdLockUnlockInput(lockCookie)))
 	unlocked = true
 	done("unlock")
 	reply, err = w2.Unwatch(ctx, headerRoute.Epoch)

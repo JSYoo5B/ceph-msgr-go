@@ -35,9 +35,9 @@ func osdValidationFixture(t *testing.T, name string) message.Message {
 	return m
 }
 
-func osdValidationRequest() OSDRequest {
-	return OSDRequest{MapEpoch: 11, Object: OSDObject{Pool: 7, Name: "osd-codec", Key: "route-key", Namespace: "tenant", Hash: 0},
-		Operations: []OSDOperation{{Code: OSDStat}, {Code: OSDRead, Offset: 2, Length: 4}}}
+func osdValidationRequest() Request {
+	return Request{MapEpoch: 11, Object: Object{Pool: 7, Name: "osd-codec", Key: "route-key", Namespace: "tenant", Hash: 0},
+		Operations: []Operation{{Code: Stat}, {Code: Read, Offset: 2, Length: 4}}}
 }
 
 func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
@@ -56,11 +56,11 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 		}},
 		{name: "failed original read length", fixture: "reply-v6-enoent", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint64(m.Front[114:122], 4)
-		}, want: &OSDError{Code: -2}},
+		}, want: &Error{Code: -2}},
 		{name: "unexecuted stat in failed vector", fixture: "reply-v6-enoent", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint32(m.Front[142:146], 0)
-		}, want: &OSDError{Code: -2}},
-		{name: "redirect retains identity", fixture: "reply-v6-redirect", want: ErrOSDRedirect},
+		}, want: &Error{Code: -2}},
+		{name: "redirect retains identity", fixture: "reply-v6-redirect", want: ErrRedirect},
 		{name: "redirect wrong object", fixture: "reply-v6-redirect", edit: func(m *message.Message) { m.Front[4] ^= 1 }, invalid: true},
 		{name: "redirect wrong pool", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[14:22], 8) }, invalid: true},
 		{name: "redirect wrong raw hash", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[22:26], 1) }, invalid: true},
@@ -71,7 +71,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			m.Front = append(front, m.Front[150:]...)
 			binary.LittleEndian.PutUint32(m.Front[58:62], 1)
 		}, invalid: true},
-		{name: "redirect wrong opcode", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[100:102], uint16(OSDStat)) }, invalid: true},
+		{name: "redirect wrong opcode", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[100:102], uint16(Stat)) }, invalid: true},
 		{name: "read wrong offset", fixture: "reply-v6-success", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[106:114], 3) }, invalid: true},
 		{name: "read length too large", fixture: "reply-v6-success", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[114:122], 5) }, invalid: true},
 		{name: "read data too large", fixture: "reply-v6-success", edit: func(m *message.Message) {
@@ -86,7 +86,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
-			o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			type result struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			resultCh := make(chan result, 1)
@@ -115,7 +115,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			}
 			if tc.invalid {
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.Is(got.err, ErrOSDRedirect) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.Is(got.err, ErrRedirect) {
 					t.Fatal("invalid reply accepted as completed result", got.err)
 				}
 				if o.session.Err() == nil {
@@ -125,8 +125,8 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 				if got.err != nil {
 					t.Fatal(got.err)
 				}
-			} else if expected, ok := tc.want.(*OSDError); ok {
-				var actual *OSDError
+			} else if expected, ok := tc.want.(*Error); ok {
+				var actual *Error
 				if !errors.As(got.err, &actual) || actual.Code != expected.Code {
 					t.Fatal("OSD error code was discarded", got.err)
 				}

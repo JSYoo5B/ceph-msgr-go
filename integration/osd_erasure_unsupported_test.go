@@ -47,65 +47,65 @@ type nativeOpReceipt struct {
 // ecOp is one operation in both forms: the Go operation and the native
 // write-op action of mode nativeop that sends the same operation.
 type ecOp struct {
-	op     osd.OSDOperation
+	op     osd.Operation
 	native map[string]any
 	// echo is the opcode the OSD echoes when it differs from the one sent:
 	// a ZERO that reaches the object's end is executed, and echoed, as a
 	// TRUNCATE (pinned PrimaryLogPG::do_osd_ops, "munge ZERO -> TRUNCATE").
-	echo osd.OSDOpcode
+	echo osd.Opcode
 }
 
 func ecWriteFull(data []byte) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data}, native: map[string]any{"op": "writefull", "data": b64(data)}}
+	return ecOp{op: osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data}, native: map[string]any{"op": "writefull", "data": b64(data)}}
 }
 
 func ecWrite(offset uint64, data []byte) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: uint64(len(data)), Data: data}, native: map[string]any{"op": "write", "offset": offset, "data": b64(data)}}
+	return ecOp{op: osd.Operation{Code: osd.Write, Offset: offset, Length: uint64(len(data)), Data: data}, native: map[string]any{"op": "write", "offset": offset, "data": b64(data)}}
 }
 
 func ecAppend(data []byte) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(data)), Data: data}, native: map[string]any{"op": "append", "data": b64(data)}}
+	return ecOp{op: osd.Operation{Code: osd.Append, Length: uint64(len(data)), Data: data}, native: map[string]any{"op": "append", "data": b64(data)}}
 }
 
 func ecZero(offset, length uint64) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDZero, Offset: offset, Length: length}, native: map[string]any{"op": "zero", "offset": offset, "length": length}}
+	return ecOp{op: osd.Operation{Code: osd.Zero, Offset: offset, Length: length}, native: map[string]any{"op": "zero", "offset": offset, "length": length}}
 }
 
 func ecTruncate(offset uint64) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDTruncate, Offset: offset}, native: map[string]any{"op": "truncate", "offset": offset}}
+	return ecOp{op: osd.Operation{Code: osd.Truncate, Offset: offset}, native: map[string]any{"op": "truncate", "offset": offset}}
 }
 
 func ecSetXattr(name string, value []byte) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: value},
+	return ecOp{op: osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value},
 		native: map[string]any{"op": "setxattr", "name": b64([]byte(name)), "value": b64(value)}}
 }
 
 func ecDelete() ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDDelete}, native: map[string]any{"op": "delete"}}
+	return ecOp{op: osd.Operation{Code: osd.Delete}, native: map[string]any{"op": "delete"}}
 }
 
 func ecOmapSet(key string, value []byte) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: key, Value: value}}}},
+	return ecOp{op: osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: key, Value: value}}}},
 		native: map[string]any{"op": "set", "entries": []map[string]string{{"key": b64([]byte(key)), "value": b64(value)}}}}
 }
 
 func ecOmapRemove(key string) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDRemoveOmapKeys, Omap: osd.OSDOmapInput{Keys: []string{key}}},
+	return ecOp{op: osd.Operation{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{key}}},
 		native: map[string]any{"op": "remove", "keys": []string{b64([]byte(key))}}}
 }
 
 func ecOmapClear() ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDClearOmap}, native: map[string]any{"op": "clear"}}
+	return ecOp{op: osd.Operation{Code: osd.ClearOmap}, native: map[string]any{"op": "clear"}}
 }
 
 func ecOmapRemoveRange(begin, end string) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDRemoveOmapKeyRange, Omap: osd.OSDOmapInput{RangeBegin: begin, RangeEnd: end}},
+	return ecOp{op: osd.Operation{Code: osd.RemoveOmapKeyRange, Omap: osd.OmapInput{RangeBegin: begin, RangeEnd: end}},
 		native: map[string]any{"op": "rmrange", "begin": b64([]byte(begin)), "end": b64([]byte(end))}}
 }
 
 // ecCallWrite is a write-mode CALL without input.
 func ecCallWrite(class, method string) ecOp {
-	return ecOp{op: osd.OSDOperation{Code: osd.OSDCall, Class: osd.OSDClassInput{Class: class, Method: method, Mode: osd.OSDCallWrite, MaxOutputBytes: 64}},
+	return ecOp{op: osd.Operation{Code: osd.Call, Class: osd.ClassInput{Class: class, Method: method, Mode: osd.CallWrite, MaxOutputBytes: 64}},
 		native: map[string]any{"op": "call", "class": class, "method": method, "input": ""}}
 }
 
@@ -137,8 +137,8 @@ func sameNativeHead(a, b nativeXattrSnapshot) bool {
 // every operation echoed in order, the failing one with the code, the others
 // with result 0, and no output (pinned PrimaryLogPG::do_osd_ops stops at the
 // first failing operation and records its result on it).
-func judgeRefusedVector(ops []ecOp, failing int, code int32, reply osd.OSDReply, err error) error {
-	var server *osd.OSDError
+func judgeRefusedVector(ops []ecOp, failing int, code int32, reply osd.Reply, err error) error {
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	if errors.As(err, &unknown) {
 		return fmt.Errorf("the outcome is unknown, not a signed refusal: %v", err)
@@ -168,13 +168,13 @@ func judgeRefusedVector(ops []ecOp, failing int, code int32, reply osd.OSDReply,
 	return nil
 }
 
-func ecRequest(route osdFixtureOracle, seconds uint32, ops []ecOp) osd.OSDRequest {
-	list := make([]osd.OSDOperation, len(ops))
+func ecRequest(route osdFixtureOracle, seconds uint32, ops []ecOp) osd.Request {
+	list := make([]osd.Operation, len(ops))
 	for i, op := range ops {
 		list[i] = op.op
 	}
 	r := replicatedPGRequest(route, list...)
-	r.ModificationTime = osd.OSDTime{Seconds: seconds}
+	r.ModificationTime = osd.Time{Seconds: seconds}
 	return r
 }
 
@@ -299,8 +299,8 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 	gone := poolPlace(t, ctx, 1, absent, "")
 	facts.checkPlacement(t, gone)
 	upFrom := erasureOSDUpFrom(t, ctx, c)
-	connections := map[int32]*osd.OSDConnection{}
-	connection := func(r osdFixtureOracle) *osd.OSDConnection {
+	connections := map[int32]*osd.Connection{}
+	connection := func(r osdFixtureOracle) *osd.Connection {
 		if connections[r.ID] == nil {
 			connections[r.ID] = mutationConnection(t, c, ctx, r)
 			t.Cleanup(func() { connections[r.ID].Close() })
@@ -318,7 +318,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		tool, value string
 	}{
 		{name: "omap-set", object: object, ops: []ecOp{ecOmapSet("k", []byte("v"))}},
-		{name: "omap-set-header", object: object, ops: []ecOp{{op: osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte("hdr")}}}}, tool: "setomapheader", value: "hdr"},
+		{name: "omap-set-header", object: object, ops: []ecOp{{op: osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("hdr")}}}}, tool: "setomapheader", value: "hdr"},
 		{name: "omap-clear", object: object, ops: []ecOp{ecOmapClear()}},
 		{name: "omap-remove-keys", object: object, ops: []ecOp{ecOmapRemove("k")}},
 		{name: "omap-remove-range", object: object, ops: []ecOp{ecOmapRemoveRange("a", "z")}},
@@ -370,7 +370,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 	}
 	t.Run("mapext", func(t *testing.T) {
 		before := poolObserve(t, ctx, 1, object, "", "")
-		ops := []ecOp{{op: osd.OSDOperation{Code: osd.OSDMapExt, Length: uint64(len(data)), MapExt: osd.OSDMapExtInput{MaxOutputBytes: 4096}}}}
+		ops := []ecOp{{op: osd.Operation{Code: osd.MapExt, Length: uint64(len(data)), MapExt: osd.MapExtInput{MaxOutputBytes: 4096}}}}
 		reply, err := connection(route).Request(ctx, replicatedPGRequest(route, ops[0].op))
 		if err := judgeRefusedVector(ops, 0, -95, reply, err); err != nil {
 			t.Fatal("Go:", err)
@@ -383,7 +383,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 	})
 	t.Run("replica-directed-reads-not-sent", func(t *testing.T) {
 		o := connection(route)
-		read := osd.OSDOperation{Code: osd.OSDRead, Length: 64}
+		read := osd.Operation{Code: osd.Read, Length: 64}
 		first, err := o.Request(ctx, replicatedPGRequest(route, read))
 		if err != nil || !bytes.Equal(first.Operations[0].Data, data[:64]) {
 			t.Fatal("plain read at the primary", err)
@@ -399,13 +399,13 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		// that sent one would fail here before any reaches another shard.
 		for _, tc := range []struct {
 			name              string
-			on                *osd.OSDConnection
+			on                *osd.Connection
 			route             osdFixtureOracle
-			op                osd.OSDOperation
+			op                osd.Operation
 			balance, localize bool
 		}{
 			{"balance read at the primary", o, route, read, true, false},
-			{"localize stat at the primary", o, route, osd.OSDOperation{Code: osd.OSDStat}, false, true},
+			{"localize stat at the primary", o, route, osd.Operation{Code: osd.Stat}, false, true},
 			{"both flags at the primary", o, route, read, true, true},
 			{"balance read at another shard's OSD", away, elsewhere, read, true, false},
 			{"localize read at another shard's OSD", away, elsewhere, read, false, true},
@@ -414,9 +414,9 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 			r.Placement.Primary = route.ID
 			r.BalanceReads, r.LocalizeReads = tc.balance, tc.localize
 			reply, err := tc.on.Request(ctx, r)
-			var server *osd.OSDError
+			var server *osd.Error
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.Is(err, osd.ErrUnsupportedOSDOperation) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.OSDSubmission{}) || reply.Transaction != 0 {
+			if !errors.Is(err, osd.ErrUnsupportedOperation) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
 				t.Fatalf("%s: an erasure-coded replica-directed read was transmitted: submission %+v, error %v", tc.name, reply.Submission, err)
 			}
 		}

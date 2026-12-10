@@ -16,7 +16,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,35 +28,35 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		default:
 		}
 	}()
-	hint := OSDOperation{Code: OSDSetAllocHint, Flags: OSDFailOK, AllocHint: OSDAllocHint{ExpectedObjectSize: 4 << 20, ExpectedWriteSize: 64 << 10, Flags: OSDAllocHintSequentialWrite | OSDAllocHintCompressible}}
-	request := func(ops ...OSDOperation) OSDRequest {
+	hint := Operation{Code: SetAllocHint, Flags: FailOK, AllocHint: AllocHint{ExpectedObjectSize: 4 << 20, ExpectedWriteSize: 64 << 10, Flags: AllocHintSequentialWrite | AllocHintCompressible}}
+	request := func(ops ...Operation) Request {
 		r := osdValidationRequest()
-		r.ModificationTime, r.Operations = OSDTime{Seconds: 1}, ops
+		r.ModificationTime, r.Operations = Time{Seconds: 1}, ops
 		return r
 	}
 	for _, tc := range []struct {
 		name string
-		op   OSDOperation
+		op   Operation
 		want error
 	}{
-		{"unknown hint flag", OSDOperation{Code: OSDSetAllocHint, AllocHint: OSDAllocHint{Flags: 1 << 11}}, osdproto.ErrRequest},
-		{"hint with data", OSDOperation{Code: OSDSetAllocHint, Data: []byte{1}}, osdproto.ErrRequest},
-		{"hint on another opcode", OSDOperation{Code: OSDStat, AllocHint: OSDAllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
-		{"exclusive hint", OSDOperation{Code: OSDSetAllocHint, Flags: OSDExclusiveCreate}, ErrUnsupportedOSDOperation},
+		{"unknown hint flag", Operation{Code: SetAllocHint, AllocHint: AllocHint{Flags: 1 << 11}}, osdproto.ErrRequest},
+		{"hint with data", Operation{Code: SetAllocHint, Data: []byte{1}}, osdproto.ErrRequest},
+		{"hint on another opcode", Operation{Code: Stat, AllocHint: AllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
+		{"exclusive hint", Operation{Code: SetAllocHint, Flags: ExclusiveCreate}, ErrUnsupportedOperation},
 	} {
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.op))
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 	}
 	type response struct {
-		reply OSDReply
+		reply Reply
 		err   error
 	}
 	for _, tc := range []struct {
 		name    string
-		echo    OSDAllocHint
+		echo    AllocHint
 		result  int32
 		code    int32
 		flags   uint64
@@ -64,11 +64,11 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	}{
 		{name: "hint commits", echo: hint.AllocHint, flags: uint64(osdproto.FlagOnDisk | osdproto.FlagAck)},
 		{name: "FAILOK refusal retained", echo: hint.AllocHint, result: -95, flags: uint64(osdproto.FlagOnDisk | osdproto.FlagAck)},
-		{name: "hint echo changed", echo: OSDAllocHint{ExpectedObjectSize: 1}, flags: uint64(osdproto.FlagOnDisk), invalid: true},
+		{name: "hint echo changed", echo: AllocHint{ExpectedObjectSize: 1}, flags: uint64(osdproto.FlagOnDisk), invalid: true},
 		{name: "commit without ONDISK", echo: hint.AllocHint, flags: uint64(osdproto.FlagAck), invalid: true},
 	} {
 		c, peers, _ := osdTestClient(t)
-		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		// alloc_hint fields there: expected sizes, then flags in the next u64.
 		replyOp := hint
 		replyOp.Offset, replyOp.Length = tc.echo.ExpectedObjectSize, tc.echo.ExpectedWriteSize
-		reply := osdXattrSyntheticReply(t, []OSDOperation{replyOp}, [][]byte{nil}, []int32{tc.result}, tc.code, tc.flags)
+		reply := osdXattrSyntheticReply(t, []Operation{replyOp}, [][]byte{nil}, []int32{tc.result}, tc.code, tc.flags)
 		binary.LittleEndian.PutUint32(reply.Front[62+6+16:], uint32(tc.echo.Flags))
 		reply.Transaction = m.Transaction
 		_ = osdMapsWrite(peer, reply)

@@ -118,7 +118,7 @@ func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 				}
 				t.Logf("restart cleanup: daemons=%t bounds=%t pools=%t", recovered, checkpoint.boundsRestored, checkpoint.poolsRemoved)
 			})
-			checkpoint.run = func(r *dupHistoryRun, sourceConn *osd.OSDConnection, base osdFixtureOracle, before shardHistorySnapshot, targets []pgHistoryTarget, phase bool) bool {
+			checkpoint.run = func(r *dupHistoryRun, sourceConn *osd.Connection, base osdFixtureOracle, before shardHistorySnapshot, targets []pgHistoryTarget, phase bool) bool {
 				if phase != evicted {
 					return false
 				}
@@ -221,7 +221,7 @@ func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 					}
 					route := poolPlace(t, r.ctx, o.slot, o.name, "")
 					conn := mutationConnection(t, r.c, r.ctx, route)
-					reply, err := conn.Request(r.ctx, r.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(native.Data))}))
+					reply, err := conn.Request(r.ctx, r.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(native.Data))}))
 					conn.Close()
 					if err != nil || reply.Code != 0 || reply.UserVersion != native.Version || len(reply.Operations) != 1 || !slices.Equal(reply.Operations[0].Data, native.Data) {
 						t.Fatal("fresh Go read differs from native", o.name, err)

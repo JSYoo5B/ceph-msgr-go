@@ -15,25 +15,25 @@ import (
 
 func TestOSDWatcherLocalRejectionNeverSends(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	for _, edit := range []func(*OSDRequest){
-		func(r *OSDRequest) { r.Operations[0].ListWatchers.MaxOutputBytes = 0 },
-		func(r *OSDRequest) { r.Operations[0].Flags = OSDFailOK },
-		func(r *OSDRequest) { r.ReadSnapshot = 4 },
-		func(r *OSDRequest) { r.SnapContext = OSDSnapContext{Sequence: 4} },
-		func(r *OSDRequest) { r.Operations = append(r.Operations, OSDOperation{Code: OSDStat}) },
+	for _, edit := range []func(*Request){
+		func(r *Request) { r.Operations[0].ListWatchers.MaxOutputBytes = 0 },
+		func(r *Request) { r.Operations[0].Flags = FailOK },
+		func(r *Request) { r.ReadSnapshot = 4 },
+		func(r *Request) { r.SnapContext = SnapContext{Sequence: 4} },
+		func(r *Request) { r.Operations = append(r.Operations, Operation{Code: Stat}) },
 	} {
 		input := osdValidationRequest()
-		input.ModificationTime = OSDTime{}
-		input.Operations = []OSDOperation{{Code: OSDListWatchers, ListWatchers: OSDListWatchersInput{MaxOutputBytes: 512}}}
+		input.ModificationTime = Time{}
+		input.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}
 		edit(&input)
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+		if err == nil || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid watcher request submitted", err)
 		}
 		select {
@@ -65,26 +65,26 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			data := watcherTestData()
 			input := osdValidationRequest()
-			input.ModificationTime = OSDTime{}
-			input.Operations = []OSDOperation{{Code: OSDListWatchers, ListWatchers: OSDListWatchersInput{MaxOutputBytes: 512}}}
+			input.ModificationTime = Time{}
+			input.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}
 			if kind == "budget" {
 				input.Operations[0].ListWatchers.MaxOutputBytes = 10
 			}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
 			go func() { r, e := o.Request(ctx, input); done <- response{r, e} }()
 			request := peer.next(t)
-			op := OSDOperation{Code: OSDListWatchers}
+			op := Operation{Code: ListWatchers}
 			code := int32(0)
 			if kind == "malformed" {
 				data = data[:len(data)-1]
@@ -96,7 +96,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 				data = nil
 				code = -13
 			}
-			reply := osdXattrSyntheticReply(t, []OSDOperation{op}, [][]byte{data}, []int32{code}, code, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
+			reply := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{code}, code, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
 			reply.Transaction = request.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
@@ -110,7 +110,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 					t.Fatal("watcher metadata lost", w)
 				}
 			case "refusal":
-				var server *OSDError
+				var server *Error
 				if !errors.As(got.err, &server) || server.Code != -13 {
 					t.Fatal(got.err)
 				}
@@ -146,14 +146,14 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11, Object: OSDObject{Pool: 7, Name: "watchers-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []OSDOperation{{Code: OSDListWatchers, ListWatchers: OSDListWatchersInput{MaxOutputBytes: 512}}}}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11, Object: Object{Pool: 7, Name: "watchers-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344}, Operations: []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}}
 			type response struct {
-				r OSDReply
+				r Reply
 				e error
 			}
 			done := make(chan response, 1)
@@ -167,7 +167,7 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			reply := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
-			var server *OSDError
+			var server *Error
 			if name == "enoent" || name == "eacces" {
 				code := int32(-2)
 				if name == "eacces" {
@@ -195,16 +195,16 @@ func TestOSDWatcherPendingCancellationAndCloseDoNotReplay(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
-			input.ModificationTime = OSDTime{}
-			input.Operations = []OSDOperation{{Code: OSDListWatchers, ListWatchers: OSDListWatchersInput{MaxOutputBytes: 512}}}
+			input.ModificationTime = Time{}
+			input.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 512}}}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)

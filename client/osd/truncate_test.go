@@ -15,32 +15,32 @@ import (
 
 func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 	data := bytes.Repeat([]byte{7}, 1000)
-	write := OSDOperation{Code: OSDWrite, Offset: 17000, Length: 1000, Data: data, TruncateSize: 280000, TruncateSequence: 1}
+	write := Operation{Code: Write, Offset: 17000, Length: 1000, Data: data, TruncateSize: 280000, TruncateSequence: 1}
 	for _, tc := range []struct {
 		name    string
-		echo    OSDOperation
+		echo    Operation
 		invalid bool
 	}{
-		{name: "old write trimmed at the object size", echo: func() OSDOperation { e := write; e.Length = 856; return e }()},
-		{name: "old write trimmed to nothing", echo: func() OSDOperation { e := write; e.Length = 0; return e }()},
+		{name: "old write trimmed at the object size", echo: func() Operation { e := write; e.Length = 856; return e }()},
+		{name: "old write trimmed to nothing", echo: func() Operation { e := write; e.Length = 0; return e }()},
 		{name: "full write", echo: write},
-		{name: "truncate fields not echoed", echo: func() OSDOperation { e := write; e.TruncateSequence = 2; return e }(), invalid: true},
-		{name: "write extended", echo: func() OSDOperation { e := write; e.Length = 1001; return e }(), invalid: true},
+		{name: "truncate fields not echoed", echo: func() Operation { e := write; e.TruncateSequence = 2; return e }(), invalid: true},
+		{name: "write extended", echo: func() Operation { e := write; e.Length = 1001; return e }(), invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := osdValidationRequest()
-			input.Operations = []OSDOperation{write}
-			input.ModificationTime = OSDTime{Seconds: 1700000000}
+			input.Operations = []Operation{write}
+			input.ModificationTime = Time{Seconds: 1700000000}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
@@ -50,7 +50,7 @@ func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 			if !bytes.Contains(m.Front, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(nil, 17000), 1000), 280000), 1)) {
 				t.Fatal("request did not carry the truncate fields")
 			}
-			reply := osdXattrSyntheticReply(t, []OSDOperation{tc.echo}, [][]byte{nil}, []int32{0}, 0, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
+			reply := osdXattrSyntheticReply(t, []Operation{tc.echo}, [][]byte{nil}, []int32{0}, 0, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
 			reply.Transaction = m.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done

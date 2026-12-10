@@ -6,17 +6,17 @@
 // management policy. See README.md for the current verification status.
 //
 // The functions of this package take the control.Client that owns the
-// connection: OpenOSD, OpenMDS, WatchOSDMaps, RequestOSDMaps, WatchFSMapUser,
+// connection: osd.Open, OpenMDS, osd.WatchMaps, osd.RequestMaps, WatchFSMapUser,
 // WatchMDSMaps and MDSClientFeatures. The context that opens an OSD, MDS or
 // MDS session handle bounds only that setup; the handle lives until its own
 // Close, control.Client.Close or a terminal failure it reports. Any other
 // context bounds only the call that receives it, with one exception: the
-// context of a map watch (WatchOSDMaps, WatchFSMapUser, WatchMDSMaps) also
-// bounds the returned MON subscription stream. OSDConnection.WatchObject and
+// context of a map watch (osd.WatchMaps, WatchFSMapUser, WatchMDSMaps) also
+// bounds the returned MON subscription stream. osd.Connection.WatchObject and
 // NotifyObject use their context for registration only; canceling it
 // afterwards changes neither the handle nor the remote registration. Closing
 // the stream or the OSD connection ends local delivery only and sends no
-// UNWATCH. Only a successful OSDWatch.Unwatch confirms that the OSD removed a
+// UNWATCH. Only a successful osd.Watch.Unwatch confirms that the OSD removed a
 // watch: one that returns a messenger.OutcomeUnknownError may have removed it,
 // and a watch whose connection ends without Unwatch can still expire on the
 // OSD after its timeout. A closed stream keeps an earlier terminal cause, such

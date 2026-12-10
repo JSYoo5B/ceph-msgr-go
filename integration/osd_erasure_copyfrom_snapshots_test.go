@@ -122,7 +122,7 @@ func copyErasureSnapshotChange(t *testing.T, ctx context.Context, pools ownedPoo
 	for i := range data {
 		data[i] = byte(i*59 + i>>8 + 29)
 	}
-	write := r.writeSourceHead("source write", 1700009900, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009900, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -326,7 +326,7 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 	for i := range data {
 		data[i] = byte(i*61 + i>>8 + 31)
 	}
-	write := r.writeSourceHead("source write", 1700010000, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700010000, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -334,9 +334,9 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 	receipt.SourceBytes, receipt.CopiedUser, receipt.Cursors = len(data), copied.Version, []int{0, 0}
 	sourceKeys := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}}
 	snapshot := cell.source == "snapshot-head-change"
-	var snapc osd.OSDSnapContext
+	var snapc osd.SnapContext
 	if snapshot {
-		var cloning osd.OSDReply
+		var cloning osd.Reply
 		receipt.SnapID, snapc, cloning = r.cloneSource(copied)
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: cloning.Transaction})
 	}
@@ -352,7 +352,7 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 	h := r.holdAtChunk(request, route, src, 2, firstAssert, copied.Version, receipt.Cursors, &receipt.Steps)
 	receipt.BarrierReqid, receipt.HeldChunk, receipt.Temporary = h.op.Reqid, h.read.OSDOps, h.temp
 
-	var changed osd.OSDReply
+	var changed osd.Reply
 	if cell.source != "data" {
 		changed = r.writeSourceHead("head write between chunks", 1700010020, []byte("EC-to-EC source changed between chunks"), []byte{4}, snapc)
 		receipt.MutationUser = changed.UserVersion

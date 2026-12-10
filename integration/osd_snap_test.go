@@ -48,12 +48,12 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	keys := [][]byte{key}
 	seed := &omapWriteSeed{Baseline: v1, Attributes: []nativeXattrEntry{{Name: attr, Value: []byte("a1")}}, Entries: []omapNativeEntry{{Key: key, Value: []byte("o1")}}}
 	type step struct {
-		Name   string        `json:"name"`
-		Go     *osd.OSDReply `json:"go_reply,omitempty"`
-		Native any           `json:"native,omitempty"`
+		Name   string     `json:"name"`
+		Go     *osd.Reply `json:"go_reply,omitempty"`
+		Native any        `json:"native,omitempty"`
 	}
 	var evidence []step
-	record := func(name string, reply *osd.OSDReply, native any) {
+	record := func(name string, reply *osd.Reply, native any) {
 		evidence = append(evidence, step{name, reply, native})
 	}
 	defer func() {
@@ -82,20 +82,20 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	snaps := nativeSnapCreate(t, ctx, base, 2)
 	s1, s2 := snaps[0], snaps[1]
 	above := s2 + 1000 // never allocated by this test; above every snapset seq
-	c1 := osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}}
-	c2 := osd.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}
+	c1 := osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1}}
+	c2 := osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}}
 	native1 := snapOracleContext{Seq: s1, Snaps: []uint64{s1}}
 	native2 := snapOracleContext{Seq: s2, Snaps: []uint64{s2, s1}}
 	t.Logf("allocated self-managed snaps %d and %d", s1, s2)
 
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
 	tick := uint32(0)
-	send := func(name string, object string, exists bool, edit func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDRequest, osd.OSDReply, error) {
+	send := func(name string, object string, exists bool, edit func(*osd.Request), ops ...osd.Operation) (osd.Request, osd.Reply, error) {
 		t.Helper()
 		routing := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": object, "namespace": ""})
 		selected, want := routing.Placement, int32(-2)
@@ -116,24 +116,24 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		record(name, &reply, nil)
 		return request, reply, err
 	}
-	mutate := func(snapc osd.OSDSnapContext, mtime bool) func(*osd.OSDRequest) {
-		return func(r *osd.OSDRequest) {
+	mutate := func(snapc osd.SnapContext, mtime bool) func(*osd.Request) {
+		return func(r *osd.Request) {
 			r.SnapContext = snapc
 			if mtime {
 				tick++
-				r.ModificationTime = osd.OSDTime{Seconds: 1760100000 + tick, Nanoseconds: tick}
+				r.ModificationTime = osd.Time{Seconds: 1760100000 + tick, Nanoseconds: tick}
 			}
 		}
 	}
-	committed := func(name string, reply osd.OSDReply, err error) {
+	committed := func(name string, reply osd.Reply, err error) {
 		t.Helper()
-		if err != nil || reply.Code != 0 || reply.Flags&uint64(osd.OSDReplyOnDisk) == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&uint64(osd.ReplyOnDisk) == 0 {
 			t.Fatalf("%s: Go snapshot mutation not committed: %v code=%d flags=%#x", name, err, reply.Code, reply.Flags)
 		}
 	}
-	refused := func(name string, reply osd.OSDReply, err error, code int32) {
+	refused := func(name string, reply osd.Reply, err error, code int32) {
 		t.Helper()
-		var server *osd.OSDError
+		var server *osd.Error
 		if !errors.As(err, &server) || server.Code != code || reply.Code != code {
 			t.Fatalf("%s: Go result differs: %v code=%d, want %d", name, err, reply.Code, code)
 		}
@@ -154,16 +154,16 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		record(name, nil, read)
 		return read
 	}
-	readOps := []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: 4096},
-		{Code: osd.OSDGetXattrs, Xattr: osd.OSDXattrInput{MaxOutputBytes: 4096}},
-		{Code: osd.OSDGetOmapValues, Omap: osd.OSDOmapInput{MaxEntries: 16, MaxOutputBytes: 4096}}}
+	readOps := []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 4096},
+		{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}},
+		{Code: osd.GetOmapValues, Omap: osd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}}}
 	// goRead reads object at snap with Go and requires the same bytes, stat,
 	// xattrs, OMAP and user version as the native read at that snap. A
 	// whiteout head is absent to native placement but its clones remain.
 	whiteouts := map[string]bool{}
 	goRead := func(name, object string, snap uint64, data []byte, attrValue, omapValue string) {
 		t.Helper()
-		_, reply, err := send(name, object, !whiteouts[object], func(r *osd.OSDRequest) { r.ReadSnapshot = snap }, readOps...)
+		_, reply, err := send(name, object, !whiteouts[object], func(r *osd.Request) { r.ReadSnapshot = snap }, readOps...)
 		if err != nil || reply.Code != 0 {
 			t.Fatalf("%s: Go snapshot read failed: %v", name, err)
 		}
@@ -178,7 +178,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		for name, value := range read.Xattrs() {
 			nativeXattrs[name] = string(value)
 		}
-		goOmap, more := decodeOmapRead(t, osd.OSDGetOmapValues, ops[3].Data)
+		goOmap, more := decodeOmapRead(t, osd.GetOmapValues, ops[3].Data)
 		nativeOmap := read.Omap(t)
 		if read.Aggregate != 0 || !bytes.Equal(ops[1].Data, data) || !bytes.Equal(read.Operations[1].Data, data) ||
 			binary.LittleEndian.Uint64(ops[0].Data) != *stat.Size || int64(binary.LittleEndian.Uint32(ops[0].Data[8:])) != *stat.Seconds || int64(binary.LittleEndian.Uint32(ops[0].Data[12:])) != *stat.Nanos ||
@@ -191,7 +191,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 	// sameListing compares a Go listing with the native CLI listing of the
 	// same object, and with the native CLI listing of its twin.
-	sameListing := func(name string, got osd.OSDSnapshotList, natives ...snapToolResult) {
+	sameListing := func(name string, got osd.SnapshotList, natives ...snapToolResult) {
 		t.Helper()
 		for _, result := range natives {
 			listing := result.listing(t)
@@ -200,7 +200,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			}
 			for i, clone := range got.Clones {
 				n := listing.Clones[i]
-				if n.ID.Head != (clone.ID == osd.OSDHeadSnapshot) || !n.ID.Head && n.ID.ID != clone.ID || n.Size != clone.Size || len(n.Snapshots) != len(clone.Snapshots) || len(n.Overlaps) != len(clone.Overlap) {
+				if n.ID.Head != (clone.ID == osd.HeadSnapshot) || !n.ID.Head && n.ID.ID != clone.ID || n.Size != clone.Size || len(n.Snapshots) != len(clone.Snapshots) || len(n.Overlaps) != len(clone.Overlap) {
 					t.Fatalf("%s: clone %d differs from native: Go %+v native %s", name, i, clone, result.JSON)
 				}
 				for j, snap := range clone.Snapshots {
@@ -216,9 +216,9 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			}
 		}
 	}
-	goList := func(name, object string, exists bool) osd.OSDReply {
+	goList := func(name, object string, exists bool) osd.Reply {
 		t.Helper()
-		_, reply, err := send(name, object, exists, nil, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
+		_, reply, err := send(name, object, exists, nil, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
 		if err != nil {
 			t.Fatalf("%s: Go snapshot listing failed: %v", name, err)
 		}
@@ -238,7 +238,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 
 	t.Run("listing an absent object is ENOENT", func(t *testing.T) {
-		_, reply, err := send("go list absent", absent, false, nil, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
+		_, reply, err := send("go list absent", absent, false, nil, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}})
 		refused("list absent", reply, err, -2)
 		absentListing("native list absent", nativeList("native list absent", absent))
 	})
@@ -246,9 +246,9 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		return
 	}
 
-	v2Ops := []osd.OSDOperation{{Code: osd.OSDWriteFull, Length: uint64(len(v2)), Data: v2},
-		{Code: osd.OSDSetXattr, Data: []byte("a2"), Xattr: osd.OSDXattrInput{Name: string(attr)}},
-		{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: string(key), Value: []byte("o2")}}}}}
+	v2Ops := []osd.Operation{{Code: osd.WriteFull, Length: uint64(len(v2)), Data: v2},
+		{Code: osd.SetXattr, Data: []byte("a2"), Xattr: osd.XattrInput{Name: string(attr)}},
+		{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: string(key), Value: []byte("o2")}}}}}
 	nativeV2 := []snapOracleAction{snapWriteFull(v2), snapSetXattr(attr, []byte("a2")), snapOmapSet(omapNativeEntry{Key: key, Value: []byte("o2")})}
 	v3 := append(append(append([]byte{}, v2[:2]...), 'X', 'Y'), v2[4:]...)
 	t.Run("SnapContext writes clone the head like native", func(t *testing.T) {
@@ -262,7 +262,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		if clone.Aggregate != 0 || !bytes.Equal(clone.Operations[1].Data, v1) || clone.ObjectInfo == nil || clone.ObjectInfo.OID.Snap != int64(s1) || clone.ObjectInfo.UserVersion != owned.State.Version {
 			t.Fatal("Go SnapContext write did not clone the v1 head at S1", clone.Aggregate, clone.ObjectInfo)
 		}
-		_, reply, err = send("go partial write under {S2,[S2,S1]}", g, true, mutate(c2, true), osd.OSDOperation{Code: osd.OSDWrite, Offset: 2, Length: 2, Data: []byte("XY")})
+		_, reply, err = send("go partial write under {S2,[S2,S1]}", g, true, mutate(c2, true), osd.Operation{Code: osd.Write, Offset: 2, Length: 2, Data: []byte("XY")})
 		committed("partial write under {S2,[S2,S1]}", reply, err)
 		nativeWrite("native twin v1", twin, snapOracleContext{}, false, 0, snapWriteFull(v1), snapSetXattr(attr, []byte("a1")), snapOmapSet(omapNativeEntry{Key: key, Value: []byte("o1")}))
 		nativeWrite("native twin v2 under {S1,[S1]}", twin, native1, false, 0, nativeV2...)
@@ -286,7 +286,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	t.Run("listing matches native CLI, dencoder and twin", func(t *testing.T) {
 		reply := goList("go list two clones", g, true)
 		got, raw := reply.Operations[0].Snapshots, reply.Operations[0].Data
-		if got.Sequence != s2 || len(got.Clones) != 3 || got.Clones[0].ID != s1 || got.Clones[1].ID != s2 || got.Clones[2].ID != osd.OSDHeadSnapshot ||
+		if got.Sequence != s2 || len(got.Clones) != 3 || got.Clones[0].ID != s1 || got.Clones[1].ID != s2 || got.Clones[2].ID != osd.HeadSnapshot ||
 			!reflect.DeepEqual(got.Clones[1].Snapshots, []uint64{s2}) || got.Clones[2].Size != uint64(len(v3)) {
 			t.Fatalf("Go listing of two clones differs: %+v", got)
 		}
@@ -303,7 +303,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 				overlaps = append(overlaps, [2]uint64{o.Offset, o.Length})
 			}
 			n := d.Clones[i]
-			if n.Head != (clone.ID == osd.OSDHeadSnapshot) || !n.Head && n.ID != clone.ID || n.Size != clone.Size || !reflect.DeepEqual(n.Overlaps, overlaps) || len(n.Snapshots) != len(clone.Snapshots) || len(clone.Snapshots) != 0 && !reflect.DeepEqual(n.Snapshots, clone.Snapshots) {
+			if n.Head != (clone.ID == osd.HeadSnapshot) || !n.Head && n.ID != clone.ID || n.Size != clone.Size || !reflect.DeepEqual(n.Overlaps, overlaps) || len(n.Snapshots) != len(clone.Snapshots) || len(clone.Snapshots) != 0 && !reflect.DeepEqual(n.Snapshots, clone.Snapshots) {
 				t.Fatalf("ceph-dencoder clone %d differs from Go: %+v %s", i, clone, decoded.JSON)
 			}
 		}
@@ -315,11 +315,11 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 
 	t.Run("ORDERSNAP refuses an older SnapContext like native", func(t *testing.T) {
 		before := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: g, InventoryKeys: keys}).State
-		_, reply, err := send("go ordered stale write", g, true, func(r *osd.OSDRequest) {
+		_, reply, err := send("go ordered stale write", g, true, func(r *osd.Request) {
 			mutate(c1, true)(r)
 			r.OrderSnapshots = true
-		}, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 5, Data: []byte("stale")})
-		refused("ordered stale write", reply, err, osd.OSDOldSnapContext)
+		}, osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")})
+		refused("ordered stale write", reply, err, osd.OldSnapContext)
 		after := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: g, InventoryKeys: keys}).State
 		if !reflect.DeepEqual(before, after) || reply.UserVersion != 0 {
 			t.Fatal("refused ORDERSNAP write changed the object or reported a version")
@@ -334,7 +334,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 
 	t.Run("rollback restores a clone like native", func(t *testing.T) {
-		request, reply, err := send("go rollback to S1", g, true, mutate(c2, true), osd.OSDOperation{Code: osd.OSDRollback, Snapshot: s1})
+		request, reply, err := send("go rollback to S1", g, true, mutate(c2, true), osd.Operation{Code: osd.Rollback, Snapshot: s1})
 		committed("rollback to S1", reply, err)
 		if reply.Operations[0].Snapshot != s1 || len(reply.Operations[0].Data) != 0 {
 			t.Fatal("Go rollback echo differs", reply.Operations[0])
@@ -362,7 +362,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 
 	t.Run("rollback without mtime keeps the head mtime", func(t *testing.T) {
 		before := nativeRead("native head before zero-mtime rollback", g, snapOracleHead)
-		_, reply, err := send("go zero-mtime rollback to S1", g, true, mutate(c2, false), osd.OSDOperation{Code: osd.OSDRollback, Snapshot: s1})
+		_, reply, err := send("go zero-mtime rollback to S1", g, true, mutate(c2, false), osd.Operation{Code: osd.Rollback, Snapshot: s1})
 		committed("zero-mtime rollback", reply, err)
 		after := nativeRead("native head after zero-mtime rollback", g, snapOracleHead)
 		if *after.Operations[0].Seconds != *before.Operations[0].Seconds || *after.Operations[0].Nanos != *before.Operations[0].Nanos || after.Version <= before.Version || !bytes.Equal(after.Operations[1].Data, v1) {
@@ -375,7 +375,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 
 	t.Run("rollback above the snapset seq only advances the version", func(t *testing.T) {
 		before := nativeRead("native head before rollback above seq", g, snapOracleHead)
-		_, reply, err := send("go rollback above seq", g, true, mutate(c2, true), osd.OSDOperation{Code: osd.OSDRollback, Snapshot: above})
+		_, reply, err := send("go rollback above seq", g, true, mutate(c2, true), osd.Operation{Code: osd.Rollback, Snapshot: above})
 		committed("rollback above seq", reply, err)
 		after := nativeRead("native head after rollback above seq", g, snapOracleHead)
 		native := nativeSnapRollback(t, ctx, base, twin, keys, above, native2)
@@ -390,7 +390,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 
 	t.Run("delete under SnapContext leaves a listed whiteout", func(t *testing.T) {
-		_, reply, err := send("go delete under {S2,[S2,S1]}", g, true, mutate(c2, true), osd.OSDOperation{Code: osd.OSDDelete})
+		_, reply, err := send("go delete under {S2,[S2,S1]}", g, true, mutate(c2, true), osd.Operation{Code: osd.Delete})
 		committed("delete under snapc", reply, err)
 		whiteouts[g] = true
 		nativeWrite("native twin delete under {S2,[S2,S1]}", twin, native2, false, 0, snapDelete())
@@ -409,7 +409,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 
 	t.Run("rollback of an absent object succeeds without creating it", func(t *testing.T) {
-		_, reply, err := send("go rollback absent", absent, false, mutate(c2, true), osd.OSDOperation{Code: osd.OSDRollback, Snapshot: s1})
+		_, reply, err := send("go rollback absent", absent, false, mutate(c2, true), osd.Operation{Code: osd.Rollback, Snapshot: s1})
 		committed("rollback absent", reply, err)
 		native := nativeSnapRollback(t, ctx, base, absentNative, keys, s1, native2)
 		record("native rollback absent", nil, native)
@@ -425,13 +425,13 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 
 	t.Run("rollback without a covering clone deletes the head", func(t *testing.T) {
-		_, reply, err := send("go create under {S2,[S2,S1]}", b, false, mutate(c2, true), osd.OSDOperation{Code: osd.OSDWriteFull, Length: 2, Data: []byte("b1")})
+		_, reply, err := send("go create under {S2,[S2,S1]}", b, false, mutate(c2, true), osd.Operation{Code: osd.WriteFull, Length: 2, Data: []byte("b1")})
 		committed("create under snapc", reply, err)
 		reply = goList("go list snapset without clones", b, true)
-		if got := reply.Operations[0].Snapshots; got.Sequence != s2 || len(got.Clones) != 1 || got.Clones[0].ID != osd.OSDHeadSnapshot {
+		if got := reply.Operations[0].Snapshots; got.Sequence != s2 || len(got.Clones) != 1 || got.Clones[0].ID != osd.HeadSnapshot {
 			t.Fatalf("new object under a SnapContext has an unexpected snapset: %+v", got)
 		}
-		_, reply, err = send("go rollback without clone", b, true, mutate(c2, true), osd.OSDOperation{Code: osd.OSDRollback, Snapshot: s1})
+		_, reply, err = send("go rollback without clone", b, true, mutate(c2, true), osd.Operation{Code: osd.Rollback, Snapshot: s1})
 		committed("rollback without clone", reply, err)
 		nativeWrite("native create under {S2,[S2,S1]}", bNative, native2, false, 0, snapWriteFull([]byte("b1")))
 		native := nativeSnapRollback(t, ctx, base, bNative, keys, s1, native2)

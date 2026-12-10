@@ -47,19 +47,19 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		}
 		time.Sleep(3 * time.Second)
 	}
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	send := func(timeout time.Duration, object string, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
+	send := func(timeout time.Duration, object string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		route := poolPlace(t, ctx, 1, object, "")
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
 		r := pools.request(route, ops...)
-		r.ModificationTime = osd.OSDTime{Seconds: 1700000800}
+		r.ModificationTime = osd.Time{Seconds: 1700000800}
 		if configure != nil {
 			configure(&r)
 		}
@@ -67,8 +67,8 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		defer stop()
 		return connections[route.ID].Request(callCtx, r)
 	}
-	write := func(data string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: []byte(data)}
+	write := func(data string) osd.Operation {
+		return osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: []byte(data)}
 	}
 	t.Run("plain write is never answered", func(t *testing.T) {
 		_, err := send(5*time.Second, "full-plain", nil, write("plain"))
@@ -81,8 +81,8 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		}
 	})
 	t.Run("FULL_TRY gets the quota refusal", func(t *testing.T) {
-		_, err := send(20*time.Second, "full-try", func(r *osd.OSDRequest) { r.FullTry = true }, write("try"))
-		var server *osd.OSDError
+		_, err := send(20*time.Second, "full-try", func(r *osd.Request) { r.FullTry = true }, write("try"))
+		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -122 {
 			t.Fatal("expected a known -EDQUOT", err)
@@ -92,15 +92,15 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		}
 	})
 	t.Run("FULL_FORCE writes and deletes despite the flag", func(t *testing.T) {
-		reply, err := send(20*time.Second, "full-force", func(r *osd.OSDRequest) { r.FullForce = true }, write("forced"))
-		if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		reply, err := send(20*time.Second, "full-force", func(r *osd.Request) { r.FullForce = true }, write("forced"))
+		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("forced write", err)
 		}
 		if state := poolObserve(t, ctx, 1, "full-force", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced")) || reply.UserVersion != state.Version {
 			t.Fatal("native object differs after the forced write", state.Code)
 		}
-		reply, err = send(20*time.Second, "full-a", func(r *osd.OSDRequest) { r.FullForce = true }, osd.OSDOperation{Code: osd.OSDDelete})
-		if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		reply, err = send(20*time.Second, "full-a", func(r *osd.Request) { r.FullForce = true }, osd.Operation{Code: osd.Delete})
+		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("forced delete", err)
 		}
 		if state := poolObserve(t, ctx, 1, "full-a", "", ""); state.Code != -2 {
@@ -111,19 +111,19 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 		route := poolPlace(t, ctx, 1, "full-b", "")
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		for _, edit := range []func(*osd.OSDRequest){
-			func(r *osd.OSDRequest) { r.FullTry, r.FullForce = true, true },
+		for _, edit := range []func(*osd.Request){
+			func(r *osd.Request) { r.FullTry, r.FullForce = true, true },
 		} {
 			r := pools.request(route, write("x"))
-			r.ModificationTime = osd.OSDTime{Seconds: 1700000801}
+			r.ModificationTime = osd.Time{Seconds: 1700000801}
 			edit(&r)
-			if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (osd.OSDSubmission{}) {
+			if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (osd.Submission{}) {
 				t.Fatal("conflicting full flags were submitted", err)
 			}
 		}
-		read := pools.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: 4})
+		read := pools.request(route, osd.Operation{Code: osd.Read, Length: 4})
 		read.FullTry = true
-		if reply, err := o.Request(ctx, read); err == nil || reply.Submission != (osd.OSDSubmission{}) {
+		if reply, err := o.Request(ctx, read); err == nil || reply.Submission != (osd.Submission{}) {
 			t.Fatal("a read vector carried a full flag", err)
 		}
 	})
@@ -211,20 +211,20 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 	if hasPoolFlag(full.OwnedFlags["1"], "full_quota") {
 		t.Fatal("OSD fullness was reported as a quota")
 	}
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	send := func(timeout time.Duration, object string, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
+	send := func(timeout time.Duration, object string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		route := poolPlace(t, ctx, 1, object, "")
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
 		r := pools.request(route, ops...)
-		if ops[0].Code != osd.OSDRead {
-			r.ModificationTime = osd.OSDTime{Seconds: 1700000900}
+		if ops[0].Code != osd.Read {
+			r.ModificationTime = osd.Time{Seconds: 1700000900}
 		}
 		if configure != nil {
 			configure(&r)
@@ -233,8 +233,8 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 		defer stop()
 		return connections[route.ID].Request(callCtx, r)
 	}
-	write := func(data string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: []byte(data)}
+	write := func(data string) osd.Operation {
+		return osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: []byte(data)}
 	}
 
 	_, err := send(5*time.Second, "ratio-plain", nil, write("plain"))
@@ -245,22 +245,22 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 	if state := poolObserve(t, ctx, 1, "ratio-plain", "", ""); state.Code != -2 {
 		t.Fatal("the dropped write created an object", state.Code)
 	}
-	_, err = send(20*time.Second, "ratio-try", func(r *osd.OSDRequest) { r.FullTry = true }, write("try"))
-	var server *osd.OSDError
+	_, err = send(20*time.Second, "ratio-try", func(r *osd.Request) { r.FullTry = true }, write("try"))
+	var server *osd.Error
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -28 {
 		t.Fatal("expected a known -ENOSPC", err)
 	}
 	if state := poolObserve(t, ctx, 1, "ratio-try", "", ""); state.Code != -2 {
 		t.Fatal("the refused write created an object", state.Code)
 	}
-	reply, err := send(20*time.Second, "ratio-force", func(r *osd.OSDRequest) { r.FullForce = true }, write("forced"))
-	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	reply, err := send(20*time.Second, "ratio-force", func(r *osd.Request) { r.FullForce = true }, write("forced"))
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("forced write", err)
 	}
 	if state := poolObserve(t, ctx, 1, "ratio-force", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced")) || state.Version != reply.UserVersion {
 		t.Fatal("native object differs after the forced write", state.Code)
 	}
-	read, err := send(20*time.Second, "ratio-seed", nil, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
+	read, err := send(20*time.Second, "ratio-seed", nil, osd.Operation{Code: osd.Read, Length: 64})
 	if err != nil || !bytes.Equal(read.Operations[0].Data, []byte("seeded before full")) {
 		t.Fatal("read from a full cluster", err)
 	}
@@ -272,7 +272,7 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 		t.Fatalf("ratios were not restored: %+v vs %+v", cleared, original)
 	}
 	reply, err = send(20*time.Second, "ratio-after", nil, write("after"))
-	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("plain write after the full flag cleared", err)
 	}
 	if state := poolObserve(t, ctx, 1, "ratio-after", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("after")) {

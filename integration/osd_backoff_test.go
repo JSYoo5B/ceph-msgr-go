@@ -134,13 +134,13 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	c, _, base, _ := replicatedPGFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
-	var o *osd.OSDConnection
+	var o *osd.Connection
 	var cancelPending context.CancelFunc
 	prepared, started, restored, cleaned := false, false, false, false
 	var name string
 	var start, observed, finish nativeBackoffScope
-	var block, unblock osd.OSDBackoffEvent
-	var pendingReply, blockedReply, newReply osd.OSDReply
+	var block, unblock osd.BackoffEvent
+	var pendingReply, blockedReply, newReply osd.Reply
 	var finalNative mutationSnapshot
 	var cleanupError string
 	var nativeAck nativeLateAckReceipt
@@ -150,8 +150,8 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 			data, err := json.Marshal(struct {
 				Profile                      string `json:"profile"`
 				Start, Observed, Finish      nativeBackoffScope
-				Block, Unblock               osd.OSDBackoffEvent
-				Pending, Blocked, NewRequest osd.OSDReply
+				Block, Unblock               osd.BackoffEvent
+				Pending, Blocked, NewRequest osd.Reply
 				FinalNative                  mutationSnapshot
 				Restored, Cleaned            bool
 				CleanupError                 string
@@ -219,11 +219,11 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	pendingCtx, pendingCancel := context.WithCancel(ctx)
 	cancelPending = pendingCancel
 	type completion struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan completion, 1)
-	pending := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDStat})
+	pending := replicatedPGRequest(route, osd.Operation{Code: osd.Stat})
 	pending.ClientIncarnation = 71
 	go func() { r, e := o.Request(pendingCtx, pending); done <- completion{r, e} }()
 	eventCtx, stopEvent := context.WithTimeout(ctx, 30*time.Second)
@@ -237,13 +237,13 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 			t.Fatal("no native BLOCK", err)
 		}
 	}
-	if block.Op != osd.OSDBackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
+	if block.Op != osd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
 		t.Fatal("native BLOCK identity/applied epoch differs", block, route)
 	}
 	if err := o.AckBackoff(ctx, block); err != nil {
 		t.Fatal("explicit original-epoch ACK_BLOCK", err)
 	}
-	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrOSDBackoffAcknowledged) {
+	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrBackoffAcknowledged) {
 		t.Fatal("duplicate BLOCK ACK admitted", err)
 	}
 	ackInput, err := json.Marshal(map[string]any{"global_id": block.GlobalID, "id": block.ID, "map_epoch": block.MapEpoch, "pgid": route.PGID})
@@ -259,12 +259,12 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 		t.Fatal("native original-epoch ACK source/PG/id reception receipt differs", nativeAck, block)
 	}
 	tail := []byte{0, 255, 'e', 'x', 'p', 'l', 'i', 'c', 'i', 't'}
-	blockedRequest := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	blockedRequest := replicatedPGRequest(route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 	blockedRequest.ClientIncarnation = 73
-	blockedRequest.ModificationTime = osd.OSDTime{Seconds: 1700000950, Nanoseconds: 24680}
+	blockedRequest.ModificationTime = osd.Time{Seconds: 1700000950, Nanoseconds: 24680}
 	blockedReply, err = o.Request(ctx, blockedRequest)
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, osd.ErrOSDBackoff) || errors.As(err, &unknown) || blockedReply.Submission.Transaction == 0 || blockedReply.Submission.ClientIncarnation != 73 || blockedReply.Submission.MapEpoch != route.Epoch || !reflect.DeepEqual(blockedReply.Submission.Placement, blockedRequest.Placement) || blockedReply.Transaction != 0 || len(blockedReply.RawFront) != 0 || len(blockedReply.RawData) != 0 {
+	if !errors.Is(err, osd.ErrBackoff) || errors.As(err, &unknown) || blockedReply.Submission.Transaction == 0 || blockedReply.Submission.ClientIncarnation != 73 || blockedReply.Submission.MapEpoch != route.Epoch || !reflect.DeepEqual(blockedReply.Submission.Placement, blockedRequest.Placement) || blockedReply.Transaction != 0 || len(blockedReply.RawFront) != 0 || len(blockedReply.RawData) != 0 {
 		t.Fatal("backoff refusal was not a known local unsent outcome", blockedReply, err)
 	}
 	pendingCancel()
@@ -292,7 +292,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native UNBLOCK", err)
 	}
-	if unblock.Op != osd.OSDBackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
+	if unblock.Op != osd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatal("native UNBLOCK lost matched control identity", unblock, block)
 	}
 	afterRestore := replicatedPGNative(t, ctx, name)
@@ -313,10 +313,10 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	final := replicatedPGNative(t, ctx, name)
 	finalNative = final.Actual
 	want := append(bytes.Clone(before.Actual.Data), tail...)
-	if newReply.Transaction <= blockedReply.Submission.Transaction || newReply.Transaction <= pendingReply.Submission.Transaction || newReply.UserVersion != final.Actual.Version || newReply.Flags&osd.OSDReplyOnDisk == 0 || final.Actual.Version <= before.Actual.Version || !bytes.Equal(final.Actual.Data, want) || final.Actual.Seconds != fresh.ModificationTime.Seconds || final.Actual.Nanos != fresh.ModificationTime.Nanoseconds {
+	if newReply.Transaction <= blockedReply.Submission.Transaction || newReply.Transaction <= pendingReply.Submission.Transaction || newReply.UserVersion != final.Actual.Version || newReply.Flags&osd.ReplyOnDisk == 0 || final.Actual.Version <= before.Actual.Version || !bytes.Equal(final.Actual.Data, want) || final.Actual.Seconds != fresh.ModificationTime.Seconds || final.Actual.Nanos != fresh.ModificationTime.Nanoseconds {
 		t.Fatal("native exactly-one append after explicit caller admission differs", newReply, final)
 	}
-	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrOSDBackoffIdentity) {
+	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrBackoffIdentity) {
 		t.Fatal("released control retained ACK authority", err)
 	}
 	t.Logf("native BLOCK/exact-source ACK reception/local unsent APPEND/UNBLOCK preserved PG=%s epochs=%d/%d IDs=%d; canceled STAT stayed unknown and native append executed once", route.PGID, block.MapEpoch, unblock.MapEpoch, block.ID)

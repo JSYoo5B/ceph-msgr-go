@@ -156,7 +156,7 @@ type MDSDaemonOptions struct {
 	// ErrMDSInboundOverflow.
 	MaxInboundBytes int
 	// MaxInFlight bounds the object requests outstanding at once across
-	// all of the daemon's OSD sessions (OpenOSD), as
+	// all of the daemon's OSD sessions (osd.Open), as
 	// control.Options.MaxInFlight does for a control.Client: default 64, at
 	// least 1, at most 1024. A request beyond it waits for a slot before
 	// anything is encoded or sent.

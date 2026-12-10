@@ -282,11 +282,11 @@ type dupHistoryRun struct {
 	t       *testing.T
 	ctx     context.Context
 	c       *control.Client
-	request func(osdFixtureOracle, ...osd.OSDOperation) osd.OSDRequest
+	request func(osdFixtureOracle, ...osd.Operation) osd.Request
 	gid     uint64
 	slot    int
 	route   osdFixtureOracle
-	conn    *osd.OSDConnection
+	conn    *osd.Connection
 	want    []dupHistoryRequest
 	epoch   uint32
 	// probed: want begins with the create's probe entries.
@@ -296,16 +296,16 @@ type dupHistoryRun struct {
 	position dupHistoryPosition
 }
 
-func (r *dupHistoryRun) key(incarnation uint32, reply osd.OSDReply) pgHistoryTarget {
+func (r *dupHistoryRun) key(incarnation uint32, reply osd.Reply) pgHistoryTarget {
 	return pgHistoryTarget{Type: "client", Num: r.gid, Inc: int32(incarnation), TID: reply.Transaction}
 }
 
 // send issues one Go request exactly once on conn and requires an on-disk
 // success for this client's identity. A resubmission keeps its TID.
-func (r *dupHistoryRun) send(label string, conn *osd.OSDConnection, message osd.OSDRequest) osd.OSDReply {
+func (r *dupHistoryRun) send(label string, conn *osd.Connection, message osd.Request) osd.Reply {
 	r.t.Helper()
 	reply, err := conn.Request(r.ctx, message)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 	}
 	tid := reply.Transaction
@@ -323,7 +323,7 @@ func (r *dupHistoryRun) send(label string, conn *osd.OSDConnection, message osd.
 // which later requests use too. The client holds one session per OSD, so a
 // resubmission goes out only after the session of the original has ended
 // (cephmsgr OSDRequest.Resubmit).
-func (r *dupHistoryRun) reopen() *osd.OSDConnection {
+func (r *dupHistoryRun) reopen() *osd.Connection {
 	r.t.Helper()
 	if err := r.conn.Close(); err != nil {
 		r.t.Fatal("closing the original session", err)
@@ -334,11 +334,11 @@ func (r *dupHistoryRun) reopen() *osd.OSDConnection {
 
 // write sends one new request for the object of route on the run's
 // connection and records it.
-func (r *dupHistoryRun) write(label string, route osdFixtureOracle, incarnation, seconds uint32, ops ...osd.OSDOperation) osd.OSDReply {
+func (r *dupHistoryRun) write(label string, route osdFixtureOracle, incarnation, seconds uint32, ops ...osd.Operation) osd.Reply {
 	r.t.Helper()
 	message := r.request(route, ops...)
 	message.ClientIncarnation = incarnation
-	message.ModificationTime = osd.OSDTime{Seconds: seconds}
+	message.ModificationTime = osd.Time{Seconds: seconds}
 	reply := r.send(label, r.conn, message)
 	if reply.Submission.Attempt != 0 || reply.RetryAttempt != 0 {
 		r.t.Fatal("a new request carries a retry attempt", label, reply.Submission)
@@ -413,7 +413,7 @@ func requireLocations(t *testing.T, s pgHistorySnapshot, target int, tier, versi
 // reloads persisted P alone at the shared key; the old live P/S model must
 // never be reused to judge that new interval. Nil runs both resubmissions.
 type dupHistoryCheckpoint struct {
-	run                          func(*dupHistoryRun, *osd.OSDConnection, osdFixtureOracle, shardHistorySnapshot, []pgHistoryTarget, bool) bool
+	run                          func(*dupHistoryRun, *osd.Connection, osdFixtureOracle, shardHistorySnapshot, []pgHistoryTarget, bool) bool
 	boundsRestored, poolsRemoved bool
 }
 
@@ -585,8 +585,8 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	// S: the source write in the replicated pool (another PG, not recorded
 	// in the subject's requests until the copy carries it).
 	sourceData := []byte("dup-history\x00\xff source bytes")
-	sourceMessage := request(sourceRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(sourceData)), Data: sourceData})
-	sourceMessage.ClientIncarnation, sourceMessage.ModificationTime = sourceInc, osd.OSDTime{Seconds: 1700012000}
+	sourceMessage := request(sourceRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(sourceData)), Data: sourceData})
+	sourceMessage.ClientIncarnation, sourceMessage.ModificationTime = sourceInc, osd.Time{Seconds: 1700012000}
 	written := r.send("source write", sourceConn, sourceMessage)
 	if native := poolObserve(t, ctx, sourceSlot, source, "", ""); native.Code != 0 || !bytes.Equal(native.Data, sourceData) || native.Version != written.UserVersion || written.UserVersion == 0 {
 		t.Fatal("native source differs from the one Go write", native.Code, native.Version, written.UserVersion)
@@ -594,11 +594,11 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 
 	seed := bytes.Repeat([]byte{0x5a, 0, 0xff, 'd'}, 256)
 	tail := []byte("appended once\x00\xff" + known)
-	seeded := r.write("seed", routes[known], seedIncarnation, 1700012001, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(seed)), Data: seed})
-	appendOp := osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail}
+	seeded := r.write("seed", routes[known], seedIncarnation, 1700012001, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
+	appendOp := osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail}
 	k := r.write("K", routes[known], knownIncarnation, 1700012002, appendOp)
 	p := r.write("P", routes[destination], copyIncarnation, 1700012003,
-		osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: replicated.PoolID, SourceName: source, SourceVersion: written.UserVersion}})
+		osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: replicated.PoolID, SourceName: source, SourceVersion: written.UserVersion}})
 	if got := p.Operations[0]; got.Result != 0 || got.CopyFromVersion != written.UserVersion {
 		t.Fatal("copy operation result differs", got.Result, got.CopyFromVersion)
 	}
@@ -653,7 +653,7 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 			t.Fatalf("%d fillers did not reach the expected tier", 2*maxFills)
 		}
 		reply := r.write(fmt.Sprintf("F%d", fills), routes[filler], fillIncarnation, 1700012100+uint32(fills),
-			osd.OSDOperation{Code: osd.OSDWriteFull, Length: 256, Data: data(fills)})
+			osd.Operation{Code: osd.WriteFull, Length: 256, Data: data(fills)})
 		return r.key(fillIncarnation, reply)
 	}
 
@@ -693,7 +693,7 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	// The explicit resubmission while K is a duplicate record.
 	before := r.last
 	again := request(route, appendOp)
-	again.ClientIncarnation, again.ModificationTime = knownIncarnation, osd.OSDTime{Seconds: 1700012002}
+	again.ClientIncarnation, again.ModificationTime = knownIncarnation, osd.Time{Seconds: 1700012002}
 	again.Resubmit, again.RetryAttempt = &k.Submission, 1
 	answered := r.send("K resubmitted from the duplicate record", r.reopen(), again)
 	if answered.ReplayVersion != k.ReplayVersion || answered.UserVersion != k.UserVersion {

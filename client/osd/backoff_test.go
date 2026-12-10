@@ -15,10 +15,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func backoffUnitConnection() *OSDConnection {
+func backoffUnitConnection() *Connection {
 	ctx := context.Background()
 	c := &clientRef{options: &control.Options{MaxFrameSize: 4096, OSDProfile: control.OSDProfileReplicatedPG}, core: &client.Core{Ctx: ctx, Auth: &cephx.Client{GlobalID: 7}}}
-	o := &OSDConnection{client: c, ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
+	o := &Connection{client: c, ctx: ctx, target: Target{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
 	c.osdConns().conns.Put(3, o)
 	o.backoffState = newOSDBackoffState(4096)
 	return o
@@ -52,7 +52,7 @@ func TestOSDBackoffQueueOwnershipCancellationAndTerminal(t *testing.T) {
 	b.stop(io.EOF)
 	b.stop(messenger.ErrClosed)
 	event, err := o.NextBackoff(context.Background())
-	if err != nil || event.Op != OSDBackoffBlock || event.ID != 1 || event.MapEpoch != 15 || event.SessionGeneration != 11 || event.GlobalID != 7 || event.Source != o.target || !bytes.Equal(event.RawFront, first.RawFront) {
+	if err != nil || event.Op != BackoffBlock || event.ID != 1 || event.MapEpoch != 15 || event.SessionGeneration != 11 || event.GlobalID != 7 || event.Source != o.target || !bytes.Equal(event.RawFront, first.RawFront) {
 		t.Fatal(event, err)
 	}
 	event.RawFront[0] ^= 255
@@ -83,11 +83,11 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 		t.Fatal("receive/dequeue implicitly acknowledged")
 	}
 	foreign := backoffUnitConnection()
-	if err := foreign.AckBackoff(context.Background(), event); !errors.Is(err, ErrOSDBackoffIdentity) {
+	if err := foreign.AckBackoff(context.Background(), event); !errors.Is(err, ErrBackoffIdentity) {
 		t.Fatal("cross-session ACK admitted", err)
 	}
 	o.generation++
-	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, ErrOSDBackoffIdentity) {
+	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, ErrBackoffIdentity) {
 		t.Fatal("stale generation ACK admitted", err)
 	}
 	o.generation--
@@ -114,7 +114,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	b.mu.Lock()
 	b.gateInstalled = true
 	b.mu.Unlock()
-	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); !errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); !errors.Is(err, ErrBackoff) {
 		t.Fatal("released pending ACK did not retain conservative gate", err)
 	}
 	if err := o.AckBackoff(context.Background(), event); err != nil {
@@ -123,7 +123,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	if len(b.active) != 1 || b.activeBytes == 0 {
 		t.Fatal("ACK queue admission prematurely released gate")
 	}
-	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); !errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); !errors.Is(err, ErrBackoff) {
 		t.Fatal("ahead queued object passed before ACK writer turn", err)
 	}
 	ackMessage, err := osdproto.EncodeBackoffAck(block, 4096)
@@ -164,7 +164,7 @@ func TestOSDBackoffBoundedActiveSetAndMatchingRangeGate(t *testing.T) {
 	b.mu.Lock()
 	b.gateInstalled = true
 	b.mu.Unlock()
-	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); !errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); !errors.Is(err, ErrBackoff) {
 		t.Fatal("active block did not refuse unsent object", err)
 	}
 	// The gate admits only an actually queued ACK with its exact identity.
@@ -179,7 +179,7 @@ func TestOSDBackoffBoundedActiveSetAndMatchingRangeGate(t *testing.T) {
 	}
 	for i := uint64(2); i < 100; i++ {
 		err := b.accept(o, backoffUnitControl(t, i, osdproto.BackoffBlock), 11, 7)
-		if errors.Is(err, ErrOSDBackoffOverflow) {
+		if errors.Is(err, ErrBackoffOverflow) {
 			if len(b.queue) > 64 || b.bytes > b.limit || len(b.active) > 64 || b.activeBytes > b.limit {
 				t.Fatal("backoff budget exceeded")
 			}
@@ -268,7 +268,7 @@ func TestOSDBackoffReleasedReceiptCannotAliasReusedID(t *testing.T) {
 	if replacement.receipt == original.receipt {
 		t.Fatal("reused ID aliased an old ACK receipt")
 	}
-	if err := o.AckBackoff(context.Background(), original); !errors.Is(err, ErrOSDBackoffIdentity) {
+	if err := o.AckBackoff(context.Background(), original); !errors.Is(err, ErrBackoffIdentity) {
 		t.Fatal("stale receipt acknowledged a replacement restriction", err)
 	}
 	if b.active[1].acked {
@@ -284,7 +284,7 @@ func TestOSDBackoffReleasedPendingAcksShareActiveBudget(t *testing.T) {
 	for id := uint64(1); id < 100; id++ {
 		block := backoffUnitControl(t, id, osdproto.BackoffBlock)
 		err := b.accept(o, block, 11, 7)
-		if errors.Is(err, ErrOSDBackoffOverflow) {
+		if errors.Is(err, ErrBackoffOverflow) {
 			if len(b.active) == 0 || len(b.active) > 64 || b.activeBytes > b.limit || b.bytes != 0 || len(b.queue) != 0 {
 				t.Fatal("pending ACK tombstone budget is not bounded", len(b.active), b.activeBytes, b.bytes)
 			}

@@ -33,33 +33,33 @@ func TestOSDCachePoolOptionRequiresOSD(t *testing.T) {
 }
 
 func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
-	edits := map[string]func(*OSDConnection, *OSDRequest){
-		"erasure": func(o *OSDConnection, r *OSDRequest) {
+	edits := map[string]func(*Connection, *Request){
+		"erasure": func(o *Connection, r *Request) {
 			if r.Placement == nil {
-				r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+				r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 			}
 			r.Placement.Erasure = true
 		},
-		"default-deny":    func(o *OSDConnection, r *OSDRequest) { o.client.options.EnableOSDCachePools = false },
-		"missing-feature": func(o *OSDConnection, r *OSDRequest) { o.features &^= osdproto.FeatureCachePool },
-		"compound": func(o *OSDConnection, r *OSDRequest) {
-			r.Operations = append(r.Operations, OSDOperation{Code: OSDStat})
+		"default-deny":    func(o *Connection, r *Request) { o.client.options.EnableOSDCachePools = false },
+		"missing-feature": func(o *Connection, r *Request) { o.features &^= osdproto.FeatureCachePool },
+		"compound": func(o *Connection, r *Request) {
+			r.Operations = append(r.Operations, Operation{Code: Stat})
 		},
-		"opcode":        func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Code = OSDAppend },
-		"snapshot":      func(o *OSDConnection, r *OSDRequest) { r.ReadSnapshot = 1 },
-		"snap-context":  func(o *OSDConnection, r *OSDRequest) { r.SnapContext.Snapshots = []uint64{1} },
-		"snap-seq":      func(o *OSDConnection, r *OSDRequest) { r.SnapContext.Sequence = 1 },
-		"order-snap":    func(o *OSDConnection, r *OSDRequest) { r.OrderSnapshots = true },
-		"retry":         func(o *OSDConnection, r *OSDRequest) { r.RetryAttempt = 1 },
-		"resubmit":      func(o *OSDConnection, r *OSDRequest) { r.Resubmit = &OSDSubmission{Transaction: 1} },
-		"balance":       func(o *OSDConnection, r *OSDRequest) { r.BalanceReads = true },
-		"localize":      func(o *OSDConnection, r *OSDRequest) { r.LocalizeReads = true },
-		"skip-locks":    func(o *OSDConnection, r *OSDRequest) { r.SkipRWLocks = true },
-		"redirect":      func(o *OSDConnection, r *OSDRequest) { r.IgnoreRedirect = true },
-		"rw-order":      func(o *OSDConnection, r *OSDRequest) { r.OrderReadsWrites = true },
-		"opflags":       func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Flags = OSDFadviseNoCache },
-		"truncate-size": func(o *OSDConnection, r *OSDRequest) { r.Operations[0].TruncateSize = 1 },
-		"truncate-seq":  func(o *OSDConnection, r *OSDRequest) { r.Operations[0].TruncateSequence = 1 },
+		"opcode":        func(o *Connection, r *Request) { r.Operations[0].Code = Append },
+		"snapshot":      func(o *Connection, r *Request) { r.ReadSnapshot = 1 },
+		"snap-context":  func(o *Connection, r *Request) { r.SnapContext.Snapshots = []uint64{1} },
+		"snap-seq":      func(o *Connection, r *Request) { r.SnapContext.Sequence = 1 },
+		"order-snap":    func(o *Connection, r *Request) { r.OrderSnapshots = true },
+		"retry":         func(o *Connection, r *Request) { r.RetryAttempt = 1 },
+		"resubmit":      func(o *Connection, r *Request) { r.Resubmit = &Submission{Transaction: 1} },
+		"balance":       func(o *Connection, r *Request) { r.BalanceReads = true },
+		"localize":      func(o *Connection, r *Request) { r.LocalizeReads = true },
+		"skip-locks":    func(o *Connection, r *Request) { r.SkipRWLocks = true },
+		"redirect":      func(o *Connection, r *Request) { r.IgnoreRedirect = true },
+		"rw-order":      func(o *Connection, r *Request) { r.OrderReadsWrites = true },
+		"opflags":       func(o *Connection, r *Request) { r.Operations[0].Flags = FadviseNoCache },
+		"truncate-size": func(o *Connection, r *Request) { r.Operations[0].TruncateSize = 1 },
+		"truncate-seq":  func(o *Connection, r *Request) { r.Operations[0].TruncateSequence = 1 },
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
@@ -72,9 +72,9 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				// A local capability refusal must never wait for or consume this token.
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
-				r := OSDRequest{IgnoreCache: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 2}}}
+				r := Request{IgnoreCache: true, MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{{Code: Read, Length: 2}}}
 				if profile.ReplicatedPG() {
-					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+					r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(o, &r)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -96,12 +96,12 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 	o := backoffUnitConnection()
 	o.client.options.EnableOSDCachePools = true
 	o.features |= osdproto.FeatureCachePool
-	for _, code := range []OSDOpcode{OSDStat, OSDRead, OSDWriteFull, OSDDelete} {
-		r := OSDRequest{IgnoreCache: true, Operations: []OSDOperation{{Code: code}}, ReadSnapshot: OSDHeadSnapshot}
+	for _, code := range []Opcode{Stat, Read, WriteFull, Delete} {
+		r := Request{IgnoreCache: true, Operations: []Operation{{Code: code}}, ReadSnapshot: HeadSnapshot}
 		if err := o.validateIgnoreCache(r); err != nil {
 			t.Fatal("supported head operation refused", code, err)
 		}
-		r.Placement = &OSDPlacement{Erasure: true}
+		r.Placement = &Placement{Erasure: true}
 		if err := o.validateIgnoreCache(r); err == nil {
 			t.Fatal("EC bypass admitted")
 		}
@@ -112,12 +112,12 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 	}
 	o.client.options.EnableOSDCachePools = false
 	o.features = 0
-	if err := o.validateIgnoreCache(OSDRequest{Operations: []OSDOperation{{Code: OSDAppend}}, RetryAttempt: 1}); err != nil {
+	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Append}}, RetryAttempt: 1}); err != nil {
 		t.Fatal("ordinary request validation changed", err)
 	}
 }
 
-// Real Dial/OpenOSD/private MON admission against authenticated synthetic peers
+// Real Dial/Open/private MON admission against authenticated synthetic peers
 // checks public plumbing, strict reply selection and uncertain mutation policy.
 func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
@@ -248,17 +248,17 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			}
 			private.Fail(messenger.ErrClosed)
 			private.Wait()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			request := OSDRequest{IgnoreCache: true, MapEpoch: 5, Object: OSDObject{Pool: 1, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}}
+			request := Request{IgnoreCache: true, MapEpoch: 5, Object: Object{Pool: 1, Name: "object"}, Operations: []Operation{{Code: Read, Length: 1}}}
 			if profile.ReplicatedPG() {
-				request.Placement = &OSDPlacement{PG: OSDPG{Pool: 1}, Primary: 0}
+				request.Placement = &Placement{PG: PG{Pool: 1}, Primary: 0}
 			}
 			type result struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan result, 1)
@@ -284,7 +284,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			request.Operations = []OSDOperation{{Code: OSDWriteFull, Length: 2, Data: []byte{0, 255}}}
+			request.Operations = []Operation{{Code: WriteFull, Length: 2, Data: []byte{0, 255}}}
 			go func() { r, err := o.Request(ctx, request); done <- result{r, err} }()
 			mutation := peer.next(t)
 			peer.conn.Close()
@@ -300,15 +300,15 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			// A sent cache flush whose connection is lost stays unknown with
 			// its identity and is neither redialed nor resent.
 			// A distinct OSD ID opens a fresh session; the lost one is not reused.
-			o, err = OpenOSD(ctx, c, OSDTarget{ID: 1, Address: "192.0.2.1:6804"})
+			o, err = Open(ctx, c, Target{ID: 1, Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer = <-peers
 			flush := request
-			flush.IgnoreOverlay, flush.Operations = true, []OSDOperation{{Code: OSDCacheFlush}}
+			flush.IgnoreOverlay, flush.Operations = true, []Operation{{Code: CacheFlush}}
 			if profile.ReplicatedPG() {
-				flush.Placement = &OSDPlacement{PG: OSDPG{Pool: 1}, Primary: 1}
+				flush.Placement = &Placement{PG: PG{Pool: 1}, Primary: 1}
 			}
 			go func() { r, err := o.Request(ctx, flush); done <- result{r, err} }()
 			cached := peer.next(t)
@@ -335,33 +335,33 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 }
 
 func TestOSDCacheOperationPreflight(t *testing.T) {
-	native := map[OSDOpcode]OSDRequest{
-		OSDCacheFlush:    {IgnoreCache: true, IgnoreOverlay: true},
-		OSDCacheTryFlush: {IgnoreCache: true, IgnoreOverlay: true, SkipRWLocks: true},
-		OSDCacheEvict:    {IgnoreCache: true, IgnoreOverlay: true, SkipRWLocks: true},
-		OSDCachePin:      {},
-		OSDCacheUnpin:    {IgnoreCache: true},
+	native := map[Opcode]Request{
+		CacheFlush:    {IgnoreCache: true, IgnoreOverlay: true},
+		CacheTryFlush: {IgnoreCache: true, IgnoreOverlay: true, SkipRWLocks: true},
+		CacheEvict:    {IgnoreCache: true, IgnoreOverlay: true, SkipRWLocks: true},
+		CachePin:      {},
+		CacheUnpin:    {IgnoreCache: true},
 	}
 	for code, r := range native {
 		o := backoffUnitConnection()
 		o.client.options.EnableOSDCachePools = true
 		o.features |= osdproto.FeatureCachePool
-		r.Operations = []OSDOperation{{Code: code}}
+		r.Operations = []Operation{{Code: code}}
 		if err := o.validateIgnoreCache(r); err != nil {
 			t.Fatal("IgnoreCache preflight refused a cache operation", code, err)
 		}
 		if err := o.validateCacheOperation(r); err != nil {
 			t.Fatal("native cache flag set refused", code, err)
 		}
-		for name, edit := range map[string]func(*OSDConnection, *OSDRequest){
-			"default-deny":    func(o *OSDConnection, r *OSDRequest) { o.client.options.EnableOSDCachePools = false },
-			"missing-feature": func(o *OSDConnection, r *OSDRequest) { o.features &^= osdproto.FeatureCachePool },
-			"resubmit":        func(o *OSDConnection, r *OSDRequest) { r.Resubmit = &OSDSubmission{Transaction: 1} },
-			"erasure":         func(o *OSDConnection, r *OSDRequest) { r.Placement = &OSDPlacement{Erasure: true} },
-			"compound": func(o *OSDConnection, r *OSDRequest) {
-				r.Operations = append(r.Operations, OSDOperation{Code: OSDStat})
+		for name, edit := range map[string]func(*Connection, *Request){
+			"default-deny":    func(o *Connection, r *Request) { o.client.options.EnableOSDCachePools = false },
+			"missing-feature": func(o *Connection, r *Request) { o.features &^= osdproto.FeatureCachePool },
+			"resubmit":        func(o *Connection, r *Request) { r.Resubmit = &Submission{Transaction: 1} },
+			"erasure":         func(o *Connection, r *Request) { r.Placement = &Placement{Erasure: true} },
+			"compound": func(o *Connection, r *Request) {
+				r.Operations = append(r.Operations, Operation{Code: Stat})
 			},
-			"wrong-locks": func(o *OSDConnection, r *OSDRequest) { r.SkipRWLocks = !r.SkipRWLocks },
+			"wrong-locks": func(o *Connection, r *Request) { r.SkipRWLocks = !r.SkipRWLocks },
 		} {
 			o, r := backoffUnitConnection(), r
 			o.client.options.EnableOSDCachePools = true
@@ -373,31 +373,31 @@ func TestOSDCacheOperationPreflight(t *testing.T) {
 		}
 	}
 	o := backoffUnitConnection()
-	if err := o.validateCacheOperation(OSDRequest{Operations: []OSDOperation{{Code: OSDRead}}}); err != nil {
+	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read}}}); err != nil {
 		t.Fatal("ordinary request policy changed", err)
 	}
-	if err := o.validateCacheOperation(OSDRequest{Operations: []OSDOperation{{Code: OSDRead}}, IgnoreOverlay: true}); err == nil {
+	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read}}, IgnoreOverlay: true}); err == nil {
 		t.Fatal("IgnoreOverlay admitted outside a cache operation")
 	}
 }
 
 func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
-	edits := map[string]func(*OSDConnection, *OSDRequest){
-		"default-deny":    func(o *OSDConnection, r *OSDRequest) { o.client.options.EnableOSDCachePools = false },
-		"missing-feature": func(o *OSDConnection, r *OSDRequest) { o.features &^= osdproto.FeatureCachePool },
-		"no-overlay":      func(o *OSDConnection, r *OSDRequest) { r.IgnoreOverlay = false },
-		"skip-locks":      func(o *OSDConnection, r *OSDRequest) { r.SkipRWLocks = true },
-		"compound": func(o *OSDConnection, r *OSDRequest) {
-			r.Operations = append(r.Operations, OSDOperation{Code: OSDStat})
+	edits := map[string]func(*Connection, *Request){
+		"default-deny":    func(o *Connection, r *Request) { o.client.options.EnableOSDCachePools = false },
+		"missing-feature": func(o *Connection, r *Request) { o.features &^= osdproto.FeatureCachePool },
+		"no-overlay":      func(o *Connection, r *Request) { r.IgnoreOverlay = false },
+		"skip-locks":      func(o *Connection, r *Request) { r.SkipRWLocks = true },
+		"compound": func(o *Connection, r *Request) {
+			r.Operations = append(r.Operations, Operation{Code: Stat})
 		},
-		"resubmit":        func(o *OSDConnection, r *OSDRequest) { r.Resubmit = &OSDSubmission{Transaction: 1} },
-		"retry":           func(o *OSDConnection, r *OSDRequest) { r.RetryAttempt = 1 },
-		"snapshot":        func(o *OSDConnection, r *OSDRequest) { r.ReadSnapshot = 1 },
-		"opflags":         func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Flags = OSDFailOK },
-		"extent":          func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Length = 1 },
-		"input":           func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Data = []byte{1} },
-		"xattr":           func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Xattr.Name = "k" },
-		"overlay-on-read": func(o *OSDConnection, r *OSDRequest) { r.Operations[0] = OSDOperation{Code: OSDRead, Length: 1} },
+		"resubmit":        func(o *Connection, r *Request) { r.Resubmit = &Submission{Transaction: 1} },
+		"retry":           func(o *Connection, r *Request) { r.RetryAttempt = 1 },
+		"snapshot":        func(o *Connection, r *Request) { r.ReadSnapshot = 1 },
+		"opflags":         func(o *Connection, r *Request) { r.Operations[0].Flags = FailOK },
+		"extent":          func(o *Connection, r *Request) { r.Operations[0].Length = 1 },
+		"input":           func(o *Connection, r *Request) { r.Operations[0].Data = []byte{1} },
+		"xattr":           func(o *Connection, r *Request) { r.Operations[0].Xattr.Name = "k" },
+		"overlay-on-read": func(o *Connection, r *Request) { r.Operations[0] = Operation{Code: Read, Length: 1} },
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
@@ -409,9 +409,9 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
-				r := OSDRequest{IgnoreCache: true, IgnoreOverlay: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDCacheFlush}}}
+				r := Request{IgnoreCache: true, IgnoreOverlay: true, MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{{Code: CacheFlush}}}
 				if profile.ReplicatedPG() {
-					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+					r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(o, &r)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)

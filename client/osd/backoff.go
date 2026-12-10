@@ -19,31 +19,31 @@ import (
 // Pinned provenance: Ceph v20.2.4 Objecter.cc:3835-3930, PG.cc:582-648,
 // messages/MOSDBackoff.h (LGPL-2.1). No upstream implementation copied.
 const (
-	OSDBackoffBlock   uint8 = osdproto.BackoffBlock
-	OSDBackoffUnblock uint8 = osdproto.BackoffUnblock
+	BackoffBlock   uint8 = osdproto.BackoffBlock
+	BackoffUnblock uint8 = osdproto.BackoffUnblock
 )
 
 var (
-	ErrOSDBackoff             = errors.New("ceph: OSD object admission blocked by backoff")
-	ErrOSDBackoffOverflow     = errors.New("ceph: OSD backoff queue or active set exceeded")
-	ErrOSDBackoffIdentity     = errors.New("ceph: OSD backoff does not belong to this live connection")
-	ErrOSDBackoffAcknowledged = errors.New("ceph: OSD backoff acknowledgement already queued")
+	ErrBackoff             = errors.New("ceph: OSD object admission blocked by backoff")
+	ErrBackoffOverflow     = errors.New("ceph: OSD backoff queue or active set exceeded")
+	ErrBackoffIdentity     = errors.New("ceph: OSD backoff does not belong to this live connection")
+	ErrBackoffAcknowledged = errors.New("ceph: OSD backoff acknowledgement already queued")
 )
 
-// OSDBackoffEvent preserves the daemon's actual PG, range and original map
+// BackoffEvent preserves the daemon's actual PG, range and original map
 // epoch. A range with equal endpoints blocks one object; other ranges are
 // half open. The source and generation identify one authenticated connection.
 // Matched reports that UNBLOCK removed a locally observed BLOCK. Receiving or
 // dequeuing an event never sends ACK, retries an operation, or applies a map.
-type OSDBackoffEvent struct {
+type BackoffEvent struct {
 	Op                          uint8
 	Pool                        uint64
 	Seed                        uint32
 	Shard                       int8
 	MapEpoch                    uint32
 	ID                          uint64
-	Begin, End                  OSDPGCursor
-	Source                      OSDTarget
+	Begin, End                  PGCursor
+	Source                      Target
 	GlobalID, SessionGeneration uint64
 	Matched                     bool
 	RawFront                    []byte
@@ -51,7 +51,7 @@ type OSDBackoffEvent struct {
 }
 
 type osdBackoffReceipt struct {
-	connection           *OSDConnection
+	connection           *Connection
 	block                osdproto.Backoff
 	generation, globalID uint64
 }
@@ -67,7 +67,7 @@ type osdBackoffEntry struct {
 }
 
 type queuedOSDBackoff struct {
-	event OSDBackoffEvent
+	event BackoffEvent
 	bytes uint64
 }
 
@@ -99,14 +99,14 @@ func (b *osdBackoffState) stop(err error) {
 	}
 }
 
-func backoffCursor(c osdproto.PGCursor) OSDPGCursor {
-	return OSDPGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snapshot: c.Snap, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: bytes.Clone(c.Raw)}
+func backoffCursor(c osdproto.PGCursor) PGCursor {
+	return PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snapshot: c.Snap, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: bytes.Clone(c.Raw)}
 }
 func backoffSameIdentity(a, b osdproto.Backoff) bool {
 	return a.PG == b.PG && a.Shard == b.Shard && a.ID == b.ID && bytes.Equal(a.Begin.Raw, b.Begin.Raw) && bytes.Equal(a.End.Raw, b.End.Raw)
 }
 
-func (b *osdBackoffState) accept(o *OSDConnection, decoded osdproto.Backoff, generation, globalID uint64) error {
+func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, generation, globalID uint64) error {
 	if decoded.Op != osdproto.BackoffBlock && decoded.Op != osdproto.BackoffUnblock {
 		return fmt.Errorf("%w: daemon sent a backoff ACK", message.ErrFrame)
 	}
@@ -117,7 +117,7 @@ func (b *osdBackoffState) accept(o *OSDConnection, decoded osdproto.Backoff, gen
 		return nil
 	}
 	if len(b.queue) >= 64 || size > b.limit-b.bytes {
-		return ErrOSDBackoffOverflow
+		return ErrBackoffOverflow
 	}
 	previous := b.active[decoded.ID]
 	if previous != nil && !backoffSameIdentity(previous.receipt.block, decoded) {
@@ -134,7 +134,7 @@ func (b *osdBackoffState) accept(o *OSDConnection, decoded osdproto.Backoff, gen
 	if decoded.Op == osdproto.BackoffBlock {
 		if previous == nil {
 			if len(b.active) >= 64 || size > b.limit-b.activeBytes {
-				return ErrOSDBackoffOverflow
+				return ErrBackoffOverflow
 			}
 			receipt = &osdBackoffReceipt{connection: o, block: decoded, generation: generation, globalID: globalID}
 			b.active[decoded.ID] = &osdBackoffEntry{receipt: receipt, bytes: size}
@@ -153,28 +153,28 @@ func (b *osdBackoffState) accept(o *OSDConnection, decoded osdproto.Backoff, gen
 			b.activeBytes -= previous.bytes
 		}
 	}
-	event := OSDBackoffEvent{Op: decoded.Op, Pool: decoded.PG.Pool, Seed: decoded.PG.Seed, Shard: decoded.Shard, MapEpoch: decoded.MapEpoch, ID: decoded.ID, Begin: backoffCursor(decoded.Begin), End: backoffCursor(decoded.End), Source: o.target, GlobalID: globalID, SessionGeneration: generation, Matched: matched, RawFront: bytes.Clone(decoded.RawFront), receipt: receipt}
+	event := BackoffEvent{Op: decoded.Op, Pool: decoded.PG.Pool, Seed: decoded.PG.Seed, Shard: decoded.Shard, MapEpoch: decoded.MapEpoch, ID: decoded.ID, Begin: backoffCursor(decoded.Begin), End: backoffCursor(decoded.End), Source: o.target, GlobalID: globalID, SessionGeneration: generation, Matched: matched, RawFront: bytes.Clone(decoded.RawFront), receipt: receipt}
 	b.queue = append(b.queue, queuedOSDBackoff{event: event, bytes: size})
 	b.bytes += size
 	b.signalLocked()
 	return nil
 }
 
-func (o *OSDConnection) backoffsLocked() *osdBackoffState {
+func (o *Connection) backoffsLocked() *osdBackoffState {
 	if o.backoffState == nil {
 		o.backoffState = newOSDBackoffState(o.client.options.MaxFrameSize)
 	}
 	return o.backoffState
 }
 
-func (o *OSDConnection) stopBackoffs(err error) {
+func (o *Connection) stopBackoffs(err error) {
 	o.client.core.Mu.Lock()
 	b := o.backoffsLocked()
 	o.client.core.Mu.Unlock()
 	b.stop(err)
 }
 
-func (o *OSDConnection) handleBackoff(source *messenger.Session, m message.Message) error {
+func (o *Connection) handleBackoff(source *messenger.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	accept := !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && c.core.Auth.GlobalID == o.globalID
@@ -192,7 +192,7 @@ func (o *OSDConnection) handleBackoff(source *messenger.Session, m message.Messa
 // Keep source admission and queue publication under the same client lock.
 // Decoding can race an identity change, but an older source must not publish
 // into the live connection's queue or install an active restriction afterward.
-func (o *OSDConnection) publishBackoff(source *messenger.Session, decoded osdproto.Backoff) error {
+func (o *Connection) publishBackoff(source *messenger.Session, decoded osdproto.Backoff) error {
 	c := o.client
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
@@ -210,16 +210,16 @@ func (o *OSDConnection) publishBackoff(source *messenger.Session, decoded osdpro
 // budget. A received UNBLOCK keeps its range gated until the single writer
 // reaches its ACK, after refusing earlier queued matching object requests.
 // The default object-hash profile returns ErrUnsupportedFeatures immediately.
-func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error) {
+func (o *Connection) NextBackoff(ctx context.Context) (BackoffEvent, error) {
 	if err := ctx.Err(); err != nil {
-		return OSDBackoffEvent{}, err
+		return BackoffEvent{}, err
 	}
 	if !o.client.options.OSDProfile.ReplicatedPG() {
-		return OSDBackoffEvent{}, control.ErrUnsupportedFeatures
+		return BackoffEvent{}, control.ErrUnsupportedFeatures
 	}
 	for {
 		if err := ctx.Err(); err != nil {
-			return OSDBackoffEvent{}, err
+			return BackoffEvent{}, err
 		}
 		c := o.client
 		c.core.Mu.Lock()
@@ -237,7 +237,7 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 		terminal, changed := b.terminal, b.changed
 		b.mu.Unlock()
 		if terminal != nil {
-			return OSDBackoffEvent{}, terminal
+			return BackoffEvent{}, terminal
 		}
 		if s != nil {
 			if err := s.Err(); err != nil {
@@ -259,7 +259,7 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 		case <-done:
 		case <-baseDone:
 		case <-ctx.Done():
-			return OSDBackoffEvent{}, ctx.Err()
+			return BackoffEvent{}, ctx.Err()
 		}
 	}
 }
@@ -293,13 +293,13 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 // until the connection ends. Verified on Tentacle 20.2.4 for an optimized isa
 // k=2,m=2 PG led from parity shard 2 (integration
 // TestCephOSDErasureOptimizedK2M2ReplacementPGBackoffIntegration).
-func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) error {
+func (o *Connection) AckBackoff(ctx context.Context, event BackoffEvent) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	receipt := event.receipt
-	if event.Op != OSDBackoffBlock || receipt == nil || receipt.connection != o {
-		return ErrOSDBackoffIdentity
+	if event.Op != BackoffBlock || receipt == nil || receipt.connection != o {
+		return ErrBackoffIdentity
 	}
 	c := o.client
 	c.core.Mu.Lock()
@@ -307,7 +307,7 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 	valid := !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && s != nil && o.generation == receipt.generation && o.globalID == receipt.globalID && c.core.Auth.GlobalID == o.globalID
 	c.core.Mu.Unlock()
 	if !valid {
-		return ErrOSDBackoffIdentity
+		return ErrBackoffIdentity
 	}
 	b.mu.Lock()
 	if b.terminal != nil {
@@ -318,7 +318,7 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 	current := b.active[receipt.block.ID]
 	if current == nil || current.receipt != receipt {
 		b.mu.Unlock()
-		return ErrOSDBackoffIdentity
+		return ErrBackoffIdentity
 	}
 	if !b.gateInstalled {
 		b.mu.Unlock()
@@ -326,7 +326,7 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 	}
 	if current.acked || current.acking {
 		b.mu.Unlock()
-		return ErrOSDBackoffAcknowledged
+		return ErrBackoffAcknowledged
 	}
 	current.acking = true
 	b.mu.Unlock()
@@ -347,7 +347,7 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 // single-writer pre-start hook can use this safely: an object already started
 // before BLOCK must be written before a subsequent queued ACK. Refusal is a
 // local unsent outcome; it never executes or replays a request after UNBLOCK.
-func (o *OSDConnection) beforeWriteBackoff(msg message.Message) error {
+func (o *Connection) beforeWriteBackoff(msg message.Message) error {
 	if msg.Type != ceph.OSDOpMessage && msg.Type != ceph.OSDBackoffMessage {
 		return nil
 	}
@@ -376,10 +376,10 @@ func (o *OSDConnection) beforeWriteBackoff(msg message.Message) error {
 	if msg.Type == ceph.OSDBackoffMessage {
 		current := b.active[ack.ID]
 		if current == nil || (!current.acking && !current.acked) || !backoffSameIdentity(current.receipt.block, ack) || current.receipt.block.MapEpoch != ack.MapEpoch {
-			return ErrOSDBackoffIdentity
+			return ErrBackoffIdentity
 		}
 		if current.ackStarted {
-			return ErrOSDBackoffAcknowledged
+			return ErrBackoffAcknowledged
 		}
 		// This hook runs only on the single ordered writer. Earlier matching
 		// object messages have been refused; unrelated objects may pass. ACK is
@@ -400,12 +400,12 @@ func (o *OSDConnection) beforeWriteBackoff(msg message.Message) error {
 			block := entry.receipt.block
 			// A BLOCK names the OSD's actual shard, while an erasure-coded
 			// request may carry it in the pre-Tentacle primary-first
-			// numbering (OSDPrimaryFirst), which these bytes cannot undo. So
+			// numbering (PrimaryFirst), which these bytes cannot undo. So
 			// any shard of a blocked erasure-coded PG matches: refusal is a
 			// known unsent outcome and never lets a blocked object through.
 			sameShard := block.Shard == target.Shard || block.Shard >= 0 && target.Shard >= 0
 			if block.PG == target.PG && sameShard && osdproto.BackoffContains(block, target.Object) {
-				return ErrOSDBackoff
+				return ErrBackoff
 			}
 		}
 	}

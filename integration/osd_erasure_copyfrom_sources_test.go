@@ -124,7 +124,7 @@ func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range data {
 		data[i] = byte(i*41 + i>>8 + 13)
 	}
-	write := r.writeSourceHead("source write", 1700009600, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009600, data, []byte{9, 0xfe}, osd.SnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -141,9 +141,9 @@ func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, reco
 	receipt.BarrierReqid, receipt.HeldChunk, receipt.Temporary = h.op.Reqid, h.read.OSDOps, h.temp
 
 	want, user := int32(0), copied.Version
-	var changed osd.OSDReply
+	var changed osd.Reply
 	if cell.changed {
-		changed = r.writeSourceHead("head write between chunks", 1700009620, []byte("EC source changed between chunks"), []byte{4}, osd.OSDSnapContext{})
+		changed = r.writeSourceHead("head write between chunks", 1700009620, []byte("EC source changed between chunks"), []byte{4}, osd.SnapContext{})
 		receipt.MutationUser = changed.UserVersion
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: changed.Transaction})
 		if changed.UserVersion <= copied.Version {
@@ -348,7 +348,7 @@ func copyErasureChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, r
 	for i := range data {
 		data[i] = byte(i*43 + i>>7 + 17)
 	}
-	write := r.writeSourceHead("source write", 1700009700, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009700, data, []byte{9, 0xfe}, osd.SnapContext{})
 	receipt.SourceBytes, receipt.SourceUser = len(data), write.UserVersion
 
 	route, src := r.placeForCopy()
@@ -625,7 +625,7 @@ type copyErasureHold struct {
 	r       *copyPrimaryChangeRun
 	h       *copyChunkHold
 	held    *copyHeldCommit
-	request osd.OSDRequest
+	request osd.Request
 	// primary is the destination primary and frozen the OSD of shard 1.
 	primary, frozen int32
 	seeded          nativeXattrSnapshot
@@ -633,9 +633,9 @@ type copyErasureHold struct {
 	blockerSeed     nativeXattrSnapshot
 	// blockerWrite is the 16-byte write held behind the frozen shard, sent
 	// on blockerConn; its outcome arrives on blocked.
-	blockerWrite osd.OSDOperation
+	blockerWrite osd.Operation
 	blockerAt    osdFixtureOracle
-	blockerConn  *osd.OSDConnection
+	blockerConn  *osd.Connection
 	blocked      chan copyChunkOutcome
 	// start is when the frozen OSD was paused; the fixture resumes it at
 	// thawDeadline. work bounds the hold's observations.
@@ -827,7 +827,7 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	for i := range data {
 		data[i] = byte(i*53 + i>>7 + 23)
 	}
-	write := r.writeSourceHead("source write", 1700009800, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009800, data, []byte{9, 0xfe}, osd.SnapContext{})
 	receipt.SourceBytes, receipt.SourceUser = len(data), write.UserVersion
 	writeKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}
 	var want copySnapshotLossWant
@@ -864,9 +864,9 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	e.blockerAt = blockerAt
 	e.blockerConn = mutationConnection(t, r.client, ctx, blockerAt)
 	t.Cleanup(func() { e.blockerConn.Close() })
-	e.blockerWrite = osd.OSDOperation{Code: osd.OSDWrite, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
+	e.blockerWrite = osd.Operation{Code: osd.Write, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
 	blockerRequest := r.pools.request(blockerAt, e.blockerWrite)
-	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, osd.OSDTime{Seconds: 1700009810}
+	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, osd.Time{Seconds: 1700009810}
 	e.blocked = make(chan copyChunkOutcome, 1)
 	call, cancel := context.WithTimeout(ctx, 300*time.Second)
 	t.Cleanup(cancel)

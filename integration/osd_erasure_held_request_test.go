@@ -235,7 +235,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	)
 	seed := bytes.Repeat([]byte{0x5a, 0, 0xff, 'H'}, 1500)
 	route, _ := r.healthy(object)
-	seedReply := r.write("seed", route, seed, seeded, osd.OSDSnapContext{})
+	seedReply := r.write("seed", route, seed, seeded, osd.SnapContext{})
 	seedSub := seedReply.Submission
 	seedKey := pgHistoryTarget{Type: "client", Num: seedSub.GlobalID, Inc: int32(seedSub.ClientIncarnation), TID: seedSub.Transaction}
 	route, since := r.healthy(object)
@@ -256,17 +256,17 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	}
 	tail := []byte("held\x00\xff" + object)
 	value := []byte{0, 0xff, 'h'}
-	ops := []osd.OSDOperation{
-		{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
+	ops := []osd.Operation{
+		{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
+		{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: attr}, Data: value},
 	}
 	held := r.request(route, ops...)
 	held.ClientIncarnation = heldIncarnation
-	held.ModificationTime = osd.OSDTime{Seconds: mutated}
+	held.ModificationTime = osd.Time{Seconds: mutated}
 	held.MapEpoch = route.Epoch + heldRequestEpochLead
 	// This fingerprints semantic input, excluding the explicitly changed
 	// routing and retry envelope. It is not a hash of captured wire bytes.
-	fingerprint := func(r osd.OSDRequest) [32]byte {
+	fingerprint := func(r osd.Request) [32]byte {
 		r.MapEpoch, r.Placement, r.Resubmit, r.RetryAttempt = 0, nil, nil, 0
 		data, err := json.Marshal(r)
 		if err != nil {
@@ -277,7 +277,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 	originalFingerprint := fingerprint(held)
 
 	type result struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -327,7 +327,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("the session did not end the held request within 30 s after the primary's OSD was killed;", late)
 	}
 	var unknown *messenger.OutcomeUnknownError
-	var server *osd.OSDError
+	var server *osd.Error
 	sub := lost.reply.Submission
 	t.Logf("held request ended by the session: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",
 		lost.err, sub.Transaction, sub.GlobalID, sub.ClientIncarnation, sub.MapEpoch, sub.Attempt, sub.Placement)
@@ -409,7 +409,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("explicit resubmission to the returned primary:", err)
 	}
 	t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
 		reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}

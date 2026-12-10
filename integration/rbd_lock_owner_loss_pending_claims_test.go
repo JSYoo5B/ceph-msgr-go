@@ -28,7 +28,7 @@ func rbdLockOwnerLossPendingSample(stage string) *rbdLockOwnerLossRecord {
 	}
 	// The zombie is fenced: the first wait is canceled, nothing else is sent.
 	p.Requests[0] = rbdLockOwnerLossAttempt{Label: rbdLockOwnerLossCanceled, Invocations: 1, Class: "uncertain", UnknownOutcome: true, Canceled: true, Error: "ceph: request outcome unknown: context canceled",
-		Submission: osd.OSDSubmission{Transaction: 10, GlobalID: z.GlobalID, MapEpoch: p.NamedEpoch}}
+		Submission: osd.Submission{Transaction: 10, GlobalID: z.GlobalID, MapEpoch: p.NamedEpoch}}
 	p.CanceledUTC, p.PendingAfterTakeover = "2026-11-13T01:00:31Z", true
 	r.Fenced, r.NewConnection, r.NewConnectionLockers = nil, nil, nil
 	if stage == "takeover" {
@@ -40,7 +40,7 @@ func rbdLockOwnerLossPendingSample(stage string) *rbdLockOwnerLossRecord {
 	}
 	// The epoch is raised; the second request and the attempts are answered.
 	p.Requests[1] = rbdLockOwnerLossAttempt{Label: rbdLockOwnerLossAwaited, Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted, Error: "refused",
-		Submission: osd.OSDSubmission{Transaction: 11, GlobalID: z.GlobalID, MapEpoch: p.NamedEpoch}, ReplyTransaction: 11, ReplyMapEpoch: 33, OperationResults: []int32{0, 0}}
+		Submission: osd.Submission{Transaction: 11, GlobalID: z.GlobalID, MapEpoch: p.NamedEpoch}, ReplyTransaction: 11, ReplyMapEpoch: 33, OperationResults: []int32{0, 0}}
 	p.AnsweredUTC = "2026-11-13T01:01:40Z"
 	held := func(tid uint64) rbdLockOwnerLossOp {
 		return rbdLockOwnerLossOp{OSD: 0, Description: "osd_op(client.4791.0:" + string(rune('0'+tid-10)) + ")", Client: "client.4791", Transaction: tid, InitiatedAt: "2026-11-13T00:59:59.500000+0000", Age: 95, FlagPoint: "no flag points reached"}
@@ -51,10 +51,10 @@ func rbdLockOwnerLossPendingSample(stage string) *rbdLockOwnerLossRecord {
 	for i, label := range rbdLockOwnerLossFenced {
 		tid := uint64(12 + i)
 		r.Fenced = append(r.Fenced, rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted, Error: "refused",
-			Submission: osd.OSDSubmission{Transaction: tid, GlobalID: z.GlobalID, MapEpoch: 35}, ReplyTransaction: tid, ReplyMapEpoch: 35})
+			Submission: osd.Submission{Transaction: tid, GlobalID: z.GlobalID, MapEpoch: 35}, ReplyTransaction: tid, ReplyMapEpoch: 35})
 	}
 	r.NewConnection = &rbdLockOwnerLossAttempt{Label: "new_connection_lock_get_info", Invocations: 1, Class: "refused", Code: rbdOSDBlocklisted, ErrorCode: rbdOSDBlocklisted,
-		Error: "ceph: OSD result code -108", Submission: osd.OSDSubmission{Transaction: 15, GlobalID: z.GlobalID}, ReplyTransaction: 15}
+		Error: "ceph: OSD result code -108", Submission: osd.Submission{Transaction: 15, GlobalID: z.GlobalID}, ReplyTransaction: 15}
 	broke := r.Views["observe-go-broke"]
 	r.NewConnectionLockers = nil
 	answered := *broke

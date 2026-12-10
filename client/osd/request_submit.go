@@ -12,9 +12,9 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-func setChunkWireInput(op OSDOperation) osdproto.SetChunkInput {
+func setChunkWireInput(op Operation) osdproto.SetChunkInput {
 	c := op.Chunk
-	if c == (OSDChunkInput{}) {
+	if c == (ChunkInput{}) {
 		return osdproto.SetChunkInput{}
 	}
 	return osdproto.SetChunkInput{SourceOffset: c.SourceOffset, SourceLength: c.SourceLength, TargetObject: c.TargetName, TargetOffset: c.TargetOffset,
@@ -23,8 +23,8 @@ func setChunkWireInput(op OSDOperation) osdproto.SetChunkInput {
 
 // Watch operations reserve event ownership before transmission. This private
 // path prevents raw callers from reusing a live stream's cookie on another object.
-func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *OSDWatchStream) (OSDReply, error) {
-	var result OSDReply
+func (o *Connection) request(ctx context.Context, request Request, owner *WatchStream) (Reply, error) {
+	var result Reply
 	c := o.client
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -66,10 +66,10 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	for _, op := range request.Operations {
 		if osdproto.IsWatchOperation(uint16(op.Code)) {
 			if owner == nil || owner.connection != o || owner.cookie != op.Watch.Cookie || owner.request.Object != request.Object || owner.request.ClientIncarnation != request.ClientIncarnation {
-				return result, ErrUnsupportedOSDOperation
+				return result, ErrUnsupportedOperation
 			}
 		} else if owner != nil {
-			return result, ErrUnsupportedOSDOperation
+			return result, ErrUnsupportedOperation
 		}
 	}
 	select {
@@ -101,7 +101,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	var fixedTID uint64
 	if request.Resubmit != nil || request.RetryAttempt != 0 {
 		prior := request.Resubmit
-		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > OSDMaxRetryAttempt ||
+		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > MaxRetryAttempt ||
 			prior.Transaction == 0 || prior.Transaction > c.osdConns().next.Load() || prior.GlobalID != globalID || prior.ClientIncarnation != request.ClientIncarnation {
 			return result, fmt.Errorf("%w: resubmission needs the earlier submission of this client identity and a positive retry attempt", osdproto.ErrRequest)
 		}
@@ -119,7 +119,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		Operations: make([]osdproto.Operation, len(request.Operations)),
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache, IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
 	for i, op := range request.Operations {
-		if (op.Code == OSDSetRedirect) != (op.Redirect != OSDRedirectInput{}) || op.Code == OSDSetRedirect && op.CopyFrom != (OSDCopyFromInput{}) {
+		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
 			return result, fmt.Errorf("%w: a redirect target belongs to OSDSetRedirect alone", osdproto.ErrRequest)
 		}
 		w := wireOperation(op)
@@ -158,7 +158,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	} else {
 		reply, err = s.Call(operation, m)
 	}
-	submission := OSDSubmission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement}
+	submission := Submission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement}
 	result.Submission = submission
 	if err != nil {
 		return result, o.operationError(err)
@@ -178,7 +178,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		// Decoded compound sparse-read output likewise waits for complete
 		// validation; raw Data and RawData remain available.
 		for i := range result.Operations {
-			result.Operations[i].SparseRead = OSDSparseReadResult{}
+			result.Operations[i].SparseRead = SparseReadResult{}
 		}
 	}
 	result.Submission = submission
@@ -212,21 +212,21 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		}
 	}
 	if redirect {
-		return result, ErrOSDRedirect
+		return result, ErrRedirect
 	}
 	if result.Code < 0 {
-		return result, &OSDError{Code: result.Code}
+		return result, &Error{Code: result.Code}
 	}
 	return result, nil
 }
 
-func copyFromWireInput(op OSDOperation) osdproto.CopyFromInput {
-	if op.Code == OSDSetRedirect {
+func copyFromWireInput(op Operation) osdproto.CopyFromInput {
+	if op.Code == SetRedirect {
 		r := op.Redirect
 		return osdproto.CopyFromInput{Object: r.TargetName, Locator: osdproto.Locator{Pool: r.TargetPool, Key: r.TargetKey, Namespace: r.TargetNamespace, Hash: -1}, Version: r.TargetVersion}
 	}
 	in := op.CopyFrom
-	if in == (OSDCopyFromInput{}) {
+	if in == (CopyFromInput{}) {
 		return osdproto.CopyFromInput{}
 	}
 	out := osdproto.CopyFromInput{Object: in.SourceName, Locator: osdproto.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1}, Snap: in.SourceSnapshot, Version: in.SourceVersion, SourceFadvise: uint32(in.SourceFadvise)}
@@ -249,7 +249,7 @@ func copyFromWireInput(op OSDOperation) osdproto.CopyFromInput {
 // wireOperation copies the fields of op that every request operation carries;
 // submit adds the inputs of the other operation families, and the MDS daemon
 // role's object requests use it through internal/clientconv.
-func wireOperation(op OSDOperation) osdproto.Operation {
+func wireOperation(op Operation) osdproto.Operation {
 	return osdproto.Operation{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length,
 		TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence, Data: op.Data, Version: op.Version,
 		Xattr: xattrWireInput(op.Xattr), Omap: omapWireInput(op.Omap), Class: classWireInput(op.Class)}

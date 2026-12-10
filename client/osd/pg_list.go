@@ -12,31 +12,31 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSDPGListTarget identifies one actual PG and the primary OSD chosen by the
+// PGListTarget identifies one actual PG and the primary OSD chosen by the
 // caller. Seed is already folded by that caller's map; no CRUSH or pool scan
 // is performed. Primary must equal this connection's target OSD ID. For an
 // erasure-coded PG set Erasure and Shard to the primary's acting-set position
 // (replicated-PG profiles; the object-hash profile's v6 request has no shard).
-type OSDPGListTarget struct {
+type PGListTarget struct {
 	Pool    uint64
 	Seed    uint32
 	Primary int32
 	Erasure bool
 	Shard   uint8
-	// PrimaryFirst has the meaning of OSDPlacement.PrimaryFirst.
-	PrimaryFirst *OSDPrimaryFirst
+	// PrimaryFirst has the meaning of Placement.PrimaryFirst.
+	PrimaryFirst *PrimaryFirst
 }
 
-// OSDPGListRequest asks for one head-only PGNLS page. Namespace may be the
+// PGListRequest asks for one head-only PGNLS page. Namespace may be the
 // Tentacle all-namespaces sentinel "\x01". An empty Cursor selects the native
 // minimum; subsequent requests supply the previous reply's Cursor.Raw.
 // Count is a server entry limit; MaxOutputBytes is a local reply-byte budget
 // (at least 49). Empty pages may still require another page. StartEpoch is
 // raw sequence metadata, preserved without automatic epoch refresh/retry.
 // The caller must not modify Cursor until ListPG returns.
-type OSDPGListRequest struct {
+type PGListRequest struct {
 	ClientIncarnation, MapEpoch uint32
-	PG                          OSDPGListTarget
+	PG                          PGListTarget
 	Namespace                   string
 	Cursor                      []byte
 	Count                       uint64
@@ -45,35 +45,35 @@ type OSDPGListRequest struct {
 	// its named filter accepts. Rejected entries still advance the cursor, so
 	// a filtered page may be empty without being the PG's end. The caller must
 	// not modify Filter.Input until ListPG returns.
-	Filter *OSDPGListFilter
+	Filter *PGListFilter
 }
 
-// OSDPGListFilter names an OSD-side PGNLS filter: "plain" (built into the
+// PGListFilter names an OSD-side PGNLS filter: "plain" (built into the
 // OSD) or "<class>.<filter>" from an object class the OSD loads. Input is the
 // filter's raw parameters, sent unchanged. An unknown class or filter is
 // refused by the OSD with -EINVAL (-EPERM when class loading is denied).
-type OSDPGListFilter struct {
+type PGListFilter struct {
 	Name  string
 	Input []byte
 }
 
-// OSDPlainPGListFilter builds the OSD's built-in "plain" filter, which keeps
+// PlainPGListFilter builds the OSD's built-in "plain" filter, which keeps
 // objects whose attribute key equals value byte for byte and drops objects
 // without that attribute (osd_types.cc PGLSPlainFilter). key is the OSD's
 // attribute key: an xattr set through SETXATTR with name n is stored under
 // "_" + n.
-func OSDPlainPGListFilter(key string, value []byte) OSDPGListFilter {
+func PlainPGListFilter(key string, value []byte) PGListFilter {
 	e := wire.Encoder{}
 	e.String(key)
 	e.U32(uint32(len(value)))
 	e.Raw(value)
-	return OSDPGListFilter{Name: "plain", Input: e.Data}
+	return PGListFilter{Name: "plain", Input: e.Data}
 }
 
-// OSDPGCursor preserves a current compatible hobject_t and its raw envelope.
+// PGCursor preserves a current compatible hobject_t and its raw envelope.
 // Raw may be passed to the next ListPG call. Max is the global maximum
-// sentinel; End in OSDPGListReply is the end-of-this-PG indication.
-type OSDPGCursor struct {
+// sentinel; End in PGListReply is the end-of-this-PG indication.
+type PGCursor struct {
 	Key, Object, Namespace string
 	Snapshot               uint64
 	Hash                   uint32
@@ -82,25 +82,25 @@ type OSDPGCursor struct {
 	Raw                    []byte
 }
 
-// OSDPGListEntry is raw naming/locator metadata, in server traversal order.
-type OSDPGListEntry struct{ Namespace, Object, Key string }
+// PGListEntry is raw naming/locator metadata, in server traversal order.
+type PGListEntry struct{ Namespace, Object, Key string }
 
-// OSDPGListReply preserves the ordinary wire reply plus a decoded PGNLS page.
+// PGListReply preserves the ordinary wire reply plus a decoded PGNLS page.
 // End reports aggregate result 1; result 0 permits another page. Enumeration
 // is an observation, not an atomic inventory or snapshot. The caller owns
 // cursor progression, epoch/map changes and recovery. No page is resent.
-type OSDPGListReply struct {
-	OSDReply
-	Cursor  OSDPGCursor
-	Entries []OSDPGListEntry
+type PGListReply struct {
+	Reply
+	Cursor  PGCursor
+	Entries []PGListEntry
 	End     bool
 }
 
-// ErrOSDPGListTarget rejects a caller-selected primary that differs from
+// ErrPGListTarget rejects a caller-selected primary that differs from
 // the connection target before transmission.
-var ErrOSDPGListTarget = errors.New("ceph: OSD PG listing target differs from its explicit metadata")
+var ErrPGListTarget = errors.New("ceph: OSD PG listing target differs from its explicit metadata")
 
-func pgListWireInput(r OSDPGListRequest) osdproto.PGListRequest {
+func pgListWireInput(r PGListRequest) osdproto.PGListRequest {
 	input := osdproto.PGListRequest{ClientInc: r.ClientIncarnation, MapEpoch: r.MapEpoch, PG: osdproto.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Namespace: r.Namespace, Cursor: r.Cursor, Count: r.Count, StartEpoch: r.StartEpoch, MaxOutputBytes: r.MaxOutputBytes, Erasure: r.PG.Erasure, Shard: primaryFirstShard(r.PG.Shard, r.PG.PrimaryFirst)}
 	if r.Filter != nil {
 		input.Filter = &osdproto.PGListFilter{Name: r.Filter.Name, Input: r.Filter.Input}
@@ -111,8 +111,8 @@ func pgListWireInput(r OSDPGListRequest) osdproto.PGListRequest {
 // ListPG sends exactly one bounded PGNLS request to an explicit primary.
 // A canceled local wait does not cancel server execution. Raw metadata and
 // unknown outcomes are retained using the same rules as Request.
-func (o *OSDConnection) ListPG(ctx context.Context, request OSDPGListRequest) (OSDPGListReply, error) {
-	var result OSDPGListReply
+func (o *Connection) ListPG(ctx context.Context, request PGListRequest) (PGListReply, error) {
+	var result PGListReply
 	input := pgListWireInput(request)
 	encode := func(v9, v8 bool) (message.Message, error) {
 		switch {
@@ -127,7 +127,7 @@ func (o *OSDConnection) ListPG(ctx context.Context, request OSDPGListRequest) (O
 		return osdproto.ValidatePGListReply(input, decoded, redirect)
 	}
 	reply, decoded, err := o.pgOperation(ctx, request.PG, request.ClientIncarnation, request.MapEpoch, "PG listing", encode, validate)
-	result.OSDReply = reply
+	result.Reply = reply
 	if err != nil {
 		return result, err
 	}
@@ -135,19 +135,19 @@ func (o *OSDConnection) ListPG(ctx context.Context, request OSDPGListRequest) (O
 	if err != nil {
 		return result, err
 	} // Already validated; retained as a defensive guard.
-	result.Cursor = OSDPGCursor{Key: page.Cursor.Key, Object: page.Cursor.Object, Namespace: page.Cursor.Namespace, Snapshot: page.Cursor.Snap, Hash: page.Cursor.Hash, Max: page.Cursor.Max, Pool: page.Cursor.Pool, Raw: page.Cursor.Raw}
-	result.Entries = make([]OSDPGListEntry, len(page.Entries))
+	result.Cursor = PGCursor{Key: page.Cursor.Key, Object: page.Cursor.Object, Namespace: page.Cursor.Namespace, Snapshot: page.Cursor.Snap, Hash: page.Cursor.Hash, Max: page.Cursor.Max, Pool: page.Cursor.Pool, Raw: page.Cursor.Raw}
+	result.Entries = make([]PGListEntry, len(page.Entries))
 	for i, e := range page.Entries {
-		result.Entries[i] = OSDPGListEntry{Namespace: e.Namespace, Object: e.Object, Key: e.Key}
+		result.Entries[i] = PGListEntry{Namespace: e.Namespace, Object: e.Object, Key: e.Key}
 	}
 	result.End = result.Code == 1
 	return result, nil
 }
 
 // pgOperation sends one PG-level operation to the explicit primary and
-// validates its reply; a refusal returns *OSDError with the reply retained.
-func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget, incarnation, epoch uint32, label string, encode func(v9, v8 bool) (message.Message, error), validate func(osdproto.Reply, bool) error) (OSDReply, osdproto.Reply, error) {
-	var result OSDReply
+// validates its reply; a refusal returns *Error with the reply retained.
+func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incarnation, epoch uint32, label string, encode func(v9, v8 bool) (message.Message, error), validate func(osdproto.Reply, bool) error) (Reply, osdproto.Reply, error) {
+	var result Reply
 	c := o.client
 	if err := ctx.Err(); err != nil {
 		return result, osdproto.Reply{}, err
@@ -156,7 +156,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		return result, osdproto.Reply{}, messenger.ErrClosed
 	}
 	if target.Primary != o.target.ID {
-		return result, osdproto.Reply{}, ErrOSDPGListTarget
+		return result, osdproto.Reply{}, ErrPGListTarget
 	}
 	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !c.options.OSDProfile.ReplicatedPG() {
 		return result, osdproto.Reply{}, fmt.Errorf("%w: a PG shard needs erasure-coded placement and a replicated-PG profile", osdproto.ErrRequest)
@@ -195,8 +195,8 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		return result, osdproto.Reply{}, errors.New("ceph: OSD connection belongs to an earlier client identity")
 	}
 	reply, err := s.Call(operation, m)
-	submission := OSDSubmission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: incarnation, MapEpoch: epoch,
-		Placement: &OSDPlacement{PG: OSDPG{Pool: target.Pool, Seed: target.Seed}, Primary: target.Primary, Erasure: target.Erasure, Shard: target.Shard, PrimaryFirst: cloneOSDPrimaryFirst(target.PrimaryFirst)}}
+	submission := Submission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: incarnation, MapEpoch: epoch,
+		Placement: &Placement{PG: PG{Pool: target.Pool, Seed: target.Seed}, Primary: target.Primary, Erasure: target.Erasure, Shard: target.Shard, PrimaryFirst: cloneOSDPrimaryFirst(target.PrimaryFirst)}}
 	result.Submission = submission
 	if err != nil {
 		return result, osdproto.Reply{}, o.operationError(err)
@@ -215,10 +215,10 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
-		return result, decoded, ErrOSDRedirect
+		return result, decoded, ErrRedirect
 	}
 	if result.Code < 0 {
-		return result, decoded, &OSDError{Code: result.Code}
+		return result, decoded, &Error{Code: result.Code}
 	}
 	return result, decoded, nil
 }

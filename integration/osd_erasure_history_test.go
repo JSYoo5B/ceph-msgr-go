@@ -198,22 +198,22 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
 	seed := bytes.Repeat([]byte{0x5a, 0, 0xff, 'h'}, 1024)
-	seedRequest := request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(seed)), Data: seed})
-	seedRequest.ModificationTime = osd.OSDTime{Seconds: 1700006000}
+	seedRequest := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
+	seedRequest.ModificationTime = osd.Time{Seconds: 1700006000}
 	seeded, err := o.Request(ctx, seedRequest)
-	if err != nil || seeded.Code != 0 || seeded.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || seeded.Code != 0 || seeded.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("seed WRITEFULL", err, seeded.Code, seeded.Flags)
 	}
 	tail := []byte("history\x00\xff" + object)
-	appendRequest := request(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	appendRequest := request(route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 	appendRequest.ClientIncarnation = incarnation
-	appendRequest.ModificationTime = osd.OSDTime{Seconds: 1700006001}
+	appendRequest.ModificationTime = osd.Time{Seconds: 1700006001}
 	appended, err := o.Request(ctx, appendRequest)
-	if err != nil || appended.Code != 0 || appended.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || appended.Code != 0 || appended.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("known APPEND", err, appended.Code, appended.Flags)
 	}
 	gid := c.Snapshot().GlobalID
-	for _, reply := range []osd.OSDReply{seeded, appended} {
+	for _, reply := range []osd.Reply{seeded, appended} {
 		if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != gid || reply.Submission.Attempt != 0 || reply.RetryAttempt != 0 {
 			t.Fatal("reply identity differs from its submission", reply.Transaction, reply.Submission)
 		}
@@ -239,7 +239,7 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	s := primaryPGHistory(t, ctx, 1, object, append([]pgHistoryTarget{known, seedID}, misses...))
 	requirePGHistoryOnRoute(t, s, route)
 	want := hobjectHead(route)
-	for i, reply := range []osd.OSDReply{appended, seeded} {
+	for i, reply := range []osd.Reply{appended, seeded} {
 		identity, locations := s.Targets[i].Reqid, s.Targets[i].Locations
 		version := fmt.Sprintf("%d'%d", reply.ReplayVersion.Epoch, reply.ReplayVersion.Version)
 		if len(locations) != 1 {

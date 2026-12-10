@@ -50,11 +50,11 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 			t.Fatal("isolated crash xattr name already exists", name)
 		}
 	}
-	set := func(name string, value []byte) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: value}
+	set := func(name string, value []byte) osd.Operation {
+		return osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value}
 	}
-	remove := func(name string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: name}}
+	remove := func(name string) osd.Operation {
+		return osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}}
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	primary := oracle.ID
@@ -79,8 +79,8 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 		defer cleanup.Close()
 		// This explicit repair removes only owned attrs and restores original
 		// bytes/mtime; it never replays the tested APPEND+SET+RM vector.
-		r := osdObjectRequest(oracle, remove(keptName), remove(removedName), osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(original)), Data: original})
-		r.ModificationTime = osd.OSDTime{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
+		r := osdObjectRequest(oracle, remove(keptName), remove(removedName), osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
+		r.ModificationTime = osd.Time{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
 		if _, err := cleanup.Request(restore, r); err != nil {
 			t.Error("restore metadata crash fixture bytes/owned attrs/mtime", err)
 			return
@@ -92,8 +92,8 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	seed := osdObjectRequest(oracle, set(removedName, []byte("exists-before-crash\x00")))
-	seed.ModificationTime = osd.OSDTime{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
-	if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	seed.ModificationTime = osd.Time{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
+	if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("prepare existing attr to remove", err)
 	}
 	prepared := nativeXattrCompare(t, ctx, oracle, observation).Actual
@@ -107,14 +107,14 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	wantInventory := xattrInventory(initial)
 	wantInventory[keptName] = string(value)
 	request := osdObjectRequest(oracle,
-		osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
+		osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
 		set(keptName, value), remove(removedName))
 	request.ClientIncarnation = 41
-	request.ModificationTime = osd.OSDTime{Seconds: 1700000600, Nanoseconds: 271828182}
+	request.ModificationTime = osd.Time{Seconds: 1700000600, Nanoseconds: 271828182}
 	// One non-idempotent append plus metadata mutation is submitted exactly
 	// once. Independent native snapshots establish the committed full state.
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatal("ONDISK replicated append/SET/RM vector", err)
 	}
 	checkOSDMetadata(t, reply, oracle)
@@ -179,10 +179,10 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	o = mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	read, err := o.Request(ctx, osdObjectRequest(oracle,
-		osd.OSDOperation{Code: osd.OSDStat},
-		osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 32)},
-		osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: keptName, MaxOutputBytes: 1024}},
-		osd.OSDOperation{Code: osd.OSDGetXattrs, Xattr: osd.OSDXattrInput{MaxOutputBytes: 64 << 10}}))
+		osd.Operation{Code: osd.Stat},
+		osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)},
+		osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: keptName, MaxOutputBytes: 1024}},
+		osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 64 << 10}}))
 	if err != nil {
 		t.Fatal("explicit surviving-primary stat/read/GET/GETALL", err)
 	}
@@ -194,8 +194,8 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	if len(stat) != 16 || binary.LittleEndian.Uint64(stat) != uint64(len(want)) || binary.LittleEndian.Uint32(stat[8:]) != uint32(committed.Seconds) || binary.LittleEndian.Uint32(stat[12:]) != uint32(committed.Nanos) {
 		t.Fatal("surviving Go stat size/nanosecond mtime differs from native stat2")
 	}
-	missing, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: removedName, MaxOutputBytes: 1024}}))
-	var server *osd.OSDError
+	missing, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: removedName, MaxOutputBytes: 1024}}))
+	var server *osd.Error
 	if !errors.As(err, &server) || server.Code != -61 || missing.Code != -61 || len(missing.Operations) != 1 || missing.Operations[0].Result != -61 || len(missing.Operations[0].Data) != 0 {
 		t.Fatal("removed attr reappeared or lost known ENODATA after primary crash", err)
 	}

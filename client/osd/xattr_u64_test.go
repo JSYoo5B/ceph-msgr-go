@@ -12,10 +12,10 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
-func publicU64XattrOperation(value uint64) OSDOperation {
+func publicU64XattrOperation(value uint64) Operation {
 	data := make([]byte, 8)
 	binary.LittleEndian.PutUint64(data, value)
-	return OSDOperation{Code: OSDCompareXattr, Xattr: OSDXattrInput{Name: "attr", Comparison: OSDXattrGreater, Mode: OSDXattrU64}, Data: data}
+	return Operation{Code: CompareXattr, Xattr: XattrInput{Name: "attr", Comparison: XattrGreater, Mode: XattrU64}, Data: data}
 }
 
 func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
@@ -31,30 +31,30 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			cmp := publicU64XattrOperation(0xfedcba9876543210)
 			if tc.failok {
-				cmp.Flags = OSDFailOK
+				cmp.Flags = FailOK
 			}
 			input := osdValidationRequest()
-			input.Operations = []OSDOperation{cmp}
+			input.Operations = []Operation{cmp}
 			outputs, results := [][]byte{nil}, []int32{tc.result}
 			aggregate := tc.result
 			flags := uint64(0)
 			if tc.write {
-				input.Operations = append(input.Operations, OSDOperation{Code: OSDSetXattr, Xattr: OSDXattrInput{Name: "marker"}, Data: []byte("v")})
-				input.ModificationTime = OSDTime{Seconds: 1700000000}
+				input.Operations = append(input.Operations, Operation{Code: SetXattr, Xattr: XattrInput{Name: "marker"}, Data: []byte("v")})
+				input.ModificationTime = Time{Seconds: 1700000000}
 				outputs, results = append(outputs, nil), append(results, 0)
 				if tc.result >= 0 || tc.failok {
 					aggregate, flags = 0, osdproto.FlagOnDisk
 				}
 			}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			done := make(chan response, 1)
@@ -70,7 +70,7 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 			}
 			got := <-done
 			if aggregate < 0 {
-				var server *OSDError
+				var server *Error
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(got.err, &server) || server.Code != aggregate || errors.As(got.err, &unknown) {
 					t.Fatal("known comparison error lost", got.err)

@@ -573,11 +573,11 @@ func (r *copyPrimaryChangeRun) separateSource() int32 {
 
 // copyChunkHold is the state of a copy held between its chunks.
 type copyChunkHold struct {
-	o      *osd.OSDConnection
+	o      *osd.Connection
 	done   chan copyChunkOutcome
 	route  osdFixtureOracle
 	source osdFixtureOracle
-	write  osd.OSDReply
+	write  osd.Reply
 	op     opsInFlightOp
 	read   objecterRequestsOp
 	first  objecterRequestsOp
@@ -589,7 +589,7 @@ type copyChunkHold struct {
 }
 
 type copyChunkOutcome struct {
-	reply osd.OSDReply
+	reply osd.Reply
 	err   error
 }
 
@@ -608,7 +608,7 @@ func (h *copyChunkHold) pending(t *testing.T, stage string) {
 // copy-get sent, sets pause and sees that copy-get paused after its send,
 // resumes the third OSD, and waits for the barrier of the second chunk and
 // the temporary object on all three OSDs.
-func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.OSDOpcode, route, source osdFixtureOracle, paused int32, data []byte, receipt *copyChunkLossReceipt) *copyChunkHold {
+func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source osdFixtureOracle, paused int32, data []byte, receipt *copyChunkLossReceipt) *copyChunkHold {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	h := &copyChunkHold{done: make(chan copyChunkOutcome, 1), route: route, source: source, max: multiChunkLimit}
@@ -616,9 +616,9 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.OSDOpcode, route, sour
 	defer writer.Close()
 	h.o = mutationConnection(t, r.client, ctx, route)
 	t.Cleanup(func() { h.o.Close() })
-	write := r.pools.request(source, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}})
-	write.ClientIncarnation, write.ModificationTime = copyPrimaryWriteIncarnation, osd.OSDTime{Seconds: 1700009050}
+	write := r.pools.request(source, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
+		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}})
+	write.ClientIncarnation, write.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: 1700009050}
 	written := make(chan copyChunkOutcome, 1)
 
 	frozen := time.Now()
@@ -698,7 +698,7 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.OSDOpcode, route, sour
 	case <-time.After(60 * time.Second):
 		t.Fatal("the held source write was not answered after the replica resumed")
 	}
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.OSDReplyOnDisk == 0 || got.reply.Transaction != writeOp.TID || got.reply.UserVersion == 0 {
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != writeOp.TID || got.reply.UserVersion == 0 {
 		t.Fatalf("held source write (tracker tid %d): err=%v code=%d flags=%#x tid=%d", writeOp.TID, got.err, got.reply.Code, got.reply.Flags, got.reply.Transaction)
 	}
 	h.write = got.reply
@@ -747,7 +747,7 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.OSDOpcode, route, sour
 
 // recordReply keeps the raw aggregate and per-op results of the reply that
 // answered the copy.
-func (receipt *copyChunkLossReceipt) recordReply(reply osd.OSDReply) {
+func (receipt *copyChunkLossReceipt) recordReply(reply osd.Reply) {
 	receipt.Reply.Code, receipt.Reply.TID, receipt.Reply.Attempt = reply.Code, reply.Transaction, reply.RetryAttempt
 	receipt.Reply.Flags, receipt.Reply.UserVersion, receipt.Reply.Replay, receipt.Reply.Front = uint32(reply.Flags), reply.UserVersion, replayVersion(reply), len(reply.RawFront)
 	receipt.Reply.OpResults = nil
@@ -786,7 +786,7 @@ func (r *copyPrimaryChangeRun) observeWritten(h *copyChunkHold, data []byte) nat
 // loseDestinationBetweenChunks SIGKILLs the destination primary at the
 // barrier and checks the unknown outcome, the kept seed, the temporary
 // object's removal on the survivors and one explicit resubmission.
-func (r *copyPrimaryChangeRun) loseDestinationBetweenChunks(h *copyChunkHold, code osd.OSDOpcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) loseDestinationBetweenChunks(h *copyChunkHold, code osd.Opcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
 	r.t.Helper()
 	receipt.KillExit = r.recovery.kill(r.t, r.ctx, h.route.ID)
 	r.settleDestinationLoss(h, code, seeded, copyKey, writeKey, data, receipt)
@@ -795,7 +795,7 @@ func (r *copyPrimaryChangeRun) loseDestinationBetweenChunks(h *copyChunkHold, co
 // settleDestinationLoss checks what a destination primary SIGKILLed while
 // it held the copy left: the unknown outcome, the kept seed, the temporary
 // object's removal on the survivors and one explicit resubmission.
-func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code osd.OSDOpcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
+func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code osd.Opcode, seeded nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, data []byte, receipt *copyChunkLossReceipt) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	primary := h.route.ID
@@ -968,7 +968,7 @@ func (r *copyPrimaryChangeRun) finishCopyAfterReplicaLoss(h *copyChunkHold, now 
 	receipt.recordReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.OSDReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != h.write.UserVersion {
 		t.Fatalf("the restarted copy was not answered once for the held write: %+v %v", receipt.Reply, got.err)
 	}

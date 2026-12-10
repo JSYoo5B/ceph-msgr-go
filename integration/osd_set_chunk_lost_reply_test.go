@@ -71,7 +71,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// its object name in the request front marks the transfer, including any
 	// later attempt on another OSD connection opened by this client.
 	gate := testcluster.NewOSDReplyGate(true, 4096)
-	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": osd.OSDSetChunk,
+	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": osd.SetChunk,
 		"pool_ids": pools.ids, "source_before": seeded, "target_before": seededTarget}
 	defer func() {
 		record["gate"] = gate.State()
@@ -103,13 +103,13 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	if err := gate.Arm([]byte(source)); err != nil {
 		t.Fatal(err)
 	}
-	request := pools.request(route, osd.OSDOperation{Code: osd.OSDSetChunk, Flags: osd.OSDWithReference,
-		Chunk: osd.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
+	request := pools.request(route, osd.Operation{Code: osd.SetChunk, Flags: osd.WithReference,
+		Chunk: osd.ChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
 	request.ClientIncarnation = 73
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type callResult struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	done := make(chan callResult, 1)
@@ -171,9 +171,9 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// Teardown, sent once from the setup client: a committed chunk manifest
 	// drops its reference after the source DELETE commits, and cls_cas
 	// removes the target with its last reference.
-	remove := pools.request(route, osd.OSDOperation{Code: osd.OSDDelete})
-	remove.ModificationTime = osd.OSDTime{Seconds: setChunkGoUnsetSeconds}
-	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.OSDReplyOnDisk == 0 {
+	remove := pools.request(route, osd.Operation{Code: osd.Delete})
+	remove.ModificationTime = osd.Time{Seconds: setChunkGoUnsetSeconds}
+	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.ReplyOnDisk == 0 {
 		t.Fatalf("owned source deletion failed: %v, code %d", err, r.Code)
 	}
 	if after := poolObserve(t, ctx, 1, source, "", ""); after.Code != -2 {

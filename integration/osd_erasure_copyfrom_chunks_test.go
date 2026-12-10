@@ -227,7 +227,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 	r.lowerCopyChunk(&receipt.ChunkRestore, nil)
 	seeded := r.seedDestination()
 
-	var write osd.OSDReply
+	var write osd.Reply
 	var copied nativeXattrSnapshot
 	switch cell.source {
 	case "data":
@@ -235,7 +235,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		for i := range data {
 			data[i] = byte(i*19 + i>>8 + 11)
 		}
-		write = r.writeSourceHead("source write", 1700009500, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
+		write = r.writeSourceHead("source write", 1700009500, data, []byte{9, 0xfe}, osd.SnapContext{})
 		copied = poolObserve(t, ctx, 1, r.source, "", "")
 		if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 			t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -244,7 +244,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		// One chunk of data spends the first copy-get's whole budget, so the
 		// OMAP comes in the second.
 		data := make([]byte, limit)
-		entries := []osd.OSDOmapEntry{{Key: "ec-key-0", Value: []byte("v0")}, {Key: "ec-key-1", Value: []byte{}}, {Key: "ec-key-2", Value: []byte{0, 0xff}}, {Key: "ec-key-3", Value: []byte("v3")}}
+		entries := []osd.OmapEntry{{Key: "ec-key-0", Value: []byte("v0")}, {Key: "ec-key-1", Value: []byte{}}, {Key: "ec-key-2", Value: []byte{0, 0xff}}, {Key: "ec-key-3", Value: []byte("v3")}}
 		if cell.source == "omap-single-chunk" {
 			data, entries = []byte("small OMAP source"), entries[:1]
 		} else {
@@ -269,7 +269,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		o.Close()
 		receipt.Reply = newCopyChunkReply(reply)
 		t.Logf("answered: code=%d ops=%v tid=%d attempt=%d err=%v", reply.Code, receipt.Reply.OpResults, reply.Transaction, reply.RetryAttempt, err)
-		var server *osd.OSDError
+		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || server.Code != reply.Code || errors.As(err, &unknown) {
 			t.Fatalf("the single-chunk copy ended with %v (code %d)", err, reply.Code)

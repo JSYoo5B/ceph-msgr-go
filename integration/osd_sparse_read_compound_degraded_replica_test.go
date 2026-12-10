@@ -99,13 +99,13 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	}
 	companion, fillers := names[0], names[1:]
 	objects := []string{subject, companion}
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	connect := func(route osdFixtureOracle) *osd.OSDConnection {
+	connect := func(route osdFixtureOracle) *osd.Connection {
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
@@ -119,7 +119,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		}
 		return r
 	}
-	request := func(r osdFixtureOracle, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) osd.OSDRequest {
+	request := func(r osdFixtureOracle, configure func(*osd.Request), ops ...osd.Operation) osd.Request {
 		q := pools.request(r, ops...)
 		if q.Placement != nil {
 			q.Placement.Primary = r.PrimaryID
@@ -130,25 +130,25 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		return q
 	}
 	tick := uint32(0)
-	write := func(name string, op osd.OSDOperation) {
+	write := func(name string, op osd.Operation) {
 		t.Helper()
 		tick++
 		r := route(name, nil)
-		reply, err := connect(r).Request(ctx, request(r, func(q *osd.OSDRequest) {
-			q.ModificationTime = osd.OSDTime{Seconds: 1700012000 + tick, Nanoseconds: tick}
+		reply, err := connect(r).Request(ctx, request(r, func(q *osd.Request) {
+			q.ModificationTime = osd.Time{Seconds: 1700012000 + tick, Nanoseconds: tick}
 		}, op))
-		if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("owned degraded compound write", name, reply.Code, err)
 		}
 	}
-	data := func(offset uint64, label byte, n int) osd.OSDOperation {
+	data := func(offset uint64, label byte, n int) osd.Operation {
 		b := bytes.Repeat([]byte{label, 0, 255, byte(offset >> 12)}, (n+3)/4)[:n]
-		return osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: uint64(n), Data: b}
+		return osd.Operation{Code: osd.Write, Offset: offset, Length: uint64(n), Data: b}
 	}
 	fill := 0
 	fillPG := func() {
 		t.Helper()
-		write(fillers[fill%len(fillers)], osd.OSDOperation{Code: osd.OSDWriteFull, Length: 6, Data: []byte("filler")})
+		write(fillers[fill%len(fillers)], osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
 		fill++
 	}
 	for _, offset := range []uint64{8192, 0x11000, 0x20000} {
@@ -208,36 +208,36 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 
-	sr := func(offset, length uint64) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDSparseRead, Offset: offset, Length: length, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
+	sr := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.SparseRead, Offset: offset, Length: length, SparseRead: osd.SparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
 	}
-	rd := func(offset, length uint64) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length}
+	rd := func(offset, length uint64) osd.Operation {
+		return osd.Operation{Code: osd.Read, Offset: offset, Length: length}
 	}
-	librbd := []osd.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x1000), sr(0x11000, 0x20000)}
+	librbd := []osd.Operation{sr(0, 0x10000), rd(0x10000, 0x1000), sr(0x11000, 0x20000)}
 	flags := []struct {
 		name string
-		set  func(*osd.OSDRequest)
+		set  func(*osd.Request)
 	}{
-		{"balance", func(r *osd.OSDRequest) { r.BalanceReads = true }},
-		{"localize", func(r *osd.OSDRequest) { r.LocalizeReads = true }},
+		{"balance", func(r *osd.Request) { r.BalanceReads = true }},
+		{"localize", func(r *osd.Request) { r.LocalizeReads = true }},
 	}
-	at := func(flag func(*osd.OSDRequest), readSnap uint64) func(*osd.OSDRequest) {
-		return func(r *osd.OSDRequest) { flag(r); r.ReadSnapshot = readSnap }
+	at := func(flag func(*osd.Request), readSnap uint64) func(*osd.Request) {
+		return func(r *osd.Request) { flag(r); r.ReadSnapshot = readSnap }
 	}
 	// send targets one member with a bounded wait: a request the rejoining
 	// replica holds while it peers ends as an unknown outcome there.
-	send := func(r osdFixtureOracle, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
+	send := func(r osdFixtureOracle, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		return connect(r).Request(callCtx, request(r, configure, ops...))
 	}
 	// bounced requires an attempt-0 -EAGAIN reply before any operation ran,
 	// and the next transaction ID on the same connection for the next request.
-	bounced := func(t *testing.T, r osdFixtureOracle, configure func(*osd.OSDRequest), why string) {
+	bounced := func(t *testing.T, r osdFixtureOracle, configure func(*osd.Request), why string) {
 		t.Helper()
 		reply, err := send(r, configure, librbd...)
-		var server *osd.OSDError
+		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -11 || reply.Code != -11 || reply.RetryAttempt != 0 || len(reply.RawData) != 0 ||
 			len(reply.Operations) != len(librbd) || reply.Submission.Transaction == 0 || reply.Transaction != reply.Submission.Transaction || reply.Object != subject {
@@ -254,7 +254,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		}
 	}
 	// served compares one compound served by one member with the native map.
-	served := func(t *testing.T, r osdFixtureOracle, object string, configure func(*osd.OSDRequest), native poolSparseMap, ops []osd.OSDOperation) {
+	served := func(t *testing.T, r osdFixtureOracle, object string, configure func(*osd.Request), native poolSparseMap, ops []osd.Operation) {
 		t.Helper()
 		m := native.SparseMap
 		reply, err := send(r, configure, ops...)
@@ -271,7 +271,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 			if got.Code != op.Code || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 				t.Fatal("per-op union/result differs from the native model", r.ID, object, i, got.Length, length, got.Result)
 			}
-			if op.Code == osd.OSDRead {
+			if op.Code == osd.Read {
 				if !bytes.Equal(got.Data, want) {
 					t.Fatal("READ bytes differ from native bytes", r.ID, object, i)
 				}
@@ -334,7 +334,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		t.Fatal("native clone is not distinct from the rewritten head")
 	}
 	// At the snapshot the companion, unchanged since, resolves to its head.
-	companionOps := []osd.OSDOperation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}
+	companionOps := []osd.Operation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}
 	companionRoute := route(companion, &victim)
 	// A rejoined replica answers every replica read with -EAGAIN until the
 	// primary's read lease reaches it (do_op's check_laggy precedes the
@@ -347,7 +347,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		if err == nil {
 			break
 		}
-		var server *osd.OSDError
+		var server *osd.Error
 		if !errors.As(err, &server) || reply.Code != -11 || i == 30 {
 			t.Fatalf("rejoined replica osd.%d never served the companion: code %d %v", victim, reply.Code, err)
 		}

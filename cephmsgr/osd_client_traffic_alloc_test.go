@@ -25,9 +25,9 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 	ctx := context.Background()
 	op := &OSDClientOp{handle: &osdReply{peer: s.peer}}
 	reply := OSDClientOpReply{Object: "o", Operations: make([]OSDOpReplyOperation, 1<<16)}
-	notify := OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Replies: make([]osd.OSDNotifyReply, 1<<16)}
-	missed := OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Missed: make([]osd.OSDNotifyIdentity, 1<<16)}
-	share := OSDMapShare{FSID: [16]byte{1}, NewestMap: 1, FullMaps: make([]osd.OSDMapBlob, 1<<16)}
+	notify := OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Replies: make([]osd.NotifyReply, 1<<16)}
+	missed := OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Missed: make([]osd.NotifyIdentity, 1<<16)}
+	share := OSDMapShare{FSID: [16]byte{1}, NewestMap: 1, FullMaps: make([]osd.MapBlob, 1<<16)}
 	for name, send := range map[string]func() error{
 		"reply operations":  func() error { return op.Reply(ctx, reply) },
 		"notify replies":    func() error { return s.SendWatchNotify(ctx, notify) },

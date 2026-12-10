@@ -17,34 +17,34 @@ import (
 )
 
 func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T) {
-	cases := map[string]func(*OSDRequest){
-		"read": func(r *OSDRequest) { r.Operations = []OSDOperation{{Code: OSDRead, Length: 1}} },
-		"stat": func(r *OSDRequest) { r.Operations = []OSDOperation{{Code: OSDStat}} },
-		"metadata-read": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDGetXattrs, Xattr: OSDXattrInput{MaxOutputBytes: 8}}}
+	cases := map[string]func(*Request){
+		"read": func(r *Request) { r.Operations = []Operation{{Code: Read, Length: 1}} },
+		"stat": func(r *Request) { r.Operations = []Operation{{Code: Stat}} },
+		"metadata-read": func(r *Request) {
+			r.Operations = []Operation{{Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}}}
 		},
-		"read-call": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDCall, Class: OSDClassInput{Mode: OSDCallRead}}}
+		"read-call": func(r *Request) {
+			r.Operations = []Operation{{Code: Call, Class: ClassInput{Mode: CallRead}}}
 		},
-		"list-snapshots": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDListSnapshots, ListSnapshots: OSDListSnapshotsInput{MaxOutputBytes: 128}}}
+		"list-snapshots": func(r *Request) {
+			r.Operations = []Operation{{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 128}}}
 		},
-		"list-watchers": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDListWatchers, ListWatchers: OSDListWatchersInput{MaxOutputBytes: 128}}}
+		"list-watchers": func(r *Request) {
+			r.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 128}}}
 		},
-		"watch": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDWatchOperation, Watch: OSDWatchInput{Action: OSDWatchRegister}}}
+		"watch": func(r *Request) {
+			r.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Action: WatchRegister}}}
 		},
-		"notify": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDNotifyOperation, Watch: OSDWatchInput{ProtocolVersion: 1}}}
+		"notify": func(r *Request) {
+			r.Operations = []Operation{{Code: NotifyOperation, Watch: WatchInput{ProtocolVersion: 1}}}
 		},
-		"notify-ack": func(r *OSDRequest) {
-			r.Operations = []OSDOperation{{Code: OSDNotifyAckOperation, Watch: OSDWatchInput{NotifyID: 1}}}
+		"notify-ack": func(r *Request) {
+			r.Operations = []Operation{{Code: NotifyAckOperation, Watch: WatchInput{NotifyID: 1}}}
 		},
-		"snapshot-write": func(r *OSDRequest) { r.ReadSnapshot = 3 },
-		"ascending":      func(r *OSDRequest) { r.SnapContext = OSDSnapContext{Sequence: 7, Snapshots: []uint64{5, 7}} },
-		"above-sequence": func(r *OSDRequest) { r.SnapContext = OSDSnapContext{Sequence: 5, Snapshots: []uint64{7}} },
-		"ignore-cache":   func(r *OSDRequest) { r.IgnoreCache = true },
+		"snapshot-write": func(r *Request) { r.ReadSnapshot = 3 },
+		"ascending":      func(r *Request) { r.SnapContext = SnapContext{Sequence: 7, Snapshots: []uint64{5, 7}} },
+		"above-sequence": func(r *Request) { r.SnapContext = SnapContext{Sequence: 5, Snapshots: []uint64{7}} },
+		"ignore-cache":   func(r *Request) { r.IgnoreCache = true },
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range cases {
@@ -55,16 +55,16 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 				o.features |= osdproto.FeatureCachePool
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
-				r := OSDRequest{EnforceSnapContext: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDWriteFull, Length: 1, Data: []byte{1}}}}
+				r := Request{EnforceSnapContext: true, MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{{Code: WriteFull, Length: 1, Data: []byte{1}}}}
 				if profile.ReplicatedPG() {
-					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
+					r.Placement = &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(&r)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				got, err := o.Request(ctx, r)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, osdproto.ErrRequest) || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+				if !errors.Is(err, osdproto.ErrRequest) || errors.As(err, &unknown) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 					t.Fatal("invalid flag passed preflight or consumed foreign slot", got, err)
 				}
 			})
@@ -72,13 +72,13 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 	}
 }
 
-func enforceSnapProfileOpen(t *testing.T, profile control.OSDProfile) (*control.Client, *OSDConnection, *osdTestPeer, context.Context) {
+func enforceSnapProfileOpen(t *testing.T, profile control.OSDProfile) (*control.Client, *Connection, *osdTestPeer, context.Context) {
 	t.Helper()
 	if profile == control.OSDProfileObjectHash {
 		c, peers, _ := osdTestClient(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		t.Cleanup(cancel)
-		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,18 +103,18 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 			request := osdValidationRequest()
 			request.ClientIncarnation = 31
-			request.Operations = []OSDOperation{{Code: OSDWriteFull, Length: 4, Data: []byte{0, 255, 'A', '\n'}}}
-			request.ModificationTime = OSDTime{Seconds: 1700000000, Nanoseconds: 5}
-			request.SnapContext = OSDSnapContext{Sequence: 7, Snapshots: []uint64{7, 5}}
+			request.Operations = []Operation{{Code: WriteFull, Length: 4, Data: []byte{0, 255, 'A', '\n'}}}
+			request.ModificationTime = Time{Seconds: 1700000000, Nanoseconds: 5}
+			request.SnapContext = SnapContext{Sequence: 7, Snapshots: []uint64{7, 5}}
 			request.OrderSnapshots = true
 			if profile.ReplicatedPG() {
-				request.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(request.Object.Pool), Seed: 3}, Primary: o.target.ID}
+				request.Placement = &Placement{PG: PG{Pool: uint64(request.Object.Pool), Seed: 3}, Primary: o.target.ID}
 			}
 			type result struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
-			run := func(r OSDRequest) (message.Message, OSDReply) {
+			run := func(r Request) (message.Message, Reply) {
 				local, cancel := context.WithCancel(ctx)
 				defer cancel()
 				done := make(chan result, 1)
@@ -131,7 +131,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
-				return message.Message{}, OSDReply{}
+				return message.Message{}, Reply{}
 			}
 			plain, _ := run(request)
 			request.EnforceSnapContext = true
@@ -186,7 +186,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 
 func TestOSDEnforceSnapContextBoundAndFalsePreflight(t *testing.T) {
 	o := backoffUnitConnection()
-	r := OSDRequest{EnforceSnapContext: true, Operations: []OSDOperation{{Code: OSDWriteFull}}, SnapContext: OSDSnapContext{Snapshots: make([]uint64, 1024)}}
+	r := Request{EnforceSnapContext: true, Operations: []Operation{{Code: WriteFull}}, SnapContext: SnapContext{Snapshots: make([]uint64, 1024)}}
 	if err := o.validateEnforceSnapContext(r); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("snapshot frame bound ignored", err)
 	}
@@ -194,8 +194,8 @@ func TestOSDEnforceSnapContextBoundAndFalsePreflight(t *testing.T) {
 	if err := o.validateEnforceSnapContext(r); err != nil {
 		t.Fatal("false changed ordinary preflight", err)
 	}
-	for _, ops := range [][]OSDOperation{{{Code: OSDWriteFull}}, {{Code: OSDRollback, Snapshot: 4}}, {{Code: OSDCall, Class: OSDClassInput{Mode: OSDCallWrite}}}} {
-		if err := o.validateEnforceSnapContext(OSDRequest{EnforceSnapContext: true, Operations: ops}); err != nil {
+	for _, ops := range [][]Operation{{{Code: WriteFull}}, {{Code: Rollback, Snapshot: 4}}, {{Code: Call, Class: ClassInput{Mode: CallWrite}}}} {
+		if err := o.validateEnforceSnapContext(Request{EnforceSnapContext: true, Operations: ops}); err != nil {
 			t.Fatal("valid writing mode refused", ops, err)
 		}
 	}
@@ -209,41 +209,41 @@ func TestOSDEnforceSnapContextWatchPreflightPreservesCookieAndOwner(t *testing.T
 			o.features = 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
 			c.core.Calls = make(chan struct{}, 1)
 			c.core.Calls <- struct{}{} // No invalid operation may consume this slot.
-			request := OSDRequest{Object: OSDObject{Pool: 7, Name: "watch-object"}, ClientIncarnation: 31, MapEpoch: 17, EnforceSnapContext: true, Placement: &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}}
-			options := OSDWatchOptions{MaxBufferedBytes: 128}
-			older := &OSDConnection{client: c, generation: o.generation - 1, globalID: o.globalID}
+			request := Request{Object: Object{Pool: 7, Name: "watch-object"}, ClientIncarnation: 31, MapEpoch: 17, EnforceSnapContext: true, Placement: &Placement{PG: PG{Pool: 7, Seed: 3}, Primary: o.target.ID}}
+			options := WatchOptions{MaxBufferedBytes: 128}
+			older := &Connection{client: c, generation: o.generation - 1, globalID: o.globalID}
 			oldRequest := request
 			oldRequest.EnforceSnapContext = false
-			old := &OSDWatchStream{connection: older, cookie: 99, request: oldRequest, options: options, changed: make(chan struct{})}
+			old := &WatchStream{connection: older, cookie: 99, request: oldRequest, options: options, changed: make(chan struct{})}
 			// The intentionally held control gate also proves refusal precedes
 			// acquisition, without relying on a running writer or MON.
 			registration := &osdWatchRegistration{client: c, globalID: o.globalID, owner: old, lastSessionGeneration: older.generation, generation: 5, gate: make(chan struct{}, 1)}
 			old.registration = registration
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			var reply OSDReply
+			var reply Reply
 			var err error
 			switch action {
 			case "watch":
-				var handle *OSDWatch
+				var handle *Watch
 				handle, reply, err = o.WatchObject(ctx, request, options)
 				if handle != nil {
 					t.Fatal("invalid WATCH allocated a delivery handle")
 				}
 			case "notify":
-				var handle *OSDNotify
+				var handle *Notify
 				handle, reply, err = o.NotifyObject(ctx, request, []byte{1}, options)
 				if handle != nil {
 					t.Fatal("invalid NOTIFY allocated a delivery handle")
 				}
 			case "reconnect":
-				var handle *OSDWatch
-				handle, reply, err = o.ReconnectWatch(ctx, &OSDWatch{old}, request)
+				var handle *Watch
+				handle, reply, err = o.ReconnectWatch(ctx, &Watch{old}, request)
 				if handle != nil {
 					t.Fatal("invalid RECONNECT allocated a replacement handle")
 				}
 			}
-			if !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != 0 || len(c.core.Calls) != 1 || o.watchState != nil {
+			if !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (Submission{}) || c.osdConns().next.Load() != 0 || len(c.core.Calls) != 1 || o.watchState != nil {
 				t.Fatal("invalid snapshot flag consumed cookie, slot or request identity", reply, err)
 			}
 			if registration.owner != old || registration.generation != 5 || registration.lastSessionGeneration != older.generation || old.terminal != nil || len(registration.gate) != 0 {
@@ -269,11 +269,11 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	request.EnforceSnapContext = true
 	before := refOf(c).osdConns().next.Load()
 	got, reply, err := next.ReconnectWatch(ctx, watch, request)
-	if got != nil || !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
+	if got != nil || !errors.Is(err, osdproto.ErrRequest) || reply.Submission != (Submission{}) || refOf(c).osdConns().next.Load() != before {
 		t.Fatal("invalid flag reached reconnect submission", got, reply, err)
 	}
 	client.Of(c).Mu.Lock()
-	unchanged := watch.registration.owner == watch.OSDWatchStream && watch.registration.generation == 5 && watch.registration.lastSessionGeneration == old.generation && watch.terminal == nil && old.watchState.streams[watch.cookie] == watch.OSDWatchStream && (next.watchState == nil || len(next.watchState.streams) == 0)
+	unchanged := watch.registration.owner == watch.WatchStream && watch.registration.generation == 5 && watch.registration.lastSessionGeneration == old.generation && watch.terminal == nil && old.watchState.streams[watch.cookie] == watch.WatchStream && (next.watchState == nil || len(next.watchState.streams) == 0)
 	client.Of(c).Mu.Unlock()
 	if !unchanged {
 		t.Fatal("rejected reconnect transferred authority")
@@ -281,7 +281,7 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	pinged := make(chan error, 1)
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := oldPeer.next(t)
-	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: watch.Cookie(), Action: OSDWatchPing, Generation: 5}}
+	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: watch.Cookie(), Action: WatchPing, Generation: 5}}
 	if err := osdMapsWrite(oldPeer, watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}

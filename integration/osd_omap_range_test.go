@@ -57,13 +57,13 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	}
 	models := map[string]map[string][]byte{owned.Objects[0]: model}
 	headers := map[string][]byte{owned.Objects[0]: {}}
-	connections := map[int32]*osd.OSDConnection{}
+	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	route := func(name string, exists bool) (osdFixtureOracle, *osd.OSDConnection) {
+	route := func(name string, exists bool) (osdFixtureOracle, *osd.Connection) {
 		routing := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""})
 		selected, want := routing.Placement, int32(-2)
 		if exists {
@@ -77,16 +77,16 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 		}
 		return selected, connections[selected.ID]
 	}
-	rmrange := func(flags osd.OSDOperationFlags, begin, end string) osd.OSDOperation {
-		return osd.OSDOperation{Code: osd.OSDRemoveOmapKeyRange, Flags: flags, Omap: osd.OSDOmapInput{RangeBegin: begin, RangeEnd: end}}
+	rmrange := func(flags osd.OperationFlags, begin, end string) osd.Operation {
+		return osd.Operation{Code: osd.RemoveOmapKeyRange, Flags: flags, Omap: osd.OmapInput{RangeBegin: begin, RangeEnd: end}}
 	}
-	nativeActions := func(ops []osd.OSDOperation) []omapWriteAction {
+	nativeActions := func(ops []osd.Operation) []omapWriteAction {
 		var actions []omapWriteAction
 		for _, op := range ops {
 			switch op.Code {
-			case osd.OSDRemoveOmapKeyRange:
+			case osd.RemoveOmapKeyRange:
 				actions = append(actions, omapWriteAction{Op: "rmrange", Flags: uint32(op.Flags), Begin: []byte(op.Omap.RangeBegin), End: []byte(op.Omap.RangeEnd)})
-			case osd.OSDSetOmapValues:
+			case osd.SetOmapValues:
 				action := omapWriteAction{Op: "set", Flags: uint32(op.Flags)}
 				for _, entry := range op.Omap.Entries {
 					action.Entries = append(action.Entries, omapNativeEntry{Key: []byte(entry.Key), Value: append([]byte{}, entry.Value...)})
@@ -101,7 +101,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	type caseEvidence struct {
 		Name   string            `json:"name"`
 		Native *omapWriteReceipt `json:"native_mirror,omitempty"`
-		Go     osd.OSDReply      `json:"go_reply"`
+		Go     osd.Reply         `json:"go_reply"`
 		Before omapWriteState    `json:"native_before"`
 		After  omapWriteState    `json:"native_after"`
 	}
@@ -119,7 +119,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	type step struct {
 		name    string
 		object  string
-		ops     []osd.OSDOperation
+		ops     []osd.Operation
 		code    int32
 		results []int32
 		mirror  bool
@@ -131,7 +131,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 			selected, connection := route(tc.object, exists)
 			tick++
 			request := osdObjectRequest(selected, tc.ops...)
-			request.ModificationTime = osd.OSDTime{Seconds: 1730000000 + tick, Nanoseconds: tick}
+			request.ModificationTime = osd.Time{Seconds: 1730000000 + tick, Nanoseconds: tick}
 			var native *omapWriteReceipt
 			if tc.mirror {
 				input := omapWriteInput{Operations: nativeActions(tc.ops), MTime: &omapWriteMTime{Seconds: request.ModificationTime.Seconds, Nanos: request.ModificationTime.Nanoseconds}, InventoryKeys: inventory}
@@ -146,12 +146,12 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 			}
 			before := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: tc.object, InventoryKeys: inventory}).State
 			reply, err := connection.Request(ctx, request)
-			var server *osd.OSDError
+			var server *osd.Error
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatal("known OMAP range refusal differs", err)
 				}
-			} else if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+			} else if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 				t.Fatal("Go OMAP range removal", err)
 			}
 			for i, op := range reply.Operations {
@@ -187,18 +187,18 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	main, absent := owned.Objects[0], owned.Objects[1:]
 	header := []byte{0, 0xff, 'h'}
 	steps := []step{
-		{name: "set header before range removals", object: main, ops: []osd.OSDOperation{{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: header}}},
+		{name: "set header before range removals", object: main, ops: []osd.Operation{{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}}},
 			apply: func(map[string][]byte) { headers[main] = header }},
-		{name: "half-open middle range keeps header", object: main, mirror: true, ops: []osd.OSDOperation{rmrange(0, "b", "c")},
+		{name: "half-open middle range keeps header", object: main, mirror: true, ops: []osd.Operation{rmrange(0, "b", "c")},
 			apply: func(m map[string][]byte) { delete(m, "b"); delete(m, "b\x00x"); delete(m, "b0") }},
-		{name: "equal endpoints is an executed empty range", object: main, mirror: true, ops: []osd.OSDOperation{rmrange(0, "c", "c")}, apply: func(map[string][]byte) {}},
-		{name: "empty begin removes the empty and NUL keys", object: main, mirror: true, ops: []osd.OSDOperation{rmrange(0, "", "a")},
+		{name: "equal endpoints is an executed empty range", object: main, mirror: true, ops: []osd.Operation{rmrange(0, "c", "c")}, apply: func(map[string][]byte) {}},
+		{name: "empty begin removes the empty and NUL keys", object: main, mirror: true, ops: []osd.Operation{rmrange(0, "", "a")},
 			apply: func(m map[string][]byte) { delete(m, ""); delete(m, "\x00k") }},
-		{name: "high-byte end includes 0xff key", object: main, mirror: true, ops: []osd.OSDOperation{rmrange(0, "c", "\xff\xff")},
+		{name: "high-byte end includes 0xff key", object: main, mirror: true, ops: []osd.Operation{rmrange(0, "c", "\xff\xff")},
 			apply: func(m map[string][]byte) { delete(m, "c"); delete(m, "c0"); delete(m, "\xff") }},
-		{name: "range removal on absent object is ENOENT", object: absent[0], code: -2, results: []int32{-2}, mirror: true, ops: []osd.OSDOperation{rmrange(0, "a", "b")}},
+		{name: "range removal on absent object is ENOENT", object: absent[0], code: -2, results: []int32{-2}, mirror: true, ops: []osd.Operation{rmrange(0, "a", "b")}},
 		{name: "FAILOK range removal on absent object then set creates", object: absent[1], mirror: true, results: []int32{-2, 0},
-			ops:   []osd.OSDOperation{rmrange(osd.OSDFailOK, "a", "b"), {Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "created", Value: []byte("1")}}}}},
+			ops:   []osd.Operation{rmrange(osd.FailOK, "a", "b"), {Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "created", Value: []byte("1")}}}}},
 			apply: func(m map[string][]byte) { m["created"] = []byte("1") }},
 	}
 	for _, tc := range steps {
@@ -210,7 +210,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	t.Run("reversed range native no-op and Go local refusal", func(t *testing.T) {
 		selected, connection := route(main, true)
 		request := osdObjectRequest(selected, rmrange(0, "z", "a"))
-		request.ModificationTime = osd.OSDTime{Seconds: 1}
+		request.ModificationTime = osd.Time{Seconds: 1}
 		reply, err := connection.Request(ctx, request)
 		if err == nil || reply.Submission.Transaction != 0 {
 			t.Fatal("Go transmitted a reversed OMAP range", err)

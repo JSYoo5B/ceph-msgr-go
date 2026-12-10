@@ -66,7 +66,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("operation", in, err)
 	}
 	op := in.ClientOp
-	if op.Transaction != 0x1122 || op.Version != 9 || op.PG != (osd.OSDPG{Pool: 5, Seed: 0x15}) || op.Shard != -1 || op.MapEpoch != 77 ||
+	if op.Transaction != 0x1122 || op.Version != 9 || op.PG != (osd.PG{Pool: 5, Seed: 0x15}) || op.Shard != -1 || op.MapEpoch != 77 ||
 		op.Object != "go-obj" || op.Locator != (OSDLocator{Pool: 5, Namespace: "ns", Hash: -1}) || op.Hash != 0x8c3d2115 ||
 		len(op.Operations) != 2 || string(op.Operations[0].Payload) != "hello" || op.Operations[1].Code != ceph.OSDOpRead ||
 		op.Generation != id.Generation || len(op.OTEL) != 7 {
@@ -81,7 +81,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("raw front differs from the written one")
 	}
 	reply := OSDClientOpReply{Object: "go-obj", PG: op.PG, Flags: osdproto.FlagAck | osdproto.FlagOnDisk, MapEpoch: 78,
-		ReplayVersion: osd.OSDVersion{Epoch: 78, Version: 1234}, BadReplayVersion: osd.OSDVersion{Epoch: 78, Version: 1234}, UserVersion: 1234,
+		ReplayVersion: osd.Version{Epoch: 78, Version: 1234}, BadReplayVersion: osd.Version{Epoch: 78, Version: 1234}, UserVersion: 1234,
 		Operations: []OSDOpReplyOperation{{Code: op.Operations[0].Code, Union: op.Operations[0].Union},
 			{Code: op.Operations[1].Code, Union: op.Operations[1].Union, Output: []byte("0123456789abcdef")}}}
 	if err := op.Reply(bounded(t), reply); err != nil {
@@ -115,8 +115,8 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 
 	// Backoff, both directions, and watch events and maps out.
-	block := OSDClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: osd.OSDBackoffBlock, ID: 9,
-		Begin: osd.OSDPGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: osdproto.NoSnap}, End: osd.OSDPGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: osdproto.NoSnap}}
+	block := OSDClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: osd.BackoffBlock, ID: 9,
+		Begin: osd.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: osdproto.NoSnap}, End: osd.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: osdproto.NoSnap}}
 	if err := server.SendBackoff(bounded(t), block); err != nil {
 		t.Fatal(err)
 	}
@@ -136,16 +136,16 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := server.SendBackoff(bounded(t), OSDClientBackoff{Op: OSDBackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an OSD does not send ACK_BLOCK", err)
 	}
-	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
-		Replies: []osd.OSDNotifyReply{{OSDNotifyIdentity: osd.OSDNotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
-		Missed:  []osd.OSDNotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
+	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
+		Replies: []osd.NotifyReply{{NotifyIdentity: osd.NotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
+		Missed:  []osd.NotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	event, err := osdproto.DecodeWatchEvent(client.next(t), 0)
 	if err != nil || event.Opcode != osdproto.WatchEventComplete || len(event.Replies) != 1 || string(event.Replies[0].Data) != "pong" || len(event.Missed) != 1 {
 		t.Fatal("watch completion", event, err)
 	}
-	share := OSDMapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []osd.OSDMapBlob{{Epoch: 80, Data: []byte("map")}}}
+	share := OSDMapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []osd.MapBlob{{Epoch: 80, Data: []byte("map")}}}
 	if err := server.SendOSDMap(bounded(t), share); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrOSDReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}
-	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: osd.OSDWatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: osd.WatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }

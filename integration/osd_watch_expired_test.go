@@ -35,7 +35,7 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.Operation) osd.Request {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -61,13 +61,13 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 	} else {
 		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	target := osd.OSDTarget{ID: route.ID, Address: route.Address}
-	old, err := osd.OpenOSD(ctx, c, target)
+	target := osd.Target{ID: route.ID, Address: route.Address}
+	old, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const timeout = 5
-	watch, _, err := old.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: timeout})
+	watch, _, err := old.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: timeout})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -91,13 +91,13 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		t.Fatalf("the disconnected watch was removed after %s, before its %ds timeout", expired, timeout)
 	}
 
-	o, err := osd.OpenOSD(ctx, c, target)
+	o, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
 	again, reply, err := o.ReconnectWatch(ctx, watch, requestFor(route))
-	var server *osd.OSDError
+	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	// A handle returned with an operation error only owns the receipt.
 	if again != nil {

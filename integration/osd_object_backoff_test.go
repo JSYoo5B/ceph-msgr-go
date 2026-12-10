@@ -101,10 +101,10 @@ type objectBackoffEvidence struct {
 	SameSessionOtherSamePG bool                              `json:"same_session_other_same_pg"`
 	SameSessionRoutes      map[string]osdFixtureOracle       `json:"same_session_routes"`
 	Degraded               []objectBackoffWait               `json:"degraded"`
-	Block, Unblock         osd.OSDBackoffEvent
+	Block, Unblock         osd.BackoffEvent
 	GoAck                  *objectBackoffAck              `json:"go_ack_receipt"`
 	NativeAcks             []objectBackoffAck             `json:"native_ack_history"`
-	Replies                map[string]osd.OSDReply        `json:"replies"`
+	Replies                map[string]osd.Reply           `json:"replies"`
 	Errors                 map[string]string              `json:"errors"`
 	Native                 map[string]objectBackoffNative `json:"native"`
 	NativeStat             json.RawMessage                `json:"native_stat"`
@@ -245,9 +245,9 @@ func TestCephOSDObjectBackoffFailoverIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 	t.Cleanup(cancel)
 	evidence := objectBackoffEvidence{Profile: os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), Objects: map[string]string{}, Placements: map[string]objectBackoffPlacement{},
-		Replies: map[string]osd.OSDReply{}, Errors: map[string]string{}, Native: map[string]objectBackoffNative{}, Snapshots: map[string]mutationSnapshot{}, TimingsMS: map[string]float64{}}
+		Replies: map[string]osd.Reply{}, Errors: map[string]string{}, Native: map[string]objectBackoffNative{}, Snapshots: map[string]mutationSnapshot{}, TimingsMS: map[string]float64{}}
 	stopped := map[int32]bool{}
-	var connections []*osd.OSDConnection
+	var connections []*osd.Connection
 	var pendingCancels []context.CancelFunc
 	prepared, scoped := false, false
 	t.Cleanup(func() {
@@ -437,11 +437,11 @@ samePGPair:
 
 	staleLease := objectBackoffPause(t, ctx, stale)
 	tailGo := []byte{0, 255, 'g', 'o', '-', 'o', 'n', 'c', 'e'}
-	original := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tailGo)), Data: tailGo})
+	original := replicatedPGRequest(route, osd.Operation{Code: osd.Append, Length: uint64(len(tailGo)), Data: tailGo})
 	original.ClientIncarnation = 81
-	original.ModificationTime = osd.OSDTime{Seconds: 1700002000, Nanoseconds: 111}
+	original.ModificationTime = osd.Time{Seconds: 1700002000, Nanoseconds: 111}
 	type completion struct {
-		reply osd.OSDReply
+		reply osd.Reply
 		err   error
 	}
 	pendingCtx, pendingCancel := context.WithCancel(ctx)
@@ -463,7 +463,7 @@ samePGPair:
 	}
 	evidence.Block = block
 	evidence.TimingsMS["go_send_to_block"] = float64(blocked.Sub(sent).Microseconds()) / 1000
-	if block.Op != osd.OSDBackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.ID == 0 ||
+	if block.Op != osd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.ID == 0 ||
 		block.MapEpoch < route.Epoch || block.Source.ID != primary || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
 		t.Fatal("native object BLOCK PG/epoch/session identity differs", block, route)
 	}
@@ -476,7 +476,7 @@ samePGPair:
 	}
 	// The acknowledged single-object BLOCK remains active while a different
 	// object on this exact authenticated connection completes STAT and READ.
-	statRequest := replicatedPGRequest(routeY, osd.OSDOperation{Code: osd.OSDStat})
+	statRequest := replicatedPGRequest(routeY, osd.Operation{Code: osd.Stat})
 	statRequest.ClientIncarnation = 82
 	statStarted := time.Now()
 	statY, err := o.Request(ctx, statRequest)
@@ -487,13 +487,13 @@ samePGPair:
 		t.Fatal("same session STAT of an unrelated object during object BLOCK", err)
 	}
 	checkReplicatedPGReply(t, statY, routeY)
-	if len(statY.Operations) != 1 || statY.Operations[0].Code != osd.OSDStat || len(statY.Operations[0].Data) != 16 ||
+	if len(statY.Operations) != 1 || statY.Operations[0].Code != osd.Stat || len(statY.Operations[0].Data) != 16 ||
 		binary.LittleEndian.Uint64(statY.Operations[0].Data) != uint64(len(nativeY.Actual.Data)) ||
 		binary.LittleEndian.Uint32(statY.Operations[0].Data[8:]) != nativeY.Actual.Seconds ||
 		binary.LittleEndian.Uint32(statY.Operations[0].Data[12:]) != nativeY.Actual.Nanos || statY.UserVersion != nativeY.Actual.Version {
 		t.Fatal("same session STAT differs from native unrelated-object size/mtime/version", statY, nativeY.Actual)
 	}
-	readRequest := replicatedPGRequest(routeY, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(nativeY.Actual.Data))})
+	readRequest := replicatedPGRequest(routeY, osd.Operation{Code: osd.Read, Length: uint64(len(nativeY.Actual.Data))})
 	readRequest.ClientIncarnation = 84
 	readStarted := time.Now()
 	readY, err := o.Request(ctx, readRequest)
@@ -504,19 +504,19 @@ samePGPair:
 		t.Fatal("same session READ of an unrelated object during object BLOCK", err)
 	}
 	checkReplicatedPGReply(t, readY, routeY)
-	if len(readY.Operations) != 1 || readY.Operations[0].Code != osd.OSDRead || !bytes.Equal(readY.Operations[0].Data, nativeY.Actual.Data) || readY.UserVersion != nativeY.Actual.Version ||
+	if len(readY.Operations) != 1 || readY.Operations[0].Code != osd.Read || !bytes.Equal(readY.Operations[0].Data, nativeY.Actual.Data) || readY.UserVersion != nativeY.Actual.Version ||
 		statY.GlobalID != block.GlobalID || readY.GlobalID != block.GlobalID || readY.Transaction <= statY.Transaction {
 		t.Fatal("same session unrelated-object READ lost native bytes/version or authenticated request identity", readY, statY, nativeY.Actual)
 	}
 	// This new matching request is known unsent. Session.Call still allocates
 	// a submission TID; no wire reply TID or raw reply exists for the refusal.
-	blockedStat := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDStat})
+	blockedStat := replicatedPGRequest(route, osd.Operation{Code: osd.Stat})
 	blockedStat.ClientIncarnation = 85
 	reply, err := o.Request(ctx, blockedStat)
 	evidence.Replies["same-session-blocked-object-stat"] = reply
 	evidence.Errors["same-session-blocked-object-stat"] = fmt.Sprint(err)
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, osd.ErrOSDBackoff) || errors.As(err, &unknown) || reply.Submission.Transaction <= readY.Transaction ||
+	if !errors.Is(err, osd.ErrBackoff) || errors.As(err, &unknown) || reply.Submission.Transaction <= readY.Transaction ||
 		reply.Submission.GlobalID != block.GlobalID || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
 		reply.Submission.ClientIncarnation != blockedStat.ClientIncarnation || reply.Submission.MapEpoch != blockedStat.MapEpoch ||
 		!reflect.DeepEqual(reply.Submission.Placement, blockedStat.Placement) {
@@ -534,13 +534,13 @@ samePGPair:
 	}
 	// Another session to the same primary has no daemon backoff: an unrelated
 	// stat and a read of the degraded (primary-readable) object proceed.
-	otherStat, err := o2.Request(ctx, replicatedPGRequest(routeY, osd.OSDOperation{Code: osd.OSDStat}))
+	otherStat, err := o2.Request(ctx, replicatedPGRequest(routeY, osd.Operation{Code: osd.Stat}))
 	evidence.Replies["other-session-other-object-stat"] = otherStat
 	if err != nil {
 		t.Fatal("other session stat of an unrelated object during object BLOCK", err)
 	}
 	checkReplicatedPGReply(t, otherStat, routeY)
-	readX, err := o2.Request(ctx, replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(baseX))}))
+	readX, err := o2.Request(ctx, replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(baseX))}))
 	evidence.Replies["other-session-degraded-read"] = readX
 	if err != nil || len(readX.Operations) != 1 || !bytes.Equal(readX.Operations[0].Data, baseX) {
 		t.Fatal("other session read of the degraded object during BLOCK", readX, err)
@@ -612,7 +612,7 @@ samePGPair:
 	}
 	evidence.Unblock = unblock
 	evidence.TimingsMS["go_resume_to_unblock"] = float64(unblocked.Sub(resumed).Microseconds()) / 1000
-	if unblock.Op != osd.OSDBackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard ||
+	if unblock.Op != osd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard ||
 		unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration ||
 		!bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatal("native object UNBLOCK lost matched control identity", unblock, block)
@@ -686,7 +686,7 @@ samePGPair:
 		final.Actual.Seconds != fresh.ModificationTime.Seconds || final.Actual.Nanos != fresh.ModificationTime.Nanoseconds || freshReply.Transaction <= first.reply.Submission.Transaction {
 		t.Fatal("explicit Go resubmission did not execute exactly once", freshReply, final.Actual)
 	}
-	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrOSDBackoffIdentity) {
+	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrBackoffIdentity) {
 		t.Fatal("released object control retained ACK authority", err)
 	}
 	t.Logf("object BLOCK pg=%s id=%d epochs=%d/%d object=%s; Go BLOCK %.1fms after send, UNBLOCK %.1fms after resume; native completed %.1fms after resume with resend",
@@ -708,9 +708,9 @@ samePGPair:
 	connections = append(connections, o3)
 	stale2Lease := objectBackoffPause(t, ctx, stale2)
 	tailGo2 := []byte("go-failover-once")
-	original2 := replicatedPGRequest(route2, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tailGo2)), Data: tailGo2})
+	original2 := replicatedPGRequest(route2, osd.Operation{Code: osd.Append, Length: uint64(len(tailGo2)), Data: tailGo2})
 	original2.ClientIncarnation = 91
-	original2.ModificationTime = osd.OSDTime{Seconds: 1700002100, Nanoseconds: 222}
+	original2.ModificationTime = osd.Time{Seconds: 1700002100, Nanoseconds: 222}
 	pending2Ctx, pending2Cancel := context.WithTimeout(ctx, 90*time.Second)
 	pendingCancels = append(pendingCancels, pending2Cancel)
 	done2 := make(chan completion, 1)
@@ -777,7 +777,7 @@ samePGPair:
 		!reflect.DeepEqual(second.reply.Submission.Placement, original2.Placement) || second.reply.Transaction != 0 {
 		t.Fatal("in-flight write lost its unknown outcome or original submission tuple", second.reply, second.err)
 	}
-	afterKill, err := o3.Request(ctx, replicatedPGRequest(route2, osd.OSDOperation{Code: osd.OSDStat}))
+	afterKill, err := o3.Request(ctx, replicatedPGRequest(route2, osd.Operation{Code: osd.Stat}))
 	evidence.Replies["failed-session-request"] = afterKill
 	evidence.Errors["failed-session-request"] = fmt.Sprint(err)
 	if err == nil {

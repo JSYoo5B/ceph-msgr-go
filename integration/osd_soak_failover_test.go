@@ -168,7 +168,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			monitor.attach(w, c)
 			defer monitor.release(w)
 			var route osdFixtureOracle
-			var o *osd.OSDConnection
+			var o *osd.Connection
 			defer func() {
 				if o != nil {
 					o.Close()
@@ -188,7 +188,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 					}
 					r, err := soakPlace(ctx, names[w])
 					if err == nil {
-						opened, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: r.ID, Address: r.Address})
+						opened, err := osd.Open(ctx, c, osd.Target{ID: r.ID, Address: r.Address})
 						if err == nil {
 							route, o = r, opened
 							replacements.Add(1)
@@ -208,12 +208,12 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			// write sends a writing vector until its outcome is known. An
 			// unknown outcome is only ever resubmitted under its original
 			// identity; a request that was never transmitted is sent anew.
-			write := func(ops ...osd.OSDOperation) bool {
+			write := func(ops ...osd.Operation) bool {
 				stamp++
-				var original *osd.OSDSubmission
+				var original *osd.Submission
 				for attempt := int32(0); attempt <= 30; attempt++ {
 					r := request(route, ops...)
-					r.ModificationTime = osd.OSDTime{Seconds: stamp}
+					r.ModificationTime = osd.Time{Seconds: stamp}
 					if original != nil {
 						r.Resubmit, r.RetryAttempt = original, attempt
 						resubmissions.Add(1)
@@ -223,7 +223,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 					receipts.mutation(reply, err)
 					done()
 					var unknown *messenger.OutcomeUnknownError
-					var server *osd.OSDError
+					var server *osd.Error
 					switch {
 					case err == nil:
 						return true
@@ -255,7 +255,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 				switch {
 				case i%25 == 24:
-					read := request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(expected) + 64)})
+					read := request(route, osd.Operation{Code: osd.Read, Length: uint64(len(expected) + 64)})
 					call, done := context.WithTimeout(ctx, 6*time.Second)
 					reply, err := o.Request(call, read)
 					done()
@@ -273,13 +273,13 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 					reads.Add(1)
 				case i%25 == 12:
 					value := strconv.Itoa(i)
-					if !write(osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "soak"}, Data: []byte(value)}) {
+					if !write(osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "soak"}, Data: []byte(value)}) {
 						return
 					}
 					attr = value
 					attrs.Add(1)
 				case len(expected) > 32<<10:
-					if !write(osd.OSDOperation{Code: osd.OSDTruncate, Offset: 0}) {
+					if !write(osd.Operation{Code: osd.Truncate, Offset: 0}) {
 						return
 					}
 					expected = expected[:0]
@@ -287,7 +287,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				default:
 					b := make([]byte, 1+random.Intn(256))
 					random.Read(b)
-					if !write(osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(b)), Data: b}) {
+					if !write(osd.Operation{Code: osd.Append, Length: uint64(len(b)), Data: b}) {
 						return
 					}
 					expected = append(expected, b...)

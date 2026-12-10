@@ -37,18 +37,18 @@ func nativeAllocHintFixture(t *testing.T, name, segment string) []byte {
 
 // The pinned native set_alloc_hint builder always adds per-op FAILOK, so the
 // public operations request it explicitly to submit the same wire request.
-var nativeAllocHint = OSDAllocHint{ExpectedObjectSize: 4194304, ExpectedWriteSize: 65536, Flags: OSDAllocHintSequentialWrite | OSDAllocHintCompressible}
+var nativeAllocHint = AllocHint{ExpectedObjectSize: 4194304, ExpectedWriteSize: 65536, Flags: AllocHintSequentialWrite | AllocHintCompressible}
 
-func nativeAllocHintOperation(hint OSDAllocHint) OSDOperation {
-	return OSDOperation{Code: OSDSetAllocHint, Flags: OSDFailOK, AllocHint: hint}
+func nativeAllocHintOperation(hint AllocHint) Operation {
+	return Operation{Code: SetAllocHint, Flags: FailOK, AllocHint: hint}
 }
 
-var nativeAllocHintWriteFull = OSDOperation{Code: OSDWriteFull, Length: 3, Data: []byte("abc")}
+var nativeAllocHintWriteFull = Operation{Code: WriteFull, Length: 3, Data: []byte("abc")}
 
-func nativeAllocHintRequest(ops ...OSDOperation) OSDRequest {
-	return OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-		Object:           OSDObject{Pool: 7, Name: "alloc-hint-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-		ModificationTime: OSDTime{Seconds: 1700000000, Nanoseconds: 5}, Operations: ops}
+func nativeAllocHintRequest(ops ...Operation) Request {
+	return Request{ClientIncarnation: 1, MapEpoch: 11,
+		Object:           Object{Pool: 7, Name: "alloc-hint-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
+		ModificationTime: Time{Seconds: 1700000000, Nanoseconds: 5}, Operations: ops}
 }
 
 // The public builder must submit the same front/data as fresh native SDK
@@ -56,16 +56,16 @@ func nativeAllocHintRequest(ops ...OSDOperation) OSDRequest {
 // write vector remains an uncertain outcome and is never resent.
 func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	input := nativeAllocHintRequest(nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull, nativeAllocHintOperation(OSDAllocHint{}))
+	input := nativeAllocHintRequest(nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull, nativeAllocHintOperation(AllocHint{}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	type response struct {
-		reply OSDReply
+		reply Reply
 		err   error
 	}
 	finished := make(chan response, 1)
@@ -104,24 +104,24 @@ func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 // server refusal. It does not establish live hint recording, object store
 // allocation, staging, durability, older-OSD behavior or authentication.
 func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
-	max := OSDAllocHint{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: OSDAllocHintFlags(osdproto.AllocHintFlags)}
-	committed := OSDReplyAck | OSDReplyOnDisk | uint64(osdproto.FlagWrite) | uint64(osdproto.FlagReturnVec)
+	max := AllocHint{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags(osdproto.AllocHintFlags)}
+	committed := ReplyAck | ReplyOnDisk | uint64(osdproto.FlagWrite) | uint64(osdproto.FlagReturnVec)
 	for _, tc := range []struct {
 		fixture        string
-		ops            []OSDOperation
+		ops            []Operation
 		code           int32
 		results        []int32
 		user           uint64
-		replay, legacy OSDVersion
+		replay, legacy Version
 	}{
-		{fixture: "alloc-hint-native-reply-v6-success", ops: []OSDOperation{nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull, nativeAllocHintOperation(OSDAllocHint{})},
-			results: []int32{0, 0, 0}, user: 20, replay: OSDVersion{Epoch: 11, Version: 20}, legacy: OSDVersion{Epoch: 11, Version: 20}},
-		{fixture: "alloc-hint-native-reply-v6-failok-refused", ops: []OSDOperation{nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull},
-			results: []int32{-95, 0}, user: 20, replay: OSDVersion{Epoch: 11, Version: 20}, legacy: OSDVersion{Epoch: 11, Version: 20}},
-		{fixture: "alloc-hint-native-reply-v6-enospc", ops: []OSDOperation{nativeAllocHintOperation(nativeAllocHint)},
-			code: -28, results: []int32{-28}, user: 19, replay: OSDVersion{Epoch: 11, Version: 20}, legacy: OSDVersion{Epoch: 11, Version: 19}},
-		{fixture: "alloc-hint-native-reply-v6-max", ops: []OSDOperation{nativeAllocHintOperation(max)},
-			results: []int32{0}, user: 20, replay: OSDVersion{Epoch: 11, Version: 20}, legacy: OSDVersion{Epoch: 11, Version: 20}},
+		{fixture: "alloc-hint-native-reply-v6-success", ops: []Operation{nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull, nativeAllocHintOperation(AllocHint{})},
+			results: []int32{0, 0, 0}, user: 20, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}},
+		{fixture: "alloc-hint-native-reply-v6-failok-refused", ops: []Operation{nativeAllocHintOperation(nativeAllocHint), nativeAllocHintWriteFull},
+			results: []int32{-95, 0}, user: 20, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}},
+		{fixture: "alloc-hint-native-reply-v6-enospc", ops: []Operation{nativeAllocHintOperation(nativeAllocHint)},
+			code: -28, results: []int32{-28}, user: 19, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 19}},
+		{fixture: "alloc-hint-native-reply-v6-max", ops: []Operation{nativeAllocHintOperation(max)},
+			results: []int32{0}, user: 20, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			front, data := nativeAllocHintFixture(t, tc.fixture, "front"), nativeAllocHintFixture(t, tc.fixture, "data")
@@ -131,14 +131,14 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
 			input := nativeAllocHintRequest(tc.ops...)
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -153,7 +153,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 				t.Fatal("fresh native payload left public SETALLOCHINT pending", ctx.Err())
 			}
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			if tc.code < 0 {
 				// A known server refusal is not an uncertain outcome.
 				if !errors.As(got.err, &server) || server.Code != tc.code || errors.As(got.err, &unknown) {
@@ -162,9 +162,9 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			} else if got.err != nil {
 				t.Fatal("native SETALLOCHINT reply rejected", got.err)
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != tc.code || got.reply.Object != input.Object.Name ||
-				got.reply.PG != (OSDPG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags != committed || got.reply.MapEpoch != 11 || got.reply.UserVersion != tc.user ||
+				got.reply.PG != (PG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags != committed || got.reply.MapEpoch != 11 || got.reply.UserVersion != tc.user ||
 				got.reply.ReplayVersion != tc.replay || got.reply.LegacyVersion != tc.legacy ||
 				!bytes.Equal(got.reply.RawFront, front) || !bytes.Equal(got.reply.RawData, data) || len(got.reply.Operations) != len(tc.ops) {
 				t.Fatal("native SETALLOCHINT identity, completion flags, versions or raw payload changed", got.reply)
@@ -172,14 +172,14 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			for i, result := range got.reply.Operations {
 				requested := tc.ops[i]
 				if result.Code != requested.Code || result.Flags != uint32(requested.Flags) || result.Result != tc.results[i] || result.PayloadLength != 0 || len(result.Data) != 0 ||
-					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (OSDXattrResult{}) || result.Class != (OSDClassResult{}) {
+					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.Class != (ClassResult{}) {
 					t.Fatal("native per-op result, flags or output changed", i, result)
 				}
-				if requested.Code == OSDSetAllocHint {
+				if requested.Code == SetAllocHint {
 					if result.AllocHint != requested.AllocHint || result.Offset != 0 || result.Length != 0 {
 						t.Fatal("native SETALLOCHINT union echo changed", result)
 					}
-				} else if result.AllocHint != (OSDAllocHint{}) || result.Offset != 0 || result.Length != 3 {
+				} else if result.AllocHint != (AllocHint{}) || result.Offset != 0 || result.Length != 3 {
 					t.Fatal("native WRITEFULL echo changed", result)
 				}
 			}

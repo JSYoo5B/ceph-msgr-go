@@ -76,7 +76,7 @@ type cephfsOutcomesState struct {
 	File      *cephfsDataFileEvidence
 	Plan      cephfsWritebackOutcomes
 	Trunc     cephfsTrunc
-	Context   osd.OSDSnapContext
+	Context   osd.SnapContext
 	Writer1   *cephfsWritebackLedger
 	Images    map[uint64][]byte
 	Versions  [2]uint64

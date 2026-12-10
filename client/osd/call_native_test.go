@@ -30,8 +30,8 @@ func nativeCallFixture(t *testing.T, name, segment string) []byte {
 	return prototest.HexFile(t, "../../internal/proto/osd/testdata/"+name+"."+segment+".hex")
 }
 
-func nativeCallOperation(mode OSDCallMode, method, input string) OSDOperation {
-	return OSDOperation{Code: OSDCall, Data: []byte(input), Class: OSDClassInput{Class: "hello", Method: method, Mode: mode, MaxOutputBytes: 64}}
+func nativeCallOperation(mode CallMode, method, input string) Operation {
+	return Operation{Code: Call, Data: []byte(input), Class: ClassInput{Class: "hello", Method: method, Mode: mode, MaxOutputBytes: 64}}
 }
 
 // The public builder must submit the same front/data as fresh native SDK
@@ -40,21 +40,21 @@ func nativeCallOperation(mode OSDCallMode, method, input string) OSDOperation {
 // an uncertain outcome and is never resent.
 func TestOSDCallPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := Open(context.Background(), c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-peers
-	input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-		Object:           OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-		ModificationTime: OSDTime{Seconds: 1700000000, Nanoseconds: 5}, Operations: []OSDOperation{
-			{Code: OSDCompareXattr, Data: []byte("v"), Xattr: OSDXattrInput{Name: "a", Comparison: OSDXattrEqual, Mode: OSDXattrString}},
-			nativeCallOperation(OSDCallWrite, "write_return_data", "T\x00\xff"),
+	input := Request{ClientIncarnation: 1, MapEpoch: 11,
+		Object:           Object{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
+		ModificationTime: Time{Seconds: 1700000000, Nanoseconds: 5}, Operations: []Operation{
+			{Code: CompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", Comparison: XattrEqual, Mode: XattrString}},
+			nativeCallOperation(CallWrite, "write_return_data", "T\x00\xff"),
 		}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	type response struct {
-		reply OSDReply
+		reply Reply
 		err   error
 	}
 	finished := make(chan response, 1)
@@ -97,25 +97,25 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 	returnVec := uint64(osdproto.FlagReturnVec)
 	for _, tc := range []struct {
 		fixture        string
-		op             OSDOperation
-		mtime          OSDTime
+		op             Operation
+		mtime          Time
 		flags          uint64
 		code, result   int32
-		class          OSDClassResult
+		class          ClassResult
 		output         string
 		user           uint64
-		replay, legacy OSDVersion
+		replay, legacy Version
 	}{
-		{fixture: "call-native-reply-v6-read-output", op: nativeCallOperation(OSDCallRead, "say_hello", "Tester"),
-			flags: OSDReplyAck | OSDReplyOnDisk | read | returnVec, class: OSDClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
-			output: "Hello, Tester!", user: 19, legacy: OSDVersion{Version: 19}},
-		{fixture: "call-native-reply-v6-positive", op: nativeCallOperation(OSDCallWrite, "write_return_data", ""), mtime: OSDTime{Seconds: 1700000000, Nanoseconds: 5},
-			flags: OSDReplyAck | OSDReplyOnDisk | write | returnVec, code: 42, result: 42, class: OSDClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
-			output: "you might see this", user: 20, replay: OSDVersion{Epoch: 11, Version: 20}, legacy: OSDVersion{Epoch: 11, Version: 20}},
-		{fixture: "call-native-reply-v6-eoverflow", op: nativeCallOperation(OSDCallWrite, "write_too_much_return_data", ""), mtime: OSDTime{Seconds: 1700000000, Nanoseconds: 5},
-			flags: OSDReplyAck | OSDReplyOnDisk | write | returnVec, code: -75, result: -75, class: OSDClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
-		{fixture: "call-native-reply-v6-eopnotsupp", op: nativeCallOperation(OSDCallRead, "nope", ""),
-			flags: OSDReplyOnDisk | read | returnVec, code: -95, class: OSDClassResult{ClassLength: 5, MethodLength: 4}},
+		{fixture: "call-native-reply-v6-read-output", op: nativeCallOperation(CallRead, "say_hello", "Tester"),
+			flags: ReplyAck | ReplyOnDisk | read | returnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
+			output: "Hello, Tester!", user: 19, legacy: Version{Version: 19}},
+		{fixture: "call-native-reply-v6-positive", op: nativeCallOperation(CallWrite, "write_return_data", ""), mtime: Time{Seconds: 1700000000, Nanoseconds: 5},
+			flags: ReplyAck | ReplyOnDisk | write | returnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
+			output: "you might see this", user: 20, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}},
+		{fixture: "call-native-reply-v6-eoverflow", op: nativeCallOperation(CallWrite, "write_too_much_return_data", ""), mtime: Time{Seconds: 1700000000, Nanoseconds: 5},
+			flags: ReplyAck | ReplyOnDisk | write | returnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
+		{fixture: "call-native-reply-v6-eopnotsupp", op: nativeCallOperation(CallRead, "nope", ""),
+			flags: ReplyOnDisk | read | returnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			front, data := nativeCallFixture(t, tc.fixture, "front"), nativeCallFixture(t, tc.fixture, "data")
@@ -125,16 +125,16 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			peer := <-peers
-			input := OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-				Object:           OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-				ModificationTime: tc.mtime, Operations: []OSDOperation{tc.op}}
+			input := Request{ClientIncarnation: 1, MapEpoch: 11,
+				Object:           Object{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
+				ModificationTime: tc.mtime, Operations: []Operation{tc.op}}
 			type response struct {
-				reply OSDReply
+				reply Reply
 				err   error
 			}
 			finished := make(chan response, 1)
@@ -149,7 +149,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 				t.Fatal("fresh native payload left public CALL pending", ctx.Err())
 			}
 			var unknown *messenger.OutcomeUnknownError
-			var server *OSDError
+			var server *Error
 			if tc.code < 0 {
 				// A known server refusal is not an uncertain outcome.
 				if !errors.As(got.err, &server) || server.Code != tc.code || errors.As(got.err, &unknown) {
@@ -158,16 +158,16 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			} else if got.err != nil {
 				t.Fatal("native CALL reply rejected", got.err)
 			}
-			want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
+			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
 			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != tc.code || got.reply.Object != input.Object.Name ||
-				got.reply.PG != (OSDPG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags != tc.flags || got.reply.MapEpoch != 11 || got.reply.UserVersion != tc.user ||
+				got.reply.PG != (PG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags != tc.flags || got.reply.MapEpoch != 11 || got.reply.UserVersion != tc.user ||
 				got.reply.ReplayVersion != tc.replay || got.reply.LegacyVersion != tc.legacy ||
 				!bytes.Equal(got.reply.RawFront, front) || !bytes.Equal(got.reply.RawData, data) || len(got.reply.Operations) != 1 {
 				t.Fatal("native CALL identity, completion flags, versions or raw payload changed", got.reply)
 			}
 			result := got.reply.Operations[0]
-			if result.Code != OSDCall || result.Flags != 0 || result.Result != tc.result || result.Class != tc.class || result.Offset != 0 || result.Length != 0 ||
-				result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (OSDXattrResult{}) || result.PayloadLength != uint32(len(tc.output)) || string(result.Data) != tc.output {
+			if result.Code != Call || result.Flags != 0 || result.Result != tc.result || result.Class != tc.class || result.Offset != 0 || result.Length != 0 ||
+				result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != uint32(len(tc.output)) || string(result.Data) != tc.output {
 				t.Fatal("native per-op CALL result, union echo or output changed", result)
 			}
 			if o.session.Err() != nil {

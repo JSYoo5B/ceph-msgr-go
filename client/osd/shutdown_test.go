@@ -60,12 +60,12 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 		bannerRead <- err
 	}()
 	type openResult struct {
-		handle *OSDConnection
+		handle *Connection
 		err    error
 	}
 	opened := make(chan openResult, 1)
 	go func() {
-		handle, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+		handle, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 		opened <- openResult{handle, err}
 	}()
 	select {

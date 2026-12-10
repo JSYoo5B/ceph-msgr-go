@@ -141,10 +141,10 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, base)
 	defer o.Close()
 	type caseEvidence struct {
-		Name   string               `json:"name"`
-		Native osdCommandReceipt    `json:"native"`
-		Go     osd.OSDCommandResult `json:"go"`
-		Err    string               `json:"go_error,omitempty"`
+		Name   string            `json:"name"`
+		Native osdCommandReceipt `json:"native"`
+		Go     osd.CommandResult `json:"go"`
+		Err    string            `json:"go_error,omitempty"`
 	}
 	evidence := struct {
 		Schema    int              `json:"schema_version"`
@@ -169,7 +169,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		}
 	}()
 	osdID := func(id int32) *int32 { return &id }
-	exact := func(t *testing.T, name string, connection *osd.OSDConnection, role string, target int32, command string, input []byte) {
+	exact := func(t *testing.T, name string, connection *osd.Connection, role string, target int32, command string, input []byte) {
 		t.Helper()
 		native := nativeOSDCommand(t, ctx, osdCommandNativeInput{Role: role, OSD: osdID(target), Command: command, Input: input})
 		result, err := connection.Command(ctx, ceph.Command{JSON: []byte(command), Input: input})
@@ -224,7 +224,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		restricted := mutationConnection(t, reader, ctx, base)
 		defer restricted.Close()
 		exact(t, "readonly capability refusal", restricted, "readonly", primary, `{"prefix":"version"}`, nil)
-		if reply, err := restricted.Request(ctx, osdObjectRequest(base, osd.OSDOperation{Code: osd.OSDStat})); err != nil || reply.Code != 0 {
+		if reply, err := restricted.Request(ctx, osdObjectRequest(base, osd.Operation{Code: osd.Stat})); err != nil || reply.Code != 0 {
 			t.Fatal("readonly OSD session did not remain usable for object reads after the command refusal", err)
 		}
 	})
@@ -249,15 +249,15 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		defer probe.Close()
 		for _, tc := range []struct {
 			name    string
-			target  osd.OSDTarget
+			target  osd.Target
 			refused func(error) bool
 		}{
-			{"another OSD ID", osd.OSDTarget{ID: primary + 1, Address: base.Address}, func(err error) bool {
+			{"another OSD ID", osd.Target{ID: primary + 1, Address: base.Address}, func(err error) bool {
 				return strings.Contains(err.Error(), "unexpected daemon ID")
 			}},
-			{"another incarnation", osd.OSDTarget{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
+			{"another incarnation", osd.Target{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
 		} {
-			connection, err := osd.OpenOSD(ctx, probe, tc.target)
+			connection, err := osd.Open(ctx, probe, tc.target)
 			if err == nil {
 				connection.Close()
 				t.Fatalf("%s at the primary's endpoint was admitted as %+v", tc.name, tc.target)
@@ -285,7 +285,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 	if pgid != base.PGID {
 		t.Fatal("caller PG metadata differs from native mapped PG", pgid, base.PGID)
 	}
-	pg := osd.OSDCommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: primary, MapEpoch: base.Epoch}
+	pg := osd.CommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: primary, MapEpoch: base.Epoch}
 	query := fmt.Sprintf(`{"prefix":"query","pgid":%q}`, pgid)
 	t.Run("PG query on primary", func(t *testing.T) {
 		native := nativeOSDCommand(t, ctx, osdCommandNativeInput{PGID: pgid, Command: query})
@@ -350,11 +350,11 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		elsewhere := pg
 		elsewhere.Primary = primary + 1
 		var unsent *messenger.OutcomeUnknownError
-		if result, err := o.PGCommand(ctx, elsewhere, ceph.Command{JSON: []byte(query)}); !errors.Is(err, osd.ErrOSDCommandTarget) || errors.As(err, &unsent) ||
-			result.Submission != (osd.OSDCommandSubmission{}) || result.Code != 0 || result.Data != nil {
+		if result, err := o.PGCommand(ctx, elsewhere, ceph.Command{JSON: []byte(query)}); !errors.Is(err, osd.ErrCommandTarget) || errors.As(err, &unsent) ||
+			result.Submission != (osd.CommandSubmission{}) || result.Code != 0 || result.Data != nil {
 			t.Fatalf("PG command naming another primary was not refused before transmission: %+v %v", result.Submission, err)
 		}
-		absent := osd.OSDCommandPG{Pool: 4095, Seed: 0, Primary: primary}
+		absent := osd.CommandPG{Pool: 4095, Seed: 0, Primary: primary}
 		command := `{"prefix":"query","pgid":"4095.0"}`
 		native := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: osdID(primary), Command: command})
 		result, err := o.PGCommand(ctx, absent, ceph.Command{JSON: []byte(command)})
@@ -381,7 +381,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			}()
 			go func() {
 				defer wg.Done()
-				reply, err := o.Request(ctx, osdObjectRequest(base, osd.OSDOperation{Code: osd.OSDStat}))
+				reply, err := o.Request(ctx, osdObjectRequest(base, osd.Operation{Code: osd.Stat}))
 				errs <- err
 				tids <- reply.Transaction
 			}()
@@ -422,7 +422,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					defer subject.Close()
 					handle := mutationConnection(t, subject, ctx, base)
 					defer handle.Close()
-					call := func(ctx context.Context, connection *osd.OSDConnection, padding int) (osd.OSDCommandResult, error) {
+					call := func(ctx context.Context, connection *osd.Connection, padding int) (osd.CommandResult, error) {
 						if form == "PGCommand" {
 							return connection.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query + strings.Repeat(" ", padding))})
 						}
@@ -440,7 +440,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					wait, stop := context.WithCancel(ctx)
 					defer stop()
 					type outcome struct {
-						result osd.OSDCommandResult
+						result osd.CommandResult
 						err    error
 					}
 					finished := make(chan outcome, 1)
@@ -499,12 +499,12 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					// deliver nothing; its owner ends it. The closed handle then
 					// refuses both forms before anything is submitted.
 					handle.Close()
-					if result, err := call(ctx, handle, 0); !errors.Is(err, messenger.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (osd.OSDCommandSubmission{}) {
+					if result, err := call(ctx, handle, 0); !errors.Is(err, messenger.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (osd.CommandSubmission{}) {
 						t.Fatalf("%s on the closed handle was not a known-unsent refusal: %+v %v", form, result.Submission, err)
 					}
 					redials := 1
 					if ending == "Client.Close" {
-						if _, err := osd.OpenOSD(ctx, subject, osd.OSDTarget{ID: base.ID, Address: base.Address}); !errors.Is(err, messenger.ErrClosed) {
+						if _, err := osd.Open(ctx, subject, osd.Target{ID: base.ID, Address: base.Address}); !errors.Is(err, messenger.ErrClosed) {
 							t.Fatal("the closed client opened an OSD connection", err)
 						}
 					} else {
@@ -596,16 +596,16 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		}
 		// The closed handle is an unavailable target, not an uncertain one:
 		// both command forms are refused before anything is submitted.
-		for name, call := range map[string]func() (osd.OSDCommandResult, error){
-			"Command": func() (osd.OSDCommandResult, error) {
+		for name, call := range map[string]func() (osd.CommandResult, error){
+			"Command": func() (osd.CommandResult, error) {
 				return o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 			},
-			"PGCommand": func() (osd.OSDCommandResult, error) {
+			"PGCommand": func() (osd.CommandResult, error) {
 				return o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 			},
 		} {
 			if result, err := call(); !errors.Is(err, messenger.ErrClosed) || errors.As(err, new(*messenger.OutcomeUnknownError)) ||
-				result.Submission != (osd.OSDCommandSubmission{}) {
+				result.Submission != (osd.CommandSubmission{}) {
 				t.Fatalf("%s on the closed OSD handle was not a known-unsent refusal: %+v %v", name, result.Submission, err)
 			}
 		}

@@ -10,25 +10,25 @@ import (
 // TestImplementedOSDOpcodesHavePublicRoutes binds the implemented entries of
 // the pinned opcode catalog (internal/proto/osd tentacleOpcodes, enforced against
 // osdproto.SupportedOperation there) to the public API: every opcode the encoder
-// admits is an exported OSDOpcode or is sent by exactly one dedicated method,
-// and no exported OSDOpcode names an opcode the encoder refuses. An opcode
+// admits is an exported Opcode or is sent by exactly one dedicated method,
+// and no exported Opcode names an opcode the encoder refuses. An opcode
 // implemented only internally, or exported without an encoder, fails here.
 func TestImplementedOSDOpcodesHavePublicRoutes(t *testing.T) {
-	exported := []OSDOpcode{
-		OSDRead, OSDStat, OSDWrite, OSDWriteFull, OSDWriteSame, OSDCopyFrom, OSDCopyFrom2,
-		OSDSetRedirect, OSDUnsetManifest, OSDIsdirty, OSDUndirty, OSDAppend, OSDTruncate,
-		OSDZero, OSDCreate, OSDDelete, OSDAssertVersion, OSDCompareExtent,
-		OSDCacheFlush, OSDCacheTryFlush, OSDCacheEvict, OSDCachePin, OSDCacheUnpin,
-		OSDSetChunk, OSDTierPromote, OSDTierFlush, OSDTierEvict,
-		OSDSetAllocHint, OSDCall, OSDChecksum, OSDMapExt, OSDSparseRead,
-		OSDGetOmapKeys, OSDGetOmapValues, OSDGetOmapHeader, OSDGetOmapValuesByKeys,
-		OSDCompareOmap, OSDSetOmapValues, OSDSetOmapHeader, OSDClearOmap,
-		OSDRemoveOmapKeys, OSDRemoveOmapKeyRange,
-		OSDGetXattr, OSDGetXattrs, OSDCompareXattr, OSDSetXattr, OSDRemoveXattr,
-		OSDRollback, OSDListSnapshots, OSDListWatchers,
-		OSDWatchOperation, OSDNotifyOperation, OSDNotifyAckOperation,
+	exported := []Opcode{
+		Read, Stat, Write, WriteFull, WriteSame, CopyFrom, CopyFrom2,
+		SetRedirect, UnsetManifest, Isdirty, Undirty, Append, Truncate,
+		Zero, Create, Delete, AssertVersion, CompareExtent,
+		CacheFlush, CacheTryFlush, CacheEvict, CachePin, CacheUnpin,
+		SetChunk, TierPromote, TierFlush, TierEvict,
+		SetAllocHint, Call, Checksum, MapExt, SparseRead,
+		GetOmapKeys, GetOmapValues, GetOmapHeader, GetOmapValuesByKeys,
+		CompareOmap, SetOmapValues, SetOmapHeader, ClearOmap,
+		RemoveOmapKeys, RemoveOmapKeyRange,
+		GetXattr, GetXattrs, CompareXattr, SetXattr, RemoveXattr,
+		Rollback, ListSnapshots, ListWatchers,
+		WatchOperation, NotifyOperation, NotifyAckOperation,
 	}
-	// PG operations have no OSDOpcode: ListPG sends PGNLS, or PGNLS_FILTER
+	// PG operations have no Opcode: ListPG sends PGNLS, or PGNLS_FILTER
 	// with a filter, and ListInconsistent sends SCRUBLS.
 	methods := map[uint16]string{
 		ceph.OSDOpPGNLS:       "ListPG",

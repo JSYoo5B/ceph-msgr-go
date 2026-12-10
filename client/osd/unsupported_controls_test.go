@@ -63,16 +63,16 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				c, peers, dials := osdTestClient(t)
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
+				o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 				if err != nil {
 					t.Fatal(err)
 				}
 				peer := <-peers
 				input := osdTestRequest()
 				input.ClientIncarnation = 9
-				input.Operations = []OSDOperation{{Code: OSDAppend, Length: 1, Data: []byte{255}}}
+				input.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 				type response struct {
-					reply OSDReply
+					reply Reply
 					err   error
 				}
 				finished := make(chan response, 1)
@@ -97,11 +97,11 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 					t.Fatal("unsupported control left mutation pending", ctx.Err())
 				}
 				var unknown *messenger.OutcomeUnknownError
-				var serverError *OSDError
+				var serverError *Error
 				if !errors.As(got.err, &unknown) || !errors.Is(got.err, control.ErrUnsupportedFeatures) || errors.As(got.err, &serverError) {
 					t.Fatal("control became a completion or lost unsupported/unknown cause", got.err)
 				}
-				want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 9, MapEpoch: 5}
+				want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 9, MapEpoch: 5}
 				if got.reply.Submission != want || got.reply.Transaction != 0 || got.reply.GlobalID != 0 || got.reply.Flags != 0 || len(got.reply.Operations) != 0 || len(got.reply.RawFront) != 0 || len(got.reply.RawData) != 0 {
 					t.Fatalf("control fabricated a reply or discarded local submission: %+v", got.reply)
 				}

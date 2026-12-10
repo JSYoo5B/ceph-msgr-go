@@ -48,8 +48,8 @@ type cacheCopyFlagsNative struct {
 
 type cacheCopyFlagsRecord struct {
 	Cell    string             `json:"cell"`
-	Request osd.OSDRequest     `json:"request"`
-	Reply   osd.OSDReply       `json:"reply"`
+	Request osd.Request        `json:"request"`
+	Reply   osd.Reply          `json:"reply"`
 	Error   string             `json:"error,omitempty"`
 	Before  cacheCopyFlagsPair `json:"destination_before"`
 	After   cacheCopyFlagsPair `json:"destination_after"`
@@ -216,20 +216,20 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		want        tierOpsState // the copied source on success
 	}
 	sentinel := uint32(0)
-	run := func(t *testing.T, code osd.OSDOpcode, dst string, tc copyCell) {
+	run := func(t *testing.T, code osd.Opcode, dst string, tc copyCell) {
 		t.Helper()
 		r := route(plan.Base, dst)
-		o, err := osd.OpenOSD(ctx, client, osd.OSDTarget{ID: r.ID, Address: r.Address})
+		o, err := osd.Open(ctx, client, osd.Target{ID: r.ID, Address: r.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
 		defer o.Close()
-		object := osd.OSDObject{Pool: r.Pool, Name: r.Name, Namespace: r.Namespace, Hash: r.Hash}
+		object := osd.Object{Pool: r.Pool, Name: r.Name, Namespace: r.Namespace, Hash: r.Hash}
 		label := []byte(fmt.Sprintf("sentinel-%x-%s", code, tc.name))
 		sentinel++
-		seed := osd.OSDRequest{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.OSDTime{Seconds: 1700098000 + sentinel},
-			Operations: []osd.OSDOperation{{Code: osd.OSDWriteFull, Length: uint64(len(label)), Data: label}}}
-		if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
+		seed := osd.Request{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.Time{Seconds: 1700098000 + sentinel},
+			Operations: []osd.Operation{{Code: osd.WriteFull, Length: uint64(len(label)), Data: label}}}
+		if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
 			t.Fatal("destination seed", tc.name, reply, err)
 		}
 		before := observe(t, dst)
@@ -240,9 +240,9 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		if tc.tier {
 			pool = tierID
 		}
-		in := osd.OSDCopyFromInput{SourcePool: pool, SourceName: tc.object, SourceNamespace: plan.Namespace, SourceIgnoreCache: tc.ignoreCache, SourceIgnoreOverlay: tc.ignoreOver}
-		request := osd.OSDRequest{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.OSDTime{Seconds: 1700099000},
-			Operations: []osd.OSDOperation{{Code: code, CopyFrom: in}}}
+		in := osd.CopyFromInput{SourcePool: pool, SourceName: tc.object, SourceNamespace: plan.Namespace, SourceIgnoreCache: tc.ignoreCache, SourceIgnoreOverlay: tc.ignoreOver}
+		request := osd.Request{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.Time{Seconds: 1700099000},
+			Operations: []osd.Operation{{Code: code, CopyFrom: in}}}
 		reply, err := o.Request(ctx, request)
 		entry := cacheCopyFlagsRecord{Cell: fmt.Sprintf("%x/%s", code, tc.name), Request: request, Reply: reply, Before: before}
 		if err != nil {
@@ -251,9 +251,9 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		entry.After = observe(t, dst)
 		records = append(records, entry)
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Cell, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
-		var server *osd.OSDError
+		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
-		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&osd.OSDReplyOnDisk == 0) ||
+		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&osd.ReplyOnDisk == 0) ||
 			tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate) {
 			t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)
 		}
@@ -279,7 +279,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 			t.Fatalf("%s: native destination %+v is not the copied source %+v", tc.name, after.Base, tc.want)
 		}
 	}
-	codes := []osd.OSDOpcode{osd.OSDCopyFrom, osd.OSDCopyFrom2}
+	codes := []osd.Opcode{osd.CopyFrom, osd.CopyFrom2}
 	destinations := []string{"go-copy-dst-0", "go-copy-dst-1"}
 	t.Run("no-overlay", func(t *testing.T) {
 		for i, code := range codes {
