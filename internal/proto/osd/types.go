@@ -2,6 +2,8 @@ package osd
 
 import (
 	"errors"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // These wire definitions are independently implemented from Ceph v20.2.4,
@@ -31,10 +33,10 @@ const (
 )
 
 const (
-	featureObjectLocator uint64 = 1 << 8
-	featurePGID64        uint64 = 1 << 9
-	featureNewOSDOp      uint64 = 1 << 56
-	featureNewOSDReply   uint64 = 1 << 58
+	featureObjectLocator uint64 = 1 << ceph.FeatureObjectLocator
+	featurePGID64        uint64 = 1 << ceph.FeaturePGID64
+	featureNewOSDOp      uint64 = 1 << ceph.FeatureNewOSDOpEncoding
+	featureNewOSDReply   uint64 = 1 << ceph.FeatureNewOSDOpReplyEncoding
 	opWireSize                  = 38
 )
 

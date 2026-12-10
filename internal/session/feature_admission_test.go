@@ -6,8 +6,15 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -245,14 +252,34 @@ var tentacleFeatureBits = [64]featureBit{
 }
 
 // TestFeatureBitTableMatchesTheAdvertisedProfiles binds tentacleFeatureBits
-// to handshakeFeatures through the admission profiles: the bits with an
-// obligation are exactly the union the profiles advertise, a bit with no
-// active name is never advertised, and every advertised or required mask
-// carries the incarnation markers of each of its bits. Unsupported required
+// to the Feature* constants of package ceph (each bit's active names and
+// incarnation) and to handshakeFeatures through the admission profiles: the
+// bits with an obligation are exactly the union the profiles advertise, a
+// bit with no active name is never advertised, and every advertised or
+// required mask carries the incarnation markers of each of its bits. Unsupported required
 // bits, including CRUSH_MSR, SERVER_TENTACLE and reserved 62/63, are refused
 // by the admission matrix above.
 func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	markers := map[int]uint64{1: 0, 2: 1 << 57, 3: 1<<57 | 1<<28}
+	declared := cephFeatureConstants(t)
+	for bit, feature := range tentacleFeatureBits {
+		var names []string
+		for _, constant := range declared[bit] {
+			names = append(names, constant.name)
+			if constant.incarnation != feature.incarnation {
+				t.Errorf("ceph.%s states incarnation %d, the table %d", constant.constant, constant.incarnation, feature.incarnation)
+			}
+		}
+		slices.Sort(names)
+		want := strings.Split(feature.names, ", ")
+		if feature.names == "-" {
+			want = nil
+		}
+		slices.Sort(want)
+		if !slices.Equal(names, want) {
+			t.Errorf("bit %d: package ceph declares %q, the table %q", bit, names, want)
+		}
+	}
 	var advertised, stated uint64
 	for bit, feature := range tentacleFeatureBits {
 		if feature.names == "" || (feature.names == "-") != (feature.incarnation == 0) {
@@ -304,4 +331,68 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	if stated != advertised {
 		t.Fatalf("obligations missing for %#x; stated for unadvertised %#x", advertised&^stated, stated&^advertised)
 	}
+}
+
+// cephFeatureDoc is the required doc comment start of a feature bit constant
+// in package ceph: its name, the pinned name, its bit and its incarnation.
+var cephFeatureDoc = regexp.MustCompile(`^(\w+) is CEPH_FEATURE_(\w+): bit (\d+), incarnation (\d)\.`)
+
+// cephFeature is one Feature* constant of package ceph as its doc comment
+// states it.
+type cephFeature struct {
+	constant, name string
+	incarnation    int
+}
+
+// cephFeatureConstants reads the Feature* constants of package ceph from its
+// source, by bit, so that the table covers each of them without a second
+// list. A constant whose doc comment does not state its pinned name, bit and
+// incarnation, or whose value is not that bit, fails the test.
+func cephFeatureConstants(t *testing.T) map[int][]cephFeature {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("..", "..", "ceph", "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatal("ceph source inventory unavailable", err)
+	}
+	found := map[int][]cephFeature{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution|parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			group, ok := decl.(*ast.GenDecl)
+			if !ok || group.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range group.Specs {
+				value := spec.(*ast.ValueSpec)
+				for i, name := range value.Names {
+					if !strings.HasPrefix(name.Name, "Feature") {
+						continue
+					}
+					literal, ok := value.Values[i].(*ast.BasicLit)
+					if !ok || literal.Kind != token.INT {
+						t.Fatalf("ceph.%s needs a literal bit number", name.Name)
+					}
+					doc := strings.Join(strings.Fields(value.Doc.Text()), " ")
+					match := cephFeatureDoc.FindStringSubmatch(doc)
+					if match == nil || match[1] != name.Name || match[3] != literal.Value {
+						t.Errorf("ceph.%s: doc comment must start %q, got %q", name.Name, name.Name+" is CEPH_FEATURE_<name>: bit "+literal.Value+", incarnation <n>.", doc)
+						continue
+					}
+					bit, _ := strconv.Atoi(match[3])
+					incarnation, _ := strconv.Atoi(match[4])
+					found[bit] = append(found[bit], cephFeature{name.Name, match[2], incarnation})
+				}
+			}
+		}
+	}
+	if len(found) == 0 {
+		t.Fatal("no feature bit constants discovered in package ceph")
+	}
+	return found
 }
