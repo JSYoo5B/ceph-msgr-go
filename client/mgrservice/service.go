@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -101,7 +100,7 @@ type Service struct {
 	s       *messenger.Session
 
 	mu         sync.Mutex
-	configure  cephmsgr.MgrServiceConfigure
+	configure  Configure
 	configured chan struct{} // closed on the first configure push
 	periodWake chan struct{}
 	closeAck   chan struct{}
@@ -327,7 +326,7 @@ func (s *Service) onMessage(m message.Message) error {
 			return err
 		}
 		s.mu.Lock()
-		s.configure = cephmsgr.MgrServiceConfigure{StatsPeriod: time.Duration(cfg.StatsPeriod) * time.Second, StatsThreshold: cfg.StatsThreshold, Extension: cfg.Extension}
+		s.configure = Configure{StatsPeriod: time.Duration(cfg.StatsPeriod) * time.Second, StatsThreshold: cfg.StatsThreshold, Extension: cfg.Extension}
 		select {
 		case <-s.configured:
 		default:
@@ -425,7 +424,7 @@ func (s *Service) queue(ctx context.Context, m message.Message) error {
 }
 
 // Configure returns the latest statistics configuration pushed by the MGR.
-func (s *Service) Configure() cephmsgr.MgrServiceConfigure {
+func (s *Service) Configure() Configure {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cfg := s.configure

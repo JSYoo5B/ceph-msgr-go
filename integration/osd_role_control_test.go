@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"maps"
@@ -1172,7 +1173,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	bounded, stop := context.WithTimeout(ctx, 30*time.Second)
-	var earlyConfigure *cephmsgr.MgrServiceConfigure
+	var earlyConfigure *mgrservice.Configure
 	for {
 		m, err := early.Next(bounded)
 		if errors.Is(err, cephmsgr.ErrOSDPeerExpired) {

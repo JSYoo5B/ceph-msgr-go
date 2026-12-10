@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -417,7 +418,7 @@ type MDSControlMessage struct {
 	RemoveSnaps  *MDSRemoveSnaps
 	MgrMap       *ManagerMap
 	CommandReply *MDSMonCommandReply
-	MgrConfigure *MgrServiceConfigure
+	MgrConfigure *mgrservice.Configure
 	MgrClose     bool
 }
 
@@ -467,7 +468,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 	case peer == uint8(ceph.EntityTypeMgr) && m.Type == ceph.MgrConfigureMessage:
 		var c mgr.MgrConfigure
 		if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
-			out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
+			out.MgrConfigure = &mgrservice.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 		}
 	case peer == uint8(ceph.EntityTypeMgr) && m.Type == ceph.MgrCloseMessage:
 		if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {

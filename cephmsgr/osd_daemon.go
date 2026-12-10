@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -341,7 +342,7 @@ type OSDControlMessage struct {
 	MarkMeDown    *OSDMarkMeDown
 	Scrub         *OSDScrub2
 	ForceRecovery *OSDForceRecovery
-	MgrConfigure  *MgrServiceConfigure
+	MgrConfigure  *mgrservice.Configure
 	MgrClose      bool
 	Ping          *OSDPing
 	// Public sessions (osd_client_traffic.go).
@@ -409,7 +410,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if peer == uint8(ceph.EntityTypeMgr) {
 			var c mgr.MgrConfigure
 			if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
-				out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
+				out.MgrConfigure = &mgrservice.Configure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 			}
 		}
 	case ceph.OSDPingMessage:
