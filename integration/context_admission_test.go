@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,7 +45,7 @@ func TestCephContextAdmissionIntegration(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			call, warm := c.MonCommand, c.WaitMonReady
-			query := cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
+			query := ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
 			if mgr {
 				call, warm = c.MgrCommand, c.WaitMgrReady
 				query.JSON = []byte(`{"prefix":"pg stat","format":"json"}`)
@@ -54,22 +55,22 @@ func TestCephContextAdmissionIntegration(t *testing.T) {
 			}
 			fsid := c.Snapshot().FSID
 			payload := []byte{0, 255, 13, 10, 1, 0}
-			binary := cephmsgr.Command{JSON: []byte(`{"prefix":"pg getmap"}`)}
+			binary := ceph.Command{JSON: []byte(`{"prefix":"pg getmap"}`)}
 			if !mgr {
 				key := fmt.Sprintf("native-context-admission-%d", time.Now().UnixNano())
 				encoded, _ := json.Marshal(map[string]string{"prefix": "config-key set", "key": key})
-				if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: encoded, Input: payload}); err != nil {
+				if _, err := c.MonCommand(ctx, ceph.Command{JSON: encoded, Input: payload}); err != nil {
 					t.Fatal("seed binary context callback response", err)
 				}
 				binary.JSON, _ = json.Marshal(map[string]string{"prefix": "config-key get", "key": key})
 			}
 			for _, tc := range []struct {
 				name    string
-				command cephmsgr.Command
+				command ceph.Command
 			}{
 				{"JSON", query},
 				{"binary", binary},
-				{"server-error", cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_command__"}`)}},
+				{"server-error", ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_command__"}`)}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					operation, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -77,7 +78,7 @@ func TestCephContextAdmissionIntegration(t *testing.T) {
 					callback := &snapshotAdmissionContext{Context: operation, client: c, fsid: fsid, mgr: mgr}
 					result, err := call(callback, tc.command)
 					if tc.name == "server-error" {
-						var server *cephmsgr.CommandError
+						var server *ceph.CommandError
 						var unknown *cephmsgr.OutcomeUnknownError
 						if !errors.As(err, &server) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" || errors.As(err, &unknown) {
 							t.Fatal("reentrant context lost the server rejection", result.Code, err)

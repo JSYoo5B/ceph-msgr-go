@@ -77,7 +77,7 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 			}
 			started := make(chan error, 1)
 			go func() {
-				_, err := call(ctx, Command{JSON: []byte(`{"prefix":"block"}`)})
+				_, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"block"}`)})
 				started <- err
 			}()
 			await := func(ch <-chan struct{}) {
@@ -91,12 +91,12 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 			await(blockedSent)
 			input := []byte{0, 255, 1, 0}
 			type commandResult struct {
-				result Result
+				result ceph.Result
 				err    error
 			}
 			malformed := make(chan commandResult, 1)
 			go func() {
-				result, err := call(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+				result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 				malformed <- commandResult{result, err}
 			}()
 			await(malformedReady)

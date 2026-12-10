@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -155,7 +156,7 @@ func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endp
 	if err != nil || profileErr != nil || private.Type() != want {
 		t.Fatal("dedicated command credential does not match selected key profile")
 	}
-	options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded)))
+	options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endp
 
 type mdsCommandCase struct {
 	Name                                string                    `json:"name"`
-	Command                             cephmsgr.Command          `json:"command"`
+	Command                             ceph.Command              `json:"command"`
 	Result                              cephmsgr.MDSCommandResult `json:"result"`
 	Error                               string                    `json:"error,omitempty"`
 	Before, After                       *cephmsgr.TicketState     `json:",omitempty"`
@@ -299,8 +300,8 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			t.Error("preserve MDS command public evidence", err)
 		}
 	})
-	version := cephmsgr.Command{JSON: []byte(scope.CommandJSON.Version), Input: input}
-	invalid := cephmsgr.Command{JSON: []byte(scope.CommandJSON.Invalid), Input: input}
+	version := ceph.Command{JSON: []byte(scope.CommandJSON.Version), Input: input}
+	invalid := ceph.Command{JSON: []byte(scope.CommandJSON.Invalid), Input: input}
 	for _, action := range []string{"version", "invalid", "readonly-version"} {
 		native, e := mdsCommandNative(ctx, dir, scope, action)
 		natives[action] = native
@@ -315,11 +316,11 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native session absence before commands", err)
 	}
-	check := func(t *testing.T, name string, result cephmsgr.MDSCommandResult, callErr error, command cephmsgr.Command, native nativeMDSCommandReceipt, gid uint64) {
+	check := func(t *testing.T, name string, result cephmsgr.MDSCommandResult, callErr error, command ceph.Command, native nativeMDSCommandReceipt, gid uint64) {
 		t.Helper()
 		data, _ := hex.DecodeString(native.DataHex)
 		status, _ := hex.DecodeString(native.StatusUTF8Hex)
-		var server *cephmsgr.CommandError
+		var server *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		var rejection *cephmsgr.AuthenticationError
 		if result.Code != native.Code || !bytes.Equal(result.Data, data) || !bytes.Equal([]byte(result.Message), status) || result.Submission.Transaction == 0 || result.Submission.GlobalID != gid || result.Submission.ConnectionGeneration == 0 || result.Submission.Target != target || errors.As(callErr, &unknown) || errors.As(callErr, &rejection) || native.Code >= 0 && callErr != nil || native.Code < 0 && (!errors.As(callErr, &server) || server.Code != native.Code || server.Message != result.Message) {
@@ -361,7 +362,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	}
 	if !t.Run("concurrent_transactions_and_raw_outputs", func(t *testing.T) {
 		type result struct {
-			command cephmsgr.Command
+			command ceph.Command
 			native  nativeMDSCommandReceipt
 			reply   cephmsgr.MDSCommandResult
 			err     error
@@ -755,7 +756,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			err    error
 		}
 		// A little over 8 KiB fits the socket buffer of a peer that is gone.
-		padded := cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 8<<10)...)}
+		padded := ceph.Command{JSON: append(append([]byte(nil), version.JSON...), strings.Repeat(" ", 8<<10)...)}
 		finished := make(chan outcome, 1)
 		go func() {
 			r, e := unaware.Command(ctx, padded)

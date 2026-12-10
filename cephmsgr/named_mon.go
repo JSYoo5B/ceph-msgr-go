@@ -43,8 +43,8 @@ var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 // replaced with another MON. After transmission starts, cancellation or loss
 // leaves an OutcomeUnknownError and the command is never automatically replayed.
 // The daemon requires MON read, write and execute capabilities for Tell.
-func (c *Client) MonTellTo(ctx context.Context, name string, request Command) (Result, error) {
-	var result Result
+func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Command) (ceph.Result, error) {
+	var result ceph.Result
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -128,9 +128,9 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request Command) (R
 			s.Fail(cause)
 			return result, &OutcomeUnknownError{Cause: cause}
 		}
-		result = Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
+		result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 		if code < 0 {
-			return result, &CommandError{Code: code, Message: msg}
+			return result, &ceph.CommandError{Code: code, Message: msg}
 		}
 		return result, nil
 	}
@@ -196,7 +196,7 @@ func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byt
 func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address, handle func(message.Message) error) (_ *session.Session, err error) {
 	// Tentacle's directed Tell connections start a full MON CephX exchange
 	// with global ID zero. Their private credentials never replace c.auth.
-	auth, err := cephx.NewClient(c.options.Identity, c.options.Key.value, 0)
+	auth, err := cephx.NewClient(c.options.Identity, cephx.FromKey(c.options.Key), 0)
 	if err != nil {
 		return nil, err
 	}

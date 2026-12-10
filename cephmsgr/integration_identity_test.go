@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"os"
@@ -73,7 +74,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	setting, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"config show","who":"mon.a","key":"auth_allow_insecure_global_id_reclaim"}`)})
+	setting, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config show","who":"mon.a","key":"auth_allow_insecure_global_id_reclaim"}`)})
 	if err != nil || strings.TrimSpace(string(setting.Data)) != "false" {
 		t.Fatal("fixture does not enforce secure global ID reclaim", err, string(setting.Data))
 	}
@@ -96,7 +97,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	if err := controlFixtureMonitors(ctx, control, true); err != nil {
 		t.Fatal(err)
 	}
-	result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	if err != nil {
 		var rejection *AuthenticationError
 		if !errors.As(err, &rejection) || rejection.Code != -13 {
@@ -206,8 +207,8 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 		t.Fatal("blocked client replaced the proof whose disposal was observed")
 	}
 	blocked.Store(false)
-	for _, call := range []func(context.Context, Command) (Result, error){c.MonCommand, c.MgrCommand} {
-		_, err := call(ctx, Command{JSON: []byte(`{"prefix":"status"}`)})
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
+		_, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		var rejection *AuthenticationError
 		var unknown *OutcomeUnknownError
 		if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {

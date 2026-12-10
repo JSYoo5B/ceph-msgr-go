@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"strings"
 	"sync"
@@ -57,7 +58,7 @@ func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 		done <- err
 	}()
 	select {
@@ -68,12 +69,12 @@ func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
 	if mgrDials.Load() != 0 {
 		t.Fatal("expired ticket started an MGR handshake")
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("waiting for ticket renewal blocked MON commands", err)
 	}
 	canceled, stop := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer stop()
-	_, err = c.MgrCommand(canceled, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+	_, err = c.MgrCommand(canceled, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var uncertain *OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &uncertain) {
 		t.Fatal("untransmitted ticket wait did not respect context", err)

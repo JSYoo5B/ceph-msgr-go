@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -213,12 +214,12 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 		return state
 	}
 	probe := context.WithValue(ctx, namedMonProbeKey{}, true)
-	setDebug := func(value string) cephmsgr.Command {
+	setDebug := func(value string) ceph.Command {
 		command, err := json.Marshal(map[string]any{"prefix": "config set", "var": "debug_none", "val": []string{value}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cephmsgr.Command{JSON: command}
+		return ceph.Command{JSON: command}
 	}
 
 	// A Tell to c is applied to that daemon before the change.
@@ -253,7 +254,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	holding = true
 	mu.Unlock()
 	type outcome struct {
-		result cephmsgr.Result
+		result ceph.Result
 		err    error
 	}
 	done, ended := make(chan outcome, 1), make(chan struct{})
@@ -333,7 +334,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	if !slices.Contains(restored.Members, cephmsgr.MonitorMember{Name: "c", Rank: source.Rank}) {
 		t.Fatal("client map did not restore c", restored)
 	}
-	command := cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
 	if _, err := c.MonTellTo(probe, "d", command); !errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.As(err, &unknown) {
 		t.Fatal("removed name d after the change", err)
 	}

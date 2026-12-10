@@ -136,7 +136,7 @@ type MDSDaemonOptions struct {
 	// Identity is the programmatic mds.<name> principal (a name not
 	// starting with a digit, as ceph_mds requires); Key is its secret.
 	Identity       string
-	Key            Key
+	Key            ceph.Key
 	ConnectionMode ConnectionMode
 	ExpectedFSID   string
 	Hostname       string
@@ -277,7 +277,7 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if options.MaxInFlight < 1 || options.MaxInFlight > 1024 {
 		return nil, errors.New("ceph: MaxInFlight must be between 1 and 1024")
 	}
-	auth, err := cephx.NewMDSDaemon(options.Identity, options.Key.value)
+	auth, err := cephx.NewMDSDaemon(options.Identity, cephx.FromKey(options.Key))
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -236,7 +237,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"standbys"`
 	}
-	raw, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	raw, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	if err != nil || json.Unmarshal(raw.Data, &dump) != nil || dump.ActiveName == "" {
 		t.Fatal("mgr dump", err)
 	}

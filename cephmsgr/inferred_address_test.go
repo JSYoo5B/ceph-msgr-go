@@ -90,7 +90,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 			}
 			t.Cleanup(func() { c.Close() })
 			input := []byte{0, 255, '\r', '\n'}
-			result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
+			result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
 			if err != nil || !bytes.Equal(result.Data, input) || result.Message != "status text" {
 				t.Fatal("inferred monitor lost its raw command response", result, err)
 			}

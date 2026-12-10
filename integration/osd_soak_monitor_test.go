@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"runtime"
 	"sync"
@@ -322,7 +323,7 @@ func (m *soakMonitor) sample(ctx context.Context) {
 
 // nativeOSDUsage reads the MGR's `osd df`.
 func nativeOSDUsage(ctx context.Context, c *cephmsgr.Client) ([]soakOSDUsage, string) {
-	result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd df","format":"json"}`)})
+	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd df","format":"json"}`)})
 	if err != nil {
 		return nil, err.Error()
 	}

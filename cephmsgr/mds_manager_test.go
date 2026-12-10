@@ -254,7 +254,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	ring, _ := mockCredential()
 	dial := func(c testOSDConfig) (*testOSD, error) {
-		c.secretID, c.ringKey, c.target, c.service, c.required = 6, ring.value, address, cephx.ServiceMDS, session.RequiredFeatures
+		c.secretID, c.ringKey, c.target, c.service, c.required = 6, cephx.FromKey(ring), address, cephx.ServiceMDS, session.RequiredFeatures
 		return dialTestOSD(t, endpoint.String(), c)
 	}
 	// An OSD is not a peer of the MDS messenger, a ticket for the MGR
@@ -263,7 +263,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if _, err := dial(testOSDConfig{osd: 2, globalID: 700}); err == nil {
 		t.Fatal("OSD peer admitted")
 	}
-	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{peerType: entityMGR, globalID: 701, secretID: 6, ringKey: ring.value, target: address, required: session.RequiredFeatures}); err == nil {
+	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{peerType: entityMGR, globalID: 701, secretID: 6, ringKey: cephx.FromKey(ring), target: address, required: session.RequiredFeatures}); err == nil {
 		t.Fatal("MGR-service ticket admitted")
 	}
 	if _, err := dial(testOSDConfig{client: true, globalID: 702}); err == nil {

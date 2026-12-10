@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -51,13 +52,13 @@ func TestMalformedCommandReplyPreservesOutputAndUnknownOutcome(t *testing.T) {
 				call = c.MgrCommand
 			}
 			input := []byte{0, 255, 1, 0}
-			result, err := call(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+			result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 			var unknown *OutcomeUnknownError
-			var serverError *CommandError
+			var serverError *ceph.CommandError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || errors.As(err, &serverError) || !bytes.Equal(result.Data, input) {
 				t.Fatal("malformed reply lost outcome or raw output", result, err)
 			}
-			if _, err := call(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+			if _, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 				t.Fatal("new call did not recover", err)
 			}
 			if commands.Load() != 2 {

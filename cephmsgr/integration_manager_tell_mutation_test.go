@@ -20,7 +20,7 @@ import (
 
 // mgrTell submits through the API under test: MgrTellTo for an exact name, or
 // MgrTell, which takes its target from the client's MgrMap, for an empty one.
-func mgrTell(ctx context.Context, c *Client, name string, command Command) (Result, error) {
+func mgrTell(ctx context.Context, c *Client, name string, command ceph.Command) (ceph.Result, error) {
 	if name == "" {
 		return c.MgrTell(ctx, command)
 	}
@@ -118,7 +118,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	if err := testcluster.ControlDaemon(ctx, control, "prepare", "mgr-failover", "ready"); err != nil {
 		t.Fatal("native active and standby MGR preparation", err)
 	}
-	if _, err := observer.MgrTell(ctx, Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}); err != nil {
+	if _, err := observer.MgrTell(ctx, ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}); err != nil {
 		t.Fatal("read the current active MGR", err)
 	}
 	observer.core.Mu.Lock()
@@ -282,7 +282,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		t.Fatal("a write before A reached the padded size, so padded writes cannot identify A", bound, writes.Load())
 	}
 
-	var originalResult Result
+	var originalResult ceph.Result
 	finished := make(chan error, 1)
 	go func() {
 		var err error

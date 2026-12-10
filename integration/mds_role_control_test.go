@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"net"
 	"net/netip"
@@ -423,7 +424,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	// key for the first principal.
 	name := fmt.Sprintf("gomds%d", time.Now().UnixNano()%1_000_000)
 	capless := name + "x"
-	keys := map[string]cephmsgr.Key{}
+	keys := map[string]ceph.Key{}
 	for entity, caps := range map[string][]string{
 		"mds." + name:    {"mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds"},
 		"mds." + capless: {"mon", "allow r", "osd", "allow r", "mds", "allow", "mgr", "allow profile mds"},
@@ -434,7 +435,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": caps, "format": "json"}), &created); err != nil || len(created) != 1 {
 			t.Fatal("MDS credential", entity, err)
 		}
-		if keys[entity], err = cephmsgr.ParseKey(created[0].Key); err != nil {
+		if keys[entity], err = ceph.ParseKey(created[0].Key); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
@@ -484,7 +485,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrongOptions := options("mds." + name)
-	if wrongOptions.Key, err = cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
+	if wrongOptions.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
 		t.Fatal(err)
 	}
 	if d, err := cephmsgr.DialMDSDaemon(ctx, wrongOptions); err == nil {

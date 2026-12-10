@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -71,7 +72,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	heldDone := make(chan struct{})
 	go func() {
 		defer close(heldDone)
-		_, err := c.MonCommand(gate, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		finished <- err
 	}()
 	t.Cleanup(func() {
@@ -187,7 +188,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("read fixture-only restricted MON credential", err)
 	}
-	restrictedOptions.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(credential)))
+	restrictedOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(credential)))
 	if err != nil {
 		t.Fatal("parse restricted MON credential", err)
 	}
@@ -204,14 +205,14 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	t.Cleanup(func() { viewer.Close() })
 	view := waitEffectiveConfig(t, ctx, viewer, map[string]string{configFixtureOption: "32"})
 	verifyNativeConfig(t, ctx, control, "client.configwatch", "no-read", view)
-	result, err := restricted.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
+	result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
 	var identity struct{ FSID string }
 	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID || identity.FSID != restricted.Snapshot().FSID || identity.FSID != restrictedOptions.ExpectedFSID {
 		t.Fatal("restricted account did not exercise its one exact MON command", result.Code, err)
 	}
 	for _, command := range []string{`{"prefix":"status","format":"json"}`, `{"prefix":"config get","who":"client.configwatch","format":"json"}`} {
-		result, err := restricted.MonCommand(ctx, cephmsgr.Command{JSON: []byte(command)})
-		var server *cephmsgr.CommandError
+		result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
+		var server *ceph.CommandError
 		var auth *cephmsgr.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || !restricted.Snapshot().Monitor.Ready || restricted.Snapshot().AuthRejection != nil || restricted.Snapshot().Manager.Ready {

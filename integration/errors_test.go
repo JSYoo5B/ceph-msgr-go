@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyBytes[len(keyBytes)-1] ^= 1
-	options.Key, err = cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(keyBytes))
+	options.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(keyBytes))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,15 +57,15 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	for _, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MonCommand, c.MgrCommand} {
-		result, err := call(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_command__"}`)})
-		var serverError *cephmsgr.CommandError
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
+		result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_command__"}`)})
+		var serverError *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &serverError) || result.Code != -22 || serverError.Code != result.Code || errors.As(err, &unknown) || result.Message == "" {
 			t.Fatal("unknown command reply lost server code/status", result, err)
 		}
 	}
-	result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg getmap"}`)})
+	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg getmap"}`)})
 	if err != nil || len(result.Data) < 16 || json.Valid(result.Data) || !bytes.ContainsRune(result.Data, 0) {
 		t.Fatal("MGR binary pg map", err, len(result.Data))
 	}
@@ -82,7 +83,7 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded)))
+	options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,18 +96,18 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 	}
 	defer c.Close()
 	for _, tc := range []struct {
-		call  func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call  func(context.Context, ceph.Command) (ceph.Result, error)
 		read  string
 		write string
 	}{
 		{c.MonCommand, `{"prefix":"status","format":"json"}`, `{"prefix":"config set","who":"global","name":"debug_ms","value":"0"}`},
 		{c.MgrCommand, `{"prefix":"pg stat","format":"json"}`, `{"prefix":"pg scrub","pgid":"1.0"}`},
 	} {
-		if _, err := tc.call(ctx, cephmsgr.Command{JSON: []byte(tc.read)}); err != nil {
+		if _, err := tc.call(ctx, ceph.Command{JSON: []byte(tc.read)}); err != nil {
 			t.Fatal("read permission failed", err)
 		}
-		result, err := tc.call(ctx, cephmsgr.Command{JSON: []byte(tc.write)})
-		var denied *cephmsgr.CommandError
+		result, err := tc.call(ctx, ceph.Command{JSON: []byte(tc.write)})
+		var denied *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &denied) || denied.Code != -13 || result.Code != -13 || errors.As(err, &unknown) {
 			t.Fatal("write permission rejection lost", result, err)
@@ -128,10 +129,10 @@ func TestCephBinaryBulkInputIntegration(t *testing.T) {
 	}
 	defer c.Close()
 	input := bytes.Repeat([]byte{0, 255, 13, 10, 1}, 8192)
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"config-key set","key":"ceph-msgr-go-integration"}`), Input: input}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config-key set","key":"ceph-msgr-go-integration"}`), Input: input}); err != nil {
 		t.Fatal("binary bulk input", err)
 	}
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"config-key get","key":"ceph-msgr-go-integration"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config-key get","key":"ceph-msgr-go-integration"}`)})
 	if err != nil || !bytes.Equal(result.Data, input) {
 		t.Fatal("binary config-key value changed", err, len(result.Data))
 	}

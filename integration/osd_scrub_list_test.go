@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"slices"
 	"testing"
@@ -81,7 +82,7 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 	// bluestore_debug_inject_read_err; it is set for the test and removed.
 	mon := func(call context.Context, fields map[string]string) error {
 		encoded, _ := json.Marshal(fields)
-		_, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		_, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		return err
 	}
 	if err := mon(ctx, map[string]string{"prefix": "config set", "who": "osd", "name": "bluestore_debug_inject_read_err", "value": "true"}); err != nil {
@@ -96,11 +97,11 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 	})
 	time.Sleep(2 * time.Second)
 	inject, _ := json.Marshal(map[string]string{"prefix": "injectdataerr", "pool": "ceph-msgr-owned-pool-1", "objname": object})
-	if result, err := r.Command(ctx, cephmsgr.Command{JSON: inject}); err != nil || result.Code != 0 {
+	if result, err := r.Command(ctx, ceph.Command{JSON: inject}); err != nil || result.Code != 0 {
 		t.Fatal("inject a data error on the replica", result.Code, err)
 	}
 	scrub, _ := json.Marshal(map[string]string{"prefix": "pg deep-scrub", "pgid": route.PGID})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: scrub}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: scrub}); err != nil {
 		t.Fatal("deep scrub", err)
 	}
 	var found cephmsgr.OSDInconsistentReply

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"os"
 	"path/filepath"
@@ -71,10 +72,10 @@ func changeMonMapOnce(t *testing.T, ctx context.Context, c *cephmsgr.Client, set
 		prefix = "osd set"
 	}
 	command, _ := json.Marshal(map[string]string{"prefix": prefix, "key": "noout"})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: command}); err != nil {
 		t.Fatal("once-only disposable map update", err)
 	}
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	var current struct {
 		Epoch uint32 `json:"epoch"`
 	}

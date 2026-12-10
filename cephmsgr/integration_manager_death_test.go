@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ import (
 func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, 90*time.Second)
 	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	command := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
@@ -42,7 +43,7 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 		// Confirm that the replacement process authenticates and rejoins as
 		// standby before later fixture tests run. No mgr fail command is used.
 		for {
-			result, err := c.MonCommand(restart, Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+			result, err := c.MonCommand(restart, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 			if err != nil {
 				t.Error("read MGR state after restart", err)
 				return
@@ -75,7 +76,7 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("terminated MGR left the old session open", ctx.Err())
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("MON unavailable while waiting for automatic MGR takeover", err)
 	}
 	// Keep Ceph's default beacon grace. Promotion must be a daemon/monitor

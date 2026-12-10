@@ -97,7 +97,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 				t.Fatal("learned monitor identification did not complete", err)
 			}
 			payload := []byte{0, 255, '\r', '\n'}
-			result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: payload})
+			result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: payload})
 			if err != nil || !bytes.Equal(result.Data, payload) {
 				t.Fatal("recovered monitor did not preserve command output", result, err)
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -30,9 +31,9 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	const entity = "client.ceph-msgr-caps-renewal"
-	mon := func(call context.Context, fields map[string]any) cephmsgr.Result {
+	mon := func(call context.Context, fields map[string]any) ceph.Result {
 		encoded, _ := json.Marshal(fields)
-		result, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		result, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		if err != nil {
 			t.Fatal(fields["prefix"], err)
 		}
@@ -48,7 +49,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	if err := json.Unmarshal(created.Data, &keys); err != nil || len(keys) != 1 {
 		t.Fatal("auth get-or-create output", err)
 	}
-	key, err := cephmsgr.ParseKey(keys[0].Key)
+	key, err := ceph.ParseKey(keys[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +65,8 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	defer client.Close()
 	target := cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}
 	version := func(o *cephmsgr.OSDConnection) int32 {
-		result, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
-		var command *cephmsgr.CommandError
+		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
+		var command *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if err != nil && (!errors.As(err, &command) || errors.As(err, &unknown)) {
 			t.Fatal("OSD version command", err)

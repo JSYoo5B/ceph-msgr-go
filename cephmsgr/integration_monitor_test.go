@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"os"
@@ -39,7 +40,7 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 			defer wg.Done()
 			for ctx.Err() == nil {
 				callCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-				result, err := c.MonCommand(callCtx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+				result, err := c.MonCommand(callCtx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 				stop()
 				var uncertain *OutcomeUnknownError
 				if errors.As(err, &uncertain) {
@@ -92,12 +93,12 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 		case <-ctx.Done():
 			t.Error("restarted MON did not close its previous session")
 		}
-		result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 		if err != nil || !json.Valid(result.Data) {
 			t.Errorf("MON recovery %d failed: %v", i+1, err)
 			break
 		}
-		if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
+		if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 			t.Errorf("MGR after MON recovery %d: %v", i+1, err)
 			break
 		}

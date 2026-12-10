@@ -67,7 +67,7 @@ func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
 	mutation, cancel := context.WithCancel(ctx)
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(mutation, Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+		_, err := c.MonCommand(mutation, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 		finished <- err
 	}()
 	select {
@@ -107,7 +107,7 @@ func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
 	stream.Close()
 	p.send(t, ctx, logTestMessage([16]byte{1}, 8, logTestRawEntry("after config close")))
 	logTestBatch(t, ctx, logs, 8, logTestRawEntry("after config close"))
-	if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil || result.Code != 0 {
+	if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil || result.Code != 0 {
 		t.Fatal("config/log dispatch interfered with independent MGR path", result, err)
 	}
 }

@@ -93,7 +93,7 @@ func pendingAdmissionMutation(t *testing.T, c *Client, ctx context.Context, star
 	t.Cleanup(cancel)
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MgrCommand(operation, Command{JSON: []byte(`{"prefix":"block mutation"}`), Input: []byte{0, 255, 1}})
+		_, err := c.MgrCommand(operation, ceph.Command{JSON: []byte(`{"prefix":"block mutation"}`), Input: []byte{0, 255, 1}})
 		finished <- err
 	}()
 	select {
@@ -145,7 +145,7 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 		t.Fatal("buffered map did not discover the MGR", err)
 	}
 	input := []byte{0, 255, 1}
-	result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
+	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
 	if err != nil || !bytes.Equal(result.Data, input) || result.Message != "status text" {
 		t.Fatal("discovered MGR lost the raw command result", result, err)
 	}
@@ -213,7 +213,7 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 				t.Fatal("rejected candidate terminated an existing mutation", err)
 			default:
 			}
-			if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
+			if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
 				t.Fatal("accepted MGR was unusable after candidate rejection", err)
 			}
 			cancel()
@@ -287,7 +287,7 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	if state := c.Snapshot(); state.Manager.GlobalID != 108 || state.Manager.MapEpoch != 9 {
 		t.Fatal("retired monitor replaced the admitted MGR map", state.Manager)
 	}
-	if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
+	if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
 		t.Fatal("highest buffered MGR map could not route a new command", err)
 	}
 }

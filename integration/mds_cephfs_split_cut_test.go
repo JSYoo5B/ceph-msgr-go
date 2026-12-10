@@ -289,7 +289,7 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 		t.Fatal("split credential does not match selected key profile")
 	}
 	options := integrationOptions(t)
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 		t.Fatal(err)
 	}
 	options.Identity, options.MaxMDSConnections, options.EnableMDSMaps = identity, 1, false

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -71,7 +72,7 @@ func nativeMDSObject(t *testing.T, ctx context.Context, control, label, pool, na
 func mdsObjectPlacement(ctx context.Context, c *cephmsgr.Client, pool, namespace, object string) (recoveryPlacement, error) {
 	var p recoveryPlacement
 	command, _ := json.Marshal(map[string]string{"prefix": "osd map", "pool": pool, "object": object, "nspace": namespace, "format": "json"})
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: command})
 	if err != nil {
 		return p, err
 	}
@@ -223,7 +224,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 
 	name := fmt.Sprintf("gomdsobj%d", time.Now().UnixNano()%1_000_000)
 	readOnly := name + "r"
-	keys := map[string]cephmsgr.Key{}
+	keys := map[string]ceph.Key{}
 	for entity, caps := range map[string][]string{
 		"mds." + name:     {"mon", "allow profile mds", "osd", "allow rwx", "mds", "allow", "mgr", "allow profile mds"},
 		"mds." + readOnly: {"mon", "allow profile mds", "osd", "allow r", "mds", "allow", "mgr", "allow profile mds"},
@@ -234,7 +235,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": caps, "format": "json"}), &created); err != nil || len(created) != 1 {
 			t.Fatal("MDS credential", entity, err)
 		}
-		if keys[entity], err = cephmsgr.ParseKey(created[0].Key); err != nil {
+		if keys[entity], err = ceph.ParseKey(created[0].Key); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
@@ -333,7 +334,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	}
 	defer adminOSD.Close()
 	osdCommand := func(ctx context.Context, command string) ([]byte, error) {
-		r, err := adminOSD.Command(ctx, cephmsgr.Command{JSON: []byte(command)})
+		r, err := adminOSD.Command(ctx, ceph.Command{JSON: []byte(command)})
 		if err == nil && r.Code != 0 {
 			err = fmt.Errorf("code %d: %s", r.Code, r.Message)
 		}
@@ -401,7 +402,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	identity := regexp.MustCompile(`osd_op\(mds\.(\d+)\.(\d+):(\d+) `)
 	seen := map[uint64]bool{}
 	for attempt := 1; ; attempt++ {
-		historic, err := adminOSD.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"dump_historic_ops"}`)})
+		historic, err := adminOSD.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"dump_historic_ops"}`)})
 		if err != nil {
 			t.Fatal("dump_historic_ops", err)
 		}

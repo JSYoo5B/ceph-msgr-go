@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strings"
 	"testing"
@@ -334,7 +335,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 // configured seed that reaches it. It skips without a full quorum of three.
 func quorumPeonSeed(t *testing.T, ctx context.Context, c *cephmsgr.Client) (leader, peon, seed string) {
 	t.Helper()
-	quorum, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+	quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	var status struct {
 		Leader string   `json:"quorum_leader_name"`
 		Names  []string `json:"quorum_names"`

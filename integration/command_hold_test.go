@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"net/netip"
@@ -264,8 +265,8 @@ func endedWithSessionCause(err error, transportLoss []error) bool {
 
 // knownUnsent reports a command failure that is neither an unknown outcome
 // nor a completed daemon reply.
-func knownUnsent(result cephmsgr.Result, err error) bool {
-	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*cephmsgr.CommandError)) &&
+func knownUnsent(result ceph.Result, err error) bool {
+	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*ceph.CommandError)) &&
 		result.Code == 0 && result.Message == "" && len(result.Data) == 0
 }
 
@@ -289,11 +290,11 @@ func otherIncarnation(t *testing.T, address string) string {
 // answered and that carries no uncertainty: neither an unknown outcome, a
 // server reply nor the caller's own Close.
 func refusedBeforeSubmission(err error) bool {
-	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*cephmsgr.CommandError)) && !errors.Is(err, cephmsgr.ErrClosed)
+	return err != nil && !errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && !errors.As(err, new(*ceph.CommandError)) && !errors.Is(err, cephmsgr.ErrClosed)
 }
 
 // unknownOutcome reports an unknown outcome without any server result.
-func unknownOutcome(result cephmsgr.Result, err error) bool {
+func unknownOutcome(result ceph.Result, err error) bool {
 	return errors.As(err, new(*cephmsgr.OutcomeUnknownError)) && result.Code == 0 && result.Message == "" && len(result.Data) == 0
 }
 
@@ -543,13 +544,13 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 	})
 	t.Run("classification helpers", func(t *testing.T) {
 		unknown := &cephmsgr.OutcomeUnknownError{Cause: io.EOF}
-		refused := &cephmsgr.CommandError{Code: -13}
-		if !knownUnsent(cephmsgr.Result{}, io.EOF) || knownUnsent(cephmsgr.Result{}, nil) || knownUnsent(cephmsgr.Result{}, unknown) ||
-			knownUnsent(cephmsgr.Result{Code: -13}, refused) || knownUnsent(cephmsgr.Result{Data: []byte("x")}, io.EOF) {
+		refused := &ceph.CommandError{Code: -13}
+		if !knownUnsent(ceph.Result{}, io.EOF) || knownUnsent(ceph.Result{}, nil) || knownUnsent(ceph.Result{}, unknown) ||
+			knownUnsent(ceph.Result{Code: -13}, refused) || knownUnsent(ceph.Result{Data: []byte("x")}, io.EOF) {
 			t.Fatal("known-unsent classification")
 		}
-		if !unknownOutcome(cephmsgr.Result{}, unknown) || unknownOutcome(cephmsgr.Result{}, io.EOF) || unknownOutcome(cephmsgr.Result{}, nil) ||
-			unknownOutcome(cephmsgr.Result{Message: "x"}, unknown) {
+		if !unknownOutcome(ceph.Result{}, unknown) || unknownOutcome(ceph.Result{}, io.EOF) || unknownOutcome(ceph.Result{}, nil) ||
+			unknownOutcome(ceph.Result{Message: "x"}, unknown) {
 			t.Fatal("unknown-outcome classification")
 		}
 	})

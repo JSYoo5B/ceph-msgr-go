@@ -6,10 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"sort"
 	"strings"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Catalog interpretation belongs to the command consumer. These private test
@@ -22,7 +21,7 @@ const (
 )
 
 type commandCatalog struct {
-	Result   cephmsgr.Result
+	Result   ceph.Result
 	Commands []catalogEntry
 }
 
@@ -43,8 +42,8 @@ type catalogArgument struct {
 	Attributes map[string]json.RawMessage
 }
 
-func fetchCatalog(ctx context.Context, call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)) (commandCatalog, error) {
-	result, err := call(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)})
+func fetchCatalog(ctx context.Context, call func(context.Context, ceph.Command) (ceph.Result, error)) (commandCatalog, error) {
+	result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)})
 	catalog := commandCatalog{Result: result}
 	if err != nil {
 		return catalog, err

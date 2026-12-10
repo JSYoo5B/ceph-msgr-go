@@ -361,7 +361,7 @@ func dialRecoveryClient(ctx context.Context, options cephmsgr.Options, identity,
 	if err != nil || profileErr != nil || private.Type() != want {
 		return nil, nil, errors.New("recovery credential does not match selected key profile")
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 		return nil, nil, fmt.Errorf("parse recovery credential: %w", err)
 	}
 	options.Identity, options.MaxMDSConnections = identity, 1
@@ -446,7 +446,7 @@ type recoveryPlacement struct {
 func recoveryObjectPlacement(ctx context.Context, c *cephmsgr.Client, pool, object string) (recoveryPlacement, error) {
 	var p recoveryPlacement
 	command, _ := json.Marshal(map[string]string{"prefix": "osd map", "pool": pool, "object": object, "format": "json"})
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: command})
 	if err != nil {
 		return p, err
 	}

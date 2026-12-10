@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"strings"
@@ -116,7 +117,7 @@ func (r *recorder) end(name string, start time.Time, result string) {
 
 func (r *recorder) command(ctx context.Context, c *cephmsgr.Client, phase, prefix string, attempt int) error {
 	start := time.Now().UTC()
-	res, err := c.MonCommand(ctx, cephmsgr.Command{JSON: json.RawMessage(fmt.Sprintf(`{"prefix":%q,"format":"json"}`, prefix))})
+	res, err := c.MonCommand(ctx, ceph.Command{JSON: json.RawMessage(fmt.Sprintf(`{"prefix":%q,"format":"json"}`, prefix))})
 	tc := traceCommand{Phase: phase, Prefix: prefix, Attempt: attempt, Started: start, Ended: time.Now().UTC(), Code: res.Code, Bytes: len(res.Data)}
 	if err != nil {
 		tc.Error = err.Error()
@@ -132,7 +133,7 @@ func runProbe(o probeOptions) error {
 	if err != nil {
 		return err
 	}
-	key, err := cephmsgr.ParseKey(strings.TrimSpace(string(raw)))
+	key, err := ceph.ParseKey(strings.TrimSpace(string(raw)))
 	if err != nil {
 		return err
 	}

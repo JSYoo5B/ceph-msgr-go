@@ -159,7 +159,7 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 			p.subscription(t, ctx, "log-info", 0)
 			result := make(chan error, 1)
 			go func() {
-				_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+				_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 				result <- err
 			}()
 			select {
@@ -455,7 +455,7 @@ func TestLogWatchRegistrationDoesNotUseCommandSlot(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(mutation, Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+		_, err := c.MonCommand(mutation, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 		finished <- err
 	}()
 	select {

@@ -88,7 +88,7 @@ type MgrDaemonOptions struct {
 	// Identity is the programmatic mgr.<id> principal; Key is its secret.
 	// Text keyrings and configuration files stay with the consumer.
 	Identity       string
-	Key            Key
+	Key            ceph.Key
 	ConnectionMode ConnectionMode
 	ExpectedFSID   string
 	// Hostname is sent with subscriptions, as on Options.
@@ -408,7 +408,7 @@ func DialMgrDaemon(ctx context.Context, options MgrDaemonOptions) (*MgrDaemon, e
 	if err := checkDaemonOptions(&options); err != nil {
 		return nil, err
 	}
-	auth, err := cephx.NewMgrDaemon(options.Identity, options.Key.value)
+	auth, err := cephx.NewMgrDaemon(options.Identity, cephx.FromKey(options.Key))
 	if err != nil {
 		return nil, err
 	}

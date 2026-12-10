@@ -24,7 +24,7 @@ type MDSCommandSubmission struct {
 // MDSCommandResult preserves raw binary output, server text and the signed
 // wire code (Linux numbering), including when Command returns CommandError.
 type MDSCommandResult struct {
-	Result
+	ceph.Result
 	Submission MDSCommandSubmission
 }
 
@@ -39,7 +39,7 @@ type MDSCommandResult struct {
 // mds/MDSAuthCaps.h is_match_all does not consider fs_name). MCommand and its
 // reply use the canonical header version 1/compat 1 that msg/Message.cc
 // encode normalizes a zero compat to; a compat 0 reply is refused.
-func (m *MDSConnection) Command(ctx context.Context, input Command) (MDSCommandResult, error) {
+func (m *MDSConnection) Command(ctx context.Context, input ceph.Command) (MDSCommandResult, error) {
 	var result MDSCommandResult
 	c := m.client
 	if err := ctx.Err(); err != nil {
@@ -121,7 +121,7 @@ func (m *MDSConnection) Command(ctx context.Context, input Command) (MDSCommandR
 	}
 	result.Code, result.Message = code, msg
 	if code < 0 {
-		return result, &CommandError{Code: code, Message: msg}
+		return result, &ceph.CommandError{Code: code, Message: msg}
 	}
 	return result, nil
 }

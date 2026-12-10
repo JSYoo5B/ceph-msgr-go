@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -30,9 +31,9 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	// Registered first, so it closes after the cleanup below has run.
 	t.Cleanup(func() { admin.Close() })
 	const entity = "client.ceph-msgr-mon-caps-change"
-	mon := func(call context.Context, fields map[string]any) cephmsgr.Result {
+	mon := func(call context.Context, fields map[string]any) ceph.Result {
 		encoded, _ := json.Marshal(fields)
-		result, err := admin.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		result, err := admin.MonCommand(call, ceph.Command{JSON: encoded})
 		if err != nil {
 			t.Fatal(fields["prefix"], err)
 		}
@@ -49,7 +50,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	if err := json.Unmarshal(created.Data, &keys); err != nil || len(keys) != 1 {
 		t.Fatal("auth get-or-create output", err)
 	}
-	key, err := cephmsgr.ParseKey(keys[0].Key)
+	key, err := ceph.ParseKey(keys[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,10 +64,10 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 		t.Cleanup(func() { client.Close() })
 		return client
 	}
-	write := cephmsgr.Command{JSON: []byte(`{"prefix":"config set","who":"` + entity + `","name":"debug_ms","value":"0/0"}`)}
+	write := ceph.Command{JSON: []byte(`{"prefix":"config set","who":"` + entity + `","name":"debug_ms","value":"0/0"}`)}
 	attempt := func(client *cephmsgr.Client) int32 {
 		result, err := client.MonCommand(ctx, write)
-		var refused *cephmsgr.CommandError
+		var refused *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		switch {
 		case err == nil:
@@ -81,7 +82,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	if code := attempt(held); code != -13 {
 		t.Fatal("config write under mon 'allow r'", code)
 	}
-	if read, err := held.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"fsid"}`)}); err != nil || read.Code != 0 {
+	if read, err := held.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid"}`)}); err != nil || read.Code != 0 {
 		t.Fatal("read under mon 'allow r'", err)
 	}
 	mon(ctx, map[string]any{"prefix": "auth caps", "entity": entity, "caps": []string{"mon", "allow rw"}})

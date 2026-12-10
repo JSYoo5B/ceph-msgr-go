@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -176,18 +177,18 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	defer c.Close()
 	for _, target := range []struct {
 		name string
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 		json string
 	}{
 		{"MON", c.MonCommand, `{"prefix":"status","format":"json"}`},
 		{"MGR", c.MgrCommand, `{"prefix":"pg stat","format":"json"}`},
 	} {
-		result, err := target.call(ctx, cephmsgr.Command{JSON: []byte(target.json)})
+		result, err := target.call(ctx, ceph.Command{JSON: []byte(target.json)})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatal(target.name, "CRC raw JSON reply", result.Code, err)
 		}
-		result, err = target.call(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_crc_command__"}`)})
-		var server *cephmsgr.CommandError
+		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_crc_command__"}`)})
+		var server *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 			t.Fatal(target.name, "CRC raw server rejection", result.Code, err)
@@ -197,14 +198,14 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	if len(state.Monitor.Members) < 2 {
 		t.Fatal("CRC fixture did not publish independent named MON targets")
 	}
-	versionCommand := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	versionCommand := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
 	for _, target := range []struct {
 		name string
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 	}{
 		{"MON Tell", c.MonTell},
 		{"MGR Tell", c.MgrTell},
-		{"named MON Tell", func(ctx context.Context, command cephmsgr.Command) (cephmsgr.Result, error) {
+		{"named MON Tell", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, state.Monitor.Members[1].Name, command)
 		}},
 	} {
@@ -215,9 +216,9 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	}
 	payload := []byte{0, 255, 13, 10, 1, 0}
 	key := fmt.Sprintf("native-crc-raw-%d", time.Now().UnixNano())
-	command := func(prefix string) cephmsgr.Command {
+	command := func(prefix string) ceph.Command {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
-		return cephmsgr.Command{JSON: encoded}
+		return ceph.Command{JSON: encoded}
 	}
 	write := command("config-key set")
 	write.Input = payload

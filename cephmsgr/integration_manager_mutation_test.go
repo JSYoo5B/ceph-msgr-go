@@ -21,10 +21,10 @@ import (
 
 func fixtureBalancerMode(t *testing.T, c *Client, ctx context.Context) string {
 	t.Helper()
-	return fixtureBalancerModeWith(t, c, ctx, Command{JSON: []byte(`{"prefix":"balancer status"}`)})
+	return fixtureBalancerModeWith(t, c, ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`)})
 }
 
-func fixtureBalancerModeWith(t *testing.T, c *Client, ctx context.Context, command Command) string {
+func fixtureBalancerModeWith(t *testing.T, c *Client, ctx context.Context, command ceph.Command) string {
 	t.Helper()
 	result, err := c.MgrCommand(ctx, command)
 	var status struct {
@@ -154,11 +154,11 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	mutation = append(mutation, bytes.Repeat([]byte{' '}, 40<<10)...)
 	mutationFront := command.CommandMessage(true, fsid, []string{string(mutation)}, nil).Front
 	armed.Store(true)
-	var originalResult Result
+	var originalResult ceph.Result
 	finished := make(chan error, 1)
 	go func() {
 		var err error
-		originalResult, err = c.MgrCommand(ctx, Command{JSON: mutation})
+		originalResult, err = c.MgrCommand(ctx, ceph.Command{JSON: mutation})
 		finished <- err
 	}()
 	// Native MGR and MON views must both establish A while its reply is withheld.
@@ -193,7 +193,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	// Another client submits a distinct overwrite B, independently confirmed
 	// before replacement. Any later replay of A would overwrite B.
 	overwrite, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": original})
-	if _, err := observer.MgrCommand(ctx, Command{JSON: overwrite}); err != nil {
+	if _, err := observer.MgrCommand(ctx, ceph.Command{JSON: overwrite}); err != nil {
 		t.Fatal("independent mode overwrite", err)
 	}
 	overwritten := requireNativeMgrState(t, ctx, control, token, "overwritten", nativeMgrState{original, explicitMgrMode(original)}, wanted,
@@ -203,7 +203,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Fatal("more than one local padded mutation write before MGR replacement", writes.Load())
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
-	if _, err := observer.MonCommand(ctx, Command{JSON: encoded}); err != nil {
+	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("MGR replacement with an applied mutation still awaiting its reply", err)
 	}
 	select {
@@ -221,7 +221,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("MGR replacement did not release the pending mutation", ctx.Err())
 	}
-	read := Command{JSON: []byte(`{"prefix":"balancer status","format":"json"}`)}
+	read := ceph.Command{JSON: []byte(`{"prefix":"balancer status","format":"json"}`)}
 	if got := fixtureBalancerModeWith(t, c, ctx, read); got != original || writes.Load() != 1 {
 		t.Fatal("fresh MGR replayed the applied mutation", got, original, writes.Load())
 	}

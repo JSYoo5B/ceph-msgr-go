@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestCephMonPoolOpFilesystemPoolIntegration(t *testing.T) {
 	const fs = "ceph-msgr-poolop-fs"
 	mon := func(call context.Context, fields map[string]any) error {
 		encoded, _ := json.Marshal(fields)
-		_, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		_, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		return err
 	}
 	if err := mon(ctx, map[string]any{"prefix": "fs new", "fs_name": fs, "metadata": "ceph-msgr-owned-pool-1", "data": "ceph-msgr-owned-pool-2", "force": true}); err != nil {

@@ -932,7 +932,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	if err != nil || profileErr != nil || private.Type() != wantType {
 		t.Fatal("RBD credential does not match the selected key profile")
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 		t.Fatal(err)
 	}
 	clear(encoded)

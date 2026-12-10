@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1131,7 +1132,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	if err != nil || profileErr != nil || private.Type() != wantType {
 		t.Fatal("RBD credential does not match the selected key profile")
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 		t.Fatal(err)
 	}
 	clear(encoded)
@@ -1492,7 +1493,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// blocklist reads the OSDMap blocklist through p's MON session.
 	blocklist := func(t *testing.T, p *party, label string) (uint32, []rbdLockOwnerLossBlock) {
 		t.Helper()
-		result, err := p.client.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+		result, err := p.client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 		if err != nil {
 			t.Fatal("MON osd dump", label, err)
 		}
@@ -2099,7 +2100,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// identity's `profile rbd` grants exactly this form.
 	command, _ := json.Marshal(map[string]string{"prefix": "osd blocklist", "blocklistop": "add", "addr": brk.Locker.Address})
 	brk.BlocklistCommand, brk.BlocklistAddress = string(command), brk.Locker.Address
-	result, err := breaker.client.MonCommand(ctx, cephmsgr.Command{JSON: command})
+	result, err := breaker.client.MonCommand(ctx, ceph.Command{JSON: command})
 	brk.BlocklistCode, brk.BlocklistMessage = result.Code, result.Message
 	if err != nil {
 		t.Fatal("the breaker's MON osd blocklist add", err)

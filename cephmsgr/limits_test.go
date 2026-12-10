@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -39,7 +40,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	defer stop()
 	result := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(first, Command{JSON: []byte(`{"prefix":"block"}`)})
+		_, err := c.MonCommand(first, ceph.Command{JSON: []byte(`{"prefix":"block"}`)})
 		result <- err
 	}()
 	select {
@@ -49,7 +50,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	}
 	second, stopSecond := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer stopSecond()
-	_, err = c.MonCommand(second, Command{JSON: []byte(`{"prefix":"status"}`)})
+	_, err = c.MonCommand(second, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || sent.Load() != 1 {
 		t.Fatal("command waiting for a slot was sent", err, sent.Load())
@@ -58,7 +59,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	if err := <-result; !errors.As(err, &unknown) {
 		t.Fatal("sent command lost its uncertain outcome", err)
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("canceled call did not release slot", err)
 	}
 }

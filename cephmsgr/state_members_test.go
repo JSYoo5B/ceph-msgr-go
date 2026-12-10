@@ -121,7 +121,7 @@ func TestSnapshotMonitorMembersIgnorePrivateTellMap(t *testing.T) {
 		})
 	})
 	before := f.c.Snapshot().Monitor
-	result, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"version"}`)})
+	result, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 	if err != nil || result.Code != 0 {
 		t.Fatal("independent target admission failed", result, err)
 	}
@@ -160,7 +160,7 @@ func TestSnapshotMonitorMembersConcurrentUpdateAndClose(t *testing.T) {
 	t.Cleanup(func() { f.c.Close(); readers.Wait() })
 	f.primary.send(t, f.ctx, memberStateMap(2, []namedTestMember{{"renamed", []ceph.Address{namedTestAddressB()}}}))
 	ctx := &namedTestSnapshotContext{Context: f.ctx, client: f.c}
-	if _, err := f.c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := f.c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if ctx.calls.Load() == 0 || ctx.drift.Load() {

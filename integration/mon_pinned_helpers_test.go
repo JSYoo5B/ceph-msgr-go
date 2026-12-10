@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func assertLeaderStopClientIdentity(t *testing.T, c *cephmsgr.Client, before cep
 // two monitors. Clients close with the test.
 func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *cephmsgr.Client, configure ...func(*cephmsgr.Options)) []pinnedMonitorClient {
 	t.Helper()
-	quorum, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+	quorum, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	var status struct {
 		Leader string `json:"quorum_leader_name"`
 		Map    struct {

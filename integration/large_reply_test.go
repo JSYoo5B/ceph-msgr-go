@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -49,14 +50,14 @@ func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 	defer c.Close()
 	initial := c.Snapshot()
 	query := []byte(`{"prefix":"status","format":"json"}`)
-	checkStatus := func(result cephmsgr.Result, err error) {
+	checkStatus := func(result ceph.Result, err error) {
 		t.Helper()
 		var unknown *cephmsgr.OutcomeUnknownError
 		if errors.As(err, &unknown) {
 			t.Fatal("MON status did not return a known execution outcome", err)
 		}
 		if err != nil {
-			var server *cephmsgr.CommandError
+			var server *ceph.CommandError
 			if errors.As(err, &server) {
 				if result.Code != server.Code || result.Message != server.Message {
 					t.Fatal("known MON rejection lost its server code or status", result.Code, err)
@@ -72,7 +73,7 @@ func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 			t.Fatalf("MON status did not preserve code and raw JSON: code=%d size=%d fsid=%q", result.Code, len(result.Data), status.FSID)
 		}
 	}
-	checkStatus(c.MonCommand(ctx, cephmsgr.Command{JSON: query}))
+	checkStatus(c.MonCommand(ctx, ceph.Command{JSON: query}))
 	connections, before := dials.Load(), received.Load()
 
 	// The large bytes belong to command.JSON, not Command.Input. Tentacle's
@@ -88,12 +89,12 @@ func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 	if !json.Valid(padded) {
 		t.Fatal("large command is not valid JSON")
 	}
-	checkStatus(c.MonCommand(ctx, cephmsgr.Command{JSON: padded}))
+	checkStatus(c.MonCommand(ctx, ceph.Command{JSON: padded}))
 	responseBytes := received.Load() - before
 	if responseBytes <= 16<<20 {
 		t.Fatalf("Ceph did not send the large echoed command: received=%d", responseBytes)
 	}
-	checkStatus(c.MonCommand(ctx, cephmsgr.Command{JSON: query}))
+	checkStatus(c.MonCommand(ctx, ceph.Command{JSON: query}))
 	final := c.Snapshot()
 	if dials.Load() != connections || !final.Monitor.Ready || final.Monitor.Endpoint != initial.Monitor.Endpoint || final.GlobalID != initial.GlobalID {
 		t.Fatal("large reply replaced or disrupted the MON session", connections, dials.Load(), final)

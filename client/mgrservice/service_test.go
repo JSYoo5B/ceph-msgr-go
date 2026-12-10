@@ -381,7 +381,7 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The MON publishes a new active MGR: the handle is bound to the old one.
-	if _, err := c2.MonCommand(ctx2, cephmsgr.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+	if _, err := c2.MonCommand(ctx2, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	clienttest.WaitFor(t, ctx2, "the handle to fail", func() bool {
@@ -416,7 +416,7 @@ func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Close(ctx)
-	got, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+	got, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || string(got.Data) != `{"ok":true}` {
 		t.Fatal("ordinary MGR command beside a service session:", got, err)
 	}
@@ -510,7 +510,7 @@ func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t 
 
 func mockOptions(t *testing.T, release byte, fsid [16]byte) cephmsgr.Options {
 	t.Helper()
-	key, err := cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(clienttest.Credential()))
+	key, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(clienttest.Credential()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -99,13 +99,13 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				t.Fatal("TCP endpoint not retained in authenticated monitor state", state)
 			}
 			raw := []byte(" {\"health\":\"HEALTH_OK\",\"future\":[1,2]}\n")
-			command := Command{JSON: []byte(`{"prefix":"status"}`), Input: raw}
+			command := ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: raw}
 			result, err := c.MonCommand(ctx, command)
 			if err != nil || result.Code != 0 || result.Message != "status text" || !bytes.Equal(result.Data, raw) {
 				t.Fatal("TCP command output was not preserved", result, err)
 			}
-			result, err = c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"deny"}`), Input: raw})
-			var rejected *CommandError
+			result, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"deny"}`), Input: raw})
+			var rejected *ceph.CommandError
 			if result.Code != -13 || result.Message != "status text" || !bytes.Equal(result.Data, raw) || !errors.As(err, &rejected) || rejected.Code != -13 {
 				t.Fatal("TCP server rejection was not preserved", result, err)
 			}
@@ -113,7 +113,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 			defer cancel()
 			pending := make(chan error, 1)
 			go func() {
-				_, err := c.MonCommand(call, Command{JSON: []byte(`{"prefix":"block-cancel"}`)})
+				_, err := c.MonCommand(call, ceph.Command{JSON: []byte(`{"prefix":"block-cancel"}`)})
 				pending <- err
 			}()
 			select {
@@ -135,7 +135,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				t.Fatal("request cancellation affected the shared TCP connection", result, err)
 			}
 			go func() {
-				_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"block-close"}`)})
+				_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"block-close"}`)})
 				pending <- err
 			}()
 			select {

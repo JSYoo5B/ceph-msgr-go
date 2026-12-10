@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -509,7 +510,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"standbys"`
 	}
-	raw, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	raw, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	if err != nil || json.Unmarshal(raw.Data, &dump) != nil || dump.ActiveName == "" {
 		t.Fatal("mgr dump", err)
 	}
@@ -667,7 +668,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	receipt.Timeline.Verdict = "incomplete"
 	manager := func(ctx context.Context, o *pruneObservation) error { return readPruneManager(ctx, c, o) }
 	pgid := fmt.Sprintf("%d.0", receipt.Pool)
-	pgDump := func(ctx context.Context) (cephmsgr.Result, error) { return readPrunePGMap(ctx, c) }
+	pgDump := func(ctx context.Context) (ceph.Result, error) { return readPrunePGMap(ctx, c) }
 	stopSampler := receipt.Timeline.sampleManagers(pruneCtx, 2*time.Second, time.Second, manager)
 	defer stopSampler()
 	stopPGMaps := receipt.Timeline.samplePGMaps(pruneCtx, 5*time.Second, func(ctx context.Context) prunePGMapSample {

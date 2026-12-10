@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"os"
@@ -73,7 +74,7 @@ func TestCephStressIntegration(t *testing.T) {
 			encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
 			for ctx.Err() == nil {
 				callCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-				result, err := call(stressSnapshotContext{Context: callCtx, inspect: inspect}, Command{JSON: encoded})
+				result, err := call(stressSnapshotContext{Context: callCtx, inspect: inspect}, ceph.Command{JSON: encoded})
 				stop()
 				if err != nil {
 					// Check every cause before honoring workload shutdown. A
@@ -173,7 +174,7 @@ func TestCephStressIntegration(t *testing.T) {
 			// Repeated MGR takeover occurs while reads and ticket renewals run.
 			if time.Since(started) >= time.Duration(faults.Load()+1)*30*time.Second {
 				cmd, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": mgrName})
-				result, err := c.MonCommand(ctx, Command{JSON: cmd})
+				result, err := c.MonCommand(ctx, ceph.Command{JSON: cmd})
 				if err != nil {
 					// Workload expiry can race this mutation. Preserve unexpected
 					// causes even then, and count only acknowledged fault commands.

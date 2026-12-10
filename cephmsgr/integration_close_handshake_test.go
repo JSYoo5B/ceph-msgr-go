@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -18,7 +19,7 @@ import (
 //fixture:shareable sends pg stat reads and closes its own client during the MGR handshake; changes nothing in the cluster
 func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 	observer, ctx := fixtureClient(t, 30*time.Second)
-	query := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	query := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := observer.MgrCommand(ctx, query); err != nil {
 		t.Fatal("establish independent MON/MGR observer", err)
 	}

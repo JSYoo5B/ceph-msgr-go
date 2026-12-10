@@ -48,7 +48,7 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 	defer c.Close()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 		finished <- err
 	}()
 	select {
@@ -143,7 +143,7 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 	}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 		finished <- err
 	}()
 	select {
@@ -151,7 +151,7 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	release <- struct{}{}
@@ -211,7 +211,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 			defer c.Close()
 			finished := make(chan error, 1)
 			go func() {
-				_, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+				_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 				finished <- err
 			}()
 			select {
@@ -221,7 +221,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 			}
 			// The synthetic MON sends a MgrMap message before its
 			// command reply, while the earlier MGR setup remains blocked.
-			if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+			if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 				t.Fatal(err)
 			}
 			release <- struct{}{}
@@ -257,7 +257,7 @@ func TestManagerCurrentSetupFailureIsNotRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_, err = c.MgrCommand(context.Background(), Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+	_, err = c.MgrCommand(context.Background(), ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, rejection) || errors.As(err, &unknown) || attempts.Load() != 1 {
 		t.Fatal("current authentication rejection was retried or lost its known outcome", err, attempts.Load())
@@ -295,7 +295,7 @@ func TestManagerSetupCancellationAndCloseRemainKnown(t *testing.T) {
 		t.Cleanup(stop)
 		finished := make(chan error, 1)
 		go func() {
-			_, err := c.MgrCommand(call, Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+			_, err := c.MgrCommand(call, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 			finished <- err
 		}()
 		select {
@@ -303,7 +303,7 @@ func TestManagerSetupCancellationAndCloseRemainKnown(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+		if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 			t.Fatal(err)
 		}
 		want := error(context.Canceled)

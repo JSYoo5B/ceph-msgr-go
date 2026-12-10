@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"slices"
@@ -53,7 +54,7 @@ func (l *paddedWriteLedger) once() bool {
 // connection reports, bare or inside an unknown outcome. Any other failure,
 // in particular a known-unsent refusal or a peer-side loss, is not admitted,
 // so that a later answered invocation cannot be reported as recovery from it.
-func metLocallyEndedConnection(result Result, err error) bool {
+func metLocallyEndedConnection(result ceph.Result, err error) bool {
 	if err == nil || result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 		return false
 	}
@@ -84,27 +85,27 @@ func TestMetLocallyEndedConnectionAdmitsOnlyThatCause(t *testing.T) {
 		"wrapped":              fmt.Errorf("write frame: %w", closed),
 		"unknown outcome":      &OutcomeUnknownError{Cause: closed},
 	} {
-		if !metLocallyEndedConnection(Result{}, err) {
+		if !metLocallyEndedConnection(ceph.Result{}, err) {
 			t.Error("the ended connection's own failure was refused:", name, err)
 		}
 	}
 	for name, c := range map[string]struct {
-		result Result
+		result ceph.Result
 		err    error
 	}{
-		"answered":                      {Result{}, nil},
-		"known-unsent target selection": {Result{}, ErrManagerTargetChanged},
-		"unrelated error":               {Result{}, errors.New("no active manager")},
-		"peer closed":                   {Result{}, io.EOF},
-		"unknown outcome, peer closed":  {Result{}, &OutcomeUnknownError{Cause: io.ErrUnexpectedEOF}},
-		"canceled":                      {Result{}, context.Canceled},
-		"unknown outcome, canceled":     {Result{}, &OutcomeUnknownError{Cause: context.Canceled}},
-		"closed client":                 {Result{}, ErrClosed},
-		"closed client and connection":  {Result{}, errors.Join(ErrClosed, closed)},
-		"result code":                   {Result{Code: -22}, closed},
-		"result message":                {Result{Message: "refused"}, closed},
-		"result data":                   {Result{Data: []byte("{}")}, closed},
-		"unknown outcome with message":  {Result{Message: "refused"}, &OutcomeUnknownError{Cause: closed}},
+		"answered":                      {ceph.Result{}, nil},
+		"known-unsent target selection": {ceph.Result{}, ErrManagerTargetChanged},
+		"unrelated error":               {ceph.Result{}, errors.New("no active manager")},
+		"peer closed":                   {ceph.Result{}, io.EOF},
+		"unknown outcome, peer closed":  {ceph.Result{}, &OutcomeUnknownError{Cause: io.ErrUnexpectedEOF}},
+		"canceled":                      {ceph.Result{}, context.Canceled},
+		"unknown outcome, canceled":     {ceph.Result{}, &OutcomeUnknownError{Cause: context.Canceled}},
+		"closed client":                 {ceph.Result{}, ErrClosed},
+		"closed client and connection":  {ceph.Result{}, errors.Join(ErrClosed, closed)},
+		"result code":                   {ceph.Result{Code: -22}, closed},
+		"result message":                {ceph.Result{Message: "refused"}, closed},
+		"result data":                   {ceph.Result{Data: []byte("{}")}, closed},
+		"unknown outcome with message":  {ceph.Result{Message: "refused"}, &OutcomeUnknownError{Cause: closed}},
 	} {
 		if metLocallyEndedConnection(c.result, c.err) {
 			t.Error("another failure was taken for the ended connection:", name, c.err)

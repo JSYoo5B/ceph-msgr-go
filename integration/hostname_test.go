@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -32,11 +33,11 @@ func TestCephHostnameSeedIntegration(t *testing.T) {
 	}
 	defer c.Close()
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		encoded, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := target.call(ctx, ceph.Command{JSON: encoded})
 		if err != nil || !json.Valid(result.Data) {
 			t.Fatal("command after hostname bootstrap", target.prefix, err)
 		}
@@ -97,11 +98,11 @@ func TestCephGenericHostnameSeedIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { c.Close() })
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		encoded, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := target.call(ctx, ceph.Command{JSON: encoded})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatalf("%s through generic peer: code=%d dataBytes=%d err=%q", target.prefix, result.Code, len(result.Data), err)
 		}

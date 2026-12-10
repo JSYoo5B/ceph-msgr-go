@@ -64,7 +64,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if comp := c.Snapshot().Monitor.Compression; comp != "" {
 		t.Fatalf("MON unexpectedly negotiated compression %q", comp)
 	}
-	r, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+	r, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || r.Code != 0 || len(r.Data) == 0 {
 		t.Fatalf("MON status command: code=%d data_bytes=%d err=%v", r.Code, len(r.Data), err)
 	}
@@ -79,7 +79,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if comp := conn.Compression(); comp != "" {
 		t.Fatalf("OSD negotiated compression %q toward a client", comp)
 	}
-	osdResult, err := conn.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)})
+	osdResult, err := conn.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 	if err != nil || osdResult.Code != 0 || len(osdResult.Data) == 0 {
 		t.Fatalf("OSD version command: code=%d data_bytes=%d err=%v", osdResult.Code, len(osdResult.Data), err)
 	}

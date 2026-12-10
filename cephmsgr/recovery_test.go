@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -40,12 +41,12 @@ func TestMonitorFailoverDoesNotReplayUncertainCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_, err = c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"drop"}`)})
+	_, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
 	var unknown *OutcomeUnknownError
 	if !errors.As(err, &unknown) {
 		t.Fatal("lost command outcome should be unknown", err)
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("new request did not use recovered monitor", err)
 	}
 	if mutations.Load() != 1 || secondary.Load() != 1 {
@@ -78,7 +79,7 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	defer close(release)
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`)})
+		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 		done <- err
 	}()
 	select {
@@ -120,10 +121,10 @@ func TestContextCancellationWhileWaitingForMonitorRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.MonCommand(context.Background(), Command{JSON: []byte(`{"prefix":"drop"}`)})
+	c.MonCommand(context.Background(), ceph.Command{JSON: []byte(`{"prefix":"drop"}`)})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("request did not stop waiting for recovery", err)
 	}
 }
@@ -153,7 +154,7 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 	defer c.Close()
 	result := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"delay"}`)})
+		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"delay"}`)})
 		result <- err
 	}()
 	select {
@@ -198,7 +199,7 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("renewed connection unusable", err)
 	}
 }

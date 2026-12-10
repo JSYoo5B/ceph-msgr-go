@@ -58,7 +58,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 			if mgr {
 				call, role, typ = c.MgrCommand, 16, ceph.MgrCommandMessage
 			}
-			command := Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)}
+			command := ceph.Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)}
 			for step := uint32(0); step < 4; step++ {
 				mode.Store(step % 3)
 				response, err := call(ctx, command)
@@ -69,7 +69,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 				if response.Message != "catalog status" {
 					t.Fatal("raw status lost", response)
 				}
-				var server *CommandError
+				var server *ceph.CommandError
 				var unknown *OutcomeUnknownError
 				if errors.As(err, &unknown) || errors.Is(err, ErrMalformedMessage) {
 					t.Fatal("known reply became a protocol failure or uncertain outcome", err)
@@ -90,7 +90,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 				}
 			}
 			mode.Store(0)
-			if _, err := call(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+			if _, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 				t.Fatal("raw catalog replies retired healthy session", err)
 			}
 			nextTellRequest(t, ctx, f)

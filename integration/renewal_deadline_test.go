@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -96,12 +97,12 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 		verifyValidity(state)
 		for _, call := range []struct {
 			command string
-			call    func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+			call    func(context.Context, ceph.Command) (ceph.Result, error)
 		}{
 			{`{"prefix":"status","format":"json"}`, c.MonCommand},
 			{`{"prefix":"pg stat","format":"json"}`, c.MgrCommand},
 		} {
-			result, err := call.call(ctx, cephmsgr.Command{JSON: []byte(call.command)})
+			result, err := call.call(ctx, ceph.Command{JSON: []byte(call.command)})
 			if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 				t.Fatalf("command after fractional renewal: %q", fmt.Sprint(err))
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -297,7 +298,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *cephmsgr.Clien
 
 	// One explicit mutation, never retried on an uncertain result.
 	command, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": before.After.Name})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: command}); err != nil {
 		t.Fatal("fail active MGR once", err)
 	}
 	after := namedMgrNativeObserve(t, ctx, control, "after")

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -182,7 +183,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 	// client pinned to each monitor allocates an id: the sequence is shared,
 	// and at least one of them is a peon.
 	t.Run("every monitor, peons forwarding to the leader", func(t *testing.T) {
-		quorum, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+		quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +259,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+		if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = "client.readonly"
@@ -292,7 +293,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 			t.Fatalf("a refused pool op changed native pool state: seq %d->%d snaps %+v->%+v", selfBefore.SnapSeq, selfAfter.SnapSeq, namedBefore.PoolSnaps, namedAfter.PoolSnaps)
 		}
 		// Control: the same session still reads, so the refusals were per request.
-		if _, err := readonly.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+		if _, err := readonly.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 			t.Fatal("read-only session lost its read permission", err)
 		}
 	})
@@ -423,7 +424,7 @@ func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 		} `json:"monmap"`
 	}
 	status := func(client *cephmsgr.Client) quorumStatus {
-		result, err := client.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+		result, err := client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 		var s quorumStatus
 		if err != nil || json.Unmarshal(result.Data, &s) != nil || s.Leader == "" {
 			t.Fatal("quorum status", err)
@@ -544,9 +545,9 @@ func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1, 2)
 	const entity = "client.ceph-msgr-scoped-snap"
-	mon := func(call context.Context, fields map[string]any) cephmsgr.Result {
+	mon := func(call context.Context, fields map[string]any) ceph.Result {
 		encoded, _ := json.Marshal(fields)
-		result, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		result, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		if err != nil {
 			t.Fatal(fields["prefix"], err)
 		}
@@ -567,7 +568,7 @@ func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
 		t.Fatal("auth get-or-create output", err)
 	}
 	options := integrationOptions(t)
-	key, err := cephmsgr.ParseKey(keys[0].Key)
+	key, err := ceph.ParseKey(keys[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}

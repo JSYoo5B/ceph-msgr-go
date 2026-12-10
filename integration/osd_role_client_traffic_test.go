@@ -712,7 +712,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
 		if err == nil && result.Code != 0 {
 			err = fmt.Errorf("code %d %q", result.Code, result.Message)
 		}
@@ -754,7 +754,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		"caps": []string{"mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *"}, "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
 		t.Fatal("OSD credential", err)
 	}
-	key, err := cephmsgr.ParseKey(keyring[0].Key)
+	key, err := ceph.ParseKey(keyring[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}

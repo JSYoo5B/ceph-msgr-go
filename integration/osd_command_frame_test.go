@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 	c, _, base, _ := fixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	show := cephmsgr.Command{JSON: []byte(`{"prefix":"config help","format":"json"}`)}
+	show := ceph.Command{JSON: []byte(`{"prefix":"config help","format":"json"}`)}
 	target := cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}
 	reference := mutationConnection(t, c, ctx, base)
 	full, err := reference.Command(ctx, show)
@@ -75,7 +76,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatalf("an oversized reply must be an unknown outcome from the frame limit without output: code %d, %d bytes: %v", refused.Code, len(refused.Data), err)
 	}
 	t.Logf("config help output %d bytes: MaxFrameSize %d answered, %d failed: %v", size, size+1024, size-1024, err)
-	if _, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err == nil {
+	if _, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err == nil {
 		t.Fatal("the connection that failed on the frame limit silently recovered")
 	}
 	o.Close()
@@ -84,7 +85,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatal("reopen after the frame limit", err)
 	}
 	defer o.Close()
-	if small, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || small.Code != 0 || len(small.Data) == 0 {
+	if small, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || small.Code != 0 || len(small.Data) == 0 {
 		t.Fatal("small command on a new connection", err)
 	}
 }

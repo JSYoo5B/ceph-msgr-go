@@ -43,7 +43,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 			if mgr {
 				call, role = c.MgrTell, 16
 			}
-			command := Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)}
+			command := ceph.Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)}
 			for _, reject := range []bool{false, true, false} {
 				denied.Store(reject)
 				response, err := call(ctx, command)
@@ -55,7 +55,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 					t.Fatal("admin status lost", response)
 				}
 				if reject {
-					var server *CommandError
+					var server *ceph.CommandError
 					if !errors.As(err, &server) || server.Code != -13 || response.Code != -13 || !bytes.Equal(response.Data, []byte("raw admin refusal\n")) {
 						t.Fatal("admin refusal was decoded or lost raw output", response, err)
 					}
@@ -81,7 +81,7 @@ func TestNamedMonTellCatalogUsesIndependentAdmission(t *testing.T) {
 		p.reply = func(m *message.Message) { m.Data = []byte(adminDescriptionsExample) }
 	})
 	before := f.c.core.SnapshotAuth()
-	response, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)})
+	response, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)})
 	if err != nil || response.Message != "named status" || !bytes.Equal(response.Data, []byte(adminDescriptionsExample)) {
 		t.Fatal("named raw admin catalog failed", response, err)
 	}

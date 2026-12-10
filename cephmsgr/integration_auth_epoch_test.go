@@ -97,7 +97,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	}
 	queryMap := func() serverMap {
 		t.Helper()
-		result, err := admin.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
 		var m serverMap
 		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &m) != nil || m.Epoch == 0 || m.AuthEpoch == nil {
 			t.Fatalf("query current Tentacle authentication epoch: %q", fmt.Sprint(err))
@@ -131,7 +131,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		}
 		heldDialsBefore, coldDialsBefore := len(heldDials.snapshot()), len(coldDials.snapshot())
 		wipeAt := time.Now()
-		result, err := admin.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"auth wipe-rotating-service-keys"}`)})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth wipe-rotating-service-keys"}`)})
 		if err != nil || result.Code != 0 {
 			// The mutation is submitted once. Never hide an uncertain result
 			// by issuing another wipe in a new session.
@@ -706,20 +706,20 @@ func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.
 	var c *cephx.Client
 	if previous == nil {
 		var err error
-		c, err = cephx.NewClient("client.provenance", key.value, 0)
+		c, err = cephx.NewClient("client.provenance", cephx.FromKey(key), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 	} else {
 		c = connect.CopyAuth(previous)
 	}
-	authTicket, err := clienttest.Ticket(key.value, encoded, cephx.ServiceAuth, time.Hour)
+	authTicket, err := clienttest.Ticket(cephx.FromKey(key), encoded, cephx.ServiceAuth, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var mgrTicket []byte
 	if manager {
-		mgrTicket, err = clienttest.Ticket(key.value, encoded, cephx.ServiceMgr, time.Hour)
+		mgrTicket, err = clienttest.Ticket(cephx.FromKey(key), encoded, cephx.ServiceMgr, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}

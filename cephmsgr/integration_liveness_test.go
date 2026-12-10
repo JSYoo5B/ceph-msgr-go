@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"os"
@@ -58,7 +59,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	command := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
@@ -109,7 +110,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 		t.Fatal("receive stall lost the canceled command's uncertain outcome", err)
 	}
 	// An operation's deadline must not terminate an otherwise shared MON.
-	result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("MGR receive stall affected MON command", err)
 	}
@@ -231,7 +232,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("establish MON through relay", err)
 	}
 	relay.armed.Store(true)
@@ -239,7 +240,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	encoded, _ := json.Marshal(map[string]string{"prefix": "config-key set", "key": key})
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(ctx, Command{JSON: encoded, Input: make([]byte, 40<<10)})
+		_, err := c.MonCommand(ctx, ceph.Command{JSON: encoded, Input: make([]byte, 40<<10)})
 		finished <- err
 	}()
 	select {
@@ -250,7 +251,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-	_, err = c.MonCommand(short, Command{JSON: []byte(`{"prefix":"status"}`)})
+	_, err = c.MonCommand(short, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	stop()
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
@@ -266,8 +267,8 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 		t.Fatal("write deadline did not release the mutation", ctx.Err())
 	}
 	read, _ := json.Marshal(map[string]string{"prefix": "config-key get", "key": key})
-	result, err := c.MonCommand(ctx, Command{JSON: read})
-	var server *CommandError
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: read})
+	var server *ceph.CommandError
 	if !errors.As(err, &server) || server.Code != -2 || result.Code != -2 {
 		t.Fatal("recovery replayed the stalled mutation or failed to reconnect", err)
 	}

@@ -129,7 +129,7 @@ type OSDDaemonOptions struct {
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD
 	// ID; Key is its secret.
 	Identity       string
-	Key            Key
+	Key            ceph.Key
 	ConnectionMode ConnectionMode
 	ExpectedFSID   string
 	Hostname       string
@@ -259,7 +259,7 @@ func DialOSDDaemon(ctx context.Context, options OSDDaemonOptions) (*OSDDaemon, e
 	if err != nil {
 		return nil, err
 	}
-	auth, err := cephx.NewOSDDaemon(options.Identity, options.Key.value)
+	auth, err := cephx.NewOSDDaemon(options.Identity, cephx.FromKey(options.Key))
 	if err != nil {
 		return nil, err
 	}

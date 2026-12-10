@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -204,7 +205,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 		if err := client.WaitMonReady(ctx); err != nil {
 			t.Fatal(err)
 		}
-		result, err := client.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		result, err := client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		if err != nil || !json.Valid(result.Data) {
 			t.Fatal("MON unavailable before activation", err)
 		}

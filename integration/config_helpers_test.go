@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -125,7 +126,7 @@ type configFixtureSetting struct {
 
 func captureConfigFixtureSettings(t *testing.T, ctx context.Context, admin *cephmsgr.Client) []configFixtureSetting {
 	t.Helper()
-	result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"config dump","format":"json"}`)})
+	result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config dump","format":"json"}`)})
 	var entries []struct{ Section, Name, Value, Mask string }
 	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &entries) != nil {
 		t.Fatal("capture original controlled config settings", result.Code, err)
@@ -160,7 +161,7 @@ func restoreConfigFixtureSettings(t *testing.T, saved []configFixtureSetting) {
 			command["prefix"], command["value"], command["force"] = "config set", entry.value, true
 		}
 		encoded, _ := json.Marshal(command)
-		result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
 		if err != nil || result.Code != 0 {
 			t.Errorf("restore controlled %s/%s once: code=%d error=%v", entry.who, entry.key, result.Code, err)
 		}
@@ -175,7 +176,7 @@ func configMutationOnce(t *testing.T, ctx context.Context, admin *cephmsgr.Clien
 	}
 	// Mutations are submitted once, including cleanup. An uncertain result
 	// fails the test; no command is re-executed in a fresh session.
-	result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only controlled config mutation", result.Code, err)
 	}

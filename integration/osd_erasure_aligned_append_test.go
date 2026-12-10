@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"slices"
 	"strings"
@@ -192,7 +193,7 @@ func erasureAlignedAppend(t *testing.T, width erasureWidth) {
 // ec_overwrites nor ec_optimizations.
 func erasureStripeWithoutOverwrites(t *testing.T, ctx context.Context, c *cephmsgr.Client, created poolReceipt, width erasureWidth) uint64 {
 	t.Helper()
-	dump, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
 		t.Fatal("authenticated osd dump", err)
 	}

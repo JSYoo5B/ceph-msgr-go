@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 )
 
@@ -17,8 +18,8 @@ func TestClosedClientRejectsCommandsBeforeValidation(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, call := range []func(context.Context, Command) (Result, error){c.MonCommand, c.MgrCommand} {
-		for _, command := range []Command{
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
+		for _, command := range []ceph.Command{
 			{JSON: []byte(`{"prefix":"status"}`)},
 			{JSON: []byte(`not JSON`)},
 			{JSON: []byte(`{"prefix":"status"}`), Input: make([]byte, c.options.MaxFrameSize)},
@@ -35,7 +36,7 @@ func TestClosedClientRejectsCommandsBeforeValidation(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if _, err := call(ctx, Command{}); !errors.Is(err, context.Canceled) {
+		if _, err := call(ctx, ceph.Command{}); !errors.Is(err, context.Canceled) {
 			t.Fatal("already canceled operation lost its context result", err)
 		}
 	}

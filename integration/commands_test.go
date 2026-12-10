@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"strings"
@@ -20,17 +21,17 @@ func TestCephConfigCommandsIntegration(t *testing.T) {
 	set := `{"prefix":"config set","who":"client.native-config-test","name":"debug_ms","value":"2/3"}`
 	get := `{"prefix":"config get","who":"client.native-config-test","key":"debug_ms"}`
 	remove := `{"prefix":"config rm","who":"client.native-config-test","name":"debug_ms"}`
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(set)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(set)}); err != nil {
 		t.Fatal("config set", err)
 	}
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(get)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(get)})
 	if err != nil || strings.TrimSpace(string(result.Data)) != "2/3" {
 		t.Fatal("config get did not preserve value", err, string(result.Data))
 	}
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(remove)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(remove)}); err != nil {
 		t.Fatal("config rm", err)
 	}
-	result, err = c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(get)})
+	result, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(get)})
 	if err != nil || strings.TrimSpace(string(result.Data)) == "2/3" {
 		t.Fatal("config override survived removal", err, string(result.Data))
 	}
@@ -38,16 +39,16 @@ func TestCephConfigCommandsIntegration(t *testing.T) {
 
 func checkModuleCommands(t *testing.T, c *cephmsgr.Client, ctx context.Context) {
 	t.Helper()
-	result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"balancer status"}`)})
+	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`)})
 	var balancer map[string]json.RawMessage
 	if err != nil || json.Unmarshal(result.Data, &balancer) != nil || balancer["active"] == nil || balancer["mode"] == nil {
 		t.Fatal("balancer module JSON", err, string(result.Data))
 	}
-	result, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"crash stat"}`)})
+	result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"crash stat"}`)})
 	if err != nil || !strings.Contains(string(result.Data), "crashes recorded") {
 		t.Fatal("crash module text", err, string(result.Data))
 	}
-	result, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"iostat","print_header":true,"width":80}`)})
+	result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"iostat","print_header":true,"width":80}`)})
 	if err != nil || !strings.Contains(string(result.Data), "Read IOPS") || !strings.Contains(string(result.Data), "B/s") || json.Valid(result.Data) {
 		t.Fatal("iostat module text", err, string(result.Data))
 	}
@@ -58,8 +59,8 @@ func waitIostatState(t *testing.T, c *cephmsgr.Client, ctx context.Context, enab
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"iostat"}`)})
-		var commandError *cephmsgr.CommandError
+		result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"iostat"}`)})
+		var commandError *ceph.CommandError
 		missing := errors.As(err, &commandError) && commandError.Code == -95 && strings.Contains(result.Message, "Module 'iostat' is not enabled")
 		if enabled && err == nil && strings.Contains(string(result.Data), "B/s") || !enabled && missing {
 			if missing {
@@ -87,18 +88,18 @@ func waitIostatState(t *testing.T, c *cephmsgr.Client, ctx context.Context, enab
 func TestCephMgrModulesIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, time.Minute)
 	checkModuleCommands(t, c, ctx)
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr module disable","module":"iostat"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr module disable","module":"iostat"}`)}); err != nil {
 		t.Fatal("disable optional module", err)
 	}
 	waitIostatState(t, c, ctx, false)
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr module enable","module":"iostat"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr module enable","module":"iostat"}`)}); err != nil {
 		t.Fatal("enable optional module", err)
 	}
 	waitIostatState(t, c, ctx, true)
 	checkModuleCommands(t, c, ctx)
 	manager := c.Snapshot().Manager
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": manager.Name})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: encoded}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("MGR fail", err)
 	}
 	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {

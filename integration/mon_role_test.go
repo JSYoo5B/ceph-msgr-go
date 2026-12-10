@@ -31,7 +31,7 @@ import (
 // knows none of them.
 type monRoleKeys struct {
 	mu       sync.Mutex
-	peerKey  cephmsgr.Key
+	peerKey  ceph.Key
 	ids      map[uint32]string
 	services map[uint32]cephmsgr.MonServiceSecret
 	rotating map[uint32][]cephmsgr.MonRotatingSecret
@@ -58,7 +58,7 @@ func (k *monRoleKeys) ServiceSecret(service uint32) (cephmsgr.MonServiceSecret, 
 	s, ok := k.services[service]
 	return s, ok
 }
-func (k *monRoleKeys) ServiceSecretByID(service uint32, id uint64) (cephmsgr.Key, bool) {
+func (k *monRoleKeys) ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool) {
 	s, ok := k.services[service]
 	return s.Secret, ok && s.ID == id
 }
@@ -74,7 +74,7 @@ func (k *monRoleKeys) Rotating(e cephmsgr.MonEntity) ([]cephmsgr.MonRotatingSecr
 	return set, set[len(set)-1].ID, true
 }
 
-func monRoleKey(t *testing.T, kind uint16) (cephmsgr.Key, string) {
+func monRoleKey(t *testing.T, kind uint16) (ceph.Key, string) {
 	t.Helper()
 	k, err := cephx.GenerateKey(kind)
 	if err != nil {
@@ -84,7 +84,7 @@ func monRoleKey(t *testing.T, kind uint16) (cephmsgr.Key, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := cephmsgr.ParseKey(encoded)
+	parsed, err := ceph.ParseKey(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get", "entity": "mon.", "format": "json"}), &monKeyring); err != nil || len(monKeyring) != 1 {
 		t.Fatal("stock mon. secret", err)
 	}
-	monSecret, err := cephmsgr.ParseKey(monKeyring[0].Key)
+	monSecret, err := ceph.ParseKey(monKeyring[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	// it twice (about 32 MiB).
 	options := cephmsgr.MonEndpointOptions{
 		Rank: 7, Addresses: []cephmsgr.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
-		MonSecret: func() (cephmsgr.Key, bool) { return monSecret, true }, MonPeerCaps: cephmsgr.MonPeerCaps{AllowAll: true},
+		MonSecret: func() (ceph.Key, bool) { return monSecret, true }, MonPeerCaps: cephmsgr.MonPeerCaps{AllowAll: true},
 		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
 		Authorize: func(_ context.Context, id cephmsgr.MonPeerIdentity) error {
 			authorizedMu.Lock()
@@ -438,7 +438,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	authorizedMu.Unlock()
 	wrongSecret, _ := monRoleKey(t, keyType)
 	wrong := options
-	wrong.Rank, wrong.MonSecret = 8, func() (cephmsgr.Key, bool) { return wrongSecret, true }
+	wrong.Rank, wrong.MonSecret = 8, func() (ceph.Key, bool) { return wrongSecret, true }
 	wrongEndpoint, err := cephmsgr.NewMonEndpoint(wrong)
 	if err != nil {
 		t.Fatal(err)
@@ -481,7 +481,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mgrSecret, err := cephmsgr.ParseKey(encoded)
+	mgrSecret, err := ceph.ParseKey(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -142,7 +142,7 @@ func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
 			if state := c.Snapshot(); !state.Monitor.Ready || state.Manager.GlobalID != 99 || state.Manager.MapEpoch != 1 {
 				t.Fatal("buffered compatible MGR map was not published", state)
 			}
-			if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
+			if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
 				t.Fatal("compatible map did not route the MGR command", err)
 			}
 		})
@@ -227,7 +227,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 				t.Fatal("unsupported map interrupted an existing mutation", err)
 			default:
 			}
-			if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
+			if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || !json.Valid(result.Data) {
 				t.Fatal("accepted manager was unusable after map rejection", err)
 			}
 			stopMutation()

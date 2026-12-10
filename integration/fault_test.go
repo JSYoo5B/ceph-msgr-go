@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"sync"
@@ -51,7 +52,7 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(callCtx, cephmsgr.Command{JSON: encoded, Input: input})
+		_, err := c.MonCommand(callCtx, ceph.Command{JSON: encoded, Input: input})
 		finished <- err
 	}()
 	select {
@@ -65,14 +66,14 @@ func TestCephLostMutationReplyIntegration(t *testing.T) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: read})
+		result, err := observer.MonCommand(ctx, ceph.Command{JSON: read})
 		if err == nil {
 			if !bytes.Equal(result.Data, input) {
 				t.Fatal("server mutation has incorrect data", string(result.Data))
 			}
 			break
 		}
-		var server *cephmsgr.CommandError
+		var server *ceph.CommandError
 		var uncertain *cephmsgr.OutcomeUnknownError
 		var connection *net.OpError
 		missing := errors.As(err, &server) && server.Code == -2

@@ -112,7 +112,7 @@ func TestDigestWatchIndependentOfConfigLogsAndCommandCapacity(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(mutation, Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+		_, err := c.MonCommand(mutation, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 		finished <- err
 	}()
 	select {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -95,7 +96,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	}
 	options := integrationOptions(t)
 	options.Identity = "client.revocable"
-	options.Key, err = cephmsgr.ParseKey(string(bytes.TrimSpace(encoded)))
+	options.Key, err = ceph.ParseKey(string(bytes.TrimSpace(encoded)))
 	if err != nil {
 		t.Fatalf("parse fixture credential: %q", fmt.Sprint(err))
 	}
@@ -104,7 +105,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		t.Fatalf("initial revocable client authentication: %q", fmt.Sprint(err))
 	}
 	defer c.Close()
-	if _, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatalf("MGR before key revocation: %q", fmt.Sprint(err))
 	}
 	keyring := append([]byte("[client.revocable]\n\tkey = "), bytes.TrimSpace(encoded)...)
@@ -116,11 +117,11 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		}
 		restore, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		if _, err := admin.MonCommand(restore, cephmsgr.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
+		if _, err := admin.MonCommand(restore, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
 			t.Errorf("restore fixture credential after revocation: %q", fmt.Sprint(err))
 		}
 	})
-	if _, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"auth rm","entity":"client.revocable"}`)}); err != nil {
+	if _, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth rm","entity":"client.revocable"}`)}); err != nil {
 		t.Fatalf("remove fixture credential: %q", fmt.Sprint(err))
 	}
 	// Independently observe the current daemon's explicit rejection. It is
@@ -153,7 +154,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	defer ticker.Stop()
 	var inflightRejections int
 	for {
-		_, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err != nil {
 			if !matchesAuthenticationRejection(err, server.Method, server.Code) {
 				t.Fatalf("renewal rejection changed the server result: %q", fmt.Sprint(err))
@@ -173,7 +174,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		}
 	}
 	t.Logf("renewal rejection: %d in-flight reads; subsequent MON admission rejected", inflightRejections)
-	_, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var unknown *cephmsgr.OutcomeUnknownError
 	if !matchesAuthenticationRejection(err, server.Method, server.Code) || errors.As(err, &unknown) {
 		t.Fatalf("new MGR call lost the MON authentication rejection: %q", fmt.Sprint(err))
@@ -190,12 +191,12 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	}
 	// Restore the same fixture key through an independently authenticated
 	// administrator. The rejected client must recover without being rebuilt.
-	if _, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
+	if _, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring}); err != nil {
 		t.Fatalf("restore fixture credential: %q", fmt.Sprint(err))
 	}
 	restored = true
 	for {
-		_, err = c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+		_, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err == nil {
 			break
 		}
@@ -208,7 +209,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 		case <-ticker.C:
 		}
 	}
-	if _, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatalf("MGR after credential restoration: %q", fmt.Sprint(err))
 	}
 	recoveredState := waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.Monitor.Ready && s.Manager.Ready })

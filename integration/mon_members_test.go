@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 	// Select the target directly from the public snapshot, without asking the
 	// Go client to execute or parse a separate MON command for its membership.
 	member := c.Snapshot().Monitor.Members[1]
-	result, err := c.MonTellTo(ctx, member.Name, cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
+	result, err := c.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
 	var status namedMonStatus
 	if err != nil || json.Unmarshal(result.Data, &status) != nil || result.Code != 0 || status.Name != member.Name || status.Rank != member.Rank || status.Map.FSID != initial.FSID {
 		t.Fatal("snapshot-selected named MON disagrees with native membership", member, result.Code, err, status)

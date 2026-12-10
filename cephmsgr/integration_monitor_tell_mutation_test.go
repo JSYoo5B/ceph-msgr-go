@@ -194,7 +194,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	}
 	commandA := monTellSetCommand(a, 40<<10)
 	frontA := command.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
-	var originalResult Result
+	var originalResult ceph.Result
 	finished := make(chan error, 1)
 	go func() {
 		var err error

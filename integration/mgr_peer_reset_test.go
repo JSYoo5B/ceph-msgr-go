@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -761,7 +762,7 @@ func resetSpecimen(t *testing.T, ctx context.Context, control string, admin *cep
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := cephmsgr.ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}

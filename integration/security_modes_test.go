@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -227,7 +228,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	})
 	checkMonitor := func() {
 		t.Helper()
-		result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatal("MGR-only mode rejection disrupted MON status", result.Code, err)
 		}
@@ -239,7 +240,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	assertRejection(c.WaitMgrReady(ctx))
 	assertOffers()
 	checkMonitor()
-	result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 	assertRejection(err)
 	if result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 		t.Fatal("rejected MGR setup produced an application command reply", result.Code, len(result.Message), len(result.Data))
@@ -271,7 +272,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal("same client did not prepare MGR after secure mode restoration", err)
 	}
-	result, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 	if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 		t.Fatal("same client MGR read after secure mode restoration", result.Code, err)
 	}

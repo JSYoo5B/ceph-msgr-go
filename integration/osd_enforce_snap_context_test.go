@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -265,7 +266,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(string(bytes.TrimSpace(key)))
+		options.Key, err = ceph.ParseKey(string(bytes.TrimSpace(key)))
 		if err != nil {
 			t.Fatal(err)
 		}

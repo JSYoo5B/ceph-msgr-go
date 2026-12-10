@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"runtime"
@@ -57,7 +58,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 				encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
 				for c.core.Ctx.Err() == nil && ctx.Err() == nil {
 					callCtx, stop := context.WithTimeout(ctx, 2*time.Second)
-					result, err := call(callCtx, Command{JSON: encoded})
+					result, err := call(callCtx, ceph.Command{JSON: encoded})
 					stop()
 					if err != nil {
 						var network *net.OpError

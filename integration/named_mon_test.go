@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -103,7 +104,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { stream.Close() })
 	probe := context.WithValue(ctx, namedMonProbeKey{}, true)
-	command := cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
 	for _, target := range []struct {
 		name string
 		rank uint32
@@ -150,15 +151,15 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		t.Fatal("unavailable target fell back to another MON", blockedPeers)
 	}
 	checkPrimary()
-	result, err := c.MonTellTo(probe, "b", cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_named_tell__","format":"json"}`)})
-	var server *cephmsgr.CommandError
+	result, err := c.MonTellTo(probe, "b", ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_named_tell__","format":"json"}`)})
+	var server *ceph.CommandError
 	var authentication *cephmsgr.AuthenticationError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 		t.Fatal("named daemon rejection lost raw server result", result.Code, err)
 	}
 	type response struct {
 		name   string
-		result cephmsgr.Result
+		result ceph.Result
 		err    error
 	}
 	responses := make(chan response, 4)
@@ -169,11 +170,11 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 		}()
 	}
 	go func() {
-		result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		responses <- response{"mon", result, err}
 	}()
 	go func() {
-		result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+		result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 		responses <- response{"mgr", result, err}
 	}()
 	for range cap(responses) {
@@ -198,7 +199,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readonlyOptions.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+	readonlyOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 	if err != nil {
 		t.Fatal(err)
 	}

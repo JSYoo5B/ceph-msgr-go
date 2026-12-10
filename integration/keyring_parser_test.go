@@ -1,11 +1,10 @@
 package integration_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 func TestFixtureKeyringSelection(t *testing.T) {
@@ -18,7 +17,7 @@ func TestFixtureKeyringSelection(t *testing.T) {
 	for _, layout := range []string{text, strings.ReplaceAll(text, "\n", "\r\n")} {
 		for _, selected := range []struct{ identity, encoded string }{{"client.aes", aes}, {"client.aes256k", aes256k}} {
 			data := []byte(layout)
-			want, err := cephmsgr.ParseKey(selected.encoded)
+			want, err := ceph.ParseKey(selected.encoded)
 			if err != nil {
 				t.Fatal("literal credential", err)
 			}
@@ -34,7 +33,7 @@ func TestFixtureKeyringSelection(t *testing.T) {
 		{"[client.pending]\npending key = " + aes, "client.pending"},
 		{"[client.duplicate]\nkey = " + aes + "\nkey = " + aes256k, "client.duplicate"},
 	} {
-		if got, err := parseTestKeyring([]byte(selected.text), selected.identity); err == nil || !reflect.DeepEqual(got, cephmsgr.Key{}) {
+		if got, err := parseTestKeyring([]byte(selected.text), selected.identity); err == nil || !reflect.DeepEqual(got, ceph.Key{}) {
 			t.Fatal("fixture selected an absent or ambiguous active credential", selected.identity)
 		}
 	}

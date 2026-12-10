@@ -3,6 +3,7 @@ package mgrservice
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func managerSetupCall(ctx context.Context, c *cephmsgr.Client, kind string) erro
 		}
 		return svc.Close(ctx)
 	}
-	_, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+	_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 	return err
 }
 

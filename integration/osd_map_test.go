@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,13 +23,13 @@ import (
 func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 	c, ctx, oracle, data := osdFixture(t)
 	directory := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd set","key":"noout"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd set","key":"noout"}`)}); err != nil {
 		t.Fatal("advance disposable map epoch", err)
 	}
 	t.Cleanup(func() {
 		restore, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if _, err := c.MonCommand(restore, cephmsgr.Command{JSON: []byte(`{"prefix":"osd unset","key":"noout"}`)}); err != nil {
+		if _, err := c.MonCommand(restore, ceph.Command{JSON: []byte(`{"prefix":"osd unset","key":"noout"}`)}); err != nil {
 			t.Error("restore disposable map option", err)
 		}
 	})

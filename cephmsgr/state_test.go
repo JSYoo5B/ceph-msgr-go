@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -79,7 +80,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 			t.Fatal("local snapshot opened a MGR connection")
 		}
 	}
-	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	state = c.Snapshot()
@@ -131,7 +132,7 @@ func TestSnapshotConcurrentCommandsAndClose(t *testing.T) {
 		}()
 	}
 	for i := 0; i < 10; i++ {
-		if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 			t.Error(err)
 			break
 		}
@@ -158,7 +159,7 @@ func TestSnapshotManagerReadinessRequiresMonitorAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	c.core.Mu.Lock()

@@ -125,8 +125,8 @@ func (e MonEntity) String() string { return entityName(e.Type, e.ID) }
 // MonEntitySecrets is an entity's secret and, during rotation, its pending
 // secret (HasPending).
 type MonEntitySecrets struct {
-	Secret     Key
-	Pending    Key
+	Secret     ceph.Key
+	Pending    ceph.Key
 	HasPending bool
 }
 
@@ -134,14 +134,14 @@ type MonEntitySecrets struct {
 // of the tickets it seals.
 type MonServiceSecret struct {
 	ID     uint64
-	Secret Key
+	Secret ceph.Key
 	TTL    time.Duration
 }
 
 // MonRotatingSecret is one rotating secret of a service.
 type MonRotatingSecret struct {
 	ID      uint64
-	Secret  Key
+	Secret  ceph.Key
 	Expires time.Time
 }
 
@@ -164,7 +164,7 @@ type MonKeyServer interface {
 	// ServiceSecret is the current secret of a service (entity type).
 	ServiceSecret(service uint32) (MonServiceSecret, bool)
 	// ServiceSecretByID is the secret of a service with exactly id.
-	ServiceSecretByID(service uint32, id uint64) (Key, bool)
+	ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool)
 	// Caps is the entity's caps for a service; false without an entry.
 	Caps(entity MonEntity, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating is the rotating set of the entity's own service type, in
@@ -181,20 +181,20 @@ func (k monKeys) StartSession(n cephx.EntityName, id uint64) (uint64, error) {
 }
 func (k monKeys) Entity(n cephx.EntityName) (cephx.MonEntitySecrets, bool) {
 	s, ok := k.MonKeyServer.Entity(publicEntity(n))
-	out := cephx.MonEntitySecrets{Secret: s.Secret.value}
+	out := cephx.MonEntitySecrets{Secret: cephx.FromKey(s.Secret)}
 	if s.HasPending {
-		out.Pending = s.Pending.value
+		out.Pending = cephx.FromKey(s.Pending)
 	}
 	return out, ok
 }
 func (k monKeys) UsedPendingKey(n cephx.EntityName) { k.MonKeyServer.UsedPendingKey(publicEntity(n)) }
 func (k monKeys) ServiceSecret(service uint32) (cephx.MonServiceSecret, bool) {
 	s, ok := k.MonKeyServer.ServiceSecret(service)
-	return cephx.MonServiceSecret{ID: s.ID, Secret: s.Secret.value, TTL: s.TTL}, ok
+	return cephx.MonServiceSecret{ID: s.ID, Secret: cephx.FromKey(s.Secret), TTL: s.TTL}, ok
 }
 func (k monKeys) ServiceSecretByID(service uint32, id uint64) (cephx.Key, bool) {
 	s, ok := k.MonKeyServer.ServiceSecretByID(service, id)
-	return s.value, ok
+	return cephx.FromKey(s), ok
 }
 func (k monKeys) Caps(n cephx.EntityName, service uint32) (bool, string, bool) {
 	return k.MonKeyServer.Caps(publicEntity(n), service)
@@ -203,7 +203,7 @@ func (k monKeys) Rotating(n cephx.EntityName) (cephx.RotatingSecrets, bool) {
 	secrets, version, ok := k.MonKeyServer.Rotating(publicEntity(n))
 	out := cephx.RotatingSecrets{MaxVersion: version}
 	for _, s := range secrets {
-		out.Keys = append(out.Keys, cephx.RotatingKey{ID: s.ID, Key: s.Secret.value, Expires: s.Expires})
+		out.Keys = append(out.Keys, cephx.RotatingKey{ID: s.ID, Key: cephx.FromKey(s.Secret), Expires: s.Expires})
 	}
 	return out, ok
 }
@@ -228,7 +228,7 @@ type MonEndpointOptions struct {
 	ConnectionMode ConnectionMode
 	// MonSecret returns the current mon. secret, used to build this
 	// monitor's MON-peer authorizers and to verify a peer's.
-	MonSecret func() (Key, bool)
+	MonSecret func() (ceph.Key, bool)
 	// MonPeerCaps and MonPeerTicketTTL are what this monitor's own MON
 	// service ticket carries (native: the mon. entity's mon caps and
 	// auth_service_ticket_ttl, default 1 h).
@@ -465,7 +465,7 @@ func (e *MonEndpoint) monPeerAuth() (session.Authenticator, error) {
 	if !ok {
 		return nil, errors.New("ceph: no mon. secret")
 	}
-	a, err := cephx.NewMonPeerAuthorizer(secret.value, cephx.AuthorizerTicket{AllowAll: e.options.MonPeerCaps.AllowAll, Caps: e.options.MonPeerCaps.Text, TTL: e.options.MonPeerTicketTTL})
+	a, err := cephx.NewMonPeerAuthorizer(cephx.FromKey(secret), cephx.AuthorizerTicket{AllowAll: e.options.MonPeerCaps.AllowAll, Caps: e.options.MonPeerCaps.Text, TTL: e.options.MonPeerTicketTTL})
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +478,7 @@ func (e *MonEndpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn
 
 func (e *MonEndpoint) monSecret() (cephx.Key, bool) {
 	k, ok := e.options.MonSecret()
-	return k.value, ok
+	return cephx.FromKey(k), ok
 }
 
 // peerFor returns the published MonPeer of a link, creating it.
@@ -1156,7 +1156,7 @@ type MonMgrDial struct {
 	// with (native: the KeyServer's current MGR secret); Caps and TTL what
 	// the ticket carries.
 	SecretID uint64
-	Secret   Key
+	Secret   ceph.Key
 	Caps     MonPeerCaps
 	TTL      time.Duration
 }
@@ -1204,7 +1204,7 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	if dial.TTL == 0 {
 		dial.TTL = time.Hour
 	}
-	a, err := cephx.NewMonMgrAuthorizer(dial.SecretID, dial.Secret.value, cephx.AuthorizerTicket{AllowAll: dial.Caps.AllowAll, Caps: dial.Caps.Text, TTL: dial.TTL})
+	a, err := cephx.NewMonMgrAuthorizer(dial.SecretID, cephx.FromKey(dial.Secret), cephx.AuthorizerTicket{AllowAll: dial.Caps.AllowAll, Caps: dial.Caps.Text, TTL: dial.TTL})
 	if err != nil {
 		return nil, err
 	}

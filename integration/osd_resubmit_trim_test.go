@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func TestCephOSDResubmitAfterTrimIntegration(t *testing.T) {
 	}
 	command := func(call context.Context, fields map[string]string) error {
 		encoded, _ := json.Marshal(fields)
-		result, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		result, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		if err == nil && result.Code != 0 {
 			err = fmt.Errorf("code %d: %s", result.Code, result.Message)
 		}

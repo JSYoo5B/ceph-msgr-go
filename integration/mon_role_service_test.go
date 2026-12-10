@@ -515,7 +515,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *ce
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()
 		for {
-			result, err := admin.MonCommand(cleanup, cephmsgr.Command{JSON: []byte(`{"prefix":"mon rm","name":"` + name + `"}`)})
+			result, err := admin.MonCommand(cleanup, ceph.Command{JSON: []byte(`{"prefix":"mon rm","name":"` + name + `"}`)})
 			if err == nil && (result.Code == 0 || result.Code == -2) {
 				t.Logf("mon rm %s: code %d", name, result.Code)
 				return
@@ -532,7 +532,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *ce
 		var dump struct {
 			Mons []nativeMonEntry `json:"mons"`
 		}
-		result, err := admin.MonCommand(deadline, cephmsgr.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
+		result, err := admin.MonCommand(deadline, ceph.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
 		if err == nil && result.Code == 0 && json.Unmarshal(result.Data, &dump) == nil {
 			joined = slices.ContainsFunc(dump.Mons, func(m nativeMonEntry) bool { return m.Name == name })
 		}

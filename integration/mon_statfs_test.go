@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,7 +111,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
+		if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded))); err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = "client.configwatch"
@@ -132,7 +133,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 				t.Fatal("a capability-denied statfs must end as an unknown outcome", pool, err)
 			}
 		}
-		result, err := restricted.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
+		result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
 		if err != nil || result.Code != 0 {
 			t.Fatal("the restricted session did not survive the ignored requests", result.Code, err)
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -811,7 +812,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 			defer stop()
 			adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 		})
-		key, err := cephmsgr.ParseKey(created[0].Key)
+		key, err := ceph.ParseKey(created[0].Key)
 		if err != nil {
 			t.Fatal(err)
 		}

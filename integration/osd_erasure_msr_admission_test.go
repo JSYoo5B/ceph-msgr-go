@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"regexp"
 	"slices"
@@ -246,7 +247,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 		t.Fatal("a new MON session with the MSR rule present:", err)
 	}
 	t.Logf("new MON sessions refused for CRUSH_MSR at epoch %d (%d earlier attempts admitted)", applied.MSR.Epoch, admitted)
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd crush rule ls","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd crush rule ls","format":"json"}`)}); err != nil {
 		t.Fatal("the MON session admitted before the rule no longer answers", err)
 	}
 	admitted, err = refusedForCRUSHMSR(func() error { return stat(c) }, 30*time.Second, pause)
@@ -292,7 +293,7 @@ const msrOwnedRule = "ceph-msgr-owned-msr-rule"
 // monRuleNames lists the CRUSH rules through the Go client's MON session.
 func monRuleNames(t *testing.T, ctx context.Context, c *cephmsgr.Client) []string {
 	t.Helper()
-	got, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd crush rule ls","format":"json"}`)})
+	got, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd crush rule ls","format":"json"}`)})
 	var names []string
 	if err != nil || json.Unmarshal(got.Data, &names) != nil {
 		t.Fatal("authenticated crush rule list", err)

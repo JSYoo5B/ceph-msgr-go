@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +35,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 			t.Fatal("missing initial MgrMap", ctx.Err())
 		}
 	}
-	command := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	state := c.Snapshot()
 	if !state.Monitor.Ready || state.Manager.Available || state.Manager.Ready {
 		t.Fatal("unavailable MGR state obscured the ready MON", state)
@@ -58,7 +59,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	// The current-manager Tell waits for an active manager in the same way.
 	// The exact-name Tell does not wait: a name that the MgrMap does not
 	// list is refused at once. Neither was sent.
-	tell := Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	tell := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
 	short, cancel = context.WithTimeout(ctx, 30*time.Millisecond)
 	result, err := c.MgrTell(short, tell)
 	cancel()
@@ -136,7 +137,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for !c.Snapshot().AuthTicket.Expires.After(initial.Expires) {
-		if result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil || !json.Valid(result.Data) {
+		if result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil || !json.Valid(result.Data) {
 			t.Fatal("MON unavailable while waiting for MGR", err)
 		}
 		select {

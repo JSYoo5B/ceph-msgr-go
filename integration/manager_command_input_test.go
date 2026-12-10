@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"strings"
 	"sync"
@@ -34,8 +35,8 @@ func crashStoreKey(id string) string { return "mgr/crash/crash/" + id }
 // an independent client. A missing key is reported as ok=false.
 func readCrashStore(ctx context.Context, observer *cephmsgr.Client, id string) (crashReport, bool, error) {
 	command, _ := json.Marshal(map[string]string{"prefix": "config-key get", "key": crashStoreKey(id)})
-	result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: command})
-	var server *cephmsgr.CommandError
+	result, err := observer.MonCommand(ctx, ceph.Command{JSON: command})
+	var server *ceph.CommandError
 	if errors.As(err, &server) && server.Code == -2 && result.Code == -2 {
 		return crashReport{}, false, nil
 	}
@@ -121,7 +122,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		for _, id := range []string{applied, malformed, canceled} {
 			command, _ := json.Marshal(map[string]string{"prefix": "crash rm", "id": id})
 			// Submitted once per report; `crash rm` of an absent ID succeeds.
-			if result, err := admin.MgrCommand(cleanup, cephmsgr.Command{JSON: command}); err != nil || result.Code != 0 {
+			if result, err := admin.MgrCommand(cleanup, ceph.Command{JSON: command}); err != nil || result.Code != 0 {
 				t.Error("crash rm", id, result.Code, err)
 				continue
 			}
@@ -135,9 +136,9 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 			t.Fatal("random crash ID was not absent before the test", id, present, err)
 		}
 	}
-	post := func(id, note string) cephmsgr.Command {
+	post := func(id, note string) ceph.Command {
 		input, _ := json.Marshal(crashReport{ID: id, Timestamp: timestamp, Entity: "client.ceph-msgr-test", Note: note})
-		return cephmsgr.Command{JSON: []byte(`{"prefix":"crash post"}`), Input: input}
+		return ceph.Command{JSON: []byte(`{"prefix":"crash post"}`), Input: input}
 	}
 
 	t.Run("applied_bulk_input", func(t *testing.T) {
@@ -164,8 +165,8 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		if _, present, err := readCrashStore(ctx, observer, malformed); err != nil || present {
 			t.Fatal("a refused report was stored", present, err)
 		}
-		result, err = c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"balancer status"}`), Input: []byte("unexpected input")})
-		var server *cephmsgr.CommandError
+		result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`), Input: []byte("unexpected input")})
+		var server *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || !strings.Contains(result.Message, "not supported") {
 			t.Fatal("a module command without input did not refuse the input", result.Code, result.Message, err)
@@ -208,7 +209,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		call, cancel := context.WithCancel(ctx)
 		defer cancel()
 		type outcome struct {
-			result cephmsgr.Result
+			result ceph.Result
 			err    error
 		}
 		done := make(chan outcome, 1)
@@ -244,7 +245,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 			t.Fatal("a post canceled before transmission was stored", present, err)
 		}
 		info, _ := json.Marshal(map[string]string{"prefix": "crash info", "id": canceled})
-		result, err := subject.MgrCommand(ctx, cephmsgr.Command{JSON: info})
+		result, err := subject.MgrCommand(ctx, ceph.Command{JSON: info})
 		if err != nil || result.Code != 22 || !strings.Contains(result.Message, "not found") {
 			t.Fatal("the manager knows the canceled report, or the client did not recover", result.Code, result.Message, err)
 		}
@@ -262,18 +263,18 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 			t.Fatal("no MON member or active manager name", state.Monitor.Members, state.Manager.Name)
 		}
 		monName, mgrName := state.Monitor.Members[0].Name, state.Manager.Name
-		version := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
-		withInput := cephmsgr.Command{JSON: version.JSON, Input: bytes.Repeat([]byte{0, 255, 13, 10, 1}, 4096)}
+		version := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+		withInput := ceph.Command{JSON: version.JSON, Input: bytes.Repeat([]byte{0, 255, 13, 10, 1}, 4096)}
 		for _, channel := range []struct {
 			name string
-			call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+			call func(context.Context, ceph.Command) (ceph.Result, error)
 		}{
 			{"MonTell", c.MonTell},
 			{"MgrTell", c.MgrTell},
-			{"MonTellTo", func(ctx context.Context, command cephmsgr.Command) (cephmsgr.Result, error) {
+			{"MonTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 				return c.MonTellTo(ctx, monName, command)
 			}},
-			{"MgrTellTo", func(ctx context.Context, command cephmsgr.Command) (cephmsgr.Result, error) {
+			{"MgrTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 				return c.MgrTellTo(ctx, mgrName, command)
 			}},
 		} {

@@ -39,10 +39,10 @@ func publicLimitCorruptReply(reply *message.Message, mode string, limit uint32) 
 	}
 }
 
-func publicLimitUnknown(t *testing.T, result Result, err error, mode string, input []byte) {
+func publicLimitUnknown(t *testing.T, result ceph.Result, err error, mode string, input []byte) {
 	t.Helper()
 	var unknown *OutcomeUnknownError
-	var server *CommandError
+	var server *ceph.CommandError
 	if !errors.Is(err, ErrLimitExceeded) || !errors.Is(err, wire.ErrLimit) || !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) || errors.As(err, &server) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("received limit failure lost its public/raw cause or execution uncertainty", err)
 	}
@@ -98,7 +98,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 				c.core.Mu.Unlock()
 				call := publicLimitCalls(c)[index].call
 				input := []byte{0, 255, 1, 0}
-				result, err := call(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+				result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 				publicLimitUnknown(t, result, err, mode, input)
 				if !errors.Is(source.Err(), ErrLimitExceeded) || !errors.Is(source.Err(), wire.ErrLimit) || errors.Is(source.Err(), ErrMalformedMessage) != (mode != "frame") {
 					t.Fatal("failed secure source did not retain the reply's original classes", source.Err())
@@ -114,7 +114,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 				if request.role != wantRole || request.data.Type != wantType || !bytes.Equal(request.data.Data, input) || f.calls.Load() != 1 {
 					t.Fatal("limit failure occurred before the exact command reached its intended daemon")
 				}
-				result, err = call(ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
+				result, err = call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
 				if err != nil || !bytes.Equal(result.Data, input) {
 					t.Fatal("an explicit new command did not recover after the refused reply", err)
 				}
@@ -143,7 +143,7 @@ func TestPublicNamedReplyLimitsPreservePrimaryAndDoNotReplay(t *testing.T) {
 				}
 			})
 			input := []byte{0, 255, 1, 0}
-			result, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+			result, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 			publicLimitUnknown(t, result, err, mode, input)
 			failed := namedTestTarget(t, f)
 			failed.next(t, f.ctx, ceph.TellCommandMessage)
@@ -151,7 +151,7 @@ func TestPublicNamedReplyLimitsPreservePrimaryAndDoNotReplay(t *testing.T) {
 				t.Fatal("private reply refusal replayed the mutation, failed over, or affected another daemon")
 			}
 			namedTestPrimaryHealthy(t, f)
-			result, err = f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
+			result, err = f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
 			if err != nil || !bytes.Equal(result.Data, input) {
 				t.Fatal("a new directed operation did not return its known raw result", err)
 			}

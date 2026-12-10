@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"regexp"
 	"slices"
 	"strconv"
@@ -76,11 +77,11 @@ var digits = regexp.MustCompile(`[0-9]+`)
 // client's own authenticated MON view of the same pool, profile and rule.
 func erasurePoolMapFacts(t *testing.T, ctx context.Context, c *cephmsgr.Client, created poolReceipt, width erasureWidth, optimized bool) erasureFacts {
 	t.Helper()
-	dump, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
 		t.Fatal("authenticated osd dump", err)
 	}
-	profile, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd erasure-code-profile get","name":"` + width.profile + `","format":"json"}`)})
+	profile, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd erasure-code-profile get","name":"` + width.profile + `","format":"json"}`)})
 	if err != nil {
 		t.Fatal("authenticated erasure-code profile", err)
 	}

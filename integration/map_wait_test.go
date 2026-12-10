@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"reflect"
 	"slices"
@@ -64,7 +65,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	gate := &configSlotContext{Context: held, entered: make(chan struct{}), release: make(chan struct{})}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(gate, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		finished <- err
 	}()
 	t.Cleanup(func() { stopHeld(); gate.unblock() })
@@ -98,7 +99,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 		defer stop()
 		before := admin.Snapshot().Monitor
 		payload, _ := json.Marshal(map[string]string{"prefix": "mon rm", "name": "map-wait-spare"})
-		result, err := admin.MonCommand(cleanup, cephmsgr.Command{JSON: payload})
+		result, err := admin.MonCommand(cleanup, ceph.Command{JSON: payload})
 		if err != nil || result.Code != 0 {
 			// Submitted once; an uncertain remove is never resubmitted.
 			t.Errorf("remove disposable spare MON: code=%d error=%v", result.Code, err)

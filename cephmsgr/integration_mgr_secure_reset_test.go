@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -531,7 +532,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		defer stop()
 		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -784,7 +785,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	ringEncoded.U32(0)
 	ringEncoded.U16(32)
 	ringEncoded.Raw(bytes.Repeat([]byte{0x41}, 32))
-	ring, err := ParseKey(base64.StdEncoding.EncodeToString(ringEncoded.Data))
+	ring, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(ringEncoded.Data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -796,7 +797,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	authorizer.U32(cephx.ServiceMgr)
 	authorizer.U8(1)
 	authorizer.U64(secretID)
-	authorizer.Bytes(peerTicketInfo(t, ring.value, sessionBytes, cephx.ServiceOSD, "0", 4100))
+	authorizer.Bytes(peerTicketInfo(t, cephx.FromKey(ring), sessionBytes, cephx.ServiceOSD, "0", 4100))
 	authorizer.Bytes([]byte{1, 2, 3})
 	request := wire.Encoder{}
 	request.U32(2)
@@ -820,7 +821,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	replyPlain.U8(2)
 	replyPlain.U64(77)
 	replyPlain.Bytes(secret)
-	sealed, err := session.value.Seal(0x12, replyPlain.Data)
+	sealed, err := cephx.FromKey(session).Seal(0x12, replyPlain.Data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -851,7 +852,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	}
 	original := stream.Bytes()
 
-	listener := &secureIdentListener{keys: func(id uint64) (cephx.Key, bool) { return ring.value, id == secretID }, cookie: 0x1122334455667789}
+	listener := &secureIdentListener{keys: func(id uint64) (cephx.Key, bool) { return cephx.FromKey(ring), id == secretID }, cookie: 0x1122334455667789}
 	run := func(lookup func(uint64) (cephx.Key, bool)) ([]byte, error) {
 		listener.keys = lookup
 		var out bytes.Buffer
@@ -871,7 +872,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 		}
 		return out.Bytes(), nil
 	}
-	holds := func(id uint64) (cephx.Key, bool) { return ring.value, id == secretID }
+	holds := func(id uint64) (cephx.Key, bool) { return cephx.FromKey(ring), id == secretID }
 	first, err := run(holds)
 	if err != nil || !listener.rewritten.Load() || len(first) != len(original) || !bytes.Equal(first[:plainLength], original[:plainLength]) {
 		t.Fatal("first SERVER_IDENT not rewritten in place", len(first), len(original), err)

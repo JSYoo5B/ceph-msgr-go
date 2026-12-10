@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,14 +37,14 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	defer func() {
 		restore, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		if _, err := admin.MonCommand(restore, cephmsgr.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring(original)}); err != nil {
+		if _, err := admin.MonCommand(restore, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring(original)}); err != nil {
 			t.Error("restore fixture credential after key replacement", err)
 		}
 	}()
 	options := integrationOptions(t)
 	options.Identity = "client.revocable"
 	var err error
-	options.Key, err = cephmsgr.ParseKey(string(original))
+	options.Key, err = ceph.ParseKey(string(original))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +60,11 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	// Reuse another independently generated fixture key as replacement
 	// material. Only client.revocable's key and explicit caps change; the
 	// identity owning readonly.key retains its original read-only caps.
-	if _, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring(replacement)}); err != nil {
+	if _, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth import"}`), Input: keyring(replacement)}); err != nil {
 		t.Fatal("import replacement fixture credential", err)
 	}
 	for {
-		_, err := old.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+		_, err := old.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err != nil {
 			var rejection *cephmsgr.AuthenticationError
 			var unknown *cephmsgr.OutcomeUnknownError
@@ -80,7 +81,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	_, err = old.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+	_, err = old.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var rejection *cephmsgr.AuthenticationError
 	var unknown *cephmsgr.OutcomeUnknownError
 	if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {
@@ -89,7 +90,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	if old.Snapshot().GlobalID != initialID {
 		t.Fatal("rejected client silently replaced its identity")
 	}
-	options.Key, err = cephmsgr.ParseKey(string(replacement))
+	options.Key, err = ceph.ParseKey(string(replacement))
 	if err != nil {
 		t.Fatal(err)
 	}

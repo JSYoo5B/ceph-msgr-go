@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -40,18 +41,18 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	c.core.Auth = snapshot
 	c.core.Mu.Unlock()
 	rejecting.Store(true)
-	_, err = c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, rejection) || errors.As(err, &unknown) {
 		t.Fatal("waiting call lost explicit renewal rejection", err)
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, rejection) {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, rejection) {
 		t.Fatal("new MON call used a rejected authentication state", err)
 	}
 	rejecting.Store(false)
 	c.core.WakeMonitor()
 	for {
-		_, err = c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+		_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 		if err == nil {
 			break
 		}
@@ -93,7 +94,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 	defer c.Close()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"block mutation"}`)})
+		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"block mutation"}`)})
 		finished <- err
 	}()
 	select {
@@ -149,7 +150,10 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 	}
 	defer c.Close()
 	finished := make(chan error, 1)
-	go func() { _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); finished <- err }()
+	go func() {
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+		finished <- err
+	}()
 	select {
 	case <-started:
 	case <-ctx.Done():
@@ -223,7 +227,10 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	}
 	defer c.Close()
 	finished := make(chan error, 1)
-	go func() { _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); finished <- err }()
+	go func() {
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+		finished <- err
+	}()
 	select {
 	case <-started:
 	case <-ctx.Done():

@@ -12,7 +12,7 @@ import (
 
 type publicLimitCall struct {
 	name string
-	call func(context.Context, Command) (Result, error)
+	call func(context.Context, ceph.Command) (ceph.Result, error)
 }
 
 func publicLimitCalls(c *Client) []publicLimitCall {
@@ -21,21 +21,21 @@ func publicLimitCalls(c *Client) []publicLimitCall {
 		{"MgrCommand", c.MgrCommand},
 		{"MonTell", c.MonTell},
 		{"MgrTell", c.MgrTell},
-		{"MonTellTo", func(ctx context.Context, command Command) (Result, error) {
+		{"MonTellTo", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, "b", command)
 		}},
 	}
 }
 
 type publicLimitResult struct {
-	result Result
+	result ceph.Result
 	err    error
 }
 
-func publicLimitKnown(t *testing.T, result Result, err, want error) {
+func publicLimitKnown(t *testing.T, result ceph.Result, err, want error) {
 	t.Helper()
 	var unknown *OutcomeUnknownError
-	var server *CommandError
+	var server *ceph.CommandError
 	if !errors.Is(err, want) || errors.As(err, &unknown) || errors.As(err, &server) || errors.Is(err, ErrMalformedMessage) || len(result.Data) != 0 || result.Code != 0 || result.Message != "" {
 		t.Fatalf("local refusal lost its known outcome or error class: want=%v err=%v data-length=%d", want, err, len(result.Data))
 	}
@@ -53,7 +53,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 	defer cancelHeld()
 	first := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonCommand(held, Command{JSON: []byte(`{"prefix":"hold primary mutation"}`)})
+		_, err := f.c.MonCommand(held, ceph.Command{JSON: []byte(`{"prefix":"hold primary mutation"}`)})
 		first <- err
 	}()
 	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
@@ -64,12 +64,12 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 	padded := append(append([]byte(nil), query...), bytes.Repeat([]byte{' '}, 2048-len(query))...)
 	commands := []struct {
 		name    string
-		command Command
+		command ceph.Command
 	}{
 		// Invalid JSON also proves that size rejection precedes JSON parsing.
-		{"JSON", Command{JSON: bytes.Repeat([]byte{'x'}, limit)}},
-		{"Input", Command{JSON: query, Input: make([]byte, limit)}},
-		{"combined", Command{JSON: padded, Input: make([]byte, 2000)}},
+		{"JSON", ceph.Command{JSON: bytes.Repeat([]byte{'x'}, limit)}},
+		{"Input", ceph.Command{JSON: query, Input: make([]byte, limit)}},
+		{"combined", ceph.Command{JSON: padded, Input: make([]byte, 2000)}},
 	}
 	for _, route := range publicLimitCalls(f.c) {
 		t.Run(route.name, func(t *testing.T) {
@@ -112,7 +112,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 	if err := admissionResult(t, f.ctx, first); !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) || errors.Is(err, ErrLimitExceeded) {
 		t.Fatal("an independently sent command lost its cancellation outcome", err)
 	}
-	if _, err := f.c.MonCommand(f.ctx, Command{JSON: query}); err != nil {
+	if _, err := f.c.MonCommand(f.ctx, ceph.Command{JSON: query}); err != nil {
 		t.Fatal("local size refusal damaged the retained MON session", err)
 	}
 	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
@@ -125,7 +125,7 @@ func TestPublicOutboundLimitPreservesCanceledAndClosedPrecedence(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), func(options *Options, _ []namedTestMember) {
 		options.MaxFrameSize = 4096
 	}, nil)
-	command := Command{JSON: []byte(`invalid JSON`), Input: make([]byte, 4096)}
+	command := ceph.Command{JSON: []byte(`invalid JSON`), Input: make([]byte, 4096)}
 	canceled, cancel := context.WithCancel(f.ctx)
 	cancel()
 	for _, route := range publicLimitCalls(f.c) {

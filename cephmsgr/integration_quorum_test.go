@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"runtime"
 	"testing"
@@ -50,7 +51,7 @@ func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 	}
 	command, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
 	for {
-		result, err := call(ctx, Command{JSON: command})
+		result, err := call(ctx, ceph.Command{JSON: command})
 		if err == nil {
 			if result.Code != 0 || !json.Valid(result.Data) {
 				return fmt.Errorf("invalid %s output after quorum recovery", prefix)
@@ -123,17 +124,17 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 		// have been sent. That includes both manager channels while the
 		// manager itself is still running, and both exact-name Tells, whose
 		// target is resolved from maps that need an admitted MON.
-		status, version := Command{JSON: []byte(`{"prefix":"status"}`)}, Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+		status, version := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}, ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
 		for _, api := range []struct {
 			name string
-			call func(context.Context) (Result, error)
+			call func(context.Context) (ceph.Result, error)
 		}{
-			{"MonCommand", func(ctx context.Context) (Result, error) { return c.MonCommand(ctx, status) }},
-			{"MgrCommand", func(ctx context.Context) (Result, error) { return c.MgrCommand(ctx, status) }},
-			{"MonTell", func(ctx context.Context) (Result, error) { return c.MonTell(ctx, version) }},
-			{"MgrTell", func(ctx context.Context) (Result, error) { return c.MgrTell(ctx, version) }},
-			{"MonTellTo", func(ctx context.Context) (Result, error) { return c.MonTellTo(ctx, "b", version) }},
-			{"MgrTellTo", func(ctx context.Context) (Result, error) { return c.MgrTellTo(ctx, manager, version) }},
+			{"MonCommand", func(ctx context.Context) (ceph.Result, error) { return c.MonCommand(ctx, status) }},
+			{"MgrCommand", func(ctx context.Context) (ceph.Result, error) { return c.MgrCommand(ctx, status) }},
+			{"MonTell", func(ctx context.Context) (ceph.Result, error) { return c.MonTell(ctx, version) }},
+			{"MgrTell", func(ctx context.Context) (ceph.Result, error) { return c.MgrTell(ctx, version) }},
+			{"MonTellTo", func(ctx context.Context) (ceph.Result, error) { return c.MonTellTo(ctx, "b", version) }},
+			{"MgrTellTo", func(ctx context.Context) (ceph.Result, error) { return c.MgrTellTo(ctx, manager, version) }},
 		} {
 			short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 			result, err := api.call(short)

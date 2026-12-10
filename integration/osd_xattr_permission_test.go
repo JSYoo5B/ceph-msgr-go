@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -105,7 +106,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+	options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 	clear(key)
 	if err != nil {
 		t.Fatal("parse fixture readonly key", err)

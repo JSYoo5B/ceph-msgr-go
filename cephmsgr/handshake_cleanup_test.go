@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"strings"
 	"sync"
@@ -60,7 +61,7 @@ func TestConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
 	}
 	called := make(chan error, 1)
 	go func() {
-		_, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`)})
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 		called <- err
 	}()
 	awaitCleanup(t, ctx, started)

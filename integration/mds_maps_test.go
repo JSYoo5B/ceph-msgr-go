@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"math"
 	"net"
@@ -349,11 +350,11 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		t.Fatal("unknown FSCID unexpectedly supplied a map", err)
 	}
 	evidence.UnknownFSCIDWaitError = err.Error()
-	if _, err := negative.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := negative.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("ordinary MON command after unknown FSCID wait cancellation", err)
 	}
 	evidence.UnknownMONCommandPreserved = true
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("ordinary MON command after map cancellation", err)
 	}
 	state := c.Snapshot()

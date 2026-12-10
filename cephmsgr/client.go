@@ -144,7 +144,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if options.EnableMDS {
 		services |= cephx.ServiceMDS
 	}
-	auth, err := cephx.NewClient(options.Identity, options.Key.value, services)
+	auth, err := cephx.NewClient(options.Identity, cephx.FromKey(options.Key), services)
 	if err != nil {
 		return nil, err
 	}

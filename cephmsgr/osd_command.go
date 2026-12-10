@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
@@ -33,7 +34,7 @@ type OSDCommandSubmission struct {
 // OSDCommandResult preserves the raw MCommandReply output. Result.Code is the
 // server's signed wire errno (Linux numbering), not a host errno constant.
 type OSDCommandResult struct {
-	Result
+	ceph.Result
 	Submission OSDCommandSubmission
 }
 
@@ -49,7 +50,7 @@ var ErrOSDCommandTarget = errors.New("ceph: OSD command target differs from its 
 // local wait including MaxInFlight admission; cancellation after transmission
 // starts returns OutcomeUnknownError. Commands are never retried or resent
 // after reconnection, an EAGAIN reply or a map change.
-func (o *OSDConnection) Command(ctx context.Context, command Command) (OSDCommandResult, error) {
+func (o *OSDConnection) Command(ctx context.Context, command ceph.Command) (OSDCommandResult, error) {
 	return o.command(ctx, command, nil)
 }
 
@@ -58,11 +59,11 @@ func (o *OSDConnection) Command(ctx context.Context, command Command) (OSDComman
 // "<pool>.<hex seed>" of pg; the client validates and never injects or rewrites
 // it. A non-primary OSD replies -11 (EAGAIN) and an OSD without the PG -2
 // (ENOENT); neither executed the command and neither is retried or redirected.
-func (o *OSDConnection) PGCommand(ctx context.Context, pg OSDCommandPG, command Command) (OSDCommandResult, error) {
+func (o *OSDConnection) PGCommand(ctx context.Context, pg OSDCommandPG, command ceph.Command) (OSDCommandResult, error) {
 	return o.command(ctx, command, &pg)
 }
 
-func (o *OSDConnection) command(ctx context.Context, input Command, pg *OSDCommandPG) (OSDCommandResult, error) {
+func (o *OSDConnection) command(ctx context.Context, input ceph.Command, pg *OSDCommandPG) (OSDCommandResult, error) {
 	var result OSDCommandResult
 	c := o.client
 	if err := ctx.Err(); err != nil {
@@ -137,9 +138,9 @@ func (o *OSDConnection) command(ctx context.Context, input Command, pg *OSDComma
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}
-	result.Result = Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
+	result.Result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 	if code < 0 {
-		return result, &CommandError{Code: code, Message: msg}
+		return result, &ceph.CommandError{Code: code, Message: msg}
 	}
 	return result, nil
 }

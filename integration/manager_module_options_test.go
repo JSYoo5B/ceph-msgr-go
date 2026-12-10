@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"reflect"
 	"strings"
@@ -59,7 +60,7 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 	if !reflect.DeepEqual(schema(c.Snapshot()), opts) {
 		t.Fatal("caller modified retained option map")
 	}
-	command := func(prefix string, args map[string]any) cephmsgr.Result {
+	command := func(prefix string, args map[string]any) ceph.Result {
 		t.Helper()
 		cmd, err := newCommand(prefix, args)
 		if err != nil {

@@ -112,13 +112,13 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 			c.core.Mu.Unlock()
 			raw := []byte{0, 255, 1}
 			done := make(chan struct {
-				result Result
+				result ceph.Result
 				err    error
 			}, 1)
 			go func() {
-				result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"hold mutation"}`), Input: raw})
+				result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`), Input: raw})
 				done <- struct {
-					result Result
+					result ceph.Result
 					err    error
 				}{result, err}
 			}()

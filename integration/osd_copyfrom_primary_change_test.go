@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -315,7 +316,7 @@ type copyPrimaryRecovery struct {
 }
 
 func copyMonCommand(ctx context.Context, c *cephmsgr.Client, command string) error {
-	_, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(command)})
+	_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
 	return err
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -122,7 +123,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	gate := &configSlotContext{Context: held, entered: make(chan struct{}), release: make(chan struct{})}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MonCommand(gate, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+		_, err := c.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 		finished <- err
 	}()
 	t.Cleanup(func() { stopHeld(); gate.unblock() })

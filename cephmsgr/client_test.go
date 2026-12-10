@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +15,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
-func mockCredential() (Key, []byte) {
+func mockCredential() (ceph.Key, []byte) {
 	encoded := clienttest.Credential()
-	k, _ := ParseKey(base64.StdEncoding.EncodeToString(encoded))
+	k, _ := ceph.ParseKey(base64.StdEncoding.EncodeToString(encoded))
 	return k, encoded
 }
 
@@ -36,14 +37,14 @@ func TestNativeMONAndMGRCommandPath(t *testing.T) {
 	}
 	defer c.Close()
 	input := []byte{0, 0xff, 0x7f}
-	command := Command{JSON: []byte(`{"prefix":"status"}`), Input: input}
-	for _, call := range []func(context.Context, Command) (Result, error){c.MonCommand, c.MgrCommand} {
+	command := ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input}
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		result, err := call(ctx, command)
 		if err != nil || !bytes.Equal(result.Data, input) || result.Message != "status text" {
 			t.Fatal(result, err)
 		}
-		result, err = call(ctx, Command{JSON: []byte(`{"prefix":"deny"}`)})
-		var serverError *CommandError
+		result, err = call(ctx, ceph.Command{JSON: []byte(`{"prefix":"deny"}`)})
+		var serverError *ceph.CommandError
 		if result.Code != -13 || !errors.As(err, &serverError) || serverError.Code != -13 {
 			t.Fatal("server code lost", result, err)
 		}
@@ -93,11 +94,11 @@ func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	command := Command{JSON: []byte(`{"prefix":"status"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.MgrCommand(ctx, command); err != nil {

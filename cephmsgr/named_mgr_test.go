@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
-var namedMgrVersion = Command{JSON: []byte(`{"prefix":"version"}`), Input: []byte{0, 255, 7}}
+var namedMgrVersion = ceph.Command{JSON: []byte(`{"prefix":"version"}`), Input: []byte{0, 255, 7}}
 
 func namedMgrMap(t *testing.T, c *Client, mutate func(*maps.Mgr)) {
 	t.Helper()
@@ -62,7 +62,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 		t.Fatal("empty name selected current active implicitly")
 	}
 	var wg sync.WaitGroup
-	for _, call := range []func(context.Context, Command) (Result, error){c.MgrCommand, c.MgrTell, func(ctx context.Context, cmd Command) (Result, error) { return c.MgrTellTo(ctx, "a", cmd) }} {
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MgrCommand, c.MgrTell, func(ctx context.Context, cmd ceph.Command) (ceph.Result, error) { return c.MgrTellTo(ctx, "a", cmd) }} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -84,8 +84,8 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	if f.mgrDial.Load() != 1 {
 		t.Fatal("named tell opened a private MGR connection", f.mgrDial.Load())
 	}
-	denial, err := c.MgrTellTo(ctx, "a", Command{JSON: []byte(`{"prefix":"deny"}`), Input: namedMgrVersion.Input})
-	var server *CommandError
+	denial, err := c.MgrTellTo(ctx, "a", ceph.Command{JSON: []byte(`{"prefix":"deny"}`), Input: namedMgrVersion.Input})
+	var server *ceph.CommandError
 	var auth *AuthenticationError
 	if denial.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || !bytes.Equal(denial.Data, namedMgrVersion.Input) {
 		t.Fatal("signed command denial lost raw result", denial, err)
@@ -181,7 +181,10 @@ func TestNamedMgrNameOnlyMapSwitchRetiresStartedCallsWithoutReplay(t *testing.T)
 	old, selected := c.core.Mgr, client.BindManager(c.core.MgrMap, c.core.Auth.GlobalID)
 	c.core.Mu.Unlock()
 	started := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(ctx, "a", Command{JSON: []byte(`{"prefix":"block"}`)}); started <- err }()
+	go func() {
+		_, err := c.MgrTellTo(ctx, "a", ceph.Command{JSON: []byte(`{"prefix":"block"}`)})
+		started <- err
+	}()
 	nextTellRequest(t, ctx, f) // The server has observed the command; its reply is withheld.
 	namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "renamed" })
 	var unknown *OutcomeUnknownError
@@ -424,7 +427,7 @@ func TestNamedMgrCancellationCloseAndUnavailableAreKnownBeforeSend(t *testing.T)
 	defer c.Close()
 	before, stop := context.WithCancel(ctx)
 	stop()
-	if _, err := c.MgrTellTo(before, "", Command{}); !errors.Is(err, context.Canceled) {
+	if _, err := c.MgrTellTo(before, "", ceph.Command{}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if _, err := c.WaitMgrMap(ctx, 0); err != nil {
@@ -442,7 +445,7 @@ func TestNamedMgrCancellationCloseAndUnavailableAreKnownBeforeSend(t *testing.T)
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MgrTellTo(ctx, "", Command{}); !errors.Is(err, ErrClosed) {
+	if _, err := c.MgrTellTo(ctx, "", ceph.Command{}); !errors.Is(err, ErrClosed) {
 		t.Fatal(err)
 	}
 }
@@ -459,7 +462,10 @@ func TestNamedMgrStartedCancellationAndCloseDoNotReplay(t *testing.T) {
 	defer c.Close()
 	active, stop := context.WithCancel(ctx)
 	first := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(active, "a", Command{JSON: []byte(`{"prefix":"block"}`)}); first <- err }()
+	go func() {
+		_, err := c.MgrTellTo(active, "a", ceph.Command{JSON: []byte(`{"prefix":"block"}`)})
+		first <- err
+	}()
 	nextTellRequest(t, ctx, f)
 	queued, stopQueued := context.WithCancel(ctx)
 	stopQueued()
@@ -477,7 +483,10 @@ func TestNamedMgrStartedCancellationAndCloseDoNotReplay(t *testing.T) {
 	}
 	nextTellRequest(t, ctx, f)
 	closing := make(chan error, 1)
-	go func() { _, err := c.MgrTellTo(ctx, "a", Command{JSON: []byte(`{"prefix":"block"}`)}); closing <- err }()
+	go func() {
+		_, err := c.MgrTellTo(ctx, "a", ceph.Command{JSON: []byte(`{"prefix":"block"}`)})
+		closing <- err
+	}()
 	nextTellRequest(t, ctx, f)
 	if err := c.Close(); err != nil {
 		t.Fatal(err)

@@ -375,7 +375,7 @@ func requireServiceMapLargeDaemon(t *testing.T, m ServiceMap, daemon string, rea
 // would itself exceed the frame-limited client's MaxFrameSize.
 func requireServiceMapLargeClient(t *testing.T, ctx context.Context, c *Client, before State, phase string) {
 	t.Helper()
-	result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
 	after := c.Snapshot()
 	if err != nil || !json.Valid(result.Data) || after.GlobalID != before.GlobalID || after.FSID != before.FSID || after.AuthRejection != nil {
 		t.Fatal("client is not usable with its original identity", phase, err, before.GlobalID, after.GlobalID, after.AuthRejection)

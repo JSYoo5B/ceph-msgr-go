@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"strconv"
@@ -64,8 +65,8 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	} {
 		encoded, _ := json.Marshal(map[string]string{"prefix": "config show", "who": "mon.a", "key": setting.name})
 		for {
-			result, err := observer.MgrCommand(configCtx, Command{JSON: encoded})
-			var server *CommandError
+			result, err := observer.MgrCommand(configCtx, ceph.Command{JSON: encoded})
+			var server *ceph.CommandError
 			if errors.As(err, &server) && server.Code == -2 && result.Code == -2 {
 				// The active MGR can be ready before mon.a's configuration
 				// report arrives. Retry only this known read-only absence.
@@ -121,7 +122,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	query := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	query := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if result, err := c.MgrCommand(ctx, query); err != nil || !json.Valid(result.Data) {
 		t.Fatal("establish the initial MGR session", err)
 	}
@@ -201,7 +202,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	name := c.core.MgrMap.Name
 	c.core.Mu.Unlock()
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
-	if _, err := observer.MonCommand(ctx, Command{JSON: encoded}); err != nil {
+	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("independent MGR switch", err)
 	}
 	for {

@@ -289,7 +289,7 @@ func monOSDMapsTestNextPeer(t *testing.T, ctx context.Context, peers <-chan *mon
 
 func monOSDMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 	t.Helper()
-	result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || result.Code != 0 || result.Message != "MON map-side status" || !bytes.Equal(result.Data, []byte{0, 255, 7}) {
 		t.Fatal("MON OSD map handling blocked or changed command output", result, err)
 	}
@@ -470,7 +470,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			c.core.Mu.Unlock()
 			result := make(chan error, 1)
 			go func() {
-				_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+				_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 				result <- err
 			}()
 			for {

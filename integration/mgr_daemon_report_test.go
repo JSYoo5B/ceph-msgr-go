@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"slices"
@@ -209,7 +210,7 @@ func monSessionsOf(t *testing.T, ctx context.Context, admin *cephmsgr.Client, gi
 	t.Helper()
 	out := map[string][]uint64{}
 	for _, member := range admin.Snapshot().Monitor.Members {
-		result, err := admin.MonTellTo(ctx, member.Name, cephmsgr.Command{JSON: []byte(`{"prefix":"sessions","format":"json"}`)})
+		result, err := admin.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"sessions","format":"json"}`)})
 		var sessions []struct {
 			GlobalID uint64 `json:"global_id"`
 			Open     bool   `json:"open"`
@@ -230,7 +231,7 @@ func monSessionsOf(t *testing.T, ctx context.Context, admin *cephmsgr.Client, gi
 // returns the previous value.
 func monDebug(t *testing.T, ctx context.Context, admin *cephmsgr.Client, mon, value string) string {
 	t.Helper()
-	result, err := admin.MonTellTo(ctx, mon, cephmsgr.Command{JSON: []byte(`{"prefix":"config get","var":"debug_mon","format":"json"}`)})
+	result, err := admin.MonTellTo(ctx, mon, ceph.Command{JSON: []byte(`{"prefix":"config get","var":"debug_mon","format":"json"}`)})
 	var current struct {
 		Value string `json:"debug_mon"`
 	}
@@ -238,7 +239,7 @@ func monDebug(t *testing.T, ctx context.Context, admin *cephmsgr.Client, mon, va
 		t.Fatalf("MON %s debug_mon: code %d %q %v", mon, result.Code, result.Message, err)
 	}
 	set, _ := json.Marshal(map[string]any{"prefix": "config set", "var": "debug_mon", "val": []string{value}})
-	if result, err := admin.MonTellTo(ctx, mon, cephmsgr.Command{JSON: set}); err != nil || result.Code != 0 {
+	if result, err := admin.MonTellTo(ctx, mon, ceph.Command{JSON: set}); err != nil || result.Code != 0 {
 		t.Fatalf("MON %s set debug_mon %s: code %d %q %v", mon, value, result.Code, result.Message, err)
 	}
 	return current.Value
@@ -380,7 +381,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 			t.Fatal("scoped MGR credential", entity, err)
 		}
 		entities = append(entities, entity)
-		key, err := cephmsgr.ParseKey(created[0].Key)
+		key, err := ceph.ParseKey(created[0].Key)
 		if err != nil {
 			t.Fatal(err)
 		}

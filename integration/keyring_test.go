@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,7 +26,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 	}
 	type credential struct {
 		identity string
-		key      cephmsgr.Key
+		key      ceph.Key
 	}
 	var credentials []credential
 	for _, test := range []struct{ identity, oracle string }{{"client.test", "key"}, {"client.readonly", "readonly.key"}} {
@@ -37,7 +38,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("read independent ceph-authtool key oracle", err)
 		}
-		oracle, err := cephmsgr.ParseKey(strings.TrimSpace(string(encoded)))
+		oracle, err := ceph.ParseKey(strings.TrimSpace(string(encoded)))
 		if err != nil || !reflect.DeepEqual(key, oracle) {
 			t.Fatal("keyring selection differs from native --print-key", test.identity, err)
 		}

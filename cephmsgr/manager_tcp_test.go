@@ -139,15 +139,15 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			}
 			type response struct {
 				index  int
-				result Result
+				result ceph.Result
 				err    error
 			}
 			results := make(chan response, 2)
 			raw := [2][]byte{[]byte(" {\"health\":\"HEALTH_OK\"}\n"), {0, 0xff, 0x7f}}
-			calls := []func(context.Context, Command) (Result, error){c.MonCommand, c.MgrCommand}
+			calls := []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand}
 			for i, call := range calls {
-				go func(index int, call func(context.Context, Command) (Result, error)) {
-					result, err := call(ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: raw[index]})
+				go func(index int, call func(context.Context, ceph.Command) (ceph.Result, error)) {
+					result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: raw[index]})
 					results <- response{index, result, err}
 				}(i, call)
 			}

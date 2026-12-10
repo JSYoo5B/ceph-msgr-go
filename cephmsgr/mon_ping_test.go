@@ -393,7 +393,7 @@ func TestMonPingSharedAdmissionAndCanceledWait(t *testing.T) {
 	// Ordinary commands use the same admission slot as the outstanding ping.
 	blockedCommand, stopCommand := context.WithTimeout(f.ctx, 30*time.Millisecond)
 	defer stopCommand()
-	_, err = f.c.MonCommand(blockedCommand, Command{JSON: []byte(`{"prefix":"status"}`)})
+	_, err = f.c.MonCommand(blockedCommand, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {
 		t.Fatal("command did not share ping admission", err)
 	}

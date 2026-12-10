@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -331,7 +332,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
 		if err == nil && result.Code != 0 {
 			err = fmt.Errorf("code %d %q", result.Code, result.Message)
 		}
@@ -373,7 +374,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		"caps": []string{"mon", "allow profile osd", "mgr", "allow profile osd", "osd", "allow *"}, "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
 		t.Fatal("OSD credential", err)
 	}
-	key, err := cephmsgr.ParseKey(keyring[0].Key)
+	key, err := ceph.ParseKey(keyring[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +558,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	}
 	var last []pgStat
 	for deadline := time.Now().Add(3 * time.Minute); ; {
-		result, err := admin.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"pg ls-by-pool","poolstr":%q,"format":"json"}`, pool))})
+		result, err := admin.MgrCommand(ctx, ceph.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"pg ls-by-pool","poolstr":%q,"format":"json"}`, pool))})
 		var listed struct {
 			Stats []pgStat `json:"pg_stats"`
 		}

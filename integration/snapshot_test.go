@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"slices"
 	"testing"
@@ -24,7 +25,7 @@ func TestCephSnapshotIntegration(t *testing.T) {
 		}
 	}
 	observer, _ := fixtureClient(t, time.Minute)
-	result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+	result, err := observer.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	var status struct {
 		FSID string `json:"fsid"`
 	}
@@ -33,7 +34,7 @@ func TestCephSnapshotIntegration(t *testing.T) {
 	}
 	checkManagerMap := func() cephmsgr.State {
 		t.Helper()
-		result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+		result, err := observer.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 		var server struct {
 			Epoch     uint32 `json:"epoch"`
 			GlobalID  uint64 `json:"active_gid"`
@@ -48,7 +49,7 @@ func TestCephSnapshotIntegration(t *testing.T) {
 		})
 	}
 	checkManagerMap()
-	query := cephmsgr.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	query := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := c.MgrCommand(ctx, query); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestCephSnapshotIntegration(t *testing.T) {
 	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
 		return s.Monitor.Ready && s.AuthTicket.Expires.After(renewed.AuthTicket.Expires)
 	})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("MON query after real restart", err)
 	}
 	state = c.Snapshot()
@@ -87,7 +88,7 @@ func TestCephSnapshotIntegration(t *testing.T) {
 	}
 	oldManager := state.Manager
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": oldManager.Name})
-	if _, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded}); err != nil {
+	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitClientState(t, c, ctx, func(s cephmsgr.State) bool {

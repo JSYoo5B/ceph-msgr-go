@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"strings"
 	"sync"
@@ -127,10 +128,10 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 	c.core.Mu.Unlock()
 
 	call, cancelCall := context.WithDeadline(context.Background(), start.Add(2*time.Hour))
-	if _, err := c.MonCommand(call, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(call, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("MON command after the Dial context ended", err)
 	}
-	if _, err := c.MgrCommand(call, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
+	if _, err := c.MgrCommand(call, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatal("MGR command after the Dial context ended", err)
 	}
 	c.core.Mu.Lock()
@@ -146,7 +147,7 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 	cancelCall()
 	next, cancelNext := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelNext()
-	if _, err := c.MgrCommand(next, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
+	if _, err := c.MgrCommand(next, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatal("MGR command after the opening call's context ended", err)
 	}
 	c.core.Mu.Lock()
@@ -173,7 +174,7 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 			t.Fatal("MON recovery after the Dial context ended", next.Err())
 		}
 	}
-	if _, err := c.MonCommand(next, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(next, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("MON command on the recovered session", err)
 	}
 	if monDials.Load() != 2 {

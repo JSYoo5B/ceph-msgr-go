@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,13 +42,13 @@ func monTellOutcomeValues(baseline int64) (a, b int64, err error) {
 	return baseline + 1, baseline + 2, nil
 }
 
-func monTellSetCommand(value int64, padding int) Command {
+func monTellSetCommand(value int64, padding int) ceph.Command {
 	encoded, _ := json.Marshal(map[string]any{"prefix": "config set", "var": monTellOption, "val": []string{strconv.FormatInt(value, 10)}, "format": "json"})
-	return Command{JSON: append(encoded, []byte(strings.Repeat(" ", padding))...)}
+	return ceph.Command{JSON: append(encoded, []byte(strings.Repeat(" ", padding))...)}
 }
 
-func monTellGetCommand() Command {
-	return Command{JSON: []byte(`{"prefix":"config get","var":"` + monTellOption + `","format":"json"}`)}
+func monTellGetCommand() ceph.Command {
+	return ceph.Command{JSON: []byte(`{"prefix":"config get","var":"` + monTellOption + `","format":"json"}`)}
 }
 
 // parseMonTellEffective decodes the raw config get reply of the owned option.

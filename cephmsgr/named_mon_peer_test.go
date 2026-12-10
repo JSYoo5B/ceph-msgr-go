@@ -349,7 +349,7 @@ func namedTestKnown(t *testing.T, err error) {
 
 func namedTestPrimaryHealthy(t *testing.T, f *namedTestFixture) {
 	t.Helper()
-	if _, err := f.c.MonCommand(f.ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := f.c.MonCommand(f.ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("named operation damaged the primary MON", err)
 	}
 	if state := f.c.Snapshot(); !state.Monitor.Ready || state.GlobalID != 42 || state.AuthRejection != nil {

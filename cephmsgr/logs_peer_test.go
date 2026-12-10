@@ -339,7 +339,7 @@ func logTestNextPeer(t *testing.T, ctx context.Context, peers <-chan *logTestPee
 
 func logTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 	t.Helper()
-	result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || result.Code != 0 || result.Message != "log-side status" || !bytes.Equal(result.Data, []byte(`{"logs":true}`)) {
 		t.Fatal("ordinary command blocked or corrupted by logs", result, err)
 	}

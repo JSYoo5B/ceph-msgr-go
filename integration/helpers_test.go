@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func integrationOptions(t *testing.T) cephmsgr.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := cephmsgr.ParseKey(strings.TrimSpace(string(encoded)))
+	key, err := ceph.ParseKey(strings.TrimSpace(string(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func fixtureRecoveryRead(ctx context.Context, c *cephmsgr.Client, mgr bool) erro
 	}
 	command, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
 	for {
-		result, err := call(ctx, cephmsgr.Command{JSON: command})
+		result, err := call(ctx, ceph.Command{JSON: command})
 		if err == nil {
 			if result.Code != 0 || !json.Valid(result.Data) {
 				return fmt.Errorf("invalid %s output after quorum recovery", prefix)

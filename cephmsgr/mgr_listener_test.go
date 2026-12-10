@@ -150,12 +150,12 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	_, sessionBytes := mockCredential()
 	session, _ := mockCredential()
-	client, err := cephx.NewClient("client.osd", session.value, cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr|cephx.ServiceOSD)
+	client, err := cephx.NewClient("client.osd", cephx.FromKey(session), cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr|cephx.ServiceOSD)
 	if err != nil {
 		return fail(err)
 	}
 	client.GlobalID = c.globalID
-	blob := osdTicketInfo(t, c.ringKey, session.value, sessionBytes, c.osd, c.globalID)
+	blob := osdTicketInfo(t, c.ringKey, cephx.FromKey(session), sessionBytes, c.osd, c.globalID)
 	if c.client {
 		blob = peerTicketInfo(t, c.ringKey, sessionBytes, entityTypeClient, "test", c.globalID)
 	}
@@ -166,7 +166,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	if service == 0 {
 		service = cephx.ServiceMgr
 	}
-	client.Tickets[service] = cephx.Ticket{Key: session.value, SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
+	client.Tickets[service] = cephx.Ticket{Key: cephx.FromKey(session), SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
 	authorizer, err := client.Authorizer(service)
 	if err != nil {
 		return fail(err)
@@ -216,7 +216,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		r.EnableSecure(secret[:16], secret[16:28])
 		w.EnableSecure(secret[:16], secret[28:40])
 	}
-	sig, expected := session.value.Signature(conn.rx.Bytes()), session.value.Signature(conn.tx.Bytes())
+	sig, expected := cephx.FromKey(session).Signature(conn.rx.Bytes()), cephx.FromKey(session).Signature(conn.tx.Bytes())
 	conn.enabled = false
 	if err := write(transport.AuthSignature, sig); err != nil {
 		return fail(err)
@@ -294,7 +294,7 @@ func newListenerFixture(t *testing.T, options MgrListenerOptions) *listenerFixtu
 	}
 	f.daemon = d
 	ring, _ := mockCredential()
-	f.ring = ring.value
+	f.ring = cephx.FromKey(ring)
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

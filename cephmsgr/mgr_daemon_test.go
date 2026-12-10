@@ -90,7 +90,7 @@ func newFakeMgrMon(t *testing.T) *fakeMgrMon {
 		base := time.Now().Add(time.Hour)
 		var keys []cephx.RotatingKey
 		for i := range 3 {
-			keys = append(keys, cephx.RotatingKey{ID: uint64(5 + 3*n + i), Key: key.value, Expires: base.Add(time.Duration(i) * time.Hour)})
+			keys = append(keys, cephx.RotatingKey{ID: uint64(5 + 3*n + i), Key: cephx.FromKey(key), Expires: base.Add(time.Duration(i) * time.Hour)})
 		}
 		return keys
 	}}
@@ -254,7 +254,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 				if hook != nil && !hook(c, n) {
 					continue
 				}
-				if c.push(encodeRotatingReply(f.t, key.value, keys, gid)) != nil {
+				if c.push(encodeRotatingReply(f.t, cephx.FromKey(key), keys, gid)) != nil {
 					return
 				}
 				continue
@@ -263,11 +263,11 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			f.renewals++
 			ttl := f.authTTL
 			f.mu.Unlock()
-			tickets, err := clienttest.Ticket(key.value, encoded, cephx.ServiceAuth, ttl)
+			tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, cephx.ServiceAuth, ttl)
 			if err != nil {
 				return
 			}
-			extra, err := extra(key.value, encoded, ttl)
+			extra, err := extra(cephx.FromKey(key), encoded, ttl)
 			if err != nil {
 				return
 			}

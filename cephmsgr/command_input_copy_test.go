@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -21,12 +22,12 @@ import (
 func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 	routes := []struct {
 		name string
-		call func(*Client) func(context.Context, Command) (Result, error)
+		call func(*Client) func(context.Context, ceph.Command) (ceph.Result, error)
 	}{
-		{"MonCommand", func(c *Client) func(context.Context, Command) (Result, error) { return c.MonCommand }},
-		{"MgrCommand", func(c *Client) func(context.Context, Command) (Result, error) { return c.MgrCommand }},
-		{"MonTell", func(c *Client) func(context.Context, Command) (Result, error) { return c.MonTell }},
-		{"MgrTell", func(c *Client) func(context.Context, Command) (Result, error) { return c.MgrTell }},
+		{"MonCommand", func(c *Client) func(context.Context, ceph.Command) (ceph.Result, error) { return c.MonCommand }},
+		{"MgrCommand", func(c *Client) func(context.Context, ceph.Command) (ceph.Result, error) { return c.MgrCommand }},
+		{"MonTell", func(c *Client) func(context.Context, ceph.Command) (ceph.Result, error) { return c.MonTell }},
+		{"MgrTell", func(c *Client) func(context.Context, ceph.Command) (ceph.Result, error) { return c.MgrTell }},
 	}
 	for _, route := range routes {
 		t.Run(route.name, func(t *testing.T) {
@@ -64,12 +65,12 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 			input := []byte("before")
 			waiter := &tellWaitingContext{Context: ctx, waiting: make(chan struct{})}
 			type outcome struct {
-				result Result
+				result ceph.Result
 				err    error
 			}
 			finished := make(chan outcome, 1)
 			go func() {
-				result, err := route.call(c)(waiter, Command{JSON: jsonCommand, Input: input})
+				result, err := route.call(c)(waiter, ceph.Command{JSON: jsonCommand, Input: input})
 				finished <- outcome{result, err}
 			}()
 			select {

@@ -74,9 +74,9 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			var result OSDCommandResult
 			var err error
 			if tc.pg != nil {
-				result, err = o.PGCommand(ctx, *tc.pg, Command{JSON: []byte(tc.json), Input: tc.in})
+				result, err = o.PGCommand(ctx, *tc.pg, ceph.Command{JSON: []byte(tc.json), Input: tc.in})
 			} else {
-				result, err = o.Command(ctx, Command{JSON: []byte(tc.json), Input: tc.in})
+				result, err = o.Command(ctx, ceph.Command{JSON: []byte(tc.json), Input: tc.in})
 			}
 			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (OSDCommandSubmission{}) || c.osdConns().next.Load() != before {
 				t.Fatalf("invalid OSD command reached submission: %+v %v", result, err)
@@ -109,7 +109,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	input := []byte{0, 0xff, 'b', 'u', 'l', 'k'}
 	commandDone := make(chan response, 1)
 	go func() {
-		r, err := o.Command(ctx, Command{JSON: []byte(`{"prefix":"perf schema","format":"json"}`), Input: input})
+		r, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"perf schema","format":"json"}`), Input: input})
 		commandDone <- response{r, err}
 	}()
 	command := peer.next(t)
@@ -186,9 +186,9 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 				var r OSDCommandResult
 				var err error
 				if tc.pg != nil {
-					r, err = o.PGCommand(ctx, *tc.pg, Command{JSON: []byte(`{"prefix":"query","pgid":"2.1f"}`)})
+					r, err = o.PGCommand(ctx, *tc.pg, ceph.Command{JSON: []byte(`{"prefix":"query","pgid":"2.1f"}`)})
 				} else {
-					r, err = o.Command(ctx, Command{JSON: []byte(`{"prefix":"nosuch"}`)})
+					r, err = o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"nosuch"}`)})
 				}
 				done <- response{r, err}
 			}()
@@ -199,7 +199,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			}
 			_ = osdMapsWrite(peer, tc.reply(m.Transaction))
 			got := <-done
-			var command *CommandError
+			var command *ceph.CommandError
 			var unknown *OutcomeUnknownError
 			switch {
 			case tc.invalid:
@@ -253,7 +253,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	}
 	done := make(chan response, 1)
 	go func() {
-		r, err := o.Command(ctx, Command{JSON: []byte(`{"prefix":"bench"}`)})
+		r, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"bench"}`)})
 		done <- response{r, err}
 	}()
 	first := peer.next(t)
@@ -269,7 +269,7 @@ func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	next, nextCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer nextCancel()
 	go func() {
-		r, err := o.Command(next, Command{JSON: []byte(`{"prefix":"version"}`)})
+		r, err := o.Command(next, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		done <- response{r, err}
 	}()
 	second := peer.next(t)

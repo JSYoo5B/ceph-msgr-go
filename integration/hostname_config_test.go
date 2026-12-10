@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -137,7 +138,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	heldDone := make(chan struct{})
 	go func() {
 		defer close(heldDone)
-		_, err := subject.MonCommand(gate, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
+		_, err := subject.MonCommand(gate, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		finished <- err
 	}()
 	t.Cleanup(func() {

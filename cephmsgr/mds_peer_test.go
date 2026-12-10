@@ -125,7 +125,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		challengeBlob := wire.Encoder{}
 		challengeBlob.U64(0x1234)
 		challengeBlob.U64(nonce)
-		hash := key.value.Signature(challengeBlob.Data)
+		hash := cephx.FromKey(key).Signature(challengeBlob.Data)
 		var want uint64
 		for i := 0; i < len(hash); i += 8 {
 			want ^= binary.LittleEndian.Uint64(hash[i:])
@@ -133,13 +133,13 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		if got != want {
 			return nil, nil, errors.New("bad challenge proof")
 		}
-		tickets, err := clienttest.Ticket(key.value, encoded, cephx.ServiceAuth, cfg.AuthTTL)
+		tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, cephx.ServiceAuth, cfg.AuthTTL)
 		if err != nil {
 			return nil, nil, err
 		}
 		connSecret := wire.Encoder{}
 		connSecret.Bytes(secret)
-		encrypted, err := key.value.Seal(3, connSecret.Data)
+		encrypted, err := cephx.FromKey(key).Seal(3, connSecret.Data)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -153,7 +153,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 			if services&service == 0 {
 				continue
 			}
-			ticket, err := clienttest.Ticket(key.value, encoded, service, cfg.MgrTTL)
+			ticket, err := clienttest.Ticket(cephx.FromKey(key), encoded, service, cfg.MgrTTL)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -162,7 +162,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		}
 		binary.LittleEndian.PutUint32(extra[1:5], count)
 		if cfg.ExtraTickets != nil {
-			if extra, err = cfg.ExtraTickets(key.value, encoded, cfg.MgrTTL); err != nil {
+			if extra, err = cfg.ExtraTickets(cephx.FromKey(key), encoded, cfg.MgrTTL); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -188,7 +188,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 			d.U8()
 			d.U64()
 			d.Bytes()
-			plain, err := key.value.Open(0x10, d.Bytes())
+			plain, err := cephx.FromKey(key).Open(0x10, d.Bytes())
 			if err != nil {
 				return 0, false, 0, err
 			}
@@ -206,7 +206,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		challenge := wire.Encoder{}
 		challenge.U8(1)
 		challenge.U64(57)
-		encrypted, err := key.value.Seal(0x11, challenge.Data)
+		encrypted, err := cephx.FromKey(key).Seal(0x11, challenge.Data)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -228,7 +228,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		reply.U8(2)
 		reply.U64(nonce + 1)
 		reply.Bytes(secret)
-		encrypted, err = key.value.Seal(0x12, reply.Data)
+		encrypted, err = cephx.FromKey(key).Seal(0x12, reply.Data)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -243,8 +243,8 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 	if err := write(transport.AuthDone, done.Data); err != nil {
 		return nil, nil, err
 	}
-	sig := key.value.Signature(rx.Data.Bytes())
-	expected := key.value.Signature(tx.Data.Bytes())
+	sig := cephx.FromKey(key).Signature(rx.Data.Bytes())
+	expected := cephx.FromKey(key).Signature(tx.Data.Bytes())
 	rx.Active, tx.Active = false, false
 	if mode == 2 {
 		r.EnableSecure(secret[:16], secret[28:40])

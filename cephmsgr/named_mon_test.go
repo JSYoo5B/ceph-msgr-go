@@ -45,9 +45,9 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 	ctx := &namedTestSnapshotContext{Context: f.ctx, client: f.c}
 	json := []byte(" \n{\"prefix\":\"version\"}\t")
 	input := []byte{0, 255, '\r', '\n'}
-	for _, command := range []Command{{JSON: json, Input: input}, {JSON: []byte(`{"prefix":"deny"}`), Input: input}} {
+	for _, command := range []ceph.Command{{JSON: json, Input: input}, {JSON: []byte(`{"prefix":"deny"}`), Input: input}} {
 		result, err := f.c.MonTellTo(ctx, "b", command)
-		var server *CommandError
+		var server *ceph.CommandError
 		var rejection *AuthenticationError
 		var unknown *OutcomeUnknownError
 		denied := bytes.Contains(command.JSON, []byte("deny"))
@@ -81,7 +81,7 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 		}
 	}
 	namedTestPrimaryHealthy(t, f)
-	if result, err := f.c.MgrCommand(f.ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: input}); err != nil || !bytes.Equal(result.Data, input) {
+	if result, err := f.c.MgrCommand(f.ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input}); err != nil || !bytes.Equal(result.Data, input) {
 		t.Fatal("named tell changed the retained MGR", result, err)
 	}
 	entry := logTestRawEntry("main watch after named tell")

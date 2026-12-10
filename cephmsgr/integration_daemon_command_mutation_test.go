@@ -25,7 +25,7 @@ import (
 // client. command returns the raw result and the caller's retained submission
 // transaction.
 type daemonCommandHandle struct {
-	command func(context.Context, Command) (Result, uint64, error)
+	command func(context.Context, ceph.Command) (ceph.Result, uint64, error)
 	close   func()
 }
 
@@ -46,8 +46,8 @@ type daemonCommandCell struct {
 	values func(baseline nativeMonTellState) (a, b nativeMonTellState, err error)
 	// mutation is the padded command that establishes a; read is the read-only
 	// command whose raw output value decodes.
-	mutation func(a nativeMonTellState) Command
-	read     Command
+	mutation func(a nativeMonTellState) ceph.Command
+	read     ceph.Command
 	value    func(data []byte) (int64, bool)
 }
 
@@ -232,7 +232,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Fatal("a write before A reached the padded size, so padded writes cannot identify A", bound, writes.Load())
 	}
 
-	var originalResult Result
+	var originalResult ceph.Result
 	var originalTransaction uint64
 	finished := make(chan error, 1)
 	go func() {
@@ -465,7 +465,7 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 		t.Fatal(err)
 	}
 	defer c.Close()
-	mapped, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"pg map","pgid":"` + fixture.pgid + `","format":"json"}`)})
+	mapped, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg map","pgid":"` + fixture.pgid + `","format":"json"}`)})
 	var placement struct {
 		Epoch  uint32  `json:"epoch"`
 		Acting []int32 `json:"acting"`
@@ -474,7 +474,7 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 		t.Fatal("native pg map of the fixture PG", err, string(mapped.Data))
 	}
 	primary := placement.Acting[0]
-	dump, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	var osds struct {
 		OSDs []struct {
 			ID     int32 `json:"osd"`
@@ -516,7 +516,7 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
-		return daemonCommandHandle{close: func() { o.Close() }, command: func(ctx context.Context, command Command) (Result, uint64, error) {
+		return daemonCommandHandle{close: func() { o.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
 			var result OSDCommandResult
 			var err error
 			if kind == "pg" {
@@ -552,16 +552,16 @@ func TestCephAppliedOSDCommandIsNotReplayedIntegration(t *testing.T) {
 	fixture, ctx := osdCommandOutcomeFixture(t)
 	cell := fixture.cell("osd")
 	cell.api, cell.values, cell.read, cell.value = "OSDConnection.Command", optionDaemonCommandValues, monTellGetCommand(), parseMonTellEffective
-	cell.mutation = func(a nativeMonTellState) Command { return monTellSetCommand(a.value, 40<<10) }
+	cell.mutation = func(a nativeMonTellState) ceph.Command { return monTellSetCommand(a.value, 40<<10) }
 	appliedDaemonCommandIsNotReplayed(t, ctx, cell)
 }
 
 // pgScrubSessionsCommand is the one reversible PG-routed state change of the
 // pinned OSD: the scrubber's debug flag that lists its session counter in the
 // primary's query output.
-func pgScrubSessionsCommand(pgid string, padding int) Command {
+func pgScrubSessionsCommand(pgid string, padding int) ceph.Command {
 	encoded, _ := json.Marshal(map[string]string{"prefix": "scrubdebug", "pgid": pgid, "cmd": "set", "value": "sessions"})
-	return Command{JSON: append(encoded, []byte(strings.Repeat(" ", padding))...)}
+	return ceph.Command{JSON: append(encoded, []byte(strings.Repeat(" ", padding))...)}
 }
 
 // parsePGScrubSessions decodes a raw PG query reply of the given PG: 1 when
@@ -606,8 +606,8 @@ func TestCephAppliedPGCommandIsNotReplayedIntegration(t *testing.T) {
 		}
 		return nativeMonTellState{value: 1}, nativeMonTellState{}, nil
 	}
-	cell.mutation = func(nativeMonTellState) Command { return pgScrubSessionsCommand(fixture.pgid, 40<<10) }
-	cell.read = Command{JSON: []byte(`{"prefix":"query","pgid":"` + fixture.pgid + `"}`)}
+	cell.mutation = func(nativeMonTellState) ceph.Command { return pgScrubSessionsCommand(fixture.pgid, 40<<10) }
+	cell.read = ceph.Command{JSON: []byte(`{"prefix":"query","pgid":"` + fixture.pgid + `"}`)}
 	cell.value = func(data []byte) (int64, bool) { return parsePGScrubSessions(fixture.pgid, data) }
 	appliedDaemonCommandIsNotReplayed(t, ctx, cell)
 }
@@ -662,7 +662,7 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("read dedicated command credential", err)
 	}
-	options.Key, err = ParseKey(strings.TrimSpace(string(encoded)))
+	options.Key, err = ceph.ParseKey(strings.TrimSpace(string(encoded)))
 	clear(encoded)
 	if err != nil {
 		t.Fatal("parse dedicated command credential", err)
@@ -673,13 +673,13 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 	cell := daemonCommandCell{api: "MDSConnection.Command", target: nativeDaemonCommandTarget{Kind: "mds", ID: fresh.MDS.Name},
 		endpoint: fresh.MDS.Endpoint, address: address, options: options, values: optionDaemonCommandValues,
 		read: monTellGetCommand(), value: parseMonTellEffective,
-		mutation: func(a nativeMonTellState) Command { return monTellSetCommand(a.value, 40<<10) }}
+		mutation: func(a nativeMonTellState) ceph.Command { return monTellSetCommand(a.value, 40<<10) }}
 	cell.open = func(ctx context.Context, c *Client) (daemonCommandHandle, error) {
 		m, err := c.OpenMDS(ctx, target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
-		return daemonCommandHandle{close: func() { m.Close() }, command: func(ctx context.Context, command Command) (Result, uint64, error) {
+		return daemonCommandHandle{close: func() { m.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
 			result, err := m.Command(ctx, command)
 			return result.Result, result.Submission.Transaction, err
 		}}, nil

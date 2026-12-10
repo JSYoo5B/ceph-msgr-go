@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -95,16 +96,16 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	input := []byte{0, 255, 13, 10, 1, 0}
 	key := fmt.Sprintf("native-context-recovery-%d", time.Now().UnixNano())
 	encoded, _ := json.Marshal(map[string]string{"prefix": "config-key set", "key": key})
-	if _, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded, Input: input}); err != nil {
+	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded, Input: input}); err != nil {
 		t.Fatal("seed independent raw response marker", err)
 	}
 	read, _ := json.Marshal(map[string]string{"prefix": "config-key get", "key": key})
-	queries := [2]cephmsgr.Command{
+	queries := [2]ceph.Command{
 		{JSON: []byte(`{"prefix":"status","format":"json"}`)},
 		{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)},
 	}
-	binary := [2]cephmsgr.Command{{JSON: read}, {JSON: []byte(`{"prefix":"pg getmap"}`)}}
-	validOutput := func(result cephmsgr.Result, role int, raw bool) bool {
+	binary := [2]ceph.Command{{JSON: read}, {JSON: []byte(`{"prefix":"pg getmap"}`)}}
+	validOutput := func(result ceph.Result, role int, raw bool) bool {
 		if result.Code != 0 {
 			return false
 		}
@@ -198,7 +199,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	encoded, _ = json.Marshal(map[string]string{"prefix": "mgr fail", "who": recovered.Manager.Name})
 	// The independent administrator sends this mutation once. Only the four
 	// read-only workers repeat operations whose recovery outcome is uncertain.
-	if _, err := observer.MonCommand(work, cephmsgr.Command{JSON: encoded}); err != nil {
+	if _, err := observer.MonCommand(work, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("fail context recovery MGR", err)
 	}
 	replacement := waitClientState(t, c, work, func(s cephmsgr.State) bool {
@@ -207,7 +208,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	if replacement.Manager.MapEpoch <= recovered.Manager.MapEpoch {
 		t.Fatal("context recovery did not observe a newer active MGR map")
 	}
-	for role, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MonCommand, c.MgrCommand} {
+	for role, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		callback := &recoverySnapshotContext{Context: work, checks: checks, role: role}
 		result, err := call(callback, binary[role])
 		if err != nil || !validOutput(result, role, true) {
@@ -225,7 +226,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Close left reentrant context callers waiting", ctx.Err())
 	}
-	for role, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MonCommand, c.MgrCommand} {
+	for role, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		callback := &recoverySnapshotContext{Context: ctx, checks: checks, role: role}
 		_, err := call(callback, queries[role])
 		var unknown *cephmsgr.OutcomeUnknownError

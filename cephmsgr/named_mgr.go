@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
@@ -55,15 +56,15 @@ var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w
 // ceph/ceph/blob/v20.2.4/src/mon/MgrMap.h. Not supported: standby command
 // service, arbitrary named-daemon address discovery and typed manager
 // operations; manager replacement during an applied tell is not verified.
-func (c *Client) MgrTellTo(ctx context.Context, name string, command Command) (Result, error) {
+func (c *Client) MgrTellTo(ctx context.Context, name string, command ceph.Command) (ceph.Result, error) {
 	if err := ctx.Err(); err != nil {
-		return Result{}, err
+		return ceph.Result{}, err
 	}
 	if c.core.Ctx.Err() != nil {
-		return Result{}, ErrClosed
+		return ceph.Result{}, ErrClosed
 	}
 	if name == "" {
-		return Result{}, errors.New("ceph: named manager requires an exact nonempty name")
+		return ceph.Result{}, errors.New("ceph: named manager requires an exact nonempty name")
 	}
 	return c.command(ctx, command, managerTell, name)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"sync"
@@ -245,14 +246,14 @@ func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {
 	c, ctx, oracle, _ := osdFixture(t)
 	// Disposable configuration changes belong to the test consumer. The product
 	// neither chooses a CRUSH profile nor advertises unimplemented algorithms.
-	command := cephmsgr.Command{JSON: []byte(`{"prefix":"osd crush tunables","profile":"optimal"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"osd crush tunables","profile":"optimal"}`)}
 	if _, err := c.MonCommand(ctx, command); err != nil {
 		t.Fatal("prepare unsupported CRUSH gate", err)
 	}
 	defer func() {
 		restore, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if _, err := c.MonCommand(restore, cephmsgr.Command{JSON: []byte(`{"prefix":"osd crush tunables","profile":"legacy"}`)}); err != nil {
+		if _, err := c.MonCommand(restore, ceph.Command{JSON: []byte(`{"prefix":"osd crush tunables","profile":"legacy"}`)}); err != nil {
 			t.Error("restore isolated legacy fixture", err)
 		}
 	}()

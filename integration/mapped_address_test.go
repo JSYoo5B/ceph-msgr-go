@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -78,11 +79,11 @@ func TestCephMappedAddressIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { c.Close() })
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		command, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: command})
+		result, err := target.call(ctx, ceph.Command{JSON: command})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatalf("mapped %s: code=%d dataBytes=%d err=%q", target.prefix, result.Code, len(result.Data), err)
 		}

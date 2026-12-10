@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestLogWatchRawFieldsMixedCommandsAndLocalWait(t *testing.T) {
 	p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
 	logTestBarrier(t, ctx, c)
 	logTestBatch(t, ctx, stream, 7, entry)
-	if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil || result.Code != 0 || !bytes.Equal(result.Data, []byte(`{"ok":true}`)) {
+	if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil || result.Code != 0 || !bytes.Equal(result.Data, []byte(`{"ok":true}`)) {
 		t.Fatal("MON log dispatch interfered with the MGR path", result, err)
 	}
 	if err := stream.Close(); err != nil {

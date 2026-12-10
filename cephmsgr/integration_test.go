@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func integrationOptions(t *testing.T) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := ParseKey(strings.TrimSpace(string(encoded)))
+	key, err := ceph.ParseKey(strings.TrimSpace(string(encoded)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,19 +70,19 @@ func TestCephIntegration(t *testing.T) {
 		want := uint16(cephx.AES256K)
 		// Tentacle KeyServer uses the lower key type of the credential
 		// and rotating service secret for the MGR session key.
-		if cipher == "aes" || options.Key.value.Type() == cephx.AES {
+		if cipher == "aes" || cephx.FromKey(options.Key).Type() == cephx.AES {
 			want = cephx.AES
 		}
 		if got := c.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Key.Type(); got != want {
 			t.Fatalf("MGR service ticket cipher: got %d want %d", got, want)
 		}
-		t.Logf("credential type=%d MGR service ticket type=%d", options.Key.value.Type(), want)
+		t.Logf("credential type=%d MGR service ticket type=%d", cephx.FromKey(options.Key).Type(), want)
 	}
-	result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("MON status", err, string(result.Data))
 	}
-	result, err = c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
+	result, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)})
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("MGR pg stat", err, string(result.Data))
 	}
@@ -95,7 +96,7 @@ func TestCephIntegration(t *testing.T) {
 				call, prefix = c.MgrCommand, "pg stat"
 			}
 			cmd, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
-			if result, err := call(ctx, Command{JSON: cmd}); err != nil || !json.Valid(result.Data) {
+			if result, err := call(ctx, ceph.Command{JSON: cmd}); err != nil || !json.Valid(result.Data) {
 				t.Errorf("concurrent %s: %v", prefix, err)
 			}
 		}(i)
@@ -139,14 +140,14 @@ func TestCephRecoveryIntegration(t *testing.T) {
 			t.Fatal("ticket renewal", ctx.Err())
 		}
 	}
-	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("renewed MGR ticket", err)
 	}
 	c.core.Mu.Lock()
 	oldID, name := c.core.MgrMap.GlobalID, c.core.MgrMap.Name
 	c.core.Mu.Unlock()
 	cmd, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
-	if _, err := c.MonCommand(ctx, Command{JSON: cmd}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: cmd}); err != nil {
 		t.Fatal("MGR fault injection", err)
 	}
 	for {
@@ -162,7 +163,7 @@ func TestCephRecoveryIntegration(t *testing.T) {
 			t.Fatal("MGR takeover", ctx.Err())
 		}
 	}
-	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("command after MGR takeover", err)
 	}
 	// Initial Dial and renewal choose MON a while it is available.
@@ -177,15 +178,15 @@ func TestCephRecoveryIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("MON fault injection", ctx.Err())
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("command after MON failover", err)
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if _, err := c.MonCommand(canceled, Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, context.Canceled) {
+	if _, err := c.MonCommand(canceled, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation", err)
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("command after cancellation", err)
 	}
 }

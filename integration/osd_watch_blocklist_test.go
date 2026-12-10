@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		// The default expiry (one hour) applies; cleanup removes the entry.
 		fields := map[string]any{"prefix": "osd blocklist", "blocklistop": op, "addr": address}
 		encoded, _ := json.Marshal(fields)
-		_, err := c.MonCommand(call, cephmsgr.Command{JSON: encoded})
+		_, err := c.MonCommand(call, ceph.Command{JSON: encoded})
 		return err
 	}
 	if err := blocklist(ctx, "add"); err != nil {

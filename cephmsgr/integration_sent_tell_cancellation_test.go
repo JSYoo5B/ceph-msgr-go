@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"strings"
@@ -21,18 +22,18 @@ const sentTellCancellationSelector = "^TestCephSentTellCancellationIntegration$"
 
 // sentTellVersionCommand is the read-only daemon-local command of the cell.
 // Padding makes its one local write recognizable without decoding a frame.
-func sentTellVersionCommand(padding int) Command {
-	return Command{JSON: []byte(`{"prefix":"version","format":"json"}` + strings.Repeat(" ", padding))}
+func sentTellVersionCommand(padding int) ceph.Command {
+	return ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}` + strings.Repeat(" ", padding))}
 }
 
 // sentMonVersionCommand is the read-only ordinary MON command of the cell.
-func sentMonVersionCommand(padding int) Command {
-	return Command{JSON: []byte(`{"prefix":"version","format":"json"}` + strings.Repeat(" ", padding))}
+func sentMonVersionCommand(padding int) ceph.Command {
+	return ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}` + strings.Repeat(" ", padding))}
 }
 
 // sentMgrStatCommand is the read-only ordinary MGR module command of the cell.
-func sentMgrStatCommand(padding int) Command {
-	return Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}` + strings.Repeat(" ", padding))}
+func sentMgrStatCommand(padding int) ceph.Command {
+	return ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}` + strings.Repeat(" ", padding))}
 }
 
 // A command that was completely written and whose reply never reaches the
@@ -83,28 +84,32 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 		receiver func(role string) bool
 		// command is the API's read-only command with trailing padding; marker
 		// is a string its answered output contains.
-		command func(padding int) Command
+		command func(padding int) ceph.Command
 		marker  string
-		call    func(context.Context, *Client, Command) (Result, error)
+		call    func(context.Context, *Client, ceph.Command) (ceph.Result, error)
 	}{
 		{"MonCommand", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentMonVersionCommand, "version",
-			func(ctx context.Context, c *Client, command Command) (Result, error) {
+			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonCommand(ctx, command)
 			}},
 		{"MgrCommand", func(role string) bool { return role == "mgr."+manager }, sentMgrStatCommand, "num_pg",
-			func(ctx context.Context, c *Client, command Command) (Result, error) {
+			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrCommand(ctx, command)
 			}},
 		{"MonTell", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command Command) (Result, error) { return c.MonTell(ctx, command) }},
+			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+				return c.MonTell(ctx, command)
+			}},
 		{"MonTellTo", func(role string) bool { return role == "mon."+monitor }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command Command) (Result, error) {
+			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonTellTo(ctx, monitor, command)
 			}},
 		{"MgrTell", func(role string) bool { return role == "mgr."+manager }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command Command) (Result, error) { return c.MgrTell(ctx, command) }},
+			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+				return c.MgrTell(ctx, command)
+			}},
 		{"MgrTellTo", func(role string) bool { return role == "mgr."+manager }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command Command) (Result, error) {
+			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrTellTo(ctx, manager, command)
 			}},
 	}
@@ -142,7 +147,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 				call, stop := context.WithCancel(ctx)
 				defer stop()
 				type outcome struct {
-					result Result
+					result ceph.Result
 					err    error
 				}
 				finished := make(chan outcome, 1)
@@ -197,8 +202,8 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal("ending the caller did not release the sent command", ctx.Err())
 				}
-				read := func() (Result, error) { return api.call(ctx, c, api.command(0)) }
-				answered := func(result Result, err error) bool {
+				read := func() (ceph.Result, error) { return api.call(ctx, c, api.command(0)) }
+				answered := func(result ceph.Result, err error) bool {
 					return err == nil && result.Code == 0 && strings.Contains(string(result.Data), api.marker)
 				}
 				if ending == "cancel" {

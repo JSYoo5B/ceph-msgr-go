@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -137,12 +138,12 @@ func TestCloseWaitsForMalformedReplyConnectionCleanup(t *testing.T) {
 			}
 			input := []byte{0, 255, 1, 0}
 			type commandResult struct {
-				result Result
+				result ceph.Result
 				err    error
 			}
 			called := make(chan commandResult, 1)
 			go func() {
-				result, err := call(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+				result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 				called <- commandResult{result, err}
 			}()
 			// The application caller owns Fail here, after decoding a complete

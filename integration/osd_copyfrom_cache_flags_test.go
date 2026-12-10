@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -193,7 +194,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key))); err != nil {
+	if options.Key, err = ceph.ParseKey(strings.TrimSpace(string(key))); err != nil {
 		t.Fatal(err)
 	}
 	options.Identity = plan.Clients["base"]

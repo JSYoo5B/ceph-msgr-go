@@ -87,7 +87,7 @@ func wipeCommand(t *testing.T, ctx context.Context, admin *Client, command map[s
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := admin.MonCommand(ctx, Command{JSON: encoded})
+	result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatalf("native fixture command %v: code %d %q %v", command["prefix"], result.Code, result.Message, err)
 	}
@@ -187,7 +187,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	// The service ticket TTL every MON runs with (daemon-local config get).
 	var ttl time.Duration
 	for _, member := range admin.Snapshot().Monitor.Members {
-		result, err := admin.MonTellTo(ctx, member.Name, Command{JSON: []byte(`{"prefix":"config get","var":"auth_service_ticket_ttl","format":"json"}`)})
+		result, err := admin.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"config get","var":"auth_service_ticket_ttl","format":"json"}`)})
 		var value struct {
 			TTL string `json:"auth_service_ticket_ttl"`
 		}
@@ -217,7 +217,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		defer stop()
 		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,12 +493,12 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	// epoch first, and the retained ticket is presented as soon as it does.
 	wipeAt := time.Now()
 	type wipeResult struct {
-		result Result
+		result ceph.Result
 		err    error
 	}
 	submitted := make(chan wipeResult, 1)
 	go func() {
-		result, err := admin.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"auth wipe-rotating-service-keys"}`)})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth wipe-rotating-service-keys"}`)})
 		submitted <- wipeResult{result, err}
 	}()
 	var reply *wipeResult

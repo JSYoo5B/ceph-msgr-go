@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"sync"
@@ -91,7 +92,7 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 			waiter := &countingDoneContext{Context: ctx}
 			result := make(chan error, 1)
 			go func() {
-				_, err := c.MonCommand(waiter, Command{JSON: []byte(`{"prefix":"mutation"}`)})
+				_, err := c.MonCommand(waiter, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 				result <- err
 			}()
 			clienttest.WaitFor(t, ctx, "the command waiting for MON recovery", func() bool {

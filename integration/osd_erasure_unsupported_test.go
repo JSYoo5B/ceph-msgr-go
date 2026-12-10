@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"maps"
 	"os"
 	"slices"
@@ -446,7 +447,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 // left shows a different epoch or is missing.
 func erasureOSDUpFrom(t *testing.T, ctx context.Context, c *cephmsgr.Client) map[int32]uint32 {
 	t.Helper()
-	dump, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
 		t.Fatal("authenticated osd dump", err)
 	}

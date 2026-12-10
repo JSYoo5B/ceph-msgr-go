@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	name := owned.Objects[1]
 	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 
-	quorum, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
+	quorum, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	var status struct {
 		Leader string `json:"quorum_leader_name"`
 		Map    struct {
@@ -161,7 +162,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
 		return s.Monitor.Ready && s.Monitor.Endpoint != before
 	})
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("MON command after recovery", err)
 	}
 	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m cephmsgr.MonitorMember) bool { return m.Name == status.Leader })

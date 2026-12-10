@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"net"
 	"os"
@@ -39,9 +40,9 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	token := fmt.Sprintf("%x", nonce)
 	key := "native-mon-no-replay-" + token
-	newCommand := func(prefix string) Command {
+	newCommand := func(prefix string) ceph.Command {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
-		return Command{JSON: encoded}
+		return ceph.Command{JSON: encoded}
 	}
 	initial, err := observeNativeMonOutcome(ctx, control, token, "initial")
 	if err != nil || initial.Result.Code != -2 {
@@ -116,7 +117,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
 	mutationFront := command.CommandMessage(false, fsid, []string{string(mutation.JSON)}, input).Front
-	var originalResult Result
+	var originalResult ceph.Result
 	finished := make(chan error, 1)
 	go func() { var err error; originalResult, err = c.MonCommand(ctx, mutation); finished <- err }()
 	applied := requireNativeMonValue(t, ctx, control, token, "applied", input, finished)

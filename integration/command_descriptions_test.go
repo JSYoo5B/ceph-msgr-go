@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -136,18 +137,18 @@ func TestCephCommandDescriptionsIntegration(t *testing.T) {
 	}
 	// Execute read-only commands using discovered prefixes and named arguments.
 	request, _ := json.Marshal(map[string]any{"prefix": config.Prefix, "who": "client.test", "key": "debug_ms"})
-	if result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: request}); err != nil || len(result.Data) == 0 {
+	if result, err := c.MonCommand(ctx, ceph.Command{JSON: request}); err != nil || len(result.Data) == 0 {
 		t.Fatal("discovered MON command", err)
 	}
 	request, _ = json.Marshal(map[string]any{"prefix": iostat.Prefix, "width": 80, "print_header": true})
-	if result, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: request}); err != nil || !strings.Contains(string(result.Data), "Read IOPS") {
+	if result, err := c.MgrCommand(ctx, ceph.Command{JSON: request}); err != nil || !strings.Contains(string(result.Data), "Read IOPS") {
 		t.Fatal("discovered MGR command", err)
 	}
 	manager := c.Snapshot().Manager
 	request, _ = json.Marshal(map[string]string{"prefix": "mgr fail", "who": manager.Name})
 	// Submit this fixture mutation once. A new catalog fetch is a separate read,
 	// never automatic replay of the fail command or any uncertain command.
-	if _, err := c.MonCommand(ctx, cephmsgr.Command{JSON: request}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: request}); err != nil {
 		t.Fatal("MGR replacement", err)
 	}
 	replacement := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {

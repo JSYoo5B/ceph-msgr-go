@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,8 +45,8 @@ func TestCephTellIntegration(t *testing.T) {
 		oracles[role] = version
 	}
 	c, ctx := fixtureClient(t, time.Minute)
-	versionCommand := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
-	checkVersion := func(role string, result cephmsgr.Result, err error) {
+	versionCommand := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	checkVersion := func(role string, result ceph.Result, err error) {
 		t.Helper()
 		var version tellVersion
 		if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &version) != nil || version != oracles[role] {
@@ -54,12 +55,12 @@ func TestCephTellIntegration(t *testing.T) {
 	}
 	for _, target := range []struct {
 		role string
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 	}{{"mon", c.MonTell}, {"mgr", c.MgrTell}} {
 		result, err := target.call(ctx, versionCommand)
 		checkVersion(target.role, result, err)
-		result, err = target.call(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
-		var server *cephmsgr.CommandError
+		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
+		var server *ceph.CommandError
 		var auth *cephmsgr.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
@@ -73,14 +74,14 @@ func TestCephTellIntegration(t *testing.T) {
 	type response struct {
 		role   string
 		tell   bool
-		result cephmsgr.Result
+		result ceph.Result
 		err    error
 	}
 	responses := make(chan response, 4)
 	for _, target := range []struct {
 		role string
 		tell bool
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 		json string
 	}{
 		{"mon", false, c.MonCommand, `{"prefix":"status","format":"json"}`},
@@ -89,7 +90,7 @@ func TestCephTellIntegration(t *testing.T) {
 		{"mgr", true, c.MgrTell, string(versionCommand.JSON)},
 	} {
 		go func() {
-			result, err := target.call(ctx, cephmsgr.Command{JSON: []byte(target.json)})
+			result, err := target.call(ctx, ceph.Command{JSON: []byte(target.json)})
 			responses <- response{target.role, target.tell, result, err}
 		}()
 	}
@@ -110,7 +111,7 @@ func TestCephTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readonlyOptions.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+	readonlyOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +121,9 @@ func TestCephTellIntegration(t *testing.T) {
 		t.Fatal("authenticate read-only tell client", err)
 	}
 	t.Cleanup(func() { readonly.Close() })
-	for _, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){readonly.MonTell, readonly.MgrTell} {
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){readonly.MonTell, readonly.MgrTell} {
 		result, err := call(ctx, versionCommand)
-		var server *cephmsgr.CommandError
+		var server *ceph.CommandError
 		var auth *cephmsgr.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
@@ -141,7 +142,7 @@ func TestCephTellIntegration(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MonTell, c.MgrTell} {
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
 		var unknown *cephmsgr.OutcomeUnknownError
 		if _, err := call(ctx, versionCommand); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("tell after Close lost known non-execution", err)

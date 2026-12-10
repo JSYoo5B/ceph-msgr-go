@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"slices"
@@ -382,7 +383,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 	if _, err := rand.Read(probe); err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(freshKey.value.Signature(probe), laggingKey.value.Signature(probe)) || fresh.daemon.Identity().GlobalID == lagging.daemon.Identity().GlobalID {
+	if bytes.Equal(cephx.FromKey(freshKey).Signature(probe), cephx.FromKey(laggingKey).Signature(probe)) || fresh.daemon.Identity().GlobalID == lagging.daemon.Identity().GlobalID {
 		t.Fatal("the two scoped MGR principals share a key or a GID")
 	}
 	c := &refreshCell{t: t, ctx: ctx, control: control, admin: admin, base: base, fresh: fresh, lagging: lagging}
@@ -410,7 +411,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 
 // cohort runs the phases with one retained ticket. withGeneral adds the
 // all-ones cell to the agree phase (once per run).
-func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
+func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) error {
 	t := c.t
 	label := fmt.Sprintf("cohort %d", cohort)
 	fresh, lagging := c.fresh, c.lagging
@@ -587,7 +588,7 @@ func (c *refreshCell) await(phase string, deadline time.Time, done func(fresh, l
 // the rotating secret ID x as the sealing's positive control, then under
 // the all-ones ID, sealed with the rotating secret of x and with the
 // target's own principal key.
-func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint64, freshKey Key) {
+func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint64, freshKey ceph.Key) {
 	t := c.t
 	rotating, ok := c.fresh.daemon.rotatingKey(x)
 	if !ok {
@@ -605,7 +606,7 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 	c.goGeneral(phase+" rotating-key", c.lagging, rotatingGeneral.authorizer(t))
 	c.stockGeneral(phase+" rotating-key", rotatingGeneral.authorizer(t))
 
-	c.goGeneral(phase+" own-principal-key", c.fresh, forgedTicket(t, retained, c.base.Identity, freshKey.value, generalSecretID, validity).authorizer(t))
+	c.goGeneral(phase+" own-principal-key", c.fresh, forgedTicket(t, retained, c.base.Identity, cephx.FromKey(freshKey), generalSecretID, validity).authorizer(t))
 	var entries []struct {
 		Entity string `json:"entity"`
 		Key    string `json:"key"`
@@ -614,11 +615,11 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 	if err := json.Unmarshal(wipeCommand(t, c.ctx, c.admin, map[string]any{"prefix": "auth get", "entity": entity, "format": "json"}), &entries); err != nil || len(entries) != 1 || entries[0].Entity != entity {
 		t.Fatal("native stock MGR principal", entity, err)
 	}
-	stockKey, err := ParseKey(entries[0].Key)
+	stockKey, err := ceph.ParseKey(entries[0].Key)
 	if err != nil {
 		t.Fatal("stock MGR principal key", entity, err)
 	}
-	c.stockGeneral(phase+" own-principal-key", forgedTicket(t, retained, c.base.Identity, stockKey.value, generalSecretID, validity).authorizer(t))
+	c.stockGeneral(phase+" own-principal-key", forgedTicket(t, retained, c.base.Identity, cephx.FromKey(stockKey), generalSecretID, validity).authorizer(t))
 	t.Logf("%s: a ticket sealed by the test with the rotating secret of %d is admitted under that ID by both Go acceptors and the stock MGR; under the all-ones ID it is refused by all three, and so is one sealed with the target's own principal key", phase, x)
 }
 

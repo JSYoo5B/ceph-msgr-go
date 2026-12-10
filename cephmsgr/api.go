@@ -52,6 +52,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -128,19 +129,6 @@ type OutcomeUnknownError = session.OutcomeUnknownError
 // It may also be the cause of an OutcomeUnknownError for a started command.
 type AuthenticationError = cephx.AuthenticationError
 
-// Key is an opaque CephX credential. Formatting redacts its key material.
-type Key struct{ value cephx.Key }
-
-// ParseKey decodes one base64 CephX secret, the value after "key =" in a
-// keyring, and accepts only AES and Tentacle aes256k keys. The caller selects
-// the identity and loads any keyring or configuration text.
-func ParseKey(base64Key string) (Key, error) {
-	k, err := cephx.ParseKey(base64Key)
-	return Key{value: k}, err
-}
-func (k Key) String() string   { return k.value.String() }
-func (k Key) GoString() string { return k.String() }
-
 // ConnectionMode selects the authenticated Messenger transport for every MON,
 // MGR, OSD and MDS connection, including renewal, recovery and named MON tell sessions.
 type ConnectionMode uint8
@@ -166,7 +154,7 @@ type Options struct {
 	// OSD and MDS session of the client authenticates as this identity.
 	Identity string
 	// Key is the Identity's secret from ParseKey.
-	Key Key
+	Key ceph.Key
 	// ConnectionMode defaults to SecureMode. Only this mode is offered to
 	// every peer; an unsupported or different selection fails without fallback.
 	ConnectionMode ConnectionMode
@@ -283,42 +271,6 @@ type Options struct {
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
-// Command is one raw Ceph command. The caller owns its construction and the
-// interpretation of the result. Each channel (MonCommand, MgrCommand, MonTell,
-// MgrTell, MonTellTo, MgrTellTo, OSDConnection.Command and PGCommand,
-// MDSConnection.Command) stands alone: one that works proves nothing about
-// another. A command is an unknown outcome exactly when its transmission had
-// started; an unavailable or wrong target found before that returns its
-// cause, and a daemon's refusal is a completed reply carrying the signed code
-// in a CommandError, never retried. No channel has a typed administrative
-// API, wildcard target expansion, local admin socket or HTTP module endpoint.
-type Command struct {
-	// JSON is one Ceph command object with a non-empty string prefix.
-	JSON  json.RawMessage
-	Input []byte
-}
-
-// Result is a received command reply: the binary-capable output, the status
-// string and the original server code, which is not translated to a host
-// errno. A Result returned with an OutcomeUnknownError is not a decoded reply;
-// at most it retains the raw output of a reply that could not be decoded.
-type Result struct {
-	Data    []byte
-	Message string
-	Code    int32
-}
-
-// CommandError is returned with a Result whose server code is negative. The
-// daemon replied, so the outcome is known: the command reported failure.
-type CommandError struct {
-	Code    int32
-	Message string
-}
-
-func (e *CommandError) Error() string {
-	return fmt.Sprintf("ceph: command code %d: %s", e.Code, e.Message)
-}
-
 type commandOperation uint8
 
 const (
@@ -335,7 +287,7 @@ const (
 // OutcomeUnknownError and the command is never sent again. A negative server
 // code returns *CommandError with the preserved Result. The wire message is
 // MMonCommand (type 50), answered by type 51.
-func (c *Client) MonCommand(ctx context.Context, command Command) (Result, error) {
+func (c *Client) MonCommand(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 	return c.command(ctx, command, monitorCommand, "")
 }
 
@@ -345,7 +297,7 @@ func (c *Client) MonCommand(ctx context.Context, command Command) (Result, error
 // MGR change after transmission starts reports ErrManagerChanged as the Cause
 // of an OutcomeUnknownError. The wire message is MMgrCommand (type 0x709),
 // answered by type 0x70a.
-func (c *Client) MgrCommand(ctx context.Context, command Command) (Result, error) {
+func (c *Client) MgrCommand(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 	return c.command(ctx, command, managerCommand, "")
 }
 
@@ -354,7 +306,7 @@ func (c *Client) MgrCommand(ctx context.Context, command Command) (Result, error
 // monitor by name, send to a quorum, or replay an uncertain command.
 // The server requires MON read, write and execute capabilities for tell.
 // The wire message is MCommand (type 97), answered by type 98.
-func (c *Client) MonTell(ctx context.Context, command Command) (Result, error) {
+func (c *Client) MonTell(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 	return c.command(ctx, command, monitorTell, "")
 }
 
@@ -363,14 +315,14 @@ func (c *Client) MonTell(ctx context.Context, command Command) (Result, error) {
 // require the server's allow-all MGR capability. Context cancellation ends the
 // local wait; an uncertain command is never replayed after recovery. The wire
 // message is MCommand (type 97), answered by type 98.
-func (c *Client) MgrTell(ctx context.Context, command Command) (Result, error) {
+func (c *Client) MgrTell(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 	return c.command(ctx, command, managerTell, "")
 }
 
-func (c *Client) command(ctx context.Context, raw Command, operation commandOperation, managerName string) (Result, error) {
+func (c *Client) command(ctx context.Context, raw ceph.Command, operation commandOperation, managerName string) (ceph.Result, error) {
 	mgr := operation == managerCommand || operation == managerTell
 	tell := operation == monitorTell || operation == managerTell
-	var result Result
+	var result ceph.Result
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -465,9 +417,9 @@ func (c *Client) command(ctx context.Context, raw Command, operation commandOper
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}
-	result = Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
+	result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 	if code < 0 {
-		return result, &CommandError{Code: code, Message: msg}
+		return result, &ceph.CommandError{Code: code, Message: msg}
 	}
 	return result, nil
 }

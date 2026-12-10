@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -38,10 +38,10 @@ func TestCephTellDescriptionsIntegration(t *testing.T) {
 	}
 	for _, route := range []struct {
 		name string
-		call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call func(context.Context, ceph.Command) (ceph.Result, error)
 	}{
 		{"mon-" + monName, c.MonTell},
-		{"mon-b", func(ctx context.Context, command cephmsgr.Command) (cephmsgr.Result, error) {
+		{"mon-b", func(ctx context.Context, command ceph.Command) (ceph.Result, error) {
 			return c.MonTellTo(ctx, "b", command)
 		}},
 		{"mgr", c.MgrTell},
@@ -68,7 +68,7 @@ func TestCephTellDescriptionsIntegration(t *testing.T) {
 		}
 		version := catalogDescription(t, catalog, "version")
 		request, _ := json.Marshal(map[string]string{"prefix": version.Prefix, "format": "json"})
-		result, err := route.call(ctx, cephmsgr.Command{JSON: request})
+		result, err := route.call(ctx, ceph.Command{JSON: request})
 		var output tellVersion
 		if err != nil || json.Unmarshal(result.Data, &output) != nil || output.Release != "tentacle" || !strings.HasPrefix(output.Version, "20.2.") {
 			t.Fatal(route.name, "discovered daemon version command", err)

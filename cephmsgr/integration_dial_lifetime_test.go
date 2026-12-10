@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 )
@@ -33,8 +34,8 @@ func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	defer c.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	status := Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
-	stat := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	status := ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
+	stat := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	c.core.Mu.Lock()
 	mon := c.core.Mon
 	c.core.Mu.Unlock()

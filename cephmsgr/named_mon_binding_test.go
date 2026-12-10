@@ -25,7 +25,7 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 			f.c.core.Mu.Unlock()
 			finished := make(chan error, 1)
 			go func() {
-				_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+				_, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 				finished <- err
 			}()
 			p := namedTestTarget(t, f)
@@ -66,7 +66,7 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 				t.Fatal("private session outlived its binding refusal", f.ctx.Err())
 			}
 			namedTestPrimaryHealthy(t, f)
-			if _, err := f.c.MgrCommand(f.ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+			if _, err := f.c.MgrCommand(f.ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 				t.Fatal("private binding change damaged ordinary MGR commands", err)
 			}
 			f.c.core.Mu.Lock()

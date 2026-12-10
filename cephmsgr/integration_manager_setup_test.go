@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"sync/atomic"
@@ -30,7 +31,7 @@ func (c *commandWriteProbe) Write(p []byte) (int, error) {
 //fixture:isolated runs mgr fail; balancer mode restore is unverified and may leave an explicit config entry
 func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 	observer, ctx := fixtureClient(t, time.Minute)
-	status := Command{JSON: []byte(`{"prefix":"balancer status"}`)}
+	status := ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`)}
 	result, err := observer.MgrCommand(ctx, status)
 	if err != nil {
 		t.Fatal("read initial balancer mode", err)
@@ -49,7 +50,7 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 		restore, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		encoded, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": original.Mode})
-		if _, err := observer.MgrCommand(restore, Command{JSON: encoded}); err != nil {
+		if _, err := observer.MgrCommand(restore, ceph.Command{JSON: encoded}); err != nil {
 			t.Error("restore balancer mode", err)
 		}
 	}()
@@ -89,7 +90,7 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 	mutation = append(mutation, bytes.Repeat([]byte{' '}, 40<<10)...)
 	finished := make(chan error, 1)
 	go func() {
-		_, err := c.MgrCommand(ctx, Command{JSON: mutation})
+		_, err := c.MgrCommand(ctx, ceph.Command{JSON: mutation})
 		finished <- err
 	}()
 	select {
@@ -103,7 +104,7 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 	name, id := c.core.MgrMap.Name, c.core.MgrMap.GlobalID
 	c.core.Mu.Unlock()
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
-	if _, err := observer.MonCommand(ctx, Command{JSON: encoded}); err != nil {
+	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("switch MGR while another client's setup is pending", err)
 	}
 	for {

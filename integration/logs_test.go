@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -41,7 +42,7 @@ func publishLogOnce(t *testing.T, ctx context.Context, c *cephmsgr.Client, text 
 		t.Fatal(err)
 	}
 	// A diagnostic log append is a mutation. Submit once; no uncertain retry.
-	result, err := c.MonCommand(ctx, cephmsgr.Command{JSON: command})
+	result, err := c.MonCommand(ctx, ceph.Command{JSON: command})
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only fixture log append", result.Code, err)
 	}
@@ -169,7 +170,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readonlyOptions.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(key)))
+	readonlyOptions.Key, err = ceph.ParseKey(strings.TrimSpace(string(key)))
 	if err != nil {
 		t.Fatal(err)
 	}

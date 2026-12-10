@@ -239,7 +239,7 @@ func TestBootstrapRetriesPartiallyTransmittedHandshakeFrame(t *testing.T) {
 	if err := <-peerDone; err != nil || attempts.Load() != 2 {
 		t.Fatal("partial network loss did not lead to exactly one retry", attempts.Load(), err)
 	}
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("recovered bootstrap session unusable", err)
 	}
 }

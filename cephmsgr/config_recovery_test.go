@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
@@ -73,7 +74,7 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 			logTestBarrier(t, ctx, c)
 			finished := make(chan error, 1)
 			go func() {
-				_, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
+				_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
 				finished <- err
 			}()
 			for {

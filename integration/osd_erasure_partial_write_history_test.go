@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"reflect"
 	"slices"
@@ -402,7 +403,7 @@ func startPartialWriteRun(t *testing.T, width erasureWidth, timeout time.Duratio
 	// the profile the oracle read back, and the shards that may not be
 	// primary from the pool. isa defines no chunk mapping, and the profile
 	// must not carry one, so shard i holds raw chunk i.
-	dump, err := run.client.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
+	dump, err := run.client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
 		t.Fatal("authenticated osd dump", err)
 	}

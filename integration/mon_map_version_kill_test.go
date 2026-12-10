@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -265,7 +266,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	status := func(label string) monElectionStatus {
 		t.Helper()
 		asked := time.Now()
-		result, err := client.MonTell(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
+		result, err := client.MonTell(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)})
 		var decoded monElectionStatus
 		if err != nil || json.Unmarshal(result.Data, &decoded) != nil || decoded.Name != subject {
 			t.Fatal("connected MON status", label, decoded, err)

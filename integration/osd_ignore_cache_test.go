@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -324,7 +325,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(raw)))
+		options.Key, err = ceph.ParseKey(strings.TrimSpace(string(raw)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,8 +369,8 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		if err != nil || json.Unmarshal(ping, &parsed) != nil || parsed.Status.Name != "b" || parsed.Status.Map.FSID != initial.Plan.FSID {
 			t.Fatal("private ping", err)
 		}
-		refused, err := rw.MonTellTo(ctx, "b", cephmsgr.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
-		var remote *cephmsgr.CommandError
+		refused, err := rw.MonTellTo(ctx, "b", ceph.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
+		var remote *ceph.CommandError
 		if !errors.As(err, &remote) || remote.Code != -13 || refused.Code != -13 || refused.Message != "insufficient caps" {
 			t.Fatal("scoped MON read identity lost its known Tell refusal", refused, err)
 		}
@@ -377,11 +378,11 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		// Monitor::handle_tell_command requires read, write and execute even
 		// for version. Keep the subject's read grant and use the separate
 		// opted-in admin identity for this positive daemon-local command.
-		tell, err := admin.MonTellTo(ctx, "b", cephmsgr.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
+		tell, err := admin.MonTellTo(ctx, "b", ceph.Command{JSON: json.RawMessage(`{"prefix":"version","format":"json"}`)})
 		if err != nil || tell.Code != 0 || len(tell.Data) == 0 {
 			t.Fatal("private MON tell", tell.Code, err)
 		}
-		mgr, err := rw.MgrCommand(ctx, cephmsgr.Command{JSON: json.RawMessage(`{"prefix":"pg stat","format":"json"}`)})
+		mgr, err := rw.MgrCommand(ctx, ceph.Command{JSON: json.RawMessage(`{"prefix":"pg stat","format":"json"}`)})
 		if err != nil || mgr.Code != 0 || !json.Valid(mgr.Data) {
 			t.Fatal("MGR raw read command", mgr.Code, err)
 		}

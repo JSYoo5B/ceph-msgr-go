@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"slices"
 	"testing"
@@ -142,7 +143,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	facts := erasurePoolMapFacts(t, ctx, c, created, width, optimized)
 	profiles := map[string]string{}
 	for _, name := range []string{width.profile, "default"} {
-		got, err := c.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"osd erasure-code-profile get","name":"` + name + `","format":"json"}`)})
+		got, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd erasure-code-profile get","name":"` + name + `","format":"json"}`)})
 		var profile struct {
 			Plugin string `json:"plugin"`
 		}

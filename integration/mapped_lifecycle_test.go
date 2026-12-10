@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strings"
 	"testing"
@@ -36,11 +37,11 @@ func testMappedAddressLifecycle(t *testing.T) {
 	}
 	t.Cleanup(func() { c.Close() })
 	for _, target := range []struct {
-		call   func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)
+		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
 	}{{c.MonCommand, "status"}, {c.MgrCommand, "pg stat"}} {
 		command, _ := json.Marshal(map[string]string{"prefix": target.prefix, "format": "json"})
-		result, err := target.call(ctx, cephmsgr.Command{JSON: command})
+		result, err := target.call(ctx, ceph.Command{JSON: command})
 		if err != nil || result.Code != 0 || !json.Valid(result.Data) {
 			t.Fatalf("initial mapped %s: code=%d dataBytes=%d err=%v", target.prefix, result.Code, len(result.Data), err)
 		}
@@ -121,7 +122,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": beforeTakeover.Manager.Name})
 	// Submit this mutation exactly once; never retry an uncertain outcome.
-	result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only mapped MGR fail", result.Code, err)
 	}
@@ -132,7 +133,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if replacement.Manager.Ready {
 		t.Fatal("advertised mapped replacement MGR was connected before lazy setup", replacement)
 	}
-	result, err = observer.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	result, err = observer.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	var server struct {
 		Epoch     uint32 `json:"epoch"`
 		GlobalID  uint64 `json:"active_gid"`

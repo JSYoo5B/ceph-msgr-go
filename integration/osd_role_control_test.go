@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"maps"
 	"net"
@@ -163,7 +164,7 @@ func mgrAdminCommand(t *testing.T, ctx context.Context, admin *cephmsgr.Client, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := admin.MgrCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := admin.MgrCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatalf("native MGR command %v: code %d %q %v", command["prefix"], result.Code, result.Message, err)
 	}
@@ -933,7 +934,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "auth get-or-create", "entity": entity, "caps": osdCaps("allow r"), "format": "json"}), &keyring); err != nil || len(keyring) != 1 {
 		t.Fatal("OSD credential", err)
 	}
-	key, err := cephmsgr.ParseKey(keyring[0].Key)
+	key, err := ceph.ParseKey(keyring[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -981,7 +982,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	backListener, back := bind("heartbeat back")
 	frontListener, front := bind("heartbeat front")
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
-	daemonOptions := func(entity string, key cephmsgr.Key, public cephmsgr.OSDAddress) cephmsgr.OSDDaemonOptions {
+	daemonOptions := func(entity string, key ceph.Key, public cephmsgr.OSDAddress) cephmsgr.OSDDaemonOptions {
 		return cephmsgr.OSDDaemonOptions{
 			Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []cephmsgr.OSDAddress{public},
@@ -1266,7 +1267,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	networkDeadline := time.Now().Add(2 * time.Minute)
 	for {
-		result, err := osd0.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"dump_osd_network","value":0,"format":"json"}`)})
+		result, err := osd0.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"dump_osd_network","value":0,"format":"json"}`)})
 		if err != nil || result.Code != 0 {
 			t.Fatalf("osd.0 dump_osd_network: code %d %q %v", result.Code, result.Message, err)
 		}
@@ -1621,7 +1622,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal("credential of", ghostEntity, err)
 	}
 	defer removeGhost()
-	ghostKey, err := cephmsgr.ParseKey(keyring[0].Key)
+	ghostKey, err := ceph.ParseKey(keyring[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1747,7 +1748,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	purge()
 	for _, name := range []string{entity, ghostEntity} {
-		result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"auth get","entity":"` + name + `"}`)})
+		result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"auth get","entity":"` + name + `"}`)})
 		// MonCommand returns a nonzero code also as its error; the key must
 		// be gone (ENOENT).
 		if result.Code != -2 {

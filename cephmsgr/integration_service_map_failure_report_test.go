@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -458,7 +459,7 @@ func serviceFailureReportRestartManagers(ctx context.Context, c *Client, control
 		return errors.Join(errs...)
 	}
 	for {
-		result, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+		result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 		if err == nil {
 			var state struct {
 				Available  bool   `json:"available"`

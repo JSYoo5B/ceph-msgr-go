@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -54,7 +55,10 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 	call, stop := context.WithCancel(ctx)
 	defer stop()
 	finished := make(chan error, 1)
-	go func() { _, err := c.MonCommand(call, Command{JSON: []byte(`{"prefix":"block"}`)}); finished <- err }()
+	go func() {
+		_, err := c.MonCommand(call, ceph.Command{JSON: []byte(`{"prefix":"block"}`)})
+		finished <- err
+	}()
 	select {
 	case <-blocked:
 	case <-ctx.Done():

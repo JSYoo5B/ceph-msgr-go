@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"slices"
@@ -30,7 +31,7 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	command := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
+	command := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
@@ -63,7 +64,7 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 		t.Fatal("old MGR was not terminated for silence", old.Err())
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
-	if _, err := c.MonCommand(ctx, Command{JSON: encoded}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("fail paused MGR through native MON command", err)
 	}
 	for {
@@ -121,7 +122,7 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
+	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("establish MGR before MON pause", err)
 	}
 	c.core.Mu.Lock()
@@ -153,7 +154,7 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	if _, err := lease.Pause(ctx); err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+	_, err = c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, ErrKeepaliveTimeout) || !errors.As(err, &unknown) {
 		t.Fatal("paused MON lost its uncertain liveness result", err)

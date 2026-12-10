@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -54,7 +55,7 @@ func TestCephReadinessIntegration(t *testing.T) {
 	// A separate administrator causes the actual active MGR takeover.
 	observer, _ := fixtureClient(t, time.Minute)
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": renewed.Manager.Name})
-	if _, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded}); err != nil {
+	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("fail active MGR", err)
 	}
 	replacement := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {

@@ -793,7 +793,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		r, err := m.Command(ctx, Command{JSON: []byte(`{"prefix":"session ls"}`), Input: []byte("in")})
+		r, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"session ls"}`), Input: []byte("in")})
 		done <- result{r, err}
 	}()
 	in = nextClient(t, s)

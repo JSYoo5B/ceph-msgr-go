@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,8 +52,8 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 		t.Fatal("authenticate tell recovery client", err)
 	}
 	fault.cleanupAfterClientClose(t, c)
-	versionCommand := cephmsgr.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
-	checkTell := func(role string, call func(context.Context, cephmsgr.Command) (cephmsgr.Result, error)) {
+	versionCommand := ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}
+	checkTell := func(role string, call func(context.Context, ceph.Command) (ceph.Result, error)) {
 		t.Helper()
 		result, err := call(ctx, versionCommand)
 		var version tellVersion
@@ -128,7 +129,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": before.Manager.Name})
 	// The observer submits this mutation exactly once; never replay it.
-	result, err := observer.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only tell recovery MGR fail", result.Code, err)
 	}
@@ -139,7 +140,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	if replacement.Manager.Ready {
 		t.Fatal("advertised replacement MGR was connected before lazy preparation", replacement)
 	}
-	result, err = observer.MonCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
+	result, err = observer.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	var server struct {
 		Epoch     uint32 `json:"epoch"`
 		GlobalID  uint64 `json:"active_gid"`
@@ -179,7 +180,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	}
 	closedWait, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
-	for _, call := range []func(context.Context, cephmsgr.Command) (cephmsgr.Result, error){c.MonTell, c.MgrTell} {
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
 		var unknown *cephmsgr.OutcomeUnknownError
 		if _, err := call(closedWait, versionCommand); !errors.Is(err, cephmsgr.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("tell after recovered Close lost known non-execution", err)

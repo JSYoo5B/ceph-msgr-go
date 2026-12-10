@@ -27,7 +27,7 @@ type mdsCommandOutcome struct {
 func mdsStartCommand(m *MDSConnection, ctx context.Context) <-chan mdsCommandOutcome {
 	done := make(chan mdsCommandOutcome, 1)
 	go func() {
-		r, e := m.Command(ctx, Command{JSON: []byte(`{"prefix":"raw test"}`), Input: []byte{0, 255}})
+		r, e := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"raw test"}`), Input: []byte{0, 255}})
 		done <- mdsCommandOutcome{r, e}
 	}()
 	return done
@@ -137,7 +137,7 @@ func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 	c, m, peer, ctx, dials := mdsTestOpen(t)
 	c.options.MaxFrameSize = 1024
-	for _, command := range []Command{{JSON: []byte(`null`)}, {JSON: []byte(`[]`)}, {JSON: []byte(`{"prefix":7}`)}, {JSON: []byte(`{"prefix":" "}`)}, {JSON: []byte(`{"prefix":"x"}`), Input: make([]byte, 1024)}} {
+	for _, command := range []ceph.Command{{JSON: []byte(`null`)}, {JSON: []byte(`[]`)}, {JSON: []byte(`{"prefix":7}`)}, {JSON: []byte(`{"prefix":" "}`)}, {JSON: []byte(`{"prefix":"x"}`), Input: make([]byte, 1024)}} {
 		result, err := m.Command(ctx, command)
 		if err == nil || result.Submission != (MDSCommandSubmission{}) || c.mdsConns().next.Load() != 0 {
 			t.Fatal("invalid command reached admission", result, err)
@@ -145,7 +145,7 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if r, e := m.Command(canceled, Command{}); !errors.Is(e, context.Canceled) || r.Submission != (MDSCommandSubmission{}) {
+	if r, e := m.Command(canceled, ceph.Command{}); !errors.Is(e, context.Canceled) || r.Submission != (MDSCommandSubmission{}) {
 		t.Fatal(r, e)
 	}
 	c.core.Calls = make(chan struct{}, 1)
@@ -167,7 +167,7 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 		t.Fatal("Close lost sent outcome", got.err)
 	}
 	mdsCheckSubmission(t, m, sent, got.result)
-	if r, e := m.Command(ctx, Command{Input: make([]byte, 1024)}); !errors.Is(e, ErrClosed) || r.Submission != (MDSCommandSubmission{}) {
+	if r, e := m.Command(ctx, ceph.Command{Input: make([]byte, 1024)}); !errors.Is(e, ErrClosed) || r.Submission != (MDSCommandSubmission{}) {
 		t.Fatal("closed MDS command processed input", r, e)
 	}
 	if dials.Load() != 1 {
@@ -222,7 +222,7 @@ func TestMDSTerminalLossNeverReconnectsOrReplays(t *testing.T) {
 	if _, err := c.OpenMDS(ctx, m.target); err == nil {
 		t.Fatal("terminal cached MDS handle reopened")
 	}
-	if _, err := m.Command(ctx, Command{JSON: []byte(`{"prefix":"version"}`)}); err == nil {
+	if _, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err == nil {
 		t.Fatal("terminal handle accepted command")
 	}
 	if dials.Load() != 1 {
@@ -371,7 +371,7 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 	}
 	peer := mdsNextPeer(t, ctx, peers)
 	c.mdsConns().next.Store(math.MaxUint64)
-	result, err := m.Command(ctx, Command{JSON: []byte(`{"prefix":"version"}`)})
+	result, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 	var unknown *OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) || result.Submission.Transaction != 0 {
 		t.Fatal("TID exhaustion not a known unsent outcome", result, err)

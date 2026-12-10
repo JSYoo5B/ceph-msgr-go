@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -33,9 +34,9 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	input := bytes.Repeat([]byte{0, 255, 13, 10}, 10<<10)
 	marker := fmt.Sprintf("native-stream-marker-%d", time.Now().UnixNano())
 	mutation := marker + "-canceled"
-	command := func(prefix, key string) cephmsgr.Command {
+	command := func(prefix, key string) ceph.Command {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
-		return cephmsgr.Command{JSON: encoded}
+		return ceph.Command{JSON: encoded}
 	}
 	if !mgr {
 		seed := command("config-key set", marker)
@@ -74,7 +75,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	}
 	defer c.Close()
 	call, warm := c.MonCommand, c.WaitMonReady
-	query := cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
+	query := ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
 	if mgr {
 		call, warm = c.MgrCommand, c.WaitMgrReady
 		query.JSON = []byte(`{"prefix":"pg stat","format":"json"}`)
@@ -123,7 +124,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	}
 	if !mgr {
 		result, err := observer.MonCommand(ctx, command("config-key get", mutation))
-		var missing *cephmsgr.CommandError
+		var missing *ceph.CommandError
 		if !errors.As(err, &missing) || missing.Code != -2 || result.Code != -2 {
 			t.Fatal("incomplete frame already applied the mutation", err)
 		}
@@ -191,7 +192,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 				}
 				break
 			}
-			var missing *cephmsgr.CommandError
+			var missing *ceph.CommandError
 			if !errors.As(err, &missing) || missing.Code != -2 {
 				t.Fatal("independent canceled mutation query", err)
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"log"
 	"os"
 	"time"
@@ -15,9 +16,9 @@ import (
 // returns. Only a received reply establishes the result. An uncertain outcome
 // must be resolved by reading cluster state, never by sending the mutation
 // again because a local wait ended.
-func mutationOutcome(result cephmsgr.Result, err error) string {
+func mutationOutcome(result ceph.Result, err error) string {
 	var unknown *cephmsgr.OutcomeUnknownError
-	var rejected *cephmsgr.CommandError
+	var rejected *ceph.CommandError
 	switch {
 	case err == nil:
 		return fmt.Sprintf("applied: code %d", result.Code)
@@ -37,15 +38,15 @@ func mutationOutcome(result cephmsgr.Result, err error) string {
 // while its call stays pending; see the package overview.)
 func ExampleOutcomeUnknownError() {
 	timedOut := &cephmsgr.OutcomeUnknownError{Cause: context.DeadlineExceeded}
-	fmt.Println(mutationOutcome(cephmsgr.Result{}, timedOut))
+	fmt.Println(mutationOutcome(ceph.Result{}, timedOut))
 	fmt.Println(errors.Is(timedOut, context.DeadlineExceeded))
 
 	closed := fmt.Errorf("create pool: %w", &cephmsgr.OutcomeUnknownError{Cause: cephmsgr.ErrClosed})
-	fmt.Println(mutationOutcome(cephmsgr.Result{}, closed))
+	fmt.Println(mutationOutcome(ceph.Result{}, closed))
 
-	rejected := &cephmsgr.CommandError{Code: -17, Message: "pool 'example' already exists"}
-	fmt.Println(mutationOutcome(cephmsgr.Result{Code: -17}, rejected))
-	fmt.Println(mutationOutcome(cephmsgr.Result{}, nil))
+	rejected := &ceph.CommandError{Code: -17, Message: "pool 'example' already exists"}
+	fmt.Println(mutationOutcome(ceph.Result{Code: -17}, rejected))
+	fmt.Println(mutationOutcome(ceph.Result{}, nil))
 	// Output:
 	// unknown (context deadline exceeded): read cluster state before deciding to retry
 	// true
@@ -58,7 +59,7 @@ func ExampleOutcomeUnknownError() {
 // each command context bounds only its own wait. This example needs a
 // reachable cluster, so it is compiled but not run.
 func Example() {
-	key, err := cephmsgr.ParseKey(os.Getenv("CEPH_CLIENT_KEY"))
+	key, err := ceph.ParseKey(os.Getenv("CEPH_CLIENT_KEY"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -76,14 +77,14 @@ func Example() {
 
 	call, cancelCall := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelCall()
-	result, err := client.MonCommand(call, cephmsgr.Command{JSON: []byte(`{"prefix":"osd pool create","pool":"example"}`)})
+	result, err := client.MonCommand(call, ceph.Command{JSON: []byte(`{"prefix":"osd pool create","pool":"example"}`)})
 	fmt.Println(mutationOutcome(result, err))
 	var unknown *cephmsgr.OutcomeUnknownError
 	if errors.As(err, &unknown) {
 		// Verify with a read instead of resending the creation.
 		verify, cancelVerify := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelVerify()
-		pools, err := client.MonCommand(verify, cephmsgr.Command{JSON: []byte(`{"prefix":"osd pool ls","format":"json"}`)})
+		pools, err := client.MonCommand(verify, ceph.Command{JSON: []byte(`{"prefix":"osd pool ls","format":"json"}`)})
 		if err != nil {
 			log.Fatal(err)
 		}

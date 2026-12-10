@@ -136,7 +136,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 			case <-ctx.Done():
 				t.Fatal("auth-epoch notification did not wake ticket renewal", ctx.Err())
 			}
-			if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+			if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 				t.Fatal("ticket invalidation interrupted the healthy MON", err)
 			}
 			if established {
@@ -150,7 +150,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				}
 			} else {
 				wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-				_, err := c.MgrCommand(wait, Command{JSON: []byte(`{"prefix":"status"}`)})
+				_, err := c.MgrCommand(wait, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 				cancel()
 				var unknown *OutcomeUnknownError
 				if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || fixture.mgrDials.Load() != 0 {
@@ -169,7 +169,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				t.Fatal("tickets minted before the key refresh barrier were published")
 			}
 			input := []byte{0, 255, 1}
-			if result, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`), Input: input}); err != nil || !bytes.Equal(result.Data, input) {
+			if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input}); err != nil || !bytes.Equal(result.Data, input) {
 				t.Fatal("renewed epoch could not serve a new raw MGR command", result, err)
 			}
 			if established {

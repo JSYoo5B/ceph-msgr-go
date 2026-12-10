@@ -1616,9 +1616,9 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		defer monAdmin.Close()
 		const entity = "client.ceph-msgr-ranks-commands"
-		mon := func(call context.Context, fields map[string]any) cephmsgr.Result {
+		mon := func(call context.Context, fields map[string]any) ceph.Result {
 			encoded, _ := json.Marshal(fields)
-			result, err := monAdmin.MonCommand(call, cephmsgr.Command{JSON: encoded})
+			result, err := monAdmin.MonCommand(call, ceph.Command{JSON: encoded})
 			if err != nil {
 				t.Fatal(fields["prefix"], err)
 			}
@@ -1635,7 +1635,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			t.Fatal("auth get-or-create output", err)
 		}
 		options := integrationOptions(t)
-		if options.Key, err = cephmsgr.ParseKey(keys[0].Key); err != nil {
+		if options.Key, err = ceph.ParseKey(keys[0].Key); err != nil {
 			t.Fatal(err)
 		}
 		options.Identity = entity
@@ -1654,7 +1654,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal("open the rank target for a command", tc.rank, err)
 			}
-			result, err := conn.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
+			result, err := conn.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 			var status struct {
 				Whoami int32  `json:"whoami"`
 				ID     uint64 `json:"id"`

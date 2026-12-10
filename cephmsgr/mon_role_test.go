@@ -23,7 +23,7 @@ import (
 // identity, refusal records and send outcomes, not interoperability with
 // stock daemons, which the native MON-role tests cover.
 
-func monTestKey(t *testing.T, kind uint16, fill byte) Key {
+func monTestKey(t *testing.T, kind uint16, fill byte) ceph.Key {
 	t.Helper()
 	n := 16
 	if kind == cephx.AES256K {
@@ -35,7 +35,7 @@ func monTestKey(t *testing.T, kind uint16, fill byte) Key {
 	e.U32(0)
 	e.U16(uint16(n))
 	e.Raw(bytes.Repeat([]byte{fill}, n))
-	k, err := ParseKey(base64.StdEncoding.EncodeToString(e.Data))
+	k, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(e.Data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func monTestKey(t *testing.T, kind uint16, fill byte) Key {
 // fixedKeyServer knows client.admin and the AUTH and MON service secrets.
 type fixedKeyServer struct {
 	mu     sync.Mutex
-	admin  Key
+	admin  ceph.Key
 	auth   MonServiceSecret
 	mon    MonServiceSecret
 	nextID uint64
@@ -76,7 +76,7 @@ func (k *fixedKeyServer) ServiceSecret(service uint32) (MonServiceSecret, bool) 
 	}
 	return MonServiceSecret{}, false
 }
-func (k *fixedKeyServer) ServiceSecretByID(service uint32, id uint64) (Key, bool) {
+func (k *fixedKeyServer) ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool) {
 	s, ok := k.ServiceSecret(service)
 	return s.Secret, ok && s.ID == id
 }
@@ -93,13 +93,13 @@ type monRoleFixture struct {
 	addr     ManagerAddress
 }
 
-func newMonRoleFixture(t *testing.T, rank uint64, secret Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error) *monRoleFixture {
+func newMonRoleFixture(t *testing.T, rank uint64, secret ceph.Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error) *monRoleFixture {
 	t.Helper()
 	return newMonRoleFixtureWith(t, rank, secret, keys, authorize, nil)
 }
 
 // newMonRoleFixtureWith lets adjust change the endpoint options.
-func newMonRoleFixtureWith(t *testing.T, rank uint64, secret Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error, adjust func(*MonEndpointOptions)) *monRoleFixture {
+func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys MonKeyServer, authorize func(context.Context, MonPeerIdentity) error, adjust func(*MonEndpointOptions)) *monRoleFixture {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -108,7 +108,7 @@ func newMonRoleFixtureWith(t *testing.T, rank uint64, secret Key, keys MonKeySer
 	addr := ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
 	options := MonEndpointOptions{
 		Rank: rank, Addresses: []ManagerAddress{addr}, ConnectionMode: SecureMode,
-		MonSecret: func() (Key, bool) { return secret, true }, MonPeerCaps: MonPeerCaps{AllowAll: true},
+		MonSecret: func() (ceph.Key, bool) { return secret, true }, MonPeerCaps: MonPeerCaps{AllowAll: true},
 		KeyServer: keys, Authorize: authorize, HandshakeTimeout: 5 * time.Second,
 	}
 	if adjust != nil {
@@ -144,7 +144,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x21), TTL: time.Hour},
 		mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x22), TTL: time.Hour}}
 	f := newMonRoleFixture(t, 2, monTestKey(t, cephx.AES256K, 0x31), keys, admitMonPeer)
-	client, err := cephx.NewClient("client.admin", adminKey.value, 0)
+	client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	adminKey := monTestKey(t, cephx.AES, 0x12)
 	keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES, 0x21), TTL: time.Hour}}
 	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES, 0x31), keys, nil)
-	wrong, _ := cephx.NewClient("client.admin", monTestKey(t, cephx.AES, 0x13).value, 0)
+	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
 	_, err := session.Handshake(context.Background(), conn, target, 1, 0, session.MonAuth{Client: wrong}, session.SecureMode, 1<<20, 5*time.Second)
@@ -204,7 +204,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 		t.Fatalf("record %+v %v", r, err)
 	}
 	// No Authorize hook: an authenticated client is refused.
-	right, _ := cephx.NewClient("client.admin", adminKey.value, 0)
+	right, _ := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	conn, _ = net.Dial("tcp", f.addr.Endpoint.String())
 	if _, err := session.Handshake(context.Background(), conn, target, 1, 0, session.MonAuth{Client: right}, session.SecureMode, 1<<20, 5*time.Second); err == nil {
 		t.Fatal("unauthorized client admitted")

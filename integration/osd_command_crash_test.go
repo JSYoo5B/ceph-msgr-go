@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"strconv"
 	"strings"
@@ -45,9 +46,9 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	version := cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}
+	version := ceph.Command{JSON: []byte(`{"prefix":"version"}`)}
 	pg := cephmsgr.OSDCommandPG{Pool: uint64(base.Pool), Seed: base.PG, Primary: base.ID, MapEpoch: base.Epoch}
-	query := cephmsgr.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"query","pgid":%q}`, base.PGID))}
+	query := ceph.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"query","pgid":%q}`, base.PGID))}
 	forms := []string{"Command", "PGCommand"}
 	call := func(ctx context.Context, o *cephmsgr.OSDConnection, form string) (cephmsgr.OSDCommandResult, error) {
 		if form == "PGCommand" {
@@ -61,9 +62,9 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	padded := func(ctx context.Context, o *cephmsgr.OSDConnection, form string) (cephmsgr.OSDCommandResult, error) {
 		padding := strings.Repeat(" ", 8<<10)
 		if form == "PGCommand" {
-			return o.PGCommand(ctx, pg, cephmsgr.Command{JSON: append(append([]byte(nil), query.JSON...), padding...)})
+			return o.PGCommand(ctx, pg, ceph.Command{JSON: append(append([]byte(nil), query.JSON...), padding...)})
 		}
-		return o.Command(ctx, cephmsgr.Command{JSON: append(append([]byte(nil), version.JSON...), padding...)})
+		return o.Command(ctx, ceph.Command{JSON: append(append([]byte(nil), version.JSON...), padding...)})
 	}
 	o := mutationConnection(t, c, ctx, base)
 	first, err := o.Command(ctx, version)
@@ -270,10 +271,10 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		// growth). 4 KiB blocks are bounded by osd_bench_small_size_max_iops
 		// (100 by default, 12 MiB per bench). The limit is raised in the
 		// target daemon's runtime configuration only; the restart drops it.
-		if r, err := o.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"config set","var":"osd_bench_small_size_max_iops","val":["100000"]}`)}); err != nil || r.Code != 0 {
+		if r, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"config set","var":"osd_bench_small_size_max_iops","val":["100000"]}`)}); err != nil || r.Code != 0 {
 			t.Fatal("raise the bench limit", err)
 		}
-		bench := cephmsgr.Command{JSON: []byte(`{"prefix":"bench","count":1073741824,"size":4096,"object_size":4194304,"object_num":1}`)}
+		bench := ceph.Command{JSON: []byte(`{"prefix":"bench","count":1073741824,"size":4096,"object_size":4194304,"object_num":1}`)}
 		type outcome struct {
 			result cephmsgr.OSDCommandResult
 			err    error
@@ -308,7 +309,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		}()
 		r := <-done
 		var unknown *cephmsgr.OutcomeUnknownError
-		var refused *cephmsgr.CommandError
+		var refused *ceph.CommandError
 		switch {
 		case errors.As(r.err, &unknown) && r.result.Code == 0 && len(r.result.Data) == 0 && r.result.Submission.Transaction != 0:
 			t.Logf("%s: bench in flight for %s ended unknown (transaction %d): %v", action, time.Since(started).Round(time.Millisecond), r.result.Submission.Transaction, r.err)
@@ -321,7 +322,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		fresh := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true}).Placement
 		current = adoptMutationPlacement(t, current, fresh)
 		n := mutationConnection(t, c, ctx, current)
-		if again, err := n.Command(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Code != 0 {
+		if again, err := n.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Code != 0 {
 			t.Fatal(action, "command on a new connection after restart", err)
 		}
 		n.Close()

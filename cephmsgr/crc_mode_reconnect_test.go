@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"strings"
@@ -48,8 +49,8 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	status := Command{JSON: []byte(`{"prefix":"status"}`)}
-	for name, call := range map[string]func(context.Context, Command) (Result, error){
+	status := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
+	for name, call := range map[string]func(context.Context, ceph.Command) (ceph.Result, error){
 		"MonCommand": c.MonCommand, "MgrCommand": c.MgrCommand, "MonTell": c.MonTell, "MgrTell": c.MgrTell,
 	} {
 		if _, err := call(ctx, status); err != nil {
@@ -77,7 +78,7 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 			t.Fatal("CRC-mode MON session was not reestablished", ctx.Err())
 		}
 	}
-	for name, call := range map[string]func(context.Context, Command) (Result, error){
+	for name, call := range map[string]func(context.Context, ceph.Command) (ceph.Result, error){
 		"MonCommand": c.MonCommand, "MgrCommand": c.MgrCommand,
 	} {
 		if _, err := call(ctx, status); err != nil {

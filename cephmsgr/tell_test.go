@@ -70,7 +70,7 @@ func nextTellRequest(t *testing.T, ctx context.Context, f *tellFixture) tellRequ
 	}
 }
 
-func tellCalls(c *Client, mgr bool) (func(context.Context, Command) (Result, error), func(context.Context, Command) (Result, error), uint8, uint16) {
+func tellCalls(c *Client, mgr bool) (func(context.Context, ceph.Command) (ceph.Result, error), func(context.Context, ceph.Command) (ceph.Result, error), uint8, uint16) {
 	if mgr {
 		return c.MgrTell, c.MgrCommand, 16, ceph.MgrCommandMessage
 	}
@@ -97,7 +97,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 			input := []byte{0, 255, 1, 0}
 			seen := make(map[uint64]bool)
 			for _, operation := range []struct {
-				call func(context.Context, Command) (Result, error)
+				call func(context.Context, ceph.Command) (ceph.Result, error)
 				typ  uint16
 				json []byte
 				code int32
@@ -105,8 +105,8 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 				{tell, 97, []byte(" \n{\"prefix\":\"version\"}\t"), 0},
 				{tell, 97, []byte(`{"prefix":"deny"}`), -13},
 				{normal, normalType, []byte(`{"prefix":"status"}`), 0}} {
-				result, err := operation.call(ctx, Command{JSON: operation.json, Input: input})
-				var commandError *CommandError
+				result, err := operation.call(ctx, ceph.Command{JSON: operation.json, Input: input})
+				var commandError *ceph.CommandError
 				var auth *AuthenticationError
 				var unknown *OutcomeUnknownError
 				if result.Code != operation.code || result.Message != "status text" || !bytes.Equal(result.Data, input) || errors.As(err, &auth) || errors.As(err, &unknown) {
@@ -173,9 +173,9 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				defer c.Close()
 				tell, normal, _, _ := tellCalls(c, mgr)
 				input := []byte{0, 255, 1, 0}
-				result, err := tell(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+				result, err := tell(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 				var unknown *OutcomeUnknownError
-				var server *CommandError
+				var server *ceph.CommandError
 				cause := error(io.ErrUnexpectedEOF)
 				if malformed == "compatibility" {
 					cause = wire.ErrVersion
@@ -183,7 +183,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, cause) || errors.As(err, &server) || !bytes.Equal(result.Data, input) {
 					t.Fatal("invalid tell reply lost raw data or unknown outcome", result, err)
 				}
-				if result, err := normal(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || result.Code != 0 {
+				if result, err := normal(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || result.Code != 0 {
 					t.Fatal("new normal command did not recover after tell failure", result, err)
 				}
 				if f.calls.Load() != 2 || c.Snapshot().AuthRejection != nil {
@@ -224,19 +224,25 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			tell, normal, _, _ := tellCalls(c, mgr)
 			before, stopBefore := context.WithCancel(ctx)
 			stopBefore()
-			if _, err := tell(before, Command{}); !errors.Is(err, context.Canceled) || f.calls.Load() != 0 {
+			if _, err := tell(before, ceph.Command{}); !errors.Is(err, context.Canceled) || f.calls.Load() != 0 {
 				t.Fatal("already canceled tell reached validation or wire", err, f.calls.Load())
 			}
 			first, stopFirst := context.WithCancel(ctx)
 			defer stopFirst()
 			finished := make(chan error, 1)
-			go func() { _, err := tell(first, Command{JSON: []byte(`{"prefix":"block mutation"}`)}); finished <- err }()
+			go func() {
+				_, err := tell(first, ceph.Command{JSON: []byte(`{"prefix":"block mutation"}`)})
+				finished <- err
+			}()
 			nextTellRequest(t, ctx, f) // Daemon received the started mutation.
 			waiting, stopWaiting := context.WithCancel(ctx)
 			defer stopWaiting()
 			waiter := &tellWaitingContext{Context: waiting, waiting: make(chan struct{})}
 			queued := make(chan error, 1)
-			go func() { _, err := tell(waiter, Command{JSON: []byte(`{"prefix":"queued mutation"}`)}); queued <- err }()
+			go func() {
+				_, err := tell(waiter, ceph.Command{JSON: []byte(`{"prefix":"queued mutation"}`)})
+				queued <- err
+			}()
 			select {
 			case <-waiter.waiting:
 			case <-ctx.Done():
@@ -251,12 +257,12 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			if err := admissionResult(t, ctx, finished); !errors.Is(err, context.Canceled) || !errors.As(err, &unknown) {
 				t.Fatal("started tell lost its cancellation/unknown outcome", err)
 			}
-			if _, err := normal(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+			if _, err := normal(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 				t.Fatal("tell cancellation disrupted the shared connection", err)
 			}
 			nextTellRequest(t, ctx, f)
 			closing := make(chan error, 1)
-			go func() { _, err := tell(ctx, Command{JSON: []byte(`{"prefix":"block close"}`)}); closing <- err }()
+			go func() { _, err := tell(ctx, ceph.Command{JSON: []byte(`{"prefix":"block close"}`)}); closing <- err }()
 			nextTellRequest(t, ctx, f)
 			if err := c.Close(); err != nil {
 				t.Fatal(err)
@@ -264,7 +270,7 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			if err := admissionResult(t, ctx, closing); !errors.Is(err, ErrClosed) || !errors.As(err, &unknown) || f.calls.Load() != 3 {
 				t.Fatal("Close lost the started tell outcome or replayed it", err, f.calls.Load())
 			}
-			if _, err := tell(ctx, Command{}); !errors.Is(err, ErrClosed) {
+			if _, err := tell(ctx, ceph.Command{}); !errors.Is(err, ErrClosed) {
 				t.Fatal("closed tell validated input before known local rejection", err)
 			}
 			state := c.Snapshot()
@@ -289,10 +295,10 @@ func TestTellRejectsZeroFSIDBeforeDialOrWireAdmission(t *testing.T) {
 	c.core.Mu.Lock()
 	c.core.FSID = [16]byte{}
 	c.core.Mu.Unlock()
-	for _, call := range []func(context.Context, Command) (Result, error){c.MonTell, c.MgrTell} {
-		result, err := call(ctx, Command{JSON: []byte(`{"prefix":"version"}`)})
+	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonTell, c.MgrTell} {
+		result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		var unknown *OutcomeUnknownError
-		var server *CommandError
+		var server *ceph.CommandError
 		var auth *AuthenticationError
 		if err == nil || !strings.Contains(err.Error(), "authenticated cluster FSID") || errors.As(err, &unknown) || errors.As(err, &server) || errors.As(err, &auth) || len(result.Data) != 0 || f.calls.Load() != 0 || f.monDial.Load() != 1 || f.mgrDial.Load() != 0 {
 			t.Fatal("zero-FSID tell was sent or confused with a remote outcome", result, err, f.calls.Load(), f.monDial.Load(), f.mgrDial.Load())

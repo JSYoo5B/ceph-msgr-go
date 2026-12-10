@@ -249,7 +249,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 		t.Fatal("backoff blocked event reception", notification, err)
 	}
 	commands := make(chan error, 1)
-	go func() { _, err := o.Command(ctx, Command{JSON: []byte(`{"prefix":"version"}`)}); commands <- err }()
+	go func() { _, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); commands <- err }()
 	command := peer.next(t)
 	if command.Type != ceph.TellCommandMessage {
 		t.Fatal("backoff blocked or changed a command", command.Type)

@@ -23,7 +23,7 @@ import (
 func TestNamedMonitorExactNameAndUnusableAddressesDoNotFallback(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
 	for _, name := range []string{"unknown", "mon.b", "1", "*", " b", "b ", "B", ""} {
-		_, err := f.c.MonTellTo(f.ctx, name, Command{JSON: []byte(`{"prefix":"version"}`)})
+		_, err := f.c.MonTellTo(f.ctx, name, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		namedTestKnown(t, err)
 		if !errors.Is(err, ErrMonitorNotFound) || f.namedDials.Load() != 0 || f.monDials.Load() != 1 {
 			t.Fatal("name was normalized or routed to another monitor", name, err)
@@ -37,7 +37,7 @@ func TestNamedMonitorExactNameAndUnusableAddressesDoNotFallback(t *testing.T) {
 	} {
 		t.Run("no usable v2", func(t *testing.T) {
 			f := namedTestFixtureFor(t, namedTestAddressB(), func(_ *Options, members []namedTestMember) { members[1].addresses = addresses }, nil)
-			_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"version"}`)})
+			_, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 			namedTestKnown(t, err)
 			if f.namedDials.Load() != 0 || f.monDials.Load() != 1 {
 				t.Fatal("unusable named target silently used another MON", err)
@@ -86,7 +86,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 			if failure == "missing" {
 				operation, stop = context.WithTimeout(f.ctx, 300*time.Millisecond)
 			}
-			_, err := f.c.MonTellTo(operation, "b", Command{JSON: []byte(`{"prefix":"mutation"}`)})
+			_, err := f.c.MonTellTo(operation, "b", ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 			stop()
 			namedTestKnown(t, err)
 			want := error(ErrMonitorTargetChanged)
@@ -123,7 +123,7 @@ func TestNamedMonitorWireTargetRetainsAddressFamilyScopeAndFlow(t *testing.T) {
 	} {
 		t.Run(address.Endpoint.String(), func(t *testing.T) {
 			f := namedTestFixtureFor(t, address, nil, nil)
-			if _, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil {
+			if _, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil {
 				t.Fatal("exact independent SERVER_IDENT address was rejected", address, err)
 			}
 			p := namedTestTarget(t, f)
@@ -142,14 +142,17 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 	defer cancelHeld()
 	first := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonCommand(held, Command{JSON: []byte(`{"prefix":"hold primary mutation"}`)})
+		_, err := f.c.MonCommand(held, ceph.Command{JSON: []byte(`{"prefix":"hold primary mutation"}`)})
 		first <- err
 	}()
 	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	queued, cancelQueued := context.WithCancel(f.ctx)
 	waiter := &tellWaitingContext{Context: queued, waiting: make(chan struct{})}
 	second := make(chan error, 1)
-	go func() { _, err := f.c.MonTellTo(waiter, "b", Command{JSON: []byte(`invalid JSON`)}); second <- err }()
+	go func() {
+		_, err := f.c.MonTellTo(waiter, "b", ceph.Command{JSON: []byte(`invalid JSON`)})
+		second <- err
+	}()
 	select {
 	case <-waiter.waiting:
 	case <-f.ctx.Done():
@@ -166,7 +169,7 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 	copyWaiter := &tellWaitingContext{Context: f.ctx, waiting: make(chan struct{})}
 	finished := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonTellTo(copyWaiter, "b", Command{JSON: []byte(`{"prefix":"version"}`), Input: input})
+		_, err := f.c.MonTellTo(copyWaiter, "b", ceph.Command{JSON: []byte(`{"prefix":"version"}`), Input: input})
 		finished <- err
 	}()
 	select {
@@ -205,7 +208,7 @@ func TestNamedMonitorMalformedRepliesPreserveRawOutputWithoutReplay(t *testing.T
 				}
 			})
 			input := []byte{0, 255, '\r', '\n'}
-			result, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
+			result, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 			var unknown *OutcomeUnknownError
 			cause := error(io.ErrUnexpectedEOF)
 			if mode == "compatibility" {
@@ -231,7 +234,7 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 			f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
 			canceled, stopCanceled := context.WithCancel(f.ctx)
 			stopCanceled()
-			if _, err := f.c.MonTellTo(canceled, "unknown", Command{}); !errors.Is(err, context.Canceled) || f.namedDials.Load() != 0 {
+			if _, err := f.c.MonTellTo(canceled, "unknown", ceph.Command{}); !errors.Is(err, context.Canceled) || f.namedDials.Load() != 0 {
 				t.Fatal("pre-canceled named tell reached admission", err)
 			}
 			operation, cancel := context.WithCancel(f.ctx)
@@ -242,7 +245,7 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 				command = []byte(`{"prefix":"drop mutation"}`)
 			}
 			go func() {
-				_, err := f.c.MonTellTo(operation, "b", Command{JSON: command})
+				_, err := f.c.MonTellTo(operation, "b", ceph.Command{JSON: command})
 				finished <- err
 			}()
 			p := namedTestTarget(t, f)
@@ -274,7 +277,7 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 			if mode != "Close" {
 				namedTestPrimaryHealthy(t, f)
 			} else {
-				if _, err := f.c.MonTellTo(f.ctx, "unknown", Command{JSON: []byte("invalid")}); !errors.Is(err, ErrClosed) {
+				if _, err := f.c.MonTellTo(f.ctx, "unknown", ceph.Command{JSON: []byte("invalid")}); !errors.Is(err, ErrClosed) {
 					t.Fatal("closed named tell validated input/name first", err)
 				}
 			}
@@ -285,13 +288,13 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 func TestNamedMonitorUnrelatedLateReplyCannotCompletePendingTell(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
 	completed := make(chan struct {
-		result Result
+		result ceph.Result
 		err    error
 	}, 1)
 	go func() {
-		result, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"hold reply"}`)})
+		result, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"hold reply"}`)})
 		completed <- struct {
-			result Result
+			result ceph.Result
 			err    error
 		}{result, err}
 	}()
@@ -316,7 +319,7 @@ func TestNamedMonitorUnrelatedLateReplyCannotCompletePendingTell(t *testing.T) {
 
 func TestNamedMonitorUnavailableTargetDoesNotTryAnotherMember(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, func(p *namedTestPeer) { p.dropAuth = true })
-	_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"mutation"}`)})
+	_, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 	namedTestKnown(t, err)
 	if f.namedDials.Load() != 1 || f.monDials.Load() != 1 {
 		t.Fatal("unavailable named target was replaced with a different MON", err)
@@ -328,7 +331,7 @@ func TestNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), func(o *Options, _ []namedTestMember) { o.ConnectTimeout = 250 * time.Millisecond }, nil)
 	finished := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"hold long reply"}`)})
+		_, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"hold long reply"}`)})
 		finished <- err
 	}()
 	p := namedTestTarget(t, f)
@@ -365,7 +368,7 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	t.Cleanup(unblock) // Release before fixture cleanup waits for Client.Close.
 	finished := make(chan error, 1)
 	go func() {
-		_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"mutation"}`)})
+		_, err := f.c.MonTellTo(f.ctx, "b", ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 		finished <- err
 	}()
 	var held *clienttest.CleanupConn

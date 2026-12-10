@@ -282,14 +282,14 @@ func principalRunningTTL(t *testing.T, ctx context.Context, admin *Client) time.
 func goCell(t *testing.T, ctx context.Context, admin *Client, base Options, ttl time.Duration, probe []byte) {
 	suffix := time.Now().UnixNano() % 1_000_000
 	var targets []principalListener
-	var keys []Key
+	var keys []ceph.Key
 	for _, label := range []string{"a", "b"} {
 		target, key, stop := startPrincipalListener(t, ctx, admin, base, ttl, fmt.Sprintf("gotk%s%d", label, suffix))
 		defer stop()
 		keys = append(keys, key)
 		targets = append(targets, target)
 	}
-	if bytes.Equal(keys[0].value.Signature(probe), keys[1].value.Signature(probe)) {
+	if bytes.Equal(cephx.FromKey(keys[0]).Signature(probe), cephx.FromKey(keys[1]).Signature(probe)) {
 		t.Fatal("the two scoped MGR principals share one key")
 	}
 	a, b := targets[0], targets[1]
@@ -373,7 +373,7 @@ func goCell(t *testing.T, ctx context.Context, admin *Client, base Options, ttl 
 // identity. The returned stop closes the listener and the daemon and
 // removes the principal; the caller defers it, and it also runs, through
 // the deferred calls here, when this helper fails.
-func startPrincipalListener(t *testing.T, ctx context.Context, admin *Client, base Options, ttl time.Duration, name string) (target principalListener, key Key, stop func()) {
+func startPrincipalListener(t *testing.T, ctx context.Context, admin *Client, base Options, ttl time.Duration, name string) (target principalListener, key ceph.Key, stop func()) {
 	t.Helper()
 	var stops []func()
 	stop = func() {
@@ -399,7 +399,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *Client, ba
 		defer cancel()
 		wipeCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	})
-	key, err := ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,11 +473,11 @@ func stockCell(t *testing.T, ctx context.Context, control string, admin *Client,
 		if err := json.Unmarshal(wipeCommand(t, ctx, admin, map[string]any{"prefix": "auth get", "entity": "mgr." + name, "format": "json"}), &entries); err != nil || len(entries) != 1 || entries[0].Entity != "mgr."+name {
 			t.Fatal("native stock MGR principal", name, err)
 		}
-		key, err := ParseKey(entries[0].Key)
+		key, err := ceph.ParseKey(entries[0].Key)
 		if err != nil {
 			t.Fatal("stock MGR principal key", name, err)
 		}
-		fingerprints = append(fingerprints, key.value.Signature(probe))
+		fingerprints = append(fingerprints, cephx.FromKey(key).Signature(probe))
 	}
 	if bytes.Equal(fingerprints[0], fingerprints[1]) {
 		t.Fatal("the stock MGR principals share one key", names)
@@ -491,7 +491,7 @@ func stockCell(t *testing.T, ctx context.Context, control string, admin *Client,
 	// set`), and `config unset` returns each MON to its file value.
 	members := admin.Snapshot().Monitor.Members
 	tell := func(ctx context.Context, member string, command string) {
-		result, err := admin.MonTellTo(ctx, member, Command{JSON: []byte(command)})
+		result, err := admin.MonTellTo(ctx, member, ceph.Command{JSON: []byte(command)})
 		if err != nil || result.Code != 0 {
 			t.Errorf("MON %s %s: code %d %q %v", member, command, result.Code, result.Message, err)
 		}
@@ -587,7 +587,7 @@ func stockCell(t *testing.T, ctx context.Context, control string, admin *Client,
 func principalRunningTTLValue(ctx context.Context, admin *Client) time.Duration {
 	var ttl time.Duration
 	for _, member := range admin.Snapshot().Monitor.Members {
-		result, err := admin.MonTellTo(ctx, member.Name, Command{JSON: []byte(`{"prefix":"config get","var":"auth_service_ticket_ttl","format":"json"}`)})
+		result, err := admin.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"config get","var":"auth_service_ticket_ttl","format":"json"}`)})
 		var value struct {
 			TTL string `json:"auth_service_ticket_ttl"`
 		}

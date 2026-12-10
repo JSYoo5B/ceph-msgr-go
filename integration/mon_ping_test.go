@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"os"
@@ -172,7 +173,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 				if mgr {
 					call, prefix, name = c.MgrCommand, "pg stat", "mgr-command"
 				}
-				r, err := call(ctx, cephmsgr.Command{JSON: json.RawMessage(fmt.Sprintf(`{"prefix":%q,"format":"json"}`, prefix))})
+				r, err := call(ctx, ceph.Command{JSON: json.RawMessage(fmt.Sprintf(`{"prefix":%q,"format":"json"}`, prefix))})
 				if err == nil && (r.Code != 0 || !json.Valid(r.Data)) {
 					err = fmt.Errorf("command result code %d", r.Code)
 				}
@@ -227,7 +228,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		restricted.Key, err = cephmsgr.ParseKey(strings.TrimSpace(string(rawKey)))
+		restricted.Key, err = ceph.ParseKey(strings.TrimSpace(string(rawKey)))
 		if err != nil {
 			t.Fatal(err)
 		}

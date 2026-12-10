@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"strings"
@@ -33,7 +34,7 @@ func TestBootstrapRecoversTemporaryAuthenticationEOF(t *testing.T) {
 		t.Fatal("temporary setup loss prevented bootstrap", err)
 	}
 	defer c.Close()
-	if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if attempts.Load() != 3 {
@@ -198,7 +199,7 @@ func TestBootstrapRecoversEndpointDeadline(t *testing.T) {
 		if trace.count() != 2 || secondBudget <= 0 || secondBudget >= connectTimeout || ctx.Err() != nil {
 			t.Fatal("unexpected recovery attempt or budget\n" + trace.report(err))
 		}
-		if _, err := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
+		if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 			t.Fatal("recovered client refused a command\n" + trace.report(err))
 		}
 	})

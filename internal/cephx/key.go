@@ -46,6 +46,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -68,20 +69,26 @@ func (k Key) Type() uint16     { return k.kind }
 func (k Key) String() string   { return fmt.Sprintf("CephX key(type=%d)", k.kind) }
 func (k Key) GoString() string { return k.String() }
 
+// ParseKey is ceph.ParseKey for callers that work with the credential
+// itself; a refusal is ErrKey.
 func ParseKey(encoded string) (Key, error) {
-	if len(encoded) > 128 {
-		return Key{}, ErrKey
-	}
-	p, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	k, err := ceph.ParseKey(encoded)
 	if err != nil {
 		return Key{}, ErrKey
 	}
+	return FromKey(k), nil
+}
+
+// FromKey is the credential of a key that ceph.ParseKey accepted; the zero
+// ceph.Key gives the zero Key, which every handshake refuses.
+func FromKey(k ceph.Key) Key {
+	p, _ := k.MarshalBinary()
 	d := wire.NewDecoder(p)
-	k := DecodeKey(d)
+	key := DecodeKey(d)
 	if d.Done() != nil {
-		return Key{}, ErrKey
+		return Key{}
 	}
-	return k, nil
+	return key
 }
 
 func DecodeKey(d *wire.Decoder) Key {

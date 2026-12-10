@@ -20,7 +20,7 @@ type mdsCommandResponse struct {
 	err    error
 }
 
-func mdsCommandAsync(m *MDSConnection, ctx context.Context, command Command) <-chan mdsCommandResponse {
+func mdsCommandAsync(m *MDSConnection, ctx context.Context, command ceph.Command) <-chan mdsCommandResponse {
 	done := make(chan mdsCommandResponse, 1)
 	go func() {
 		result, err := m.Command(ctx, command)
@@ -63,7 +63,7 @@ func TestMDSCommandPublicRawWireAndSignedResults(t *testing.T) {
 			for _, code := range []int32{0, 7, -13, -22, -12345} {
 				command := []byte(" {\"prefix\": \"raw command\", \"opaque\": \"α\\u0000\", \"value\": 42} ")
 				input := []byte{0, 255, 1, 0, 'x'}
-				done := mdsCommandAsync(m, ctx, Command{JSON: command, Input: input})
+				done := mdsCommandAsync(m, ctx, ceph.Command{JSON: command, Input: input})
 				request := peer.next(t)
 				if got := mdsCommandWire(t, request); got != string(command) || !bytes.Equal(request.Data, input) {
 					t.Fatal("MDS command altered raw JSON or binary input", got, request.Data)
@@ -74,7 +74,7 @@ func TestMDSCommandPublicRawWireAndSignedResults(t *testing.T) {
 				if got.result.Code != code || got.result.Message != text || !bytes.Equal(got.result.Data, data) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.ConnectionGeneration == 0 || got.result.Submission.Target != (MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}) {
 					t.Fatal("MDS raw result or local submission identity lost", got.result, got.err)
 				}
-				var commandErr *CommandError
+				var commandErr *ceph.CommandError
 				var unknown *OutcomeUnknownError
 				if code < 0 {
 					if !errors.As(got.err, &commandErr) || commandErr.Code != code || commandErr.Message != text || errors.As(got.err, &unknown) {
@@ -96,7 +96,7 @@ func TestMDSCommandCopiesQueuedJSONAndBinaryInput(t *testing.T) {
 	pause := peer.pauseNextClientWrite()
 	var release sync.Once
 	defer release.Do(func() { close(pause.release) })
-	first := mdsCommandAsync(m, ctx, Command{JSON: []byte(`{"prefix":"first"}`)})
+	first := mdsCommandAsync(m, ctx, ceph.Command{JSON: []byte(`{"prefix":"first"}`)})
 	select {
 	case <-pause.started:
 	case <-ctx.Done():
@@ -105,7 +105,7 @@ func TestMDSCommandCopiesQueuedJSONAndBinaryInput(t *testing.T) {
 	before := c.mdsConns().next.Load()
 	jsonInput, binaryInput := []byte(`{"prefix":"queued","n":7}`), []byte{0, 255, 0, 7}
 	wantJSON, wantBinary := bytes.Clone(jsonInput), bytes.Clone(binaryInput)
-	second := mdsCommandAsync(m, ctx, Command{JSON: jsonInput, Input: binaryInput})
+	second := mdsCommandAsync(m, ctx, ceph.Command{JSON: jsonInput, Input: binaryInput})
 	// Transaction allocation occurs after the public command has snapshotted
 	// its inputs and before its frame can pass the deliberately blocked writer.
 	for c.mdsConns().next.Load() == before {
@@ -141,7 +141,7 @@ func TestMDSCommandConcurrentRepliesCorrelateByTransaction(t *testing.T) {
 	const count = 16
 	results := make([]<-chan mdsCommandResponse, count)
 	for i := range results {
-		results[i] = mdsCommandAsync(m, ctx, Command{JSON: []byte(fmt.Sprintf(`{"prefix":"raw","index":%d}`, i))})
+		results[i] = mdsCommandAsync(m, ctx, ceph.Command{JSON: []byte(fmt.Sprintf(`{"prefix":"raw","index":%d}`, i))})
 	}
 	requests := make([]message.Message, count)
 	indices := make([]int, count)
@@ -182,7 +182,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, m, peer, ctx, dials := mdsTestOpen(t)
-			done := mdsCommandAsync(m, ctx, Command{JSON: []byte(`{"prefix":"mutation"}`)})
+			done := mdsCommandAsync(m, ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 			request := peer.next(t)
 			e := wire.Encoder{}
 			e.U32(0)
@@ -192,7 +192,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 			peer.send(t, reply)
 			got := mdsCommandReceive(t, ctx, done)
 			var unknown *OutcomeUnknownError
-			var server *CommandError
+			var server *ceph.CommandError
 			if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.ConnectionGeneration == 0 || tc.raw && !bytes.Equal(got.result.Data, reply.Data) {
 				t.Fatal("invalid MDS response became a known result or lost raw output/identity", got)
 			}
@@ -201,7 +201,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 			case <-ctx.Done():
 				t.Fatal("invalid MDS reply did not terminate the transport", ctx.Err())
 			}
-			if again, err := m.Command(ctx, Command{JSON: []byte(`{"prefix":"after"}`)}); err == nil || again.Submission != (MDSCommandSubmission{}) {
+			if again, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"after"}`)}); err == nil || again.Submission != (MDSCommandSubmission{}) {
 				t.Fatal("failed MDS handle accepted another command", again, err)
 			}
 			if err := m.Close(); err != nil {
@@ -221,7 +221,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 
 func TestMDSCommandSentDisconnectIsUnknownAndTerminal(t *testing.T) {
 	_, m, peer, ctx, dials := mdsTestOpen(t)
-	done := mdsCommandAsync(m, ctx, Command{JSON: []byte(`{"prefix":"mutation"}`)})
+	done := mdsCommandAsync(m, ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 	request := peer.next(t)
 	peer.conn.Close()
 	got := mdsCommandReceive(t, ctx, done)
@@ -229,7 +229,7 @@ func TestMDSCommandSentDisconnectIsUnknownAndTerminal(t *testing.T) {
 	if !errors.As(got.err, &unknown) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Code != 0 || got.result.Data != nil {
 		t.Fatal("sent MDS disconnect lost its uncertain outcome", got)
 	}
-	if again, err := m.Command(ctx, Command{JSON: []byte(`{"prefix":"after"}`)}); err == nil || again.Submission != (MDSCommandSubmission{}) {
+	if again, err := m.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"after"}`)}); err == nil || again.Submission != (MDSCommandSubmission{}) {
 		t.Fatal("MDS command silently reconnected a failed handle", again, err)
 	}
 	if dials.Load() != 1 {

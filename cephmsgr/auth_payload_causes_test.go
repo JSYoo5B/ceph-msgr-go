@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -99,7 +100,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 					t.Fatal("healthy primary bootstrap failed", err)
 				}
 				before := c.core.SnapshotAuth()
-				result, callErr := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat"}`)})
+				result, callErr := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
 				err = callErr
 				if !reflect.DeepEqual(c.core.SnapshotAuth(), before) {
 					t.Fatal("MGR setup changed primary identity or tickets")
@@ -113,7 +114,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				if monCommands.Load() != 0 {
 					t.Fatal("MGR setup transmitted a MON command")
 				}
-				if _, primaryErr := c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); primaryErr != nil {
+				if _, primaryErr := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); primaryErr != nil {
 					t.Fatal("MGR refusal damaged healthy primary", primaryErr)
 				}
 			}
@@ -179,7 +180,7 @@ func authenticationPlaintextPayload(field string, tag transport.Tag, payload []b
 		if count != 1 || service != cephx.ServiceAuth || encrypted {
 			return nil, errors.New("unexpected synthetic MON ticket structure")
 		}
-		plain, err := key.value.Open(4, ciphertext)
+		plain, err := cephx.FromKey(key).Open(4, ciphertext)
 		if err != nil {
 			return nil, err
 		}
@@ -193,7 +194,7 @@ func authenticationPlaintextPayload(field string, tag transport.Tag, payload []b
 		case "ticket-blob-version":
 			blob = nil
 		}
-		ciphertext, err = key.value.Seal(4, plain)
+		ciphertext, err = cephx.FromKey(key).Seal(4, plain)
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +224,7 @@ func authenticationPlaintextPayload(field string, tag transport.Tag, payload []b
 		if tag == transport.AuthReplyMore {
 			usage = 0x11
 		}
-		plain, err := key.value.Open(usage, ciphertext)
+		plain, err := cephx.FromKey(key).Open(usage, ciphertext)
 		if err != nil {
 			return nil, err
 		}
@@ -235,7 +236,7 @@ func authenticationPlaintextPayload(field string, tag transport.Tag, payload []b
 		case "wrong-nonce":
 			binary.LittleEndian.PutUint64(plain[1:9], binary.LittleEndian.Uint64(plain[1:9])+1)
 		}
-		ciphertext, err = key.value.Seal(usage, plain)
+		ciphertext, err = cephx.FromKey(key).Seal(usage, plain)
 		if err != nil {
 			return nil, err
 		}

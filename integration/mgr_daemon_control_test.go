@@ -119,7 +119,7 @@ func adminCommand(t *testing.T, ctx context.Context, admin *cephmsgr.Client, com
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := admin.MonCommand(ctx, cephmsgr.Command{JSON: encoded})
+	result, err := admin.MonCommand(ctx, ceph.Command{JSON: encoded})
 	if err != nil || result.Code != 0 {
 		t.Fatalf("native fixture command %v: code %d %q %v", command["prefix"], result.Code, result.Message, err)
 	}
@@ -144,7 +144,7 @@ func runningServiceTicketTTL(t *testing.T, ctx context.Context, admin *cephmsgr.
 		t.Fatal("no MON members to read auth_service_ticket_ttl from")
 	}
 	for _, member := range members {
-		result, err := admin.MonTellTo(ctx, member.Name, cephmsgr.Command{JSON: []byte(`{"prefix":"config get","var":"auth_service_ticket_ttl","format":"json"}`)})
+		result, err := admin.MonTellTo(ctx, member.Name, ceph.Command{JSON: []byte(`{"prefix":"config get","var":"auth_service_ticket_ttl","format":"json"}`)})
 		var value struct {
 			TTL string `json:"auth_service_ticket_ttl"`
 		}
@@ -459,7 +459,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 		defer stop()
 		adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 	}()
-	key, err := cephmsgr.ParseKey(created[0].Key)
+	key, err := ceph.ParseKey(created[0].Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +490,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrongOptions := options
-	if wrongOptions.Key, err = cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
+	if wrongOptions.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
 		t.Fatal(err)
 	}
 	if d, err := cephmsgr.DialMgrDaemon(ctx, wrongOptions); err == nil {
@@ -538,7 +538,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 		diag, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
 		encoded, _ := json.Marshal(map[string]any{"prefix": "log last", "num": 200, "channel": "cluster", "format": "json"})
-		result, err := admin.MonCommand(diag, cephmsgr.Command{JSON: encoded})
+		result, err := admin.MonCommand(diag, ceph.Command{JSON: encoded})
 		var entries []struct {
 			Stamp   string `json:"stamp"`
 			Message string `json:"message"`

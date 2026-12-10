@@ -26,7 +26,7 @@ import (
 // syntheticMgr accepts one mon-mgrc connection as a MGR (numeric name
 // 4100, rotating secret ID 12) with this repository's acceptor and sends
 // its transport, or nil when the handshake failed.
-func syntheticMgr(t *testing.T, secret Key) (ManagerAddress, <-chan *session.Transport) {
+func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *session.Transport) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -46,7 +46,7 @@ func syntheticMgr(t *testing.T, secret Key) (ManagerAddress, <-chan *session.Tra
 			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers: map[uint8]session.AcceptPeerFeatures{1: {Supported: session.MgrClientPeerFeatures, Required: session.RequiredFeatures | 1 | 1<<9}},
 			Mode:  session.SecureMode, Service: cephx.ServiceMgr,
-			Keys:           func(id uint64) (cephx.Key, bool) { return secret.value, id == 12 },
+			Keys:           func(id uint64) (cephx.Key, bool) { return cephx.FromKey(secret), id == 12 },
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
 			Authorize: func(context.Context, session.AcceptedPeer) error { return nil },
 			CheckIdentity: func(p session.AcceptedPeer) error {
@@ -256,7 +256,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 	connect := func() <-chan result {
 		out := make(chan result, 1)
 		go func() {
-			client, err := cephx.NewClient("client.admin", adminKey.value, 0)
+			client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 			if err != nil {
 				out <- result{err: err}
 				return
@@ -357,7 +357,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 		t.Fatalf("reconnected: resumes %d resets %d", resumes, resets)
 	}
 
-	client, err := cephx.NewClient("client.admin", adminKey.value, 0)
+	client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		keys := &fixedKeyServer{admin: adminKey, auth: MonServiceSecret{ID: 3, Secret: monTestKey(t, cephx.AES256K, 0x23), TTL: time.Hour},
 			mon: MonServiceSecret{ID: 4, Secret: monTestKey(t, cephx.AES256K, 0x24), TTL: time.Hour}}
 		f := newMonRoleFixtureWith(t, 2, monTestKey(t, cephx.AES256K, 0x32), keys, admitMonPeer, func(o *MonEndpointOptions) { o.MaxFrameSize = frame })
-		client, err := cephx.NewClient("client.admin", adminKey.value, 0)
+		client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -733,7 +733,7 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	endpoint := func(interval, timeout time.Duration) error {
 		e, err := NewMonEndpoint(MonEndpointOptions{
 			Addresses: []ManagerAddress{addr}, ConnectionMode: SecureMode,
-			MonSecret: func() (Key, bool) { return Key{}, false }, KeyServer: &fixedKeyServer{}, Authorize: admitMonPeer,
+			MonSecret: func() (ceph.Key, bool) { return ceph.Key{}, false }, KeyServer: &fixedKeyServer{}, Authorize: admitMonPeer,
 			KeepaliveInterval: interval, KeepaliveTimeout: timeout,
 		})
 		if err == nil {
