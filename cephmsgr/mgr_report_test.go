@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"os"
@@ -42,13 +43,13 @@ func nativeTestDigest(t *testing.T, name string) []byte {
 	return b
 }
 
-func (f *fakeMgrMon) receivedReports() []msgr.MessageData {
+func (f *fakeMgrMon) receivedReports() []message.Message {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]msgr.MessageData(nil), f.reports...)
+	return append([]message.Message(nil), f.reports...)
 }
 
-func waitReports(t *testing.T, f *fakeMgrMon, n int) []msgr.MessageData {
+func waitReports(t *testing.T, f *fakeMgrMon, n int) []message.Message {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if r := f.receivedReports(); len(r) >= n {

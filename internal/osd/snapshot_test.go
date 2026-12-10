@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // snapTail reads hobj.snap, snap_seq and snaps after the oracle request's ops,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -79,7 +80,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	}
 	response := make(chan []byte, 1)
 	var armed atomic.Bool
-	s, err := c.openPrivateMonitor(operation, name, fsid, address, func(m msgr.MessageData) error {
+	s, err := c.openPrivateMonitor(operation, name, fsid, address, func(m message.Message) error {
 		if !armed.Load() {
 			return nil
 		}

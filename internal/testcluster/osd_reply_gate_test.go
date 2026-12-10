@@ -3,6 +3,7 @@ package testcluster
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
@@ -14,8 +15,8 @@ import (
 func gateFrame(t *testing.T, kind uint16, transaction, sequence uint64, data []byte) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
-	message := msgr.MessageData{Type: kind, Version: 1, Transaction: transaction, Sequence: sequence, Front: []byte{0, 0, 0, 0, 0, 0, 0, 0}, Data: data}
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(message.Frame()); err != nil {
+	message := message.Message{Type: kind, Version: 1, Transaction: transaction, Sequence: sequence, Front: []byte{0, 0, 0, 0, 0, 0, 0, 0}, Data: data}
+	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	return encoded.Bytes()

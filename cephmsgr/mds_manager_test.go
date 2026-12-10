@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -14,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The MDS role's MGR session and the MDS messenger's MGR command path
@@ -26,7 +27,7 @@ type fakeMDSMgr struct {
 	mu       sync.Mutex
 	idents   []fakeClientIdent
 	hello    []uint8
-	received []msgr.MessageData
+	received []message.Message
 	conns    chan *fakeMgrMonConn
 }
 
@@ -46,10 +47,10 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 	g.idents = append(g.idents, ident)
 	g.mu.Unlock()
 	var sequence uint64
-	c := &fakeMgrMonConn{conn: conn, send: func(m msgr.MessageData) error {
+	c := &fakeMgrMonConn{conn: conn, send: func(m message.Message) error {
 		sequence++
 		m.Sequence = sequence
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}}
 	g.conns <- c
 	for {
@@ -182,7 +183,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range []msgr.MessageData{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, closeMessage} {
+	for _, m := range []message.Message{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, closeMessage} {
 		if err := c.push(m); err != nil {
 			t.Fatal(err)
 		}
@@ -292,7 +293,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	tell := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"session ls"}`}, []byte("in"))
 	tell.Transaction, tell.Sequence = 12, 1
-	if err := mgr.w.Write(tell.Frame()); err != nil {
+	if err := mgr.w.Write(msgr.MessageFrame(tell)); err != nil {
 		t.Fatal(err)
 	}
 	openFront := wire.Encoder{}

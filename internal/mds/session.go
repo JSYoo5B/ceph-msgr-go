@@ -3,10 +3,11 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently written from pinned Ceph v20.2.4 commit
@@ -144,15 +145,15 @@ func encodeHead(e *wire.Encoder, op uint32, seq uint64) {
 	e.U32(0)
 }
 
-func sessionMessage(version uint16, front []byte) msgr.MessageData {
-	return msgr.MessageData{Type: ClientSessionMessage, Priority: 127, Version: version, CompatVersion: 1, Front: front}
+func sessionMessage(version uint16, front []byte) message.Message {
+	return message.Message{Type: ClientSessionMessage, Priority: 127, Version: version, CompatVersion: 1, Front: front}
 }
 
 // EncodeRequestOpen builds the v7 REQUEST_OPEN that a current Tentacle client
 // sends: metadata in key order, the declared feature bitset (ClientFeatures,
 // CephFSClientFeatures or CephFSCharmapClientFeatures), an empty metric spec
 // (no metrics are sent), flags 0, no cap auths and the default oldest TID.
-func EncodeRequestOpen(metadata map[string]string, features []byte) msgr.MessageData {
+func EncodeRequestOpen(metadata map[string]string, features []byte) message.Message {
 	e := wire.Encoder{}
 	encodeHead(&e, SessionRequestOpen, 0)
 	keys := make([]string, 0, len(metadata))
@@ -178,9 +179,9 @@ func EncodeRequestOpen(metadata map[string]string, features []byte) msgr.Message
 // EncodeSessionControl builds a head-only client message (REQUEST_RENEWCAPS,
 // REQUEST_CLOSE, FLUSHMSG_ACK or REQUEST_FLUSH_MDLOG). With empty metadata and features the native
 // encoder selects header version 1, so oldest_client_tid is not transmitted.
-func EncodeSessionControl(op uint32, seq uint64) (msgr.MessageData, error) {
+func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
 	if op != SessionRequestRenewCaps && op != SessionRequestClose && op != SessionFlushMessageAck && op != SessionRequestFlushMDLog {
-		return msgr.MessageData{}, ErrSession
+		return message.Message{}, ErrSession
 	}
 	e := wire.Encoder{}
 	encodeHead(&e, op, seq)
@@ -190,7 +191,7 @@ func EncodeSessionControl(op uint32, seq uint64) (msgr.MessageData, error) {
 // DecodeClientSession decodes a server MClientSession. Pinned Tentacle MDS
 // producers emit only header version 1 (head only) or 7; other versions and
 // trailing bytes are refused rather than guessed.
-func DecodeClientSession(m msgr.MessageData, limit uint32) (ClientSession, error) {
+func DecodeClientSession(m message.Message, limit uint32) (ClientSession, error) {
 	var result ClientSession
 	if limit == 0 {
 		limit = wire.DefaultLimit

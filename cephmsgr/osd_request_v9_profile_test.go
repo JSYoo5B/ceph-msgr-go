@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.T) {
@@ -37,7 +37,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	for cookie = range old.watchState.streams {
 	}
 	c.core.Mu.Unlock()
-	replyWatch := func(peer *osdTestPeer, req msgr.MessageData, input OSDRequest, action uint8, generation uint32) {
+	replyWatch := func(peer *osdTestPeer, req message.Message, input OSDRequest, action uint8, generation uint32) {
 		t.Helper()
 		input.Operations = []OSDOperation{{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: cookie, Action: action, Generation: generation}}}
 		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, osd.FlagAck|osd.FlagOnDisk, false)
@@ -160,7 +160,7 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 	}
 }
 
-func assertReplicatedRequestProfile(t *testing.T, profile OSDProfile, m msgr.MessageData) {
+func assertReplicatedRequestProfile(t *testing.T, profile OSDProfile, m message.Message) {
 	t.Helper()
 	want := uint16(8)
 	if profile.requestV9() {

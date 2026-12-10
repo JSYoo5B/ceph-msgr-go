@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Source-derived literals follow pinned Objecter.h builders and rados.h fields.

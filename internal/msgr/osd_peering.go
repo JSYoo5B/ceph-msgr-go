@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // OSD peering and replication messages between OSDs on the cluster session
@@ -50,7 +51,7 @@ import (
 // priority, CEPH_MSG_PRIO_DEFAULT (127) for a stock OSD, so the encoders
 // write 127. The pinned erasure-code backends send sub-operations at the
 // client operation's priority; a consumer mirroring that sets
-// MessageData.Priority itself. Decoders do not check the priority.
+// message.Message.Priority itself. Decoders do not check the priority.
 const (
 	// OSDECSubOpWriteMessage is sent and received with header MOSDECSubOpWrite 2/1
 	// (messages/MOSDECSubOpWrite.h).
@@ -300,7 +301,7 @@ type osdPeerHeader struct {
 // osdPeerDecoder admits exactly one header version and compat, refuses a
 // middle or data segment the pinned encoder never writes, and bounds the
 // whole message (its segments and the 41-byte message header) by limit.
-func osdPeerDecoder(m MessageData, h osdPeerHeader, limit uint32) (*wire.Decoder, error) {
+func osdPeerDecoder(m message.Message, h osdPeerHeader, limit uint32) (*wire.Decoder, error) {
 	if m.Type != h.typ || (!h.middle && len(m.Middle) != 0) || (!h.data && len(m.Data) != 0) {
 		return nil, ErrFrame
 	}
@@ -336,11 +337,11 @@ func osdPeerBound(limit uint32, sizes ...int) error {
 
 // osdPeerMessage refuses the built message unless its segments and the
 // message header fit limit exactly.
-func osdPeerMessage(h osdPeerHeader, priority uint16, tid uint64, e *wire.Encoder, middle, data []byte, limit uint32) (MessageData, error) {
+func osdPeerMessage(h osdPeerHeader, priority uint16, tid uint64, e *wire.Encoder, middle, data []byte, limit uint32) (message.Message, error) {
 	if err := osdPeerBound(limit, len(e.Data), len(middle), len(data)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: h.typ, Version: h.version, CompatVersion: h.compat, Priority: priority, Transaction: tid, Front: e.Data, Middle: middle, Data: data}, nil
+	return message.Message{Type: h.typ, Version: h.version, CompatVersion: h.compat, Priority: priority, Transaction: tid, Front: e.Data, Middle: middle, Data: data}, nil
 }
 
 func osdPeerRaw(what string, b []byte, known uint8) error {
@@ -565,10 +566,10 @@ var (
 )
 
 // EncodeOSDPGNotify2 builds MOSDPGNotify2 1/1.
-func EncodeOSDPGNotify2(n OSDPGNotify2, limit uint32) (MessageData, error) {
+func EncodeOSDPGNotify2(n OSDPGNotify2, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(n.Notify.Info), len(n.Notify.PastIntervals)),
 		osdPeerRaw("info", n.Notify.Info, pgInfoVersion), osdPeerRaw("past_intervals", n.Notify.PastIntervals, pastIntervalsVersion)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPGID(&e, n.PG)
@@ -577,7 +578,7 @@ func EncodeOSDPGNotify2(n OSDPGNotify2, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGNotify2 reads MOSDPGNotify2 1/1.
-func DecodeOSDPGNotify2(m MessageData, limit uint32) (n OSDPGNotify2, err error) {
+func DecodeOSDPGNotify2(m message.Message, limit uint32) (n OSDPGNotify2, err error) {
 	defer wrapDecode("PG notify", &err)
 	d, err := osdPeerDecoder(m, pgNotify2Header, limit)
 	if err != nil {
@@ -592,9 +593,9 @@ func DecodeOSDPGNotify2(m MessageData, limit uint32) (n OSDPGNotify2, err error)
 }
 
 // EncodeOSDPGQuery2 builds MOSDPGQuery2 1/1.
-func EncodeOSDPGQuery2(q OSDPGQuery2, limit uint32) (MessageData, error) {
+func EncodeOSDPGQuery2(q OSDPGQuery2, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(q.Query.History)), osdPeerRaw("history", q.Query.History, pgHistoryVersion)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPGID(&e, q.PG)
@@ -603,7 +604,7 @@ func EncodeOSDPGQuery2(q OSDPGQuery2, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGQuery2 reads MOSDPGQuery2 1/1.
-func DecodeOSDPGQuery2(m MessageData, limit uint32) (q OSDPGQuery2, err error) {
+func DecodeOSDPGQuery2(m message.Message, limit uint32) (q OSDPGQuery2, err error) {
 	defer wrapDecode("PG query", &err)
 	d, err := osdPeerDecoder(m, pgQuery2Header, limit)
 	if err != nil {
@@ -618,9 +619,9 @@ func DecodeOSDPGQuery2(m MessageData, limit uint32) (q OSDPGQuery2, err error) {
 }
 
 // EncodeOSDPGInfo2 builds MOSDPGInfo2 1/1.
-func EncodeOSDPGInfo2(i OSDPGInfo2, limit uint32) (MessageData, error) {
+func EncodeOSDPGInfo2(i OSDPGInfo2, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(i.Info)), osdPeerRaw("info", i.Info, pgInfoVersion)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPGID(&e, i.PG)
@@ -636,7 +637,7 @@ func EncodeOSDPGInfo2(i OSDPGInfo2, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGInfo2 reads MOSDPGInfo2 1/1.
-func DecodeOSDPGInfo2(m MessageData, limit uint32) (i OSDPGInfo2, err error) {
+func DecodeOSDPGInfo2(m message.Message, limit uint32) (i OSDPGInfo2, err error) {
 	defer wrapDecode("PG info", &err)
 	d, err := osdPeerDecoder(m, pgInfo2Header, limit)
 	if err != nil {
@@ -657,11 +658,11 @@ func DecodeOSDPGInfo2(m MessageData, limit uint32) (i OSDPGInfo2, err error) {
 }
 
 // EncodeOSDPGLog builds MOSDPGLog 6/6.
-func EncodeOSDPGLog(l OSDPGLog, limit uint32) (MessageData, error) {
+func EncodeOSDPGLog(l OSDPGLog, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(l.Info), len(l.Log), len(l.Missing), len(l.PastIntervals)),
 		osdPeerRaw("info", l.Info, pgInfoVersion), osdPeerRaw("log", l.Log, pgLogVersion),
 		osdPeerRaw("missing", l.Missing, pgMissingVersion), osdPeerRaw("past_intervals", l.PastIntervals, pastIntervalsVersion)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(l.Epoch)
@@ -677,7 +678,7 @@ func EncodeOSDPGLog(l OSDPGLog, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGLog reads MOSDPGLog 6/6.
-func DecodeOSDPGLog(m MessageData, limit uint32) (l OSDPGLog, err error) {
+func DecodeOSDPGLog(m message.Message, limit uint32) (l OSDPGLog, err error) {
 	defer wrapDecode("PG log", &err)
 	d, err := osdPeerDecoder(m, pgLogHeader, limit)
 	if err != nil {
@@ -698,7 +699,7 @@ func DecodeOSDPGLog(m MessageData, limit uint32) (l OSDPGLog, err error) {
 }
 
 // EncodeOSDPGTrim builds MOSDPGTrim 2/2: epoch, pg_t, trim_to, shard.
-func EncodeOSDPGTrim(t OSDPGTrim, limit uint32) (MessageData, error) {
+func EncodeOSDPGTrim(t OSDPGTrim, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(t.Epoch)
 	encodePGID(&e, t.PG.PG)
@@ -708,7 +709,7 @@ func EncodeOSDPGTrim(t OSDPGTrim, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGTrim reads MOSDPGTrim 2/2.
-func DecodeOSDPGTrim(m MessageData, limit uint32) (t OSDPGTrim, err error) {
+func DecodeOSDPGTrim(m message.Message, limit uint32) (t OSDPGTrim, err error) {
 	defer wrapDecode("PG trim", &err)
 	d, err := osdPeerDecoder(m, pgTrimHeader, limit)
 	if err != nil {
@@ -725,7 +726,7 @@ func DecodeOSDPGTrim(m MessageData, limit uint32) (t OSDPGTrim, err error) {
 }
 
 // EncodeOSDPGLease builds MOSDPGLease 1/1.
-func EncodeOSDPGLease(l OSDPGLease, limit uint32) (MessageData, error) {
+func EncodeOSDPGLease(l OSDPGLease, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(l.Epoch)
 	encodeSPGID(&e, l.PG)
@@ -734,7 +735,7 @@ func EncodeOSDPGLease(l OSDPGLease, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGLease reads MOSDPGLease 1/1.
-func DecodeOSDPGLease(m MessageData, limit uint32) (l OSDPGLease, err error) {
+func DecodeOSDPGLease(m message.Message, limit uint32) (l OSDPGLease, err error) {
 	defer wrapDecode("PG lease", &err)
 	d, err := osdPeerDecoder(m, pgLeaseHeader, limit)
 	if err != nil {
@@ -750,7 +751,7 @@ func DecodeOSDPGLease(m MessageData, limit uint32) (l OSDPGLease, err error) {
 }
 
 // EncodeOSDPGLeaseAck builds MOSDPGLeaseAck 1/1.
-func EncodeOSDPGLeaseAck(a OSDPGLeaseAck, limit uint32) (MessageData, error) {
+func EncodeOSDPGLeaseAck(a OSDPGLeaseAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(a.Epoch)
 	encodeSPGID(&e, a.PG)
@@ -759,7 +760,7 @@ func EncodeOSDPGLeaseAck(a OSDPGLeaseAck, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGLeaseAck reads MOSDPGLeaseAck 1/1.
-func DecodeOSDPGLeaseAck(m MessageData, limit uint32) (a OSDPGLeaseAck, err error) {
+func DecodeOSDPGLeaseAck(m message.Message, limit uint32) (a OSDPGLeaseAck, err error) {
 	defer wrapDecode("PG lease ack", &err)
 	d, err := osdPeerDecoder(m, pgLeaseAckHdr, limit)
 	if err != nil {
@@ -775,12 +776,12 @@ func DecodeOSDPGLeaseAck(m MessageData, limit uint32) (a OSDPGLeaseAck, err erro
 }
 
 // EncodeOSDPGRemove builds MOSDPGRemove 3/3.
-func EncodeOSDPGRemove(r OSDPGRemove, limit uint32) (MessageData, error) {
+func EncodeOSDPGRemove(r OSDPGRemove, limit uint32) (message.Message, error) {
 	if len(r.PGs) > maxOSDPeerEntries {
-		return MessageData{}, fmt.Errorf("%w: too many PGs to remove", ErrOSDPeerContent)
+		return message.Message{}, fmt.Errorf("%w: too many PGs to remove", ErrOSDPeerContent)
 	}
 	if err := osdPeerBound(limit, 8+24*len(r.PGs)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(r.Epoch)
@@ -792,7 +793,7 @@ func EncodeOSDPGRemove(r OSDPGRemove, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGRemove reads MOSDPGRemove 3/3.
-func DecodeOSDPGRemove(m MessageData, limit uint32) (r OSDPGRemove, err error) {
+func DecodeOSDPGRemove(m message.Message, limit uint32) (r OSDPGRemove, err error) {
 	defer wrapDecode("PG remove", &err)
 	d, err := osdPeerDecoder(m, pgRemoveHeader, limit)
 	if err != nil {

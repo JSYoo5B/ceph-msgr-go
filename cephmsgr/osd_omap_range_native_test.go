@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 					t.Fatal("public OMAP range removal request differs from fresh native front/data")
 				}
 			}
-			m := msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

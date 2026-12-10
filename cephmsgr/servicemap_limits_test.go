@@ -4,19 +4,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // serviceMapLimitsMessage independently assembles an MServiceMap holding one
 // service "svc" with one daemon "d" (GID 4242) whose metadata is one "pad"
 // value of the given length, or claimed metadata entries without content
 // when claimed is nonzero.
-func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) msgr.MessageData {
+func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) message.Message {
 	var daemon, svc, body, front wire.Encoder
 	daemon.U64(4242)
 	msgr.Address{}.Encode(&daemon)
@@ -42,7 +43,7 @@ func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) msgr.Message
 	body.String("svc")
 	body.Struct(1, 1, svc.Data)
 	front.Struct(1, 1, body.Data)
-	return msgr.MessageData{Type: msgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
+	return message.Message{Type: msgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
 func serviceMapLimitsSession(c *Client) *session.Session {
@@ -138,9 +139,9 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 // client recovers on another MON without resubscribing the ended watch,
 // commands work there, and the watch slot is free again.
 func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
-	for name, over := range map[string]func(*Client) msgr.MessageData{
-		"metadata collection cap": func(*Client) msgr.MessageData { return serviceMapLimitsMessage(2, 0, (1<<16)+1) },
-		"frame limit": func(c *Client) msgr.MessageData {
+	for name, over := range map[string]func(*Client) message.Message{
+		"metadata collection cap": func(*Client) message.Message { return serviceMapLimitsMessage(2, 0, (1<<16)+1) },
+		"frame limit": func(c *Client) message.Message {
 			return serviceMapLimitsMessage(2, int(c.options.MaxFrameSize), 0)
 		},
 	} {

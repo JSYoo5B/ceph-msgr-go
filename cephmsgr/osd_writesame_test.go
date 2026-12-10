@@ -5,17 +5,17 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
-func writeSameSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) msgr.MessageData {
+func writeSameSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
-	var m msgr.MessageData
+	var m message.Message
 	if v8 {
 		m = replyV8ProfileMessage(input, outputs, results, aggregate, flags, false)
 	} else {
@@ -39,7 +39,7 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 		results   []int32
 		flags     uint64
 		failok    bool
-		edit      func(*msgr.MessageData)
+		edit      func(*message.Message)
 		invalid   bool
 	}{
 		{name: "committed", results: []int32{0}, flags: OSDReplyOnDisk},
@@ -47,9 +47,9 @@ func TestOSDWriteSamePublicRawReceiptAndCompletion(t *testing.T) {
 		{name: "FAILOK with following append", results: []int32{-27, 0}, flags: OSDReplyOnDisk, failok: true},
 		{name: "ACK alone", results: []int32{0}, flags: OSDReplyAck, invalid: true},
 		{name: "unmasked per-op error", results: []int32{-27}, flags: OSDReplyOnDisk, invalid: true},
-		{name: "changed pattern echo", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[84:], 2) }},
-		{name: "changed logical extent", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[76:], 3) }},
-		{name: "nonzero padding", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { m.Front[92] = 1 }},
+		{name: "changed pattern echo", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[84:], 2) }},
+		{name: "changed logical extent", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:], 3) }},
+		{name: "nonzero padding", results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[92] = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)

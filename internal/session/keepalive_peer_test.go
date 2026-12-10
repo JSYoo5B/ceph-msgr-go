@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		t.Helper()
 		finished := make(chan error, 1)
 		go func() {
-			response, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+			response, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 			if err == nil && !bytes.Equal(response.Front, []byte{0, 255, 7}) {
 				err = msgr.ErrFrame
 			}
@@ -45,8 +46,8 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		if request.Sequence != sequence || request.AckSequence != sequence-1 {
 			t.Fatal("keepalive changed command sequence or acknowledged a message", request.Sequence, request.AckSequence)
 		}
-		response := msgr.MessageData{Type: msgr.MonCommandReplyMessage, Transaction: request.Transaction, Sequence: sequence, AckSequence: sequence, Front: []byte{0, 255, 7}}
-		if err := writer.Write(response.Frame()); err != nil {
+		response := message.Message{Type: msgr.MonCommandReplyMessage, Transaction: request.Transaction, Sequence: sequence, AckSequence: sequence, Front: []byte{0, 255, 7}}
+		if err := writer.Write(msgr.MessageFrame(response)); err != nil {
 			t.Fatal(err)
 		}
 		ack, err := reader.Read()

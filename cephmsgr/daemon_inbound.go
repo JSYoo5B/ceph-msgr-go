@@ -2,9 +2,9 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -31,7 +31,7 @@ func newInboundQueue[T any](max uint64) *inboundQueue[T] {
 
 // messageCost bounds a queued message: its segments, counted twice for the
 // raw copy and a decoded form, and a fixed overhead.
-func messageCost(m msgr.MessageData) uint64 {
+func messageCost(m message.Message) uint64 {
 	return 256 + 2*(uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)))
 }
 

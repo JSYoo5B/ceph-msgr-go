@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // reconnectAgainst runs reconnect against pre-written peer answers and

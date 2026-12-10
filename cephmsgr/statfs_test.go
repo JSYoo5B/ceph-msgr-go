@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
@@ -44,13 +45,13 @@ func TestStatfsEncodingAndReplyDecoding(t *testing.T) {
 	if len(cluster.Front) != 18+16+1 || cluster.Front[34] != 0 {
 		t.Fatalf("cluster statfs wire %x", cluster.Front)
 	}
-	if _, err := msgr.DecodeStatfsReply(msgr.MessageData{Type: msgr.StatfsReplyMessage, Front: make([]byte, 55)}, 0); err == nil {
+	if _, err := msgr.DecodeStatfsReply(message.Message{Type: msgr.StatfsReplyMessage, Front: make([]byte, 55)}, 0); err == nil {
 		t.Fatal("short reply accepted")
 	}
-	if _, err := msgr.DecodeStatfsReply(msgr.MessageData{Type: msgr.StatfsReplyMessage, Front: make([]byte, 57)}, 0); err == nil {
+	if _, err := msgr.DecodeStatfsReply(message.Message{Type: msgr.StatfsReplyMessage, Front: make([]byte, 57)}, 0); err == nil {
 		t.Fatal("long reply accepted")
 	}
-	if _, err := msgr.DecodeStatfsReply(msgr.MessageData{Type: msgr.StatfsReplyMessage, Front: make([]byte, 56)}, 0); err != nil {
+	if _, err := msgr.DecodeStatfsReply(message.Message{Type: msgr.StatfsReplyMessage, Front: make([]byte, 56)}, 0); err != nil {
 		t.Fatal(err)
 	}
 }

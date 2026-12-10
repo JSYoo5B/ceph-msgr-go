@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
 	"sync"
@@ -8,12 +9,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Build a complete current MgrMap independently of the metadata helpers, whose
 // prefixes do not describe the fields between module reports and policy.
-func modulePolicyStateMap(active maps.Mgr, epoch uint32, always map[uint32][]string, disabled []string) msgr.MessageData {
+func modulePolicyStateMap(active maps.Mgr, epoch uint32, always map[uint32][]string, disabled []string) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
 	msgr.EncodeAddresses(&e, active.Addresses)
@@ -52,7 +53,7 @@ func modulePolicyStateMap(active maps.Mgr, epoch uint32, always map[uint32][]str
 	strings(disabled)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerModulePolicyOwnershipReplacementAndClose(t *testing.T) {

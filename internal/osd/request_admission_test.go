@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func nativeAdmissionMessage(t *testing.T, name string) msgr.MessageData {
+func nativeAdmissionMessage(t *testing.T, name string) message.Message {
 	t.Helper()
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{
 		oracleBytes(t, name+".header"), oracleBytes(t, name+".front"), nil, oracleBytes(t, name+".data"),
@@ -66,30 +67,30 @@ func TestRequestAdmissionTargetRejectsEveryTruncatedNativeFront(t *testing.T) {
 func TestRequestAdmissionTargetRejectsUnsupportedAndInconsistentIdentity(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		edit func(*msgr.MessageData)
+		edit func(*message.Message)
 	}{
-		{"wrong message", func(m *msgr.MessageData) { m.Type = ReplyMessage }},
-		{"v6", func(m *msgr.MessageData) { m.Version = 6 }},
-		{"v9", func(m *msgr.MessageData) { m.Version = 9 }},
-		{"wrong compat", func(m *msgr.MessageData) { m.CompatVersion = 2 }},
-		{"middle", func(m *msgr.MessageData) { m.Middle = []byte{0} }},
-		{"spg version", func(m *msgr.MessageData) { m.Front[0] = 2 }},
-		{"spg compat", func(m *msgr.MessageData) { m.Front[1] = 0 }},
-		{"pg version", func(m *msgr.MessageData) { m.Front[6] = 2 }},
-		{"shard", func(m *msgr.MessageData) { m.Front[23] = 254 }},
-		{"epoch", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[28:32], 0) }},
-		{"reqid version", func(m *msgr.MessageData) { m.Front[36] = 3 }},
-		{"reqid compat", func(m *msgr.MessageData) { m.Front[37] = 1 }},
-		{"reqid size", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[38:42], 20) }},
-		{"locator version", func(m *msgr.MessageData) { m.Front[99] = 7 }},
-		{"locator compat", func(m *msgr.MessageData) { m.Front[100] = 4 }},
-		{"locator pool", func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[105:113], 8) }},
-		{"signed pool", func(m *msgr.MessageData) {
+		{"wrong message", func(m *message.Message) { m.Type = ReplyMessage }},
+		{"v6", func(m *message.Message) { m.Version = 6 }},
+		{"v9", func(m *message.Message) { m.Version = 9 }},
+		{"wrong compat", func(m *message.Message) { m.CompatVersion = 2 }},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }},
+		{"spg version", func(m *message.Message) { m.Front[0] = 2 }},
+		{"spg compat", func(m *message.Message) { m.Front[1] = 0 }},
+		{"pg version", func(m *message.Message) { m.Front[6] = 2 }},
+		{"shard", func(m *message.Message) { m.Front[23] = 254 }},
+		{"epoch", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[28:32], 0) }},
+		{"reqid version", func(m *message.Message) { m.Front[36] = 3 }},
+		{"reqid compat", func(m *message.Message) { m.Front[37] = 1 }},
+		{"reqid size", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[38:42], 20) }},
+		{"locator version", func(m *message.Message) { m.Front[99] = 7 }},
+		{"locator compat", func(m *message.Message) { m.Front[100] = 4 }},
+		{"locator pool", func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[105:113], 8) }},
+		{"signed pool", func(m *message.Message) {
 			binary.LittleEndian.PutUint64(m.Front[7:15], ^uint64(0))
 			binary.LittleEndian.PutUint64(m.Front[105:113], ^uint64(0))
 		}},
-		{"oversized key", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[117:121], ^uint32(0)) }},
-		{"trailing front", func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }},
+		{"oversized key", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[117:121], ^uint32(0)) }},
+		{"trailing front", func(m *message.Message) { m.Front = append(m.Front, 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := nativeAdmissionMessage(t, "request-v8-native-read")

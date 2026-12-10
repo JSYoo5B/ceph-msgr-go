@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -18,7 +19,7 @@ func TestBeforeWriteRejectsLocallyAndPreservesOtherTraffic(t *testing.T) {
 	s, reader, writer := testSession(t)
 	blocked := errors.New("object blocked")
 	var inspected atomic.Bool
-	s.config.BeforeWrite = func(m msgr.MessageData) error {
+	s.config.BeforeWrite = func(m message.Message) error {
 		// Calling Err would deadlock if the writer held Session.mu here.
 		if err := s.Err(); err != nil {
 			return err
@@ -30,7 +31,7 @@ func TestBeforeWriteRejectsLocallyAndPreservesOtherTraffic(t *testing.T) {
 		return nil
 	}
 	s.Start()
-	rejected, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage, Front: []byte("blocked")})
+	rejected, err := s.Call(context.Background(), message.Message{Type: msgr.OSDOpMessage, Front: []byte("blocked")})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, blocked) || errors.As(err, &unknown) || rejected.Transaction == 0 || s.Err() != nil || s.sent.Load() != 0 || !inspected.Load() {
 		t.Fatal("hook rejection was not a local unsent result", rejected, err)
@@ -39,10 +40,10 @@ func TestBeforeWriteRejectsLocallyAndPreservesOtherTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One-way rejection is discarded, while the next protocol ACK progresses.
-	if err := s.Send(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage}); err != nil {
+	if err := s.Send(context.Background(), message.Message{Type: msgr.OSDOpMessage}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Send(context.Background(), msgr.MessageData{Type: 61, Front: []byte("ack-block")}); err != nil {
+	if err := s.Send(context.Background(), message.Message{Type: 61, Front: []byte("ack-block")}); err != nil {
 		t.Fatal(err)
 	}
 	ack := readRequest(t, reader)
@@ -51,7 +52,7 @@ func TestBeforeWriteRejectsLocallyAndPreservesOtherTraffic(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 		done <- err
 	}()
 	live := readRequest(t, reader)
@@ -73,7 +74,7 @@ func TestBeforeWriteSnapshotSurvivesConcurrentCancellationOrFailure(t *testing.T
 			release := func() { once.Do(func() { close(released) }) }
 			t.Cleanup(release)
 			preserved := make(chan bool, 1)
-			s.config.BeforeWrite = func(m msgr.MessageData) error {
+			s.config.BeforeWrite = func(m message.Message) error {
 				if string(m.Front) != "paused" {
 					return nil
 				}
@@ -87,7 +88,7 @@ func TestBeforeWriteSnapshotSurvivesConcurrentCancellationOrFailure(t *testing.T
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("paused"), Data: []byte{0, 255, 1}})
+				_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("paused"), Data: []byte{0, 255, 1}})
 				done <- err
 			}()
 			awaitAdmission(t, entered)
@@ -107,7 +108,7 @@ func TestBeforeWriteSnapshotSurvivesConcurrentCancellationOrFailure(t *testing.T
 			}
 			if kind == "cancel" {
 				go func() {
-					_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+					_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 					done <- err
 				}()
 				m := readRequest(t, reader)
@@ -132,21 +133,21 @@ func TestBeforeWriteRechecksCancellationAfterHook(t *testing.T) {
 	s, reader, writer := testSession(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.config.BeforeWrite = func(m msgr.MessageData) error {
+	s.config.BeforeWrite = func(m message.Message) error {
 		if string(m.Front) == "canceled-in-hook" {
 			cancel()
 		}
 		return nil
 	}
 	s.Start()
-	_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("canceled-in-hook")})
+	_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("canceled-in-hook")})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, context.Canceled) || errors.As(err, &unknown) {
 		t.Fatal("hook canceled an unstarted request but outcome is unknown", err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 		done <- err
 	}()
 	m := readRequest(t, reader)
@@ -164,7 +165,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
 	var blocked atomic.Bool
 	refusal := errors.New("backoff active")
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: 2 * time.Second, BeforeWrite: func(m msgr.MessageData) error {
+	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
 		if m.Type == msgr.OSDOpMessage && blocked.Load() {
 			return refusal
 		}
@@ -176,7 +177,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 	defer cancel()
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.OSDOpMessage, Front: []byte("started-before-block")})
+		_, err := s.Call(ctx, message.Message{Type: msgr.OSDOpMessage, Front: []byte("started-before-block")})
 		firstDone <- err
 	}()
 	prefix := make([]byte, 16)
@@ -193,7 +194,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 	}
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage, Front: []byte("queued-after-block")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.OSDOpMessage, Front: []byte("queued-after-block")})
 		secondDone <- err
 	}()
 	// The writer remains blocked midway through the first frame, so observing
@@ -204,7 +205,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("object was not queued")
 	}
-	if err := s.Send(context.Background(), msgr.MessageData{Type: 61, Front: []byte("ack-block")}); err != nil {
+	if err := s.Send(context.Background(), message.Message{Type: 61, Front: []byte("ack-block")}); err != nil {
 		t.Fatal(err)
 	}
 	reader := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
@@ -223,7 +224,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 func TestBeforeWriteCompletedRejectionWinsLaterCancellation(t *testing.T) {
 	s, _, _ := testSession(t)
 	rejection := errors.New("first local refusal")
-	r := &request{ctx: context.Background(), message: msgr.MessageData{Transaction: 1}, result: make(chan response, 1), completedErr: rejection}
+	r := &request{ctx: context.Background(), message: message.Message{Transaction: 1}, result: make(chan response, 1), completedErr: rejection}
 	// The writer has already completed and removed this unstarted request.
 	if err := s.abandon(1, r, context.Canceled); !errors.Is(err, rejection) {
 		t.Fatal("later cancellation replaced completed local refusal", err)
@@ -237,7 +238,7 @@ func TestSendControlQueuedCallerCancellationCannotDiscardProtocolMessage(t *test
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	// Hold one started frame so the control remains queued when ctx cancels.
-	if err := s.Send(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("first")}); err != nil {
+	if err := s.Send(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("first")}); err != nil {
 		t.Fatal(err)
 	}
 	prefix := make([]byte, 16)
@@ -245,11 +246,11 @@ func TestSendControlQueuedCallerCancellationCannotDiscardProtocolMessage(t *test
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if err := s.SendControl(ctx, msgr.MessageData{Type: 61, Front: []byte("retained-ack")}); err != nil {
+	if err := s.SendControl(ctx, message.Message{Type: 61, Front: []byte("retained-ack")}); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
-	if err := s.Send(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("fresh")}); err != nil {
+	if err := s.Send(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("fresh")}); err != nil {
 		t.Fatal(err)
 	}
 	reader := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
@@ -257,7 +258,7 @@ func TestSendControlQueuedCallerCancellationCannotDiscardProtocolMessage(t *test
 	if string(first.Front) != "first" || ack.Type != 61 || string(ack.Front) != "retained-ack" || string(fresh.Front) != "fresh" || ack.Sequence != first.Sequence+1 || fresh.Sequence != ack.Sequence+1 {
 		t.Fatal("caller cancellation dropped ACK or let fresh traffic pass it", first, ack, fresh)
 	}
-	if err := s.SendControl(ctx, msgr.MessageData{Type: 61}); !errors.Is(err, context.Canceled) {
+	if err := s.SendControl(ctx, message.Message{Type: 61}); !errors.Is(err, context.Canceled) {
 		t.Fatal("pre-canceled control entered writer queue", err)
 	}
 }
@@ -267,7 +268,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
 	var blocked atomic.Bool
 	refusal := errors.New("released backoff pending ACK writer turn")
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: 2 * time.Second, BeforeWrite: func(m msgr.MessageData) error {
+	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
 		if m.Type == 61 {
 			blocked.Store(false)
 			return nil
@@ -282,7 +283,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 	// Hold the writer in another started frame while both an earlier object
 	// and the explicit late ACK enter the queue. Queue admission alone must
 	// leave the gate closed for that earlier object.
-	if err := s.Send(context.Background(), msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("writer-barrier")}); err != nil {
+	if err := s.Send(context.Background(), message.Message{Type: msgr.TellCommandMessage, Front: []byte("writer-barrier")}); err != nil {
 		t.Fatal(err)
 	}
 	prefix := make([]byte, 16)
@@ -292,7 +293,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 	blocked.Store(true)
 	aheadDone := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage, Front: []byte("ahead")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.OSDOpMessage, Front: []byte("ahead")})
 		aheadDone <- err
 	}()
 	select {
@@ -302,7 +303,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 		t.Fatal("ahead object did not enter the queue")
 	}
 	ackCtx, cancelAck := context.WithCancel(context.Background())
-	if err := s.SendControl(ackCtx, msgr.MessageData{Type: 61, Front: []byte("late-ack")}); err != nil {
+	if err := s.SendControl(ackCtx, message.Message{Type: 61, Front: []byte("late-ack")}); err != nil {
 		t.Fatal(err)
 	}
 	cancelAck()
@@ -311,7 +312,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 	}
 	freshDone := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage, Front: []byte("fresh")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.OSDOpMessage, Front: []byte("fresh")})
 		freshDone <- err
 	}()
 	reader := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
@@ -326,7 +327,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 	fresh.Type = msgr.OSDOpReplyMessage
 	fresh.Sequence = 1
 	fresh.AckSequence = 0
-	if err := msgr.NewWriter(peer, 0).Write(fresh.Frame()); err != nil {
+	if err := msgr.NewWriter(peer, 0).Write(msgr.MessageFrame(fresh)); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-freshDone; err != nil {

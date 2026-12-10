@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These tests use synthetic captures only. Frames are produced by the
@@ -213,12 +214,12 @@ func monStreams(t *testing.T, mode uint32, payload, secret []byte) ([]byte, []by
 	frame(t, sw, msgr.AuthSignature, bytes.Repeat([]byte{2}, 32))
 	frame(t, cw, msgr.ClientIdent, bytes.Repeat([]byte{3}, 70))
 	frame(t, sw, msgr.ServerIdent, bytes.Repeat([]byte{4}, 70))
-	m := msgr.MessageData{Sequence: 1, Transaction: 9, Type: msgr.MonCommandMessage, Version: 1, Front: []byte("front")}
-	if err := cw.Write(m.Frame()); err != nil {
+	m := message.Message{Sequence: 1, Transaction: 9, Type: msgr.MonCommandMessage, Version: 1, Front: []byte("front")}
+	if err := cw.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
-	m = msgr.MessageData{Sequence: 1, Transaction: 9, AckSequence: 1, Type: msgr.MonCommandReplyMessage, Version: 1, Front: bytes.Repeat([]byte{5}, 100), Data: []byte("{}")}
-	if err := sw.Write(m.Frame()); err != nil {
+	m = message.Message{Sequence: 1, Transaction: 9, AckSequence: 1, Type: msgr.MonCommandReplyMessage, Version: 1, Front: bytes.Repeat([]byte{5}, 100), Data: []byte("{}")}
+	if err := sw.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	return c2s.Bytes(), s2c.Bytes()

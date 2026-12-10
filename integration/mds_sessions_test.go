@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"net"
 	"net/netip"
@@ -22,7 +23,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -1324,7 +1324,7 @@ func TestMDSSessionNativeOpenImages(t *testing.T) {
 	if len(header) != 41 || header[16] != 22 || header[20] != 7 || header[37] != 1 {
 		t.Fatal("native OPEN vector header differs", hex.EncodeToString(header))
 	}
-	open, err := mds.DecodeClientSession(msgr.MessageData{Type: 22, Priority: 127, Version: 7, CompatVersion: 1, Front: front}, 0)
+	open, err := mds.DecodeClientSession(message.Message{Type: 22, Priority: 127, Version: 7, CompatVersion: 1, Front: front}, 0)
 	if err != nil || open.Op != mds.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
 		t.Fatal("native OPEN vector feature images differ from the acceptance constants", open, err)
 	}

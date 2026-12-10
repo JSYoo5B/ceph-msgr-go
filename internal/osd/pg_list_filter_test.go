@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // A filtered listing differs from PGNLS only in the opcode, the indata length
@@ -16,11 +16,11 @@ import (
 // input before the cursor (Objecter add_pgls_filter).
 func TestPGListFilterEncodesObjecterLayout(t *testing.T) {
 	input := []byte{3, 0, 0, 0, '_', 'k', 'x', 1, 0, 0, 0, 'v'}
-	for name, encode := range map[string]func(PGListRequest) (msgr.MessageData, error){
-		"v6": func(r PGListRequest) (msgr.MessageData, error) {
+	for name, encode := range map[string]func(PGListRequest) (message.Message, error){
+		"v6": func(r PGListRequest) (message.Message, error) {
 			return EncodePGListRequest(r, oracleFeatures, wire.DefaultLimit)
 		},
-		"v8": func(r PGListRequest) (msgr.MessageData, error) {
+		"v8": func(r PGListRequest) (message.Message, error) {
 			return EncodePGListRequestV8(r, v8OracleFeatures, wire.DefaultLimit)
 		},
 	} {

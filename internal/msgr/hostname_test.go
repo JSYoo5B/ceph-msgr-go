@@ -2,6 +2,7 @@ package msgr
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
 
@@ -12,7 +13,7 @@ func TestHostnameRequestsIndependentVectors(t *testing.T) {
 	} {
 		for _, test := range []struct {
 			name    string
-			message MessageData
+			message message.Message
 			literal string
 			version uint16
 		}{

@@ -3,13 +3,14 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func testSession(t *testing.T) (*Session, *msgr.Reader, *msgr.Writer) {
@@ -20,7 +21,7 @@ func testSession(t *testing.T) (*Session, *msgr.Reader, *msgr.Writer) {
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	return s, msgr.NewReader(peer, 0), msgr.NewWriter(peer, 0)
 }
-func readRequest(t *testing.T, r *msgr.Reader) msgr.MessageData {
+func readRequest(t *testing.T, r *msgr.Reader) message.Message {
 	t.Helper()
 	for {
 		f, err := r.Read()
@@ -36,12 +37,12 @@ func readRequest(t *testing.T, r *msgr.Reader) msgr.MessageData {
 		}
 	}
 }
-func reply(t *testing.T, w *msgr.Writer, m msgr.MessageData, seq uint64) {
+func reply(t *testing.T, w *msgr.Writer, m message.Message, seq uint64) {
 	t.Helper()
 	m.Type = msgr.MonCommandReplyMessage
 	m.Sequence = seq
 	m.AckSequence = 0
-	if err := w.Write(m.Frame()); err != nil {
+	if err := w.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -53,11 +54,11 @@ func TestCancelOneConcurrentRequestAndConsumeLateReply(t *testing.T) {
 	defer cancel()
 	a, b := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("a")})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("a")})
 		a <- err
 	}()
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("b")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("b")})
 		b <- err
 	}()
 	first, second := readRequest(t, r), readRequest(t, r)
@@ -77,7 +78,7 @@ func TestCancelOneConcurrentRequestAndConsumeLateReply(t *testing.T) {
 	reply(t, w, first, 2) // Late reply must not be reassigned to another request.
 	c := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("c")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("c")})
 		c <- err
 	}()
 	third := readRequest(t, r)
@@ -95,7 +96,7 @@ func TestQueuedCancellationIsNeverTransmitted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("cancelled")})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("cancelled")})
 		done <- err
 	}()
 	queued := <-s.queue
@@ -108,7 +109,7 @@ func TestQueuedCancellationIsNeverTransmitted(t *testing.T) {
 	s.queue <- queued
 	s.Start()
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 		done <- err
 	}()
 	live := readRequest(t, r)
@@ -126,7 +127,7 @@ func TestTransportACKDoesNotCompleteCommand(t *testing.T) {
 	s.Start()
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 		done <- err
 	}()
 	m := readRequest(t, r)
@@ -151,7 +152,7 @@ func TestCloseReleasesRequestsAndWorkers(t *testing.T) {
 	s.Start()
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 		done <- err
 	}()
 	readRequest(t, r)
@@ -162,7 +163,7 @@ func TestCloseReleasesRequestsAndWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Wait()
-	if _, err := s.Call(context.Background(), msgr.MessageData{}); !errors.Is(err, ErrClosed) {
+	if _, err := s.Call(context.Background(), message.Message{}); !errors.Is(err, ErrClosed) {
 		t.Fatal("closed session accepted request")
 	}
 }
@@ -186,7 +187,7 @@ func TestWrongReplyTypeFailsAllSentRequestsWithUnknownOutcomes(t *testing.T) {
 	done := make(chan error, 2)
 	for i := 0; i < 2; i++ {
 		go func() {
-			_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+			_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 			done <- err
 		}()
 	}
@@ -194,7 +195,7 @@ func TestWrongReplyTypeFailsAllSentRequestsWithUnknownOutcomes(t *testing.T) {
 	readRequest(t, r)
 	first.Type = msgr.MgrCommandReplyMessage // Wrong daemon reply, same TID.
 	first.Sequence = 1
-	if err := w.Write(first.Frame()); err != nil {
+	if err := w.Write(msgr.MessageFrame(first)); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
@@ -210,7 +211,7 @@ func TestReplyForUnsentRequestCannotCompleteIt(t *testing.T) {
 	s, _, w := testSession(t)
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 		done <- err
 	}()
 	queued := <-s.queue // Writer remains paused; nothing has been transmitted.
@@ -218,8 +219,8 @@ func TestReplyForUnsentRequestCannotCompleteIt(t *testing.T) {
 	loops := &sync.WaitGroup{}
 	loops.Add(1)
 	go s.readLoop(s.transport, 0, make(chan struct{}), loops)
-	m := msgr.MessageData{Sequence: 1, Transaction: queued.message.Transaction, Type: msgr.MonCommandReplyMessage}
-	if err := w.Write(m.Frame()); err != nil {
+	m := message.Message{Sequence: 1, Transaction: queued.message.Transaction, Type: msgr.MonCommandReplyMessage}
+	if err := w.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	var unknown *OutcomeUnknownError

@@ -1,8 +1,8 @@
 package osd
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // V9Request is the explicitly routed, untraced replicated MOSDOp request.
@@ -24,12 +24,12 @@ const emptyOTELBytes uint64 = 7
 // this Go implementation copies no native code and requires no native library.
 // The full SERVER_SQUID incarnation mask is mandatory. No routing, retry,
 // downgrade or protocol-feature advertisement is performed by this encoder.
-func EncodeRequestV9(r V9Request, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeRequestV9(r V9Request, features uint64, limit uint32) (message.Message, error) {
 	if !v9RequestFeatures(features) {
-		return msgr.MessageData{}, ErrFeatures
+		return message.Message{}, ErrFeatures
 	}
 	if r.Shard != -1 {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	return encodeReplicatedRequest(replicatedRequest(r), features, limit, 9)
 }

@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func copyFromOperation(code uint16) Operation {
@@ -64,7 +65,7 @@ func TestCopyFromV6V8UnionAndIndata(t *testing.T) {
 						}
 						r.Operations = []Operation{op}
 						r.SnapSeq, r.Snaps = 4, []uint64{4, 2}
-						var m msgr.MessageData
+						var m message.Message
 						var err error
 						tailBytes := 32
 						if version == 6 {
@@ -171,7 +172,7 @@ func TestCopyFromValidationBounds(t *testing.T) {
 	}
 }
 
-func copyFromReply(t *testing.T, version int, code uint16, union []byte, payload uint32, result int32) msgr.MessageData {
+func copyFromReply(t *testing.T, version int, code uint16, union []byte, payload uint32, result int32) message.Message {
 	t.Helper()
 	m := oracleReply(t, "reply-v6-success")
 	e := wire.Encoder{Data: bytes.Clone(m.Front[:62])}
@@ -206,7 +207,7 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 		return e.Data
 	}
 	for _, version := range []int{6, 8} {
-		decode := func(m msgr.MessageData) (Reply, error) {
+		decode := func(m message.Message) (Reply, error) {
 			if version == 6 {
 				return DecodeReply(m, 1024)
 			}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"os"
 	"slices"
@@ -333,9 +334,9 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 // a control frame.
 func splitCutTestFrames(t *testing.T) (first, second, other, control []byte) {
 	t.Helper()
-	frame := func(m msgr.MessageData) []byte {
+	frame := func(m message.Message) []byte {
 		var b bytes.Buffer
-		if err := msgr.NewWriter(&b, 1<<20).Write(m.Frame()); err != nil {
+		if err := msgr.NewWriter(&b, 1<<20).Write(msgr.MessageFrame(m)); err != nil {
 			t.Fatal(err)
 		}
 		return b.Bytes()

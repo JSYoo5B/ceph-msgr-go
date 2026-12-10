@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strconv"
 	"sync"
 
@@ -56,7 +57,7 @@ type osdPeer struct {
 	peerID uint64
 }
 
-func (p *osdPeer) receive(m msgr.MessageData) error {
+func (p *osdPeer) receive(m message.Message) error {
 	if p.public {
 		out, err := p.decodeOSDPublic(m)
 		if err != nil {
@@ -78,7 +79,7 @@ func osdPeerExpired(cause error) error {
 // send delivers message as OSDMonitorSession sends do: nil once the frame
 // was written, ErrOSDPeerExpired when the session had ended before the
 // write started, an OutcomeUnknownError when it started and then failed.
-func (p *osdPeer) send(ctx context.Context, message msgr.MessageData, err error) error {
+func (p *osdPeer) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
 	}

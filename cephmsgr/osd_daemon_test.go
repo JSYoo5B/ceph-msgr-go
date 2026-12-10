@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -12,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The OSD role against Go peers: a synthetic MON (fakeMgrMon), the MGR
@@ -149,7 +150,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		f.mu.Lock()
-		got := append([]msgr.MessageData(nil), f.received...)
+		got := append([]message.Message(nil), f.received...)
 		f.mu.Unlock()
 		var types []uint16
 		for _, m := range got {
@@ -177,7 +178,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	if err := conn.push(want); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.push(msgr.MessageData{Type: 999, Version: 3, CompatVersion: 1, Front: []byte{7}}); err != nil {
+	if err := conn.push(message.Message{Type: 999, Version: 3, CompatVersion: 1, Front: []byte{7}}); err != nil {
 		t.Fatal(err)
 	}
 	echo, err := m.Next(bounded(t))
@@ -190,7 +191,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	}
 	// A malformed message of a decoded type ends the session; the handle
 	// then reports the end and refuses sends without writing.
-	if err := conn.push(msgr.MessageData{Type: msgr.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
+	if err := conn.push(message.Message{Type: msgr.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Next(bounded(t)); !errors.Is(err, ErrOSDMonitorExpired) {
@@ -482,7 +483,7 @@ func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
 // TestOSDControlKeepsEveryRawSegment delivers a message of a type the
 // library does not decode with all three segments, as owned copies.
 func TestOSDControlKeepsEveryRawSegment(t *testing.T) {
-	m := msgr.MessageData{Type: 0x7fff, Version: 2, CompatVersion: 1, Front: []byte("front"), Middle: []byte("middle"), Data: []byte("data")}
+	m := message.Message{Type: 0x7fff, Version: 2, CompatVersion: 1, Front: []byte("front"), Middle: []byte("middle"), Data: []byte("data")}
 	out, err := decodeOSDControl(m, entityMON, 1, 1<<20)
 	if err != nil {
 		t.Fatal(err)

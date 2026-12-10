@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
-func osdValidationFixture(t *testing.T, name string) msgr.MessageData {
+func osdValidationFixture(t *testing.T, name string) message.Message {
 	t.Helper()
 	read := func(suffix string) []byte {
 		p, err := os.ReadFile("../internal/osd/testdata/" + name + suffix + ".hex")
@@ -26,7 +27,7 @@ func osdValidationFixture(t *testing.T, name string) msgr.MessageData {
 		}
 		return p
 	}
-	m := msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: read(".front")}
+	m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: read(".front")}
 	if name == "reply-v6-success" {
 		m.Data = read(".data")
 	}
@@ -42,42 +43,42 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		fixture string
-		edit    func(*msgr.MessageData)
+		edit    func(*message.Message)
 		invalid bool
 		want    error
 	}{
 		{name: "success", fixture: "reply-v6-success"},
-		{name: "short read", fixture: "reply-v6-success", edit: func(m *msgr.MessageData) {
+		{name: "short read", fixture: "reply-v6-success", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint64(m.Front[114:122], 2)
 			binary.LittleEndian.PutUint32(m.Front[134:138], 2)
 			m.Data = m.Data[:18]
 		}},
-		{name: "failed original read length", fixture: "reply-v6-enoent", edit: func(m *msgr.MessageData) {
+		{name: "failed original read length", fixture: "reply-v6-enoent", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint64(m.Front[114:122], 4)
 		}, want: &OSDError{Code: -2}},
-		{name: "unexecuted stat in failed vector", fixture: "reply-v6-enoent", edit: func(m *msgr.MessageData) {
+		{name: "unexecuted stat in failed vector", fixture: "reply-v6-enoent", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint32(m.Front[142:146], 0)
 		}, want: &OSDError{Code: -2}},
 		{name: "redirect retains identity", fixture: "reply-v6-redirect", want: ErrOSDRedirect},
-		{name: "redirect wrong object", fixture: "reply-v6-redirect", edit: func(m *msgr.MessageData) { m.Front[4] ^= 1 }, invalid: true},
-		{name: "redirect wrong pool", fixture: "reply-v6-redirect", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[14:22], 8) }, invalid: true},
-		{name: "redirect wrong raw hash", fixture: "reply-v6-redirect", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[22:26], 1) }, invalid: true},
-		{name: "redirect wrong attempt", fixture: "reply-v6-redirect", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[138:142], 1) }, invalid: true},
-		{name: "redirect wrong count", fixture: "reply-v6-redirect", edit: func(m *msgr.MessageData) {
+		{name: "redirect wrong object", fixture: "reply-v6-redirect", edit: func(m *message.Message) { m.Front[4] ^= 1 }, invalid: true},
+		{name: "redirect wrong pool", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[14:22], 8) }, invalid: true},
+		{name: "redirect wrong raw hash", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[22:26], 1) }, invalid: true},
+		{name: "redirect wrong attempt", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[138:142], 1) }, invalid: true},
+		{name: "redirect wrong count", fixture: "reply-v6-redirect", edit: func(m *message.Message) {
 			front := append([]byte(nil), m.Front[:100]...)
 			front = append(front, m.Front[138:146]...)
 			m.Front = append(front, m.Front[150:]...)
 			binary.LittleEndian.PutUint32(m.Front[58:62], 1)
 		}, invalid: true},
-		{name: "redirect wrong opcode", fixture: "reply-v6-redirect", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint16(m.Front[100:102], uint16(OSDStat)) }, invalid: true},
-		{name: "read wrong offset", fixture: "reply-v6-success", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[106:114], 3) }, invalid: true},
-		{name: "read length too large", fixture: "reply-v6-success", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[114:122], 5) }, invalid: true},
-		{name: "read data too large", fixture: "reply-v6-success", edit: func(m *msgr.MessageData) {
+		{name: "redirect wrong opcode", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[100:102], uint16(OSDStat)) }, invalid: true},
+		{name: "read wrong offset", fixture: "reply-v6-success", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[106:114], 3) }, invalid: true},
+		{name: "read length too large", fixture: "reply-v6-success", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[114:122], 5) }, invalid: true},
+		{name: "read data too large", fixture: "reply-v6-success", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint32(m.Front[134:138], 5)
 			m.Data = append(m.Data, 0)
 		}, invalid: true},
-		{name: "read data differs from extent", fixture: "reply-v6-success", edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[114:122], 3) }, invalid: true},
-		{name: "successful stat missing mtime", fixture: "reply-v6-success", edit: func(m *msgr.MessageData) {
+		{name: "read data differs from extent", fixture: "reply-v6-success", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[114:122], 3) }, invalid: true},
+		{name: "successful stat missing mtime", fixture: "reply-v6-success", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint32(m.Front[96:100], 8)
 			m.Data = append(m.Data[:8:8], m.Data[16:]...)
 		}, invalid: true},
@@ -104,7 +105,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			}
 			peer.seq++
 			m.Sequence, m.Transaction = peer.seq, request.Transaction
-			if err := peer.writer.Write(m.Frame()); err != nil {
+			if err := peer.writer.Write(msgr.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
 			got := <-resultCh

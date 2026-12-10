@@ -2,8 +2,8 @@ package cephmsgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -204,7 +204,7 @@ func (p OSDProfile) replicatedPG() bool {
 func (p OSDProfile) replyV8() bool   { return p == OSDProfileReplicatedPGReplyV8 || p.requestV9() }
 func (p OSDProfile) requestV9() bool { return p == OSDProfileReplicatedPGRequestV9ReplyV8 }
 
-func (o *OSDConnection) decodeRequestAdmissionTarget(m msgr.MessageData) (osd.RequestAdmissionTarget, error) {
+func (o *OSDConnection) decodeRequestAdmissionTarget(m message.Message) (osd.RequestAdmissionTarget, error) {
 	switch o.client.options.OSDProfile {
 	case OSDProfileReplicatedPGRequestV9ReplyV8:
 		return osd.DecodeRequestV9AdmissionTarget(m, o.client.options.MaxFrameSize)
@@ -217,7 +217,7 @@ func (o *OSDConnection) decodeRequestAdmissionTarget(m msgr.MessageData) (osd.Re
 
 // decodeReply selects only the pre-Dial profile's strict envelope. Header
 // inspection never changes the selected codec or permits protocol fallback.
-func (o *OSDConnection) decodeReply(m msgr.MessageData) (osd.Reply, error) {
+func (o *OSDConnection) decodeReply(m message.Message) (osd.Reply, error) {
 	profile := o.client.options.OSDProfile
 	if !profile.valid() {
 		return osd.Reply{}, fmt.Errorf("%w: unknown OSD profile", osd.ErrFeatures)

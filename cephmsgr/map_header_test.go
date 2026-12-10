@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
 	"strings"
@@ -17,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestMapMessageHeaderCompatibility(t *testing.T) {
@@ -37,9 +38,9 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 				name, front = "MGR/"+header.name, clienttest.MgrMap(9, 9999, 6899)
 			}
 			t.Run(name, func(t *testing.T) {
-				message := msgr.MessageData{Sequence: 1, Type: typ, Version: header.version, CompatVersion: header.compat, Front: front}
+				message := message.Message{Sequence: 1, Type: typ, Version: header.version, CompatVersion: header.compat, Front: front}
 				var transport bytes.Buffer
-				if err := msgr.NewWriter(&transport, 0).Write(message.Frame()); err != nil {
+				if err := msgr.NewWriter(&transport, 0).Write(msgr.MessageFrame(message)); err != nil {
 					t.Fatal(err)
 				}
 				frame, err := msgr.NewReader(&transport, 0).Read()
@@ -73,11 +74,11 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
 	for _, typ := range []uint16{msgr.MonMapMessage, msgr.MgrMapMessage} {
-		if accepted, err := c.core.HandleMap(new(session.Session), msgr.MessageData{Type: typ, Version: 2, CompatVersion: 2}); accepted != nil || err != nil {
+		if accepted, err := c.core.HandleMap(new(session.Session), message.Message{Type: typ, Version: 2, CompatVersion: 2}); accepted != nil || err != nil {
 			t.Fatal("retired monitor's incompatible message was processed", accepted, err)
 		}
 	}
-	_, err := c.core.HandleMap(c.core.Mon, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(19, [16]byte{1})})
+	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(19, [16]byte{1})})
 	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, msgr.ErrFrame) || retryableSetup(err) {
 		t.Fatal("valid unsupported release lost its policy error", err)
 	}
@@ -85,7 +86,7 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 
 // Unlike mockDaemon's normal version-1 sender, this peer preserves the exact
 // map headers under test after completing CephX and secure authentication.
-func mapHeaderPeer(conn net.Conn, messages []msgr.MessageData, sent *atomic.Uint32) {
+func mapHeaderPeer(conn net.Conn, messages []message.Message, sent *atomic.Uint32) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
@@ -104,7 +105,7 @@ func mapHeaderPeer(conn net.Conn, messages []msgr.MessageData, sent *atomic.Uint
 	defer func() { conn.Close(); <-drained }()
 	for i, message := range messages {
 		message.Sequence, message.Priority = uint64(i+1), 127
-		if err := w.Write(message.Frame()); err != nil {
+		if err := w.Write(msgr.MessageFrame(message)); err != nil {
 			return
 		}
 		if sent != nil {
@@ -124,7 +125,7 @@ func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
 					return dial(ctx, network, endpoint)
 				}
 				client, peer := net.Pipe()
-				go mapHeaderPeer(peer, []msgr.MessageData{
+				go mapHeaderPeer(peer, []message.Message{
 					{Type: msgr.MgrMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 					{Type: msgr.MonMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 				}, nil)
@@ -171,7 +172,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 				client, peer := net.Pipe()
 				cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}}
 				if strings.HasSuffix(endpoint, ":3300") && monitors.Add(1) > 1 {
-					messages := []msgr.MessageData{
+					messages := []message.Message{
 						{Type: msgr.MgrMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MgrMap(9, 108, 6809)},
 						{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 					}
@@ -185,7 +186,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 				}
 				if strings.HasSuffix(endpoint, ":6800") {
 					cfg.Role, cfg.ID = 16, 99
-					cfg.Command = func(m msgr.MessageData) {
+					cfg.Command = func(m message.Message) {
 						if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 							close(started)
 						}

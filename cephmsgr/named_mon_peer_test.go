@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -21,7 +22,7 @@ import (
 )
 
 type namedTestSend struct {
-	message msgr.MessageData
+	message message.Message
 	result  chan error
 }
 
@@ -31,17 +32,17 @@ type namedTestPeer struct {
 	stallAuth  bool
 	dropAuth   bool
 	initial    bool
-	mapMessage msgr.MessageData
+	mapMessage message.Message
 	mapMissing bool
 	globalID   uint64
 	clientID   uint64
 	address    msgr.Address
-	requests   chan msgr.MessageData
+	requests   chan message.Message
 	sends      chan namedTestSend
 	done       chan struct{}
 	initialID  chan uint64
 	errors     chan error
-	reply      func(*msgr.MessageData)
+	reply      func(*message.Message)
 	tellCount  atomic.Uint32
 }
 
@@ -111,16 +112,16 @@ func (p *namedTestPeer) serve() {
 	}()
 	defer func() { close(abort); p.conn.Close(); <-drained }()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	if p.initial {
 		if send(p.mapMessage) != nil {
 			return
 		}
-		if send(msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)}) != nil {
+		if send(message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)}) != nil {
 			return
 		}
 	}
@@ -187,7 +188,7 @@ func (p *namedTestPeer) serve() {
 			if len(data) == 0 {
 				data = []byte(`{"named":true}`)
 			}
-			reply := msgr.MessageData{Type: typ, Version: 1, Transaction: m.Transaction, Front: front, Data: data}
+			reply := message.Message{Type: typ, Version: 1, Transaction: m.Transaction, Front: front, Data: data}
 			if p.reply != nil {
 				p.reply(&reply)
 			}
@@ -198,7 +199,7 @@ func (p *namedTestPeer) serve() {
 	}
 }
 
-func (p *namedTestPeer) next(t *testing.T, ctx context.Context, typ uint16) msgr.MessageData {
+func (p *namedTestPeer) next(t *testing.T, ctx context.Context, typ uint16) message.Message {
 	t.Helper()
 	for {
 		select {
@@ -214,7 +215,7 @@ func (p *namedTestPeer) next(t *testing.T, ctx context.Context, typ uint16) msgr
 	}
 }
 
-func (p *namedTestPeer) send(t *testing.T, ctx context.Context, m msgr.MessageData) {
+func (p *namedTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
 	request := namedTestSend{message: m, result: make(chan error, 1)}
 	select {
@@ -279,8 +280,8 @@ func namedTestFixtureFor(t *testing.T, address msgr.Address, change func(*Option
 		}
 		client, peer := net.Pipe()
 		p := &namedTestPeer{conn: peer, client: client, initial: initial, globalID: 84, address: address,
-			mapMessage: msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
-			requests:   make(chan msgr.MessageData, 32), sends: make(chan namedTestSend), done: make(chan struct{}), initialID: make(chan uint64, 1), errors: make(chan error, 2)}
+			mapMessage: message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
+			requests:   make(chan message.Message, 32), sends: make(chan namedTestSend), done: make(chan struct{}), initialID: make(chan uint64, 1), errors: make(chan error, 2)}
 		if initial {
 			p.globalID, f.primary = 42, p
 		} else if configure != nil {

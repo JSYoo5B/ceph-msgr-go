@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -73,15 +74,15 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 		return result, ErrClosed
 	}
 	handle := c.versionHandle.Add(1)
-	message := msgr.MonGetVersion(handle, string(kind))
+	msg := msgr.MonGetVersion(handle, string(kind))
 	var s *session.Session
-	var reply msgr.MessageData
+	var reply message.Message
 	var err error
 	for {
 		if s, err = c.core.Monitor(ctx); err != nil {
 			return result, err
 		}
-		reply, err = s.Call(ctx, message)
+		reply, err = s.Call(ctx, msg)
 		var unknown *OutcomeUnknownError
 		if errors.Is(err, session.ErrRetired) && !errors.As(err, &unknown) {
 			continue

@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func forwardBindingClient(t *testing.T) (*Client, <-chan *mdsTestPeer, context.Context) {
@@ -49,7 +49,7 @@ func openForwardBindingSession(t *testing.T, c *Client, peers <-chan *mdsTestPee
 	return got.session, peer
 }
 
-func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx context.Context, releases []MDSRequestRelease) (*MDSRequestCall, msgr.MessageData, mds.ClientRequest) {
+func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx context.Context, releases []MDSRequestRelease) (*MDSRequestCall, message.Message, mds.ClientRequest) {
 	t.Helper()
 	request := MDSRequest{Op: MDSOpSetxattr, Retry: 3, Path: MDSFilePath{Ino: 1, Path: "pinned"}, Path2: MDSFilePath{Path: "user.forwarded"},
 		Stamp: MDSTime{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'}, Releases: releases}
@@ -67,7 +67,7 @@ func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx cont
 	f.U32(1) // destination rank
 	f.U32(1) // forward count
 	f.U8(1)
-	peer.send(t, msgr.MessageData{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+	peer.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
 	var forwarded *MDSRequestForwardedError
 	if _, err := call.Wait(ctx); !errors.As(err, &forwarded) {
 		t.Fatal("source did not forward the call", err)

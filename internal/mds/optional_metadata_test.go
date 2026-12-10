@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // nativeReplyInodes decodes every InodeStat of one fresh native reply vector,

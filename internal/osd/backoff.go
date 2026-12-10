@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"cmp"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math/bits"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently implemented from Ceph v20.2.4, commit
@@ -141,26 +142,26 @@ func noncanonicalBackoffMin(c PGCursor) bool {
 
 // EncodeBackoff provides the current native envelope for development and
 // protocol ACK production. It does not install a gate or advertise a feature.
-func EncodeBackoff(b Backoff, limit uint32) (msgr.MessageData, error) {
+func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if b.Op < BackoffBlock || b.Op > BackoffUnblock {
-		return msgr.MessageData{}, ErrOperation
+		return message.Message{}, ErrOperation
 	}
 	begin, err := backoffCursorBytes(b.Begin, limit)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	end, err := backoffCursorBytes(b.End, limit)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if CompareBackoffObjects(b.Begin, b.End) > 0 {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	if _, err := boundedBytes(limit, 41+24+13, uint64(len(begin)), uint64(len(end))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e, pg := wire.Encoder{}, wire.Encoder{}
 	encodePG(&pg, b.PG)
@@ -171,15 +172,15 @@ func EncodeBackoff(b Backoff, limit uint32) (msgr.MessageData, error) {
 	e.U64(b.ID)
 	e.Raw(begin)
 	e.Raw(end)
-	return msgr.MessageData{Type: BackoffMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: BackoffMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // EncodeBackoffAck keeps the original block's epoch even if a newer OSDMap has
 // arrived. The protocol receiver must install its send restriction before
 // transmitting this acknowledgement on the same authenticated connection.
-func EncodeBackoffAck(block Backoff, limit uint32) (msgr.MessageData, error) {
+func EncodeBackoffAck(block Backoff, limit uint32) (message.Message, error) {
 	if block.Op != BackoffBlock {
-		return msgr.MessageData{}, ErrOperation
+		return message.Message{}, ErrOperation
 	}
 	block.Op = BackoffAckBlock
 	return EncodeBackoff(block, limit)
@@ -204,7 +205,7 @@ func decodeBackoffCursor(d *wire.Decoder, raw []byte) PGCursor {
 // DecodeBackoff owns RawFront and the two cursor Raw views. Current pinned
 // envelopes are accepted exactly: future compatible hobject fields could
 // change gate ordering and require separate source/interop verification.
-func DecodeBackoff(m msgr.MessageData, limit uint32) (Backoff, error) {
+func DecodeBackoff(m message.Message, limit uint32) (Backoff, error) {
 	var b Backoff
 	if limit == 0 {
 		limit = wire.DefaultLimit

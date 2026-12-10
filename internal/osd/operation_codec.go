@@ -1,6 +1,6 @@
 package osd
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+import "github.com/JSYoo5B/ceph-msgr-go/wire"
 
 // The ceph_osd_op vector, its per-operation input data and the per-operation
 // reply metadata have one layout in every admitted MOSDOp version (v6, v8, v9)

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Client operation traffic on the OSD role's public session against a Go
@@ -38,7 +39,7 @@ func publicTrafficSession(t *testing.T, supported uint64) (*testOSD, *OSDPeerSes
 // needs: every bit the public mask offers.
 const allFeatures = session.OSDPublicFeatures | 1<<35
 
-func testRequest(t *testing.T, features uint64, transaction uint64) msgr.MessageData {
+func testRequest(t *testing.T, features uint64, transaction uint64) message.Message {
 	t.Helper()
 	m, err := osd.EncodeRequestV9(osd.V9Request{PG: osd.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osd.Request{
 		ClientInc: 7, MapEpoch: 77, Locator: osd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
@@ -99,7 +100,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	cmd.Raw(make([]byte, 16))
 	cmd.U32(1)
 	cmd.String(`{"prefix": "version"}`)
-	client.message(t, msgr.MessageData{Sequence: 2, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data, Data: []byte("in")})
+	client.message(t, message.Message{Sequence: 2, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data, Data: []byte("in")})
 	in, err = server.Next(bounded(t))
 	if err != nil || in.Command == nil || in.Command.Transaction != 0x55 || len(in.Command.Command) != 1 || string(in.Command.Input) != "in" {
 		t.Fatal("command", in, err)
@@ -154,7 +155,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("a map share without FSID", err)
 	}
 	// A ping is delivered raw.
-	client.message(t, msgr.MessageData{Sequence: 4, Type: 2, Version: 1, CompatVersion: 1})
+	client.message(t, message.Message{Sequence: 4, Type: 2, Version: 1, CompatVersion: 1})
 	if in, err = server.Next(bounded(t)); err != nil || in.Type != 2 || in.ClientOp != nil {
 		t.Fatal("ping", in, err)
 	}

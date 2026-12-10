@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func compoundChecksumOperation() Operation {
@@ -121,13 +121,13 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 	v8 := v6 | featureNewOSDOp | featureResendOnSplitMask
 	encoders := []struct {
 		name   string
-		encode func(Request, uint32) (msgr.MessageData, error)
+		encode func(Request, uint32) (message.Message, error)
 	}{
-		{"v6", func(r Request, n uint32) (msgr.MessageData, error) { return EncodeRequest(r, v6, n) }},
-		{"v8", func(r Request, n uint32) (msgr.MessageData, error) {
+		{"v6", func(r Request, n uint32) (message.Message, error) { return EncodeRequest(r, v6, n) }},
+		{"v8", func(r Request, n uint32) (message.Message, error) {
 			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 3}, Shard: -1}, v8, n)
 		}},
-		{"v9", func(r Request, n uint32) (msgr.MessageData, error) {
+		{"v9", func(r Request, n uint32) (message.Message, error) {
 			return EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 3}, Shard: -1}, v8|featureServerSquidMask, n)
 		}},
 	}

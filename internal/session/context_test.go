@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -35,7 +36,7 @@ func TestContextAdmissionAllowsSessionInspection(t *testing.T) {
 	}}
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 		done <- err
 	}()
 	m := readRequest(t, reader)
@@ -87,7 +88,7 @@ func TestCancellationDuringContextAdmissionNeverTransmits(t *testing.T) {
 	ctx, cancel, entered, release := pausedAdmissionContext(t)
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("canceled")})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("canceled")})
 		done <- err
 	}()
 	awaitAdmission(t, entered)
@@ -103,7 +104,7 @@ func TestCancellationDuringContextAdmissionNeverTransmits(t *testing.T) {
 	}
 	release()
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 		done <- err
 	}()
 	m := readRequest(t, reader)
@@ -122,7 +123,7 @@ func TestShutdownDuringContextAdmissionKeepsKnownOutcome(t *testing.T) {
 	ctx, _, entered, release := pausedAdmissionContext(t)
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 		done <- err
 	}()
 	awaitAdmission(t, entered)

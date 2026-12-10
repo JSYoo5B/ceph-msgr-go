@@ -7,12 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // inventoryNativeShapes are the six implemented opcodes that no other
@@ -42,7 +43,7 @@ type inventoryNativeProof struct {
 
 // inventoryNativeRequest is the Go request with the logical input of one
 // native shape, encoded in the given request version.
-func inventoryNativeRequest(t *testing.T, version uint16, shape string) (msgr.MessageData, error) {
+func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message.Message, error) {
 	t.Helper()
 	features := tierOpFeatures[version]
 	pg := PG{Pool: 7, Seed: 0x44}
@@ -190,7 +191,7 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-				if !bytes.Equal(got.Frame().Segments[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
+				if !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
 					t.Fatal("Go header/front/middle/data differ from canonical fresh native request")
 				}
 			})

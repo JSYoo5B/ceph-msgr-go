@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"reflect"
@@ -12,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const oracleFeatures uint64 = 3026423347916342070
@@ -54,9 +55,9 @@ func oracleRequest() Request {
 		Operations: []Operation{{Code: Stat}, {Code: Read, Offset: 2, Length: 4}}}
 }
 
-func oracleReply(t *testing.T, name string) msgr.MessageData {
+func oracleReply(t *testing.T, name string) message.Message {
 	t.Helper()
-	m := msgr.MessageData{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: oracleBytes(t, name+".front")}
+	m := message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: oracleBytes(t, name+".front")}
 	if name == "reply-v6-success" {
 		m.Data = oracleBytes(t, name+".data")
 	}
@@ -181,18 +182,18 @@ func TestReplyRejectsTruncationAndMalformedMetadata(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		edit func(*msgr.MessageData)
+		edit func(*message.Message)
 		want error
 	}{
-		{"type", func(m *msgr.MessageData) { m.Type = RequestMessage }, msgr.ErrFrame},
-		{"version", func(m *msgr.MessageData) { m.Version = 8 }, wire.ErrVersion},
-		{"compat", func(m *msgr.MessageData) { m.CompatVersion = 3 }, wire.ErrVersion},
-		{"middle", func(m *msgr.MessageData) { m.Middle = []byte{0} }, msgr.ErrFrame},
-		{"pg version", func(m *msgr.MessageData) { m.Front[13] = 2 }, wire.ErrVersion},
-		{"op count", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[58:62], math.MaxUint32) }, wire.ErrLimit},
-		{"unknown op", func(m *msgr.MessageData) { binary.LittleEndian.PutUint16(m.Front[62:64], 0x2302) }, ErrOperation},
-		{"payload length", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[96:100], math.MaxUint32) }, wire.ErrLimit},
-		{"redirect compat", func(m *msgr.MessageData) { m.Front[171] = 2 }, wire.ErrVersion},
+		{"type", func(m *message.Message) { m.Type = RequestMessage }, msgr.ErrFrame},
+		{"version", func(m *message.Message) { m.Version = 8 }, wire.ErrVersion},
+		{"compat", func(m *message.Message) { m.CompatVersion = 3 }, wire.ErrVersion},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, msgr.ErrFrame},
+		{"pg version", func(m *message.Message) { m.Front[13] = 2 }, wire.ErrVersion},
+		{"op count", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[58:62], math.MaxUint32) }, wire.ErrLimit},
+		{"unknown op", func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[62:64], 0x2302) }, ErrOperation},
+		{"payload length", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[96:100], math.MaxUint32) }, wire.ErrLimit},
+		{"redirect compat", func(m *message.Message) { m.Front[171] = 2 }, wire.ErrVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := oracleReply(t, "reply-v6-success")
@@ -257,7 +258,7 @@ func FuzzReplyDecode(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, front, data []byte, version, compat uint16) {
 		// Arbitrary inputs must stay bounded before cloning or allocating ops.
-		m := msgr.MessageData{Type: ReplyMessage, Version: version, CompatVersion: compat, Front: front, Data: data}
+		m := message.Message{Type: ReplyMessage, Version: version, CompatVersion: compat, Front: front, Data: data}
 		r, err := DecodeReply(m, 64*1024)
 		if err != nil && !errors.Is(err, ErrRedirect) {
 			return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
@@ -130,7 +131,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 			SetChunk:     setChunkWireInput(op),
 			Snap:         op.Snapshot, ListSnaps: osd.ListSnapsInput{MaxOutputBytes: op.ListSnapshots.MaxOutputBytes}}
 	}
-	var m msgr.MessageData
+	var m message.Message
 	var err error
 	if request.Placement != nil {
 		p := request.Placement.PG
@@ -148,7 +149,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		}
 		return result, err
 	}
-	var reply msgr.MessageData
+	var reply message.Message
 	if fixedTID != 0 {
 		reply, err = s.CallAt(operation, m, fixedTID)
 	} else {

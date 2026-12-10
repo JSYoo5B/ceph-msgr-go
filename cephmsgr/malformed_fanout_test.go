@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
@@ -51,13 +52,13 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 					role, id = 16, 99
 				}
 				go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id,
-					Command: func(m msgr.MessageData) {
+					Command: func(m message.Message) {
 						commands.Add(1)
 						if strings.Contains(string(m.Front), "block") {
 							close(blockedSent)
 						}
 					},
-					Reply: func(m *msgr.MessageData) {
+					Reply: func(m *message.Message) {
 						m.Front = m.Front[:len(m.Front)-1]
 						close(malformedReady)
 						<-allowReply
@@ -122,7 +123,7 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 				if mgr {
 					typ = msgr.MgrCommandMessage
 				}
-				_, err := s.Call(queuedContext, msgr.MessageData{Type: typ})
+				_, err := s.Call(queuedContext, message.Message{Type: typ})
 				queued <- err
 			}()
 			await(queuedReady)

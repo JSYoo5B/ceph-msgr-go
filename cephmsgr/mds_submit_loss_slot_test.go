@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -23,7 +23,7 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*Client, *MDSSession, context.Ca
 	t.Cleanup(func() { transport.Fail(session.ErrClosed); remote.Close(); transport.Wait() })
 	for range 64 { // internal/session.New's bounded ordered writer queue.
 		ctx, stop := context.WithTimeout(context.Background(), time.Second)
-		err := transport.SendControl(ctx, msgr.MessageData{Type: mds.ClientSessionMessage})
+		err := transport.SendControl(ctx, message.Message{Type: mds.ClientSessionMessage})
 		stop()
 		if err != nil {
 			t.Fatal("could not fill the deterministic admission queue", err)

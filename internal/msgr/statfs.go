@@ -1,7 +1,8 @@
 package msgr
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MStatfs and MStatfsReply, independently translated from Ceph 20.2.4 commit
@@ -20,7 +21,7 @@ const (
 // cluster total, as librados cluster_stat does; otherwise the pool's figures,
 // as libcephfs statfs does for a data pool. The header TID is assigned by
 // Session.Call and echoed by the reply.
-func Statfs(fsid [16]byte, dataPool *int64) MessageData {
+func Statfs(fsid [16]byte, dataPool *int64) message.Message {
 	e := wire.Encoder{}
 	Paxos(&e)
 	e.Raw(fsid[:])
@@ -30,7 +31,7 @@ func Statfs(fsid [16]byte, dataPool *int64) MessageData {
 		e.U8(1)
 		e.U64(uint64(*dataPool))
 	}
-	return MessageData{Type: StatfsMessage, Version: 2, CompatVersion: 1, Front: e.Data, Priority: 127}
+	return message.Message{Type: StatfsMessage, Version: 2, CompatVersion: 1, Front: e.Data, Priority: 127}
 }
 
 // StatfsReplyResult is the packed ceph_mon_statfs_reply.
@@ -41,7 +42,7 @@ type StatfsReplyResult struct {
 }
 
 // DecodeStatfsReply decodes a reply and refuses any size but the packed 56 bytes.
-func DecodeStatfsReply(m MessageData, limit uint32) (StatfsReplyResult, error) {
+func DecodeStatfsReply(m message.Message, limit uint32) (StatfsReplyResult, error) {
 	var r StatfsReplyResult
 	if limit == 0 {
 		limit = wire.DefaultLimit

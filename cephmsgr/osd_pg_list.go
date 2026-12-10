@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // OSDPGListTarget identifies one actual PG and the primary OSD chosen by the
@@ -112,7 +113,7 @@ func pgListWireInput(r OSDPGListRequest) osd.PGListRequest {
 func (o *OSDConnection) ListPG(ctx context.Context, request OSDPGListRequest) (OSDPGListReply, error) {
 	var result OSDPGListReply
 	input := pgListWireInput(request)
-	encode := func(v9, v8 bool) (msgr.MessageData, error) {
+	encode := func(v9, v8 bool) (message.Message, error) {
 		switch {
 		case v9:
 			return osd.EncodePGListRequestV9(input, o.features, o.client.options.MaxFrameSize)
@@ -142,7 +143,7 @@ func (o *OSDConnection) ListPG(ctx context.Context, request OSDPGListRequest) (O
 
 // pgOperation sends one PG-level operation to the explicit primary and
 // validates its reply; a refusal returns *OSDError with the reply retained.
-func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget, incarnation, epoch uint32, label string, encode func(v9, v8 bool) (msgr.MessageData, error), validate func(osd.Reply, bool) error) (OSDReply, osd.Reply, error) {
+func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget, incarnation, epoch uint32, label string, encode func(v9, v8 bool) (message.Message, error), validate func(osd.Reply, bool) error) (OSDReply, osd.Reply, error) {
 	var result OSDReply
 	c := o.client
 	if err := ctx.Err(); err != nil {

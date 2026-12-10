@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -172,7 +173,7 @@ func (o *OSDConnection) stopBackoffs(err error) {
 	b.stop(err)
 }
 
-func (o *OSDConnection) handleBackoff(source *session.Session, m msgr.MessageData) error {
+func (o *OSDConnection) handleBackoff(source *session.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	accept := !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && c.core.Auth.GlobalID == o.globalID
@@ -345,7 +346,7 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 // single-writer pre-start hook can use this safely: an object already started
 // before BLOCK must be written before a subsequent queued ACK. Refusal is a
 // local unsent outcome; it never executes or replays a request after UNBLOCK.
-func (o *OSDConnection) beforeWriteBackoff(message msgr.MessageData) error {
+func (o *OSDConnection) beforeWriteBackoff(message message.Message) error {
 	if message.Type != osd.RequestMessage && message.Type != osd.BackoffMessage {
 		return nil
 	}

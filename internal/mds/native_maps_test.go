@@ -6,13 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func nativeMapBytes(t *testing.T, name, segment string) []byte {
@@ -27,14 +28,14 @@ func nativeMapBytes(t *testing.T, name, segment string) []byte {
 	}
 	return data
 }
-func nativeMapMessage(t *testing.T, name string) msgr.MessageData {
+func nativeMapMessage(t *testing.T, name string) message.Message {
 	t.Helper()
 	header := nativeMapBytes(t, name, "header")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, nativeMapBytes(t, name, "front"), nil, nativeMapBytes(t, name, "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Data) != 0 || !bytes.Equal(header, m.Frame().Segments[0]) {
+	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Data) != 0 || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native offline map header lost", m)
 	}
 	if m.CompatVersion != 1 || (m.Type == FSMapUserMessage && m.Version != 1) || (m.Type == MDSMapMessageType && m.Version != 2) {

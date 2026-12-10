@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -30,7 +30,7 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 	first.conn.Close()
 	second := configTestNextPeer(t, ctx, peers)
 	second.registration(t, ctx, c.options.Identity) // Fresh Subscribe + GetConfig, no cursor.
-	bad := msgr.MessageData{Type: 62, Version: 2, CompatVersion: 2, Front: []byte{0}}
+	bad := message.Message{Type: 62, Version: 2, CompatVersion: 2, Front: []byte{0}}
 	if err := c.handleConfig(previous, bad); err != nil {
 		t.Fatal("stale source was decoded", err)
 	}

@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // This suite consumes only the separate retained five-vector proof produced
@@ -25,7 +26,7 @@ func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 		}
 		m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 		native := xattrNativeMessage(t, name)
-		if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+		if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 			t.Fatal("U64 request differs from fresh native encoder", name)
 		}
 	}

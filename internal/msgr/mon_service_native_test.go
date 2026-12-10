@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,8 +14,8 @@ import (
 // decoded value back with enc, which must reproduce the native envelope and
 // front. The MON-role side (dec when monDecodes, enc otherwise) must work
 // exactly at the frame limit and refuse one byte below it.
-func monNativeRoundTrip[T any](t *testing.T, name string, m MessageData, monDecodes bool, dec func(MessageData, uint32) (T, error),
-	enc func(T, uint32) (MessageData, error)) {
+func monNativeRoundTrip[T any](t *testing.T, name string, m message.Message, monDecodes bool, dec func(message.Message, uint32) (T, error),
+	enc func(T, uint32) (message.Message, error)) {
 	t.Helper()
 	limit := uint32(m.FrameSize())
 	v, err := dec(m, limit+1)
@@ -51,7 +52,7 @@ func monNativeRoundTrip[T any](t *testing.T, name string, m MessageData, monDeco
 // both reproducing the native bytes.
 func TestMonServiceOSDControlMatchesNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
-	m := func(name string) MessageData { return osdRoleMessage(t, vectors, name) }
+	m := func(name string) message.Message { return osdRoleMessage(t, vectors, name) }
 	monNativeRoundTrip(t, "boot", m("boot"), true, DecodeOSDBoot, EncodeOSDBoot)
 	monNativeRoundTrip(t, "alive", m("alive"), true, DecodeOSDAlive, EncodeOSDAlive)
 	for _, name := range []string{"failure", "failure-alive"} {
@@ -99,7 +100,7 @@ func TestMonServicePingMatchesNative(t *testing.T) {
 		return b
 	}
 	request := proof.Fixtures["mon-ping-native-request"]
-	m := MessageData{Type: request.Header.Type, Version: request.Header.Version, CompatVersion: request.Header.Compat,
+	m := message.Message{Type: request.Header.Type, Version: request.Header.Version, CompatVersion: request.Header.Compat,
 		Front: unhexed(request.Front)}
 	if err := DecodeMonPingRequest(m, uint32(m.FrameSize())); err != nil {
 		t.Fatal("native MPing request", err)

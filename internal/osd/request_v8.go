@@ -1,10 +1,10 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These are full incarnation-aware masks from pinned Tentacle ceph_features.h.
@@ -32,9 +32,9 @@ type V8Request struct {
 // are retained in the final u64. It performs no routing,
 // splitting, resend or feature advertisement. Session.Call supplies header TID;
 // reqid keeps ClientInc so the daemon can derive the authenticated identity.
-func EncodeRequestV8(r V8Request, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeRequestV8(r V8Request, features uint64, limit uint32) (message.Message, error) {
 	if features&(featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask) != featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask || features&featureServerSquidMask == featureServerSquidMask {
-		return msgr.MessageData{}, ErrFeatures
+		return message.Message{}, ErrFeatures
 	}
 	return encodeReplicatedRequest(replicatedRequest(r), features, limit, 8)
 }
@@ -48,49 +48,49 @@ type replicatedRequest struct {
 // The wire bodies differ only at the explicit empty OTEL envelope. The public
 // entry points select their fixed version and validate its feature contract;
 // this helper never selects a version from peer features or rewrites a frame.
-func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32, version uint16) (msgr.MessageData, error) {
+func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32, version uint16) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if err := ValidateIgnoreCache(r.Request, features); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateCacheRequest(r.Request, features); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateSetChunkRequest(r.Request); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateCopyFromRequest(r.Request); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateTierRequest(r.Request); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateChecksumCompoundRequest(r.Request); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateSparseReadCompoundRequest(r.Request); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if (ChecksumCompound(r.Operations) || SparseReadCompound(r.Operations)) && r.Shard != -1 {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	if ErasureReexecutedVector(r.Operations) && r.Shard != -1 {
-		return msgr.MessageData{}, ErrOperation
+		return message.Message{}, ErrOperation
 	}
 	// A replica-directed read never names a shard: the pinned Objecter sends
 	// one to a replica only on a replicated pool (osdc/Objecter.cc
 	// _calc_target, pi->is_replicated()), and PrimaryLogPG::do_op serves it on
 	// any shard that is not the primary without that check.
 	if (r.BalanceReads || r.LocalizeReads) && r.Shard != -1 {
-		return msgr.MessageData{}, ErrOperation
+		return message.Message{}, ErrOperation
 	}
 	if (r.IgnoreCache || IsSetChunk(r.Operations) || IsTierRequest(r.Operations)) && r.Shard != -1 {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	if r.PG.Pool > math.MaxInt64 || r.PG.Pool != uint64(r.Locator.Pool) || r.Shard < -1 || r.MapEpoch == 0 || r.Locator.Pool < 0 || r.Object == "" || r.Locator.Hash != -1 || len(r.Operations) == 0 || len(r.Operations) > MaxOperations {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	// Include all fixed fields and length prefixes before allocating the front.
 	const fixed = 23 + 41 + 4 + 4 + 4 + 8 + 12 + 6 + 8 + 4 + 4 + 4 + 8 + 17 + 4 + 2 + 8 + 8 + 4 + 4 + 8 + 6 + 21
@@ -100,18 +100,18 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	}
 	frontBytes, err := boundedBytes(limit, fixed, traceBytes, uint64(len(r.Locator.Key)), uint64(len(r.Locator.Namespace)), uint64(len(r.Object)), uint64(len(r.Operations))*opWireSize, uint64(len(r.Snaps))*8)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags, dataBytes, err := ValidateOperations(r.Operations, limit)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if r.MTimeNanoseconds >= 1_000_000_000 || flags&FlagWrite == 0 && (r.MTimeSeconds != 0 || r.MTimeNanoseconds != 0) {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	snap, err := requestSnapshot(r.Request, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if r.OrderSnap {
 		flags |= FlagOrderSnap
@@ -121,17 +121,17 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	}
 	full, err := requestFullFlags(r.Request, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags |= full
 	replica, err := requestReplicaFlags(r.Request, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags |= replica
 	ordering, err := requestOrderingFlags(r.Request, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags |= ordering
 	if r.IgnoreCache {
@@ -141,20 +141,20 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 		flags |= FlagIgnoreOverlay
 	}
 	if r.RetryAttempt < 0 || r.Request.RetryAttempt > MaxRetryAttempt {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	if r.Request.RetryAttempt > 0 {
 		flags |= FlagRetry
 	}
 	if _, err := boundedBytes(limit, frontBytes, dataBytes); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	replyBudget, err := boundedBytes(limit, 190, uint64(len(r.Object)), uint64(len(r.Operations))*(opWireSize+4))
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := operationReplyBudget(limit, replyBudget, r.Operations); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPG(&e, r.PG, r.Shard)
@@ -188,7 +188,7 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	e.U32(uint32(r.RetryAttempt)) // zero unless the caller explicitly resubmits.
 	e.U64(features)
 	data := appendOperationData(make([]byte, 0, int(dataBytes)), r.Operations)
-	return msgr.MessageData{Data: data, Type: RequestMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Data: data, Type: RequestMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }
 
 // spg_t is a versioned pg_t plus native signed one-byte shard ID.

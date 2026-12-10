@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func checksumOperation() Operation {
@@ -144,7 +145,7 @@ func TestChecksumMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "checksum-native-request-v6-crc32c")
-	if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+	if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("checksum request differs from independently constructed native request")
 	}
 	for _, name := range []string{"success", "trimmed", "eof", "unaligned"} {
@@ -239,7 +240,7 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 			}
 			m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 			native := xattrNativeMessage(t, "checksum-native-request-v6-"+tc.name)
-			if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+			if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 				t.Fatal("checksum request differs from independently constructed native request")
 			}
 			for _, name := range []string{"success", "trimmed", "eof", "unaligned"} {

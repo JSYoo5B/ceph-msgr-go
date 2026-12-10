@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
 	"sync"
@@ -1050,7 +1051,7 @@ func (s *MDSSend) AcknowledgedIn() uint64 { return s.outbound.AcknowledgedIn() }
 
 // sendLink queues data on l for generation, refused before any write as
 // session.Link.Send refuses it.
-func sendLink(ctx context.Context, l *session.Link, generation uint64, data msgr.MessageData) (*MDSSend, error) {
+func sendLink(ctx context.Context, l *session.Link, generation uint64, data message.Message) (*MDSSend, error) {
 	o, err := l.Send(ctx, generation, data)
 	if err != nil {
 		return nil, err

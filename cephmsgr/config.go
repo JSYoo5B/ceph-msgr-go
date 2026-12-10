@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -128,7 +129,7 @@ func (s *ConfigStream) Next(ctx context.Context) (map[string]string, error) {
 	}, s.watch.stop)
 }
 
-func (c *Client) handleConfig(source *session.Session, m msgr.MessageData) error {
+func (c *Client) handleConfig(source *session.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.monWatches().config
 	accept := s != nil && s.watch.acceptsLocked(source)

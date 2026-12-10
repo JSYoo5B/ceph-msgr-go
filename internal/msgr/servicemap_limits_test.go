@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // serviceMapShapeFront encodes the native ServiceMap layout with the given
@@ -62,7 +63,7 @@ func TestDecodeServiceMapCollectionCaps(t *testing.T) {
 		"task status": func(n int) []byte { return serviceMapShapeFront(1, 1, 0, n, "") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			admitted, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Front: shape(limit)}, wire.DefaultLimit)
+			admitted, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: shape(limit)}, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal("collection at its cap refused", err)
 			}
@@ -77,7 +78,7 @@ func TestDecodeServiceMapCollectionCaps(t *testing.T) {
 			if counts[name] != limit {
 				t.Fatal("collection at its cap lost entries", counts)
 			}
-			over, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Front: shape(limit + 1)}, wire.DefaultLimit)
+			over, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: shape(limit + 1)}, wire.DefaultLimit)
 			if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrFrame) || over.Raw != nil || over.Services != nil {
 				t.Fatal("collection above its cap was not a limit refusal with an empty result", err, len(over.Raw))
 			}
@@ -89,7 +90,7 @@ func TestDecodeServiceMapCollectionCaps(t *testing.T) {
 // the bound is admitted whole; one byte more is refused before decoding.
 func TestDecodeServiceMapFrameBound(t *testing.T) {
 	front := serviceMapShapeFront(1, 1, 1, 0, string(bytes.Repeat([]byte{'v'}, 200<<10)))
-	m := MessageData{Type: ServiceMapMessage, Front: front}
+	m := message.Message{Type: ServiceMapMessage, Front: front}
 	limit := uint32(len(front)) + 41
 	got, err := DecodeServiceMap(m, limit)
 	if err != nil || len(got.Raw) != len(front) {
@@ -107,7 +108,7 @@ func TestDecodeServiceMapPreservesRawMetadataAndOwnsItsBytes(t *testing.T) {
 	value := string(append(bytes.Repeat([]byte{0, 0xff, 'x', '\n'}, 64<<10), 0x80))
 	front := serviceMapShapeFront(2, 3, 4, 2, value)
 	original := bytes.Clone(front)
-	got, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Front: front}, wire.DefaultLimit)
+	got, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: front}, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestDecodeServiceMapPreservesRawMetadataAndOwnsItsBytes(t *testing.T) {
 			}
 		}
 	}
-	again, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Front: got.Raw}, wire.DefaultLimit)
+	again, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: got.Raw}, wire.DefaultLimit)
 	if err != nil || again.Epoch != got.Epoch || len(again.Services) != 2 || !bytes.Equal(again.Raw, original) {
 		t.Fatal("retained raw map does not decode to the same map", err)
 	}

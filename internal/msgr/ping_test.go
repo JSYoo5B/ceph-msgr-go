@@ -6,18 +6,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func pingReplyFrame(raw []byte) MessageData {
+func pingReplyFrame(raw []byte) message.Message {
 	e := wire.Encoder{}
 	e.Bytes(raw)
-	return MessageData{Type: PingMessage, Version: 1, CompatVersion: 0, Priority: 127, Front: e.Data}
+	return message.Message{Type: PingMessage, Version: 1, CompatVersion: 0, Priority: 127, Front: e.Data}
 }
 func TestPingRequest(t *testing.T) {
 	m := Ping()
@@ -43,11 +44,11 @@ func TestPingReplyRawCopy(t *testing.T) {
 }
 func TestPingReplyStrictEnvelopeAndLength(t *testing.T) {
 	valid := pingReplyFrame([]byte("pong"))
-	for _, mutate := range []func(*MessageData){
-		func(m *MessageData) { m.Type = MonCommandReplyMessage }, func(m *MessageData) { m.Transaction = 1 },
-		func(m *MessageData) { m.Version = 0 }, func(m *MessageData) { m.Version = 2 },
-		func(m *MessageData) { m.CompatVersion = 1 }, func(m *MessageData) { m.CompatVersion = 2 },
-		func(m *MessageData) { m.Middle = []byte{0} }, func(m *MessageData) { m.Data = []byte{0} },
+	for _, mutate := range []func(*message.Message){
+		func(m *message.Message) { m.Type = MonCommandReplyMessage }, func(m *message.Message) { m.Transaction = 1 },
+		func(m *message.Message) { m.Version = 0 }, func(m *message.Message) { m.Version = 2 },
+		func(m *message.Message) { m.CompatVersion = 1 }, func(m *message.Message) { m.CompatVersion = 2 },
+		func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} },
 	} {
 		m := valid
 		mutate(&m)
@@ -198,7 +199,7 @@ func TestPingNativeSourceProducerVectors(t *testing.T) {
 				}
 				want := Ping()
 				want.Sequence, want.AckSequence = 1, 3
-				for i, segment := range want.Frame().Segments {
+				for i, segment := range MessageFrame(want).Segments {
 					if !bytes.Equal(segment, frame.Segments[i]) {
 						t.Fatal("native request segment differs", i)
 					}
@@ -220,7 +221,7 @@ func FuzzPingReply(f *testing.F) {
 		f.Add(raw)
 	}
 	f.Fuzz(func(t *testing.T, front []byte) {
-		m := MessageData{Type: 2, Version: 1, CompatVersion: 0, Front: front}
+		m := message.Message{Type: 2, Version: 1, CompatVersion: 0, Front: front}
 		raw, err := PingReply(m, 65536)
 		if err == nil && 41+4+len(raw) > 65536 {
 			t.Fatal("frame bound bypass")

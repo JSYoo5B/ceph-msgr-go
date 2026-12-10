@@ -2,9 +2,10 @@ package msgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestBoundedEncodersCountTheMessageHeader encodes each bounded outbound
@@ -16,49 +17,49 @@ func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
 	delta := Span{Seconds: 1}
 	rows := []struct {
 		name   string
-		encode func(limit uint32) (MessageData, error)
+		encode func(limit uint32) (message.Message, error)
 	}{
-		{"MMgrCommandReply", func(limit uint32) (MessageData, error) {
+		{"MMgrCommandReply", func(limit uint32) (message.Message, error) {
 			return CommandReplyFor(MgrCommandMessage, 7, -22, "bad request", make([]byte, 1024), limit)
 		}},
-		{"MCommandReply", func(limit uint32) (MessageData, error) {
+		{"MCommandReply", func(limit uint32) (message.Message, error) {
 			return CommandReplyFor(TellCommandMessage, 7, -22, "bad request", make([]byte, 1024), limit)
 		}},
-		{"MCommandReply without status or output", func(limit uint32) (MessageData, error) {
+		{"MCommandReply without status or output", func(limit uint32) (message.Message, error) {
 			return CommandReplyFor(TellCommandMessage, 0, 0, "", nil, limit)
 		}},
-		{"MMgrConfigure", func(limit uint32) (MessageData, error) {
+		{"MMgrConfigure", func(limit uint32) (message.Message, error) {
 			return EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 5}, 0, limit)
 		}},
-		{"MOSDPing", func(limit uint32) (MessageData, error) {
+		{"MOSDPing", func(limit uint32) (message.Message, error) {
 			return EncodeOSDPing(OSDPing{Op: 1, Padding: 2000}, limit)
 		}},
-		{"MOSDPing with delta_ub", func(limit uint32) (MessageData, error) {
+		{"MOSDPing with delta_ub", func(limit uint32) (message.Message, error) {
 			return EncodeOSDPing(OSDPing{Op: 1, DeltaUB: &delta}, limit)
 		}},
-		{"MOSDAlive", func(limit uint32) (MessageData, error) { return EncodeOSDAlive(OSDAlive{Want: 3}, limit) }},
-		{"MOSDFailure", func(limit uint32) (MessageData, error) {
+		{"MOSDAlive", func(limit uint32) (message.Message, error) { return EncodeOSDAlive(OSDAlive{Want: 3}, limit) }},
+		{"MOSDFailure", func(limit uint32) (message.Message, error) {
 			return EncodeOSDFailure(OSDFailure{TargetOSD: 1, Epoch: 2}, limit)
 		}},
-		{"MOSDMarkMeDown", func(limit uint32) (MessageData, error) {
+		{"MOSDMarkMeDown", func(limit uint32) (message.Message, error) {
 			return EncodeOSDMarkMeDown(OSDMarkMeDown{TargetOSD: 1, Epoch: 2}, limit)
 		}},
-		{"MOSDMarkMeDead", func(limit uint32) (MessageData, error) {
+		{"MOSDMarkMeDead", func(limit uint32) (message.Message, error) {
 			return EncodeOSDMarkMeDead(OSDMarkMeDead{TargetOSD: 1, Epoch: 2}, limit)
 		}},
-		{"MOSDFull", func(limit uint32) (MessageData, error) { return EncodeOSDFull(OSDFull{MapEpoch: 2}, limit) }},
-		{"MOSDBeacon", func(limit uint32) (MessageData, error) {
+		{"MOSDFull", func(limit uint32) (message.Message, error) { return EncodeOSDFull(OSDFull{MapEpoch: 2}, limit) }},
+		{"MOSDBeacon", func(limit uint32) (message.Message, error) {
 			return EncodeOSDBeacon(OSDBeacon{PGs: make([]PGID, 64)}, limit)
 		}},
-		{"MOSDPGTemp", func(limit uint32) (MessageData, error) { return EncodeOSDPGTemp(OSDPGTemp{MapEpoch: 2}, limit) }},
-		{"MOSDPGCreated", func(limit uint32) (MessageData, error) { return EncodeOSDPGCreated(OSDPGCreated{}, limit) }},
-		{"MOSDPGReadyToMerge", func(limit uint32) (MessageData, error) {
+		{"MOSDPGTemp", func(limit uint32) (message.Message, error) { return EncodeOSDPGTemp(OSDPGTemp{MapEpoch: 2}, limit) }},
+		{"MOSDPGCreated", func(limit uint32) (message.Message, error) { return EncodeOSDPGCreated(OSDPGCreated{}, limit) }},
+		{"MOSDPGReadyToMerge", func(limit uint32) (message.Message, error) {
 			return EncodeOSDPGReadyToMerge(OSDPGReadyToMerge{Ready: true}, limit)
 		}},
-		{"MMonGetPurgedSnaps", func(limit uint32) (MessageData, error) {
+		{"MMonGetPurgedSnaps", func(limit uint32) (message.Message, error) {
 			return EncodeMonGetPurgedSnaps(MonGetPurgedSnaps{Start: 1, Last: 9}, limit)
 		}},
-		{"MMonSubscribe", func(limit uint32) (MessageData, error) {
+		{"MMonSubscribe", func(limit uint32) (message.Message, error) {
 			return SubscribeItems([]SubscribeItem{{What: "osdmap", Start: 5}}, "host", limit)
 		}},
 	}

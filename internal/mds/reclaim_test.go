@@ -3,11 +3,12 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestEncodeReclaimMatchesTheNativeLayout(t *testing.T) {
@@ -42,12 +43,12 @@ func TestEncodeReclaimMatchesTheNativeLayout(t *testing.T) {
 	}
 }
 
-func reclaimReplyMessage(result int32, epoch uint32, addrs []msgr.Address) msgr.MessageData {
+func reclaimReplyMessage(result int32, epoch uint32, addrs []msgr.Address) message.Message {
 	e := wire.Encoder{}
 	e.U32(uint32(result))
 	e.U32(epoch)
 	msgr.EncodeAddresses(&e, addrs)
-	return msgr.MessageData{Type: ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func TestDecodeReclaimReply(t *testing.T) {
@@ -70,7 +71,7 @@ func TestDecodeReclaimReply(t *testing.T) {
 	middle.Middle = []byte{1}
 	truncated := reclaimReplyMessage(0, 1, nil)
 	truncated.Front = truncated.Front[:6]
-	for name, m := range map[string]msgr.MessageData{"trailing": bad, "type": wrongType, "version": wrongVersion, "middle": middle, "truncated": truncated} {
+	for name, m := range map[string]message.Message{"trailing": bad, "type": wrongType, "version": wrongVersion, "middle": middle, "truncated": truncated} {
 		if _, err := DecodeReclaimReply(m, 0); err == nil {
 			t.Fatal("malformed reply accepted", name)
 		}

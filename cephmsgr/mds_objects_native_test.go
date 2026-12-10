@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -108,7 +109,7 @@ func mdsObjectHex(t *testing.T, s string) []byte {
 // mds.1.7:<TID>), and the front and data bytes.
 func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 	vectors := mdsObjectVectors(t)
-	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 8), conns: make(chan *fakeMgrMonConn, 4)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *fakeMgrMonConn, 4)}
 	var dials atomic.Int32
 	d := dialTestMDSWithOSD(t, fake, &dials)
 	if err := d.SetMessengerName(1); err != nil {
@@ -161,7 +162,7 @@ func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 		c.request.ClientIncarnation, c.request.MapEpoch = 7, 11
 		// The request stays pending: no reply is sent, and Close ends it.
 		go func() { _, _ = s.Request(ctx, c.request) }()
-		var got msgr.MessageData
+		var got message.Message
 		select {
 		case got = <-fake.requests:
 		case <-time.After(5 * time.Second):

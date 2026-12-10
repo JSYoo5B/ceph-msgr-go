@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Assemble the pinned MMonCommandAck/MMgrCommandReply payload layout directly,
@@ -44,9 +45,9 @@ func TestCommandReplyUsesConfiguredFrameLimit(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			data := []byte{0, 0xff, 0, 1}
-			m := MessageData{Type: typ, Version: 1, CompatVersion: 1, Front: commandReplyPayload(mon, -22, status, commands...), Data: data}
+			m := message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: commandReplyPayload(mon, -22, status, commands...), Data: data}
 			var stream bytes.Buffer
-			if err := NewWriter(&stream, frameLimit).Write(m.Frame()); err != nil {
+			if err := NewWriter(&stream, frameLimit).Write(MessageFrame(m)); err != nil {
 				t.Fatal("reply should fit the configured frame limit", err)
 			}
 			f, err := NewReader(&stream, frameLimit).Read()
@@ -70,7 +71,7 @@ func TestCommandReplyUsesConfiguredFrameLimit(t *testing.T) {
 
 func TestCommandReplyRejectsTruncatedEchoedCommand(t *testing.T) {
 	front := commandReplyPayload(true, 0, "ok", "echo")
-	m := MessageData{Type: MonCommandReplyMessage, Version: 1, Front: front[:len(front)-1]}
+	m := message.Message{Type: MonCommandReplyMessage, Version: 1, Front: front[:len(front)-1]}
 	if _, _, err := CommandReply(m, 32<<20); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal("truncated command was accepted", err)
 	}

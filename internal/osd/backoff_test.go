@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func backoffRange() Backoff {
@@ -136,16 +137,16 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 
 func TestBackoffMalformedControls(t *testing.T) {
 	good, _ := EncodeBackoff(backoffRange(), 1024)
-	mutations := []func(*msgr.MessageData){
-		func(m *msgr.MessageData) { m.Type = 43 }, func(m *msgr.MessageData) { m.Version = 2 }, func(m *msgr.MessageData) { m.CompatVersion = 0 },
-		func(m *msgr.MessageData) { m.Middle = []byte{0} }, func(m *msgr.MessageData) { m.Data = []byte{0} },
-		func(m *msgr.MessageData) { m.Front = append(m.Front, 0) },
-		func(m *msgr.MessageData) { m.Front[0] = 2 }, func(m *msgr.MessageData) { m.Front[1] = 0 },
-		func(m *msgr.MessageData) { m.Front[6] = 0 },  // pg_t version
-		func(m *msgr.MessageData) { m.Front[19] = 0 }, // preferred OSD must be -1
-		func(m *msgr.MessageData) { m.Front[28] = 0 }, func(m *msgr.MessageData) { m.Front[28] = 4 },
-		func(m *msgr.MessageData) { m.Front[37] = 5 }, func(m *msgr.MessageData) { m.Front[38] = 4 },
-		func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[39:43], math.MaxUint32) },
+	mutations := []func(*message.Message){
+		func(m *message.Message) { m.Type = 43 }, func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 0 },
+		func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} },
+		func(m *message.Message) { m.Front = append(m.Front, 0) },
+		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 0 },
+		func(m *message.Message) { m.Front[6] = 0 },  // pg_t version
+		func(m *message.Message) { m.Front[19] = 0 }, // preferred OSD must be -1
+		func(m *message.Message) { m.Front[28] = 0 }, func(m *message.Message) { m.Front[28] = 4 },
+		func(m *message.Message) { m.Front[37] = 5 }, func(m *message.Message) { m.Front[38] = 4 },
+		func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[39:43], math.MaxUint32) },
 	}
 	for i, change := range mutations {
 		bad := good
@@ -224,7 +225,7 @@ func TestBackoffMatchesFreshNativeEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			got.Sequence, got.AckSequence = 1, 3
-			if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Frame().Segments[0], native.Frame().Segments[0]) {
+			if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 				t.Fatal("native header/front differ")
 			}
 			decoded, err := DecodeBackoff(native, wire.DefaultLimit)

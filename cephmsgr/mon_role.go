@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -13,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MON daemon role, sessions and authentication (protocol stage 3, SPEC.md
@@ -309,7 +310,7 @@ type MonInboundMessage struct {
 
 // decoded fills m's Decoded and DecodeErr.
 func (p *MonPeer) decoded(m MonInboundMessage) MonInboundMessage {
-	v, err := decodeMonMessage(msgr.MessageData{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type,
+	v, err := decodeMonMessage(message.Message{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type,
 		Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle,
 		Data: m.Data}, p.endpoint.options.MaxFrameSize)
 	if err != nil {
@@ -642,7 +643,7 @@ func (p *MonPeer) Next(ctx context.Context) (MonInboundMessage, error) {
 // ctx bounds only the decision to queue (a MON peer) or the write's start
 // (a client).
 func (p *MonPeer) Send(ctx context.Context, generation uint64, m MonOutboundMessage) (*MonSend, error) {
-	data := msgr.MessageData{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
+	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	if p.link != nil {
 		o, err := p.link.Send(ctx, generation, data)
@@ -737,7 +738,7 @@ func (p *MonPeer) Close() error {
 	return nil
 }
 
-func (p *MonPeer) enqueue(m msgr.MessageData) error {
+func (p *MonPeer) enqueue(m message.Message) error {
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1238,7 +1239,7 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	return s, nil
 }
 
-func (s *MonMgrSession) enqueue(m msgr.MessageData) error {
+func (s *MonMgrSession) enqueue(m message.Message) error {
 	size := len(m.Front) + len(m.Middle) + len(m.Data) + 64
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1309,7 +1310,7 @@ func (s *MonMgrSession) Next(ctx context.Context) (MonInboundMessage, error) {
 // unconfirmed), an error wrapping ErrNotSent when never started, or an
 // *OutcomeUnknownError.
 func (s *MonMgrSession) Send(ctx context.Context, m MonOutboundMessage) error {
-	data := msgr.MessageData{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
+	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	if err := monFrameFits(data, s.maxFrame); err != nil {
 		return err
@@ -1348,7 +1349,7 @@ func admitStatelessSend(ctx context.Context, slots chan struct{}, s *session.Ses
 // monFrameFits refuses, before a stateless session would start the write
 // and fail it locally (failing the session), a message whose frame exceeds
 // limit.
-func monFrameFits(m msgr.MessageData, limit uint32) error {
+func monFrameFits(m message.Message, limit uint32) error {
 	if m.FrameSize() > uint64(limit) {
 		return fmt.Errorf("%w: message frame exceeds MaxFrameSize: %w", ErrNotSent, ErrLimitExceeded)
 	}

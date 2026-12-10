@@ -52,6 +52,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"time"
@@ -61,7 +62,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ErrClosed reports that Client.Close, or Close of the OSD or MDS connection
@@ -408,7 +409,7 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
-	var request msgr.MessageData
+	var request message.Message
 	if tell {
 		// A zero FSID makes MGR interpret MCommand as a legacy module command.
 		// Never substitute that different route for daemon-local tell.
@@ -419,7 +420,7 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	} else {
 		request = msgr.CommandMessage(mgr, fsid, []string{jsonCommand}, input)
 	}
-	var reply msgr.MessageData
+	var reply message.Message
 	var binding *client.ManagerBinding
 	if managerName != "" {
 		binding, err = c.namedManagerBinding(ctx, managerName)

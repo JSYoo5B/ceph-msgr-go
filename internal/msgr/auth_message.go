@@ -3,8 +3,9 @@ package msgr
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // In-session CephX messages of a daemon's MON session.
@@ -24,13 +25,13 @@ const cephxProtocol uint32 = 2
 const prioDefault uint16 = 127
 
 // AuthMessageRequest encodes an MAuth carrying a CephX auth_payload.
-func AuthMessageRequest(payload []byte, monMapEpoch uint32) MessageData {
+func AuthMessageRequest(payload []byte, monMapEpoch uint32) message.Message {
 	e := wire.Encoder{}
 	Paxos(&e)
 	e.U32(cephxProtocol)
 	e.Bytes(payload)
 	e.U32(monMapEpoch)
-	return MessageData{Type: AuthMessage, Version: 1, CompatVersion: 1, Priority: prioDefault, Front: e.Data}
+	return message.Message{Type: AuthMessage, Version: 1, CompatVersion: 1, Priority: prioDefault, Front: e.Data}
 }
 
 // AuthReply is a decoded MAuthReply. Result is the wire result, not a host
@@ -45,7 +46,7 @@ type AuthReply struct {
 
 // DecodeAuthReply decodes a front-only MAuthReply within limit, which
 // includes the 41-byte Messenger header. Failure returns no partial reply.
-func DecodeAuthReply(m MessageData, limit uint32) (AuthReply, error) {
+func DecodeAuthReply(m message.Message, limit uint32) (AuthReply, error) {
 	if m.Type != AuthReplyMessage {
 		return AuthReply{}, ErrFrame
 	}

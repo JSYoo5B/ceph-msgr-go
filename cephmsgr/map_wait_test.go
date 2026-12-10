@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sync"
 	"testing"
@@ -9,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type mapWaitTestContext struct {
@@ -78,7 +79,7 @@ func mapWaitTestLocalOnly(t *testing.T, f *namedTestFixture, occupied int) {
 	}
 }
 
-func mapWaitTestManagerMessage(t *testing.T, active maps.Mgr, epoch uint32) msgr.MessageData {
+func mapWaitTestManagerMessage(t *testing.T, active maps.Mgr, epoch uint32) message.Message {
 	t.Helper()
 	options := map[string]ManagerModuleOption{"map-key": {
 		Name: "reported-name", Type: 255, Level: 254, Flags: 0x80000021,
@@ -101,7 +102,7 @@ func mapWaitTestManagerMessage(t *testing.T, active maps.Mgr, epoch uint32) msgr
 	body.Raw(schema.Front[availableOffset:])
 	front := wire.Encoder{}
 	front.Struct(14, 6, body.Data)
-	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: front.Data}
+	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: front.Data}
 }
 
 func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {

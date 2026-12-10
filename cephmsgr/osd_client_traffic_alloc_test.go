@@ -3,10 +3,11 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // A public session whose frame limit is small; nothing is written, so it
@@ -58,7 +59,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	cmd.Raw(make([]byte, 16))
 	cmd.U32(1)
 	cmd.String(`{"prefix": "version"}`)
-	client.message(t, msgr.MessageData{Sequence: 1, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data})
+	client.message(t, message.Message{Sequence: 1, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data})
 	in, err := server.Next(bounded(t))
 	if err != nil || in.Command == nil {
 		t.Fatal("command", in, err)

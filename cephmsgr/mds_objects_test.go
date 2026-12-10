@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
 	"slices"
@@ -28,7 +29,7 @@ type fakeMDSOSD struct {
 	idents   []fakeClientIdent
 	seqs     []uint64
 	hello    []uint8
-	requests chan msgr.MessageData
+	requests chan message.Message
 	conns    chan *fakeMgrMonConn
 }
 
@@ -50,12 +51,12 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	o.mu.Unlock()
 	var sequence uint64
 	var wmu sync.Mutex
-	o.conns <- &fakeMgrMonConn{conn: conn, send: func(m msgr.MessageData) error {
+	o.conns <- &fakeMgrMonConn{conn: conn, send: func(m message.Message) error {
 		wmu.Lock()
 		defer wmu.Unlock()
 		sequence++
 		m.Sequence = sequence
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}}
 	for {
 		frame, err := r.Read()
@@ -99,7 +100,7 @@ func mdsObjectCallRequest() OSDRequest {
 }
 
 func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
-	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 8), conns: make(chan *fakeMgrMonConn, 4)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 8), conns: make(chan *fakeMgrMonConn, 4)}
 	var dials atomic.Int32
 	d := dialTestMDSWithOSD(t, fake, &dials)
 	if err := d.SetMessengerName(1); err != nil {
@@ -150,7 +151,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 	finished := make(chan response, 1)
 	go func() { r, err := s.Request(ctx, mdsObjectCallRequest()); finished <- response{r, err} }()
-	var request msgr.MessageData
+	var request message.Message
 	select {
 	case request = <-fake.requests:
 	case <-ctx.Done():
@@ -160,10 +161,10 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		t.Fatal("request envelope", request.Type, request.Version, request.Transaction)
 	}
 	// An unsolicited OSDMap is delivered raw, before the reply.
-	if err := peer.send(msgr.MessageData{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: []byte{1, 2, 3}}); err != nil {
+	if err := peer.send(message.Message{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: []byte{1, 2, 3}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.send(msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
+	if err := peer.send(message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-finished
@@ -232,7 +233,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		finished <- response{r, err}
 	}()
 	request = <-fake.requests
-	if err := peer.send(msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
+	if err := peer.send(message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
 		t.Fatal(err)
 	}
 	got = <-finished
@@ -252,7 +253,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 // end each release their slot, and a request queued for a slot when the
 // session ends returns ErrMDSPeerExpired.
 func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
-	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 16), conns: make(chan *fakeMgrMonConn, 4)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 16), conns: make(chan *fakeMgrMonConn, 4)}
 	var dials atomic.Int32
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
@@ -285,7 +286,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 		go func() { r, err := s.Request(ctx, mdsObjectCallRequest()); done <- response{r, err} }()
 		return done
 	}
-	sent := func() msgr.MessageData {
+	sent := func() message.Message {
 		t.Helper()
 		select {
 		case m := <-fake.requests:
@@ -293,7 +294,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("request not sent")
 		}
-		return msgr.MessageData{}
+		return message.Message{}
 	}
 	notSent := func() {
 		t.Helper()
@@ -320,7 +321,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	third := start(ctx)
 	notSent()
 	front, data := nativeCallFixture(t, "call-native-reply-v6-read-output", "front"), nativeCallFixture(t, "call-native-reply-v6-read-output", "data")
-	if err := peer.send(msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
+	if err := peer.send(message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-first; got.err != nil {
@@ -374,7 +375,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 // messages that answer no request past MaxInboundBytes: the session ends
 // with ErrMDSInboundOverflow and the daemon stays open.
 func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
-	fake := &fakeMDSOSD{requests: make(chan msgr.MessageData, 4), conns: make(chan *fakeMgrMonConn, 2)}
+	fake := &fakeMDSOSD{requests: make(chan message.Message, 4), conns: make(chan *fakeMgrMonConn, 2)}
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
 		o.MaxFrameSize, o.MaxInboundBytes = 4096, 4096
@@ -397,7 +398,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 	}
 	peer := <-fake.conns
 	for range 2 {
-		if err := peer.send(msgr.MessageData{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
+		if err := peer.send(message.Message{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
 			break
 		}
 	}

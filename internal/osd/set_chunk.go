@@ -3,7 +3,7 @@ package osd
 import (
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // SET_CHUNK is independently translated from Ceph v20.2.4, commit

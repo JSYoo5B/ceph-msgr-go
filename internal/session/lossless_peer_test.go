@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -216,7 +217,7 @@ func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
 func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 	refused := errors.New("refused by the decoder")
 	decode := func(c *LosslessConfig) {
-		c.Decode = func(m msgr.MessageData) (any, error) {
+		c.Decode = func(m message.Message) (any, error) {
 			if m.Front[0] == 0xff {
 				return nil, refused
 			}

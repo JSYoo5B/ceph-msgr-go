@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
 	"sync"
@@ -121,7 +122,7 @@ func TestLogWatchSourceGuardsAndCursorOverflow(t *testing.T) {
 	}
 	defer stream.Close()
 	p.subscription(t, ctx, "log-info", 0)
-	bad := msgr.MessageData{Type: 52, Version: 2, CompatVersion: 2, Front: []byte{0}}
+	bad := message.Message{Type: 52, Version: 2, CompatVersion: 2, Front: []byte{0}}
 	if err := c.handleLog(new(session.Session), bad); err != nil {
 		t.Fatal("retired source was decoded before identity guard", err)
 	}
@@ -341,7 +342,7 @@ func TestLogWatchSubscribeAckDoesNotEstablishPermission(t *testing.T) {
 	front := logTestU32(nil, 30)
 	fsid := [16]byte{1}
 	front = append(front, fsid[:]...)
-	p.send(t, ctx, msgr.MessageData{Type: msgr.SubscribeAckMessage, Version: 1, Front: front})
+	p.send(t, ctx, message.Message{Type: msgr.SubscribeAckMessage, Version: 1, Front: front})
 	logTestBarrier(t, ctx, c)
 	wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()

@@ -2,11 +2,12 @@ package session
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // An established session refuses peer frames that break the msgr2.1 sequence
@@ -21,8 +22,8 @@ func TestEstablishedSessionRefusesMalformedPeerFrames(t *testing.T) {
 		name  string
 		frame msgr.Frame
 	}{
-		{"message sequence zero", msgr.MessageData{Type: msgr.MonCommandReplyMessage, Sequence: 0}.Frame()},
-		{"message acknowledges unsent", msgr.MessageData{Type: msgr.MonCommandReplyMessage, Sequence: 1, AckSequence: 1}.Frame()},
+		{"message sequence zero", msgr.MessageFrame(message.Message{Type: msgr.MonCommandReplyMessage, Sequence: 0})},
+		{"message acknowledges unsent", msgr.MessageFrame(message.Message{Type: msgr.MonCommandReplyMessage, Sequence: 1, AckSequence: 1})},
 		{"ACK beyond sent", msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{u64(1)}}},
 		{"ACK short", msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{make([]byte, 4)}}},
 		{"ACK two segments", msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{u64(0), {1}}}},

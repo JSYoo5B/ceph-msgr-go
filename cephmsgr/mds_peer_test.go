@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"sync"
@@ -17,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // This independent synthetic peer exercises public service selection and a
@@ -358,7 +359,7 @@ var errMockSessionNotResumed = errors.New("mock MDS answered SESSION_RECONNECT w
 type mdsTestPeer struct {
 	conn     net.Conn
 	writer   *msgr.Writer
-	requests chan msgr.MessageData
+	requests chan message.Message
 	done     chan struct{}
 	errors   chan error
 	mu       sync.Mutex
@@ -495,7 +496,7 @@ func (p *mdsTestPeer) serve() {
 	}
 }
 
-func (p *mdsTestPeer) next(t *testing.T) msgr.MessageData {
+func (p *mdsTestPeer) next(t *testing.T) message.Message {
 	t.Helper()
 	select {
 	case m := <-p.requests:
@@ -512,27 +513,27 @@ func (p *mdsTestPeer) next(t *testing.T) msgr.MessageData {
 	case <-time.After(3 * time.Second):
 		t.Fatal("MDS command did not arrive")
 	}
-	return msgr.MessageData{}
+	return message.Message{}
 }
 
-func (p *mdsTestPeer) send(t *testing.T, m msgr.MessageData) {
+func (p *mdsTestPeer) send(t *testing.T, m message.Message) {
 	t.Helper()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.seq++
 	m.Sequence = p.seq
 	m.Priority = 127
-	if err := p.writer.Write(m.Frame()); err != nil {
+	if err := p.writer.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal("MDS peer could not send reply", err)
 	}
 }
 
-func (p *mdsTestPeer) reply(t *testing.T, request msgr.MessageData, code int32, text string, data []byte) {
+func (p *mdsTestPeer) reply(t *testing.T, request message.Message, code int32, text string, data []byte) {
 	t.Helper()
 	e := wire.Encoder{}
 	e.U32(uint32(code))
 	e.String(text)
-	p.send(t, msgr.MessageData{Type: msgr.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: data})
+	p.send(t, message.Message{Type: msgr.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: data})
 }
 
 func mdsMockMonitor(conn net.Conn) error {
@@ -556,15 +557,15 @@ func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 		return err
 	}
 	var seq uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		seq++
 		m.Sequence, m.Priority, m.Version, m.CompatVersion = seq, 127, 1, 1
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
-	if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
+	if err := send(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 		return err
 	}
-	if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
+	if err := send(message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 		return err
 	}
 	for {
@@ -596,7 +597,7 @@ func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 		e.U32(0)
 		e.String("MON barrier")
 		e.U32(0)
-		if err := send(msgr.MessageData{Type: msgr.MonCommandReplyMessage, Transaction: m.Transaction, Front: e.Data}); err != nil {
+		if err := send(message.Message{Type: msgr.MonCommandReplyMessage, Transaction: m.Transaction, Front: e.Data}); err != nil {
 			return err
 		}
 	}
@@ -648,7 +649,7 @@ func mdsTestClient(t *testing.T, mode ConnectionMode) (*Client, <-chan *mdsTestP
 		client := &mdsTestClientConn{Conn: clientPipe}
 		if endpoint == "192.0.2.1:6805" {
 			dials.Add(1)
-			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan msgr.MessageData, 64), done: make(chan struct{}), errors: make(chan error, 1)}
+			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1)}
 			peers <- peer
 			go peer.serve()
 		} else {

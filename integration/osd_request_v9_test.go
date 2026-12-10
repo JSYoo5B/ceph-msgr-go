@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,9 +17,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type v9RuntimeExpected struct {
@@ -34,7 +34,7 @@ type v9RuntimeExpected struct {
 // checkActualV9Prefix interprets the pinned native prefix as consumer evidence.
 // It never calls the product request encoder or admission decoder to manufacture
 // a captured frame. PGOP keeps its empty object and explicit locator hash.
-func checkActualV9Prefix(t *testing.T, m msgr.MessageData, want v9RuntimeExpected) {
+func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected) {
 	t.Helper()
 	f := m.Front
 	r := want.Route

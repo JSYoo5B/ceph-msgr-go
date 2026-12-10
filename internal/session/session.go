@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 var ErrClosed = errors.New("ceph: client closed")
@@ -27,12 +28,12 @@ func (e *OutcomeUnknownError) Error() string {
 func (e *OutcomeUnknownError) Unwrap() error { return e.Cause }
 
 type response struct {
-	message msgr.MessageData
+	message message.Message
 	err     error
 }
 type request struct {
 	ctx     context.Context
-	message msgr.MessageData
+	message message.Message
 	started bool
 	result  chan response
 	// delivered receives the outcome of a Deliver request exactly once,
@@ -77,7 +78,7 @@ func (r *request) written(err error) {
 func (r *request) releaseUnstarted() {
 	if !r.started {
 		r.ctx = nil
-		r.message = msgr.MessageData{}
+		r.message = message.Message{}
 	}
 }
 
@@ -92,7 +93,7 @@ type Config struct {
 	// An error completes an unstarted Call locally, without failing the
 	// transport or consuming a sequence number. A queued Send is discarded.
 	// The callback must return promptly and must not wait for this writer.
-	BeforeWrite func(msgr.MessageData) error
+	BeforeWrite func(message.Message) error
 	// Resume, when set, makes the session stateful (lossless): a transport
 	// fault resumes the Messenger session on a new transport (pinned
 	// ProtocolV2 SESSION_RECONNECT) instead of failing. It receives the
@@ -133,14 +134,14 @@ type Session struct {
 	startOnce      sync.Once
 	received, sent atomic.Uint64
 	lastReceive    atomic.Pointer[time.Time]
-	onMessage      func(msgr.MessageData) error
+	onMessage      func(message.Message) error
 	onClose        func(error)
 	// Stateful resume (Config.Resume); guarded by mu.
 	epoch       uint64
 	stop        chan struct{}
 	loops       *sync.WaitGroup
 	resuming    bool
-	unacked     []msgr.MessageData
+	unacked     []message.Message
 	resumeState ResumeState
 	resumes     atomic.Uint64
 	// beforeStartLock, when set (tests only), runs on the writer after it
@@ -149,7 +150,7 @@ type Session struct {
 	beforeStartLock func()
 }
 
-func New(t *Transport, config Config, onMessage func(msgr.MessageData) error, onClose func(error)) *Session {
+func New(t *Transport, config Config, onMessage func(message.Message) error, onClose func(error)) *Session {
 	if config.KeepaliveInterval == 0 {
 		config.KeepaliveInterval = 15 * time.Second
 	}
@@ -169,7 +170,7 @@ func New(t *Transport, config Config, onMessage func(msgr.MessageData) error, on
 func (s *Session) Resumes() uint64 { return s.resumes.Load() }
 
 // startLoopsLocked starts one transport generation's workers; s.mu is held.
-func (s *Session) startLoopsLocked(t *Transport, resend []msgr.MessageData) {
+func (s *Session) startLoopsLocked(t *Transport, resend []message.Message) {
 	loops := &sync.WaitGroup{}
 	stop := make(chan struct{})
 	s.loops, s.stop = loops, stop
@@ -294,7 +295,7 @@ func (s *Session) abandon(id uint64, r *request, err error) error {
 	r.releaseUnstarted()
 	return err
 }
-func (s *Session) Call(ctx context.Context, m msgr.MessageData) (msgr.MessageData, error) {
+func (s *Session) Call(ctx context.Context, m message.Message) (message.Message, error) {
 	return s.call(ctx, m, 0)
 }
 
@@ -305,35 +306,35 @@ var ErrTransactionInUse = errors.New("ceph: transaction ID is still pending")
 // CallAt is Call with a caller-chosen nonzero transaction ID, used to repeat an
 // earlier request under its original identity. It does not advance the
 // session's or the client's ID counter; the caller proves the ID was issued.
-func (s *Session) CallAt(ctx context.Context, m msgr.MessageData, id uint64) (msgr.MessageData, error) {
+func (s *Session) CallAt(ctx context.Context, m message.Message, id uint64) (message.Message, error) {
 	if id == 0 {
-		return msgr.MessageData{}, errors.New("ceph: invalid transaction ID")
+		return message.Message{}, errors.New("ceph: invalid transaction ID")
 	}
 	return s.call(ctx, m, id)
 }
 
-func (s *Session) call(ctx context.Context, m msgr.MessageData, fixed uint64) (msgr.MessageData, error) {
+func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (message.Message, error) {
 	if err := ctx.Err(); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	s.mu.Lock()
 	if s.err != nil {
 		err := s.err
 		s.mu.Unlock()
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if s.retiring {
 		s.mu.Unlock()
-		return msgr.MessageData{}, ErrRetired
+		return message.Message{}, ErrRetired
 	}
 	if fixed == 0 && s.config.NextTransaction == nil && s.nextID == ^uint64(0) {
 		s.mu.Unlock()
-		return msgr.MessageData{}, errors.New("ceph: transaction IDs exhausted")
+		return message.Message{}, errors.New("ceph: transaction IDs exhausted")
 	}
 	if fixed != 0 {
 		if _, busy := s.pending[fixed]; busy {
 			s.mu.Unlock()
-			return msgr.MessageData{}, ErrTransactionInUse
+			return message.Message{}, ErrTransactionInUse
 		}
 		m.Transaction = fixed
 	} else if s.config.NextTransaction != nil {
@@ -343,7 +344,7 @@ func (s *Session) call(ctx context.Context, m msgr.MessageData, fixed uint64) (m
 			if err == nil {
 				err = errors.New("ceph: invalid transaction ID")
 			}
-			return msgr.MessageData{}, err
+			return message.Message{}, err
 		}
 		m.Transaction = id
 	} else {
@@ -353,7 +354,7 @@ func (s *Session) call(ctx context.Context, m msgr.MessageData, fixed uint64) (m
 	r := &request{ctx: ctx, message: m, result: make(chan response, 1)}
 	s.pending[m.Transaction] = r
 	s.mu.Unlock()
-	finish := func(result response) (msgr.MessageData, error) {
+	finish := func(result response) (message.Message, error) {
 		if result.err != nil && result.message.Transaction == 0 {
 			result.message.Transaction = m.Transaction
 		}
@@ -362,7 +363,7 @@ func (s *Session) call(ctx context.Context, m msgr.MessageData, fixed uint64) (m
 	select {
 	case s.queue <- r:
 	case <-ctx.Done():
-		return msgr.MessageData{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
+		return message.Message{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
 	case <-s.done:
 		result := <-r.result
 		return finish(result)
@@ -377,10 +378,10 @@ func (s *Session) call(ctx context.Context, m msgr.MessageData, fixed uint64) (m
 			return finish(result)
 		default:
 		}
-		return msgr.MessageData{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
+		return message.Message{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
 	}
 }
-func (s *Session) Send(ctx context.Context, m msgr.MessageData) error {
+func (s *Session) Send(ctx context.Context, m message.Message) error {
 	r := &request{ctx: ctx, message: m}
 	select {
 	case <-s.done:
@@ -397,7 +398,7 @@ func (s *Session) Send(ctx context.Context, m msgr.MessageData) error {
 // cannot discard this message before a later application message. Session
 // failure still stops transmission. Success is not proof of a full write or
 // peer receipt. The caller must keep the message bytes immutable after entry.
-func (s *Session) SendControl(ctx context.Context, m msgr.MessageData) error {
+func (s *Session) SendControl(ctx context.Context, m message.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -430,7 +431,7 @@ func notSent(cause error) error { return fmt.Errorf("%w: %w", ErrNotSent, cause)
 // and the caller's withdrawal takes that lock too, so a message whose ctx
 // ended before that section is never written, whether the writer or the
 // waiting caller sees the end first.
-func (s *Session) Deliver(ctx context.Context, m msgr.MessageData) error {
+func (s *Session) Deliver(ctx context.Context, m message.Message) error {
 	r, err := s.queueDelivery(ctx, m)
 	if err != nil {
 		return err
@@ -469,7 +470,7 @@ func (s *Session) Deliver(ctx context.Context, m msgr.MessageData) error {
 
 // queueDelivery admits one Deliver request, carrying ctx, to the writer's
 // queue; the request's delivered channel then receives its outcome once.
-func (s *Session) queueDelivery(ctx context.Context, m msgr.MessageData) (*request, error) {
+func (s *Session) queueDelivery(ctx context.Context, m message.Message) (*request, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, notSent(err)
 	}
@@ -503,7 +504,7 @@ func (s *Session) writeFrame(t *Transport, f msgr.Frame) error {
 
 // retain records a message about to be written so a stateful resume can
 // retransmit it until the peer acknowledges its sequence.
-func (s *Session) retain(m msgr.MessageData) error {
+func (s *Session) retain(m message.Message) error {
 	if s.config.Resume == nil {
 		return nil
 	}
@@ -525,20 +526,20 @@ func (s *Session) acknowledged(seq uint64) {
 	defer s.mu.Unlock()
 	n := 0
 	for n < len(s.unacked) && s.unacked[n].Sequence <= seq {
-		s.unacked[n] = msgr.MessageData{}
+		s.unacked[n] = message.Message{}
 		n++
 	}
 	s.unacked = s.unacked[n:]
 }
 
-func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup, resend []msgr.MessageData) {
+func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, loops *sync.WaitGroup, resend []message.Message) {
 	defer s.wg.Done()
 	defer loops.Done()
 	// Retained messages of the previous transport go first, with their
 	// original sequences, so the peer sees one ordered stream.
 	for _, m := range resend {
 		m.AckSequence = s.received.Load()
-		if err := s.writeFrame(t, m.Frame()); err != nil {
+		if err := s.writeFrame(t, msgr.MessageFrame(m)); err != nil {
 			s.fault(epoch, err)
 			return
 		}
@@ -604,7 +605,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 					s.remove(id)
 					r.completedErr = admissionErr
 					r.releaseUnstarted()
-					r.result <- response{message: msgr.MessageData{Transaction: id}, err: admissionErr}
+					r.result <- response{message: message.Message{Transaction: id}, err: admissionErr}
 				} else {
 					r.releaseUnstarted()
 					r.unsent(admissionErr, ctx)
@@ -627,7 +628,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 				s.Fail(err)
 				return
 			}
-			err = s.writeFrame(t, m.Frame())
+			err = s.writeFrame(t, msgr.MessageFrame(m))
 			r.written(err)
 		}
 		if err != nil {
@@ -878,7 +879,7 @@ func (s *Session) install(t *Transport, cause error) {
 		n++
 	}
 	s.unacked = s.unacked[n:]
-	resend := append([]msgr.MessageData(nil), s.unacked...)
+	resend := append([]message.Message(nil), s.unacked...)
 	s.transport, s.resumeState = t, t.Resume
 	s.epoch++
 	s.resuming = false

@@ -3,9 +3,10 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently written from pinned Ceph v20.2.4 commit
@@ -142,14 +143,14 @@ type ClientRequest struct {
 // in the Messenger header by the caller. The MDS's advertised CephFS features
 // must include 32BITS_RETRY_FWD and HAS_OWNER_UIDGID: older head versions are
 // not produced.
-func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (msgr.MessageData, error) {
+func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (message.Message, error) {
 	if !FeatureBitsetHas(mdsFeatures, Feature32BitsRetryFwd) || !FeatureBitsetHas(mdsFeatures, FeatureHasOwnerUIDGID) {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	if uint32(len(r.Releases)) > MaxRequestReleases || uint32(len(r.GIDs)) > MaxRequestGIDs || len(r.Releases) > 0xffff {
-		return msgr.MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
-	return msgr.MessageData{Type: ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: bytes.Clone(r.Data)}, nil
+	return message.Message{Type: ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: bytes.Clone(r.Data)}, nil
 }
 
 // encodeRequestFront writes the MClientRequest v6 front with a request head
@@ -215,7 +216,7 @@ func encodeFilePath(e *wire.Encoder, p FilePath) {
 // DecodeClientRequest decodes the exact current layout produced by
 // EncodeClientRequest. It exists for independent vector comparison and
 // synthetic peers; the MDS-side legacy head versions are not accepted.
-func DecodeClientRequest(m msgr.MessageData, limit uint32) (ClientRequest, error) {
+func DecodeClientRequest(m message.Message, limit uint32) (ClientRequest, error) {
 	var r ClientRequest
 	data := m.Data
 	m.Data = nil
@@ -288,7 +289,7 @@ func cloneOrNil(b []byte) []byte {
 
 // plainFront validates the envelope of a message whose payload is entirely
 // in the front segment.
-func plainFront(m msgr.MessageData, typ, version, compat uint16, limit uint32) ([]byte, error) {
+func plainFront(m message.Message, typ, version, compat uint16, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -315,7 +316,7 @@ type RequestForward struct {
 
 // DecodeRequestForward accepts the native constructor's header (version 1,
 // compat 1 after canonical encode normalization).
-func DecodeRequestForward(m msgr.MessageData, limit uint32) (RequestForward, error) {
+func DecodeRequestForward(m message.Message, limit uint32) (RequestForward, error) {
 	raw, err := plainFront(m, ClientRequestForwardMessage, 1, 1, limit)
 	if err != nil {
 		return RequestForward{}, err
@@ -346,7 +347,7 @@ type ClientReply struct {
 
 // DecodeClientReply decodes the reply envelope. Pinned MClientReply uses the
 // default header version/compat (1/1 after canonical encode normalization).
-func DecodeClientReply(m msgr.MessageData, limit uint32) (ClientReply, error) {
+func DecodeClientReply(m message.Message, limit uint32) (ClientReply, error) {
 	var r ClientReply
 	raw, err := plainFront(m, ClientReplyMessage, 1, 1, limit)
 	if err != nil {

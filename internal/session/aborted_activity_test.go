@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -102,7 +103,7 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 				}
 			}
 			var dispatched atomic.Int32
-			s := New(&Transport{Conn: client, Reader: reader, Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: time.Second, KeepaliveInterval: time.Hour, KeepaliveTimeout: 2 * time.Hour}, func(msgr.MessageData) error {
+			s := New(&Transport{Conn: client, Reader: reader, Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: time.Second, KeepaliveInterval: time.Hour, KeepaliveTimeout: 2 * time.Hour}, func(message.Message) error {
 				dispatched.Add(1)
 				return nil
 			}, nil)

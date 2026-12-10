@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func cacheOpUnitRequest(code uint16) Request {

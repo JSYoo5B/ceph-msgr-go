@@ -5,12 +5,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These vectors do not prove
@@ -103,8 +104,8 @@ func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
 				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
 				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
 				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
-				message, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, middle, data}})
-				if err != nil || message.Type != 42 || uint16(message.Version) != version || len(middle) != 0 || len(data) != 0 {
+				msg, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, middle, data}})
+				if err != nil || msg.Type != 42 || uint16(msg.Version) != version || len(middle) != 0 || len(data) != 0 {
 					t.Fatal("native cache request envelope differs", err)
 				}
 				flags := FlagOnDisk | FlagReturnVec | shape.flags
@@ -132,7 +133,7 @@ func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
 				}
 				r := cacheOpNativeRequest(shape.code, shape.write, shape.ignoreCache, shape.overlay, shape.skipLocks)
 				features := ignoreCacheNativeFeatures[version]
-				var got msgr.MessageData
+				var got message.Message
 				switch version {
 				case 6:
 					got, err = EncodeRequest(r, features, wire.DefaultLimit)
@@ -146,7 +147,7 @@ func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
 				}
 				// Both sides encode the negotiated cache-pool bit 35 in the front.
 				got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-				if !bytes.Equal(got.Frame().Segments[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
+				if !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
 					t.Fatal("Go header/front/middle/data differ from canonical fresh native request")
 				}
 			})

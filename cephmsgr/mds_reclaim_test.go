@@ -4,21 +4,22 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func mdsReclaimReplyMessage(result int32, epoch uint32, addrs ...msgr.Address) msgr.MessageData {
+func mdsReclaimReplyMessage(result int32, epoch uint32, addrs ...msgr.Address) message.Message {
 	e := wire.Encoder{}
 	e.U32(uint32(result))
 	e.U32(epoch)
 	msgr.EncodeAddresses(&e, addrs)
-	return msgr.MessageData{Type: mds.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: mds.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *MDSConnection, peer *mdsTestPeer, uuid string) *MDSSession {

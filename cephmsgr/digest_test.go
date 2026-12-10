@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 	"time"
@@ -24,10 +25,10 @@ func digestTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer
 }
 
 // Independent MMgrDigest wire payload: two uint32-length raw byte buffers.
-func digestTestMessage(mon, health string) msgr.MessageData {
+func digestTestMessage(mon, health string) message.Message {
 	front := logTestString(nil, mon)
 	front = logTestString(front, health)
-	return msgr.MessageData{Type: 0x705, Version: 1, CompatVersion: 1, Front: front}
+	return message.Message{Type: 0x705, Version: 1, CompatVersion: 1, Front: front}
 }
 
 func digestTestNext(t *testing.T, ctx context.Context, stream *DigestStream, mon, health string) {
@@ -246,7 +247,7 @@ func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
 	defer stream.Close()
 	digestTestRegistration(t, ctx, p)
 	front := append(logTestU32(nil, 30), make([]byte, 16)...)
-	p.send(t, ctx, msgr.MessageData{Type: msgr.SubscribeAckMessage, Version: 1, Front: front})
+	p.send(t, ctx, message.Message{Type: msgr.SubscribeAckMessage, Version: 1, Front: front})
 	logTestBarrier(t, ctx, c)
 	wait, stop := context.WithTimeout(ctx, 10*time.Millisecond)
 	if _, err := stream.Next(wait); !errors.Is(err, context.DeadlineExceeded) {

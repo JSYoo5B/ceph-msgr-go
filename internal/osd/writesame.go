@@ -3,7 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently translated from Ceph 20.2.4, commit

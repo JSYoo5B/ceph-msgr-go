@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Client operation traffic at the OSD role's public acceptor
@@ -256,7 +257,7 @@ type osdReply struct {
 // answer writes m once through h with the state rules of mgrReply.answer:
 // a reply that was not written may be retried while the session lives; a
 // written or uncertain one is final.
-func (h *osdReply) answer(ctx context.Context, m msgr.MessageData) error {
+func (h *osdReply) answer(ctx context.Context, m message.Message) error {
 	h.mu.Lock()
 	if h.state != replyOpen {
 		h.mu.Unlock()
@@ -435,7 +436,7 @@ func (s *OSDPeerSession) SendOSDMap(ctx context.Context, share OSDMapShare) erro
 }
 
 // decodeOSDPublic builds the delivered form of m on a public session.
-func (p *osdPeer) decodeOSDPublic(m msgr.MessageData) (OSDControlMessage, error) {
+func (p *osdPeer) decodeOSDPublic(m message.Message) (OSDControlMessage, error) {
 	out := rawOSDControl(m, p.peer, p.generation)
 	switch m.Type {
 	case osd.RequestMessage:

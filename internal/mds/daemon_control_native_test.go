@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type mdsRoleVector struct {
@@ -98,7 +99,7 @@ func mdsRoleHex(t *testing.T, s string) []byte {
 
 // nativeMDSRoleMessage checks a vector's envelope: the header's type,
 // version, compat and priority, TID 0, and empty middle and data segments.
-func nativeMDSRoleMessage(t *testing.T, vectors map[string]mdsRoleVector, name string) msgr.MessageData {
+func nativeMDSRoleMessage(t *testing.T, vectors map[string]mdsRoleVector, name string) message.Message {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
@@ -107,7 +108,7 @@ func nativeMDSRoleMessage(t *testing.T, vectors map[string]mdsRoleVector, name s
 	header := mdsRoleHex(t, v.Header)
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, mdsRoleHex(t, v.Front), nil, nil}})
 	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat || m.Priority != v.Priority ||
-		m.Transaction != 0 || m.Sequence != 1 || m.AckSequence != 3 || v.Middle != "" || v.Data != "" || !bytes.Equal(header, m.Frame().Segments[0]) {
+		m.Transaction != 0 || m.Sequence != 1 || m.AckSequence != 3 || v.Middle != "" || v.Data != "" || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native envelope", name, m, err)
 	}
 	return m
@@ -115,7 +116,7 @@ func nativeMDSRoleMessage(t *testing.T, vectors map[string]mdsRoleVector, name s
 
 // sameMDSRoleMessage compares a Go encoding with a native one: type,
 // versions, priority and front bytes.
-func sameMDSRoleMessage(t *testing.T, name string, got, native msgr.MessageData) {
+func sameMDSRoleMessage(t *testing.T, name string, got, native message.Message) {
 	t.Helper()
 	if got.Type != native.Type || got.Version != native.Version || got.CompatVersion != native.CompatVersion ||
 		got.Priority != native.Priority || !bytes.Equal(got.Front, native.Front) || len(got.Data) != 0 {

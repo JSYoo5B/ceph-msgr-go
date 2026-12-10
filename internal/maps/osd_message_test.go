@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func osdMessageBytes(t testing.TB, name string) []byte {
@@ -27,13 +28,13 @@ func osdMessageBytes(t testing.TB, name string) []byte {
 	return p
 }
 
-func osdMessageFixture(t testing.TB, version uint16) msgr.MessageData {
+func osdMessageFixture(t testing.TB, version uint16) message.Message {
 	t.Helper()
 	name, compat := "v1.front", uint16(1)
 	if version == 4 {
 		name, compat = "v4.front", 3
 	}
-	return msgr.MessageData{Type: osdMapMessage, Version: version, CompatVersion: compat, Front: osdMessageBytes(t, name)}
+	return message.Message{Type: osdMapMessage, Version: version, CompatVersion: compat, Front: osdMessageBytes(t, name)}
 }
 
 // TestDecodeNativeValidatedOSDMessages decodes testdata/osd-message. The v1
@@ -96,24 +97,24 @@ func TestOSDMessageBoundsAndUnsupportedPayloads(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		edit func(*msgr.MessageData)
+		edit func(*message.Message)
 		want error
 	}{
-		{"type", func(m *msgr.MessageData) { m.Type = 42 }, msgr.ErrFrame},
-		{"middle", func(m *msgr.MessageData) { m.Middle = []byte{0} }, msgr.ErrFrame},
-		{"data", func(m *msgr.MessageData) { m.Data = []byte{0} }, msgr.ErrFrame},
-		{"new version", func(m *msgr.MessageData) { m.Version = 5 }, wire.ErrVersion},
-		{"unsupported branch", func(m *msgr.MessageData) { m.Version = 2; m.CompatVersion = 2 }, wire.ErrVersion},
-		{"compat", func(m *msgr.MessageData) { m.CompatVersion = 4 }, wire.ErrVersion},
-		{"empty fsid", func(m *msgr.MessageData) { clear(m.Front[:16]) }, msgr.ErrFrame},
-		{"count overflow", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[16:20], math.MaxUint32) }, wire.ErrLimit},
-		{"byte length overflow", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[24:28], math.MaxUint32) }, wire.ErrLimit},
-		{"zero epoch", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[20:24], 0) }, msgr.ErrFrame},
-		{"duplicate epoch", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[156:160], 11) }, msgr.ErrFrame},
-		{"unordered epoch", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[156:160], 9) }, msgr.ErrFrame},
-		{"inverted trim bounds", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[len(m.Front)-12:], 13) }, msgr.ErrFrame},
-		{"removed snapshots", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[len(m.Front)-4:], 1) }, wire.ErrVersion},
-		{"trailing bytes", func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }, nil},
+		{"type", func(m *message.Message) { m.Type = 42 }, msgr.ErrFrame},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, msgr.ErrFrame},
+		{"data", func(m *message.Message) { m.Data = []byte{0} }, msgr.ErrFrame},
+		{"new version", func(m *message.Message) { m.Version = 5 }, wire.ErrVersion},
+		{"unsupported branch", func(m *message.Message) { m.Version = 2; m.CompatVersion = 2 }, wire.ErrVersion},
+		{"compat", func(m *message.Message) { m.CompatVersion = 4 }, wire.ErrVersion},
+		{"empty fsid", func(m *message.Message) { clear(m.Front[:16]) }, msgr.ErrFrame},
+		{"count overflow", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[16:20], math.MaxUint32) }, wire.ErrLimit},
+		{"byte length overflow", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[24:28], math.MaxUint32) }, wire.ErrLimit},
+		{"zero epoch", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[20:24], 0) }, msgr.ErrFrame},
+		{"duplicate epoch", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[156:160], 11) }, msgr.ErrFrame},
+		{"unordered epoch", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[156:160], 9) }, msgr.ErrFrame},
+		{"inverted trim bounds", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[len(m.Front)-12:], 13) }, msgr.ErrFrame},
+		{"removed snapshots", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[len(m.Front)-4:], 1) }, wire.ErrVersion},
+		{"trailing bytes", func(m *message.Message) { m.Front = append(m.Front, 0) }, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := osdMessageFixture(t, 4)
@@ -135,7 +136,7 @@ func TestOSDMessageAggregateCountAndOpaqueBlobs(t *testing.T) {
 		e.Bytes([]byte{255}) // Deliberately opaque, not an inner-map codec test.
 	}
 	e.U32(0)
-	m := msgr.MessageData{Type: osdMapMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	m := message.Message{Type: osdMapMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 	r, err := DecodeOSDMessage(m, wire.DefaultLimit)
 	if err != nil || len(r.IncrementalMaps) != MaxOSDMapBlobs || !bytes.Equal(r.IncrementalMaps[0].Data, []byte{255}) {
 		t.Fatal("opaque blobs or exact count limit", err)
@@ -156,7 +157,7 @@ func FuzzOSDMessage(f *testing.F) {
 		f.Add(m.Front, m.Version, m.CompatVersion)
 	}
 	f.Fuzz(func(t *testing.T, front []byte, version, compat uint16) {
-		r, err := DecodeOSDMessage(msgr.MessageData{Type: osdMapMessage, Version: version, CompatVersion: compat, Front: front}, 64*1024)
+		r, err := DecodeOSDMessage(message.Message{Type: osdMapMessage, Version: version, CompatVersion: compat, Front: front}, 64*1024)
 		if err != nil {
 			return
 		}

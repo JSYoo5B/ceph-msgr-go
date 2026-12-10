@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -47,7 +47,7 @@ func TestOSDXattrU64PublicFreshNativeReplies(t *testing.T) {
 			}
 			front := nativeAllocHintFixture(t, "u64-xattr-native-reply-v6-"+tc.name, "front")
 			data := nativeAllocHintFixture(t, "u64-xattr-native-reply-v6-"+tc.name, "data")
-			if err := osdMapsWrite(peer, msgr.MessageData{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data}); err != nil {
+			if err := osdMapsWrite(peer, message.Message{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data}); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

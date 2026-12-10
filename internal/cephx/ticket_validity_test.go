@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Pinned Tentacle CephxProtocol.cc accepts nonzero utime_t validity, including

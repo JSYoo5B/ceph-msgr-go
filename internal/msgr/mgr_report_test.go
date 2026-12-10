@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestMonMgrReportRefusesContentTheMONCannotHold covers the local refusals,

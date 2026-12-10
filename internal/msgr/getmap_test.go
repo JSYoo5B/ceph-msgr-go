@@ -15,7 +15,7 @@ func TestGetMonMapIndependentHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := GetMonMap()
-	f := m.Frame()
+	f := MessageFrame(m)
 	if len(f.Segments) != 4 || hex.EncodeToString(f.Segments[0]) != hex.EncodeToString(want) {
 		t.Fatal("MON getmap wire header changed", hex.EncodeToString(f.Segments[0]))
 	}

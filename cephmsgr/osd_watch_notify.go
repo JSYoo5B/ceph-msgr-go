@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
@@ -351,7 +352,7 @@ func (o *OSDConnection) acceptsWatchLocked(source *session.Session) bool {
 	return !c.core.Closed && !o.closed && o.session == source && c.osdConns().conns.Get(o.target.ID) == o && c.core.Auth.GlobalID == o.globalID
 }
 
-func (o *OSDConnection) handleWatch(source *session.Session, m msgr.MessageData) error {
+func (o *OSDConnection) handleWatch(source *session.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	active := o.acceptsWatchLocked(source)

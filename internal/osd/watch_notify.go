@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently translated from Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
@@ -190,7 +191,7 @@ type WatchEvent struct {
 
 // DecodeWatchEvent accepts only the current Tentacle v3 event envelope and
 // keeps front notification bytes separate from completion message data.
-func DecodeWatchEvent(m msgr.MessageData, limit uint32) (WatchEvent, error) {
+func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 	var event WatchEvent
 	if limit == 0 {
 		limit = wire.DefaultLimit

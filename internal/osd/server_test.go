@@ -2,16 +2,16 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Bounds and refusals of the accepting OSD's codecs on synthetic input;
 // native parity is server_native_test.go.
 
-func serverTestRequest(t *testing.T) msgr.MessageData {
+func serverTestRequest(t *testing.T) message.Message {
 	t.Helper()
 	m, err := EncodeRequestV9(V9Request{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: Request{
 		ClientInc: 7, MapEpoch: 77, Locator: Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "o", Hash: 0x15,
@@ -29,13 +29,13 @@ func TestServerRequestBoundsAndRefusals(t *testing.T) {
 	if err != nil || len(r.Operations) != 2 || string(r.Operations[0].Payload) != "abc" || len(r.Operations[1].Payload) != 0 {
 		t.Fatal(r, err)
 	}
-	for name, mutate := range map[string]func(*msgr.MessageData){
-		"short data":     func(m *msgr.MessageData) { m.Data = m.Data[:2] },
-		"trailing data":  func(m *msgr.MessageData) { m.Data = append(m.Data, 0) },
-		"truncated":      func(m *msgr.MessageData) { m.Front = m.Front[:len(m.Front)-1] },
-		"trailing front": func(m *msgr.MessageData) { m.Front = append(m.Front, 0) },
-		"middle":         func(m *msgr.MessageData) { m.Middle = []byte{1} },
-		"compat":         func(m *msgr.MessageData) { m.CompatVersion = 2 },
+	for name, mutate := range map[string]func(*message.Message){
+		"short data":     func(m *message.Message) { m.Data = m.Data[:2] },
+		"trailing data":  func(m *message.Message) { m.Data = append(m.Data, 0) },
+		"truncated":      func(m *message.Message) { m.Front = m.Front[:len(m.Front)-1] },
+		"trailing front": func(m *message.Message) { m.Front = append(m.Front, 0) },
+		"middle":         func(m *message.Message) { m.Middle = []byte{1} },
+		"compat":         func(m *message.Message) { m.CompatVersion = 2 },
 	} {
 		c := m
 		c.Front, c.Data = append([]byte(nil), m.Front...), append([]byte(nil), m.Data...)

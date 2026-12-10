@@ -2,8 +2,9 @@ package msgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // LogMessage is received; header compat above 1 is refused.
@@ -36,7 +37,7 @@ type LogEntry struct {
 // SERVER_NAUTILUS feature selects LogEntry v5; older entry layouts are not
 // implemented. Newer compatible envelopes may append fields. A batch contains
 // at most 65536 entries; malformed input returns no partially decoded entries.
-func DecodeLog(m MessageData, limit uint32) (batch LogBatch, err error) {
+func DecodeLog(m message.Message, limit uint32) (batch LogBatch, err error) {
 	defer func() {
 		if err != nil {
 			batch = LogBatch{}

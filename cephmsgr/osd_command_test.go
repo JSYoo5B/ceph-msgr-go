@@ -4,24 +4,25 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func osdCommandReply(transaction uint64, code int32, message string, data []byte) msgr.MessageData {
+func osdCommandReply(transaction uint64, code int32, msg string, data []byte) message.Message {
 	e := wire.Encoder{}
 	e.U32(uint32(code))
-	e.String(message)
-	return msgr.MessageData{Type: msgr.TellCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: data}
+	e.String(msg)
+	return message.Message{Type: msgr.TellCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: data}
 }
 
 // decodeOSDTell independently reads the MCommand front written by the
 // client: FSID followed by a string vector (pinned messages/MCommand.h).
-func decodeOSDTell(t *testing.T, m msgr.MessageData) ([16]byte, []string) {
+func decodeOSDTell(t *testing.T, m message.Message) ([16]byte, []string) {
 	t.Helper()
 	d := wire.NewDecoderLimit(m.Front, 1<<20)
 	var fsid [16]byte
@@ -143,25 +144,25 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		pg      *OSDCommandPG
-		reply   func(uint64) msgr.MessageData
+		reply   func(uint64) message.Message
 		code    int32
 		invalid bool
 	}{
-		{name: "allow-all capability refusal", reply: func(id uint64) msgr.MessageData { return osdCommandReply(id, -13, "", nil) }, code: -13},
-		{name: "unknown prefix", reply: func(id uint64) msgr.MessageData {
+		{name: "allow-all capability refusal", reply: func(id uint64) message.Message { return osdCommandReply(id, -13, "", nil) }, code: -13},
+		{name: "unknown prefix", reply: func(id uint64) message.Message {
 			return osdCommandReply(id, -22, "unknown command prefix nosuch", nil)
 		}, code: -22},
-		{name: "PG not primary", pg: &pg, reply: func(id uint64) msgr.MessageData { return osdCommandReply(id, -11, "not primary for pgid 2.1f", nil) }, code: -11},
-		{name: "PG absent", pg: &pg, reply: func(id uint64) msgr.MessageData { return osdCommandReply(id, -2, "i don't have pgid 2.1f", nil) }, code: -2},
-		{name: "PG success", pg: &pg, reply: func(id uint64) msgr.MessageData {
+		{name: "PG not primary", pg: &pg, reply: func(id uint64) message.Message { return osdCommandReply(id, -11, "not primary for pgid 2.1f", nil) }, code: -11},
+		{name: "PG absent", pg: &pg, reply: func(id uint64) message.Message { return osdCommandReply(id, -2, "i don't have pgid 2.1f", nil) }, code: -2},
+		{name: "PG success", pg: &pg, reply: func(id uint64) message.Message {
 			return osdCommandReply(id, 0, "", []byte(`{"state":"active+clean"}`))
 		}},
-		{name: "truncated reply front", reply: func(id uint64) msgr.MessageData {
+		{name: "truncated reply front", reply: func(id uint64) message.Message {
 			m := osdCommandReply(id, 0, "status", nil)
 			m.Front = m.Front[:6]
 			return m
 		}, invalid: true},
-		{name: "unsupported reply compatibility", reply: func(id uint64) msgr.MessageData {
+		{name: "unsupported reply compatibility", reply: func(id uint64) message.Message {
 			m := osdCommandReply(id, 0, "", nil)
 			m.CompatVersion = 2
 			return m

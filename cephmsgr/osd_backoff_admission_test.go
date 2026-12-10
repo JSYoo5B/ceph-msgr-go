@@ -2,13 +2,14 @@ package cephmsgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
-func backoffUnitRequest(t *testing.T, object osd.PGCursor, pg osd.PG, shard int8, epoch uint32, snap uint64) msgr.MessageData {
+func backoffUnitRequest(t *testing.T, object osd.PGCursor, pg osd.PG, shard int8, epoch uint32, snap uint64) message.Message {
 	t.Helper()
 	m, err := osd.EncodeRequestV8(osd.V8Request{PG: pg, Shard: shard, Request: osd.Request{
 		MapEpoch: epoch, Object: object.Object, Hash: object.Hash, ReadSnap: snap,
@@ -21,7 +22,7 @@ func backoffUnitRequest(t *testing.T, object osd.PGCursor, pg osd.PG, shard int8
 	return m
 }
 
-func backoffUnitMatchingRequest(t *testing.T) msgr.MessageData {
+func backoffUnitMatchingRequest(t *testing.T) message.Message {
 	t.Helper()
 	return backoffUnitRequest(t, osd.PGCursor{Pool: 7, Object: "b"}, osd.PG{Pool: 7, Seed: 3}, -1, 15, 0)
 }
@@ -143,7 +144,7 @@ func TestOSDBackoffAdmissionMalformedOutgoingRequestFailsClosed(t *testing.T) {
 	if err := b.accept(o, backoffUnitControl(t, 1, osd.BackoffBlock), 11, 7); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(msgr.MessageData{Type: osd.RequestMessage, Version: 8, CompatVersion: 3}); !errors.Is(err, msgr.ErrFrame) || errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(message.Message{Type: osd.RequestMessage, Version: 8, CompatVersion: 3}); !errors.Is(err, msgr.ErrFrame) || errors.Is(err, ErrOSDBackoff) {
 		t.Fatal("unidentifiable queued request was admitted or called an object match", err)
 	}
 }

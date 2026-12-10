@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
@@ -11,12 +12,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type configTestPeer struct {
 	*logTestPeer
-	configs                 chan msgr.MessageData
+	configs                 chan message.Message
 	configSubscriptions     chan logTestSubscription
 	digestSubscriptions     chan logTestSubscription
 	serviceMapSubscriptions chan logTestSubscription
@@ -50,15 +51,15 @@ func (p *configTestPeer) serveConfig(early bool) {
 	}()
 	defer func() { close(abort); p.conn.Close(); <-drained }()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
-	if early && send(msgr.MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
+	if early && send(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 		return
 	}
-	for _, m := range []msgr.MessageData{
+	for _, m := range []message.Message{
 		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
 		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
@@ -141,7 +142,7 @@ func (p *configTestPeer) serveConfig(early bool) {
 				e.U32(0)
 				e.String("log-side status")
 				e.U32(0)
-				if send(msgr.MessageData{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+				if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 					return
 				}
 			default:
@@ -170,7 +171,7 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 		mu.Lock()
 		index := len(all)
 		mu.Unlock()
-		p := &configTestPeer{logTestPeer: &logTestPeer{sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan msgr.MessageData, 128), done: make(chan struct{}), release: 20}, configs: make(chan msgr.MessageData, 8), configSubscriptions: make(chan logTestSubscription, 8), digestSubscriptions: make(chan logTestSubscription, 8), serviceMapSubscriptions: make(chan logTestSubscription, 8)}
+		p := &configTestPeer{logTestPeer: &logTestPeer{sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan message.Message, 128), done: make(chan struct{}), release: 20}, configs: make(chan message.Message, 8), configSubscriptions: make(chan logTestSubscription, 8), digestSubscriptions: make(chan logTestSubscription, 8), serviceMapSubscriptions: make(chan logTestSubscription, 8)}
 		for _, configurePeer := range configure {
 			configurePeer(index, p)
 		}
@@ -241,12 +242,12 @@ func (p *configTestPeer) registration(t *testing.T, ctx context.Context, identit
 }
 
 // Independently assembled MConfig count and raw length-prefixed key/value pairs.
-func configTestMessage(pairs ...string) msgr.MessageData {
+func configTestMessage(pairs ...string) message.Message {
 	p := logTestU32(nil, uint32(len(pairs)/2))
 	for _, value := range pairs {
 		p = logTestString(p, value)
 	}
-	return msgr.MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: p}
+	return message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: p}
 }
 
 func configTestTerminal(t *testing.T, ctx context.Context, stream *ConfigStream, want error) {

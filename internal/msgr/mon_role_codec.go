@@ -4,10 +4,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Shared codec rules of the MON role's messages (internal/monrole parts 2
@@ -80,7 +81,7 @@ const maxMonEntries = 1 << 20
 // monDecoder admits exactly one type, header version and compat; middle and
 // data only where the type carries them; and the whole message within
 // limit.
-func monDecoder(m MessageData, typ, version, compat uint16, middle, data bool, limit uint32) (*wire.Decoder, error) {
+func monDecoder(m message.Message, typ, version, compat uint16, middle, data bool, limit uint32) (*wire.Decoder, error) {
 	if m.Type != typ || (!middle && len(m.Middle) != 0) || (!data && len(m.Data) != 0) {
 		return nil, ErrFrame
 	}
@@ -256,13 +257,13 @@ func (e *monEncoder) RawStructure(what string, b []byte, known uint8) {
 }
 
 // message returns the built message, checked whole against limit.
-func (e *monEncoder) message(typ, version, compat, priority uint16, middle, data []byte, limit uint32) (MessageData, error) {
+func (e *monEncoder) message(typ, version, compat, priority uint16, middle, data []byte, limit uint32) (message.Message, error) {
 	if e.err != nil {
-		return MessageData{}, e.err
+		return message.Message{}, e.err
 	}
-	m := MessageData{Type: typ, Version: version, CompatVersion: compat, Priority: priority, Front: e.Data, Middle: middle, Data: data}
+	m := message.Message{Type: typ, Version: version, CompatVersion: compat, Priority: priority, Front: e.Data, Middle: middle, Data: data}
 	if m.FrameSize() > uint64(limit) {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	return m, nil
 }

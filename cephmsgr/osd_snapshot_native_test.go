@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func nativeSnapRequest(ops ...OSDOperation) OSDRequest {
@@ -79,7 +80,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 				t.Fatalf("public snapshot request differs from fresh native front/data\nfront %x", request.Front)
 			}
 			front, data := nativeAllocHintFixture(t, tc.reply, "front"), nativeAllocHintFixture(t, tc.reply, "data")
-			_ = osdMapsWrite(peer, msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data})
+			_ = osdMapsWrite(peer, message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data})
 			got := <-done
 			var server *OSDError
 			if tc.code < 0 && (!errors.As(got.err, &server) || server.Code != tc.code) || tc.code == 0 && got.err != nil {
@@ -104,7 +105,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 // Product validation stays strict against the same native replies.
 func TestOSDSnapshotNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	decode := func(name string) osd.Reply {
-		m := msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: nativeAllocHintFixture(t, name, "front"), Data: nativeAllocHintFixture(t, name, "data")}
+		m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: nativeAllocHintFixture(t, name, "front"), Data: nativeAllocHintFixture(t, name, "data")}
 		r, err := osd.DecodeReply(m, wire.DefaultLimit)
 		if err != nil {
 			t.Fatal(err)

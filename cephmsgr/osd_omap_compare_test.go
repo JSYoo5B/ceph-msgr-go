@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 		results []int32
 		code    int32
 		flags   uint64
-		edit    func(*msgr.MessageData)
+		edit    func(*message.Message)
 		invalid bool
 	}{
 		{name: "read-only comparison succeeds", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""},
@@ -103,7 +104,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 		{name: "ordinary failed comparison in successful vector", ops: []OSDOperation{compare, set}, flags: ondisk, results: []int32{-125, 0}, lengths: []uint64{32, 14}, outputs: []string{"", ""}, invalid: true},
 		{name: "comparison returns data", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{"00"}, invalid: true},
 		{name: "comparison reply changed input length", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{31}, outputs: []string{""}, invalid: true},
-		{name: "comparison reply changed offset", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""}, invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
+		{name: "comparison reply changed offset", ops: []OSDOperation{compare}, flags: ondisk, lengths: []uint64{32}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -35,7 +36,7 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 			}
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(msgr.MessageData) { commands.Add(1) }})
+		go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(message.Message) { commands.Add(1) }})
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -109,11 +110,11 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 				return nil, ctx.Err()
 			}
 			client, peer := net.Pipe()
-			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(msgr.MessageData) { oldCommands.Add(1) }})
+			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(message.Message) { oldCommands.Add(1) }})
 			return client, nil
 		case strings.HasSuffix(endpoint, ":6801"):
 			client, peer := net.Pipe()
-			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(msgr.MessageData) { commands.Add(1) }})
+			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(message.Message) { commands.Add(1) }})
 			return client, nil
 		}
 		return dial(ctx, network, endpoint)
@@ -196,7 +197,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 				if strings.HasSuffix(endpoint, ":6801") {
 					newAttempts.Add(1)
 					client, peer := net.Pipe()
-					go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(msgr.MessageData) { commands.Add(1) }})
+					go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(message.Message) { commands.Add(1) }})
 					return client, nil
 				}
 				return dial(ctx, network, endpoint)

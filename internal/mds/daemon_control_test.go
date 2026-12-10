@@ -3,11 +3,11 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic round trips and refusals of the MDS daemon-role control codecs.
@@ -84,13 +84,13 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 	// Offsets in the standby beacon front: Paxos prefix 18, fsid 16,
 	// global_id 8, state 4, seq 8, name 4+5, then standby_for_rank.
 	rank := 18 + 16 + 8 + 4 + 8 + 9
-	mutate := func(f func([]byte)) msgr.MessageData {
+	mutate := func(f func([]byte)) message.Message {
 		c := m
 		c.Front = bytes.Clone(m.Front)
 		f(c.Front)
 		return c
 	}
-	for name, bad := range map[string]msgr.MessageData{
+	for name, bad := range map[string]message.Message{
 		"session mon":      mutate(func(p []byte) { p[8] = 0 }),
 		"standby for rank": mutate(func(p []byte) { p[rank] = 0 }),
 		"epoch over u32":   mutate(func(p []byte) { p[4] = 1 }),
@@ -103,7 +103,7 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 		}
 	}
 	for n := range len(m.Front) {
-		if _, err := DecodeBeacon(msgr.MessageData{Type: 100, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); err == nil {
+		if _, err := DecodeBeacon(message.Message{Type: 100, Version: 8, CompatVersion: 6, Front: m.Front[:n]}, 0); err == nil {
 			t.Fatalf("truncation at %d accepted", n)
 		}
 	}
@@ -142,7 +142,7 @@ func TestRemoveSnapsRoundTripsAndRefusesUnorderedPools(t *testing.T) {
 	front := bytes.Clone(m.Front)
 	first, second := front[22:22+4+4+8], front[22+16:]
 	swapped := append(append(append([]byte(nil), front[:22]...), second...), first...)
-	if _, _, err := DecodeRemoveSnaps(msgr.MessageData{Type: 90, Version: 1, CompatVersion: 1, Front: swapped}, 0); !errors.Is(err, ErrMap) {
+	if _, _, err := DecodeRemoveSnaps(message.Message{Type: 90, Version: 1, CompatVersion: 1, Front: swapped}, 0); !errors.Is(err, ErrMap) {
 		t.Fatalf("unordered pools: %v", err)
 	}
 	big := RemoveSnaps{Snaps: map[int32][]uint64{0: make([]uint64, MaxSnapEntries)}}

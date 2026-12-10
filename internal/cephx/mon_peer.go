@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MON-role authorizers (protocol stage 3): what a MON presents when it

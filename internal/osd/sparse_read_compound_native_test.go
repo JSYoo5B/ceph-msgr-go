@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Offline native request encoding/decoding only. These layouts do not prove
@@ -65,7 +66,7 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 					t.Fatal("native compound request inventory/identity differs")
 				}
 				r := sparseReadCompoundNativeRequest(shape)
-				var got msgr.MessageData
+				var got message.Message
 				var err error
 				switch version {
 				case 6:
@@ -87,7 +88,7 @@ func TestSparseReadCompoundMatches15FreshNativeRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-				if native.Type != RequestMessage || native.Version != version || native.CompatVersion != 3 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || native.Priority != 127 || len(middle) != 0 || len(data) != 0 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) || !bytes.Equal(got.Frame().Segments[0], header) {
+				if native.Type != RequestMessage || native.Version != version || native.CompatVersion != 3 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || native.Priority != 127 || len(middle) != 0 || len(data) != 0 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
 					t.Fatal("Go header/front/middle/data differ from canonical fresh native request")
 				}
 				d := f.Decoded

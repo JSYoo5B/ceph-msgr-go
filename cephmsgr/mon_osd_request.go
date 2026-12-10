@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
@@ -86,7 +87,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 			}
 			response := make(chan OSDMapBatch, 1)
 			var armed atomic.Bool
-			s, err := c.openPrivateMonitor(operation, member.Name, fsid, address, func(m msgr.MessageData) error {
+			s, err := c.openPrivateMonitor(operation, member.Name, fsid, address, func(m message.Message) error {
 				if m.Type != msgr.OSDMapMessage || !armed.Load() {
 					return nil
 				}

@@ -2,8 +2,9 @@ package msgr
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // PingMessage is sent with header 1/1; the reply must have header 1 with
@@ -17,8 +18,8 @@ const PingMessage uint16 = 2
 
 // Ping requests one MON ping without a payload. Message::encode normalizes
 // the native fresh empty request's default compat zero to version one.
-func Ping() MessageData {
-	return MessageData{Type: PingMessage, Version: 1, CompatVersion: 1, Priority: 127}
+func Ping() message.Message {
+	return message.Message{Type: PingMessage, Version: 1, CompatVersion: 1, Priority: 127}
 }
 
 // PingReply decodes the MON's length-prefixed raw string, without interpreting
@@ -26,7 +27,7 @@ func Ping() MessageData {
 // the native reply retains compat zero (the empty-payload normalization does
 // not run). Only that current producer envelope is accepted. The limit covers
 // the 41-byte message header and all segments before the returned copy is made.
-func PingReply(m MessageData, limit uint32) ([]byte, error) {
+func PingReply(m message.Message, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}

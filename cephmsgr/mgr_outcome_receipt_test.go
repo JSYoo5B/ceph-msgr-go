@@ -56,7 +56,7 @@ func TestMgrOutcomeProbeRecordsManagerCommandType(t *testing.T) {
 	message := msgr.CommandMessage(true, [16]byte{2}, []string{`{"prefix":"balancer mode","mode":"none"}`}, nil)
 	message.Transaction, message.Sequence = 4, 9
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(message.Frame()); err != nil {
+	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	probe := &monOutcomeWrites{}

@@ -1,7 +1,8 @@
 package msgr
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MPoolOp and MPoolOpReply are independently translated from Ceph 20.2.4,
@@ -25,7 +26,7 @@ const (
 // and the deprecated session fields are -1/0, as for MMonCommand; the header
 // TID is assigned by Session.Call. name is the pool snapshot name for the
 // *Snap operations; snapid names the unmanaged snapshot to delete.
-func PoolOp(fsid [16]byte, pool uint32, op uint32, snapid uint64, name string) MessageData {
+func PoolOp(fsid [16]byte, pool uint32, op uint32, snapid uint64, name string) message.Message {
 	e := wire.Encoder{}
 	Paxos(&e)
 	e.Raw(fsid[:])
@@ -36,7 +37,7 @@ func PoolOp(fsid [16]byte, pool uint32, op uint32, snapid uint64, name string) M
 	e.String(name)
 	e.U8(0)  // pad for the v3->v4 encoding change
 	e.U16(0) // crush_rule, meaningful only for pool creation
-	return MessageData{Type: PoolOpMessage, Version: 4, CompatVersion: 2, Front: e.Data, Priority: 127}
+	return message.Message{Type: PoolOpMessage, Version: 4, CompatVersion: 2, Front: e.Data, Priority: 127}
 }
 
 // PoolOpReplyResult is a decoded MPoolOpReply.
@@ -47,7 +48,7 @@ type PoolOpReplyResult struct {
 }
 
 // DecodePoolOpReply decodes one reply and refuses trailing bytes.
-func DecodePoolOpReply(m MessageData, limit uint32) (PoolOpReplyResult, error) {
+func DecodePoolOpReply(m message.Message, limit uint32) (PoolOpReplyResult, error) {
 	var r PoolOpReplyResult
 	if m.Type != PoolOpReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return r, ErrFrame

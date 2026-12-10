@@ -3,8 +3,9 @@ package msgr
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ServiceMapMessage is received without an additional header-version check
@@ -21,7 +22,7 @@ const ServiceMapMessage uint16 = 0x707
 // the MON and MGR map subscriptions. next zero requests the current map; the
 // MON then sends each later epoch. Keys stay in the sorted order of the
 // encoded std::map.
-func ServiceMapSubscribe(next uint64, hostname string) MessageData {
+func ServiceMapSubscribe(next uint64, hostname string) message.Message {
 	e := wire.Encoder{}
 	e.U32(3)
 	e.String("mgrmap")
@@ -34,7 +35,7 @@ func ServiceMapSubscribe(next uint64, hostname string) MessageData {
 	e.U64(next)
 	e.U8(0)
 	e.String(hostname)
-	return MessageData{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
 // ServiceDaemon is one registered daemon of a service.
@@ -78,7 +79,7 @@ func joinChild(d, child *wire.Decoder) {
 
 // DecodeServiceMap decodes one MServiceMap front. Newer struct versions are
 // read when their compat version permits; appended fields are skipped.
-func DecodeServiceMap(m MessageData, limit uint32) (result ServiceMap, err error) {
+func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err error) {
 	defer func() {
 		if err != nil {
 			result = ServiceMap{}

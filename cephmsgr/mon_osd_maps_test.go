@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
 	"net"
@@ -19,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type monOSDMapsTestSubscription struct {
@@ -33,8 +34,8 @@ type monOSDMapsTestPeer struct {
 	conn          net.Conn
 	sends         chan logTestSend
 	subscriptions chan monOSDMapsTestSubscription
-	commands      chan msgr.MessageData
-	requests      chan msgr.MessageData
+	commands      chan message.Message
+	requests      chan message.Message
 	done          chan struct{}
 	errors        chan error
 }
@@ -73,14 +74,14 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 	}()
 	defer func() { close(abort); p.conn.Close(); <-drained }()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	if early {
 		// A recovering candidate has not established cluster/release identity.
-		if send(msgr.MessageData{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
+		if send(message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 			return
 		}
 	}
@@ -89,7 +90,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 	// setup-context release then legitimately drops that unnecessary request.
 	admitted := false
 	admit := func() error {
-		for _, message := range []msgr.MessageData{
+		for _, message := range []message.Message{
 			{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 			{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
@@ -178,14 +179,14 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(msgr.MessageData{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}
 	}
 }
 
-func (p *monOSDMapsTestPeer) send(t *testing.T, ctx context.Context, m msgr.MessageData) {
+func (p *monOSDMapsTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
 	request := logTestSend{message: m, result: make(chan error, 1)}
 	select {
@@ -238,7 +239,7 @@ func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &monOSDMapsTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan msgr.MessageData, 128), requests: make(chan msgr.MessageData, 128), done: make(chan struct{}), errors: make(chan error, 8)}
+		p := &monOSDMapsTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
 		early := index != 0
@@ -292,7 +293,7 @@ func monOSDMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 	}
 }
 
-func monOSDMapsTestBatch(t *testing.T, ctx context.Context, stream *OSDMapStream, message msgr.MessageData) OSDMapBatch {
+func monOSDMapsTestBatch(t *testing.T, ctx context.Context, stream *OSDMapStream, message message.Message) OSDMapBatch {
 	t.Helper()
 	batch, err := stream.Next(ctx)
 	if err != nil || batch.FSID != "01000000-0000-0000-0000-000000000000" || batch.Version != message.Version || batch.CompatVersion != message.CompatVersion || !bytes.Equal(batch.RawFront, message.Front) {
@@ -379,7 +380,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 			first.conn.Close()
 			second := monOSDMapsTestNextPeer(t, ctx, peers)
 			second.subscription(t, ctx, profile.next) // queued, not consumed; never below StartEpoch.
-			if err := c.handleMonOSDMap(previous, msgr.MessageData{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
+			if err := c.handleMonOSDMap(previous, message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
 				t.Fatal("retired MON map source was decoded", err)
 			}
 			monOSDMapsTestBatch(t, ctx, stream, accepted)
@@ -623,7 +624,7 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	c.core.Mu.Lock()
 	source := c.core.Mon
 	c.core.Mu.Unlock()
-	bad := msgr.MessageData{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}
+	bad := message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}
 	if err := c.handleMonOSDMap(new(session.Session), bad); err != nil {
 		t.Fatal("unregistered source decoded an OSD map", err)
 	}
@@ -640,7 +641,7 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	monOSDMapsTestBarrier(t, ctx, c)
 }
 
-func (p *monOSDMapsTestPeer) nextRequest(t *testing.T, ctx context.Context, typ uint16) msgr.MessageData {
+func (p *monOSDMapsTestPeer) nextRequest(t *testing.T, ctx context.Context, typ uint16) message.Message {
 	t.Helper()
 	var observed []uint16
 	for {
@@ -765,7 +766,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 			ack := binary.LittleEndian.AppendUint32(nil, 30)
 			fsid := [16]byte{1}
 			ack = append(ack, fsid[:]...)
-			private.send(t, ctx, msgr.MessageData{Type: msgr.SubscribeAckMessage, Version: 1, Front: ack})
+			private.send(t, ctx, message.Message{Type: msgr.SubscribeAckMessage, Version: 1, Front: ack})
 			if closer == "operation" {
 				// The pending private request owns this client's sole MaxInFlight
 				// slot. Watch registration and delivery must not require that slot.

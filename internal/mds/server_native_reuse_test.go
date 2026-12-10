@@ -2,10 +2,9 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The CLIENT-side native vectors (mds-session-, mds-request-,
@@ -26,7 +25,7 @@ import (
 // native bytes.
 func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 	type vector struct {
-		m     msgr.MessageData
+		m     message.Message
 		check func(ClientInbound) bool
 	}
 	vectors := map[string]vector{}
@@ -103,7 +102,7 @@ func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 // message from the CLIENT-side decoders' view and requires
 // EncodeClientOutbound to write the native envelope and bytes.
 func TestEncodeClientOutboundExistingNativeVectors(t *testing.T) {
-	natives := map[string]msgr.MessageData{}
+	natives := map[string]message.Message{}
 	for name, version := range map[string]uint16{"open": 7, "reject": 7, "renewcaps": 1, "recall-state": 1, "stale": 1} {
 		natives["session-"+name] = nativeSessionMessage(t, "mds-session-native-"+name, version)
 	}

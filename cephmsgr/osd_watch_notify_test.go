@@ -5,15 +5,16 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func watchSyntheticEvent(opcode uint8, cookie, id uint64, payload, data []byte) msgr.MessageData {
+func watchSyntheticEvent(opcode uint8, cookie, id uint64, payload, data []byte) message.Message {
 	e := wire.Encoder{}
 	e.U8(1)
 	e.U8(opcode)
@@ -23,10 +24,10 @@ func watchSyntheticEvent(opcode uint8, cookie, id uint64, payload, data []byte) 
 	e.Bytes(payload)
 	e.U32(0)
 	e.U64(42)
-	return msgr.MessageData{Type: 44, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
+	return message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
 }
 
-func watchSyntheticReply(t *testing.T, request msgr.MessageData, op OSDOperation, data []byte) msgr.MessageData {
+func watchSyntheticReply(t *testing.T, request message.Message, op OSDOperation, data []byte) message.Message {
 	m := osdXattrSyntheticReply(t, []OSDOperation{op}, [][]byte{data}, []int32{0}, 0, osd.FlagOnDisk|osd.FlagAck)
 	e := wire.Encoder{}
 	osd.EncodeWatchUnion(&e, osd.Operation{Code: uint16(op.Code), Watch: watchWireInput(op.Watch)})
@@ -524,7 +525,7 @@ func TestOSDWatchQueuesAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	limit := uint64(c.options.MaxFrameSize)
-	event := func(id uint64) msgr.MessageData {
+	event := func(id uint64) message.Message {
 		base := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, nil, nil).FrameSize()
 		m := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, make([]byte, limit-base), nil)
 		if m.FrameSize() != limit {

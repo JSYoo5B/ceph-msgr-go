@@ -2,10 +2,10 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MClientSession at an accepting MDS. The class writes ceph_mds_session_head
@@ -158,12 +158,12 @@ func encodeSessionFront(s ClientSession) []byte {
 // such a reject with an error_string or without the flag). Metadata keys are
 // written in ascending order; feature and metric bitsets must be whole
 // 64-bit blocks. TID 0.
-func EncodeServerSession(s ClientSession, limit uint32) (msgr.MessageData, error) {
+func EncodeServerSession(s ClientSession, limit uint32) (message.Message, error) {
 	if err := checkSession(s); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := serverWithin(limit, sessionFrontSize(s)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	return serverMessage(ClientSessionMessage, sessionVersion(s), 1, 0, encodeSessionFront(s), nil, nil, limit)
 }
@@ -174,7 +174,7 @@ func EncodeServerSession(s ClientSession, limit uint32) (msgr.MessageData, error
 // front re-encodes to the same bytes. Version is the header version; a
 // version-1 message has OldestClientTID NoOldestClientTID as the native
 // default. Empty metadata, bitsets and cap auths are nil.
-func decodeServerSession(m msgr.MessageData, limit uint32) (ClientSession, error) {
+func decodeServerSession(m message.Message, limit uint32) (ClientSession, error) {
 	if err := serverEnvelope(m, ClientSessionMessage, limit, false, false, [2]uint16{1, 1}, [2]uint16{7, 1}); err != nil {
 		return ClientSession{}, err
 	}

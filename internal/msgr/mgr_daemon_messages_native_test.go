@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"path/filepath"
@@ -93,7 +94,7 @@ func unhex(t *testing.T, s string) []byte {
 
 // nativeMgrMessage checks a vector's envelope apart from its front: the
 // header's type, version, compat and TID, and an empty middle segment.
-func nativeMgrMessage(t *testing.T, vectors map[string]mgrMessageVector, name string) MessageData {
+func nativeMgrMessage(t *testing.T, vectors map[string]mgrMessageVector, name string) message.Message {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
@@ -118,7 +119,7 @@ func decodedFields(t *testing.T, v mgrMessageVector, out any) {
 
 // sameMessage compares a Go-encoded message with a native vector: header
 // fields, front and data byte for byte.
-func sameMessage(t *testing.T, name string, got, native MessageData) {
+func sameMessage(t *testing.T, name string, got, native message.Message) {
 	t.Helper()
 	if got.Type != native.Type || got.Version != native.Version || got.CompatVersion != native.CompatVersion ||
 		got.Transaction != native.Transaction || got.Priority != native.Priority ||
@@ -221,7 +222,7 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 
 	for name, typ := range map[string]uint16{"report-truncated": MgrReportMessage, "pgstats-truncated": PGStatsMessage} {
 		front := unhex(t, vectors[name].Front)
-		m := MessageData{Type: typ, Version: 9, CompatVersion: 1, Front: front}
+		m := message.Message{Type: typ, Version: 9, CompatVersion: 1, Front: front}
 		var err error
 		if typ == PGStatsMessage {
 			m.Version = 2

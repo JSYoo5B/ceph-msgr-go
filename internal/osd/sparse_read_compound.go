@@ -3,7 +3,7 @@ package osd
 import (
 	"errors"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // SparseReadCompound identifies the multi-operation SPARSE_READ subset: the

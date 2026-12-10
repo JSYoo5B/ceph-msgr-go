@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -282,7 +283,7 @@ func (s *OSDMapStream) run() {
 	}
 }
 
-func (c *Client) handleMonOSDMap(source *session.Session, m msgr.MessageData) error {
+func (c *Client) handleMonOSDMap(source *session.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.osdMaps().watch
 	accept := s != nil && s.acceptsLocked(source)

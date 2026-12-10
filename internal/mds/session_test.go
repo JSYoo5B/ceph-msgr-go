@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func sessionHead(op uint32, seq uint64, maxCaps, maxLeases uint32) *wire.Encoder {
@@ -91,7 +92,7 @@ func TestEncodeSessionControlHeadOnly(t *testing.T) {
 
 func TestDecodeClientSessionVersions(t *testing.T) {
 	head := sessionHead(SessionRecallState, 3, 100, 7)
-	got, err := DecodeClientSession(msgr.MessageData{Type: ClientSessionMessage, Version: 1, CompatVersion: 1, Front: head.Data}, 0)
+	got, err := DecodeClientSession(message.Message{Type: ClientSessionMessage, Version: 1, CompatVersion: 1, Front: head.Data}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestDecodeClientSessionVersions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("v1 = %+v", got)
 	}
-	got, err = DecodeClientSession(msgr.MessageData{Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: serverOpen(t)}, 0)
+	got, err = DecodeClientSession(message.Message{Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: serverOpen(t)}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,20 +116,20 @@ func TestDecodeClientSessionRefusesUnpinnedShapes(t *testing.T) {
 	open := serverOpen(t)
 	head := sessionHead(SessionStale, 0, 0, 0).Data
 	cases := map[string]struct {
-		m    msgr.MessageData
+		m    message.Message
 		want error
 	}{
-		"version 2":     {msgr.MessageData{Type: 22, Version: 2, CompatVersion: 1, Front: head}, wire.ErrVersion},
-		"version 8":     {msgr.MessageData{Type: 22, Version: 8, CompatVersion: 1, Front: open}, wire.ErrVersion},
-		"compat 0":      {msgr.MessageData{Type: 22, Version: 1, CompatVersion: 0, Front: head}, wire.ErrVersion},
-		"wrong type":    {msgr.MessageData{Type: 21, Version: 1, CompatVersion: 1, Front: head}, msgr.ErrFrame},
-		"data segment":  {msgr.MessageData{Type: 22, Version: 1, CompatVersion: 1, Front: head, Data: []byte{1}}, msgr.ErrFrame},
-		"v1 trailing":   {msgr.MessageData{Type: 22, Version: 1, CompatVersion: 1, Front: append(bytes.Clone(head), 0)}, nil},
-		"v7 trailing":   {msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: append(bytes.Clone(open), 0)}, nil},
-		"v1 truncated":  {msgr.MessageData{Type: 22, Version: 1, CompatVersion: 1, Front: head[:27]}, nil},
-		"v7 truncated":  {msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: open[:len(open)-1]}, nil},
-		"v7 as v1 head": {msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: head}, nil},
-		"frame limit":   {msgr.MessageData{Type: 22, Version: 1, CompatVersion: 1, Front: head}, wire.ErrLimit},
+		"version 2":     {message.Message{Type: 22, Version: 2, CompatVersion: 1, Front: head}, wire.ErrVersion},
+		"version 8":     {message.Message{Type: 22, Version: 8, CompatVersion: 1, Front: open}, wire.ErrVersion},
+		"compat 0":      {message.Message{Type: 22, Version: 1, CompatVersion: 0, Front: head}, wire.ErrVersion},
+		"wrong type":    {message.Message{Type: 21, Version: 1, CompatVersion: 1, Front: head}, msgr.ErrFrame},
+		"data segment":  {message.Message{Type: 22, Version: 1, CompatVersion: 1, Front: head, Data: []byte{1}}, msgr.ErrFrame},
+		"v1 trailing":   {message.Message{Type: 22, Version: 1, CompatVersion: 1, Front: append(bytes.Clone(head), 0)}, nil},
+		"v7 trailing":   {message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: append(bytes.Clone(open), 0)}, nil},
+		"v1 truncated":  {message.Message{Type: 22, Version: 1, CompatVersion: 1, Front: head[:27]}, nil},
+		"v7 truncated":  {message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: open[:len(open)-1]}, nil},
+		"v7 as v1 head": {message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: head}, nil},
+		"frame limit":   {message.Message{Type: 22, Version: 1, CompatVersion: 1, Front: head}, wire.ErrLimit},
 	}
 	for name, c := range cases {
 		limit := uint32(0)
@@ -146,26 +147,26 @@ func TestDecodeClientSessionRefusesUnpinnedShapes(t *testing.T) {
 		duplicate.String("k")
 		duplicate.String("v")
 	}
-	if _, err := DecodeClientSession(msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: duplicate.Data}, 0); !errors.Is(err, ErrSession) {
+	if _, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: duplicate.Data}, 0); !errors.Is(err, ErrSession) {
 		t.Fatalf("duplicate metadata key: %v", err)
 	}
 	huge := sessionHead(SessionReject, 0, 0, 0)
 	huge.U32(0)
 	huge.U32(MaxClientFeatureBytes + 1)
-	if _, err := DecodeClientSession(msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: huge.Data}, 0); !errors.Is(err, wire.ErrLimit) {
+	if _, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: huge.Data}, 0); !errors.Is(err, wire.ErrLimit) {
 		t.Fatalf("oversized bitset: %v", err)
 	}
 	many := sessionHead(SessionReject, 0, 0, 0)
 	many.U32(MaxSessionMetadata + 1)
 	many.Raw(make([]byte, 8*(MaxSessionMetadata+1)))
-	if _, err := DecodeClientSession(msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: many.Data}, 0); !errors.Is(err, wire.ErrLimit) {
+	if _, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: many.Data}, 0); !errors.Is(err, wire.ErrLimit) {
 		t.Fatalf("metadata count: %v", err)
 	}
 }
 
 func TestDecodeClientSessionOwnsInput(t *testing.T) {
 	front := serverOpen(t)
-	got, err := DecodeClientSession(msgr.MessageData{Type: 22, Version: 7, CompatVersion: 1, Front: front}, 0)
+	got, err := DecodeClientSession(message.Message{Type: 22, Version: 7, CompatVersion: 1, Front: front}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +182,7 @@ func FuzzDecodeClientSession(f *testing.F) {
 	f.Add(uint16(7), serverOpen(&testing.T{}))
 	f.Add(uint16(1), sessionHead(SessionStale, 1, 0, 0).Data)
 	f.Fuzz(func(t *testing.T, version uint16, front []byte) {
-		got, err := DecodeClientSession(msgr.MessageData{Type: 22, Version: version, CompatVersion: 1, Front: front}, 1<<20)
+		got, err := DecodeClientSession(message.Message{Type: 22, Version: version, CompatVersion: 1, Front: front}, 1<<20)
 		if err == nil && got.Version != version {
 			t.Fatal("version not preserved")
 		}

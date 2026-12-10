@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"runtime"
@@ -10,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // serverTestFeatures is a client session with every bit the forms here
@@ -21,19 +22,19 @@ const serverTestFeatures = featureFlock | featureMDSEnc | featureExportPeer | fe
 // encodeInbound writes a ClientInbound as a client would send it: the
 // reverse of DecodeClientInbound, used to build test inputs and to check
 // that admitted inputs re-encode to the same bytes.
-func encodeInbound(t testing.TB, in ClientInbound) msgr.MessageData {
+func encodeInbound(t testing.TB, in ClientInbound) message.Message {
 	t.Helper()
-	var m msgr.MessageData
+	var m message.Message
 	switch {
 	case in.Session != nil:
 		v := sessionVersion(*in.Session)
-		m = msgr.MessageData{Type: ClientSessionMessage, Version: v, CompatVersion: 1, Front: encodeSessionFront(*in.Session)}
+		m = message.Message{Type: ClientSessionMessage, Version: v, CompatVersion: 1, Front: encodeSessionFront(*in.Session)}
 	case in.Reconnect != nil:
 		r := in.Reconnect
 		if r.Version == 3 {
 			e := wire.Encoder{}
 			encodeReconnectCaps(&e, r.Caps)
-			m = msgr.MessageData{Type: ClientReconnectMessage, Version: 3, CompatVersion: 3, Data: e.Data}
+			m = message.Message{Type: ClientReconnectMessage, Version: 3, CompatVersion: 3, Data: e.Data}
 		} else {
 			var err error
 			if m, err = EncodeReconnect(r.Caps, r.Realms, r.More); err != nil {
@@ -44,9 +45,9 @@ func encodeInbound(t testing.TB, in ClientInbound) msgr.MessageData {
 		e := wire.Encoder{}
 		e.String(in.Reclaim.UUID)
 		e.U32(in.Reclaim.Flags)
-		m = msgr.MessageData{Type: ClientReclaimMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+		m = message.Message{Type: ClientReclaimMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 	case in.Request != nil:
-		m = msgr.MessageData{Type: ClientRequestMessage, Version: 6, CompatVersion: 1,
+		m = message.Message{Type: ClientRequestMessage, Version: 6, CompatVersion: 1,
 			Front: encodeRequestFront(in.Request.ClientRequest, in.Request.HeadVersion), Data: in.Request.Data}
 	case in.Caps != nil:
 		m = EncodeCaps(*in.Caps, 0)
@@ -64,7 +65,7 @@ func encodeInbound(t testing.TB, in ClientInbound) msgr.MessageData {
 			e.U32(u.Type)
 			e.Struct(u.Version, u.Compat, u.Payload)
 		}
-		m = msgr.MessageData{Type: ClientMetricsMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+		m = message.Message{Type: ClientMetricsMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 	default:
 		t.Fatal("empty ClientInbound")
 	}
@@ -147,7 +148,7 @@ func TestDecodeClientInboundRoundTrip(t *testing.T) {
 
 func TestDecodeClientInboundUnknownType(t *testing.T) {
 	for _, typ := range []uint16{ClientReplyMessage, ClientSnapMessage, MDSMapMessageType, 0x7fff} {
-		in, known, err := DecodeClientInbound(msgr.MessageData{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, serverTestFeatures, 0)
+		in, known, err := DecodeClientInbound(message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, serverTestFeatures, 0)
 		if known || err != nil || !reflect.DeepEqual(in, ClientInbound{}) {
 			t.Fatal(typ, known, err)
 		}
@@ -199,7 +200,7 @@ func TestDecodeClientInboundFeatureForms(t *testing.T) {
 
 func TestDecodeClientInboundRefusesContent(t *testing.T) {
 	in := sampleInbound()
-	mutate := func(name string, f func(m *msgr.MessageData)) msgr.MessageData {
+	mutate := func(name string, f func(m *message.Message)) message.Message {
 		m := encodeInbound(t, in[name])
 		m.Front, m.Data = bytes.Clone(m.Front), bytes.Clone(m.Data)
 		f(&m)
@@ -221,48 +222,48 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 	unsorted.String("a")
 	unsorted.String("2")
 	unsorted.Raw(encodeSessionFront(ClientSession{Metadata: map[string]string{"k": "v"}})[SessionHeadBytes+4+5+5:])
-	capsWith := func(f func(c *Caps)) msgr.MessageData {
+	capsWith := func(f func(c *Caps)) message.Message {
 		c := *in["caps-flush"].Caps
 		f(&c)
 		return EncodeCaps(c, 0)
 	}
-	refused := map[string]msgr.MessageData{
+	refused := map[string]message.Message{
 		"session v7 without metadata or features": {Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: empty7.Data},
 		"session unsorted metadata":               {Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: unsorted.Data},
-		"session partial bitset block": mutate("session-open", func(m *msgr.MessageData) {
+		"session partial bitset block": mutate("session-open", func(m *message.Message) {
 			s := *in["session-open"].Session
 			s.SupportedFeatures = []byte{1, 2, 3}
 			m.Front = encodeSessionFront(s)
 		}),
-		"request head v4":        mutate("request-v3", func(m *msgr.MessageData) { m.Front[0] = 4 }),
-		"request head v0":        mutate("request-v3", func(m *msgr.MessageData) { m.Front[0] = 0 }),
-		"request struct_len":     mutate("request-v3", func(m *msgr.MessageData) { m.Front[2+8+4+4+1+1+2+4+4+4+8+RequestArgsBytes+8]++ }),
-		"request legacy retry":   mutate("request-v2", func(m *msgr.MessageData) { m.Front[18]++ }),
-		"request trailing":       mutate("request-v1", func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }),
-		"request releases bound": mutate("request-v1", func(m *msgr.MessageData) { m.Front[20], m.Front[21] = 0xff, 0xff }),
-		"reconnect v3 realms": mutate("reconnect-v3", func(m *msgr.MessageData) {
+		"request head v4":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 4 }),
+		"request head v0":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 0 }),
+		"request struct_len":     mutate("request-v3", func(m *message.Message) { m.Front[2+8+4+4+1+1+2+4+4+4+8+RequestArgsBytes+8]++ }),
+		"request legacy retry":   mutate("request-v2", func(m *message.Message) { m.Front[18]++ }),
+		"request trailing":       mutate("request-v1", func(m *message.Message) { m.Front = append(m.Front, 0) }),
+		"request releases bound": mutate("request-v1", func(m *message.Message) { m.Front[20], m.Front[21] = 0xff, 0xff }),
+		"reconnect v3 realms": mutate("reconnect-v3", func(m *message.Message) {
 			m.Data = append(m.Data, make([]byte, 24)...)
 		}),
-		"reconnect v3 unordered": mutate("reconnect-v3", func(m *msgr.MessageData) {
+		"reconnect v3 unordered": mutate("reconnect-v3", func(m *message.Message) {
 			c := in["reconnect-v3"].Reconnect.Caps
 			e := wire.Encoder{}
 			encodeReconnectCaps(&e, []CapReconnect{c[1], c[0]})
 			m.Data = e.Data
 		}),
-		"reconnect front":    mutate("reconnect-v5", func(m *msgr.MessageData) { m.Front = []byte{0} }),
-		"metric type 10":     mutate("metrics", func(m *msgr.MessageData) { m.Front[4] = 10 }),
-		"metric version":     mutate("metrics", func(m *msgr.MessageData) { m.Front[8] = 2 }),
-		"metric count":       mutate("metrics", func(m *msgr.MessageData) { m.Front[3] = 0x10 }),
+		"reconnect front":    mutate("reconnect-v5", func(m *message.Message) { m.Front = []byte{0} }),
+		"metric type 10":     mutate("metrics", func(m *message.Message) { m.Front[4] = 10 }),
+		"metric version":     mutate("metrics", func(m *message.Message) { m.Front[8] = 2 }),
+		"metric count":       mutate("metrics", func(m *message.Message) { m.Front[3] = 0x10 }),
 		"caps cas hash":      capsWith(func(c *Caps) { c.Layout.CASHash = 1 }),
 		"caps negative pool": capsWith(func(c *Caps) { c.Layout.Pool = -1 }),
-		"caps export padding": func() msgr.MessageData {
+		"caps export padding": func() message.Message {
 			m := EncodeCaps(Caps{Op: CapOpExport, Peer: CapPeer{MDS: 1}}, 0)
 			m.Front[capsHeadBytes+capPeerBytes] = 1
 			return m
 		}(),
-		"reclaim trailing":  mutate("reclaim", func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }),
-		"lease short":       mutate("lease", func(m *msgr.MessageData) { m.Front = m.Front[:10] }),
-		"cap release count": mutate("cap-release", func(m *msgr.MessageData) { m.Front[0] = 9 }),
+		"reclaim trailing":  mutate("reclaim", func(m *message.Message) { m.Front = append(m.Front, 0) }),
+		"lease short":       mutate("lease", func(m *message.Message) { m.Front = m.Front[:10] }),
+		"cap release count": mutate("cap-release", func(m *message.Message) { m.Front[0] = 9 }),
 	}
 	for name, m := range refused {
 		_, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
@@ -318,7 +319,7 @@ func sampleOutbound() map[string]ClientOutbound {
 
 // decodeOutbound reads an outbound message with the CLIENT-side decoders,
 // independently of the encoders under test.
-func decodeOutbound(t *testing.T, m msgr.MessageData) ClientOutbound {
+func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
 	t.Helper()
 	o := ClientOutbound{TID: m.Transaction}
 	var err error

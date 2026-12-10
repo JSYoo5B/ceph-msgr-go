@@ -3,12 +3,12 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // This is a synthetic peer fixture, not a native interoperability claim.
@@ -158,7 +158,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	mdsSessionNext(t, peer, mds.SessionRequestRenewCaps)
-	for i, frame := range []msgr.MessageData{first, second} {
+	for i, frame := range []message.Message{first, second} {
 		caps, err := mds.DecodeCaps(frame, 0)
 		if err != nil {
 			t.Fatal(err)

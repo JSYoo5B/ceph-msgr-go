@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"os"
@@ -14,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // compressionTap copies what one test client writes to and reads from every
@@ -372,18 +373,18 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 		return msgr.Frame{Tag: msgr.CompressionDone, Segments: [][]byte{e.Data}}
 	}
 	both := msgr.Revision1 | msgr.Compression
-	message := msgr.Frame{Tag: msgr.Message, Segments: [][]byte{bytes.Repeat([]byte{7}, 41), {1, 2}, nil, bytes.Repeat([]byte{9}, 600)}}
+	msg := msgr.Frame{Tag: msgr.Message, Segments: [][]byte{bytes.Repeat([]byte{7}, 41), {1, 2}, nil, bytes.Repeat([]byte{9}, 600)}}
 	// The handshake of a client, as far as tags go, with opaque payloads.
 	sent := func(t *testing.T, supported uint64, request ...msgr.Frame) []byte {
 		list := []msgr.Frame{one(msgr.Hello, 1), one(msgr.AuthRequest, 2), one(msgr.AuthRequestMore, 3), one(msgr.AuthSignature, 4)}
 		list = append(list, request...)
-		list = append(list, one(msgr.ClientIdent, 5), message, one(msgr.Keepalive, 6))
+		list = append(list, one(msgr.ClientIdent, 5), msg, one(msgr.Keepalive, 6))
 		return append(banner(supported), frames(t, list...)...)
 	}
 	received := func(t *testing.T, supported uint64, done ...msgr.Frame) []byte {
 		list := []msgr.Frame{one(msgr.Hello, 1), one(msgr.AuthReplyMore, 2), one(msgr.AuthDone, 3), one(msgr.AuthSignature, 4)}
 		list = append(list, done...)
-		list = append(list, one(msgr.ServerIdent, 5), message)
+		list = append(list, one(msgr.ServerIdent, 5), msg)
 		return append(banner(supported), frames(t, list...)...)
 	}
 	zstd, snappy := uint32(msgr.CompAlgZstd), uint32(msgr.CompAlgSnappy)
@@ -503,7 +504,9 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 	})
 	t.Run("the command binds the check to the connection that carried it", func(t *testing.T) {
 		const command, reply = msgr.MonCommandMessage, msgr.MonCommandReplyMessage
-		typed := func(kind uint16) msgr.Frame { return msgr.MessageData{Sequence: 1, Transaction: 1, Type: kind}.Frame() }
+		typed := func(kind uint16) msgr.Frame {
+			return msgr.MessageFrame(message.Message{Sequence: 1, Transaction: 1, Type: kind})
+		}
 		// A connection up to and including session identification, with
 		// optional negotiation frames and messages after it.
 		stream := func(t *testing.T, client bool, negotiation []msgr.Frame, messages ...msgr.Frame) []byte {

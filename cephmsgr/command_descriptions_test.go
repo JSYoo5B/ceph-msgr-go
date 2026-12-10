@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These entries were observed in a native Tentacle MON response. The command
@@ -25,7 +26,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 	for _, mgr := range []bool{false, true} {
 		t.Run(fmt.Sprint(mgr), func(t *testing.T) {
 			var mode atomic.Uint32
-			f := newTellFixture(t, [16]byte{1}, func(m *msgr.MessageData) {
+			f := newTellFixture(t, [16]byte{1}, func(m *message.Message) {
 				e := wire.Encoder{}
 				if m.Type == msgr.MonCommandReplyMessage {
 					msgr.Paxos(&e)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"slices"
 
@@ -282,7 +283,7 @@ func WaitMonitorAdmission(ctx context.Context, s *session.Session, ready <-chan 
 // HandleMap applies a MonMap or MgrMap from the current MON session. For an
 // accepted MonMap it returns the validated map, including one older than the
 // published map, which is still accepted as this session's identity proof.
-func (c *Core) HandleMap(source *session.Session, m msgr.MessageData) (*maps.Mon, error) {
+func (c *Core) HandleMap(source *session.Session, m message.Message) (*maps.Mon, error) {
 	c.Mu.Lock()
 	current := c.Mon == source
 	c.Mu.Unlock()

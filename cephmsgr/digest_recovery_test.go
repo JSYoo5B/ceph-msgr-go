@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
@@ -46,7 +46,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 			}
 			second := configTestNextPeer(t, ctx, peers)
 			digestTestRegistration(t, ctx, second)
-			if err := c.handleDigest(previous, msgr.MessageData{Type: 0x705, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
+			if err := c.handleDigest(previous, message.Message{Type: 0x705, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
 				t.Fatal("previous source was decoded after recovery", err)
 			}
 			second.send(t, ctx, digestTestMessage("after", "fresh health"))

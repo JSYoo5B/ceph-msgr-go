@@ -7,12 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Fresh native Tentacle MClientRequest, MClientRequestForward and
@@ -256,14 +257,14 @@ func readNativeRequestProof(t *testing.T) nativeRequestProof {
 	return proof
 }
 
-func nativeRequestMessage(t *testing.T, name string, typ, version uint16) msgr.MessageData {
+func nativeRequestMessage(t *testing.T, name string, typ, version uint16) message.Message {
 	t.Helper()
 	header := nativeMapBytes(t, name, "header")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, nativeMapBytes(t, name, "front"), nil, nativeMapBytes(t, name, "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Sequence != 1 || m.Transaction != nativeRequestTID || m.AckSequence != 3 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 || !bytes.Equal(header, m.Frame().Segments[0]) {
+	if m.Sequence != 1 || m.Transaction != nativeRequestTID || m.AckSequence != 3 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native offline request-family header lost", m)
 	}
 	if m.Type != typ || m.Version != version || m.CompatVersion != 1 {
@@ -356,8 +357,8 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 				t.Fatalf("front\n got %x\nnative %x", got.Front, native.Front)
 			}
 			got.Sequence, got.Transaction, got.AckSequence = 1, nativeRequestTID, 3
-			if header := nativeMapBytes(t, name, "header"); !bytes.Equal(got.Frame().Segments[0], header) {
-				t.Fatalf("header\n got %x\nnative %x", got.Frame().Segments[0], header)
+			if header := nativeMapBytes(t, name, "header"); !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
+				t.Fatalf("header\n got %x\nnative %x", msgr.MessageFrame(got).Segments[0], header)
 			}
 			decoded, err := DecodeClientRequest(native, wire.DefaultLimit)
 			if err != nil {

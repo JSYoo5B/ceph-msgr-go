@@ -3,11 +3,12 @@ package msgr
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // monCodecCase is one MON-role message: its encoding (nil for a receive-only
@@ -17,9 +18,9 @@ import (
 // of the frame, header included.
 type monCodecCase struct {
 	name   string
-	build  func(limit uint32) (MessageData, error)
-	decode func(MessageData, uint32) (any, error)
-	encode func(any, uint32) (MessageData, error)
+	build  func(limit uint32) (message.Message, error)
+	decode func(message.Message, uint32) (any, error)
+	encode func(any, uint32) (message.Message, error)
 	// optional is the length of a shorter valid form (a trailing optional
 	// field the pinned decoder reads only when bytes remain), or 0.
 	optional int
@@ -41,65 +42,67 @@ func monCodecCases() []monCodecCase {
 	fsid := [16]byte{0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 	nested := monNested()
 	var cases []monCodecCase
-	add := func(name string, value any, enc func(any, uint32) (MessageData, error), dec func(MessageData, uint32) (any, error)) {
-		cases = append(cases, monCodecCase{name: name, build: func(limit uint32) (MessageData, error) { return enc(value, limit) }, decode: dec, encode: enc})
+	add := func(name string, value any, enc func(any, uint32) (message.Message, error), dec func(message.Message, uint32) (any, error)) {
+		cases = append(cases, monCodecCase{name: name, build: func(limit uint32) (message.Message, error) { return enc(value, limit) }, decode: dec, encode: enc})
 	}
 	features := uint64(monFeatureServerNautilus | monFeatureMsgAddr2 | monFeatureMonEnc)
 	add("probe", MonProbe{FSID: fsid, Op: MonProbeOpReply, Name: "b", Quorum: []int32{0, 2}, MonMap: []byte("monmap"), HasEverJoined: true,
 		PaxosFirst: 10, PaxosLast: 20, RequiredFeatures: 0x40, MonRelease: 20, Leader: 0},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonProbe(v.(MonProbe), features, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonProbe(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonProbe(v.(MonProbe), features, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonProbe(m, l) })
 	add("sync", MonSync{Op: MonSyncOpChunk, Cookie: 7, LastCommitted: 41, LastKey: [2]string{"paxos", "41"}, Chunk: []byte("chunk"),
 		ReplyTo: EntityInst{Type: 1, Num: 1, Address: monTestAddrs[0]}},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonSync(v.(MonSync), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonSync(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonSync(v.(MonSync), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonSync(m, l) })
 	add("election", MonElection{FSID: fsid, Op: MonElectionOpAck, Epoch: 9, MonMap: []byte("m"), Quorum: []int32{0, 1}, QuorumFeatures: 3,
 		Sharing: []byte("s"), MonFeatures: 0xfff, Metadata: map[string]string{"a": "b"}, MonRelease: 20, Scoring: []byte("c"), Strategy: 1},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonElection(v.(MonElection), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonElection(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonElection(v.(MonElection), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonElection(m, l) })
 	add("ping", MonPing{Op: MonPingOpReply, Stamp: UTime{1700000000, 5}, Tracker: []byte("t"), MinMessageSize: 64, Padding: 64 - 1 - 8 - 4 - 1},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonPing(v.(MonPing), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonPing(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonPing(v.(MonPing), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonPing(m, l) })
 	add("paxos", MonPaxos{Epoch: 9, Op: MonPaxosOpBegin, FirstCommitted: 100, LastCommitted: 121, PNFrom: 300, PN: 403,
 		LeaseTimestamp: UTime{1, 2}, SentTimestamp: UTime{3, 4}, LatestVersion: 122, LatestValue: []byte("l"),
 		Values: []MonPaxosValue{{Version: 121, Value: []byte("v")}, {Version: 122, Value: []byte{}}}, FeatureMap: []byte("f")},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonPaxos(v.(MonPaxos), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonPaxos(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonPaxos(v.(MonPaxos), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonPaxos(m, l) })
 	add("join", MonJoin{PaxosVersion: 55, FSID: fsid, Name: "d", Addresses: monTestAddrs, CrushLoc: map[string]string{"host": "h"}, ForceLoc: true},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonJoin(v.(MonJoin), features, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonJoin(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonJoin(v.(MonJoin), features, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonJoin(m, l) })
 	add("forward", MonForward{TID: 77, ClientType: 8, ClientAddrs: monTestAddrs, ClientSocketAddr: monTestAddrs[0], Caps: "allow r",
 		Message: nested, ConFeatures: 0x3f, Entity: EntityName{Type: 8, ID: "admin"}},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonForward(v.(MonForward), features, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonForward(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonForward(v.(MonForward), features, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonForward(m, l) })
 	add("route", MonRoute{SessionMonTID: 78, Message: &nested, SendOSDMapFirst: 5},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonRoute(v.(MonRoute), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonRoute(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(MonRoute), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
 	add("route-none", MonRoute{SessionMonTID: 78},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonRoute(v.(MonRoute), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonRoute(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(MonRoute), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
 	add("timecheck", MonTimeCheck2{Op: MonTimeCheckOpReport, Epoch: 9, Round: 7, Timestamp: UTime{1, 2},
 		Skews: []MonTimeValue{{0, 0}, {1, -0.0125}}, Latencies: []MonTimeValue{{0, 0}, {1, 0.5}}},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonTimeCheck2(v.(MonTimeCheck2), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonTimeCheck2(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonTimeCheck2(v.(MonTimeCheck2), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonTimeCheck2(m, l) })
 	add("scrub", MonScrub{Op: MonScrubOpResult, Version: 120, PrefixCRC: []MonScrubCRC{{"monmap", 1}, {"osdmap", 2}},
 		PrefixKeys: []MonScrubKeys{{"monmap", 4}}, NumKeys: -1, Key: [2]string{"osdmap", "full_5"}},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonScrub(v.(MonScrub), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonScrub(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonScrub(v.(MonScrub), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonScrub(m, l) })
 	add("global-id", MonGlobalID{PaxosVersion: 60, OldMaxID: 14096},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonGlobalID(v.(MonGlobalID), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonGlobalID(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonGlobalID(v.(MonGlobalID), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonGlobalID(m, l) })
 	add("used-pending-keys", MonUsedPendingKeys{PaxosVersion: 1, Keys: []MonUsedPendingKey{
 		{Entity: EntityName{Type: 4, ID: "3"}, Key: CryptoKey{Type: 1, Created: UTime{1, 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
 		{Entity: EntityName{Type: 8, ID: "admin"}, Key: CryptoKey{Type: 1, Secret: bytes.Repeat([]byte{8}, 16)}}}},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonUsedPendingKeys(v.(MonUsedPendingKeys), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonUsedPendingKeys(m, l) })
+		func(v any, l uint32) (message.Message, error) {
+			return EncodeMonUsedPendingKeys(v.(MonUsedPendingKeys), l)
+		},
+		func(m message.Message, l uint32) (any, error) { return DecodeMonUsedPendingKeys(m, l) })
 	add("health-checks", MonHealthChecks{PaxosVersion: 61, HealthChecks: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}},
-		func(v any, l uint32) (MessageData, error) { return EncodeMonHealthChecks(v.(MonHealthChecks), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeMonHealthChecks(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeMonHealthChecks(v.(MonHealthChecks), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonHealthChecks(m, l) })
 	add("log-ack", LogAck{FSID: fsid, Last: 88, Channel: "cluster", HasChannel: true},
-		func(v any, l uint32) (MessageData, error) { return EncodeLogAck(v.(LogAck), l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeLogAck(m, l) })
+		func(v any, l uint32) (message.Message, error) { return EncodeLogAck(v.(LogAck), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeLogAck(m, l) })
 	cases[len(cases)-1].optional = 24 // MLogAck::decode_payload reads channel only if bytes remain
 	return cases
 }

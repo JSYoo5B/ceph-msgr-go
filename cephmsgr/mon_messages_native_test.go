@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -133,7 +134,7 @@ func monHex(t *testing.T, s string) []byte {
 	return b
 }
 
-func monServiceMessage(t *testing.T, vectors map[string]monServiceVector, name string) msgr.MessageData {
+func monServiceMessage(t *testing.T, vectors map[string]monServiceVector, name string) message.Message {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
@@ -149,7 +150,7 @@ func monServiceMessage(t *testing.T, vectors map[string]monServiceVector, name s
 
 // monSameMessage compares an encoded Go message with the native one: the
 // envelope fields a header carries and every payload segment.
-func monSameMessage(t *testing.T, name string, got, want msgr.MessageData) {
+func monSameMessage(t *testing.T, name string, got, want message.Message) {
 	t.Helper()
 	if got.Type != want.Type || got.Version != want.Version || got.CompatVersion != want.CompatVersion ||
 		got.Priority != want.Priority {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"reflect"
@@ -15,7 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func osdOmapOp(code OSDOpcode) OSDOperation {
@@ -156,7 +157,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		op             OSDOperation
 		input, output  string
 		code, result   int32
-		edit           func(*msgr.MessageData)
+		edit           func(*message.Message)
 		invalid, limit bool
 	}{
 		{name: "binary keys and more retained", op: keys, input: "01000000 00 0200000000000000", output: "02000000 02000000 6100 01000000 ff 01"},
@@ -180,9 +181,9 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		{name: "bykeys unrequested member", op: bykeys, output: "01000000 01000000 61 00000000", invalid: true},
 		{name: "bykeys invented more suffix", op: bykeys, output: "00000000 00", invalid: true},
 		{name: "received output exceeds caller budget", op: OSDOperation{Code: OSDGetOmapKeys, Omap: OSDOmapInput{MaxEntries: 1, MaxOutputBytes: 5}}, output: "01000000 01000000 61 00", invalid: true, limit: true},
-		{name: "reply changed encoded input length", op: keys, output: "00000000 00", invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[76:84], 0) }},
-		{name: "reply changed offset", op: keys, output: "00000000 00", invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
-		{name: "reply changed truncate union", op: keys, output: "00000000 00", invalid: true, edit: func(m *msgr.MessageData) { m.Front[95] = 1 }},
+		{name: "reply changed encoded input length", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:84], 0) }},
+		{name: "reply changed offset", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
+		{name: "reply changed truncate union", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { m.Front[95] = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -346,7 +347,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 					t.Fatal("public OMAP request differs from fresh native front/data")
 				}
 			}
-			m := msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

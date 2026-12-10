@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"sync"
@@ -11,12 +12,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
-func memberStateMap(epoch uint32, members []namedTestMember) msgr.MessageData {
+func memberStateMap(epoch uint32, members []namedTestMember) message.Message {
 	front := namedTestMap([16]byte{1}, 20, members)
 	// The independent wire fixture puts the epoch after bufferlist U32,
 	// envelope U8/U8/U32 and FSID16. No product map encoder is used.
 	binary.LittleEndian.PutUint32(front[4+6+16:], epoch)
-	return msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: front}
+	return message.Message{Type: msgr.MonMapMessage, Version: 1, Front: front}
 }
 
 func TestSnapshotMonitorMembersDiscoveryOwnershipAndClose(t *testing.T) {
@@ -84,12 +85,12 @@ func TestSnapshotMonitorMembersIgnoreRejectedAndStaleMaps(t *testing.T) {
 	members := []namedTestMember{{"unpublished", []msgr.Address{namedTestAddressB()}}}
 	for _, invalid := range []struct {
 		name    string
-		message msgr.MessageData
+		message message.Message
 	}{
-		{"unsupported release", msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 19, members)}},
-		{"different FSID", msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{2}, 20, members)}},
-		{"unsupported header", msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 2, Front: namedTestMap([16]byte{1}, 20, members)}},
-		{"truncated map", msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: []byte{1}}},
+		{"unsupported release", message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 19, members)}},
+		{"different FSID", message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{2}, 20, members)}},
+		{"unsupported header", message.Message{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 2, Front: namedTestMap([16]byte{1}, 20, members)}},
+		{"truncated map", message.Message{Type: msgr.MonMapMessage, Version: 1, Front: []byte{1}}},
 	} {
 		t.Run(invalid.name, func(t *testing.T) {
 			accepted, err := f.c.core.HandleMap(current, invalid.message)

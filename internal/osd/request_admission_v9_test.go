@@ -3,10 +3,9 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestRequestV9AdmissionIdentityAndEveryTruncation(t *testing.T) {
@@ -36,26 +35,26 @@ func TestRequestV9AdmissionRejectsNonemptyMalformedAndWrongProfile(t *testing.T)
 	m := unitV9AdmissionMessages(t)[0]
 	for _, tc := range []struct {
 		name string
-		edit func(*msgr.MessageData)
+		edit func(*message.Message)
 	}{
-		{"wrong-type", func(m *msgr.MessageData) { m.Type = ReplyMessage }},
-		{"wrong-version", func(m *msgr.MessageData) { m.Version = 8 }},
-		{"wrong-compat", func(m *msgr.MessageData) { m.CompatVersion = 2 }},
-		{"middle", func(m *msgr.MessageData) { m.Middle = []byte{0} }},
-		{"trace-version", func(m *msgr.MessageData) { m.Front[unitOTELStart] = 2 }},
-		{"trace-compat-zero", func(m *msgr.MessageData) { m.Front[unitOTELStart+1] = 0 }},
-		{"trace-compat-two", func(m *msgr.MessageData) { m.Front[unitOTELStart+1] = 2 }},
-		{"trace-length-zero", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[unitOTELStart+2:], 0) }},
-		{"trace-length-two", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[unitOTELStart+2:], 2) }},
-		{"trace-length-overflow", func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[unitOTELStart+2:], ^uint32(0)) }},
-		{"trace-valid-flag", func(m *msgr.MessageData) { m.Front[unitOTELStart+6] = 1 }},
-		{"trace-noncanonical-flag", func(m *msgr.MessageData) { m.Front[unitOTELStart+6] = 2 }},
-		{"real-nonempty-context-shape", func(m *msgr.MessageData) {
+		{"wrong-type", func(m *message.Message) { m.Type = ReplyMessage }},
+		{"wrong-version", func(m *message.Message) { m.Version = 8 }},
+		{"wrong-compat", func(m *message.Message) { m.CompatVersion = 2 }},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }},
+		{"trace-version", func(m *message.Message) { m.Front[unitOTELStart] = 2 }},
+		{"trace-compat-zero", func(m *message.Message) { m.Front[unitOTELStart+1] = 0 }},
+		{"trace-compat-two", func(m *message.Message) { m.Front[unitOTELStart+1] = 2 }},
+		{"trace-length-zero", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[unitOTELStart+2:], 0) }},
+		{"trace-length-two", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[unitOTELStart+2:], 2) }},
+		{"trace-length-overflow", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[unitOTELStart+2:], ^uint32(0)) }},
+		{"trace-valid-flag", func(m *message.Message) { m.Front[unitOTELStart+6] = 1 }},
+		{"trace-noncanonical-flag", func(m *message.Message) { m.Front[unitOTELStart+6] = 2 }},
+		{"real-nonempty-context-shape", func(m *message.Message) {
 			body := append([]byte{1, 1, 26, 0, 0, 0, 1}, bytes.Repeat([]byte{1}, 25)...)
 			m.Front = append(append(append([]byte(nil), m.Front[:unitOTELStart]...), body...), m.Front[unitOTELStart+7:]...)
 		}},
-		{"ec-shard", func(m *msgr.MessageData) { m.Front[23] = 0 }},
-		{"trailing-front", func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }},
+		{"ec-shard", func(m *message.Message) { m.Front[23] = 0 }},
+		{"trailing-front", func(m *message.Message) { m.Front = append(m.Front, 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bad := m

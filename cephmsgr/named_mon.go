@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"strings"
 	"sync"
@@ -189,7 +190,7 @@ func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byt
 
 // The private connection independently admits its MON before dispatching any
 // operation payload. Its authentication never replaces the primary credentials.
-func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address msgr.Address, handle func(msgr.MessageData) error) (_ *session.Session, err error) {
+func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address msgr.Address, handle func(message.Message) error) (_ *session.Session, err error) {
 	// Tentacle's directed Tell connections start a full MON CephX exchange
 	// with global ID zero. Their private credentials never replace c.auth.
 	auth, err := cephx.NewClient(c.options.Identity, c.options.Key.value, 0)
@@ -205,7 +206,7 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	ready := make(chan struct{})
 	var admitted sync.Once
 	var verified bool // Accessed only by the session reader.
-	s := session.New(transport, c.core.SessionConfig(), func(m msgr.MessageData) error {
+	s := session.New(transport, c.core.SessionConfig(), func(m message.Message) error {
 		if m.Type != msgr.MonMapMessage {
 			if verified && handle != nil {
 				return handle(m)

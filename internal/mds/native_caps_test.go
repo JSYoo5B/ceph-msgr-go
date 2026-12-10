@@ -5,12 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Fresh native Tentacle MClientCaps, MClientCapRelease, MClientLease,
@@ -202,14 +203,14 @@ func strictNativeReceipt(t *testing.T, name string, raw json.RawMessage, v any) 
 	}
 }
 
-func nativeCapsMessage(t *testing.T, name string, typ, version uint16, tid uint64) msgr.MessageData {
+func nativeCapsMessage(t *testing.T, name string, typ, version uint16, tid uint64) message.Message {
 	t.Helper()
 	header, middle := nativeMapBytes(t, name, "header"), nativeMapBytes(t, name, "middle")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, nativeMapBytes(t, name, "front"), middle, nativeMapBytes(t, name, "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Sequence != 1 || m.Transaction != tid || m.AckSequence != 3 || m.Priority != 127 || !bytes.Equal(m.Middle, middle) || len(m.Data) != 0 || !bytes.Equal(header, m.Frame().Segments[0]) {
+	if m.Sequence != 1 || m.Transaction != tid || m.AckSequence != 3 || m.Priority != 127 || !bytes.Equal(m.Middle, middle) || len(m.Data) != 0 || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native offline caps-family header lost", m)
 	}
 	if m.Type != typ || m.Version != version || m.CompatVersion != 1 {
@@ -303,7 +304,7 @@ func checkNativeCapsBlobs(t *testing.T, got Caps, r *nativeCapsReceipt) {
 
 // checkNativeEnvelope compares a Go-encoded message with every native
 // segment and the native 41-byte header for the same offline inputs.
-func checkNativeEnvelope(t *testing.T, name string, got, native msgr.MessageData) {
+func checkNativeEnvelope(t *testing.T, name string, got, native message.Message) {
 	t.Helper()
 	if got.Type != native.Type || got.Version != native.Version || got.CompatVersion != native.CompatVersion || got.Priority != native.Priority || got.Transaction != native.Transaction || len(got.Data) != 0 {
 		t.Fatalf("envelope = %+v, native %+v", got, native)
@@ -315,8 +316,8 @@ func checkNativeEnvelope(t *testing.T, name string, got, native msgr.MessageData
 		t.Fatalf("middle\n got %x\nnative %x", got.Middle, native.Middle)
 	}
 	got.Sequence, got.AckSequence = 1, 3
-	if header := nativeMapBytes(t, name, "header"); !bytes.Equal(got.Frame().Segments[0], header) {
-		t.Fatalf("header\n got %x\nnative %x", got.Frame().Segments[0], header)
+	if header := nativeMapBytes(t, name, "header"); !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
+		t.Fatalf("header\n got %x\nnative %x", msgr.MessageFrame(got).Segments[0], header)
 	}
 }
 

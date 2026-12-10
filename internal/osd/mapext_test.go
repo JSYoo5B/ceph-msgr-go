@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"math"
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func mapExtBytes(extents ...Extent) []byte {
@@ -124,7 +125,7 @@ func TestMapExtRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "mapext-native-request-v6-map")
-	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Frame().Segments[0], native.Frame().Segments[0]) {
+	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("native MAPEXT request/header differs")
 	}
 	r.Operations[0].MapExt.MaxOutputBytes = 1024

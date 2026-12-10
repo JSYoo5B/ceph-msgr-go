@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -18,10 +18,10 @@ func copyFromRequest(code OSDOpcode) OSDOperation {
 
 // copyFromSyntheticReply is fault-injection construction only: the packed
 // union is the request echo (snapid, source version, flags, fadvise, padding).
-func copyFromSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) msgr.MessageData {
+func copyFromSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
-	var m msgr.MessageData
+	var m message.Message
 	if v8 {
 		m = replyV8ProfileMessage(input, outputs, results, aggregate, flags, false)
 	} else {

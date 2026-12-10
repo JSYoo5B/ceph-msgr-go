@@ -4,12 +4,13 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Pinned MConfig layout, assembled without the product encoder: uint32 count,
@@ -49,7 +50,7 @@ func TestConfigRequestsIndependentVectors(t *testing.T) {
 		t.Fatal("getconfig changed its client EntityName, empty masks or header")
 	}
 	header := configLiteral(t, `000000000000000000000000000000003f007f00010000000000000000000000000000000101000000`)
-	if !reflect.DeepEqual(get.Frame().Segments[0], header) {
+	if !reflect.DeepEqual(MessageFrame(get).Segments[0], header) {
 		t.Fatal("getconfig acquired an application transaction or changed its compatibility header")
 	}
 	// The authenticated client ID may itself contain the word client; only the
@@ -63,7 +64,7 @@ func TestConfigRequestsIndependentVectors(t *testing.T) {
 func TestDecodeConfigIndependentVectorOwnsRawStrings(t *testing.T) {
 	front := configLiteral(t, configVector)
 	want := map[string]string{"": "\xff\x00\n", "a.b": "", "z\x00\x01\xff": "v1\n  "}
-	decoded, err := DecodeConfig(MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: front}, 4096)
+	decoded, err := DecodeConfig(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: front}, 4096)
 	if err != nil || !reflect.DeepEqual(decoded, want) {
 		t.Fatal("config strings were narrowed or normalized", err)
 	}
@@ -74,13 +75,13 @@ func TestDecodeConfigIndependentVectorOwnsRawStrings(t *testing.T) {
 		t.Fatal("config strings retained the receive buffer")
 	}
 	decoded["a.b"] = "caller mutation"
-	next, err := DecodeConfig(MessageData{Type: 62, Version: 2, CompatVersion: 1, Front: configLiteral(t, configVector)}, 4096)
+	next, err := DecodeConfig(message.Message{Type: 62, Version: 2, CompatVersion: 1, Front: configLiteral(t, configVector)}, 4096)
 	if err != nil || !reflect.DeepEqual(next, want) {
 		t.Fatal("compatible header or independent map ownership was lost", err)
 	}
 	// Each message is a full map, not a delta merged with previous keys. An
 	// empty full map is valid and distinguishable from a failed decode.
-	empty, err := DecodeConfig(MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: configLiteral(t, `00000000`)}, 45)
+	empty, err := DecodeConfig(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: configLiteral(t, `00000000`)}, 45)
 	if err != nil || empty == nil || len(empty) != 0 || !reflect.DeepEqual(next, want) {
 		t.Fatal("empty full replacement was rejected or altered an earlier map", err)
 	}
@@ -89,25 +90,25 @@ func TestDecodeConfigIndependentVectorOwnsRawStrings(t *testing.T) {
 func TestDecodeConfigMalformedInputPublishesNothing(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		modify func(*MessageData)
+		modify func(*message.Message)
 		cause  error
 	}{
-		{"wrong message", func(m *MessageData) { m.Type = GetConfigMessage }, nil},
-		{"zero message version", func(m *MessageData) { m.Version, m.CompatVersion = 0, 0 }, wire.ErrVersion},
-		{"unsupported compatibility", func(m *MessageData) { m.Version, m.CompatVersion = 2, 2 }, wire.ErrVersion},
-		{"compatibility exceeds version", func(m *MessageData) { m.Version, m.CompatVersion = 0, 1 }, wire.ErrVersion},
-		{"truncated count", func(m *MessageData) { m.Front = m.Front[:3] }, io.ErrUnexpectedEOF},
-		{"truncated final value", func(m *MessageData) { m.Front = m.Front[:len(m.Front)-1] }, io.ErrUnexpectedEOF},
-		{"count overflow", func(m *MessageData) { binary.LittleEndian.PutUint32(m.Front, ^uint32(0)) }, wire.ErrLimit},
-		{"count exceeds remaining", func(m *MessageData) { binary.LittleEndian.PutUint32(m.Front, 6) }, wire.ErrLimit},
-		{"oversized key", func(m *MessageData) { binary.LittleEndian.PutUint32(m.Front[4:], 4097) }, wire.ErrLimit},
-		{"oversized value", func(m *MessageData) { binary.LittleEndian.PutUint32(m.Front[8:], 4097) }, wire.ErrLimit},
-		{"outer trailing bytes", func(m *MessageData) { m.Front = append(m.Front, 0) }, nil},
-		{"unexpected middle", func(m *MessageData) { m.Middle = []byte{0} }, nil},
-		{"unexpected data", func(m *MessageData) { m.Data = []byte{0} }, nil},
+		{"wrong message", func(m *message.Message) { m.Type = GetConfigMessage }, nil},
+		{"zero message version", func(m *message.Message) { m.Version, m.CompatVersion = 0, 0 }, wire.ErrVersion},
+		{"unsupported compatibility", func(m *message.Message) { m.Version, m.CompatVersion = 2, 2 }, wire.ErrVersion},
+		{"compatibility exceeds version", func(m *message.Message) { m.Version, m.CompatVersion = 0, 1 }, wire.ErrVersion},
+		{"truncated count", func(m *message.Message) { m.Front = m.Front[:3] }, io.ErrUnexpectedEOF},
+		{"truncated final value", func(m *message.Message) { m.Front = m.Front[:len(m.Front)-1] }, io.ErrUnexpectedEOF},
+		{"count overflow", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front, ^uint32(0)) }, wire.ErrLimit},
+		{"count exceeds remaining", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front, 6) }, wire.ErrLimit},
+		{"oversized key", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[4:], 4097) }, wire.ErrLimit},
+		{"oversized value", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[8:], 4097) }, wire.ErrLimit},
+		{"outer trailing bytes", func(m *message.Message) { m.Front = append(m.Front, 0) }, nil},
+		{"unexpected middle", func(m *message.Message) { m.Middle = []byte{0} }, nil},
+		{"unexpected data", func(m *message.Message) { m.Data = []byte{0} }, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			m := MessageData{Type: ConfigMessage, Version: 1, CompatVersion: 1, Front: configLiteral(t, configVector)}
+			m := message.Message{Type: ConfigMessage, Version: 1, CompatVersion: 1, Front: configLiteral(t, configVector)}
 			test.modify(&m)
 			config, err := DecodeConfig(m, 4096)
 			if config != nil || !errors.Is(err, ErrFrame) || (test.cause != nil && !errors.Is(err, test.cause)) {
@@ -116,7 +117,7 @@ func TestDecodeConfigMalformedInputPublishesNothing(t *testing.T) {
 		})
 	}
 	duplicate := configLiteral(t, `02000000 01000000 61 01000000 31 01000000 61 01000000 32`)
-	if config, err := DecodeConfig(MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: duplicate}, 4096); config != nil || !errors.Is(err, ErrFrame) {
+	if config, err := DecodeConfig(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: duplicate}, 4096); config != nil || !errors.Is(err, ErrFrame) {
 		t.Fatal("duplicate key published an ambiguous replacement map", err)
 	}
 }
@@ -131,16 +132,16 @@ func TestDecodeConfigIndependentCountAndFrameBounds(t *testing.T) {
 		front = binary.LittleEndian.AppendUint32(front, i)
 		front = binary.LittleEndian.AppendUint32(front, 0)
 	}
-	config, err := DecodeConfig(MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+41))
+	config, err := DecodeConfig(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+41))
 	if err != nil || len(config) != 65536 {
 		t.Fatal("exact count or logical frame limit was rejected", err)
 	}
 	tooMany := make([]byte, 4+65537*8)
 	binary.LittleEndian.PutUint32(tooMany, 65537)
-	if config, err := DecodeConfig(MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: tooMany}, uint32(len(tooMany)+41)); config != nil || !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrFrame) {
+	if config, err := DecodeConfig(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: tooMany}, uint32(len(tooMany)+41)); config != nil || !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrFrame) {
 		t.Fatal("config collection exceeded its independent count cap", err)
 	}
-	m := MessageData{Type: 62, Version: 1, CompatVersion: 1, Front: configLiteral(t, configVector)}
+	m := message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: configLiteral(t, configVector)}
 	for _, limit := range []uint32{0, 40, uint32(len(m.Front)), uint32(len(m.Front) + 40)} {
 		if config, err := DecodeConfig(m, limit); config != nil || !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrFrame) {
 			t.Fatal("logical frame bound ignored the message header", limit, err)
@@ -160,7 +161,7 @@ func FuzzDecodeConfig(f *testing.F) {
 	f.Add(front, uint8(2), uint8(2), uint16(64))
 	f.Add(configLiteral(f, `ffffffff`), uint8(1), uint8(1), uint16(4096))
 	f.Fuzz(func(t *testing.T, p []byte, version, compat uint8, limit uint16) {
-		config, err := DecodeConfig(MessageData{Type: ConfigMessage, Version: uint16(version), CompatVersion: uint16(compat), Front: p}, uint32(limit))
+		config, err := DecodeConfig(message.Message{Type: ConfigMessage, Version: uint16(version), CompatVersion: uint16(compat), Front: p}, uint32(limit))
 		if err != nil && (config != nil || !errors.Is(err, ErrFrame)) {
 			t.Fatal("malformed config exposed a partial map or lost protocol provenance", err)
 		}

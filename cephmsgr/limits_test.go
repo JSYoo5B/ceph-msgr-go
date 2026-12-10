@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) {
@@ -20,7 +20,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	var sent atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			sent.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)

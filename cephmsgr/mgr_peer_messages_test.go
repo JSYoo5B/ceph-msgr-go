@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,16 +43,16 @@ func nativeFront(t *testing.T, name string) []byte {
 	return front
 }
 
-func (o *testOSD) message(t *testing.T, m msgr.MessageData) {
+func (o *testOSD) message(t *testing.T, m message.Message) {
 	t.Helper()
-	if err := o.w.Write(m.Frame()); err != nil {
+	if err := o.w.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // next returns the next message frame the MGR sent, skipping ACKs and
 // keepalives.
-func (o *testOSD) next(t *testing.T) msgr.MessageData {
+func (o *testOSD) next(t *testing.T) message.Message {
 	t.Helper()
 	o.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	for {
@@ -100,7 +101,7 @@ func nextMessage(t *testing.T, p *MgrPeer) MgrInboundMessage {
 func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
-	o.message(t, msgr.MessageData{Sequence: 1, Type: msgr.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: nativeFront(t, "open-osd")})
+	o.message(t, message.Message{Sequence: 1, Type: msgr.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: nativeFront(t, "open-osd")})
 	m := nextMessage(t, p)
 	if m.Open == nil || m.Open.DaemonName != "0" || m.Open.ServiceDaemon || m.Report != nil || len(m.Front) == 0 {
 		t.Fatalf("open %+v", m)
@@ -112,7 +113,7 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 		t.Fatal("configure on the wire", c)
 	}
 	for seq, name := range []string{"report-declare", "report-second"} {
-		o.message(t, msgr.MessageData{Sequence: uint64(seq + 2), Type: msgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, name)})
+		o.message(t, message.Message{Sequence: uint64(seq + 2), Type: msgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, name)})
 	}
 	first, second := nextMessage(t, p), nextMessage(t, p)
 	if first.Report == nil || len(first.Report.Counters) != 2 || first.Report.Counters[1].AvgCount2 != 23 ||
@@ -120,7 +121,7 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 		second.Report.Counters[1].Path != "z" || second.Report.Counters[1].Value != 41 {
 		t.Fatalf("reports %+v %+v", first.Report, second.Report)
 	}
-	o.message(t, msgr.MessageData{Sequence: 4, Type: msgr.PGStatsMessage, Version: 2, CompatVersion: 1, Front: nativeFront(t, "pgstats-acceptor")})
+	o.message(t, message.Message{Sequence: 4, Type: msgr.PGStatsMessage, Version: 2, CompatVersion: 1, Front: nativeFront(t, "pgstats-acceptor")})
 	if m := nextMessage(t, p); m.PGStats == nil || len(m.PGStats.PGs) != 2 || m.PGStats.Epoch != 77 || m.PGStats.OSD.UpFrom != 12 {
 		t.Fatalf("PG statistics %+v", m.PGStats)
 	}
@@ -133,7 +134,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	o.send(t, 1, rawOnlyType, []byte("before"))
-	o.message(t, msgr.MessageData{Sequence: 2, Type: msgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-second")})
+	o.message(t, message.Message{Sequence: 2, Type: msgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-second")})
 	if m := nextMessage(t, p); string(m.Front) != "before" {
 		t.Fatal("accepted message before the failure", m)
 	}
@@ -158,13 +159,13 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	str := func(v string) []byte { return append(binary.LittleEndian.AppendUint32(nil, uint32(len(v))), v...) }
 	one := binary.LittleEndian.AppendUint32(nil, 1)
 	const length = 512<<10 - 4<<10
-	report := func(seq uint64, letter string) msgr.MessageData {
+	report := func(seq uint64, letter string) message.Message {
 		path := strings.Repeat(letter, length)
 		body := slices.Concat(str(path), str("d"), str("n"), []byte{2, 5, 0})
 		declaration := append(binary.LittleEndian.AppendUint32([]byte{3, 1}, uint32(len(body))), body...)
 		front := slices.Concat(str("0"), one, declaration, str(string([]byte{1, 1, 0, 0, 0, 0})), one, str(path),
 			str(""), []byte{0}, make([]byte, 12), []byte{0, 0})
-		return msgr.MessageData{Sequence: seq, Type: msgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
+		return message.Message{Sequence: seq, Type: msgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
 	}
 	if 8*length > msgr.MaxMgrCounterSchemaPathBytes || 9*length <= msgr.MaxMgrCounterSchemaPathBytes {
 		t.Fatal("the path length does not straddle the bound")
@@ -186,12 +187,12 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	}
 }
 
-func commandMessage(seq, tid uint64, family uint16, input []byte) msgr.MessageData {
+func commandMessage(seq, tid uint64, family uint16, input []byte) message.Message {
 	front := make([]byte, 16)
 	front = binary.LittleEndian.AppendUint32(front, 1)
 	front = binary.LittleEndian.AppendUint32(front, 2)
 	front = append(front, "{}"...)
-	return msgr.MessageData{Sequence: seq, Transaction: tid, Type: family, Version: 1, CompatVersion: 1, Front: front, Data: input}
+	return message.Message{Sequence: seq, Transaction: tid, Type: family, Version: 1, CompatVersion: 1, Front: front, Data: input}
 }
 
 // A message of exactly MaxFrameSize, raw or decoded (counted twice), is
@@ -201,10 +202,10 @@ func TestMgrPeerDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 64 << 10
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxFrameSize: frame})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
-	raw := msgr.MessageData{Sequence: 1, Type: rawOnlyType, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{1}, frame-41)}
+	raw := message.Message{Sequence: 1, Type: rawOnlyType, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{1}, frame-41)}
 	command := commandMessage(2, 5, msgr.MgrCommandMessage, nil)
 	command.Data = bytes.Repeat([]byte{2}, frame-41-len(command.Front))
-	for _, m := range []msgr.MessageData{raw, command} {
+	for _, m := range []message.Message{raw, command} {
 		if m.FrameSize() != frame {
 			t.Fatalf("frame size %d", m.FrameSize())
 		}
@@ -349,7 +350,7 @@ func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
 	front := nativeFront(t, "close")
-	o.message(t, msgr.MessageData{Sequence: 1, Type: msgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: front})
+	o.message(t, message.Message{Sequence: 1, Type: msgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: front})
 	c := nextMessage(t, p).Close
 	if c == nil || c.DaemonName != "d1" || c.ServiceName != "ceph-msgr" {
 		t.Fatalf("close %+v", c)
@@ -382,7 +383,7 @@ func TestMgrPeerMalformedDaemonMessageEndsTheSession(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	front := nativeFront(t, "open-osd")
-	o.message(t, msgr.MessageData{Sequence: 1, Type: msgr.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: front[:len(front)-1]})
+	o.message(t, message.Message{Sequence: 1, Type: msgr.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: front[:len(front)-1]})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := p.Next(ctx); !errors.Is(err, msgr.ErrFrame) {

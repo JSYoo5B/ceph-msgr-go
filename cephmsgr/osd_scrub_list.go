@@ -2,8 +2,8 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -47,7 +47,7 @@ func (o *OSDConnection) ListInconsistent(ctx context.Context, request OSDInconsi
 	input := osd.ScrubListRequest{ClientInc: request.ClientIncarnation, MapEpoch: request.MapEpoch, PG: osd.PG{Pool: request.PG.Pool, Seed: request.PG.Seed},
 		Erasure: request.PG.Erasure, Shard: primaryFirstShard(request.PG.Shard, request.PG.PrimaryFirst), Interval: request.Interval, Snapsets: request.Snapsets,
 		StartAfter: osd.ScrubObject{Name: request.StartAfter.Name, Namespace: request.StartAfter.Namespace, Snap: request.StartAfter.Snap}, MaxReturn: request.MaxReturn, MaxOutputBytes: request.MaxOutputBytes}
-	encode := func(v9, v8 bool) (msgr.MessageData, error) {
+	encode := func(v9, v8 bool) (message.Message, error) {
 		switch {
 		case v9:
 			return osd.EncodeScrubListRequestV9(input, o.features, o.client.options.MaxFrameSize)

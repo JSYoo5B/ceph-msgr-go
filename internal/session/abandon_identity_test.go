@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func TestAbandonOldCallAtCannotRemoveReusedTransaction(t *testing.T) {
 		}
 	}()
 	type outcome struct {
-		message msgr.MessageData
+		message message.Message
 		err     error
 	}
 	oldDone, newDone := make(chan outcome, 1), make(chan outcome, 1)
@@ -68,7 +69,7 @@ func TestAbandonOldCallAtCannotRemoveReusedTransaction(t *testing.T) {
 	calls.Add(1)
 	go func() {
 		defer calls.Done()
-		m, err := s.CallAt(blocked, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("old")}, tid)
+		m, err := s.CallAt(blocked, message.Message{Type: msgr.MonCommandMessage, Front: []byte("old")}, tid)
 		oldDone <- outcome{m, err}
 	}()
 	oldWire := readRequest(t, reader)
@@ -89,7 +90,7 @@ func TestAbandonOldCallAtCannotRemoveReusedTransaction(t *testing.T) {
 	calls.Add(1)
 	go func() {
 		defer calls.Done()
-		m, err := s.CallAt(newCtx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("replacement")}, tid)
+		m, err := s.CallAt(newCtx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("replacement")}, tid)
 		newDone <- outcome{m, err}
 	}()
 	replacementWire := readRequest(t, reader)
@@ -145,11 +146,11 @@ func TestAbandonPreservesReplacementAndOriginalFailure(t *testing.T) {
 	for _, started := range []bool{false, true} {
 		s, _, _ := testSession(t)
 		cause := errors.New("original writer refusal")
-		old := &request{ctx: context.Background(), message: msgr.MessageData{Transaction: 73}, started: started, result: make(chan response, 1)}
+		old := &request{ctx: context.Background(), message: message.Message{Transaction: 73}, started: started, result: make(chan response, 1)}
 		if !started {
 			old.completedErr = cause
 		}
-		replacement := &request{ctx: context.Background(), message: msgr.MessageData{Transaction: 73, Front: []byte("new owner")}, result: make(chan response, 1)}
+		replacement := &request{ctx: context.Background(), message: message.Message{Transaction: 73, Front: []byte("new owner")}, result: make(chan response, 1)}
 		s.pending[73] = replacement
 		err := s.abandon(73, old, context.Canceled)
 		var unknown *OutcomeUnknownError

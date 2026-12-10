@@ -2,9 +2,9 @@ package cephmsgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -22,13 +22,13 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	largest := msgr.MessageData{Sequence: 1, Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: make([]byte, frame-41)}
+	largest := message.Message{Sequence: 1, Type: daemonInboundRawType, Version: 1, CompatVersion: 1, Front: make([]byte, frame-41)}
 	if largest.FrameSize() != frame {
 		t.Fatalf("frame size %d", largest.FrameSize())
 	}
 	monitor := &mgrDaemonSession{daemon: &MgrDaemon{options: MgrDaemonOptions{MaxFrameSize: frame}}, generation: 1}
 	type path struct {
-		receive func(msgr.MessageData) error
+		receive func(message.Message) error
 		queued  func() int
 		refusal error
 	}
@@ -89,15 +89,15 @@ func TestDaemonInboundDefaultBoundQueuesAnAdmittedFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	// make leaves the pages untouched: no 48 MiB is written.
-	m := msgr.MessageData{Type: daemonInboundRawType, Front: make([]byte, largeFrame-41)}
-	q := newInboundQueue[msgr.MessageData](limit)
+	m := message.Message{Type: daemonInboundRawType, Front: make([]byte, largeFrame-41)}
+	q := newInboundQueue[message.Message](limit)
 	if cost := messageCost(m); cost <= limit {
 		t.Fatalf("cost %d within the default bound %d", cost, limit)
 	}
 	if !q.push(m, messageCost(m)) {
 		t.Fatal("the default bound refused a maximum frame into an empty queue")
 	}
-	if q.push(msgr.MessageData{}, messageCost(msgr.MessageData{})) {
+	if q.push(message.Message{}, messageCost(message.Message{})) {
 		t.Fatal("a message behind one beyond the bound was queued")
 	}
 }

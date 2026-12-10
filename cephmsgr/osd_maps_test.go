@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -15,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These transport/lifetime controls follow the pinned Tentacle MOSDMap
@@ -23,7 +24,7 @@ import (
 // remain opaque; actual map bytes are compared with Ceph by integration tests.
 // https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDMap.h#L81-L100
 // https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDMap.h#L101-L163
-func osdMapsMessage(version uint16, fsid [16]byte, incremental, full []OSDMapBlob) msgr.MessageData {
+func osdMapsMessage(version uint16, fsid [16]byte, incremental, full []OSDMapBlob) message.Message {
 	e := wire.Encoder{}
 	e.Raw(fsid[:])
 	for _, blobs := range [][]OSDMapBlob{incremental, full} {
@@ -43,13 +44,13 @@ func osdMapsMessage(version uint16, fsid [16]byte, incremental, full []OSDMapBlo
 		e.U32(0) // obsolete removed-snapshot map, always empty in Tentacle
 		compat = 3
 	}
-	return msgr.MessageData{Type: 41, Version: version, CompatVersion: compat, Front: e.Data}
+	return message.Message{Type: 41, Version: version, CompatVersion: compat, Front: e.Data}
 }
 
-func osdMapsWrite(peer *osdTestPeer, message msgr.MessageData) error {
+func osdMapsWrite(peer *osdTestPeer, message message.Message) error {
 	peer.seq++
 	message.Sequence = peer.seq
-	return peer.writer.Write(message.Frame())
+	return peer.writer.Write(msgr.MessageFrame(message))
 }
 
 func osdMapsOpen(t *testing.T, limit uint32) (*Client, *OSDConnection, *osdTestPeer, context.Context) {
@@ -73,7 +74,7 @@ func osdMapsOpen(t *testing.T, limit uint32) (*Client, *OSDConnection, *osdTestP
 	return nil, nil, nil, nil
 }
 
-func osdMapsPending(t *testing.T, o *OSDConnection, peer *osdTestPeer, ctx context.Context) (<-chan error, msgr.MessageData) {
+func osdMapsPending(t *testing.T, o *OSDConnection, peer *osdTestPeer, ctx context.Context) (<-chan error, message.Message) {
 	t.Helper()
 	result := make(chan error, 1)
 	go func() { _, err := o.Request(ctx, osdTestRequest()); result <- err }()
@@ -98,7 +99,7 @@ func TestOSDMapBeforeReplyKeepsFIFOAndCallerOwnership(t *testing.T) {
 	result, request := osdMapsPending(t, o, peer, ctx)
 	first := osdMapsMessage(1, [16]byte{1}, []OSDMapBlob{{Epoch: 5, Data: []byte{0, 255, 1}}}, []OSDMapBlob{{Epoch: 6, Data: []byte{8, 9}}})
 	second := osdMapsMessage(4, [16]byte{1}, []OSDMapBlob{{Epoch: 7, Data: []byte{10}}}, []OSDMapBlob{{Epoch: 8, Data: []byte{11, 12}}})
-	for _, message := range []msgr.MessageData{first, second} {
+	for _, message := range []message.Message{first, second} {
 		if err := osdMapsWrite(peer, message); err != nil {
 			t.Fatal(err)
 		}

@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"time"
 
@@ -126,7 +127,7 @@ func publicCapAuths(in []mds.CapAuth) []MDSCapAuth {
 // dispatchMDSMessage routes one non-reply MDS message. MClientSession is
 // always implemented; replies, forwards and counted pushes only with
 // EnableCephFS. Anything else fails the transport as unsupported.
-func (m *MDSConnection) dispatchMDSMessage(message msgr.MessageData) error {
+func (m *MDSConnection) dispatchMDSMessage(message message.Message) error {
 	if message.Type == mds.ClientReclaimReplyMessage {
 		decoded, err := mds.DecodeReclaimReply(message, m.client.options.MaxFrameSize)
 		if err != nil {
@@ -159,7 +160,7 @@ func (m *MDSConnection) dispatchMDSMessage(message msgr.MessageData) error {
 }
 
 // dispatchCephFS routes replies, forwards and counted pushes (EnableCephFS).
-func (m *MDSConnection) dispatchCephFS(message msgr.MessageData) error {
+func (m *MDSConnection) dispatchCephFS(message message.Message) error {
 	c := m.client
 	cephfs := c.options.EnableCephFS
 	switch message.Type {

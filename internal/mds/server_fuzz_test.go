@@ -2,9 +2,8 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // serverInboundHeaders lists each inbound type with the headers
@@ -41,7 +40,7 @@ func FuzzDecodeClientInbound(f *testing.F) {
 	f.Fuzz(func(t *testing.T, index, version uint8, tid uint64, front, middle, data []byte) {
 		h := serverInboundHeaders[int(index)%len(serverInboundHeaders)]
 		v := h.versions[int(version)%len(h.versions)]
-		m := msgr.MessageData{Type: h.typ, Version: v[0], CompatVersion: v[1], Transaction: tid, Front: front, Middle: middle, Data: data}
+		m := message.Message{Type: h.typ, Version: v[0], CompatVersion: v[1], Transaction: tid, Front: front, Middle: middle, Data: data}
 		in, known, err := DecodeClientInbound(m, serverTestFeatures, 1<<16)
 		if !known {
 			t.Fatal("inbound type not known", h.typ)

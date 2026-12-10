@@ -5,12 +5,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic MGR-side message tests. The byte layouts are written out from
@@ -39,7 +40,7 @@ func packed(values ...uint64) []byte {
 
 // report9 is an MMgrReport v9 front with the given declarations, packed
 // buffer and withdrawals and every later field empty or absent.
-func report9(declare [][]byte, pack []byte, undeclare ...string) MessageData {
+func report9(declare [][]byte, pack []byte, undeclare ...string) message.Message {
 	parts := [][]byte{str("0"), le32(uint32(len(declare)))}
 	parts = append(parts, declare...)
 	parts = append(parts, str(string(pack)), le32(uint32(len(undeclare))))
@@ -47,10 +48,10 @@ func report9(declare [][]byte, pack []byte, undeclare ...string) MessageData {
 		parts = append(parts, str(u))
 	}
 	parts = append(parts, str(""), []byte{0}, le32(0), le32(0), le32(0), []byte{0}, []byte{0})
-	return MessageData{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Front: cat(parts...)}
+	return message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Front: cat(parts...)}
 }
 
-func decodeReport(t *testing.T, m MessageData) MgrDaemonReport {
+func decodeReport(t *testing.T, m message.Message) MgrDaemonReport {
 	t.Helper()
 	r, err := DecodeMgrDaemonReport(m, 1<<20)
 	if err != nil {
@@ -106,7 +107,7 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 
 func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	// Version 1: name, declarations and packed only.
-	v1 := MessageData{Type: MgrReportMessage, Version: 1, CompatVersion: 1, Front: cat(str("x"), le32(0), str(string(packed())))}
+	v1 := message.Message{Type: MgrReportMessage, Version: 1, CompatVersion: 1, Front: cat(str("x"), le32(0), str(string(packed())))}
 	r, err := DecodeMgrDaemonReport(v1, 1<<20)
 	if err != nil || r.DaemonName != "x" || r.Status != nil || r.TaskStatus != nil || r.MetricReport != nil {
 		t.Fatal("v1 report", r, err)
@@ -118,7 +119,7 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	front := cat(str("d1"), le32(0), str(string(packed())), le32(1), str("gone"), str("svc"),
 		[]byte{1}, strMap("s", "ok"), le32(2), envelope(1, 1, []byte{0}, le64(7)), envelope(1, 1, []byte{1}, le64(2<<32|1)),
 		str("cfg"), le32(1), query, report, []byte{1}, le32(0), []byte{1}, le32(MgrMetricOSD), payload)
-	m := MessageData{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
+	m := message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
 	r, err = DecodeMgrDaemonReport(m, 1<<20)
 	if err != nil || r.ServiceName != "svc" || r.Status["s"] != "ok" || r.TaskStatus == nil || len(r.TaskStatus) != 0 ||
 		!reflect.DeepEqual(r.HealthMetrics, []MgrHealthMetric{{0, 7}, {1, 2<<32 | 1}}) || string(r.Config) != "cfg" ||
@@ -127,33 +128,33 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 		r.MetricReport == nil || r.MetricReport.Type != MgrMetricOSD || !bytes.Equal(r.MetricReport.Payload, payload) {
 		t.Fatalf("populated report %+v %v", r, err)
 	}
-	for name, mutate := range map[string]func(MessageData) MessageData{
-		"version 10": func(m MessageData) MessageData { m.Version = 10; return m },
-		"compat 2":   func(m MessageData) MessageData { m.CompatVersion = 2; return m },
-		"middle":     func(m MessageData) MessageData { m.Middle = []byte{1}; return m },
-		"data":       func(m MessageData) MessageData { m.Data = []byte{1}; return m },
-		"trailing":   func(m MessageData) MessageData { m.Front = append(bytes.Clone(m.Front), 0); return m },
-		"truncated":  func(m MessageData) MessageData { m.Front = m.Front[:len(m.Front)-1]; return m },
-		"unknown variant": func(m MessageData) MessageData {
+	for name, mutate := range map[string]func(message.Message) message.Message{
+		"version 10": func(m message.Message) message.Message { m.Version = 10; return m },
+		"compat 2":   func(m message.Message) message.Message { m.CompatVersion = 2; return m },
+		"middle":     func(m message.Message) message.Message { m.Middle = []byte{1}; return m },
+		"data":       func(m message.Message) message.Message { m.Data = []byte{1}; return m },
+		"trailing":   func(m message.Message) message.Message { m.Front = append(bytes.Clone(m.Front), 0); return m },
+		"truncated":  func(m message.Message) message.Message { m.Front = m.Front[:len(m.Front)-1]; return m },
+		"unknown variant": func(m message.Message) message.Message {
 			f := bytes.Clone(m.Front)
 			f[len(f)-len(payload)-4] = 2
 			m.Front = f
 			return m
 		},
-		"bad presence": func(m MessageData) MessageData {
+		"bad presence": func(m message.Message) message.Message {
 			f := bytes.Clone(m.Front)
 			f[len(f)-len(payload)-5] = 2
 			m.Front = f
 			return m
 		},
-		"newer payload": func(m MessageData) MessageData {
+		"newer payload": func(m message.Message) message.Message {
 			f := bytes.Clone(m.Front)
 			f[len(f)-len(payload)+1] = 2
 			m.Front = f
 			return m
 		},
-		"another type":     func(m MessageData) MessageData { m.Type = MgrOpenMessage; return m },
-		"limit below size": func(m MessageData) MessageData { return m },
+		"another type":     func(m message.Message) message.Message { m.Type = MgrOpenMessage; return m },
+		"limit below size": func(m message.Message) message.Message { return m },
 	} {
 		limit := uint32(1 << 20)
 		if name == "limit below size" {
@@ -166,42 +167,42 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	// A declaration of a newer version keeps its known fields and skips
 	// the tail; one older than the decoder's compat cannot exist.
 	newer := envelope(4, 3, str("p"), str(""), str(""), []byte{2, 9, 1}, []byte{0xee})
-	r, err = DecodeMgrDaemonReport(MessageData{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: cat(str("x"), le32(1), newer, str(string(packed(5))), le32(0))}, 1<<20)
+	r, err = DecodeMgrDaemonReport(message.Message{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: cat(str("x"), le32(1), newer, str(string(packed(5))), le32(0))}, 1<<20)
 	if err != nil || len(r.Declare) != 1 || r.Declare[0].Path != "p" || r.Declare[0].Unit != 1 || r.Declare[0].Priority != 9 {
 		t.Fatal("newer declaration", r, err)
 	}
 	old := envelope(1, 1, str("p"), str(""), str(""), []byte{2})
-	r, err = DecodeMgrDaemonReport(MessageData{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: cat(str("x"), le32(1), old, str(string(packed(5))), le32(0))}, 1<<20)
+	r, err = DecodeMgrDaemonReport(message.Message{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: cat(str("x"), le32(1), old, str(string(packed(5))), le32(0))}, 1<<20)
 	if err != nil || r.Declare[0].Priority != 5 || r.Declare[0].Unit != 0 {
 		t.Fatal("version-1 declaration reads native's default priority", r, err)
 	}
 	exact := envelope(3, 1, str("p"), str(""), str(""), []byte{2, 9, 1}, []byte{0xee})
-	if _, err := DecodeMgrDaemonReport(MessageData{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: cat(str("x"), le32(1), exact, str(string(packed(5))), le32(0))}, 1<<20); !errors.Is(err, ErrFrame) {
+	if _, err := DecodeMgrDaemonReport(message.Message{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: cat(str("x"), le32(1), exact, str(string(packed(5))), le32(0))}, 1<<20); !errors.Is(err, ErrFrame) {
 		t.Fatal("a known-version declaration with a tail must be refused", err)
 	}
 }
 
 func TestMgrDaemonOpenUpdateAndCloseEcho(t *testing.T) {
-	osd := MessageData{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Front: cat(str("0"), str(""), []byte{0}, str("c"), str("d"))}
+	osd := message.Message{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Front: cat(str("0"), str(""), []byte{0}, str("c"), str("d"))}
 	o, err := DecodeMgrDaemonOpen(osd, 1<<20)
 	if err != nil || o.DaemonName != "0" || o.ServiceDaemon || o.Metadata != nil || string(o.Config) != "c" || string(o.ConfigDefaults) != "d" {
 		t.Fatal("OSD open", o, err)
 	}
-	service := MessageData{Type: MgrOpenMessage, Version: 2, CompatVersion: 1, Front: cat(str("d1"), str("svc"), []byte{1}, strMap("a", "1"), strMap())}
+	service := message.Message{Type: MgrOpenMessage, Version: 2, CompatVersion: 1, Front: cat(str("d1"), str("svc"), []byte{1}, strMap("a", "1"), strMap())}
 	o, err = DecodeMgrDaemonOpen(service, 1<<20)
 	if err != nil || !o.ServiceDaemon || o.Metadata["a"] != "1" || o.Status == nil || len(o.Status) != 0 || o.Config != nil {
 		t.Fatal("v2 service open", o, err)
 	}
-	unsorted := MessageData{Type: MgrOpenMessage, Version: 2, CompatVersion: 1, Front: cat(str("d1"), str("svc"), []byte{1}, strMap("b", "1", "a", "2"), strMap())}
+	unsorted := message.Message{Type: MgrOpenMessage, Version: 2, CompatVersion: 1, Front: cat(str("d1"), str("svc"), []byte{1}, strMap("b", "1", "a", "2"), strMap())}
 	if _, err := DecodeMgrDaemonOpen(unsorted, 1<<20); !errors.Is(err, ErrFrame) {
 		t.Fatal("a std::map with unsorted keys must be refused", err)
 	}
-	update := MessageData{Type: MgrUpdateMessage, Version: 2, CompatVersion: 1, Front: cat(str("a"), str("mon"), []byte{0})}
+	update := message.Message{Type: MgrUpdateMessage, Version: 2, CompatVersion: 1, Front: cat(str("a"), str("mon"), []byte{0})}
 	u, err := DecodeMgrDaemonUpdate(update, 1<<20)
 	if err != nil || u.NeedMetadataUpdate || u.Metadata != nil || u.ServiceName != "mon" {
 		t.Fatal("update", u, err)
 	}
-	close := MessageData{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Front: cat(str("d1"), str("svc"))}
+	close := message.Message{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Front: cat(str("d1"), str("svc"))}
 	c, err := DecodeMgrDaemonClose(close, 1<<20)
 	if err != nil || c.DaemonName != "d1" || c.ServiceName != "svc" {
 		t.Fatal("close", c, err)
@@ -219,7 +220,7 @@ func TestMgrCommandRequestAndReply(t *testing.T) {
 	var fsid [16]byte
 	fsid[0] = 7
 	for _, typ := range []uint16{MgrCommandMessage, TellCommandMessage} {
-		m := MessageData{Transaction: 5, Type: typ, Version: 1, CompatVersion: 1, Front: cat(fsid[:], le32(1), str("{}")), Data: []byte{0, 255}}
+		m := message.Message{Transaction: 5, Type: typ, Version: 1, CompatVersion: 1, Front: cat(fsid[:], le32(1), str("{}")), Data: []byte{0, 255}}
 		c, err := DecodeMgrCommandRequest(m, 1<<20)
 		if err != nil || c.FSID != fsid || !reflect.DeepEqual(c.Command, []string{"{}"}) {
 			t.Fatal("command", c, err)
@@ -243,7 +244,7 @@ func TestMgrCommandRequestAndReply(t *testing.T) {
 	if _, err := CommandReplyFor(MgrCommandMessage, 1, 0, "", make([]byte, 64), 32); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("oversized reply", err)
 	}
-	if _, err := DecodeMgrCommandRequest(MessageData{Type: MgrCommandMessage, Version: 1, CompatVersion: 2, Front: cat(fsid[:], le32(0))}, 1<<20); !errors.Is(err, ErrFrame) {
+	if _, err := DecodeMgrCommandRequest(message.Message{Type: MgrCommandMessage, Version: 1, CompatVersion: 2, Front: cat(fsid[:], le32(0))}, 1<<20); !errors.Is(err, ErrFrame) {
 		t.Fatal("compat 2 command", err)
 	}
 }

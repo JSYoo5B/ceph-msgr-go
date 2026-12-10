@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
@@ -8,10 +9,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func mockMgrMapWithStandbys(active maps.Mgr, epoch uint32, standbys []StandbyManager) msgr.MessageData {
+func mockMgrMapWithStandbys(active maps.Mgr, epoch uint32, standbys []StandbyManager) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
 	msgr.EncodeAddresses(&e, active.Addresses)
@@ -35,7 +36,7 @@ func mockMgrMapWithStandbys(active maps.Mgr, epoch uint32, standbys []StandbyMan
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerStandbysFollowAuthenticatedMap(t *testing.T) {
@@ -51,7 +52,7 @@ func TestSnapshotManagerStandbysFollowAuthenticatedMap(t *testing.T) {
 	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
 	// This daemon-generated fixture follows the same authenticated MON reader
 	// as live maps. The independently decoded standby is a with global ID 4114.
-	f.primary.send(t, f.ctx, msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: blob})
+	f.primary.send(t, f.ctx, message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: blob})
 	waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 4 })
 	want := []StandbyManager{{Name: "a", GlobalID: 4114}}
 	before := f.c.Snapshot()

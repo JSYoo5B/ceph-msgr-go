@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"runtime"
@@ -22,7 +23,7 @@ func queueBulk(s *Session, ctx context.Context) (weak.Pointer[bulkAllocation], <
 	finished := make(chan error, 1)
 	callCtx := context.WithValue(ctx, bulkContextKey{}, payload)
 	go func(data []byte, callCtx context.Context) {
-		_, err := s.Call(callCtx, msgr.MessageData{Type: msgr.MonCommandMessage, Data: data})
+		_, err := s.Call(callCtx, message.Message{Type: msgr.MonCommandMessage, Data: data})
 		finished <- err
 		close(finished)
 	}(payload[:], callCtx)
@@ -42,7 +43,7 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 			s.Start()
 			first := make(chan error, 1)
 			go func() {
-				_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+				_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 				first <- err
 			}()
 			peer.SetReadDeadline(time.Now().Add(3 * time.Second))

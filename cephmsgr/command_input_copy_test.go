@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // TestCommandRoutesCopyCallerBytesOnlyAfterAdmission checks the shared
@@ -32,7 +32,7 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 		t.Run(route.name, func(t *testing.T) {
 			options := mockOptions(t, 20, [16]byte{1})
 			options.MaxInFlight = 1
-			received := make(chan msgr.MessageData, 4)
+			received := make(chan message.Message, 4)
 			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
@@ -42,7 +42,7 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m msgr.MessageData) { received <- m }})
+				go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m message.Message) { received <- m }})
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -92,7 +92,7 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 			if got.err != nil {
 				t.Fatal(got.err)
 			}
-			var sent msgr.MessageData
+			var sent message.Message
 			select {
 			case sent = <-received:
 			case <-ctx.Done():

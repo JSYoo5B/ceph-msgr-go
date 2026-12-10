@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
@@ -63,7 +64,7 @@ func (s *MDSSession) sendable() error {
 	return nil
 }
 
-func (s *MDSSession) sendMessage(ctx context.Context, message msgr.MessageData) error {
+func (s *MDSSession) sendMessage(ctx context.Context, message message.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -110,14 +111,14 @@ func mdsCapsFrameBytes(caps MDSCaps) uint64 {
 		uint64(len(caps.FscryptAuth)) + uint64(len(caps.FscryptFile))
 }
 
-func encodeMDSCaps(caps MDSCaps, flushTID uint64, limit uint32) (msgr.MessageData, error) {
+func encodeMDSCaps(caps MDSCaps, flushTID uint64, limit uint32) (message.Message, error) {
 	switch caps.Op {
 	case mds.CapOpUpdate, mds.CapOpDrop, mds.CapOpFlush, mds.CapOpFlushSnap, mds.CapOpRelease, mds.CapOpRenew:
 	default:
-		return msgr.MessageData{}, fmt.Errorf("ceph: MDS capability operation %d is not a client operation", caps.Op)
+		return message.Message{}, fmt.Errorf("ceph: MDS capability operation %d is not a client operation", caps.Op)
 	}
 	if mdsCapsFrameBytes(caps) > uint64(limit) {
-		return msgr.MessageData{}, fmt.Errorf("ceph: MDS capability message exceeds frame limit: %w", ErrLimitExceeded)
+		return message.Message{}, fmt.Errorf("ceph: MDS capability message exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	// EncodeCaps copies front fields and clones the middle; queued messages
 	// therefore retain no caller-owned byte slices.
@@ -144,7 +145,7 @@ func (s *MDSSession) SendLease(ctx context.Context, lease MDSLease) error {
 
 // decodePush decodes one counted MDS push into an event. Only server-side
 // operations are accepted.
-func decodePush(message msgr.MessageData, limit uint32) (MDSSessionEvent, error) {
+func decodePush(message message.Message, limit uint32) (MDSSessionEvent, error) {
 	event := MDSSessionEvent{Type: message.Type, Transaction: message.Transaction}
 	var err error
 	switch message.Type {

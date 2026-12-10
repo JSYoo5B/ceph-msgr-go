@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync/atomic"
@@ -15,7 +16,7 @@ import (
 
 func gateTellReply(t *testing.T, kind uint16, transaction, sequence uint64) []byte {
 	t.Helper()
-	return tellFrame(t, msgr.MessageData{Type: kind, Version: 1, Transaction: transaction, Sequence: sequence, Front: []byte{0, 0, 0, 0, 0, 0, 0, 0}})
+	return tellFrame(t, message.Message{Type: kind, Version: 1, Transaction: transaction, Sequence: sequence, Front: []byte{0, 0, 0, 0, 0, 0, 0, 0}})
 }
 
 // gatedPipe returns a gated connection whose peer end the test writes to.
@@ -28,7 +29,7 @@ func gatedPipe(t *testing.T, gate *tellReplyGate, connection uint64) (*tellReply
 }
 
 // bindGate writes the selected command through conn with the given identity.
-func bindGate(t *testing.T, conn *tellReplyGateConn, peer net.Conn, command msgr.MessageData, transaction, sequence uint64) {
+func bindGate(t *testing.T, conn *tellReplyGateConn, peer net.Conn, command message.Message, transaction, sequence uint64) {
 	t.Helper()
 	command.Transaction, command.Sequence = transaction, sequence
 	frame := tellFrame(t, command)
@@ -84,7 +85,7 @@ func TestTellReplyGateWithholdsOnlyTheBoundTransactionReply(t *testing.T) {
 	}
 
 	banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode()
-	hello := tellFrame(t, msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Sequence: 1, Front: []byte("map")})
+	hello := tellFrame(t, message.Message{Type: msgr.MgrMapMessage, Version: 1, Sequence: 1, Front: []byte("map")})
 	// Near misses on the bound connection: the same type with another
 	// transaction, and the bound transaction with another reply type.
 	otherTransaction := gateTellReply(t, msgr.TellCommandReplyMessage, 1, 2)
@@ -357,7 +358,7 @@ func TestTellReplyGateDeliversTheWholePrefixBeforeParking(t *testing.T) {
 			bindGate(t, conn, peer, command, 2, 2)
 			passed := bytes.Join([][]byte{
 				msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(),
-				tellFrame(t, msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Sequence: 1, Front: bytes.Repeat([]byte("m"), 300)}),
+				tellFrame(t, message.Message{Type: msgr.MgrMapMessage, Version: 1, Sequence: 1, Front: bytes.Repeat([]byte("m"), 300)}),
 				gateTellReply(t, msgr.TellCommandReplyMessage, 1, 2),
 				gateTellReply(t, msgr.MgrCommandReplyMessage, 2, 3),
 			}, nil)

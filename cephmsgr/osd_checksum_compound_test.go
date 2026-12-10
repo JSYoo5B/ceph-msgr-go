@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func checksumCompoundInput() OSDRequest {
@@ -35,7 +36,7 @@ func checksumCompoundPayload(values ...uint32) []byte {
 }
 
 // Authenticated synthetic transcript, deliberately not a native byte oracle.
-func checksumCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) msgr.MessageData {
+func checksumCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) message.Message {
 	copyInput := input
 	if copyInput.Placement == nil {
 		copyInput.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}

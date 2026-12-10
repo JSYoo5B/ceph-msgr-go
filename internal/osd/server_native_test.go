@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
@@ -86,7 +87,7 @@ func peerHex(t *testing.T, s string) []byte {
 	return b
 }
 
-func peerMessage(t *testing.T, vectors map[string]peerVector, name string) msgr.MessageData {
+func peerMessage(t *testing.T, vectors map[string]peerVector, name string) message.Message {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
@@ -178,39 +179,39 @@ func TestServerEncodersMatchNative(t *testing.T) {
 	backoff := func(op uint8) Backoff {
 		return Backoff{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, MapEpoch: 77, Op: op, ID: 0x3344, Begin: begin, End: end}
 	}
-	cases := map[string]func() (msgr.MessageData, error){
-		"reply-v8": func() (msgr.MessageData, error) {
+	cases := map[string]func() (message.Message, error){
+		"reply-v8": func() (message.Message, error) {
 			return EncodeServerReply(ServerReply{Object: "go-obj", PG: PG{Pool: 5, Seed: 0x15}, Flags: nativeWrite | nativeRead | nativeRetVec | nativeAck | nativeOnDisk,
 				BadReplayVersion: at, MapEpoch: 78, Operations: replyOps([]byte("0123456789abcdef"), bytes.Repeat([]byte{0x5a}, 16)),
 				ReplayVersion: at, UserVersion: 1234}, 0x1122, 0)
 		},
-		"reply-v8-enoent": func() (msgr.MessageData, error) {
+		"reply-v8-enoent": func() (message.Message, error) {
 			ops := replyOps(nil, nil)
 			ops[0].Result = -2
 			return EncodeServerReply(ServerReply{Object: "go-obj", PG: PG{Pool: 5, Seed: 0x15}, Flags: nativeWrite | nativeRead | nativeRetVec | nativeRetry | nativeAck | nativeOnDisk,
 				Result: -2, BadReplayVersion: Version{Epoch: 70, Version: 1200}, MapEpoch: 79, Operations: ops, RetryAttempt: 2, UserVersion: 1200}, 0x1122, 0)
 		},
-		"reply-v8-redirect": func() (msgr.MessageData, error) {
+		"reply-v8-redirect": func() (message.Message, error) {
 			return EncodeServerReply(ServerReply{Object: "go-obj", PG: PG{Pool: 5, Seed: 0x15}, Flags: nativeWrite | nativeRead | nativeRetVec | nativeAck,
 				MapEpoch: 80, Operations: replyOps(nil, nil), Redirect: &Redirect{Locator: Locator{Pool: 9, Namespace: "ns2", Hash: -1}, Object: "other-obj"}}, 0x1122, 0)
 		},
-		"backoff-block":   func() (msgr.MessageData, error) { return EncodeBackoff(backoff(BackoffBlock), 0) },
-		"backoff-unblock": func() (msgr.MessageData, error) { return EncodeBackoff(backoff(BackoffUnblock), 0) },
-		"watch-notify": func() (msgr.MessageData, error) {
+		"backoff-block":   func() (message.Message, error) { return EncodeBackoff(backoff(BackoffBlock), 0) },
+		"backoff-unblock": func() (message.Message, error) { return EncodeBackoff(backoff(BackoffUnblock), 0) },
+		"watch-notify": func() (message.Message, error) {
 			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventNotify, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, Payload: []byte("ping"), NotifierGlobalID: 4123}, 0)
 		},
-		"watch-complete": func() (msgr.MessageData, error) {
+		"watch-complete": func() (message.Message, error) {
 			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventComplete, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, ReturnCode: -110, NotifierGlobalID: 4123,
 				Replies: []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 4123, Cookie: 0xc00c1e}, Data: []byte("pong")}, {NotifyIdentity: NotifyIdentity{GlobalID: 4124, Cookie: 7}}},
 				Missed:  []NotifyIdentity{{GlobalID: 4200, Cookie: 9}}}, 0)
 		},
-		"watch-disconnect": func() (msgr.MessageData, error) {
+		"watch-disconnect": func() (message.Message, error) {
 			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventDisconnect, Cookie: 0xc00c1e}, 0)
 		},
-		"command-reply": func() (msgr.MessageData, error) {
+		"command-reply": func() (message.Message, error) {
 			return msgr.CommandReplyFor(msgr.TellCommandMessage, 0x55, -13, "permission denied", []byte("out"), 1<<20)
 		},
-		"osdmap": func() (msgr.MessageData, error) {
+		"osdmap": func() (message.Message, error) {
 			return maps.EncodeOSDMessage(maps.OSDMessage{FSID: [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
 				OldestMap: 60, NewestMap: 80, IncrementalMaps: []maps.OSDBlob{{Epoch: 79, Data: []byte("incremental-79")}}, FullMaps: []maps.OSDBlob{{Epoch: 80, Data: []byte("full-map-80")}}}, 0)
 		},

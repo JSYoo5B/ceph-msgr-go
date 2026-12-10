@@ -3,11 +3,10 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func FuzzXattrReplyDecode(f *testing.F) {
@@ -44,7 +43,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 		f.Add(read("front"), read("data"))
 	}
 	f.Fuzz(func(t *testing.T, front, data []byte) {
-		m := msgr.MessageData{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: front, Data: data}
+		m := message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: front, Data: data}
 		r, err := DecodeReply(m, 4096)
 		if err != nil && !errors.Is(err, ErrRedirect) {
 			return

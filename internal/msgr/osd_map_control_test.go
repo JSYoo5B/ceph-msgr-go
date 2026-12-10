@@ -2,6 +2,7 @@ package msgr
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
 
@@ -61,9 +62,9 @@ func TestOSDMapSubscribeIndependentVectors(t *testing.T) {
 	}
 }
 
-func checkOSDMapControlHeader(t *testing.T, m MessageData, typ, version, compat uint16, literal string) {
+func checkOSDMapControlHeader(t *testing.T, m message.Message, typ, version, compat uint16, literal string) {
 	t.Helper()
-	f := m.Frame()
+	f := MessageFrame(m)
 	if m.Type != typ || m.Version != version || m.CompatVersion != compat || m.Priority != 127 || m.Transaction != 0 || m.Sequence != 0 || m.AckSequence != 0 || len(m.Middle) != 0 || len(m.Data) != 0 || f.Tag != Message || len(f.Segments) != 4 || !bytes.Equal(f.Segments[0], configLiteral(t, literal)) {
 		t.Fatal("OSD map control acquired an application transaction or changed its wire header", m)
 	}
@@ -74,7 +75,7 @@ func TestOSDMapControlKeepsExistingSubscriptionsExplicit(t *testing.T) {
 	// config/digest requests. Expected vectors remain source-derived literals.
 	for _, test := range []struct {
 		name    string
-		message MessageData
+		message message.Message
 		literal string
 	}{
 		{"maps", Subscribe(0, 0, ""), `02000000 06000000 6d67726d6170 0000000000000000 00 06000000 6d6f6e6d6170 0000000000000000 00 00000000`},

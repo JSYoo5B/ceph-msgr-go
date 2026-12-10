@@ -3,7 +3,7 @@ package osd
 import (
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // copyFromVectorAllowed admits a leading COPY_FROM/COPY_FROM2 followed only by

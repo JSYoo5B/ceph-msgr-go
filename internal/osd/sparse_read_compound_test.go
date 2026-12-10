@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func compoundSparse(offset, length uint64) Operation {
@@ -157,9 +157,9 @@ func TestSparseReadCompoundAggregateBudgets(t *testing.T) {
 	if _, _, err := ValidateOperations(many, 1000); err != nil {
 		t.Fatal("request-side bound refused", err)
 	}
-	for version, encode := range map[string]func(Request, uint32) (msgr.MessageData, error){
-		"v6": func(r Request, n uint32) (msgr.MessageData, error) { return EncodeRequest(r, oracleFeatures, n) },
-		"v8": func(r Request, n uint32) (msgr.MessageData, error) {
+	for version, encode := range map[string]func(Request, uint32) (message.Message, error){
+		"v6": func(r Request, n uint32) (message.Message, error) { return EncodeRequest(r, oracleFeatures, n) },
+		"v8": func(r Request, n uint32) (message.Message, error) {
 			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, n)
 		},
 	} {
@@ -208,7 +208,7 @@ func TestSparseReadCompoundRequestScope(t *testing.T) {
 // requestFlagWord reads the request flags of an encoded MOSDOp front: after
 // the v6 pg_t and raw hash, or after the v8/v9 spg_t, raw hash, epoch and
 // incarnation, as the native vector tests read them.
-func requestFlagWord(t *testing.T, version string, m msgr.MessageData) uint32 {
+func requestFlagWord(t *testing.T, version string, m message.Message) uint32 {
 	t.Helper()
 	offset := 32
 	if version == "v6" {

@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The expected bytes below are written out from the pinned MMgrOpen.h,
@@ -89,14 +90,14 @@ func TestMgrCloseEncodingAndEchoDecoding(t *testing.T) {
 	if err != nil || service != "svc" || daemon != "d1" {
 		t.Fatal("echo not decoded", service, daemon, err)
 	}
-	for name, mutate := range map[string]func(*MessageData){
-		"type":     func(m *MessageData) { m.Type = MgrOpenMessage },
-		"version":  func(m *MessageData) { m.Version = 2 },
-		"compat":   func(m *MessageData) { m.CompatVersion = 0 },
-		"data":     func(m *MessageData) { m.Data = []byte{1} },
-		"middle":   func(m *MessageData) { m.Middle = []byte{1} },
-		"trailing": func(m *MessageData) { m.Front = append(append([]byte{}, m.Front...), 0) },
-		"short":    func(m *MessageData) { m.Front = m.Front[:len(m.Front)-1] },
+	for name, mutate := range map[string]func(*message.Message){
+		"type":     func(m *message.Message) { m.Type = MgrOpenMessage },
+		"version":  func(m *message.Message) { m.Version = 2 },
+		"compat":   func(m *message.Message) { m.CompatVersion = 0 },
+		"data":     func(m *message.Message) { m.Data = []byte{1} },
+		"middle":   func(m *message.Message) { m.Middle = []byte{1} },
+		"trailing": func(m *message.Message) { m.Front = append(append([]byte{}, m.Front...), 0) },
+		"short":    func(m *message.Message) { m.Front = m.Front[:len(m.Front)-1] },
 	} {
 		bad := m
 		mutate(&bad)
@@ -110,8 +111,8 @@ func TestMgrCloseEncodingAndEchoDecoding(t *testing.T) {
 }
 
 func TestMgrConfigureDecoding(t *testing.T) {
-	v := func(version uint16, front []byte) MessageData {
-		return MessageData{Type: MgrConfigureMessage, Version: version, CompatVersion: 1, Front: front}
+	v := func(version uint16, front []byte) message.Message {
+		return message.Message{Type: MgrConfigureMessage, Version: version, CompatVersion: 1, Front: front}
 	}
 	c, err := DecodeMgrConfigure(v(4, cat(le32(5), le32(2), le32(0), []byte{0})), wire.DefaultLimit)
 	if err != nil || c.Version != 4 || c.StatsPeriod != 5 || c.StatsThreshold != 2 || c.Extension != nil {
@@ -134,7 +135,7 @@ func TestMgrConfigureDecoding(t *testing.T) {
 	if c, err = DecodeMgrConfigure(v(4, cat(le32(5), le32(2), le32(0), metric)), wire.DefaultLimit); err != nil || !bytes.Equal(c.Extension, metric) {
 		t.Fatal("metric configuration must be preserved raw", c, err)
 	}
-	for name, m := range map[string]MessageData{
+	for name, m := range map[string]message.Message{
 		"version 0":    v(0, le32(1)),
 		"version 5":    v(5, cat(le32(5), le32(2), le32(0), []byte{0})),
 		"compat":       {Type: MgrConfigureMessage, Version: 4, CompatVersion: 2, Front: cat(le32(5), le32(2), le32(0), []byte{0})},
@@ -176,7 +177,7 @@ func TestServiceRegistrationBounds(t *testing.T) {
 	}
 }
 
-func second(_ MessageData, err error) error { return err }
+func second(_ message.Message, err error) error { return err }
 
 // bigMessage stays inside every per-entry bound but exceeds the message bound
 // together with the status map.

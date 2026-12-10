@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
 	"sync"
@@ -15,7 +16,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Lossless msgr2.1 sessions between peers that may both connect (protocol
@@ -205,8 +206,8 @@ type LosslessConfig struct {
 	// modified), for decoders that depend on the negotiated features or on
 	// state the caller keeps per link (the link only identifies it: no
 	// method of it may be called); at most one of the two is set.
-	Decode        func(msgr.MessageData) (any, error)
-	DecodeSession func(*Link, LinkIdentity, msgr.MessageData) (any, error)
+	Decode        func(message.Message) (any, error)
+	DecodeSession func(*Link, LinkIdentity, message.Message) (any, error)
 	// ServerOnly selects native stateful_server: this endpoint never
 	// connects (see "Server side" above). Dial must be nil and
 	// NoResetCheck false.
@@ -431,7 +432,7 @@ type LinkIdentity struct {
 type LinkMessage struct {
 	Generation uint64
 	Identity   LinkIdentity
-	Message    msgr.MessageData
+	Message    message.Message
 	Decoded    any
 }
 
@@ -1478,7 +1479,7 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 			m := o.message
 			m.Sequence, m.AckSequence = o.seq, l.inSeq
 			l.sent = append(l.sent, o)
-			frame := m.Frame()
+			frame := msgr.MessageFrame(m)
 			f = &frame
 		}
 		l.mu.Unlock()
@@ -1584,7 +1585,7 @@ func (l *Link) readLoop(t *Transport, attempt uint64) {
 }
 
 // received applies one inbound message; false faults the transport.
-func (l *Link) received(attempt uint64, m msgr.MessageData) bool {
+func (l *Link) received(attempt uint64, m message.Message) bool {
 	cfg := l.reg.config
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -1673,7 +1674,7 @@ func (l *Link) Next(ctx context.Context) (LinkMessage, error) {
 // MessageLimit (also wire.ErrLimit), the link is closed, generation is not
 // current or the queue is full. ctx bounds only that decision: a queued
 // message is never withdrawn.
-func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) (*Outbound, error) {
+func (l *Link) Send(ctx context.Context, generation uint64, m message.Message) (*Outbound, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, notSent(err)
 	}
@@ -1690,7 +1691,7 @@ func (l *Link) Send(ctx context.Context, generation uint64, m msgr.MessageData) 
 	l.reserved++
 	l.mu.Unlock()
 	o := &Outbound{link: l, generation: generation, done: make(chan struct{})}
-	o.message = msgr.MessageData{
+	o.message = message.Message{
 		Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version, CompatVersion: m.CompatVersion,
 		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data),
 	}
@@ -1830,7 +1831,7 @@ const maxWrittenGenerations = 32
 // Outbound is one queued message's send handle.
 type Outbound struct {
 	link       *Link
-	message    msgr.MessageData
+	message    message.Message
 	generation uint64
 	seq        uint64
 	written    bool

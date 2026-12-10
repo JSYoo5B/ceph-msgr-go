@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
@@ -133,7 +134,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 		results        []int32
 		code           int32
 		flags          uint64
-		edit           func(*msgr.MessageData)
+		edit           func(*message.Message)
 		invalid, limit bool
 	}{
 		{name: "header then all mutations commit with ONDISK", ops: []OSDOperation{header, set, setHeader, remove, clear}, flags: ondisk,
@@ -148,7 +149,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 		{name: "mutation returns data", ops: []OSDOperation{setHeader}, flags: ondisk, lengths: []uint64{2}, outputs: []string{"00"}, invalid: true},
 		{name: "mutation reply changed input length", ops: []OSDOperation{setHeader}, flags: ondisk, lengths: []uint64{3}, outputs: []string{""}, invalid: true},
 		{name: "clear reply invents input length", ops: []OSDOperation{clear}, flags: ondisk, lengths: []uint64{1}, outputs: []string{""}, invalid: true},
-		{name: "header reply changed offset", ops: []OSDOperation{header}, lengths: []uint64{0}, outputs: []string{""}, invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
+		{name: "header reply changed offset", ops: []OSDOperation{header}, lengths: []uint64{0}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
 		{name: "header exceeds local budget", ops: []OSDOperation{{Code: OSDGetOmapHeader, Omap: OSDOmapInput{MaxOutputBytes: 2}}}, lengths: []uint64{0}, outputs: []string{"000102"}, invalid: true, limit: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 // Mutate an independently checked two-op native reply envelope to inject
 // result combinations. These fault inputs test public request semantics;
 // they are not native encoder proof or observed server misbehavior.
-func osdGuardMutationReply(t *testing.T, aggregate, guard int32, flags OSDOperationFlags, onDisk bool) msgr.MessageData {
+func osdGuardMutationReply(t *testing.T, aggregate, guard int32, flags OSDOperationFlags, onDisk bool) message.Message {
 	t.Helper()
 	m := osdValidationFixture(t, "reply-v6-success")
 	completion := uint64(0)

@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"reflect"
 	"testing"
 	"time"
@@ -59,7 +59,7 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 				t.Fatal("public native request differs")
 			}
 			front, data := nativeAllocHintFixture(t, "sparse-read-native-reply-v6-"+tc.name, "front"), nativeAllocHintFixture(t, "sparse-read-native-reply-v6-"+tc.name, "data")
-			_ = osdMapsWrite(peer, msgr.MessageData{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
+			_ = osdMapsWrite(peer, message.Message{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: sent.Transaction, Front: front, Data: data})
 			got := <-done
 			if tc.code < 0 {
 				var server *OSDError

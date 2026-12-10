@@ -3,10 +3,11 @@ package msgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MGR-side daemon messages (protocol stage 3, SPEC.md "Protocol stages"):
@@ -154,7 +155,7 @@ const (
 	maxMgrCommandWords = 1024
 )
 
-func frontDecoder(m MessageData, typ uint16, minVersion, maxVersion uint16, limit uint32) (*wire.Decoder, error) {
+func frontDecoder(m message.Message, typ uint16, minVersion, maxVersion uint16, limit uint32) (*wire.Decoder, error) {
 	if m.Type != typ || len(m.Middle) != 0 {
 		return nil, ErrFrame
 	}
@@ -239,7 +240,7 @@ func rawStructure(d *wire.Decoder, known uint8) []byte {
 
 // DecodeMgrDaemonOpen reads MMgrOpen versions 1 to 3 as DaemonServer
 // receives it. The data segment carries nothing and must be empty.
-func DecodeMgrDaemonOpen(m MessageData, limit uint32) (o MgrDaemonOpen, err error) {
+func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o MgrDaemonOpen, err error) {
 	defer wrapDecode("MGR open", &err)
 	d, err := frontDecoder(m, MgrOpenMessage, 1, 3, limit)
 	if err != nil {
@@ -269,7 +270,7 @@ func DecodeMgrDaemonOpen(m MessageData, limit uint32) (o MgrDaemonOpen, err erro
 }
 
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
-func DecodeMgrDaemonUpdate(m MessageData, limit uint32) (u MgrDaemonUpdate, err error) {
+func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u MgrDaemonUpdate, err error) {
 	defer wrapDecode("MGR update", &err)
 	d, err := frontDecoder(m, MgrUpdateMessage, 1, 2, limit)
 	if err != nil {
@@ -296,7 +297,7 @@ func DecodeMgrDaemonUpdate(m MessageData, limit uint32) (u MgrDaemonUpdate, err 
 
 // DecodeMgrDaemonClose reads an MMgrClose a daemon or client sent (header
 // 1/1, empty middle and data).
-func DecodeMgrDaemonClose(m MessageData, limit uint32) (MgrDaemonClose, error) {
+func DecodeMgrDaemonClose(m message.Message, limit uint32) (MgrDaemonClose, error) {
 	service, daemon, err := DecodeMgrClose(m, limit)
 	if err != nil {
 		return MgrDaemonClose{}, err
@@ -306,11 +307,11 @@ func DecodeMgrDaemonClose(m MessageData, limit uint32) (MgrDaemonClose, error) {
 
 // MgrCloseEcho is native handle_close's acknowledgement: the same MMgrClose
 // sent back, header 1/1, its front byte for byte.
-func MgrCloseEcho(c MgrDaemonClose) (MessageData, error) {
+func MgrCloseEcho(c MgrDaemonClose) (message.Message, error) {
 	if c.front == nil {
-		return MessageData{}, fmt.Errorf("%w: no received MGR close to acknowledge", ErrFrame)
+		return message.Message{}, fmt.Errorf("%w: no received MGR close to acknowledge", ErrFrame)
 	}
-	return MessageData{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: slices.Clone(c.front)}, nil
+	return message.Message{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: slices.Clone(c.front)}, nil
 }
 
 func decodePerfCounterType(d *wire.Decoder) MgrPerfCounterType {
@@ -356,7 +357,7 @@ func decodeMetricPayload(d *wire.Decoder) *MgrMetricPayload {
 // DecodeMgrDaemonReport reads MMgrReport versions 1 to 9. Declarations,
 // withdrawals and the packed buffer are returned together and in order;
 // MgrCounterSchema reads the packed values.
-func DecodeMgrDaemonReport(m MessageData, limit uint32) (r MgrDaemonReport, err error) {
+func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, err error) {
 	defer wrapDecode("MGR report", &err)
 	d, err := frontDecoder(m, MgrReportMessage, 1, 9, limit)
 	if err != nil {
@@ -553,7 +554,7 @@ func (s *MgrCounterSchema) Apply(r MgrDaemonReport) ([]MgrCounterValue, error) {
 // DecodeMgrCommandRequest reads a received MMgrCommand or MCommand (header
 // version at least 1, compat at most 1, empty middle). Its data segment is
 // the command's bulk input; Transaction is the TID a reply must carry.
-func DecodeMgrCommandRequest(m MessageData, limit uint32) (c MgrCommandRequest, err error) {
+func DecodeMgrCommandRequest(m message.Message, limit uint32) (c MgrCommandRequest, err error) {
 	defer wrapDecode("command", &err)
 	if m.Type != MgrCommandMessage && m.Type != TellCommandMessage {
 		return c, ErrFrame
@@ -578,22 +579,22 @@ func DecodeMgrCommandRequest(m MessageData, limit uint32) (c MgrCommandRequest, 
 // data segment. The whole message (the 41-byte message header, the result,
 // the status and the output) must fit limit; a larger one is refused with
 // wire.ErrLimit before the front is built or the output copied.
-func CommandReplyFor(request uint16, transaction uint64, result int32, status string, output []byte, limit uint32) (MessageData, error) {
+func CommandReplyFor(request uint16, transaction uint64, result int32, status string, output []byte, limit uint32) (message.Message, error) {
 	typ := MgrCommandReplyMessage
 	switch request {
 	case MgrCommandMessage:
 	case TellCommandMessage:
 		typ = TellCommandReplyMessage
 	default:
-		return MessageData{}, fmt.Errorf("%w: type %d is not a command", ErrFrame, request)
+		return message.Message{}, fmt.Errorf("%w: type %d is not a command", ErrFrame, request)
 	}
 	if 41+4+4+uint64(len(status))+uint64(len(output)) > uint64(limit) {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(result))
 	e.String(status)
-	return MessageData{Transaction: transaction, Type: typ, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data, Data: slices.Clone(output)}, nil
+	return message.Message{Transaction: transaction, Type: typ, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data, Data: slices.Clone(output)}, nil
 }
 
 // MgrConfigureData is the content of an MMgrConfigure the MGR sends:
@@ -630,14 +631,14 @@ func checkLimits(b []byte) bool {
 // consumer orders them as the native map orders its keys. As native
 // should_encode does, an MDS metric configuration is sent as absent to a
 // peer whose negotiated features lack SERVER_PACIFIC.
-func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (MessageData, error) {
+func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (message.Message, error) {
 	// The caller's queries and configuration are bounded before any of
 	// their bytes is copied: the front holds at least these. Each query
 	// counts at least its minimal encoding (a 6-byte structure envelope and
 	// a 4-byte limits count), so even malformed empty entries are bounded
 	// before the loop that rejects them.
 	if len(c.OSDPerfMetricQueries) > maxMgrMapEntries {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	size := uint64(4 + 4 + 4 + 1)
 	for _, q := range c.OSDPerfMetricQueries {
@@ -648,7 +649,7 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 	}
 	// The message header counts against limit with the front.
 	if 41+size > uint64(limit) {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
 	e.U32(c.StatsPeriod)
@@ -656,7 +657,7 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 	e.U32(uint32(len(c.OSDPerfMetricQueries)))
 	for _, q := range c.OSDPerfMetricQueries {
 		if !checkRawStructure(q.Key, 1) || !checkLimits(q.Value) {
-			return MessageData{}, fmt.Errorf("%w: OSD perf-metric query is not a complete encoding", ErrFrame)
+			return message.Message{}, fmt.Errorf("%w: OSD perf-metric query is not a complete encoding", ErrFrame)
 		}
 		e.Raw(q.Key)
 		e.Raw(q.Value)
@@ -665,15 +666,15 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 	case m == nil, m.Type == MgrMetricMDS && peerFeatures&serverPacificMask != serverPacificMask:
 		e.U8(0)
 	case m.Type != MgrMetricOSD && m.Type != MgrMetricMDS, !checkRawStructure(m.Payload, 1):
-		return MessageData{}, fmt.Errorf("%w: metric configuration is not a complete encoding", ErrFrame)
+		return message.Message{}, fmt.Errorf("%w: metric configuration is not a complete encoding", ErrFrame)
 	default:
 		e.U8(1)
 		e.U32(m.Type)
 		e.Raw(m.Payload)
 	}
-	m := MessageData{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}
+	m := message.Message{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}
 	if m.FrameSize() > uint64(limit) {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	return m, nil
 }

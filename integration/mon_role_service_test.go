@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,7 +81,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != msgr.StatfsReplyMessage || route.Message.Transaction != statfsTID {
 		t.Fatalf("stock MRoute %+v", route)
 	}
-	result, err := msgr.DecodeStatfsReply(msgr.MessageData{Type: route.Message.Type, Version: route.Message.Version,
+	result, err := msgr.DecodeStatfsReply(message.Message{Type: route.Message.Type, Version: route.Message.Version,
 		CompatVersion: route.Message.CompatVersion, Front: route.Message.Front}, 1<<20)
 	// The monrole rows run without OSDs, so the totals may be zero; the
 	// cluster fsid and a nonzero map version show the stock MON answered.

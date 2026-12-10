@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -54,7 +55,7 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 			// Independent fixture layout: bufferlist U32 + envelope U8/U8/U32
 			// + raw FSID16 precede the MonMap epoch. Advance it from 1 to 2.
 			binary.LittleEndian.PutUint32(front[4+6+16:], 2)
-			p.send(t, f.ctx, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: front})
+			p.send(t, f.ctx, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: front})
 			err := admissionResult(t, f.ctx, finished)
 			var unknown *OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMonitorTargetChanged) || !errors.Is(unknown.Cause, ErrMonitorTargetChanged) {

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
@@ -30,7 +30,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: func(m *msgr.MessageData) {
+				go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
 					commands.Add(1)
 					m.Front = m.Front[:len(m.Front)-1]
 				}})

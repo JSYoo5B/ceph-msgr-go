@@ -1,7 +1,8 @@
 package msgr
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MMonGetVersion and MMonGetVersionReply, independently translated from Ceph
@@ -18,11 +19,11 @@ const (
 )
 
 // MonGetVersion encodes one request for a map's committed version range.
-func MonGetVersion(handle uint64, what string) MessageData {
+func MonGetVersion(handle uint64, what string) message.Message {
 	e := wire.Encoder{}
 	e.U64(handle)
 	e.String(what)
-	return MessageData{Type: MonGetVersionMessage, Version: 1, Front: e.Data, Priority: 127}
+	return message.Message{Type: MonGetVersionMessage, Version: 1, Front: e.Data, Priority: 127}
 }
 
 // MonGetVersionReplyResult is the decoded reply: the echoed handle, the
@@ -32,7 +33,7 @@ type MonGetVersionReplyResult struct {
 }
 
 // DecodeMonGetVersionReply decodes a v1 or v2 reply and refuses trailing bytes.
-func DecodeMonGetVersionReply(m MessageData, limit uint32) (MonGetVersionReplyResult, error) {
+func DecodeMonGetVersionReply(m message.Message, limit uint32) (MonGetVersionReplyResult, error) {
 	var r MonGetVersionReplyResult
 	if limit == 0 {
 		limit = wire.DefaultLimit

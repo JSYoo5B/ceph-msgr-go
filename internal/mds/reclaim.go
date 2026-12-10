@@ -2,7 +2,8 @@ package mds
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MClientReclaim and MClientReclaimReply, independently translated from Ceph
@@ -33,23 +34,23 @@ const FeatureReclaimClient = 10
 // EncodeReclaim builds one MClientReclaim (header v1/compat 1). A RESET
 // reclaim needs a nonempty uuid; the FINISH form carries an empty uuid and
 // only that flag, as Client::finish_reclaim sends it.
-func EncodeReclaim(uuid string, flags uint32) (msgr.MessageData, error) {
+func EncodeReclaim(uuid string, flags uint32) (message.Message, error) {
 	switch flags {
 	case ReclaimReset:
 		if uuid == "" || len(uuid) > MaxReclaimUUID {
-			return msgr.MessageData{}, ErrSession
+			return message.Message{}, ErrSession
 		}
 	case ReclaimFinish:
 		if uuid != "" {
-			return msgr.MessageData{}, ErrSession
+			return message.Message{}, ErrSession
 		}
 	default:
-		return msgr.MessageData{}, ErrSession
+		return message.Message{}, ErrSession
 	}
 	e := wire.Encoder{}
 	e.String(uuid)
 	e.U32(flags)
-	return msgr.MessageData{Type: ClientReclaimMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}, nil
+	return message.Message{Type: ClientReclaimMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}, nil
 }
 
 // ReclaimReply is a decoded MClientReclaimReply: the signed result, the OSD
@@ -62,7 +63,7 @@ type ReclaimReply struct {
 }
 
 // DecodeReclaimReply decodes one server reply and refuses trailing bytes.
-func DecodeReclaimReply(m msgr.MessageData, limit uint32) (ReclaimReply, error) {
+func DecodeReclaimReply(m message.Message, limit uint32) (ReclaimReply, error) {
 	var r ReclaimReply
 	if limit == 0 {
 		limit = wire.DefaultLimit

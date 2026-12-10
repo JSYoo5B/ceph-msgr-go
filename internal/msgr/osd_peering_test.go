@@ -3,11 +3,12 @@ package msgr
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Unit tests of the part-2 peering and replication codecs: round trips of
@@ -46,8 +47,8 @@ func testHObject(o HObject) []byte {
 }
 
 type osdPeerCase struct {
-	encode func(uint32) (MessageData, error)
-	decode func(MessageData, uint32) (any, error)
+	encode func(uint32) (message.Message, error)
+	decode func(message.Message, uint32) (any, error)
 	value  any
 }
 
@@ -85,57 +86,57 @@ func osdPeerCases() map[string]osdPeerCase {
 	readReply1.Op.Version, readReply1.Data = 1, nil
 
 	cases := map[string]osdPeerCase{}
-	add := func(name string, value any, encode func(uint32) (MessageData, error), decode func(MessageData, uint32) (any, error)) {
+	add := func(name string, value any, encode func(uint32) (message.Message, error), decode func(message.Message, uint32) (any, error)) {
 		cases[name] = osdPeerCase{encode: encode, decode: decode, value: value}
 	}
-	add("notify2", notify, func(l uint32) (MessageData, error) { return EncodeOSDPGNotify2(notify, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGNotify2(m, l) })
-	add("query2", query, func(l uint32) (MessageData, error) { return EncodeOSDPGQuery2(query, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGQuery2(m, l) })
+	add("notify2", notify, func(l uint32) (message.Message, error) { return EncodeOSDPGNotify2(notify, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGNotify2(m, l) })
+	add("query2", query, func(l uint32) (message.Message, error) { return EncodeOSDPGQuery2(query, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGQuery2(m, l) })
 	for name, v := range map[string]OSDPGInfo2{"info2": info, "info2-both": infoBoth, "info2-ack": infoAck} {
-		add(name, v, func(l uint32) (MessageData, error) { return EncodeOSDPGInfo2(v, l) },
-			func(m MessageData, l uint32) (any, error) { return DecodeOSDPGInfo2(m, l) })
+		add(name, v, func(l uint32) (message.Message, error) { return EncodeOSDPGInfo2(v, l) },
+			func(m message.Message, l uint32) (any, error) { return DecodeOSDPGInfo2(m, l) })
 	}
 	for name, v := range map[string]OSDPGLog{"log": log, "log-lease": logLease} {
-		add(name, v, func(l uint32) (MessageData, error) { return EncodeOSDPGLog(v, l) },
-			func(m MessageData, l uint32) (any, error) { return DecodeOSDPGLog(m, l) })
+		add(name, v, func(l uint32) (message.Message, error) { return EncodeOSDPGLog(v, l) },
+			func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLog(m, l) })
 	}
 	trim := OSDPGTrim{Epoch: 47, PG: SPGID{ec.PG, 1}, TrimTo: EVersion{20, 46}}
-	add("trim", trim, func(l uint32) (MessageData, error) { return EncodeOSDPGTrim(trim, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGTrim(m, l) })
+	add("trim", trim, func(l uint32) (message.Message, error) { return EncodeOSDPGTrim(trim, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGTrim(m, l) })
 	lease := OSDPGLease{Epoch: 48, PG: rep, Lease: testLease}
-	add("lease", lease, func(l uint32) (MessageData, error) { return EncodeOSDPGLease(lease, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGLease(m, l) })
+	add("lease", lease, func(l uint32) (message.Message, error) { return EncodeOSDPGLease(lease, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLease(m, l) })
 	ack := OSDPGLeaseAck{Epoch: 48, PG: rep, LeaseAck: testLeaseAck}
-	add("lease-ack", ack, func(l uint32) (MessageData, error) { return EncodeOSDPGLeaseAck(ack, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGLeaseAck(m, l) })
+	add("lease-ack", ack, func(l uint32) (message.Message, error) { return EncodeOSDPGLeaseAck(ack, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLeaseAck(m, l) })
 	remove := OSDPGRemove{Epoch: 49, PGs: []SPGID{rep, ec, rep}}
-	add("remove", remove, func(l uint32) (MessageData, error) { return EncodeOSDPGRemove(remove, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGRemove(m, l) })
+	add("remove", remove, func(l uint32) (message.Message, error) { return EncodeOSDPGRemove(remove, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGRemove(m, l) })
 	for name, v := range map[string]OSDRepOp{"repop": repop, "repop-traced": repopTraced} {
-		add(name, v, func(l uint32) (MessageData, error) { return EncodeOSDRepOp(v, l) },
-			func(m MessageData, l uint32) (any, error) { return DecodeOSDRepOp(m, l) })
+		add(name, v, func(l uint32) (message.Message, error) { return EncodeOSDRepOp(v, l) },
+			func(m message.Message, l uint32) (any, error) { return DecodeOSDRepOp(m, l) })
 	}
-	add("repop-reply", reply, func(l uint32) (MessageData, error) { return EncodeOSDRepOpReply(reply, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDRepOpReply(m, l) })
+	add("repop-reply", reply, func(l uint32) (message.Message, error) { return EncodeOSDRepOpReply(reply, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDRepOpReply(m, l) })
 	pct := OSDPGPCT{MapEpoch: 53, MinEpoch: 51, PG: rep, PGCommittedTo: EVersion{20, 53}}
-	add("pct", pct, func(l uint32) (MessageData, error) { return EncodeOSDPGPCT(pct, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGPCT(m, l) })
-	add("update-log-missing", ulm, func(l uint32) (MessageData, error) { return EncodeOSDPGUpdateLogMissing(ulm, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissing(m, l) })
-	add("update-log-missing-reply", ulmReply, func(l uint32) (MessageData, error) { return EncodeOSDPGUpdateLogMissingReply(ulmReply, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissingReply(m, l) })
+	add("pct", pct, func(l uint32) (message.Message, error) { return EncodeOSDPGPCT(pct, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGPCT(m, l) })
+	add("update-log-missing", ulm, func(l uint32) (message.Message, error) { return EncodeOSDPGUpdateLogMissing(ulm, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissing(m, l) })
+	add("update-log-missing-reply", ulmReply, func(l uint32) (message.Message, error) { return EncodeOSDPGUpdateLogMissingReply(ulmReply, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissingReply(m, l) })
 	for name, v := range map[string]OSDECSubOpWrite{"ec-write": write, "ec-write-v4": write4} {
-		add(name, v, func(l uint32) (MessageData, error) { return EncodeOSDECSubOpWrite(v, l) },
-			func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpWrite(m, l) })
+		add(name, v, func(l uint32) (message.Message, error) { return EncodeOSDECSubOpWrite(v, l) },
+			func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpWrite(m, l) })
 	}
-	add("ec-write-reply", writeReply, func(l uint32) (MessageData, error) { return EncodeOSDECSubOpWriteReply(writeReply, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpWriteReply(m, l) })
-	add("ec-read", read, func(l uint32) (MessageData, error) { return EncodeOSDECSubOpRead(read, l) },
-		func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpRead(m, l) })
+	add("ec-write-reply", writeReply, func(l uint32) (message.Message, error) { return EncodeOSDECSubOpWriteReply(writeReply, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpWriteReply(m, l) })
+	add("ec-read", read, func(l uint32) (message.Message, error) { return EncodeOSDECSubOpRead(read, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpRead(m, l) })
 	for name, v := range map[string]OSDECSubOpReadReply{"ec-read-reply": readReply, "ec-read-reply-v1": readReply1} {
-		add(name, v, func(l uint32) (MessageData, error) { return EncodeOSDECSubOpReadReply(v, l) },
-			func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpReadReply(m, l) })
+		add(name, v, func(l uint32) (message.Message, error) { return EncodeOSDECSubOpReadReply(v, l) },
+			func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpReadReply(m, l) })
 	}
 	return cases
 }
@@ -154,7 +155,7 @@ func TestOSDPeerRoundTrips(t *testing.T) {
 			t.Fatalf("%s: %+v %v; want %+v", name, got, err, c.value)
 		}
 		total := uint32(osdPeerMessageHeader + len(m.Front) + len(m.Middle) + len(m.Data))
-		for mutation, bad := range map[string]MessageData{
+		for mutation, bad := range map[string]message.Message{
 			"truncated": withFront(m, m.Front[:len(m.Front)-1]),
 			"trailing":  withFront(m, append(bytes.Clone(m.Front), 0)),
 			"compat":    withHeader(m, m.Version, m.CompatVersion+1),
@@ -357,39 +358,39 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 
 	// Encoders refuse malformed raw structures, unknown nested versions and
 	// content over the limit before building the message.
-	for name, encode := range map[string]func() (MessageData, error){
-		"notify info": func() (MessageData, error) {
+	for name, encode := range map[string]func() (message.Message, error){
+		"notify info": func() (message.Message, error) {
 			return EncodeOSDPGNotify2(OSDPGNotify2{Notify: PGNotify{Info: []byte{1}, PastIntervals: testPastIntervals}}, 1<<20)
 		},
-		"query history": func() (MessageData, error) {
+		"query history": func() (message.Message, error) {
 			return EncodeOSDPGQuery2(OSDPGQuery2{Query: PGQuery{History: testStructure(11, 11)}}, 1<<20)
 		},
-		"info2 trailing": func() (MessageData, error) {
+		"info2 trailing": func() (message.Message, error) {
 			return EncodeOSDPGInfo2(OSDPGInfo2{Info: append(testPGInfo(PGID{}), 0)}, 1<<20)
 		},
-		"log missing": func() (MessageData, error) {
+		"log missing": func() (message.Message, error) {
 			return EncodeOSDPGLog(OSDPGLog{Info: testPGInfo(PGID{}), Log: testStructure(7, 3), PastIntervals: testPastIntervals}, 1<<20)
 		},
-		"repop stats": func() (MessageData, error) {
+		"repop stats": func() (message.Message, error) {
 			return EncodeOSDRepOp(OSDRepOp{NewTempObject: testHObject(HObject{}), DiscardTempObject: testHObject(HObject{})}, 1<<20)
 		},
-		"repop hit set": func() (MessageData, error) {
+		"repop hit set": func() (message.Message, error) {
 			return EncodeOSDRepOp(OSDRepOp{PGStats: testStructure(30, 22), NewTempObject: testHObject(HObject{}), DiscardTempObject: testHObject(HObject{}), HitSetHistory: []byte{}}, 1<<20)
 		},
-		"repop limit": func() (MessageData, error) { return EncodeOSDRepOp(OSDRepOp{Data: make([]byte, 33)}, 32) },
-		"log entry": func() (MessageData, error) {
+		"repop limit": func() (message.Message, error) { return EncodeOSDRepOp(OSDRepOp{Data: make([]byte, 33)}, 32) },
+		"log entry": func() (message.Message, error) {
 			return EncodeOSDPGUpdateLogMissing(OSDPGUpdateLogMissing{Entries: [][]byte{testStructure(16, 16)}}, 1<<20)
 		},
-		"ec write v6": func() (MessageData, error) {
+		"ec write v6": func() (message.Message, error) {
 			return EncodeOSDECSubOpWrite(OSDECSubOpWrite{Op: ECSubWrite{Version: 6}}, 1<<20)
 		},
-		"ec read v4": func() (MessageData, error) {
+		"ec read v4": func() (message.Message, error) {
 			return EncodeOSDECSubOpRead(OSDECSubOpRead{Op: ECSubRead{Version: 4}}, 1<<20)
 		},
-		"ec read reply 3": func() (MessageData, error) {
+		"ec read reply 3": func() (message.Message, error) {
 			return EncodeOSDECSubOpReadReply(OSDECSubOpReadReply{Op: ECSubReadReply{Version: 3}}, 1<<20)
 		},
-		"trim limit": func() (MessageData, error) { return EncodeOSDPGTrim(OSDPGTrim{}, 10) },
+		"trim limit": func() (message.Message, error) { return EncodeOSDPGTrim(OSDPGTrim{}, 10) },
 	} {
 		if _, err := encode(); !errors.Is(err, ErrOSDPeerContent) {
 			t.Errorf("%s: %v", name, err)

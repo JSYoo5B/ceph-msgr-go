@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These tests exercise actual Dial/OpenOSD/session callbacks with synthetic
@@ -53,7 +54,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 			return client, nil
 		}
 		dials.Add(1)
-		peer := &osdTestPeer{conn: server, requests: make(chan msgr.MessageData, 16), done: make(chan struct{})}
+		peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 16), done: make(chan struct{})}
 		peers <- peer
 		go func() {
 			defer close(peer.done)
@@ -110,7 +111,7 @@ func backoffTransportRequest() OSDRequest {
 	r.Placement = &OSDPlacement{PG: OSDPG{Pool: 1, Seed: 0}, Primary: 0}
 	return r
 }
-func backoffTransportControl(t *testing.T, id uint64, op uint8, epoch uint32) msgr.MessageData {
+func backoffTransportControl(t *testing.T, id uint64, op uint8, epoch uint32) message.Message {
 	t.Helper()
 	object := osd.PGCursor{Pool: 1, Object: "object", Hash: 0x12345678, Snap: osd.NoSnap}
 	m, err := osd.EncodeBackoff(osd.Backoff{PG: osd.PG{Pool: 1, Seed: 0}, Shard: -1, MapEpoch: epoch, Op: op, ID: id, Begin: object, End: object}, 4096)
@@ -362,7 +363,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 // The two fixed public profiles select different reply envelopes while sharing
 // the same v8 request identity. These replies only drive synthetic lifetime and
 // correlation checks; they are not independent native operation vectors.
-func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile OSDProfile, input OSDRequest, sent msgr.MessageData) {
+func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile OSDProfile, input OSDRequest, sent message.Message) {
 	t.Helper()
 	m := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, osd.FlagAck|osd.FlagOnDisk, false)
 	if profile == OSDProfileReplicatedPG {

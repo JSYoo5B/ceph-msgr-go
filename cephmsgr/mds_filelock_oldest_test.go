@@ -3,12 +3,12 @@ package cephmsgr
 import (
 	"context"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These are deterministic synthetic wire captures, not native lock tests.
@@ -89,7 +89,7 @@ func TestMDSFilelockOldestForwardedOrdinarySkipsDestinationLock(t *testing.T) {
 	f.U32(1)
 	f.U32(1)
 	f.U8(1)
-	p0.send(t, msgr.MessageData{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+	p0.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
 	if _, err := call.Wait(ctx); err == nil {
 		t.Fatal("source did not forward the request")
 	}

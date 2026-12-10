@@ -2,10 +2,11 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"net/netip"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func watchersNativeRequest() Request {
@@ -20,7 +21,7 @@ func TestWatchersRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "watchers-native-request-v6-list")
-	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Frame().Segments[0], native.Frame().Segments[0]) {
+	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("native request/header differ")
 	}
 	req.Operations[0].ListWatchers.MaxOutputBytes = 1024

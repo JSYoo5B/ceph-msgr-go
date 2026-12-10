@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // readCompoundOp is one operation of a read-only compound with the action

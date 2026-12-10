@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func xattrNativeOperations() []Operation {
@@ -38,7 +39,7 @@ func xattrNativeRequest() Request {
 		Operations: xattrNativeOperations()}
 }
 
-func xattrNativeMessage(t *testing.T, name string) msgr.MessageData {
+func xattrNativeMessage(t *testing.T, name string) message.Message {
 	t.Helper()
 	header := oracleBytes(t, name+".header")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{
@@ -49,7 +50,7 @@ func xattrNativeMessage(t *testing.T, name string) msgr.MessageData {
 	}
 	// Sequence and ACK are explicit offline inputs in native MessageFrame,
 	// not evidence of a real session or a server acknowledging these requests.
-	if m.Sequence != 1 || m.Transaction != 77 || m.AckSequence != 3 || m.Priority != 127 || m.Version != 6 || !bytes.Equal(m.Frame().Segments[0], header) {
+	if m.Sequence != 1 || m.Transaction != 77 || m.AckSequence != 3 || m.Priority != 127 || m.Version != 6 || !bytes.Equal(msgr.MessageFrame(m).Segments[0], header) {
 		t.Fatal("native xattr envelope differs from Go header serialization", m)
 	}
 	return m
@@ -71,7 +72,7 @@ func TestXattrRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "xattr-native-request-v6-all")
-	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 592 || len(native.Data) != 80 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 592 || len(native.Data) != 80 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("Go xattr request header/front/data differ from fresh native encoding")
 	}
 	// Caller-local budgets have no wire field: changing them cannot change

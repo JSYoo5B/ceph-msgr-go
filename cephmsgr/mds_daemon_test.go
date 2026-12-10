@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 	"os"
@@ -19,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The MDS daemon role against synthetic peers. They share the Go frame
@@ -60,7 +61,7 @@ func dialTestMDS(t *testing.T, f *fakeMgrMon, edit func(*MDSDaemonOptions)) *MDS
 
 // testMDSMap is the native populated MMDSMap vector with the fake MON's
 // FSID and epoch.
-func testMDSMap(t *testing.T, epoch uint32) msgr.MessageData {
+func testMDSMap(t *testing.T, epoch uint32) message.Message {
 	t.Helper()
 	raw, err := os.ReadFile("../internal/mds/testdata/mds-map-native-mdsmap-populated.front.hex")
 	if err != nil {
@@ -74,7 +75,7 @@ func testMDSMap(t *testing.T, epoch uint32) msgr.MessageData {
 	clear(front[1:16])
 	binary.LittleEndian.PutUint32(front[16:20], epoch)
 	binary.LittleEndian.PutUint32(front[30:34], epoch)
-	return msgr.MessageData{Type: mds.MDSMapMessageType, Version: 2, CompatVersion: 1, Front: front}
+	return message.Message{Type: mds.MDSMapMessageType, Version: 2, CompatVersion: 1, Front: front}
 }
 
 func testMDSBeacon(gid uint64, state int32) MDSBeacon {
@@ -92,7 +93,7 @@ func testMDSBeacon(gid uint64, state int32) MDSBeacon {
 	return b
 }
 
-func testMonCommandReply(transaction uint64, result int32, status string, output []byte) msgr.MessageData {
+func testMonCommandReply(transaction uint64, result int32, status string, output []byte) message.Message {
 	e := wire.Encoder{}
 	e.U64(0)
 	e.U16(0xffff)
@@ -100,7 +101,7 @@ func testMonCommandReply(transaction uint64, result int32, status string, output
 	e.U32(uint32(result))
 	e.String(status)
 	e.U32(0)
-	return msgr.MessageData{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
+	return message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
 }
 
 func nextMDS(t *testing.T, next func(context.Context) (MDSControlMessage, error)) MDSControlMessage {
@@ -115,9 +116,9 @@ func nextMDS(t *testing.T, next func(context.Context) (MDSControlMessage, error)
 }
 
 // receivedOf polls the fake peer until it holds n messages of type typ.
-func receivedOf(t *testing.T, mu *sync.Mutex, all *[]msgr.MessageData, typ uint16, n int) []msgr.MessageData {
+func receivedOf(t *testing.T, mu *sync.Mutex, all *[]message.Message, typ uint16, n int) []message.Message {
 	t.Helper()
-	var got []msgr.MessageData
+	var got []message.Message
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		got = got[:0]
 		mu.Lock()
@@ -248,8 +249,8 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	}
 	snapReply, _ := mds.EncodeRemoveSnaps(mds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
-	osdMap := msgr.MessageData{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
-	for _, m := range []msgr.MessageData{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), testMgrMap(4, 99, true, []msgr.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
+	osdMap := message.Message{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
+	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), testMgrMap(4, 99, true, []msgr.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
 		if err := c.push(m); err != nil {
 			t.Fatal(err, h.session.Err())
 		}
@@ -287,7 +288,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 
 	// A decoded type that does not decode ends the session with its cause;
 	// what was queued before it still drains, then the handle expires.
-	if err := c.push(msgr.MessageData{Type: mds.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: []byte{1}}); err != nil {
+	if err := c.push(message.Message{Type: mds.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -347,7 +348,7 @@ func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 4 {
-		if c.push(msgr.MessageData{Type: msgr.OSDMapMessage, Front: make([]byte, 1000)}) != nil {
+		if c.push(message.Message{Type: msgr.OSDMapMessage, Front: make([]byte, 1000)}) != nil {
 			break
 		}
 	}
@@ -426,7 +427,7 @@ func TestMDSDaemonDeliversNativeNullAndStandbyMaps(t *testing.T) {
 	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("native provenance", err)
 	}
-	native := func(name string) msgr.MessageData {
+	native := func(name string) message.Message {
 		header, err1 := hex.DecodeString(proof.Fixtures[name].Header)
 		front, err2 := hex.DecodeString(proof.Fixtures[name].Front)
 		m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, nil, nil}})

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -118,7 +119,7 @@ func (p peeringProof) structure(t *testing.T, name string) []byte {
 	return b
 }
 
-func (p peeringProof) message(t *testing.T, name string) MessageData {
+func (p peeringProof) message(t *testing.T, name string) message.Message {
 	t.Helper()
 	v, ok := p.vectors[name]
 	if !ok {
@@ -144,9 +145,9 @@ func nestedRest(t *testing.T, b []byte, version, compat uint8, prefix int) []byt
 }
 
 type peeringCase struct {
-	want   func(m MessageData) any
-	decode func(MessageData, uint32) (any, error)
-	encode func(any) (MessageData, error)
+	want   func(m message.Message) any
+	decode func(message.Message, uint32) (any, error)
+	encode func(any) (message.Message, error)
 }
 
 // peeringNativeCases are the producer's values for every native vector.
@@ -165,29 +166,29 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	limit := uint32(1 << 20)
 
 	cases["notify2"] = peeringCase{
-		want: func(MessageData) any {
+		want: func(message.Message) any {
 			return OSDPGNotify2{PG: SPGID{pgEC, 1}, Notify: PGNotify{QueryEpoch: 40, EpochSent: 41, Info: p.structure(t, "info-ec"), To: 1, From: 2,
 				PastIntervals: p.structure(t, "past-intervals"), PGFeatures: 1}}
 		},
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGNotify2(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGNotify2(v.(OSDPGNotify2), limit) },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGNotify2(m, l) },
+		encode: func(v any) (message.Message, error) { return EncodeOSDPGNotify2(v.(OSDPGNotify2), limit) },
 	}
 	for name, q := range map[string]PGQuery{
 		"query2-info": {Type: PGQueryInfo, EpochSent: 42},
 		"query2-log":  {Type: PGQueryLog, Since: EVersion{Version: 7, Epoch: 40}, EpochSent: 43},
 	} {
 		cases[name] = peeringCase{
-			want: func(MessageData) any {
+			want: func(message.Message) any {
 				q.History, q.To, q.From = p.structure(t, "history"), 2, 1
 				return OSDPGQuery2{PG: SPGID{pgEC, 2}, Query: q}
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGQuery2(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDPGQuery2(v.(OSDPGQuery2), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGQuery2(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDPGQuery2(v.(OSDPGQuery2), limit) },
 		}
 	}
 	for name, leases := range map[string][2]bool{"info2": {}, "info2-lease": {true, false}, "info2-lease-ack": {false, true}, "info2-both": {true, true}} {
 		cases[name] = peeringCase{
-			want: func(MessageData) any {
+			want: func(message.Message) any {
 				i := OSDPGInfo2{PG: rep, EpochSent: 45, MinEpoch: 44, Info: p.structure(t, "info-rep")}
 				if leases[0] {
 					i.Lease = &lease
@@ -197,13 +198,13 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return i
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGInfo2(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDPGInfo2(v.(OSDPGInfo2), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGInfo2(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDPGInfo2(v.(OSDPGInfo2), limit) },
 		}
 	}
 	for _, name := range []string{"log", "log-lease"} {
 		cases[name] = peeringCase{
-			want: func(MessageData) any {
+			want: func(message.Message) any {
 				l := OSDPGLog{Epoch: 46, QueryEpoch: 45, Info: p.structure(t, "info-rep"), Log: p.structure(t, "log.log"), Missing: p.structure(t, "log.missing"),
 					PastIntervals: p.structure(t, "past-intervals"), To: 1, From: 0}
 				if name == "log-lease" {
@@ -211,37 +212,37 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return l
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGLog(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDPGLog(v.(OSDPGLog), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLog(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDPGLog(v.(OSDPGLog), limit) },
 		}
 	}
 	cases["trim"] = peeringCase{
-		want: func(MessageData) any {
+		want: func(message.Message) any {
 			return OSDPGTrim{Epoch: 47, PG: SPGID{pgEC, 1}, TrimTo: EVersion{Version: 20, Epoch: 46}}
 		},
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGTrim(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGTrim(v.(OSDPGTrim), limit) },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGTrim(m, l) },
+		encode: func(v any) (message.Message, error) { return EncodeOSDPGTrim(v.(OSDPGTrim), limit) },
 	}
 	cases["lease"] = peeringCase{
-		want: func(MessageData) any {
+		want: func(message.Message) any {
 			return OSDPGLease{Epoch: 48, PG: rep, Lease: PGLease{ReadableUntil: SpanOf(-250 * time.Millisecond), ReadableUntilUB: SpanOf(3250 * time.Millisecond), Interval: SpanOf(16 * time.Second)}}
 		},
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGLease(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGLease(v.(OSDPGLease), limit) },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLease(m, l) },
+		encode: func(v any) (message.Message, error) { return EncodeOSDPGLease(v.(OSDPGLease), limit) },
 	}
 	cases["lease-ack"] = peeringCase{
-		want:   func(MessageData) any { return OSDPGLeaseAck{Epoch: 48, PG: rep, LeaseAck: ack} },
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGLeaseAck(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGLeaseAck(v.(OSDPGLeaseAck), limit) },
+		want:   func(message.Message) any { return OSDPGLeaseAck{Epoch: 48, PG: rep, LeaseAck: ack} },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLeaseAck(m, l) },
+		encode: func(v any) (message.Message, error) { return EncodeOSDPGLeaseAck(v.(OSDPGLeaseAck), limit) },
 	}
 	cases["remove"] = peeringCase{
-		want:   func(MessageData) any { return OSDPGRemove{Epoch: 49, PGs: []SPGID{rep, {pgEC, 2}}} },
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGRemove(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGRemove(v.(OSDPGRemove), limit) },
+		want:   func(message.Message) any { return OSDPGRemove{Epoch: 49, PGs: []SPGID{rep, {pgEC, 2}}} },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGRemove(m, l) },
+		encode: func(v any) (message.Message, error) { return EncodeOSDPGRemove(v.(OSDPGRemove), limit) },
 	}
 	for _, name := range []string{"repop-middle", "repop-data", "repop-trace"} {
 		cases[name] = peeringCase{
-			want: func(m MessageData) any {
+			want: func(m message.Message) any {
 				op := OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: reqID, PG: rep, Object: repObject, AcksWanted: OSDFlagAck | OSDFlagOnDisk,
 					Version: EVersion{Version: 13, Epoch: 50}, LogEntries: p.structure(t, "repop.logbl"), PGStats: p.structure(t, "repop.pg-stats"),
 					PGTrimTo: EVersion{Version: 2, Epoch: 40}, NewTempObject: p.structure(t, "repop.no-temp"), DiscardTempObject: p.structure(t, "repop.no-temp"),
@@ -254,13 +255,13 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return op
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDRepOp(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDRepOp(v.(OSDRepOp), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDRepOp(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDRepOp(v.(OSDRepOp), limit) },
 		}
 	}
 	for _, name := range []string{"repop-reply", "repop-reply-trace"} {
 		cases[name] = peeringCase{
-			want: func(MessageData) any {
+			want: func(message.Message) any {
 				// The native constructor's correlation, rebuilt by Reply
 				// from the request the producer answered.
 				request := OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: reqID, PG: SPGID{pgEC, 2}, From: PGShard{OSD: 1, Shard: 0}}
@@ -270,16 +271,16 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return r
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDRepOpReply(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDRepOpReply(v.(OSDRepOpReply), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDRepOpReply(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDRepOpReply(v.(OSDRepOpReply), limit) },
 		}
 	}
 	cases["pct"] = peeringCase{
-		want: func(MessageData) any {
+		want: func(message.Message) any {
 			return OSDPGPCT{MapEpoch: 53, MinEpoch: 51, PG: rep, PGCommittedTo: EVersion{Version: 20, Epoch: 53}}
 		},
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGPCT(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGPCT(v.(OSDPGPCT), limit) },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGPCT(m, l) },
+		encode: func(v any) (message.Message, error) { return EncodeOSDPGPCT(v.(OSDPGPCT), limit) },
 	}
 	update := func() OSDPGUpdateLogMissing {
 		return OSDPGUpdateLogMissing{MapEpoch: 54, PG: SPGID{pgEC, 1}, From: 0, RepTID: 0x55aa,
@@ -287,14 +288,16 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 			MinEpoch: 52, PGTrimTo: EVersion{Version: 2, Epoch: 40}, PGCommittedTo: EVersion{Version: 30, Epoch: 54}}
 	}
 	cases["update-log-missing"] = peeringCase{
-		want:   func(MessageData) any { return update() },
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissing(m, l) },
-		encode: func(v any) (MessageData, error) { return EncodeOSDPGUpdateLogMissing(v.(OSDPGUpdateLogMissing), limit) },
+		want:   func(message.Message) any { return update() },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissing(m, l) },
+		encode: func(v any) (message.Message, error) {
+			return EncodeOSDPGUpdateLogMissing(v.(OSDPGUpdateLogMissing), limit)
+		},
 	}
 	cases["update-log-missing-reply"] = peeringCase{
-		want:   func(MessageData) any { return update().Reply(1, EVersion{Version: 31, Epoch: 54}) },
-		decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissingReply(m, l) },
-		encode: func(v any) (MessageData, error) {
+		want:   func(message.Message) any { return update().Reply(1, EVersion{Version: 31, Epoch: 54}) },
+		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissingReply(m, l) },
+		encode: func(v any) (message.Message, error) {
 			return EncodeOSDPGUpdateLogMissingReply(v.(OSDPGUpdateLogMissingReply), limit)
 		},
 	}
@@ -304,7 +307,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		version, compat uint8
 	}{"ec-write": {"ec-write.op", 5, 1}, "ec-write-v4": {"ec-write-v4.op", 4, 1}, "ec-write-trace": {"ec-write.op", 5, 1}} {
 		cases[name] = peeringCase{
-			want: func(m MessageData) any {
+			want: func(m message.Message) any {
 				w := OSDECSubOpWrite{PG: SPGID{pgEC, 2}, MapEpoch: 55, MinEpoch: 53, Data: m.Data,
 					Op: ECSubWrite{Version: form.version, From: PGShard{OSD: 1, Shard: 0}, TID: 0x6611, ReqID: reqID,
 						Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8+27)}}
@@ -313,13 +316,13 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return w
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpWrite(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDECSubOpWrite(v.(OSDECSubOpWrite), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpWrite(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDECSubOpWrite(v.(OSDECSubOpWrite), limit) },
 		}
 	}
 	for _, name := range []string{"ec-write-reply", "ec-write-reply-trace"} {
 		cases[name] = peeringCase{
-			want: func(MessageData) any {
+			want: func(message.Message) any {
 				r := OSDECSubOpWriteReply{PG: SPGID{pgEC, 0}, MapEpoch: 55, MinEpoch: 53,
 					Op: ECSubWriteReply{From: PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: true}}
 				if traced(name) {
@@ -327,8 +330,10 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return r
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpWriteReply(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDECSubOpWriteReply(v.(OSDECSubOpWriteReply), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpWriteReply(m, l) },
+			encode: func(v any) (message.Message, error) {
+				return EncodeOSDECSubOpWriteReply(v.(OSDECSubOpWriteReply), limit)
+			},
 		}
 	}
 	// ECSubRead and ECSubReadReply identity: pg_shard_t (11 bytes), tid (8).
@@ -337,7 +342,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		version, compat uint8
 	}{"ec-read": {"ec-read.op", 3, 2}, "ec-read-trace": {"ec-read.op", 3, 2}} {
 		cases[name] = peeringCase{
-			want: func(MessageData) any {
+			want: func(message.Message) any {
 				r := OSDECSubOpRead{PG: SPGID{pgEC, 2}, MapEpoch: 56, MinEpoch: 53, Cost: 4096,
 					Op: ECSubRead{Version: form.version, From: PGShard{OSD: 1, Shard: 0}, TID: 0x6622, Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8)}}
 				if traced(name) {
@@ -345,8 +350,8 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return r
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpRead(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDECSubOpRead(v.(OSDECSubOpRead), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpRead(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDECSubOpRead(v.(OSDECSubOpRead), limit) },
 		}
 	}
 	for name, form := range map[string]struct {
@@ -354,7 +359,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		version, compat uint8
 	}{"ec-read-reply": {"ec-read-reply.op", 2, 2}, "ec-read-reply-v1": {"ec-read-reply-v1.op", 1, 1}, "ec-read-reply-trace": {"ec-read-reply.op", 2, 2}} {
 		cases[name] = peeringCase{
-			want: func(m MessageData) any {
+			want: func(m message.Message) any {
 				r := OSDECSubOpReadReply{PG: SPGID{pgEC, 0}, MapEpoch: 56, MinEpoch: 53, Data: m.Data,
 					Op: ECSubReadReply{Version: form.version, From: PGShard{OSD: 3, Shard: 2}, TID: 0x6622, Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8)}}
 				if traced(name) {
@@ -362,8 +367,8 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 				}
 				return r
 			},
-			decode: func(m MessageData, l uint32) (any, error) { return DecodeOSDECSubOpReadReply(m, l) },
-			encode: func(v any) (MessageData, error) { return EncodeOSDECSubOpReadReply(v.(OSDECSubOpReadReply), limit) },
+			decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDECSubOpReadReply(m, l) },
+			encode: func(v any) (message.Message, error) { return EncodeOSDECSubOpReadReply(v.(OSDECSubOpReadReply), limit) },
 		}
 	}
 	return cases
@@ -432,7 +437,7 @@ func TestOSDPeeringNativeRefusals(t *testing.T) {
 	for name, c := range cases {
 		native := p.message(t, name)
 		total := uint32(len(native.Front) + len(native.Middle) + len(native.Data))
-		for mutation, m := range map[string]MessageData{
+		for mutation, m := range map[string]message.Message{
 			"truncated": withFront(native, native.Front[:len(native.Front)-1]),
 			"trailing":  withFront(native, append(bytes.Clone(native.Front), 0)),
 			"compat":    withHeader(native, native.Version, native.Version+1),

@@ -3,8 +3,9 @@ package msgr
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MgrDigestMessage is received with header version at least 1 and compat at
@@ -20,14 +21,14 @@ type Digest struct {
 
 // DigestSubscribe adds continuous health/MON-status delivery while retaining
 // map subscriptions. Start zero requests a fresh digest; it is not a cursor.
-func DigestSubscribe(hostname string) MessageData {
+func DigestSubscribe(hostname string) message.Message {
 	return subscribe(0, 0, "mgrdigest", 0, hostname)
 }
 
 // DecodeDigest reads the front-only MMgrDigest payload in wire order: MON
 // status followed by health detail. The logical frame limit includes the
 // 41-byte Messenger header. Failure returns no partial digest.
-func DecodeDigest(m MessageData, limit uint32) (digest Digest, err error) {
+func DecodeDigest(m message.Message, limit uint32) (digest Digest, err error) {
 	defer func() {
 		if err != nil {
 			digest = Digest{}

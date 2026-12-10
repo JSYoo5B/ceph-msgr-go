@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"slices"
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MonMgrReportMessage is sent by the MGR daemon role to its MON only
@@ -114,12 +115,12 @@ func MonMgrReportFrameSize(r MonMgrReport) uint64 {
 // limit (wire.ErrLimit); that is checked first (MonMgrReportFrameSize),
 // before anything is copied, sorted or read, and again on the encoded
 // frame.
-func EncodeMonMgrReport(r MonMgrReport, limit uint32) (MessageData, error) {
-	refuse := func(format string, args ...any) (MessageData, error) {
-		return MessageData{}, fmt.Errorf("%w: %s", ErrMgrReportContent, fmt.Sprintf(format, args...))
+func EncodeMonMgrReport(r MonMgrReport, limit uint32) (message.Message, error) {
+	refuse := func(format string, args ...any) (message.Message, error) {
+		return message.Message{}, fmt.Errorf("%w: %s", ErrMgrReportContent, fmt.Sprintf(format, args...))
 	}
 	if MonMgrReportFrameSize(r) > uint64(limit) {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	checks := slices.Clone(r.HealthChecks)
 	slices.SortFunc(checks, func(a, b HealthCheck) int { return strings.Compare(a.Code, b.Code) })
@@ -145,7 +146,7 @@ func EncodeMonMgrReport(r MonMgrReport, limit uint32) (MessageData, error) {
 		return refuse("digest: %v", err)
 	}
 	if len(r.ServiceMap) != 0 {
-		if _, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Front: r.ServiceMap}, limit); err != nil {
+		if _, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: r.ServiceMap}, limit); err != nil {
 			return refuse("service map: %v", err)
 		}
 	}
@@ -184,9 +185,9 @@ func EncodeMonMgrReport(r MonMgrReport, limit uint32) (MessageData, error) {
 	}
 	e.U64(r.GlobalID)
 	if uint64(len(e.Data))+uint64(len(r.Digest))+41 > uint64(limit) {
-		return MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
-	return MessageData{Type: MonMgrReportMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: bytes.Clone(r.Digest)}, nil
+	return message.Message{Type: MonMgrReportMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: bytes.Clone(r.Digest)}, nil
 }
 
 // PoolStat is pool_stat_t version 7, the version a Tentacle MGR encodes.

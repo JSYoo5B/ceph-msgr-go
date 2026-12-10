@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
 	"sync/atomic"
@@ -14,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func reconnectTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) {
@@ -40,7 +41,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 				id = 1
 			}
 			dials.Add(1)
-			p := &osdTestPeer{conn: server, requests: make(chan msgr.MessageData, 8), done: make(chan struct{})}
+			p := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 			peers <- p
 			go func() {
 				defer close(p.done)
@@ -131,7 +132,7 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *OSDConnection, p *
 	return got.w
 }
 
-func reconnectReply(t *testing.T, p *osdTestPeer, req msgr.MessageData, w *OSDWatchStream, code int32) {
+func reconnectReply(t *testing.T, p *osdTestPeer, req message.Message, w *OSDWatchStream, code int32) {
 	t.Helper()
 	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: w.cookie, Action: OSDWatchReconnect, Generation: w.options.RegistrationGeneration}}
 	e := wire.Encoder{}

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestPGListV8RejectsUnsupportedFeaturesAndInput(t *testing.T) {
@@ -116,7 +116,7 @@ func TestPGListV8RequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	if native.Type != RequestMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Frame().Segments[0], native.Frame().Segments[0]) {
+	if native.Type != RequestMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("native PGNLS v8 header/front/data differ")
 	}
 	r.MaxOutputBytes = 1024

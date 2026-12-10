@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
@@ -22,7 +23,7 @@ func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *tes
 	defer cancel()
 	a, b := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("cancelled")})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("cancelled")})
 		a <- err
 	}()
 	prefix := make([]byte, 16)
@@ -37,7 +38,7 @@ func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *tes
 		t.Fatal("partial write lost uncertain outcome", err)
 	}
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 		b <- err
 	}()
 	r := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
@@ -61,13 +62,13 @@ func TestTruncatedResponseCannotEstablishCommandOutcome(t *testing.T) {
 	s.Start()
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 		done <- err
 	}()
 	m := readRequest(t, msgr.NewReader(peer, 0))
 	m.Type, m.Sequence, m.Front = msgr.MonCommandReplyMessage, 1, []byte("response")
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 0).Write(m.Frame()); err != nil {
+	if err := msgr.NewWriter(&encoded, 0).Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	if err := msgr.WriteFull(peer, encoded.Bytes()[:encoded.Len()-1]); err != nil {

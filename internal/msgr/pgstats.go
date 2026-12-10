@@ -3,9 +3,10 @@ package msgr
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // PGStatsMessage is received by the MGR daemon role only: MPGStats, which a
@@ -431,7 +432,7 @@ func decodeOSDStat(d *wire.Decoder) OSDStat {
 // DecodePGStats reads MPGStats header versions 1 and 2. The data segment
 // carries nothing and must be empty. A legacy OSD's zero num_osds is
 // returned as encoded (native decode raises it to 1).
-func DecodePGStats(m MessageData, limit uint32) (s PGStats, err error) {
+func DecodePGStats(m message.Message, limit uint32) (s PGStats, err error) {
 	defer wrapDecode("PG statistics", &err)
 	d, err := frontDecoder(m, PGStatsMessage, 1, 2, limit)
 	if err != nil {

@@ -3,13 +3,14 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func watchEventInput(opcode uint8, payload, data []byte) msgr.MessageData {
+func watchEventInput(opcode uint8, payload, data []byte) message.Message {
 	e := wire.Encoder{}
 	e.U8(1)
 	e.U8(opcode)
@@ -19,7 +20,7 @@ func watchEventInput(opcode uint8, payload, data []byte) msgr.MessageData {
 	e.Bytes(payload)
 	e.U32(0)
 	e.U64(42)
-	return msgr.MessageData{Type: WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
+	return message.Message{Type: WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
 }
 
 func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
@@ -40,10 +41,10 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 			t.Fatal("truncation accepted", n)
 		}
 	}
-	for _, edit := range []func(*msgr.MessageData){
-		func(m *msgr.MessageData) { m.Version = 2 }, func(m *msgr.MessageData) { m.CompatVersion = 2 }, func(m *msgr.MessageData) { m.Type = 43 },
-		func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }, func(m *msgr.MessageData) { m.Data = []byte{0} }, func(m *msgr.MessageData) { m.Middle = []byte{0} },
-		func(m *msgr.MessageData) { m.Front[0] = 2 }, func(m *msgr.MessageData) { m.Front[1] = 8 },
+	for _, edit := range []func(*message.Message){
+		func(m *message.Message) { m.Version = 2 }, func(m *message.Message) { m.CompatVersion = 2 }, func(m *message.Message) { m.Type = 43 },
+		func(m *message.Message) { m.Front = append(m.Front, 0) }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Middle = []byte{0} },
+		func(m *message.Message) { m.Front[0] = 2 }, func(m *message.Message) { m.Front[1] = 8 },
 	} {
 		invalid := m
 		invalid.Front = bytes.Clone(m.Front)
@@ -124,7 +125,7 @@ func TestWatchOperationsMatchFreshNative(t *testing.T) {
 			}
 			native := xattrNativeMessage(t, "watch-notify-native-request-v6-"+name)
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-			if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Frame().Segments[0], native.Frame().Segments[0]) {
+			if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 				t.Fatal("watch wire differs from fresh native encoder")
 			}
 			reply, err := DecodeReply(xattrNativeMessage(t, "watch-notify-native-reply-v6-"+name), wire.DefaultLimit)
@@ -171,6 +172,6 @@ func FuzzDecodeWatchEvent(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		DecodeWatchEvent(msgr.MessageData{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
+		DecodeWatchEvent(message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
 	})
 }

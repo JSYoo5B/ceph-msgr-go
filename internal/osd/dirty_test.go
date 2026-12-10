@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // dirtyEnvelope encodes a single standalone op and returns the packed 38-byte

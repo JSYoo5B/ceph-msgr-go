@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -19,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic checks of the public MGR listener: admission, publication,
@@ -262,7 +263,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 
 func (o *testOSD) send(t *testing.T, seq uint64, typ uint16, front []byte) {
 	t.Helper()
-	if err := o.w.Write(msgr.MessageData{Sequence: seq, Type: typ, Version: 1, CompatVersion: 1, Front: front}.Frame()); err != nil {
+	if err := o.w.Write(msgr.MessageFrame(message.Message{Sequence: seq, Type: typ, Version: 1, CompatVersion: 1, Front: front})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -625,7 +626,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	mon := f.mon.next(t)
-	if err := mon.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	if err := mon.push(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitDaemon(t, f.daemon, func(s MgrDaemonState) bool { return s.Err != nil })
@@ -775,7 +776,7 @@ func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
 	l := &MgrListener{changed: make(chan struct{}), options: MgrListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
 	p := &MgrPeer{listener: l, changed: make(chan struct{})}
 	l.pending = []*MgrPeer{p}
-	if err := p.enqueue(msgr.MessageData{Type: rawOnlyType, Front: []byte{1}}); err != nil {
+	if err := p.enqueue(message.Message{Type: rawOnlyType, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
@@ -806,7 +807,7 @@ func TestMgrPeerQueuesNothingAfterItsTerminalCause(t *testing.T) {
 	if _, err := p.Next(context.Background()); !errors.Is(err, cause) {
 		t.Fatal("Next before the late message", err)
 	}
-	if err := p.enqueue(msgr.MessageData{Type: rawOnlyType, Front: []byte{1}}); !errors.Is(err, cause) {
+	if err := p.enqueue(message.Message{Type: rawOnlyType, Front: []byte{1}}); !errors.Is(err, cause) {
 		t.Fatal("a message was queued after the terminal cause", err)
 	}
 	if _, err := p.Next(context.Background()); !errors.Is(err, cause) {

@@ -5,11 +5,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -151,7 +151,7 @@ func tierTestOpen(t *testing.T, profile OSDProfile, code OSDOpcode) (*OSDConnect
 	return o, peer, ctx, dials, input, 32
 }
 
-func tierTestReply(t *testing.T, profile OSDProfile, input OSDRequest, perOp, code int32, flags uint64) msgr.MessageData {
+func tierTestReply(t *testing.T, profile OSDProfile, input OSDRequest, perOp, code int32, flags uint64) message.Message {
 	t.Helper()
 	if profile == OSDProfileObjectHash {
 		return osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)

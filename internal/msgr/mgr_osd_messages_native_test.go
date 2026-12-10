@@ -3,7 +3,7 @@ package msgr
 import (
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The MGR messages an OSD sends, encoded by Go and compared with the native

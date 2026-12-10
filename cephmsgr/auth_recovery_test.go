@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
@@ -76,7 +76,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 			return nil, rejection
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if strings.Contains(string(m.Front), "block mutation") {
 				mutations.Add(1)
 				close(started)
@@ -203,10 +203,10 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
-				cfg.Command = func(msgr.MessageData) { oldCommands.Add(1) }
+				cfg.Command = func(message.Message) { oldCommands.Add(1) }
 			} else {
 				cfg.ClientID = 43
-				cfg.Command = func(msgr.MessageData) { newCommands.Add(1) }
+				cfg.Command = func(message.Message) { newCommands.Add(1) }
 			}
 		} else if monitors.Add(1) > 1 {
 			cfg.ClientID = 43

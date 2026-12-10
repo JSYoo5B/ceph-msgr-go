@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,10 +125,10 @@ func TestNativeMonTellReceiptSeparatesEffectiveValueFromOverride(t *testing.T) {
 	}
 }
 
-func tellFrame(t *testing.T, message msgr.MessageData) []byte {
+func tellFrame(t *testing.T, message message.Message) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(message.Frame()); err != nil {
+	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	return encoded.Bytes()

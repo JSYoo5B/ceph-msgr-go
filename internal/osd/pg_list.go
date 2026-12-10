@@ -3,11 +3,11 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently implemented from pinned Ceph v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964),
@@ -201,15 +201,15 @@ func DecodePGList(data []byte, count uint64) (PGListPage, error) {
 // EncodePGListRequest uses one PGNLS, empty object, head snapshot and PGOP.
 // PG.Seed must already be the actual folded PG seed selected by the caller.
 // StartEpoch is preserved as protocol metadata; no epoch refresh occurs.
-func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (message.Message, error) {
 	if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&(featureNewOSDOp|featureNewOSDReply) != 0 {
-		return msgr.MessageData{}, ErrFeatures
+		return message.Message{}, ErrFeatures
 	}
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if r.MapEpoch == 0 || r.PG.Pool > math.MaxInt64 || r.Count == 0 && r.scrub == nil || r.MaxOutputBytes < MinPGListBytes || r.MaxOutputBytes > limit {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	cursor := r.Cursor
 	if len(cursor) == 0 {
@@ -217,16 +217,16 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (msgr.M
 	}
 	code, payload, err := pgListPayload(r, cursor)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := boundedBytes(limit, 227, uint64(len(r.Namespace)), uint64(len(payload))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := boundedBytes(limit, 232, uint64(r.MaxOutputBytes)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := DecodePGCursor(cursor); err != nil && r.scrub == nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(r.ClientInc)
@@ -258,7 +258,7 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (msgr.M
 	id.U64(0)
 	id.U32(0)
 	e.Struct(2, 2, id.Data)
-	return msgr.MessageData{Type: RequestMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
+	return message.Message{Type: RequestMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
 }
 
 func ValidatePGListReply(r PGListRequest, reply Reply, redirect bool) error {

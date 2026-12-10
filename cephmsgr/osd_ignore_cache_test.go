@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -156,15 +157,15 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 								if frame.Tag != msgr.Message {
 									continue
 								}
-								message, err := msgr.DecodeMessage(frame)
+								msg, err := msgr.DecodeMessage(frame)
 								if err != nil {
 									return
 								}
-								if message.Type != msgr.GetMonMap().Type {
+								if msg.Type != msgr.GetMonMap().Type {
 									continue
 								}
-								mapReply := msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: clienttest.MonMap(20, [16]byte{1})}
-								if err := w.Write(mapReply.Frame()); err != nil {
+								mapReply := message.Message{Type: msgr.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: clienttest.MonMap(20, [16]byte{1})}
+								if err := w.Write(msgr.MessageFrame(mapReply)); err != nil {
 									return
 								}
 							}
@@ -174,7 +175,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 				}
 				// Each OSD session identifies as the ID the test opened it with.
 				osdID := osdDials.Add(1) - 1
-				peer := &osdTestPeer{conn: server, requests: make(chan msgr.MessageData, 8), done: make(chan struct{})}
+				peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 				peers <- peer
 				go func() {
 					defer close(peer.done)

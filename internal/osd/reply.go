@@ -3,17 +3,18 @@ package osd
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // DecodeReply reads the Tentacle v6 reply selected when PGID64 is negotiated
 // without NEW_OSDOPREPLY_ENCODING. It retains raw bytes and per-operation
 // result/data metadata. Returned slices are owned by Reply.
 // A decoded redirect is returned with ErrRedirect; it is never followed.
-func DecodeReply(m msgr.MessageData, limit uint32) (Reply, error) {
+func DecodeReply(m message.Message, limit uint32) (Reply, error) {
 	var r Reply
 	if limit == 0 {
 		limit = wire.DefaultLimit

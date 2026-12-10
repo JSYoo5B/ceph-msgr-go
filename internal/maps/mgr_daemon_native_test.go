@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type mgrDaemonVector struct {
@@ -99,7 +100,7 @@ func unhexVector(t *testing.T, s string) []byte {
 
 // nativeMessage checks the envelope of a vector separately from its front:
 // the header's type, version and compat, and empty middle and data segments.
-func nativeMessage(t *testing.T, v mgrDaemonVector, typ, version, compat uint16) msgr.MessageData {
+func nativeMessage(t *testing.T, v mgrDaemonVector, typ, version, compat uint16) message.Message {
 	t.Helper()
 	header := unhexVector(t, v.Header)
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header}})
@@ -158,7 +159,7 @@ func TestMgrBeaconMatchesNativeEncoder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, got := range map[string]msgr.MessageData{"beacon-standby": standby, "beacon-active": active} {
+	for name, got := range map[string]message.Message{"beacon-standby": standby, "beacon-active": active} {
 		native := nativeMessage(t, vectors[name], msgr.MgrBeaconMessage, 11, 8)
 		if got.Type != native.Type || got.Version != native.Version || got.CompatVersion != native.CompatVersion || got.Priority != 196 || got.Middle != nil || got.Data != nil {
 			t.Fatal("Go beacon envelope differs", name, got.Version, got.CompatVersion, got.Priority)
@@ -297,14 +298,14 @@ func TestMgrDigestAndAuthMessagesMatchNativeEncodings(t *testing.T) {
 	}
 	front := unhexVector(t, vectors["auth-reply-refused"].Front)
 	for n := range len(front) {
-		if _, err := msgr.DecodeAuthReply(msgr.MessageData{Type: msgr.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: front[:n]}, wire.DefaultLimit); err == nil {
+		if _, err := msgr.DecodeAuthReply(message.Message{Type: msgr.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: front[:n]}, wire.DefaultLimit); err == nil {
 			t.Fatal("truncated auth reply accepted", n)
 		}
 	}
-	if _, err := msgr.DecodeAuthReply(msgr.MessageData{Type: msgr.AuthReplyMessage, Version: 2, CompatVersion: 2, Front: front}, wire.DefaultLimit); !errors.Is(err, wire.ErrVersion) {
+	if _, err := msgr.DecodeAuthReply(message.Message{Type: msgr.AuthReplyMessage, Version: 2, CompatVersion: 2, Front: front}, wire.DefaultLimit); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal("future auth reply compat accepted", err)
 	}
-	if _, err := msgr.DecodeAuthReply(msgr.MessageData{Type: msgr.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+40)); !errors.Is(err, wire.ErrLimit) {
+	if _, err := msgr.DecodeAuthReply(message.Message{Type: msgr.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: front}, uint32(len(front)+40)); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("auth reply limit ignores the header", err)
 	}
 }

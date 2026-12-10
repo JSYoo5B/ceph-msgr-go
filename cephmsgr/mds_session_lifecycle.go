@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
@@ -31,7 +32,7 @@ func (m *MDSConnection) OpenSession(ctx context.Context, options MDSSessionOptio
 	if uint64(len(request.Front))+41 > uint64(c.options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: MDS session metadata exceeds frame limit: %w", ErrLimitExceeded)
 	}
-	return m.beginSession(ctx, options, []msgr.MessageData{request}, 0, nil)
+	return m.beginSession(ctx, options, []message.Message{request}, 0, nil)
 }
 
 func validateSessionOptions(options *MDSSessionOptions) error {
@@ -49,7 +50,7 @@ func validateSessionOptions(options *MDSSessionOptions) error {
 
 // beginSession admits one session on m, queues its opening messages
 // (REQUEST_OPEN, or the MClientReconnect sequence) and waits for OPEN.
-func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOptions, messages []msgr.MessageData, reconnectFrom uint64, prepare func(*MDSSession) error) (*MDSSession, error) {
+func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOptions, messages []message.Message, reconnectFrom uint64, prepare func(*MDSSession) error) (*MDSSession, error) {
 	c := m.client
 	c.core.Mu.Lock()
 	if c.core.Closed || m.closed || m.ctx.Err() != nil {

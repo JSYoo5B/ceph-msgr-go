@@ -2,9 +2,10 @@ package msgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MOSDPing 5/4 (ceph/ceph/blob/v20.2.4/src/messages/MOSDPing.h): fsid,
@@ -76,13 +77,13 @@ func decodeSpan(d *wire.Decoder) Span {
 // EncodeOSDPing builds MOSDPing 5/4. A message whose front, padding included,
 // with the 41-byte message header exceeds limit is refused before any
 // allocation of the padding.
-func EncodeOSDPing(p OSDPing, limit uint32) (MessageData, error) {
+func EncodeOSDPing(p OSDPing, limit uint32) (message.Message, error) {
 	size := uint64(osdPingPrefix) + 4 + 4 + 8 + 8 + 1 + uint64(p.Padding)
 	if p.DeltaUB != nil {
 		size += 8
 	}
 	if 41+size > uint64(limit) {
-		return MessageData{}, fmt.Errorf("%w: ping of %d bytes: %w", ErrOSDControlContent, size, wire.ErrLimit)
+		return message.Message{}, fmt.Errorf("%w: ping of %d bytes: %w", ErrOSDControlContent, size, wire.ErrLimit)
 	}
 	e := wire.Encoder{Data: make([]byte, 0, size)}
 	e.Raw(p.FSID[:])
@@ -98,12 +99,12 @@ func EncodeOSDPing(p OSDPing, limit uint32) (MessageData, error) {
 		encodeSpan(&e, *p.DeltaUB)
 	}
 	e.Data = e.Data[:len(e.Data)+int(p.Padding)]
-	return MessageData{Type: OSDPingMessage, Version: 5, CompatVersion: 4, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: OSDPingMessage, Version: 5, CompatVersion: 4, Priority: 127, Front: e.Data}, nil
 }
 
 // DecodeOSDPing reads MOSDPing 5/4. The padding must be present in full and
 // nothing may follow it; its bytes are not interpreted.
-func DecodeOSDPing(m MessageData, limit uint32) (p OSDPing, err error) {
+func DecodeOSDPing(m message.Message, limit uint32) (p OSDPing, err error) {
 	defer wrapDecode("heartbeat ping", &err)
 	d, err := exactDecoder(m, OSDPingMessage, 5, 4, limit)
 	if err != nil {

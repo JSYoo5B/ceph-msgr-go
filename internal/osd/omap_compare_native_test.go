@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Assertions are deliberately unsorted. The native wrapper received the same
@@ -38,7 +39,7 @@ func TestOmapCompareRequestMatchesFreshNativeEncoder(t *testing.T) {
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
 	native := xattrNativeMessage(t, "omap-cmp-native-request-v6-all")
-	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 253 || len(native.Data) != 76 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 253 || len(native.Data) != 76 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatalf("Go OMAP comparison request differs from fresh native encoding\nGo     front %x\nnative front %x\nGo     data %x\nnative data %x", m.Front, native.Front, m.Data, native.Data)
 	}
 }

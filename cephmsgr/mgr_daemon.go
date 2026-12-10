@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -16,7 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MGR daemon-role MON control channel (protocol stage 3, SPEC.md "Protocol
@@ -589,7 +590,7 @@ type daemonRole interface {
 	// takes every message other than MonMap and MAuth replies in arrival
 	// order. deliver runs on the session's reader; an error ends the
 	// session, a *mgrDaemonTerminal the daemon.
-	monitorInbound(h *mgrDaemonSession, transport *session.Transport) (queue any, deliver func(msgr.MessageData) error)
+	monitorInbound(h *mgrDaemonSession, transport *session.Transport) (queue any, deliver func(message.Message) error)
 }
 
 // adopt registers s, a session a daemon role opened besides its MON session
@@ -726,7 +727,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	// role's MDSMonitorSession.SendCommand); the daemon issues no requests,
 	// so every message, MON command replies included, reaches handle.
 	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: d.daemonRole != nil}
-	s = session.New(transport, config, func(m msgr.MessageData) error { return handler.handle(m) }, func(err error) {
+	s = session.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
 		if d.hooks != nil && d.hooks.beforeSessionClosed != nil {
 			d.hooks.beforeSessionClosed(handler.generation)
 		}
@@ -917,7 +918,7 @@ func (d *MgrDaemon) supervise() {
 // none of that kind is outstanding, each at most once a second.
 func (d *MgrDaemon) maintain(s *session.Session) {
 	now := time.Now()
-	var messages []msgr.MessageData
+	var messages []message.Message
 	d.mu.Lock()
 	if !d.ownsLocked(s) || !d.monReady {
 		d.mu.Unlock()
@@ -980,7 +981,7 @@ type mgrDaemonSession struct {
 	released   bool // The session was published; guarded by daemon.mu.
 	buffered   *maps.Mgr
 	// deliver takes a daemon role's messages (daemonRole.monitorInbound).
-	deliver func(msgr.MessageData) error
+	deliver func(message.Message) error
 }
 
 // release delivers a MgrMap that arrived before admission. daemon.mu held.
@@ -993,7 +994,7 @@ func (h *mgrDaemonSession) release() {
 	}
 }
 
-func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
+func (h *mgrDaemonSession) handle(m message.Message) error {
 	d := h.daemon
 	if h.deliver != nil && m.Type != msgr.MonMapMessage && m.Type != msgr.AuthReplyMessage {
 		return h.deliver(m)
@@ -1108,7 +1109,7 @@ func (d *MgrDaemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
 	return nil
 }
 
-func (h *mgrDaemonSession) authReply(m msgr.MessageData) error {
+func (h *mgrDaemonSession) authReply(m message.Message) error {
 	d := h.daemon
 	reply, err := msgr.DecodeAuthReply(m, d.options.MaxFrameSize)
 	if err != nil {

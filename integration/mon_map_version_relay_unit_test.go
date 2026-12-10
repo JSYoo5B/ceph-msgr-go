@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type fragmentedRelayWriter struct{ io.Writer }
@@ -22,12 +23,12 @@ func (w fragmentedRelayWriter) Write(p []byte) (int, error) {
 	return w.Writer.Write(p)
 }
 
-func versionRelayReply(tid, handle uint64) msgr.MessageData {
+func versionRelayReply(tid, handle uint64) message.Message {
 	e := wire.Encoder{}
 	e.U64(handle)
 	e.U64(71)
 	e.U64(65)
-	return msgr.MessageData{Type: msgr.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
+	return message.Message{Type: msgr.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
 }
 
 func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
@@ -70,11 +71,11 @@ func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 		}
 		var expected bytes.Buffer
 		expected.Write(banner.Encode())
-		if err := msgr.NewWriter(&expected, mapVersionRelayLimit).Write(request.Frame()); err != nil || !bytes.Equal(received.Bytes(), expected.Bytes()) {
+		if err := msgr.NewWriter(&expected, mapVersionRelayLimit).Write(msgr.MessageFrame(request)); err != nil || !bytes.Equal(received.Bytes(), expected.Bytes()) {
 			server <- errors.New("outgoing transcript bytes changed")
 			return
 		}
-		frames := []msgr.Frame{wrongTID.Frame(), wrongHandle.Frame(), versionRelayReply(37, 41).Frame(), keepalive}
+		frames := []msgr.Frame{msgr.MessageFrame(wrongTID), msgr.MessageFrame(wrongHandle), msgr.MessageFrame(versionRelayReply(37, 41)), keepalive}
 		for _, frame := range frames {
 			if err := msgr.NewWriter(writer, mapVersionRelayLimit).Write(frame); err != nil {
 				server <- err
@@ -90,11 +91,11 @@ func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 	if _, err := msgr.ReadBanner(conn, banner); err != nil {
 		t.Fatal(err)
 	}
-	if err := msgr.NewWriter(clientWriter, mapVersionRelayLimit).Write(request.Frame()); err != nil {
+	if err := msgr.NewWriter(clientWriter, mapVersionRelayLimit).Write(msgr.MessageFrame(request)); err != nil {
 		t.Fatal(err)
 	}
 	reader := msgr.NewReader(conn, mapVersionRelayLimit)
-	for _, expected := range []msgr.Frame{wrongTID.Frame(), wrongHandle.Frame(), keepalive} {
+	for _, expected := range []msgr.Frame{msgr.MessageFrame(wrongTID), msgr.MessageFrame(wrongHandle), keepalive} {
 		frame, err := reader.Read()
 		if err != nil {
 			t.Fatal(err)
@@ -165,7 +166,7 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 				server <- err
 				return
 			}
-			server <- msgr.NewWriter(peer, mapVersionRelayLimit).Write(versionRelayReply(tc.tid, tc.handle).Frame())
+			server <- msgr.NewWriter(peer, mapVersionRelayLimit).Write(msgr.MessageFrame(versionRelayReply(tc.tid, tc.handle)))
 		}()
 		if err := msgr.WriteFull(conn, banner.Encode()); err != nil {
 			t.Fatal(err)
@@ -173,7 +174,7 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 		if _, err := msgr.ReadBanner(conn, banner); err != nil {
 			t.Fatal(err)
 		}
-		if err := msgr.NewWriter(conn, mapVersionRelayLimit).Write(request.Frame()); err != nil {
+		if err := msgr.NewWriter(conn, mapVersionRelayLimit).Write(msgr.MessageFrame(request)); err != nil {
 			t.Fatal(err)
 		}
 		frame, err := msgr.NewReader(conn, mapVersionRelayLimit).Read()
@@ -206,12 +207,12 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T) {
 	relay := newMapVersionRelay()
 	banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}
-	tell := func(tid, sequence uint64) msgr.MessageData {
+	tell := func(tid, sequence uint64) message.Message {
 		m := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"mon_status"}`}, nil)
 		m.Transaction, m.Sequence = tid, sequence
 		return m
 	}
-	exchange := func(arm bool, outgoing []msgr.MessageData, answered []uint64) uint64 {
+	exchange := func(arm bool, outgoing []message.Message, answered []uint64) uint64 {
 		t.Helper()
 		local, peer := net.Pipe()
 		defer local.Close()
@@ -241,8 +242,8 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 				}
 			}
 			for _, tid := range answered {
-				reply := msgr.MessageData{Type: msgr.TellCommandReplyMessage, Transaction: tid, Sequence: tid, Version: 1, Front: make([]byte, 8)}
-				if err := msgr.NewWriter(peer, mapVersionRelayLimit).Write(reply.Frame()); err != nil {
+				reply := message.Message{Type: msgr.TellCommandReplyMessage, Transaction: tid, Sequence: tid, Version: 1, Front: make([]byte, 8)}
+				if err := msgr.NewWriter(peer, mapVersionRelayLimit).Write(msgr.MessageFrame(reply)); err != nil {
 					server <- err
 					return
 				}
@@ -256,7 +257,7 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 			t.Fatal(err)
 		}
 		for _, m := range outgoing {
-			if err := msgr.NewWriter(conn, mapVersionRelayLimit).Write(m.Frame()); err != nil {
+			if err := msgr.NewWriter(conn, mapVersionRelayLimit).Write(msgr.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -277,7 +278,7 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 	}
 	request := msgr.MonGetVersion(7, "osdmap")
 	request.Transaction, request.Sequence = 3, 3
-	first := exchange(true, []msgr.MessageData{tell(1, 1), tell(2, 2), request, tell(4, 4), tell(5, 5)}, []uint64{1, 5, 9})
+	first := exchange(true, []message.Message{tell(1, 1), tell(2, 2), request, tell(4, 4), tell(5, 5)}, []uint64{1, 5, 9})
 	var sent mapVersionRequest
 	select {
 	case sent = <-relay.sent:
@@ -287,7 +288,7 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 	if sent.Connection != first || sent.TID != 3 || sent.Sequence != 3 || sent.Handle != 7 {
 		t.Fatal("sent receipt identity", sent)
 	}
-	second := exchange(false, []msgr.MessageData{tell(4, 6)}, []uint64{4})
+	second := exchange(false, []message.Message{tell(4, 6)}, []uint64{4})
 	qualifies := func(x mapVersionTell) bool {
 		return x.Connection == sent.Connection && x.Sequence > sent.Sequence && x.Answered
 	}

@@ -1,16 +1,17 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func moduleStateMap(active maps.Mgr, epoch uint32, standbys []StandbyManager, enabled []string, available []ManagerModule) msgr.MessageData {
+func moduleStateMap(active maps.Mgr, epoch uint32, standbys []StandbyManager, enabled []string, available []ManagerModule) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, standbys)
 	e := wire.Encoder{}
 	// Replace the helper's three empty collections inside its 6-byte envelope.
@@ -36,7 +37,7 @@ func moduleStateMap(active maps.Mgr, epoch uint32, standbys []StandbyManager, en
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {

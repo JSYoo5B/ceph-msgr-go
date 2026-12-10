@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func publicLimitCorruptReply(reply *msgr.MessageData, mode string, limit uint32) {
+func publicLimitCorruptReply(reply *message.Message, mode string, limit uint32) {
 	switch mode {
 	case "frame":
 		// The secure peer can write this valid frame, but its logical header,
@@ -70,7 +71,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 			t.Run(routeName+"/"+mode, func(t *testing.T) {
 				var corrupt atomic.Bool
 				corrupt.Store(true)
-				f := newTellFixture(t, [16]byte{1}, func(reply *msgr.MessageData) {
+				f := newTellFixture(t, [16]byte{1}, func(reply *message.Message) {
 					if corrupt.Swap(false) {
 						publicLimitCorruptReply(reply, mode, limit)
 					}
@@ -135,7 +136,7 @@ func TestPublicNamedReplyLimitsPreservePrimaryAndDoNotReplay(t *testing.T) {
 			f := namedTestFixtureFor(t, namedTestAddressB(), func(options *Options, _ []namedTestMember) {
 				options.MaxFrameSize = limit
 			}, func(peer *namedTestPeer) {
-				peer.reply = func(reply *msgr.MessageData) {
+				peer.reply = func(reply *message.Message) {
 					if corrupt.Swap(false) {
 						publicLimitCorruptReply(reply, mode, limit)
 					}

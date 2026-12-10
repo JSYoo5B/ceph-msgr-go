@@ -2,10 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestMutationRequestMatchesIndependentNativeDecoderInput compares the
@@ -55,7 +55,7 @@ func TestDecodeIndependentNativeMutationReplyInputs(t *testing.T) {
 		{"mutation-reply-v6-zero-as-truncate", 0, []uint16{Truncate}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := msgr.MessageData{Type: ReplyMessage, Version: 6, CompatVersion: 2,
+			m := message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2,
 				Front: oracleBytes(t, tc.name+".front"), Data: oracleBytes(t, tc.name+".data")}
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if err != nil {

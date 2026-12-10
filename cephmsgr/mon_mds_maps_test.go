@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
 	"os"
@@ -22,7 +23,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type monMDSMapsTestSubscription struct {
@@ -37,8 +38,8 @@ type monMDSMapsTestPeer struct {
 	conn          net.Conn
 	sends         chan logTestSend
 	subscriptions chan monMDSMapsTestSubscription
-	commands      chan msgr.MessageData
-	requests      chan msgr.MessageData
+	commands      chan message.Message
+	requests      chan message.Message
 	done          chan struct{}
 	errors        chan error
 }
@@ -77,14 +78,14 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	}()
 	defer func() { close(abort); p.conn.Close(); <-drained }()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	if early {
 		// A recovering candidate has not established cluster/release identity.
-		if send(msgr.MessageData{Type: mds.MDSMapMessageType, Version: 2, CompatVersion: 1, Front: []byte{0}}) != nil {
+		if send(message.Message{Type: mds.MDSMapMessageType, Version: 2, CompatVersion: 1, Front: []byte{0}}) != nil {
 			return
 		}
 	}
@@ -93,7 +94,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	// setup-context release then legitimately drops that unnecessary request.
 	admitted := false
 	admit := func() error {
-		for _, message := range []msgr.MessageData{
+		for _, message := range []message.Message{
 			{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 			{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
@@ -183,14 +184,14 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(msgr.MessageData{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}
 	}
 }
 
-func (p *monMDSMapsTestPeer) send(t *testing.T, ctx context.Context, m msgr.MessageData) {
+func (p *monMDSMapsTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
 	request := logTestSend{message: m, result: make(chan error, 1)}
 	select {
@@ -244,7 +245,7 @@ func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &monMDSMapsTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan monMDSMapsTestSubscription, 8), commands: make(chan msgr.MessageData, 128), requests: make(chan msgr.MessageData, 128), done: make(chan struct{}), errors: make(chan error, 8)}
+		p := &monMDSMapsTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan monMDSMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
 		early := index != 0
@@ -299,7 +300,7 @@ func monMDSMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 }
 
 // Native fixture data is copied before epoch/cluster edits for synthetic tests.
-func mdsMapsTestMessage(t *testing.T, isMDS bool, epoch uint32) msgr.MessageData {
+func mdsMapsTestMessage(t *testing.T, isMDS bool, epoch uint32) message.Message {
 	t.Helper()
 	name := "fsmap-multi"
 	typ, version, compat := uint16(mds.FSMapUserMessage), uint16(1), uint16(1)
@@ -323,7 +324,7 @@ func mdsMapsTestMessage(t *testing.T, isMDS bool, epoch uint32) msgr.MessageData
 		binary.LittleEndian.PutUint32(front[:4], epoch)
 		binary.LittleEndian.PutUint32(front[10:14], epoch)
 	}
-	return msgr.MessageData{Type: typ, Version: version, CompatVersion: compat, Front: front}
+	return message.Message{Type: typ, Version: version, CompatVersion: compat, Front: front}
 }
 
 func TestMonMDSMapsStreamsBindExplicitIDAndPreserveRaw(t *testing.T) {

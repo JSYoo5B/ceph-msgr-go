@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Current Tentacle comparison operands are caller-left. STRING compares raw

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Rotating service secrets of a daemon principal.

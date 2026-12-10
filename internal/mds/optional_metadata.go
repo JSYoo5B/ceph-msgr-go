@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently written from pinned Ceph v20.2.4 commit

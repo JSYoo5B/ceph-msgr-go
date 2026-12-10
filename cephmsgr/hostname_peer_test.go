@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
@@ -10,26 +11,26 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Authentication and maps reuse the established synthetic fixture. Requests
-// remain raw MessageData so hostname observation does not use its builders.
+// remain raw message.Message values so hostname observation does not use its builders.
 type hostnameTestPeer struct {
 	conn     net.Conn
-	requests chan msgr.MessageData
+	requests chan message.Message
 	done     chan struct{}
 	mu       sync.Mutex
 	writer   *msgr.Writer
 	sequence uint64
 }
 
-func (p *hostnameTestPeer) send(message msgr.MessageData) error {
+func (p *hostnameTestPeer) send(message message.Message) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sequence++
 	message.Sequence, message.Priority = p.sequence, 127
-	return p.writer.Write(message.Frame())
+	return p.writer.Write(msgr.MessageFrame(message))
 }
 
 func (p *hostnameTestPeer) serve() {
@@ -40,7 +41,7 @@ func (p *hostnameTestPeer) serve() {
 		return
 	}
 	p.writer = writer
-	for _, message := range []msgr.MessageData{
+	for _, message := range []message.Message{
 		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
@@ -56,12 +57,12 @@ func (p *hostnameTestPeer) serve() {
 		if frame.Tag != msgr.Message {
 			continue
 		}
-		message, err := msgr.DecodeMessage(frame)
+		msg, err := msgr.DecodeMessage(frame)
 		if err != nil {
 			return
 		}
-		p.requests <- message
-		if message.Type != msgr.MonCommandMessage {
+		p.requests <- msg
+		if msg.Type != msgr.MonCommandMessage {
 			continue
 		}
 		front := wire.Encoder{}
@@ -69,7 +70,7 @@ func (p *hostnameTestPeer) serve() {
 		front.U32(0)
 		front.String("log-side status")
 		front.U32(0)
-		if p.send(msgr.MessageData{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: message.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
+		if p.send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
 			return
 		}
 	}
@@ -91,7 +92,7 @@ func hostnameTestFixture(t *testing.T, hostname string) (*Client, context.Contex
 		}
 		client, server := net.Pipe()
 		server.SetDeadline(deadline)
-		peer := &hostnameTestPeer{conn: server, requests: make(chan msgr.MessageData, 32), done: make(chan struct{})}
+		peer := &hostnameTestPeer{conn: server, requests: make(chan message.Message, 32), done: make(chan struct{})}
 		mu.Lock()
 		all = append(all, peer)
 		mu.Unlock()

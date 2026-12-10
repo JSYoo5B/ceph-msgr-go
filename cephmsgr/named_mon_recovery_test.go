@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net/netip"
 	"reflect"
@@ -15,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestNamedMonitorExactNameAndUnusableAddressesDoNotFallback(t *testing.T) {
@@ -194,7 +195,7 @@ func TestNamedMonitorMalformedRepliesPreserveRawOutputWithoutReplay(t *testing.T
 	for _, mode := range []string{"truncated", "compatibility"} {
 		t.Run(mode, func(t *testing.T) {
 			f := namedTestFixtureFor(t, namedTestAddressB(), nil, func(p *namedTestPeer) {
-				p.reply = func(reply *msgr.MessageData) {
+				p.reply = func(reply *message.Message) {
 					if mode == "truncated" {
 						reply.Front = reply.Front[:len(reply.Front)-1]
 					} else {
@@ -299,8 +300,8 @@ func TestNamedMonitorUnrelatedLateReplyCannotCompletePendingTell(t *testing.T) {
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "actual reply")
 	// An independently encoded late/unrelated TID arrives first. It must not
 	// establish this command's outcome; a following matching reply owns it.
-	p.send(t, f.ctx, msgr.MessageData{Type: 98, Version: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
-	p.send(t, f.ctx, msgr.MessageData{Type: 98, Version: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
+	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction + 17, Front: front, Data: []byte("unrelated")})
+	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction, Front: front, Data: []byte{0, 255, 1}})
 	select {
 	case got := <-completed:
 		if got.err != nil || got.result.Code != 0 || got.result.Message != "actual reply" || !bytes.Equal(got.result.Data, []byte{0, 255, 1}) {
@@ -342,7 +343,7 @@ func TestNamedMonitorReplyWaitOutlivesEndpointSetupDeadline(t *testing.T) {
 	case <-delay.Done():
 	}
 	front := namedTestString(binary.LittleEndian.AppendUint32(nil, 0), "long reply")
-	p.send(t, f.ctx, msgr.MessageData{Type: 98, Version: 1, Transaction: request.Transaction, Front: front})
+	p.send(t, f.ctx, message.Message{Type: 98, Version: 1, Transaction: request.Transaction, Front: front})
 	if err := admissionResult(t, f.ctx, finished); err != nil {
 		t.Fatal("live caller could not wait past setup timeout", err)
 	}

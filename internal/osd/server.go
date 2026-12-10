@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The accepting OSD's side of the client operation envelopes
@@ -160,7 +161,7 @@ func decodeOTEL(d *wire.Decoder, raw []byte) []byte {
 // and 8 to one without it (MOSDOp::encode_payload); every older version
 // is refused with ErrRequestVersion. The data segment must hold exactly the
 // operations' payloads.
-func DecodeServerRequest(m msgr.MessageData, limit uint32) (ServerRequest, error) {
+func DecodeServerRequest(m message.Message, limit uint32) (ServerRequest, error) {
 	var r ServerRequest
 	if limit == 0 {
 		limit = wire.DefaultLimit
@@ -322,17 +323,17 @@ func encodeRedirect(e *wire.Encoder, r Redirect) {
 // transaction is the request's header TID, which a stock Objecter uses to
 // find the operation (Objecter::handle_osd_op_reply). The operations'
 // output is the data segment, in operation order.
-func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if r.PG.Pool > math.MaxInt64 || len(r.Operations) > math.MaxUint16 || r.RetryAttempt < -1 {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	var redirectSize uint64
 	if r.Redirect != nil {
 		if r.Redirect.Empty() || r.Redirect.Locator.Hash < -1 || r.Redirect.Locator.Hash >= 0 && r.Redirect.Locator.Key != "" {
-			return msgr.MessageData{}, ErrRequest
+			return message.Message{}, ErrRequest
 		}
 		redirectSize = redirectWireSize(*r.Redirect)
 	}
@@ -344,10 +345,10 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (msgr.Me
 	// segment) is counted against limit before any buffer is built.
 	front, err := boundedBytes(limit, serverReplyFixedFront, uint64(len(r.Object)), uint64(len(r.Operations))*ReplyOperationWireSize, redirectSize)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := boundedBytes(limit, messageHeaderSize, front, output); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	var redirect wire.Encoder
 	if r.Redirect != nil {
@@ -381,7 +382,7 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (msgr.Me
 	for _, v := range r.Trace {
 		e.U64(v)
 	}
-	return msgr.MessageData{Transaction: transaction, Type: ReplyMessage, Version: 8, CompatVersion: 2, Priority: 127, Front: e.Data, Data: data}, nil
+	return message.Message{Transaction: transaction, Type: ReplyMessage, Version: 8, CompatVersion: 2, Priority: 127, Front: e.Data, Data: data}, nil
 }
 
 // WatchNotifyEvent is the content of an MWatchNotify an OSD sends
@@ -410,7 +411,7 @@ const watchNotifyFixedFront = 1 + 1 + 8 + 8 + 8 + 4 + 4 + 8
 // (ordered by global ID, then cookie, as the stock OSD's map keeps them)
 // and missed watchers are its data segment (Notify::maybe_complete_notify);
 // the other opcodes carry none.
-func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (msgr.MessageData, error) {
+func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -418,29 +419,29 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (msgr.MessageData, erro
 	switch n.Opcode {
 	case WatchEventNotify, WatchEventDisconnect:
 		if len(n.Replies) != 0 || len(n.Missed) != 0 {
-			return msgr.MessageData{}, ErrOperation
+			return message.Message{}, ErrOperation
 		}
 	case WatchEventComplete:
 		if len(n.Payload) != 0 || len(n.Replies) > 65536 || len(n.Missed) > 65536 {
-			return msgr.MessageData{}, ErrOperation
+			return message.Message{}, ErrOperation
 		}
 		data.U32(uint32(len(n.Replies)))
 		for i, r := range n.Replies {
 			if i > 0 {
 				p := n.Replies[i-1]
 				if r.GlobalID < p.GlobalID || r.GlobalID == p.GlobalID && r.Cookie <= p.Cookie {
-					return msgr.MessageData{}, ErrOperation
+					return message.Message{}, ErrOperation
 				}
 			}
 			if _, err := boundedBytes(limit, uint64(len(data.Data)), NotifyReplyWireSize, uint64(len(r.Data))); err != nil {
-				return msgr.MessageData{}, err
+				return message.Message{}, err
 			}
 			data.U64(r.GlobalID)
 			data.U64(r.Cookie)
 			data.Bytes(r.Data)
 		}
 		if _, err := boundedBytes(limit, uint64(len(data.Data)), 4, NotifyIdentityWireSize*uint64(len(n.Missed))); err != nil {
-			return msgr.MessageData{}, err
+			return message.Message{}, err
 		}
 		data.U32(uint32(len(n.Missed)))
 		for _, m := range n.Missed {
@@ -448,10 +449,10 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (msgr.MessageData, erro
 			data.U64(m.Cookie)
 		}
 	default:
-		return msgr.MessageData{}, ErrOperation
+		return message.Message{}, ErrOperation
 	}
 	if _, err := boundedBytes(limit, messageHeaderSize+watchNotifyFixedFront, uint64(len(n.Payload)), uint64(len(data.Data))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U8(1)
@@ -462,5 +463,5 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (msgr.MessageData, erro
 	e.Bytes(n.Payload)
 	e.U32(uint32(n.ReturnCode))
 	e.U64(n.NotifierGlobalID)
-	return msgr.MessageData{Type: WatchNotifyMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: data.Data}, nil
+	return message.Message{Type: WatchNotifyMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: data.Data}, nil
 }

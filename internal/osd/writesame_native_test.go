@@ -2,7 +2,8 @@ package osd
 
 import (
 	"bytes"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestWriteSameMatchesFreshNativeVectors(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "writesame-native-request-v6-all")
-	if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+	if !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("WRITESAME header/front/pattern bytes differ from fresh native objects")
 	}
 	for _, kind := range []string{"success", "refused", "failok", "zero"} {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"os"
 	"path/filepath"
@@ -191,7 +192,7 @@ type monOutcomeConn struct {
 
 func (c *monOutcomeConn) Write(p []byte) (int, error) {
 	framed := len(p) >= 32 && p[0] == byte(msgr.Message) && msgr.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32])
-	var message msgr.MessageData
+	var message message.Message
 	var parseErr error
 	var remaining int
 	if framed {

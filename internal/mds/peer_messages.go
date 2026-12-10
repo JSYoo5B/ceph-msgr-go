@@ -5,10 +5,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MDS daemon-role inter-rank messages (part 2 of the internal/mdsrole
@@ -237,7 +238,7 @@ type Backpointer struct {
 
 // peerFront checks a received peer message's envelope and returns a decoder
 // over an owned copy of its front.
-func peerFront(m msgr.MessageData, typ uint16, limit uint32) (*wire.Decoder, []byte, error) {
+func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -277,15 +278,15 @@ func peerWithinSize(limit uint32, size uint64) error {
 }
 
 // peerMessage frames an encoded front with typ's pinned header.
-func peerMessage(typ uint16, tid uint64, front []byte, limit uint32) (msgr.MessageData, error) {
+func peerMessage(typ uint16, tid uint64, front []byte, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(front))+41 > uint64(limit) {
-		return msgr.MessageData{}, fmt.Errorf("%w: %w", ErrPeerMessageContent, wire.ErrLimit)
+		return message.Message{}, fmt.Errorf("%w: %w", ErrPeerMessageContent, wire.ErrLimit)
 	}
 	h := peerHeaders[typ]
-	return msgr.MessageData{Type: typ, Transaction: tid, Version: h[0], CompatVersion: h[1], Priority: peerPriority, Front: front}, nil
+	return message.Message{Type: typ, Transaction: tid, Version: h[0], CompatVersion: h[1], Priority: peerPriority, Front: front}, nil
 }
 
 func contentError(format string, args ...any) error {
@@ -633,7 +634,7 @@ type PeerMessage struct {
 	GatherCaps           *GatherCaps
 }
 
-func decodeInto[T any](dst **T, decode func(msgr.MessageData, uint32) (T, error), m msgr.MessageData, limit uint32) error {
+func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error), m message.Message, limit uint32) error {
 	v, err := decode(m, limit)
 	if err != nil {
 		return err
@@ -646,7 +647,7 @@ func decodeInto[T any](dst **T, decode func(msgr.MessageData, uint32) (T, error)
 // port messages above; known=false (and no error) for any other type, which
 // the caller delivers raw. MMDSMap is not part of this inventory: it is
 // decoded by DecodeMDSMapMessage.
-func DecodePeerMessage(m msgr.MessageData, limit uint32) (p PeerMessage, known bool, err error) {
+func DecodePeerMessage(m message.Message, limit uint32) (p PeerMessage, known bool, err error) {
 	switch m.Type {
 	case ResolveMessage:
 		err = decodeInto(&p.Resolve, DecodeResolve, m, limit)
@@ -718,54 +719,54 @@ func DecodePeerMessage(m msgr.MessageData, limit uint32) (p PeerMessage, known b
 // EncodePeerMessage encodes the one set field of p with its message's
 // encoder; a PeerMessage with no field or more than one set is refused with
 // ErrPeerMessageContent.
-func EncodePeerMessage(p PeerMessage, limit uint32) (msgr.MessageData, error) {
-	var set []func() (msgr.MessageData, error)
-	add := func(present bool, encode func() (msgr.MessageData, error)) {
+func EncodePeerMessage(p PeerMessage, limit uint32) (message.Message, error) {
+	var set []func() (message.Message, error)
+	add := func(present bool, encode func() (message.Message, error)) {
 		if present {
 			set = append(set, encode)
 		}
 	}
-	add(p.Resolve != nil, func() (msgr.MessageData, error) { return EncodeResolve(*p.Resolve, limit) })
-	add(p.ResolveAck != nil, func() (msgr.MessageData, error) { return EncodeResolveAck(*p.ResolveAck, limit) })
-	add(p.CacheRejoin != nil, func() (msgr.MessageData, error) { return EncodeCacheRejoin(*p.CacheRejoin, limit) })
-	add(p.Discover != nil, func() (msgr.MessageData, error) { return EncodeDiscover(*p.Discover, limit) })
-	add(p.DiscoverReply != nil, func() (msgr.MessageData, error) { return EncodeDiscoverReply(*p.DiscoverReply, limit) })
-	add(p.DirUpdate != nil, func() (msgr.MessageData, error) { return EncodeDirUpdate(*p.DirUpdate, limit) })
-	add(p.CacheExpire != nil, func() (msgr.MessageData, error) { return EncodeCacheExpire(*p.CacheExpire, limit) })
-	add(p.DentryUnlink != nil, func() (msgr.MessageData, error) { return EncodeDentryUnlink(*p.DentryUnlink, limit) })
-	add(p.DentryLink != nil, func() (msgr.MessageData, error) { return EncodeDentryLink(*p.DentryLink, limit) })
-	add(p.FragmentNotify != nil, func() (msgr.MessageData, error) { return EncodeFragmentNotify(*p.FragmentNotify, limit) })
-	add(p.FragmentNotifyAck != nil, func() (msgr.MessageData, error) {
+	add(p.Resolve != nil, func() (message.Message, error) { return EncodeResolve(*p.Resolve, limit) })
+	add(p.ResolveAck != nil, func() (message.Message, error) { return EncodeResolveAck(*p.ResolveAck, limit) })
+	add(p.CacheRejoin != nil, func() (message.Message, error) { return EncodeCacheRejoin(*p.CacheRejoin, limit) })
+	add(p.Discover != nil, func() (message.Message, error) { return EncodeDiscover(*p.Discover, limit) })
+	add(p.DiscoverReply != nil, func() (message.Message, error) { return EncodeDiscoverReply(*p.DiscoverReply, limit) })
+	add(p.DirUpdate != nil, func() (message.Message, error) { return EncodeDirUpdate(*p.DirUpdate, limit) })
+	add(p.CacheExpire != nil, func() (message.Message, error) { return EncodeCacheExpire(*p.CacheExpire, limit) })
+	add(p.DentryUnlink != nil, func() (message.Message, error) { return EncodeDentryUnlink(*p.DentryUnlink, limit) })
+	add(p.DentryLink != nil, func() (message.Message, error) { return EncodeDentryLink(*p.DentryLink, limit) })
+	add(p.FragmentNotify != nil, func() (message.Message, error) { return EncodeFragmentNotify(*p.FragmentNotify, limit) })
+	add(p.FragmentNotifyAck != nil, func() (message.Message, error) {
 		return EncodeFragmentNotifyAck(*p.FragmentNotifyAck, limit)
 	})
-	add(p.FindIno != nil, func() (msgr.MessageData, error) { return EncodeFindIno(*p.FindIno, limit) })
-	add(p.FindInoReply != nil, func() (msgr.MessageData, error) { return EncodeFindInoReply(*p.FindInoReply, limit) })
-	add(p.OpenIno != nil, func() (msgr.MessageData, error) { return EncodeOpenIno(*p.OpenIno, limit) })
-	add(p.OpenInoReply != nil, func() (msgr.MessageData, error) { return EncodeOpenInoReply(*p.OpenInoReply, limit) })
-	add(p.SnapUpdate != nil, func() (msgr.MessageData, error) { return EncodeSnapUpdate(*p.SnapUpdate, limit) })
-	add(p.ExportDirDiscover != nil, func() (msgr.MessageData, error) {
+	add(p.FindIno != nil, func() (message.Message, error) { return EncodeFindIno(*p.FindIno, limit) })
+	add(p.FindInoReply != nil, func() (message.Message, error) { return EncodeFindInoReply(*p.FindInoReply, limit) })
+	add(p.OpenIno != nil, func() (message.Message, error) { return EncodeOpenIno(*p.OpenIno, limit) })
+	add(p.OpenInoReply != nil, func() (message.Message, error) { return EncodeOpenInoReply(*p.OpenInoReply, limit) })
+	add(p.SnapUpdate != nil, func() (message.Message, error) { return EncodeSnapUpdate(*p.SnapUpdate, limit) })
+	add(p.ExportDirDiscover != nil, func() (message.Message, error) {
 		return EncodeExportDirDiscover(*p.ExportDirDiscover, limit)
 	})
-	add(p.ExportDirDiscoverAck != nil, func() (msgr.MessageData, error) {
+	add(p.ExportDirDiscoverAck != nil, func() (message.Message, error) {
 		return EncodeExportDirDiscoverAck(*p.ExportDirDiscoverAck, limit)
 	})
-	add(p.ExportDirCancel != nil, func() (msgr.MessageData, error) { return EncodeExportDirCancel(*p.ExportDirCancel, limit) })
-	add(p.ExportDirPrep != nil, func() (msgr.MessageData, error) { return EncodeExportDirPrep(*p.ExportDirPrep, limit) })
-	add(p.ExportDirPrepAck != nil, func() (msgr.MessageData, error) {
+	add(p.ExportDirCancel != nil, func() (message.Message, error) { return EncodeExportDirCancel(*p.ExportDirCancel, limit) })
+	add(p.ExportDirPrep != nil, func() (message.Message, error) { return EncodeExportDirPrep(*p.ExportDirPrep, limit) })
+	add(p.ExportDirPrepAck != nil, func() (message.Message, error) {
 		return EncodeExportDirPrepAck(*p.ExportDirPrepAck, limit)
 	})
-	add(p.ExportDir != nil, func() (msgr.MessageData, error) { return EncodeExportDir(*p.ExportDir, limit) })
-	add(p.ExportDirAck != nil, func() (msgr.MessageData, error) { return EncodeExportDirAck(*p.ExportDirAck, limit) })
-	add(p.ExportDirNotify != nil, func() (msgr.MessageData, error) { return EncodeExportDirNotify(*p.ExportDirNotify, limit) })
-	add(p.ExportDirNotifyAck != nil, func() (msgr.MessageData, error) {
+	add(p.ExportDir != nil, func() (message.Message, error) { return EncodeExportDir(*p.ExportDir, limit) })
+	add(p.ExportDirAck != nil, func() (message.Message, error) { return EncodeExportDirAck(*p.ExportDirAck, limit) })
+	add(p.ExportDirNotify != nil, func() (message.Message, error) { return EncodeExportDirNotify(*p.ExportDirNotify, limit) })
+	add(p.ExportDirNotifyAck != nil, func() (message.Message, error) {
 		return EncodeExportDirNotifyAck(*p.ExportDirNotifyAck, limit)
 	})
-	add(p.ExportDirFinish != nil, func() (msgr.MessageData, error) { return EncodeExportDirFinish(*p.ExportDirFinish, limit) })
-	add(p.ExportCaps != nil, func() (msgr.MessageData, error) { return EncodeExportCaps(*p.ExportCaps, limit) })
-	add(p.ExportCapsAck != nil, func() (msgr.MessageData, error) { return EncodeExportCapsAck(*p.ExportCapsAck, limit) })
-	add(p.GatherCaps != nil, func() (msgr.MessageData, error) { return EncodeGatherCaps(*p.GatherCaps, limit) })
+	add(p.ExportDirFinish != nil, func() (message.Message, error) { return EncodeExportDirFinish(*p.ExportDirFinish, limit) })
+	add(p.ExportCaps != nil, func() (message.Message, error) { return EncodeExportCaps(*p.ExportCaps, limit) })
+	add(p.ExportCapsAck != nil, func() (message.Message, error) { return EncodeExportCapsAck(*p.ExportCapsAck, limit) })
+	add(p.GatherCaps != nil, func() (message.Message, error) { return EncodeGatherCaps(*p.GatherCaps, limit) })
 	if len(set) != 1 {
-		return msgr.MessageData{}, contentError("%d messages set in one PeerMessage", len(set))
+		return message.Message{}, contentError("%d messages set in one PeerMessage", len(set))
 	}
 	return set[0]()
 }
@@ -779,13 +780,13 @@ func EncodePeerMessage(p PeerMessage, limit uint32) (msgr.MessageData, error) {
 // SERVER_NAUTILUS mask, so MMDSMap::encode_payload does not re-encode it);
 // anything else is refused with ErrPeerMessageContent. DecodeMDSMapMessage
 // reads the result.
-func EncodeMDSMapMessage(fsid [16]byte, rawMap []byte, mapFSName string, limit uint32) (msgr.MessageData, error) {
+func EncodeMDSMapMessage(fsid [16]byte, rawMap []byte, mapFSName string, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, rawMap, []byte(mapFSName)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	m, err := DecodeMDSMap(rawMap, limit)
 	if err != nil {
-		return msgr.MessageData{}, contentError("MDSMap: %w", err)
+		return message.Message{}, contentError("MDSMap: %w", err)
 	}
 	e := wire.Encoder{}
 	e.Raw(fsid[:])
@@ -796,7 +797,7 @@ func EncodeMDSMapMessage(fsid [16]byte, rawMap []byte, mapFSName string, limit u
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(e.Data))+41 > uint64(limit) {
-		return msgr.MessageData{}, contentError("%w", wire.ErrLimit)
+		return message.Message{}, contentError("%w", wire.ErrLimit)
 	}
-	return msgr.MessageData{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Priority: peerPriority, Front: e.Data}, nil
+	return message.Message{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Priority: peerPriority, Front: e.Data}, nil
 }

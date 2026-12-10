@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"testing"
@@ -12,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // clientIdent is one OSD or MDS ClientIdent a synthetic peer observed.
@@ -43,7 +44,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 		globalSeq := func(s uint64) { seen.globalSeq = s; idents <- seen }
 		switch endpoint {
 		case "192.0.2.1:6805":
-			peer := &mdsTestPeer{conn: server, client: &mdsTestClientConn{Conn: clientPipe}, requests: make(chan msgr.MessageData, 8), done: make(chan struct{}), errors: make(chan error, 1), cephfs: cephfs}
+			peer := &mdsTestPeer{conn: server, client: &mdsTestClientConn{Conn: clientPipe}, requests: make(chan message.Message, 8), done: make(chan struct{}), errors: make(chan error, 1), cephfs: cephfs}
 			go func() {
 				defer server.Close()
 				r, _, err := mdsMockAuthenticate(server, clienttest.Peer{Role: 2, CephFS: cephfs, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})

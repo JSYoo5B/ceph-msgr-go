@@ -2,9 +2,10 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently written from pinned Ceph v20.2.4 commit
@@ -133,8 +134,8 @@ func decodePeer(d *wire.Decoder) CapPeer {
 
 // EncodeCaps builds the v12 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
-func EncodeCaps(c Caps, tid uint64) msgr.MessageData {
-	return msgr.MessageData{Type: ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+func EncodeCaps(c Caps, tid uint64) message.Message {
+	return message.Message{Type: ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
 }
 
 // encodeCapsFront writes the v12 MClientCaps front: the head, the export or
@@ -198,7 +199,7 @@ func encodeCapsFront(c Caps) []byte {
 // DecodeCaps decodes a v12 MClientCaps; the xattr blob must exactly fill the
 // middle segment. Older versions (connections without FLOCK/EXPORT_PEER) are
 // refused rather than silently missing fields such as the OSD epoch barrier.
-func DecodeCaps(m msgr.MessageData, limit uint32) (Caps, error) {
+func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
 	var c Caps
 	if limit == 0 {
 		limit = wire.DefaultLimit
@@ -260,9 +261,9 @@ type CapItem struct {
 }
 
 // EncodeCapRelease builds MClientCapRelease v2/compat1.
-func EncodeCapRelease(items []CapItem, osdEpochBarrier uint32) (msgr.MessageData, error) {
+func EncodeCapRelease(items []CapItem, osdEpochBarrier uint32) (message.Message, error) {
 	if len(items) > MaxCapReleaseItems {
-		return msgr.MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(len(items)))
@@ -273,11 +274,11 @@ func EncodeCapRelease(items []CapItem, osdEpochBarrier uint32) (msgr.MessageData
 		e.U32(item.IssueSeq)
 	}
 	e.U32(osdEpochBarrier)
-	return msgr.MessageData{Type: ClientCapReleaseMessage, Priority: 127, Version: 2, CompatVersion: 1, Front: e.Data}, nil
+	return message.Message{Type: ClientCapReleaseMessage, Priority: 127, Version: 2, CompatVersion: 1, Front: e.Data}, nil
 }
 
 // DecodeCapRelease decodes the exact v2 layout (vector comparison and peers).
-func DecodeCapRelease(m msgr.MessageData, limit uint32) ([]CapItem, uint32, error) {
+func DecodeCapRelease(m message.Message, limit uint32) ([]CapItem, uint32, error) {
 	raw, err := plainFront(m, ClientCapReleaseMessage, 2, 1, limit)
 	if err != nil {
 		return nil, 0, err
@@ -311,7 +312,7 @@ type Lease struct {
 }
 
 // EncodeLease builds MClientLease (header 1/1).
-func EncodeLease(l Lease) msgr.MessageData {
+func EncodeLease(l Lease) message.Message {
 	e := wire.Encoder{}
 	e.U8(l.Action)
 	e.U16(l.Mask)
@@ -321,10 +322,10 @@ func EncodeLease(l Lease) msgr.MessageData {
 	e.U32(l.Seq)
 	e.U32(l.DurationMS)
 	e.String(l.DentryName)
-	return msgr.MessageData{Type: ClientLeaseMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ClientLeaseMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
-func DecodeLease(m msgr.MessageData, limit uint32) (Lease, error) {
+func DecodeLease(m message.Message, limit uint32) (Lease, error) {
 	raw, err := plainFront(m, ClientLeaseMessage, 1, 1, limit)
 	if err != nil {
 		return Lease{}, err
@@ -346,7 +347,7 @@ type Snap struct {
 	Trace                  []byte
 }
 
-func DecodeSnap(m msgr.MessageData, limit uint32) (Snap, error) {
+func DecodeSnap(m message.Message, limit uint32) (Snap, error) {
 	raw, err := plainFront(m, ClientSnapMessage, 1, 1, limit)
 	if err != nil {
 		return Snap{}, err
@@ -374,7 +375,7 @@ type Quota struct {
 	MaxBytes, MaxFiles       int64
 }
 
-func DecodeQuota(m msgr.MessageData, limit uint32) (Quota, error) {
+func DecodeQuota(m message.Message, limit uint32) (Quota, error) {
 	raw, err := plainFront(m, ClientQuotaMessage, 1, 1, limit)
 	if err != nil {
 		return Quota{}, err

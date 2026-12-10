@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -215,7 +216,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
 		var s *session.Session
-		s = session.New(tr, config, func(m msgr.MessageData) error {
+		s = session.New(tr, config, func(m message.Message) error {
 			if m.Type == msgr.OSDMapMessage {
 				return o.handleMap(s, m)
 			}

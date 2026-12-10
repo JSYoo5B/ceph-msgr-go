@@ -5,11 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestMgrServiceNativeVectors compares the eight vectors of
@@ -118,17 +119,19 @@ func TestMgrServiceNativeVectors(t *testing.T) {
 	updated := map[string]string{"zone": "b", "binary": binary}
 	type shape struct {
 		typ, version uint16
-		encode       func() (MessageData, error)
+		encode       func() (message.Message, error)
 	}
 	shapes := map[string]shape{
-		"open-empty":       {MgrOpenMessage, 3, func() (MessageData, error) { return MgrOpen("svc", "d1", nil, nil) }},
-		"open-populated":   {MgrOpenMessage, 3, func() (MessageData, error) { return MgrOpen("svc", "d1", metadata, status) }},
-		"update":           {MgrUpdateMessage, 2, func() (MessageData, error) { return MgrUpdate("svc", "d1", updated) }},
-		"report-omitted":   {MgrReportMessage, 9, func() (MessageData, error) { return MgrReport("svc", "d1", nil, nil) }},
-		"report-empty":     {MgrReportMessage, 9, func() (MessageData, error) { return MgrReport("svc", "d1", map[string]string{}, map[string]string{}) }},
-		"report-populated": {MgrReportMessage, 9, func() (MessageData, error) { return MgrReport("svc", "d1", busy, task) }},
+		"open-empty":     {MgrOpenMessage, 3, func() (message.Message, error) { return MgrOpen("svc", "d1", nil, nil) }},
+		"open-populated": {MgrOpenMessage, 3, func() (message.Message, error) { return MgrOpen("svc", "d1", metadata, status) }},
+		"update":         {MgrUpdateMessage, 2, func() (message.Message, error) { return MgrUpdate("svc", "d1", updated) }},
+		"report-omitted": {MgrReportMessage, 9, func() (message.Message, error) { return MgrReport("svc", "d1", nil, nil) }},
+		"report-empty": {MgrReportMessage, 9, func() (message.Message, error) {
+			return MgrReport("svc", "d1", map[string]string{}, map[string]string{})
+		}},
+		"report-populated": {MgrReportMessage, 9, func() (message.Message, error) { return MgrReport("svc", "d1", busy, task) }},
 		"configure":        {MgrConfigureMessage, 4, nil},
-		"close":            {MgrCloseMessage, 1, func() (MessageData, error) { return MgrClose("svc", "d1") }},
+		"close":            {MgrCloseMessage, 1, func() (message.Message, error) { return MgrClose("svc", "d1") }},
 	}
 	if len(proof.Fixtures) != len(shapes) {
 		t.Fatal("native vector set differs")
@@ -167,7 +170,7 @@ func TestMgrServiceNativeVectors(t *testing.T) {
 					t.Fatal(err)
 				}
 				got.Sequence, got.AckSequence = 1, 3
-				for i, segment := range got.Frame().Segments {
+				for i, segment := range MessageFrame(got).Segments {
 					if !bytes.Equal(segment, frame.Segments[i]) {
 						t.Fatalf("Go segment %d differs from native: got %x want %x", i, segment, frame.Segments[i])
 					}

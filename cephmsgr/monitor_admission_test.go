@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
@@ -21,7 +22,7 @@ import (
 // Production MON setup has one owner: bootstrap, followed by the supervisor.
 type monitorAdmissionOwnerContextKey struct{}
 
-func monitorAdmissionClient(t *testing.T, candidate func(func(msgr.MessageData) error) error) (*Client, context.Context, <-chan struct{}, *atomic.Uint32) {
+func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) error) error) (*Client, context.Context, <-chan struct{}, *atomic.Uint32) {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	// Decoding and admission failures must be observed without imposing the
@@ -39,7 +40,7 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(msgr.MessageData) 
 		cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}}
 		if strings.HasSuffix(endpoint, ":6800") {
 			cfg.Role, cfg.ID = 16, 99
-			cfg.Command = func(m msgr.MessageData) {
+			cfg.Command = func(m message.Message) {
 				if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 					close(started)
 				}
@@ -52,8 +53,8 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(msgr.MessageData) 
 				return nil, errors.New("MON admission fixture requires its explicit owner context")
 			}
 			if monitors.Add(1) > 1 {
-				cfg.InitialMaps = func(send func(msgr.MessageData) error) error {
-					return candidate(func(m msgr.MessageData) error {
+				cfg.InitialMaps = func(send func(message.Message) error) error {
+					return candidate(func(m message.Message) error {
 						mapWrites.Add(1)
 						err := send(m)
 						if err == nil {
@@ -122,11 +123,11 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(msgr.MessageData) error) error {
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
+		go clienttest.Daemon(peer, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
+			if err := send(message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}
-			return send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})})
+			return send(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})})
 		}})
 		return client, nil
 	}
@@ -154,8 +155,8 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 	for _, failure := range []string{"FSID", "release", "malformed", "missing", "timeout"} {
 		t.Run(failure, func(t *testing.T) {
 			missingMonMap := make(chan struct{})
-			candidate := func(send func(msgr.MessageData) error) error {
-				if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(9, 4000, 6810)}); err != nil {
+			candidate := func(send func(message.Message) error) error {
+				if err := send(message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(9, 4000, 6810)}); err != nil {
 					return err
 				}
 				mon := clienttest.MonMap(20, [16]byte{1})
@@ -172,7 +173,7 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 					close(missingMonMap)
 					return nil // The live authenticated peer never sends MonMap.
 				}
-				return send(msgr.MessageData{Type: msgr.MonMapMessage, Front: mon})
+				return send(message.Message{Type: msgr.MonMapMessage, Front: mon})
 			}
 			c, ctx, started, mutations := monitorAdmissionClient(t, candidate)
 			cancel, finished := pendingAdmissionMutation(t, c, ctx, started)
@@ -227,8 +228,8 @@ func TestRejectedMonitorDoesNotPublishUnverifiedManagerMap(t *testing.T) {
 func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 	early, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	c, ctx, started, mutations := monitorAdmissionClient(t, func(send func(msgr.MessageData) error) error {
-		for _, mgr := range []msgr.MessageData{
+	c, ctx, started, mutations := monitorAdmissionClient(t, func(send func(message.Message) error) error {
+		for _, mgr := range []message.Message{
 			{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(3, 102, 6803)},
 			{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(9, 108, 6809)},
 			{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(4, 103, 6804)},
@@ -239,7 +240,7 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 		}
 		close(early)
 		<-release
-		return send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})})
+		return send(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})})
 	})
 	_, mutation := pendingAdmissionMutation(t, c, ctx, started)
 	c.core.Mu.Lock()
@@ -279,7 +280,7 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 		t.Fatal("admitted MGR change lost uncertainty or replayed a mutation", err, mutations.Load())
 	}
 	for _, front := range [][]byte{clienttest.MgrMap(100, 4000, 6810), {0}} {
-		if accepted, err := c.core.HandleMap(oldMonitor, msgr.MessageData{Type: msgr.MgrMapMessage, Front: front}); accepted != nil || err != nil {
+		if accepted, err := c.core.HandleMap(oldMonitor, message.Message{Type: msgr.MgrMapMessage, Front: front}); accepted != nil || err != nil {
 			t.Fatal("retired monitor's manager update was processed", accepted, err)
 		}
 	}
@@ -292,8 +293,8 @@ func TestMonitorAdmissionPublishesLatestBufferedManagerMap(t *testing.T) {
 }
 
 func TestMalformedManagerMapBeforeMonitorAdmissionFailsSession(t *testing.T) {
-	c, ctx, _, _ := monitorAdmissionClient(t, func(send func(msgr.MessageData) error) error {
-		return send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: []byte{0}})
+	c, ctx, _, _ := monitorAdmissionClient(t, func(send func(message.Message) error) error {
+		return send(message.Message{Type: msgr.MgrMapMessage, Front: []byte{0}})
 	})
 	before := c.Snapshot()
 	if err := c.core.ConnectMonitor(ctx); !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {

@@ -6,12 +6,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Fresh native Tentacle MClientReconnect vectors produced by
@@ -91,7 +92,7 @@ func readNativeReconnectProof(t *testing.T) nativeReconnectProof {
 	return proof
 }
 
-func nativeReconnectMessage(t *testing.T, name string) msgr.MessageData {
+func nativeReconnectMessage(t *testing.T, name string) message.Message {
 	t.Helper()
 	header, front, data := nativeMapBytes(t, name, "header"), nativeMapBytes(t, name, "front"), nativeMapBytes(t, name, "data")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, nil, data}})
@@ -99,7 +100,7 @@ func nativeReconnectMessage(t *testing.T, name string) msgr.MessageData {
 		t.Fatal(err)
 	}
 	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Front) != 0 || len(m.Middle) != 0 ||
-		len(m.Data) == 0 || !bytes.Equal(m.Data, data) || !bytes.Equal(header, m.Frame().Segments[0]) {
+		len(m.Data) == 0 || !bytes.Equal(m.Data, data) || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native offline reconnect header lost", m)
 	}
 	if m.Type != ClientReconnectMessage || m.Version != 5 || m.CompatVersion != 4 {
@@ -199,8 +200,8 @@ func TestEncodeReconnectMatchesFreshNative(t *testing.T) {
 				t.Fatalf("data\n got %x\nnative %x", got.Data, native.Data)
 			}
 			got.Sequence, got.AckSequence = 1, 3
-			if header := nativeMapBytes(t, tc.name, "header"); !bytes.Equal(got.Frame().Segments[0], header) {
-				t.Fatalf("header\n got %x\nnative %x", got.Frame().Segments[0], header)
+			if header := nativeMapBytes(t, tc.name, "header"); !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
+				t.Fatalf("header\n got %x\nnative %x", msgr.MessageFrame(got).Segments[0], header)
 			}
 
 			var r nativeReconnectReceipt

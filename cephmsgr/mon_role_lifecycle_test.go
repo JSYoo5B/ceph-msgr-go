@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"runtime"
@@ -81,7 +82,7 @@ func mgrTransport(t *testing.T, ch <-chan *session.Transport) *session.Transport
 }
 
 // nextTransportMessage reads frames from tr until a MESSAGE arrives.
-func nextTransportMessage(t *testing.T, tr *session.Transport) msgr.MessageData {
+func nextTransportMessage(t *testing.T, tr *session.Transport) message.Message {
 	t.Helper()
 	if err := tr.Conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
@@ -418,8 +419,8 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	}
 	tr := mgrTransport(t, mgrAccepted)
 	for seq := uint64(1); seq <= 2; seq++ {
-		m := msgr.MessageData{Sequence: seq, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{byte(seq)}}
-		if err := tr.Writer.Write(m.Frame()); err != nil {
+		m := message.Message{Sequence: seq, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{byte(seq)}}
+		if err := tr.Writer.Write(msgr.MessageFrame(m)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -438,8 +439,8 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 // undelivered, rather than overflowing that bound on its own.
 func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 64 << 10
-	largest := func() msgr.MessageData {
-		m := msgr.MessageData{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{7}, frame-41)}
+	largest := func() message.Message {
+		m := message.Message{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{7}, frame-41)}
 		if m.FrameSize() != frame {
 			t.Fatalf("frame size %d", m.FrameSize())
 		}
@@ -467,7 +468,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		}
 		defer tr.Conn.Close()
 		p := accepted(t, f.listener)
-		if err := tr.Writer.Write(largest().Frame()); err != nil {
+		if err := tr.Writer.Write(msgr.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
 		}
 		in, err := p.Next(ctx)
@@ -484,7 +485,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		tr := mgrTransport(t, mgrAccepted)
-		if err := tr.Writer.Write(largest().Frame()); err != nil {
+		if err := tr.Writer.Write(msgr.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
 		}
 		in, err := mgr.Next(ctx)
@@ -699,8 +700,8 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
-	m := msgr.MessageData{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
-	if err := tr.Writer.Write(m.Frame()); err != nil {
+	m := message.Message{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
+	if err := tr.Writer.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	for {

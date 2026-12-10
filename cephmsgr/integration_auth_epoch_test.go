@@ -27,7 +27,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 //scenario:suite mon-mgr.aes.ip4.auth-epoch-1 key=aes service=aes family=4 stress= auth_epoch=1

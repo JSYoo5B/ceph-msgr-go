@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const v9UnitFeatures = v8OracleFeatures | featureNewOSDReply | featureServerSquidMask
@@ -111,9 +111,9 @@ func TestV9RequestAndPGNLSBoundTheAdditionalEnvelopeBeforeEncoding(t *testing.T)
 	}
 }
 
-func unitV9AdmissionMessages(t *testing.T) []msgr.MessageData {
+func unitV9AdmissionMessages(t *testing.T) []message.Message {
 	t.Helper()
-	var out []msgr.MessageData
+	var out []message.Message
 	for _, kind := range []string{"read", "mutation", "snapshot", "checksum"} {
 		m, err := EncodeRequestV9(V9Request(nativeV8Request(kind)), v9UnitFeatures, 4096)
 		if err != nil {

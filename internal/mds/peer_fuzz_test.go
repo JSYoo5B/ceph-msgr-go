@@ -2,10 +2,9 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // FuzzDecodePeerMessage feeds arbitrary fronts to every cache and migrator
@@ -27,7 +26,7 @@ func FuzzDecodePeerMessage(f *testing.F) {
 	f.Fuzz(func(t *testing.T, index uint8, front []byte) {
 		typ := types[int(index)%len(types)]
 		h := peerHeaders[typ]
-		m := msgr.MessageData{Type: typ, Version: h[0], CompatVersion: h[1], Transaction: 9, Front: front}
+		m := message.Message{Type: typ, Version: h[0], CompatVersion: h[1], Transaction: 9, Front: front}
 		p, known, err := DecodePeerMessage(m, 1<<16)
 		if !known || err != nil {
 			return

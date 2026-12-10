@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -12,7 +13,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic stateful-resume checks: frame fields follow pinned
@@ -181,14 +182,14 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		reply, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte{1}})
+		reply, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte{1}})
 		if err == nil && reply.Front[0] != 9 {
 			err = errors.New("wrong reply")
 		}
 		result <- err
 	}()
 	call := readRequest(t, first.r)
-	if err := s.Send(ctx, msgr.MessageData{Type: 22, Front: []byte{2}}); err != nil {
+	if err := s.Send(ctx, message.Message{Type: 22, Front: []byte{2}}); err != nil {
 		t.Fatal(err)
 	}
 	send := readRequest(t, first.r)
@@ -196,7 +197,7 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 		t.Fatal("initial sequences", call.Sequence, send.Sequence)
 	}
 	// The peer delivers one message to the client, then the TCP stream dies.
-	if err := first.w.Write(msgr.MessageData{Sequence: 1, Type: 22, Front: []byte{7}}.Frame()); err != nil {
+	if err := first.w.Write(msgr.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -213,16 +214,16 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	}
 	// A duplicate of an already received message is dropped; the reply
 	// continues the gapless stream.
-	if err := second.w.Write(msgr.MessageData{Sequence: 1, Type: 22, Front: []byte{7}}.Frame()); err != nil {
+	if err := second.w.Write(msgr.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.w.Write(msgr.MessageData{Sequence: 2, Type: msgr.MonCommandReplyMessage, Transaction: call.Transaction, Front: []byte{9}}.Frame()); err != nil {
+	if err := second.w.Write(msgr.MessageFrame(message.Message{Sequence: 2, Type: msgr.MonCommandReplyMessage, Transaction: call.Transaction, Front: []byte{9}})); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-result; err != nil {
 		t.Fatal("call did not survive the resume", err)
 	}
-	if err := s.Send(ctx, msgr.MessageData{Type: 22, Front: []byte{3}}); err != nil {
+	if err := s.Send(ctx, message.Message{Type: 22, Front: []byte{3}}); err != nil {
 		t.Fatal(err)
 	}
 	if m := readRequest(t, second.r); m.Sequence != 3 {
@@ -232,7 +233,7 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 		t.Fatal("resume accounting", s.Resumes(), s.Err())
 	}
 	// A sequence gap is terminal for a stateful stream.
-	if err := second.w.Write(msgr.MessageData{Sequence: 4, Type: 22}.Frame()); err != nil {
+	if err := second.w.Write(msgr.MessageFrame(message.Message{Sequence: 4, Type: 22})); err != nil {
 		t.Fatal(err)
 	}
 	<-s.Done()
@@ -253,7 +254,7 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 		result <- err
 	}()
 	readRequest(t, peer.r)
@@ -300,11 +301,11 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 	// The retained-message bound is enforced.
 	s4, peer4 := newResumableSession(t, never, 1)
 	s4.Start()
-	if err := s4.Send(ctx, msgr.MessageData{Type: 22}); err != nil {
+	if err := s4.Send(ctx, message.Message{Type: 22}); err != nil {
 		t.Fatal(err)
 	}
 	readRequest(t, peer4.r)
-	if err := s4.Send(ctx, msgr.MessageData{Type: 22}); err != nil {
+	if err := s4.Send(ctx, message.Message{Type: 22}); err != nil {
 		t.Fatal(err)
 	}
 	<-s4.Done()

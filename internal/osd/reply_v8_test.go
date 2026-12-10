@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func syntheticReplyV8(result int32, redirect bool) msgr.MessageData {
+func syntheticReplyV8(result int32, redirect bool) message.Message {
 	e := wire.Encoder{}
 	e.String("reply-v8-codec")
 	encodePG(&e, PG{Pool: 7, Seed: 0x44})
@@ -67,7 +68,7 @@ func syntheticReplyV8(result int32, redirect bool) msgr.MessageData {
 		stat.U32(123456789)
 		data = append(stat.Data, 0, 255, 'a', 0, 'b')
 	}
-	return msgr.MessageData{Type: ReplyMessage, Version: 8, CompatVersion: 2, Transaction: 77, Front: e.Data, Data: data}
+	return message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Transaction: 77, Front: e.Data, Data: data}
 }
 
 func TestReplyV8RetainsSignedStatusFlagsAndOwnedPayload(t *testing.T) {
@@ -122,14 +123,14 @@ func TestReplyV8RejectsMalformedBoundsBooleanAndData(t *testing.T) {
 			t.Fatal("truncated data accepted", n)
 		}
 	}
-	for _, edit := range []func(*msgr.MessageData){
-		func(m *msgr.MessageData) { m.Type = 42 }, func(m *msgr.MessageData) { m.CompatVersion = 3 },
-		func(m *msgr.MessageData) { m.Middle = []byte{0} }, func(m *msgr.MessageData) { m.Front = append(m.Front, 0) },
-		func(m *msgr.MessageData) { m.Data = append(m.Data, 0) }, func(m *msgr.MessageData) { m.Front[len(m.Front)-25] = 2 },
-		func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[63:67], ^uint32(0)) },
-		func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[63:67], 0) },
-		func(m *msgr.MessageData) { m.Front[18] = 2 },                                  // Unsupported pg_t version.
-		func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[31:35], 0) }, // Retired preferred OSD.
+	for _, edit := range []func(*message.Message){
+		func(m *message.Message) { m.Type = 42 }, func(m *message.Message) { m.CompatVersion = 3 },
+		func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) },
+		func(m *message.Message) { m.Data = append(m.Data, 0) }, func(m *message.Message) { m.Front[len(m.Front)-25] = 2 },
+		func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[63:67], ^uint32(0)) },
+		func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[63:67], 0) },
+		func(m *message.Message) { m.Front[18] = 2 },                                  // Unsupported pg_t version.
+		func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[31:35], 0) }, // Retired preferred OSD.
 	} {
 		bad := m
 		bad.Front = bytes.Clone(m.Front)
@@ -189,7 +190,7 @@ func TestReplyV8MatchesFreshNativeMessages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.Type != ReplyMessage || m.Version != 8 || m.CompatVersion != 2 || m.Transaction != 77 || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(m.Frame().Segments[0], header) {
+			if m.Type != ReplyMessage || m.Version != 8 || m.CompatVersion != 2 || m.Transaction != 77 || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(msgr.MessageFrame(m).Segments[0], header) {
 				t.Fatal("native reply/header mismatch", m)
 			}
 			r, err := DecodeReplyV8(m, wire.DefaultLimit)
@@ -219,6 +220,6 @@ func FuzzDecodeReplyV8(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		DecodeReplyV8(msgr.MessageData{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: front, Data: data}, 65536)
+		DecodeReplyV8(message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: front, Data: data}, 65536)
 	})
 }

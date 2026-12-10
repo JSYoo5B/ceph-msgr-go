@@ -1,7 +1,19 @@
 package msgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
 
+// Each message type constant in this package and in the mds and osd packages
+// states on its own declaration whether the client sends it, receives it or
+// only defines it, and the header versions it emits or accepts. Every
+// received message first requires compat at most its header version; further
+// checks vary by decoder and are stated per type. Those statements bound
+// acceptance only: they do not advertise support for, or promise a refusal
+// of, every other header version a daemon may send. Types without a constant,
+// such as CephFS client metrics (29) and the full FSMap (45), and
+// daemon-to-daemon types are not implemented.
 const (
 	// MonMapMessage is received; header compat above 1 is refused, and the inner
 	// map envelope carries its own version.
@@ -58,29 +70,7 @@ const (
 	MgrCommandReplyMessage uint16 = 0x70a
 )
 
-// MessageData is one Messenger message (Ceph v20.2.4 msg/Message.h header2
-// and its segments). Each message type constant in this package and in the
-// mds and osd packages states on its own declaration whether the client sends
-// it, receives it or only defines it, and the header versions it emits or
-// accepts. Every received message first requires compat at most its header
-// version; further checks vary by decoder and are stated per type. Those
-// statements bound acceptance only: they do not advertise support for, or
-// promise a refusal of, every other header version a daemon may send. Types
-// without a constant, such as CephFS client metrics (29) and the full FSMap
-// (45), and daemon-to-daemon types are not implemented.
-type MessageData struct {
-	Sequence, Transaction, AckSequence     uint64
-	Type, Priority, Version, CompatVersion uint16
-	Front, Middle, Data                    []byte
-}
-
-// FrameSize is the logical length of m's MESSAGE frame: the 41-byte header
-// segment plus every payload segment, the sum a frame limit bounds.
-func (m MessageData) FrameSize() uint64 {
-	return 41 + uint64(len(m.Front)) + uint64(len(m.Middle)) + uint64(len(m.Data))
-}
-
-func (m MessageData) Frame() Frame {
+func MessageFrame(m message.Message) Frame {
 	e := wire.Encoder{}
 	e.U64(m.Sequence)
 	e.U64(m.Transaction)
@@ -95,8 +85,8 @@ func (m MessageData) Frame() Frame {
 	e.U16(0)
 	return Frame{Tag: Message, Segments: [][]byte{e.Data, m.Front, m.Middle, m.Data}, Alignment: []uint16{8, 8, 8, 4096}}
 }
-func DecodeMessage(f Frame) (MessageData, error) {
-	var m MessageData
+func DecodeMessage(f Frame) (message.Message, error) {
+	var m message.Message
 	if f.Tag != Message || len(f.Segments) < 1 || len(f.Segments[0]) != 41 {
 		return m, ErrFrame
 	}
@@ -131,27 +121,27 @@ func Paxos(e *wire.Encoder) { e.U64(0); e.U16(0xffff); e.U64(0) }
 
 // GetMonMap requests a one-time MonMap without creating map subscriptions.
 // Tentacle's MMonGetMap has the default version-1 header and no payload.
-func GetMonMap() MessageData {
-	return MessageData{Type: MonGetMapMessage, Version: 1, Priority: 127}
+func GetMonMap() message.Message {
+	return message.Message{Type: MonGetMapMessage, Version: 1, Priority: 127}
 }
 
 // GetOSDMaps requests inclusive full/incremental ranges. Tentacle returns one
 // possibly empty or truncated MOSDMap, without copying a transaction ID.
-func GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast uint32) MessageData {
+func GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast uint32) message.Message {
 	e := wire.Encoder{}
 	Paxos(&e)
 	e.U32(fullFirst)
 	e.U32(fullLast)
 	e.U32(incrementalFirst)
 	e.U32(incrementalLast)
-	return MessageData{Type: MonGetOSDMapMessage, Version: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: MonGetOSDMapMessage, Version: 1, Priority: 127, Front: e.Data}
 }
 
 // OSDMapSubscribe updates only osdmap. Other subscriptions on the connection
 // are retained by MON. Zero requests the latest full map; positive next asks
 // for history starting at that epoch. ONETIME removes this server subscription
 // after its first publication cycle, which can contain multiple messages.
-func OSDMapSubscribe(next uint64, onetime bool, hostname string) MessageData {
+func OSDMapSubscribe(next uint64, onetime bool, hostname string) message.Message {
 	e := wire.Encoder{}
 	e.U32(1)
 	e.String("osdmap")
@@ -162,10 +152,10 @@ func OSDMapSubscribe(next uint64, onetime bool, hostname string) MessageData {
 	}
 	e.U8(flags)
 	e.String(hostname)
-	return MessageData{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
-func CommandMessage(mgr bool, fsid [16]byte, commands []string, input []byte) MessageData {
+func CommandMessage(mgr bool, fsid [16]byte, commands []string, input []byte) message.Message {
 	e := wire.Encoder{}
 	typ := MonCommandMessage
 	if mgr {
@@ -178,22 +168,22 @@ func CommandMessage(mgr bool, fsid [16]byte, commands []string, input []byte) Me
 	for _, cmd := range commands {
 		e.String(cmd)
 	}
-	return MessageData{Type: typ, Version: 1, Front: e.Data, Data: input, Priority: 127}
+	return message.Message{Type: typ, Version: 1, Front: e.Data, Data: input, Priority: 127}
 }
 
 // TellCommand encodes Tentacle's daemon-local MCommand. The caller supplies
 // the authenticated FSID; Session.Call assigns the transaction in the header.
-func TellCommand(fsid [16]byte, commands []string, input []byte) MessageData {
+func TellCommand(fsid [16]byte, commands []string, input []byte) message.Message {
 	e := wire.Encoder{}
 	e.Raw(fsid[:])
 	e.U32(uint32(len(commands)))
 	for _, command := range commands {
 		e.String(command)
 	}
-	return MessageData{Type: TellCommandMessage, Version: 1, Front: e.Data, Data: input, Priority: 127}
+	return message.Message{Type: TellCommandMessage, Version: 1, Front: e.Data, Data: input, Priority: 127}
 }
 
-func CommandReply(m MessageData, limit uint32) (int32, string, error) {
+func CommandReply(m message.Message, limit uint32) (int32, string, error) {
 	d := wire.NewDecoderLimit(m.Front, limit)
 	if m.Type == MonCommandReplyMessage {
 		d.U64()
@@ -215,18 +205,18 @@ func CommandReply(m MessageData, limit uint32) (int32, string, error) {
 	return code, text, d.Done()
 }
 
-func Subscribe(monEpoch, mgrEpoch uint32, hostname string) MessageData {
+func Subscribe(monEpoch, mgrEpoch uint32, hostname string) message.Message {
 	return subscribe(monEpoch, mgrEpoch, "", 0, hostname)
 }
 
 // LogSubscribe adds a continuous log subscription without dropping the MON/MGR
 // map subscriptions. The caller validates the level: debug, info, sec, warn,
 // or error. next is the 64-bit MON log-service cursor, not an entry sequence.
-func LogSubscribe(level string, next uint64, hostname string) MessageData {
+func LogSubscribe(level string, next uint64, hostname string) message.Message {
 	return subscribe(0, 0, "log-"+level, next, hostname)
 }
 
-func subscribe(monEpoch, mgrEpoch uint32, extraKey string, next uint64, hostname string) MessageData {
+func subscribe(monEpoch, mgrEpoch uint32, extraKey string, next uint64, hostname string) message.Message {
 	e := wire.Encoder{}
 	if extraKey != "" {
 		e.U32(3)
@@ -246,5 +236,5 @@ func subscribe(monEpoch, mgrEpoch uint32, extraKey string, next uint64, hostname
 	e.U64(uint64(monEpoch))
 	e.U8(0)
 	e.String(hostname)
-	return MessageData{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
 }

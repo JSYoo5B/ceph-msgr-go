@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
@@ -18,7 +19,7 @@ func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
 			r := nativeV8Request("mutation")
 			r.Operations = []Operation{{Code: WriteSame, Offset: 0xfedcba9876543200, Length: 12, Data: []byte{0, 255, 'x'}}}
 			r.SnapSeq, r.Snaps, r.OrderSnap = 7, []uint64{7, 5}, true
-			encode := func(r V8Request) (msgr.MessageData, error) {
+			encode := func(r V8Request) (message.Message, error) {
 				if version == 6 {
 					return EncodeRequest(r.Request, oracleFeatures, 1024)
 				}
@@ -167,7 +168,7 @@ func TestWriteSameReplyUnionIsIndependentOfExtentTruncate(t *testing.T) {
 			m.Version = 8
 			m.Front = append(bytes.Clone(m.Front[:128]), append([]byte{0}, m.Front[len(m.Front)-24:]...)...)
 		}
-		decode := func(m msgr.MessageData) (Reply, error) {
+		decode := func(m message.Message) (Reply, error) {
 			if version == 6 {
 				return DecodeReply(m, 1024)
 			}

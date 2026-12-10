@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // OSD-role control messages between an OSD and its MON and MGR (protocol
@@ -369,21 +370,21 @@ func checkAddresses(what string, addrs []Address) error {
 
 // osdControl refuses the built message unless its front and the 41-byte
 // message header fit limit.
-func osdControl(typ, version, compat uint16, e *wire.Encoder, limit uint32) (MessageData, error) {
-	m := MessageData{Type: typ, Version: version, CompatVersion: compat, Priority: 127, Front: e.Data}
+func osdControl(typ, version, compat uint16, e *wire.Encoder, limit uint32) (message.Message, error) {
+	m := message.Message{Type: typ, Version: version, CompatVersion: compat, Priority: 127, Front: e.Data}
 	if m.FrameSize() > uint64(limit) {
-		return MessageData{}, fmt.Errorf("%w: %w", ErrOSDControlContent, wire.ErrLimit)
+		return message.Message{}, fmt.Errorf("%w: %w", ErrOSDControlContent, wire.ErrLimit)
 	}
 	return m, nil
 }
 
 // EncodeOSDBoot builds MOSDBoot 7/7.
-func EncodeOSDBoot(b OSDBoot, limit uint32) (MessageData, error) {
+func EncodeOSDBoot(b OSDBoot, limit uint32) (message.Message, error) {
 	if !checkRawStructure(b.Superblock, superblockVersion) {
-		return MessageData{}, fmt.Errorf("%w: superblock is not one OSDSuperblock structure", ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: superblock is not one OSDSuperblock structure", ErrOSDControlContent)
 	}
 	if err := errors.Join(checkAddresses("hb_back_addrs", b.HBBackAddrs), checkAddresses("cluster_addrs", b.ClusterAddrs), checkAddresses("hb_front_addrs", b.HBFrontAddrs)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	paxosPrefix(&e, b.PaxosVersion)
@@ -398,7 +399,7 @@ func EncodeOSDBoot(b OSDBoot, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDAlive builds MOSDAlive 1/1.
-func EncodeOSDAlive(a OSDAlive, limit uint32) (MessageData, error) {
+func EncodeOSDAlive(a OSDAlive, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, a.PaxosVersion)
 	e.U32(a.Want)
@@ -406,9 +407,9 @@ func EncodeOSDAlive(a OSDAlive, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDFailure builds MOSDFailure 4/4.
-func EncodeOSDFailure(f OSDFailure, limit uint32) (MessageData, error) {
+func EncodeOSDFailure(f OSDFailure, limit uint32) (message.Message, error) {
 	if err := checkAddresses("target_addrs", f.TargetAddrs); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	paxosPrefix(&e, f.PaxosVersion)
@@ -422,9 +423,9 @@ func EncodeOSDFailure(f OSDFailure, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDMarkMeDown builds MOSDMarkMeDown 4/3.
-func EncodeOSDMarkMeDown(m OSDMarkMeDown, limit uint32) (MessageData, error) {
+func EncodeOSDMarkMeDown(m OSDMarkMeDown, limit uint32) (message.Message, error) {
 	if err := checkAddresses("target_addrs", m.TargetAddrs); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	paxosPrefix(&e, m.PaxosVersion)
@@ -438,7 +439,7 @@ func EncodeOSDMarkMeDown(m OSDMarkMeDown, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDMarkMeDead builds MOSDMarkMeDead 1/1.
-func EncodeOSDMarkMeDead(m OSDMarkMeDead, limit uint32) (MessageData, error) {
+func EncodeOSDMarkMeDead(m OSDMarkMeDead, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, m.PaxosVersion)
 	e.Raw(m.FSID[:])
@@ -448,7 +449,7 @@ func EncodeOSDMarkMeDead(m OSDMarkMeDead, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDFull builds MOSDFull 1/1.
-func EncodeOSDFull(f OSDFull, limit uint32) (MessageData, error) {
+func EncodeOSDFull(f OSDFull, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, f.PaxosVersion)
 	e.U32(f.MapEpoch)
@@ -458,9 +459,9 @@ func EncodeOSDFull(f OSDFull, limit uint32) (MessageData, error) {
 
 // EncodeOSDBeacon builds MOSDBeacon 3/1. PGs is a vector: order and
 // repetition are the consumer's.
-func EncodeOSDBeacon(b OSDBeacon, limit uint32) (MessageData, error) {
+func EncodeOSDBeacon(b OSDBeacon, limit uint32) (message.Message, error) {
 	if len(b.PGs) > maxOSDControlEntries {
-		return MessageData{}, fmt.Errorf("%w: too many beacon PGs", ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: too many beacon PGs", ErrOSDControlContent)
 	}
 	e := wire.Encoder{}
 	paxosPrefix(&e, b.PaxosVersion)
@@ -475,9 +476,9 @@ func EncodeOSDBeacon(b OSDBeacon, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDPGTemp builds MOSDPGTemp 2/1.
-func EncodeOSDPGTemp(t OSDPGTemp, limit uint32) (MessageData, error) {
+func EncodeOSDPGTemp(t OSDPGTemp, limit uint32) (message.Message, error) {
 	if len(t.PGTemp) > maxOSDControlEntries || !ascending(t.PGTemp, func(a, b PGTempEntry) int { return comparePGID(a.PG, b.PG) }) {
-		return MessageData{}, fmt.Errorf("%w: pg_temp keys are not strictly ascending", ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: pg_temp keys are not strictly ascending", ErrOSDControlContent)
 	}
 	e := wire.Encoder{}
 	paxosPrefix(&e, t.PaxosVersion)
@@ -495,7 +496,7 @@ func EncodeOSDPGTemp(t OSDPGTemp, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDPGCreated builds MOSDPGCreated 1/1.
-func EncodeOSDPGCreated(c OSDPGCreated, limit uint32) (MessageData, error) {
+func EncodeOSDPGCreated(c OSDPGCreated, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, c.PaxosVersion)
 	encodePGID(&e, c.PG)
@@ -503,7 +504,7 @@ func EncodeOSDPGCreated(c OSDPGCreated, limit uint32) (MessageData, error) {
 }
 
 // EncodeOSDPGReadyToMerge builds MOSDPGReadyToMerge 1/1.
-func EncodeOSDPGReadyToMerge(r OSDPGReadyToMerge, limit uint32) (MessageData, error) {
+func EncodeOSDPGReadyToMerge(r OSDPGReadyToMerge, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, r.PaxosVersion)
 	encodePGID(&e, r.PG)
@@ -516,7 +517,7 @@ func EncodeOSDPGReadyToMerge(r OSDPGReadyToMerge, limit uint32) (MessageData, er
 }
 
 // EncodeMonGetPurgedSnaps builds MMonGetPurgedSnaps 1/1.
-func EncodeMonGetPurgedSnaps(g MonGetPurgedSnaps, limit uint32) (MessageData, error) {
+func EncodeMonGetPurgedSnaps(g MonGetPurgedSnaps, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	paxosPrefix(&e, g.PaxosVersion)
 	e.U32(g.Start)
@@ -527,15 +528,15 @@ func EncodeMonGetPurgedSnaps(g MonGetPurgedSnaps, limit uint32) (MessageData, er
 // EncodePGStatsRaw builds MPGStats 2/1 (messages/MPGStats.h) with the
 // encoded zero utime_t the pinned encoder writes. Each raw structure must be
 // one complete structure of its type's admitted header.
-func EncodePGStatsRaw(s PGStatsData, limit uint32) (MessageData, error) {
+func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
 	if !checkRawStructure(s.OSDStat, osdStatVersion) {
-		return MessageData{}, fmt.Errorf("%w: osd_stat is not one osd_stat_t structure", ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: osd_stat is not one osd_stat_t structure", ErrOSDControlContent)
 	}
 	if len(s.PGs) > maxOSDControlEntries || !ascending(s.PGs, func(a, b RawPGStat) int { return comparePGID(a.PG, b.PG) }) {
-		return MessageData{}, fmt.Errorf("%w: pg_stat keys are not strictly ascending", ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: pg_stat keys are not strictly ascending", ErrOSDControlContent)
 	}
 	if len(s.PoolStats) > maxOSDControlEntries || !ascending(s.PoolStats, func(a, b RawPoolStatfs) int { return cmp.Compare(a.Pool, b.Pool) }) {
-		return MessageData{}, fmt.Errorf("%w: pool_stat keys are not strictly ascending", ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: pool_stat keys are not strictly ascending", ErrOSDControlContent)
 	}
 	e := wire.Encoder{}
 	paxosPrefix(&e, s.PaxosVersion)
@@ -544,7 +545,7 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (MessageData, error) {
 	e.U32(uint32(len(s.PGs)))
 	for _, pg := range s.PGs {
 		if !checkRawStructure(pg.Stat, pgStatVersion) {
-			return MessageData{}, fmt.Errorf("%w: a pg_stat is not one pg_stat_t structure", ErrOSDControlContent)
+			return message.Message{}, fmt.Errorf("%w: a pg_stat is not one pg_stat_t structure", ErrOSDControlContent)
 		}
 		encodePGID(&e, pg.PG)
 		e.Raw(pg.Stat)
@@ -554,7 +555,7 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (MessageData, error) {
 	e.U32(uint32(len(s.PoolStats)))
 	for _, pool := range s.PoolStats {
 		if !checkRawStructure(pool.Statfs, storeStatfsVersion) {
-			return MessageData{}, fmt.Errorf("%w: a pool_stat is not one store_statfs_t structure", ErrOSDControlContent)
+			return message.Message{}, fmt.Errorf("%w: a pool_stat is not one store_statfs_t structure", ErrOSDControlContent)
 		}
 		e.U64(uint64(pool.Pool))
 		e.Raw(pool.Statfs)
@@ -564,7 +565,7 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (MessageData, error) {
 
 // exactDecoder admits exactly one header version and compat, an empty
 // middle and data segment, and a front within limit.
-func exactDecoder(m MessageData, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
+func exactDecoder(m message.Message, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
 	if m.Type != typ || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return nil, ErrFrame
 	}
@@ -585,7 +586,7 @@ func decodePaxos(d *wire.Decoder) uint64 {
 }
 
 // DecodeOSDMarkMeDown reads MOSDMarkMeDown 4/3, as a MON echoes it.
-func DecodeOSDMarkMeDown(m MessageData, limit uint32) (r OSDMarkMeDown, err error) {
+func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r OSDMarkMeDown, err error) {
 	defer wrapDecode("mark-me-down", &err)
 	d, err := exactDecoder(m, OSDMarkMeDownMessage, 4, 3, limit)
 	if err != nil {
@@ -605,7 +606,7 @@ func DecodeOSDMarkMeDown(m MessageData, limit uint32) (r OSDMarkMeDown, err erro
 
 // DecodeMonGetPurgedSnapsReply reads MMonGetPurgedSnapsReply 1/1. Epochs,
 // pools and intervals are in their encoded (ascending key) order.
-func DecodeMonGetPurgedSnapsReply(m MessageData, limit uint32) (r MonGetPurgedSnapsReply, err error) {
+func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r MonGetPurgedSnapsReply, err error) {
 	defer wrapDecode("purged snapshots reply", &err)
 	d, err := exactDecoder(m, MonGetPurgedSnapsReplyMessage, 1, 1, limit)
 	if err != nil {
@@ -634,7 +635,7 @@ func DecodeMonGetPurgedSnapsReply(m MessageData, limit uint32) (r MonGetPurgedSn
 }
 
 // DecodeOSDPGCreate2 reads MOSDPGCreate2 2/1.
-func DecodeOSDPGCreate2(m MessageData, limit uint32) (c OSDPGCreate2, err error) {
+func DecodeOSDPGCreate2(m message.Message, limit uint32) (c OSDPGCreate2, err error) {
 	defer wrapDecode("PG create", &err)
 	d, err := exactDecoder(m, OSDPGCreate2Message, 2, 1, limit)
 	if err != nil {
@@ -665,7 +666,7 @@ func decodeSPGIDs(d *wire.Decoder) []SPGID {
 }
 
 // DecodeOSDScrub2 reads MOSDScrub2 1/1.
-func DecodeOSDScrub2(m MessageData, limit uint32) (s OSDScrub2, err error) {
+func DecodeOSDScrub2(m message.Message, limit uint32) (s OSDScrub2, err error) {
 	defer wrapDecode("scrub request", &err)
 	d, err := exactDecoder(m, OSDScrub2Message, 1, 1, limit)
 	if err != nil {
@@ -683,7 +684,7 @@ func DecodeOSDScrub2(m MessageData, limit uint32) (s OSDScrub2, err error) {
 
 // DecodeOSDForceRecovery reads MOSDForceRecovery 2/2 and refuses the 1/1
 // form.
-func DecodeOSDForceRecovery(m MessageData, limit uint32) (f OSDForceRecovery, err error) {
+func DecodeOSDForceRecovery(m message.Message, limit uint32) (f OSDForceRecovery, err error) {
 	defer wrapDecode("force recovery request", &err)
 	d, err := exactDecoder(m, OSDForceRecoveryMessage, 2, 2, limit)
 	if err != nil {

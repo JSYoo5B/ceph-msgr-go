@@ -7,13 +7,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func osdXattrOp(code OSDOpcode) OSDOperation {
@@ -157,7 +158,7 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 // Construct fault-injection replies within an independently checked native
 // envelope. These synthetic unions/results are not native encoder proof or
 // observed server behavior. Native fixture/interoperability tests are separate.
-func osdXattrSyntheticReply(t *testing.T, ops []OSDOperation, outputs [][]byte, results []int32, aggregate int32, flags uint64) msgr.MessageData {
+func osdXattrSyntheticReply(t *testing.T, ops []OSDOperation, outputs [][]byte, results []int32, aggregate int32, flags uint64) message.Message {
 	t.Helper()
 	base := osdValidationFixture(t, "reply-v6-success")
 	e := wire.Encoder{Data: bytes.Clone(base.Front[:62])}
@@ -197,7 +198,7 @@ func osdXattrSyntheticReply(t *testing.T, ops []OSDOperation, outputs [][]byte, 
 		e.U32(uint32(result))
 	}
 	e.Raw(base.Front[150:])
-	return msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
+	return message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
 func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T) {
@@ -209,7 +210,7 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 		results   []int32
 		aggregate int32
 		flags     uint64
-		edit      func(*msgr.MessageData)
+		edit      func(*message.Message)
 		invalid   bool
 		wantLimit bool
 	}{
@@ -223,12 +224,12 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 		{name: "ordinary negative comparison in success", ops: []OSDOperation{osdXattrOp(OSDCompareXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, flags: OSDReplyOnDisk, invalid: true},
 		{name: "mixed SET ACK only", ops: []OSDOperation{osdXattrOp(OSDGetXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{{0}, nil}, results: []int32{0, 0}, flags: OSDReplyAck, invalid: true},
 		{name: "GET exceeds caller budget after sent mutation", ops: []OSDOperation{osdXattrOp(OSDGetXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{make([]byte, 33), nil}, results: []int32{0, 0}, flags: OSDReplyOnDisk, invalid: true, wantLimit: true},
-		{name: "GET normalized length mismatch", ops: []OSDOperation{osdXattrOp(OSDGetXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[72:76], 1) }},
-		{name: "changed echoed name length", ops: []OSDOperation{osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[68:72], 5) }},
+		{name: "GET normalized length mismatch", ops: []OSDOperation{osdXattrOp(OSDGetXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[72:76], 1) }},
+		{name: "changed echoed name length", ops: []OSDOperation{osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[68:72], 5) }},
 		{name: "SET returns unexpected output", ops: []OSDOperation{osdXattrOp(OSDSetXattr)}, outputs: [][]byte{{1}}, results: []int32{0}, flags: OSDReplyOnDisk, invalid: true},
-		{name: "nonzero packed reserved byte", ops: []OSDOperation{osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { m.Front[78] = 1 }},
-		{name: "different comparison mode", ops: []OSDOperation{osdXattrOp(OSDCompareXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{1, 0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { m.Front[77] = 2 }},
-		{name: "truncated mixed reply data", ops: []OSDOperation{osdXattrOp(OSDGetXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *msgr.MessageData) { m.Data = m.Data[:1] }},
+		{name: "nonzero packed reserved byte", ops: []OSDOperation{osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[78] = 1 }},
+		{name: "different comparison mode", ops: []OSDOperation{osdXattrOp(OSDCompareXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{1, 0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[77] = 2 }},
+		{name: "truncated mixed reply data", ops: []OSDOperation{osdXattrOp(OSDGetXattr), osdXattrOp(OSDSetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: OSDReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Data = m.Data[:1] }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -372,7 +373,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			m := msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

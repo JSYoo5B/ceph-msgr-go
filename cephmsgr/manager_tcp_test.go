@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -13,7 +14,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The synthetic peers share our codecs. This verifies native TCP discovery and
@@ -87,16 +88,16 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			for i := range listeners {
 				cfg := clienttest.Peer{FSID: fsid, Release: 20, Role: 1, Addresses: addresses[i : i+1]}
 				if i == 0 {
-					cfg.InitialMaps = func(send func(msgr.MessageData) error) error {
-						if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
+					cfg.InitialMaps = func(send func(message.Message) error) error {
+						if err := send(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
 							return err
 						}
-						return send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: mgrMap.Data})
+						return send(message.Message{Type: msgr.MgrMapMessage, Front: mgrMap.Data})
 					}
 				} else {
 					cfg.Role, cfg.ID = 16, 99
 				}
-				cfg.Command = func(msgr.MessageData) {
+				cfg.Command = func(message.Message) {
 					commands <- i
 					<-release
 				}

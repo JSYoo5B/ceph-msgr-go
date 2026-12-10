@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"runtime"
@@ -14,7 +15,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic checks of lossless.go between two Go MON-role endpoints over
@@ -179,11 +180,11 @@ func (e *monEndpoint) published(t *testing.T) *Link {
 	return nil
 }
 
-func ping(n byte) msgr.MessageData {
-	return msgr.MessageData{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}}
+func ping(n byte) message.Message {
+	return message.Message{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}}
 }
 
-func sendAcked(t *testing.T, l *Link, m msgr.MessageData) *Outbound {
+func sendAcked(t *testing.T, l *Link, m message.Message) *Outbound {
 	t.Helper()
 	o, err := l.Send(context.Background(), l.Identity().Generation, m)
 	if err != nil {
@@ -329,7 +330,7 @@ func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	b := newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	lb := b.published(t)
-	largest := func(n byte) msgr.MessageData {
+	largest := func(n byte) message.Message {
 		m := ping(n)
 		m.Front = bytes.Repeat([]byte{n}, int(b.config.MessageLimit)-41)
 		return m
@@ -570,7 +571,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 	lb := b.published(t)
 	unreachable.Store(true)
 	la.Break()
-	big := msgr.MessageData{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big := message.Message{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	big.Front[0] = 1
 	generation := la.Identity().Generation
 	queued, err := la.Send(context.Background(), generation, big)

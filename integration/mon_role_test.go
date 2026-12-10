@@ -20,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // monRoleKeys is the test consumer's KeyServer: one throwaway key for
@@ -184,7 +184,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	defer tr.Conn.Close()
 	request := msgr.AuthMessageRequest(cephx.RotatingRequest(), 0)
 	request.Sequence = 1
-	if err := tr.Writer.Write(request.Frame()); err != nil {
+	if err := tr.Writer.Write(msgr.MessageFrame(request)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Conn.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -18,7 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type TraceReader struct {
@@ -120,13 +121,13 @@ type Peer struct {
 	AuthTTL     time.Duration
 	MgrTTL      time.Duration
 	Services    uint32
-	Command     func(msgr.MessageData)
-	Reply       func(*msgr.MessageData)
+	Command     func(message.Message)
+	Reply       func(*message.Message)
 	MonMap      []byte
 	Addresses   []msgr.Address
 	Ident       func(msgr.Address)
 	Payload     func(msgr.Tag, []byte) []byte
-	InitialMaps func(func(msgr.MessageData) error) error
+	InitialMaps func(func(message.Message) error) error
 	// CephFS expects and advertises the CephFS MDS Messenger profile.
 	CephFS bool
 	// ServerFeatures, when nonzero, replaces the advertised feature set.
@@ -143,7 +144,7 @@ type Peer struct {
 	// Service, when set, sees every message first; handled messages are not
 	// treated as commands. It is how a synthetic MGR answers Service
 	// registration.
-	Service func(m msgr.MessageData, send func(msgr.MessageData) error) (handled bool, err error)
+	Service func(m message.Message, send func(message.Message) error) (handled bool, err error)
 	// AuthProof observes a MON request's previous GlobalID and the AUTH
 	// ticket (secret ID and blob) it presents as the reclaim proof.
 	AuthProof func(previousGlobalID, oldSecretID uint64, oldTicket []byte)
@@ -480,14 +481,14 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		}
 	}()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence = sequence
 		m.Priority = 127
 		if m.Version == 0 {
 			m.Version = 1
 		}
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	if cfg.Role == 1 {
 		if cfg.InitialMaps != nil {
@@ -499,10 +500,10 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			if monMap == nil {
 				monMap = MonMap(cfg.Release, cfg.FSID)
 			}
-			if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: monMap}); err != nil {
+			if err := send(message.Message{Type: msgr.MonMapMessage, Front: monMap}); err != nil {
 				return err
 			}
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
+			if err := send(message.Message{Type: msgr.MgrMapMessage, Front: MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}
 		}
@@ -546,7 +547,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			}
 			e.U64(42)
 			e.U64(3)
-			if err := send(msgr.MessageData{Type: msgr.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: msgr.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
@@ -562,7 +563,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			e.U64(300)
 			e.U64(700)
 			e.U64(12)
-			if err := send(msgr.MessageData{Type: msgr.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: msgr.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
@@ -590,7 +591,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			return nil
 		}
 		if strings.Contains(string(m.Front), "switch") {
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: MgrMap(2, 100, 6801)}); err != nil {
+			if err := send(message.Message{Type: msgr.MgrMapMessage, Front: MgrMap(2, 100, 6801)}); err != nil {
 				return err
 			}
 		}
@@ -618,7 +619,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 		if len(data) == 0 {
 			data = []byte(`{"ok":true}`)
 		}
-		response := msgr.MessageData{Type: typ, Transaction: m.Transaction, Front: e.Data, Data: data}
+		response := message.Message{Type: typ, Transaction: m.Transaction, Front: e.Data, Data: data}
 		if cfg.Reply != nil {
 			cfg.Reply(&response)
 		}
@@ -663,7 +664,7 @@ func WaitFor(t *testing.T, ctx context.Context, what string, ok func() bool) {
 // PoolOpReply answers an MPoolOp like the MON would for a pool that
 // accepts it: unmanaged-snapshot creation returns snapshot id 7, the name
 // "deny" is refused with EPERM and every other operation succeeds without data.
-func PoolOpReply(fsid [16]byte, request msgr.MessageData) msgr.MessageData {
+func PoolOpReply(fsid [16]byte, request message.Message) message.Message {
 	d := wire.NewDecoder(request.Front)
 	d.U64()
 	d.U16()
@@ -690,5 +691,5 @@ func PoolOpReply(fsid [16]byte, request msgr.MessageData) msgr.MessageData {
 	} else {
 		e.U8(0)
 	}
-	return msgr.MessageData{Type: msgr.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
+	return message.Message{Type: msgr.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // COPY_FROM and COPY_FROM2 are independently translated from Ceph 20.2.4,

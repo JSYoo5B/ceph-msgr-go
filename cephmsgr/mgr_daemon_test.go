@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -18,7 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // fakeMgrMon is a synthetic MON for the MGR daemon role. It shares the Go
@@ -47,7 +48,7 @@ type fakeMgrMon struct {
 	monMap func(index int) (release uint8, fsid [16]byte)
 	// reports are the MMonMgrReports received; wrap, when set, wraps the
 	// MON side of each connection.
-	reports []msgr.MessageData
+	reports []message.Message
 	wrap    func(net.Conn) net.Conn
 	// The OSD and MDS roles' tests set entity, name and services (default
 	// MGR, "x", MgrDaemonServices) and extraTickets (default
@@ -60,7 +61,7 @@ type fakeMgrMon struct {
 	extraTickets   func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error)
 	serverFeatures uint64
 	idents         []fakeClientIdent
-	received       []msgr.MessageData
+	received       []message.Message
 }
 
 // fakeClientIdent is one CLIENT_IDENT a fake peer received.
@@ -72,11 +73,11 @@ type fakeClientIdent struct {
 
 type fakeMgrMonConn struct {
 	conn net.Conn
-	send func(msgr.MessageData) error
+	send func(message.Message) error
 	mu   sync.Mutex
 }
 
-func (c *fakeMgrMonConn) push(m msgr.MessageData) error {
+func (c *fakeMgrMonConn) push(m message.Message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.send(m)
@@ -103,7 +104,7 @@ func (f *fakeMgrMon) options() MgrDaemonOptions {
 	}}
 }
 
-func encodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.RotatingKey, gid uint64) msgr.MessageData {
+func encodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.RotatingKey, gid uint64) message.Message {
 	t.Helper()
 	plain := wire.Encoder{}
 	plain.U8(1)
@@ -130,14 +131,14 @@ func encodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.Rotatin
 	return authReplyMessage(gid, 0, result.Data)
 }
 
-func authReplyMessage(gid uint64, code int32, result []byte) msgr.MessageData {
+func authReplyMessage(gid uint64, code int32, result []byte) message.Message {
 	e := wire.Encoder{}
 	e.U32(2)
 	e.U32(uint32(code))
 	e.U64(gid)
 	e.Bytes(result)
 	e.String("")
-	return msgr.MessageData{Type: msgr.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: msgr.AuthReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func (f *fakeMgrMon) serve(conn net.Conn) {
@@ -183,19 +184,19 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 	}
 	var sequence uint64
 	c := &fakeMgrMonConn{conn: conn}
-	c.send = func(m msgr.MessageData) error {
+	c.send = func(m message.Message) error {
 		sequence++
 		m.Sequence = sequence
 		if m.Version == 0 {
 			m.Version = 1
 		}
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	f.mu.Lock()
 	f.conns = append(f.conns, c)
 	f.idents = append(f.idents, ident)
 	f.mu.Unlock()
-	if c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}) != nil {
+	if c.push(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}) != nil {
 		return
 	}
 	f.ready <- c
@@ -295,7 +296,7 @@ func (f *fakeMgrMon) next(t *testing.T) *fakeMgrMonConn {
 
 // decodeTestMgrBeacon reads an MMgrBeacon v11 front for the tests; the
 // product only encodes beacons.
-func decodeTestMgrBeacon(m msgr.MessageData) (maps.MgrBeacon, error) {
+func decodeTestMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
 	var b maps.MgrBeacon
 	if m.Type != msgr.MgrBeaconMessage || m.Version != 11 || m.CompatVersion != 8 || m.Priority != 196 {
 		return b, msgr.ErrFrame
@@ -347,7 +348,7 @@ func decodeTestMgrBeacon(m msgr.MessageData) (maps.MgrBeacon, error) {
 	return b, d.Done()
 }
 
-func testMgrMap(epoch uint32, active uint64, available bool, addresses []msgr.Address, standbys ...uint64) msgr.MessageData {
+func testMgrMap(epoch uint32, active uint64, available bool, addresses []msgr.Address, standbys ...uint64) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
 	msgr.EncodeAddresses(&e, addresses)
@@ -375,7 +376,7 @@ func testMgrMap(epoch uint32, active uint64, available bool, addresses []msgr.Ad
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return msgr.MessageData{Type: msgr.MgrMapMessage, Front: out.Data}
+	return message.Message{Type: msgr.MgrMapMessage, Front: out.Data}
 }
 
 func nextEvent(t *testing.T, d *MgrDaemon) MgrMapEvent {
@@ -487,7 +488,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		t.Fatal("advertised addresses", got)
 	}
 	active := []msgr.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
-	for _, m := range []msgr.MessageData{
+	for _, m := range []message.Message{
 		testMgrMap(2, 99, true, active[:1], 4242),
 		testMgrMap(3, 4242, false, nil, 99),
 		testMgrMap(2, 99, true, active[:1], 4242), // older: never a rollback
@@ -539,7 +540,7 @@ func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T)
 	}
 	// A service-key wipe raises the MonMap auth epoch: the held set is
 	// discarded and fetched again on the same session.
-	if err := c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
+	if err := c.push(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := d.WaitRotatingKeys(ctx, first.Generation)
@@ -739,13 +740,13 @@ func TestMgrDaemonRetiresSessionWithUnansweredAuthRequest(t *testing.T) {
 // daemon with that cause, without another MON session.
 func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 	other := [16]byte{2}
-	invalidMgrMap := msgr.MessageData{Type: msgr.MgrMapMessage, Front: testMgrMap(2, 99, false, nil, 4242).Front[:20]}
+	invalidMgrMap := message.Message{Type: msgr.MgrMapMessage, Front: testMgrMap(2, 99, false, nil, 4242).Front[:20]}
 	for _, test := range []struct {
 		name      string
 		reconnect bool
 		release   uint8
 		fsid      [16]byte
-		message   *msgr.MessageData
+		message   *message.Message
 		cause     func(error) bool
 	}{
 		{name: "established FSID", fsid: other, cause: isFSIDMismatch},
@@ -790,7 +791,7 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 					t.Fatal(err)
 				}
 			default:
-				if err := c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+				if err := c.push(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -870,7 +871,7 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	if err := first.push(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	select {

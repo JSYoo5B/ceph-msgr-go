@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 	"testing"
 
@@ -17,7 +18,7 @@ func TestOSDTransactionsSurviveNewSessionsAndDispatchReplies(t *testing.T) {
 		s.Start()
 		result := make(chan error, 1)
 		go func() {
-			m, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage})
+			m, err := s.Call(context.Background(), message.Message{Type: msgr.OSDOpMessage})
 			if err == nil && m.Type != msgr.OSDOpReplyMessage {
 				err = errors.New("OSD reply lost")
 			}
@@ -28,7 +29,7 @@ func TestOSDTransactionsSurviveNewSessionsAndDispatchReplies(t *testing.T) {
 			t.Fatal("OSD transaction identity restarted", request.Transaction)
 		}
 		request.Type, request.Sequence = msgr.OSDOpReplyMessage, 1
-		if err := w.Write(request.Frame()); err != nil {
+		if err := w.Write(msgr.MessageFrame(request)); err != nil {
 			t.Fatal(err)
 		}
 		if err := <-result; err != nil {
@@ -42,7 +43,7 @@ func TestOSDTransactionsSurviveNewSessionsAndDispatchReplies(t *testing.T) {
 func TestOSDTransactionSourceFailureDoesNotAdmitRequest(t *testing.T) {
 	s, _, _ := testSession(t)
 	s.config.NextTransaction = func() (uint64, error) { return 0, nil }
-	if _, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.OSDOpMessage}); err == nil || len(s.pending) != 0 || len(s.queue) != 0 {
+	if _, err := s.Call(context.Background(), message.Message{Type: msgr.OSDOpMessage}); err == nil || len(s.pending) != 0 || len(s.queue) != 0 {
 		t.Fatal("invalid transaction reached admission", err)
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // allocatedPerCall is the heap bytes f allocates per call, averaged over

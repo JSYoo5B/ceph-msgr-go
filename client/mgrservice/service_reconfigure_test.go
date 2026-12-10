@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
@@ -25,13 +26,13 @@ func serviceAutomaticReports(mgr *serviceMGR) int {
 
 // The peer processes requests and sends pushes on one goroutine. Triggering
 // through a nonempty test report avoids concurrently writing its frame codec.
-func pushServiceConfigure(t *testing.T, ctx context.Context, mgr *serviceMGR, svc *Service, pushes ...msgr.MessageData) {
+func pushServiceConfigure(t *testing.T, ctx context.Context, mgr *serviceMGR, svc *Service, pushes ...message.Message) {
 	t.Helper()
 	status := map[string]string{"configure": fmt.Sprint(len(mgr.messages(msgr.MgrReportMessage)))}
 	request, _ := msgr.MgrReport("svc", "reconfigure", status, nil)
 	mgr.mu.Lock()
 	if mgr.reconfigure == nil {
-		mgr.reconfigure = make(map[string][]msgr.MessageData)
+		mgr.reconfigure = make(map[string][]message.Message)
 	}
 	mgr.reconfigure[string(request.Front)] = pushes
 	mgr.mu.Unlock()

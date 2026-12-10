@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Pinned ceph_features.h:13-20,178-180 defines NEW_OSDOPREPLY_ENCODING as
@@ -37,7 +38,7 @@ func TestReplyV8CapabilityChangesOnlyRequestFeatureTail(t *testing.T) {
 	})
 }
 
-func assertReplyV8RequestTail(t *testing.T, got msgr.MessageData, name string, features uint64) {
+func assertReplyV8RequestTail(t *testing.T, got message.Message, name string, features uint64) {
 	t.Helper()
 	// The reference is an independently native-encoded v8 request with bit 58
 	// absent. Only its final advertised-feature field may differ; this is not
@@ -51,7 +52,7 @@ func assertReplyV8RequestTail(t *testing.T, got msgr.MessageData, name string, f
 		t.Fatal("reply capability changed actual PG/hash/shard, operations, cursor or request layout")
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	if !bytes.Equal(got.Frame().Segments[0], oracleBytes(t, name+".header")) {
+	if !bytes.Equal(msgr.MessageFrame(got).Segments[0], oracleBytes(t, name+".header")) {
 		t.Fatal("reply capability changed canonical native v8 request envelope")
 	}
 }
@@ -143,7 +144,7 @@ func TestReplyV8MixedUnionSignedPerOperationResultsAndPadding(t *testing.T) {
 	e.U64(12)
 	e.U8(0) // no redirect
 	e.Raw(make([]byte, 24))
-	m := msgr.MessageData{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data}
+	m := message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data}
 	r, err := DecodeReplyV8(m, 4096)
 	if err != nil || r.Result != 0 || r.Operations[0].Watch.Cookie != 0x1020304050607080 || r.Operations[0].Watch.Action != WatchReconnect || r.Operations[0].Watch.Generation != 0xffffffff || r.Operations[1].Result != -12345 || r.Operations[1].Flags != OpFailOK || r.Operations[1].Checksum.Type != ChecksumCRC32C || r.Operations[1].Checksum.ChunkSize != 4 || r.Operations[1].Offset != 2 || r.Operations[1].Length != 8 {
 		t.Fatal("heterogeneous union or signed FAILOK outcome changed", r, err)

@@ -2,9 +2,10 @@ package maps
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // DecodeMgrBeacon reads a received MMgrBeacon 11/8 at an accepting MON
@@ -15,7 +16,7 @@ import (
 // parallel address and name lists must have equal lengths and are paired.
 // The whole message, the 41-byte header included, is bounded by limit
 // before decoding.
-func DecodeMgrBeacon(m msgr.MessageData, limit uint32) (b MgrBeacon, paxosVersion uint64, err error) {
+func DecodeMgrBeacon(m message.Message, limit uint32) (b MgrBeacon, paxosVersion uint64, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("MMgrBeacon: %w", err)

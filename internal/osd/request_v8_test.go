@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const v8OracleFeatures uint64 = oracleFeatures | featureNewOSDOp | featureResendOnSplitMask
@@ -143,7 +143,7 @@ func TestV8RequestsMatchFreshNativeTwoStageEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-			if native.Type != RequestMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Frame().Segments[0], header) {
+			if native.Type != RequestMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
 				t.Fatal("v8 header/front/data differ from fresh native encoder", kind)
 			}
 		})

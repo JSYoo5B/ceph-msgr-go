@@ -3,6 +3,7 @@ package testcluster
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -25,8 +26,8 @@ type CRCMessageTapConn struct {
 	err                error
 }
 type CRCObservedMessage struct {
-	Direction string           `json:"direction"`
-	Message   msgr.MessageData `json:"message"`
+	Direction string          `json:"direction"`
+	Message   message.Message `json:"message"`
 }
 
 func (c *CRCMessageTapConn) Arm() { c.armed.Store(true) }

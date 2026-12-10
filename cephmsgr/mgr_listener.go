@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -14,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MGR daemon-role acceptor (protocol stage 3, SPEC.md "Protocol stages").
@@ -705,7 +706,7 @@ func (p *MgrPeer) Identity() MgrPeerIdentity { return p.identity.clone() }
 // enqueue runs on the session's reader, one message at a time and in
 // order. A decoded message counts twice toward MaxBufferedBytes: its raw
 // segments and its decoded copy.
-func (p *MgrPeer) enqueue(m msgr.MessageData) error {
+func (p *MgrPeer) enqueue(m message.Message) error {
 	in := MgrInboundMessage{
 		Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
 		Version: m.Version, CompatVersion: m.CompatVersion,

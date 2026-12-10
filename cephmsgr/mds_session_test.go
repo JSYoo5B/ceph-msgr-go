@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
 	"sync/atomic"
@@ -11,8 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic MDS session peers check local protocol and lifetime policy. They
@@ -28,11 +28,11 @@ func mdsSessionHead(op uint32, seq uint64) *wire.Encoder {
 	return e
 }
 
-func mdsSessionReply(op uint32, seq uint64) msgr.MessageData {
-	return msgr.MessageData{Type: mds.ClientSessionMessage, Version: 1, CompatVersion: 1, Front: mdsSessionHead(op, seq).Data}
+func mdsSessionReply(op uint32, seq uint64) message.Message {
+	return message.Message{Type: mds.ClientSessionMessage, Version: 1, CompatVersion: 1, Front: mdsSessionHead(op, seq).Data}
 }
 
-func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint32, capAuths bool) msgr.MessageData {
+func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint32, capAuths bool) message.Message {
 	e := mdsSessionHead(op, seq)
 	e.U32(uint32(len(metadata)))
 	for k, v := range metadata {
@@ -66,7 +66,7 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 		e.U32(0)
 	}
 	e.U64(^uint64(0))
-	return msgr.MessageData{Type: mds.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: mds.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
 }
 
 func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mds.ClientSession {
@@ -359,7 +359,7 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 }
 
 func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
-	for name, send := range map[string][]msgr.MessageData{
+	for name, send := range map[string][]message.Message{
 		"renew before open": {mdsSessionReply(mds.SessionRenewCaps, 1)},
 		"stale before open": {mdsSessionReply(mds.SessionStale, 0)},
 		"client operation":  {mdsSessionReply(mds.SessionRequestOpen, 0)},
@@ -421,7 +421,7 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 		client := &mdsTestClientConn{Conn: clientPipe}
 		if endpoint == "192.0.2.1:6805" {
 			dials.Add(1)
-			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan msgr.MessageData, 64), done: make(chan struct{}), errors: make(chan error, 1)}
+			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1)}
 			peers <- peer
 			go peer.serve()
 		} else {

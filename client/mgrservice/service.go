@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"sync"
 	"time"
@@ -258,7 +259,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			}
 			svc.binding = client.BindManager(mapSnapshot, auth.GlobalID)
 			config := c.SessionConfig()
-			config.BeforeWrite = func(msgr.MessageData) error { return beforeWrite(c, svc.binding) }
+			config.BeforeWrite = func(message.Message) error { return beforeWrite(c, svc.binding) }
 			svc.s = session.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
 			c.Mu.Lock()
 			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || !svc.binding.Matches(c.MgrMap, auth.GlobalID)
@@ -315,7 +316,7 @@ func (s *Service) watchBinding() {
 	}
 }
 
-func (s *Service) onMessage(m msgr.MessageData) error {
+func (s *Service) onMessage(m message.Message) error {
 	switch m.Type {
 	case msgr.MgrConfigureMessage:
 		cfg, err := msgr.DecodeMgrConfigure(m, s.c.Config.MaxFrameSize)
@@ -404,7 +405,7 @@ func (s *Service) beaconLoop() {
 
 // queue enqueues one protocol message in order, unless the handle is closing
 // or failed. ctx governs queue admission only.
-func (s *Service) queue(ctx context.Context, m msgr.MessageData) error {
+func (s *Service) queue(ctx context.Context, m message.Message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

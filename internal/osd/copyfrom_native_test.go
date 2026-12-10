@@ -6,11 +6,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestCopyFromFreshNativeRequests checks testdata/copy-from-native.json: five v6
@@ -91,7 +92,7 @@ func TestCopyFromFreshNativeRequests(t *testing.T) {
 				t.Fatal(err)
 			}
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-			if !bytes.Equal(got.Frame().Segments[0], header) {
+			if !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
 				t.Fatal("native MessageFrame header differs")
 			}
 			if op.Code == CopyFrom2 && op.CopyFrom.Flags == 0 {

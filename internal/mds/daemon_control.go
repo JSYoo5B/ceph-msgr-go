@@ -3,11 +3,11 @@ package mds
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MDS daemon-role control messages between an MDS and its MON (part 1 of the
@@ -207,9 +207,9 @@ func checkBeacon(b Beacon) error {
 // EncodeBeacon builds MMDSBeacon 8/6 from b as MMDSBeacon::encode_payload
 // writes it. Every field is the caller's and is carried unchanged; the
 // standby fields are the pinned constants.
-func EncodeBeacon(b Beacon, limit uint32) (msgr.MessageData, error) {
+func EncodeBeacon(b Beacon, limit uint32) (message.Message, error) {
 	if err := checkBeacon(b); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodePaxos(&e, uint64(b.LastEpochSeen))
@@ -242,9 +242,9 @@ func EncodeBeacon(b Beacon, limit uint32) (msgr.MessageData, error) {
 	e.U8(0)
 	e.String(b.FS)
 	if err := fitsLimit(e.Data, limit); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
-	return msgr.MessageData{Type: MDSBeaconMessage, Version: beaconVersion, CompatVersion: beaconCompat, Priority: beaconPriority, Front: e.Data}, nil
+	return message.Message{Type: MDSBeaconMessage, Version: beaconVersion, CompatVersion: beaconCompat, Priority: beaconPriority, Front: e.Data}, nil
 }
 
 // fitsLimit refuses a front that, framed, would exceed the frame limit
@@ -261,7 +261,7 @@ func fitsLimit(front []byte, limit uint32) error {
 
 // controlFront checks the envelope of a received control message: its type,
 // the one admitted header, no middle or data segment, and the frame limit.
-func controlFront(m msgr.MessageData, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
+func controlFront(m message.Message, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
 	raw, err := frameFront(m, typ, version, compat, limit)
 	if err != nil {
 		return nil, err
@@ -276,7 +276,7 @@ func controlFront(m msgr.MessageData, typ, version, compat uint16, limit uint32)
 // standby fields must hold the pinned constants, the epoch fit an epoch_t,
 // and each health metric be a 1/1 structure with a type other than
 // MDS_HEALTH_NULL.
-func DecodeBeacon(m msgr.MessageData, limit uint32) (Beacon, error) {
+func DecodeBeacon(m message.Message, limit uint32) (Beacon, error) {
 	d, err := controlFront(m, MDSBeaconMessage, beaconVersion, beaconCompat, limit)
 	if err != nil {
 		return Beacon{}, err
@@ -323,13 +323,13 @@ func DecodeBeacon(m msgr.MessageData, limit uint32) (Beacon, error) {
 }
 
 // EncodeLoadTargets builds MMDSLoadTargets 1/1 with version 0.
-func EncodeLoadTargets(t LoadTargets, limit uint32) (msgr.MessageData, error) {
+func EncodeLoadTargets(t LoadTargets, limit uint32) (message.Message, error) {
 	if uint32(len(t.Targets)) > MaxMapEntries {
-		return msgr.MessageData{}, fmt.Errorf("%w: %d load targets", ErrDaemonControlContent, len(t.Targets))
+		return message.Message{}, fmt.Errorf("%w: %d load targets", ErrDaemonControlContent, len(t.Targets))
 	}
 	for i := 1; i < len(t.Targets); i++ {
 		if t.Targets[i] <= t.Targets[i-1] {
-			return msgr.MessageData{}, fmt.Errorf("%w: load targets out of order or repeated", ErrDaemonControlContent)
+			return message.Message{}, fmt.Errorf("%w: load targets out of order or repeated", ErrDaemonControlContent)
 		}
 	}
 	e := wire.Encoder{}
@@ -340,19 +340,19 @@ func EncodeLoadTargets(t LoadTargets, limit uint32) (msgr.MessageData, error) {
 		e.U32(uint32(rank))
 	}
 	if err := fitsLimit(e.Data, limit); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
-	return msgr.MessageData{Type: MDSLoadTargetsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MDSLoadTargetsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // EncodeRemoveSnaps builds MRemoveSnaps 1/1 with version 0.
-func EncodeRemoveSnaps(r RemoveSnaps, limit uint32) (msgr.MessageData, error) {
+func EncodeRemoveSnaps(r RemoveSnaps, limit uint32) (message.Message, error) {
 	total := uint64(len(r.Snaps))
 	for _, snaps := range r.Snaps {
 		total += uint64(len(snaps))
 	}
 	if uint32(len(r.Snaps)) > MaxSnapEntries || total > uint64(MaxSnapEntries) {
-		return msgr.MessageData{}, fmt.Errorf("%w: %d snapshot entries", ErrDaemonControlContent, total)
+		return message.Message{}, fmt.Errorf("%w: %d snapshot entries", ErrDaemonControlContent, total)
 	}
 	e := wire.Encoder{}
 	encodePaxos(&e, 0)
@@ -365,14 +365,14 @@ func EncodeRemoveSnaps(r RemoveSnaps, limit uint32) (msgr.MessageData, error) {
 		}
 	}
 	if err := fitsLimit(e.Data, limit); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
-	return msgr.MessageData{Type: RemoveSnapsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: RemoveSnapsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // DecodeRemoveSnaps reads an MRemoveSnaps 1/1: pools strictly ascending, as
 // a std::map encodes them. The answering MON copies the request's map.
-func DecodeRemoveSnaps(m msgr.MessageData, limit uint32) (RemoveSnaps, uint64, error) {
+func DecodeRemoveSnaps(m message.Message, limit uint32) (RemoveSnaps, uint64, error) {
 	d, err := controlFront(m, RemoveSnapsMessage, 1, 1, limit)
 	if err != nil {
 		return RemoveSnaps{}, 0, err

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -11,13 +12,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type osdTestPeer struct {
 	conn     net.Conn
 	writer   *msgr.Writer
-	requests chan msgr.MessageData
+	requests chan message.Message
 	done     chan struct{}
 	seq      uint64
 	// nonce and globalSeq are the client's ClientIdent address nonce and
@@ -60,7 +61,7 @@ func (p *osdTestPeer) serve() {
 	}
 }
 
-func (p *osdTestPeer) next(t *testing.T) msgr.MessageData {
+func (p *osdTestPeer) next(t *testing.T) message.Message {
 	t.Helper()
 	select {
 	case m := <-p.requests:
@@ -68,16 +69,16 @@ func (p *osdTestPeer) next(t *testing.T) msgr.MessageData {
 	case <-time.After(3 * time.Second):
 		t.Fatal("OSD request did not arrive")
 	}
-	return msgr.MessageData{}
+	return message.Message{}
 }
 
-func (p *osdTestPeer) reply(t *testing.T, request msgr.MessageData) {
+func (p *osdTestPeer) reply(t *testing.T, request message.Message) {
 	t.Helper()
 	p.replyCode(t, request, 0)
 }
 
 // replyCode answers request with the request-level result code.
-func (p *osdTestPeer) replyCode(t *testing.T, request msgr.MessageData, code int32) {
+func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int32) {
 	t.Helper()
 	// Synthetic reply for lifetime/correlation tests, not an interoperability
 	// oracle. Independent native object results are checked by integration tests.
@@ -120,9 +121,9 @@ func (p *osdTestPeer) replyCode(t *testing.T, request msgr.MessageData, code int
 	e.U64(0)
 	e.U64(0)
 	p.seq++
-	m := msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
+	m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
 		Transaction: request.Transaction, Sequence: p.seq, Front: e.Data, Data: []byte{42}}
-	if err := p.writer.Write(m.Frame()); err != nil {
+	if err := p.writer.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -140,7 +141,7 @@ func osdTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) 
 		client, server := net.Pipe()
 		if endpoint == "192.0.2.1:6804" {
 			dials.Add(1)
-			peer := &osdTestPeer{conn: server, requests: make(chan msgr.MessageData, 8), done: make(chan struct{})}
+			peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 			peers <- peer
 			go peer.serve()
 		} else {

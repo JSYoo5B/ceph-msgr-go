@@ -5,13 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type mdsPeerVector struct {
@@ -87,13 +88,13 @@ func mdsPeerVectors(t *testing.T) map[string]mdsPeerVector {
 
 // nativePeerMessage checks a vector's envelope: the header's type, version,
 // compat, priority and TID, and empty middle and data segments.
-func nativePeerMessage(t *testing.T, name string, v mdsPeerVector) (msgr.MessageData, []byte) {
+func nativePeerMessage(t *testing.T, name string, v mdsPeerVector) (message.Message, []byte) {
 	t.Helper()
 	header := mdsRoleHex(t, v.Header)
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, mdsRoleHex(t, v.Front), nil, nil}})
 	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat || m.Priority != v.Priority ||
 		m.Transaction != v.TID || m.Sequence != 1 || m.AckSequence != 3 || v.Middle != "" || v.Data != "" ||
-		!bytes.Equal(header, m.Frame().Segments[0]) {
+		!bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native envelope", name, m, err)
 	}
 	return m, header
@@ -101,12 +102,12 @@ func nativePeerMessage(t *testing.T, name string, v mdsPeerVector) (msgr.Message
 
 // sameNativeFrame requires a Go encoding to frame exactly as the native
 // vector: the header segment (type, versions, priority, TID) and the front.
-func sameNativeFrame(t *testing.T, name string, got msgr.MessageData, nativeHeader, nativeFront []byte) {
+func sameNativeFrame(t *testing.T, name string, got message.Message, nativeHeader, nativeFront []byte) {
 	t.Helper()
 	got.Sequence, got.AckSequence = 1, 3
-	if !bytes.Equal(got.Frame().Segments[0], nativeHeader) || !bytes.Equal(got.Front, nativeFront) ||
+	if !bytes.Equal(msgr.MessageFrame(got).Segments[0], nativeHeader) || !bytes.Equal(got.Front, nativeFront) ||
 		len(got.Middle) != 0 || len(got.Data) != 0 {
-		t.Fatalf("%s differs from the native encoding:\n go     %x %x\n native %x %x", name, got.Frame().Segments[0], got.Front, nativeHeader, nativeFront)
+		t.Fatalf("%s differs from the native encoding:\n go     %x %x\n native %x %x", name, msgr.MessageFrame(got).Segments[0], got.Front, nativeHeader, nativeFront)
 	}
 }
 

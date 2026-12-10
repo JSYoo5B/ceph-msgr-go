@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
@@ -27,7 +27,7 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 			role, id = 16, 99
 			managers.Add(1)
 		}
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m message.Message) {
 			commands.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
 	"strconv"
@@ -350,14 +351,14 @@ type OSDControlMessage struct {
 
 // rawOSDControl is m as delivered without decoding: its header and owned
 // copies of all three segments.
-func rawOSDControl(m msgr.MessageData, peer uint8, generation uint64) OSDControlMessage {
+func rawOSDControl(m message.Message, peer uint8, generation uint64) OSDControlMessage {
 	return OSDControlMessage{Peer: peer, Generation: generation, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
 		Front: bytes.Clone(m.Front), Middle: bytes.Clone(m.Middle), Data: bytes.Clone(m.Data)}
 }
 
 // decodeOSDControl builds the delivered form of m from peer. limit is the
 // session's frame limit.
-func decodeOSDControl(m msgr.MessageData, peer uint8, generation uint64, limit uint32) (OSDControlMessage, error) {
+func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit uint32) (OSDControlMessage, error) {
 	out := rawOSDControl(m, peer, generation)
 	var err error
 	switch m.Type {
@@ -432,9 +433,9 @@ func decodeOSDControl(m msgr.MessageData, peer uint8, generation uint64, limit u
 
 // monitorInbound queues the OSD role's MON session messages; overflow ends
 // the session with ErrOSDInboundOverflow.
-func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *session.Transport) (any, func(msgr.MessageData) error) {
+func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *session.Transport) (any, func(message.Message) error) {
 	queue := newInboundQueue[OSDControlMessage](r.maxInboundBytes)
-	return queue, func(m msgr.MessageData) error {
+	return queue, func(m message.Message) error {
 		out, err := decodeOSDControl(m, entityMON, h.generation, h.daemon.options.MaxFrameSize)
 		if err != nil {
 			return err
@@ -445,7 +446,7 @@ func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *session.Transport) (any
 
 // pushOSD queues out, the delivered form of m, refusing it with
 // ErrOSDInboundOverflow when the queue would exceed its bound.
-func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m msgr.MessageData) error {
+func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m message.Message) error {
 	if !queue.push(out, messageCost(m)) {
 		return ErrOSDInboundOverflow
 	}
@@ -523,7 +524,7 @@ func (m *OSDMonitorSession) Next(ctx context.Context) (OSDControlMessage, error)
 	return m.inbound.next(ctx, m.session, osdMonitorExpired)
 }
 
-func (m *OSDMonitorSession) send(ctx context.Context, message msgr.MessageData, err error) error {
+func (m *OSDMonitorSession) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
 	}

@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MGR messages a non-service daemon sends on its MGR session
@@ -25,7 +26,7 @@ var ErrDaemonClientContent = errors.New("ceph messenger: invalid daemon MGR or s
 // EncodeMgrDaemonOpen builds MMgrOpen 3/1 as a stock non-service daemon sends
 // it: daemon_name (an OSD's ID, an MDS's name), an empty service_name,
 // service_daemon false, then config_bl and config_defaults_bl as supplied.
-func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uint32) (MessageData, error) {
+func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.String(daemon)
 	e.String("")
@@ -33,9 +34,9 @@ func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uin
 	e.Bytes(config)
 	e.Bytes(configDefaults)
 	if err := fitsFrame(e.Data, limit); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // EncodeMgrDaemonReport builds MMgrReport 9/1 from r (r.Version is not
@@ -46,26 +47,26 @@ func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uin
 // packed values are not read here; MgrCounterSchema checks them against
 // the connection's declarations. A refusal wraps ErrDaemonClientContent and,
 // being MMgrReport content, ErrMgrReportContent.
-func EncodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (MessageData, error) {
+func EncodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (message.Message, error) {
 	m, err := encodeMgrDaemonReport(r, limit)
 	if err != nil {
-		return MessageData{}, fmt.Errorf("%w: %w", ErrMgrReportContent, err)
+		return message.Message{}, fmt.Errorf("%w: %w", ErrMgrReportContent, err)
 	}
 	return m, nil
 }
 
-func encodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (MessageData, error) {
+func encodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (message.Message, error) {
 	if len(r.Declare) > maxMgrCounterTypes || len(r.Undeclare) > maxMgrCounterTypes || len(r.HealthMetrics) > maxMgrMapEntries ||
 		len(r.OSDPerfMetricReports) > maxMgrMapEntries || len(r.Status) > maxMgrMapEntries || len(r.TaskStatus) > maxMgrMapEntries {
-		return MessageData{}, fmt.Errorf("%w: too many report entries", ErrDaemonClientContent)
+		return message.Message{}, fmt.Errorf("%w: too many report entries", ErrDaemonClientContent)
 	}
 	for _, entry := range r.OSDPerfMetricReports {
 		if !checkRawStructure(entry.Key, 1) || !checkRawStructure(entry.Value, 1) {
-			return MessageData{}, fmt.Errorf("%w: OSD performance-metric entry is not two 1/1 structures", ErrDaemonClientContent)
+			return message.Message{}, fmt.Errorf("%w: OSD performance-metric entry is not two 1/1 structures", ErrDaemonClientContent)
 		}
 	}
 	if r.MetricReport != nil && ((r.MetricReport.Type != MgrMetricOSD && r.MetricReport.Type != MgrMetricMDS) || !checkRawStructure(r.MetricReport.Payload, 1)) {
-		return MessageData{}, fmt.Errorf("%w: invalid metric report payload", ErrDaemonClientContent)
+		return message.Message{}, fmt.Errorf("%w: invalid metric report payload", ErrDaemonClientContent)
 	}
 	e := wire.Encoder{}
 	e.String(r.DaemonName)
@@ -109,9 +110,9 @@ func encodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (MessageData, error)
 		e.Raw(r.MetricReport.Payload)
 	}
 	if err := fitsFrame(e.Data, limit); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 func encodeOptionalStringMap(e *wire.Encoder, m map[string]string) {
@@ -151,15 +152,15 @@ const MaxSubscribeItems = 64
 // exactly items, written in std::map key order, and the hostname. The MON
 // updates only the named subscriptions of the session (Monitor::
 // handle_subscribe). Names must be nonempty and distinct.
-func SubscribeItems(items []SubscribeItem, hostname string, limit uint32) (MessageData, error) {
+func SubscribeItems(items []SubscribeItem, hostname string, limit uint32) (message.Message, error) {
 	if len(items) > MaxSubscribeItems {
-		return MessageData{}, fmt.Errorf("%w: %d subscription items", ErrDaemonClientContent, len(items))
+		return message.Message{}, fmt.Errorf("%w: %d subscription items", ErrDaemonClientContent, len(items))
 	}
 	sorted := slices.Clone(items)
 	slices.SortFunc(sorted, func(a, b SubscribeItem) int { return cmp.Compare(a.What, b.What) })
 	for i, item := range sorted {
 		if item.What == "" || (i > 0 && sorted[i-1].What == item.What) {
-			return MessageData{}, fmt.Errorf("%w: subscription names must be nonempty and distinct", ErrDaemonClientContent)
+			return message.Message{}, fmt.Errorf("%w: subscription names must be nonempty and distinct", ErrDaemonClientContent)
 		}
 	}
 	e := wire.Encoder{}
@@ -171,7 +172,7 @@ func SubscribeItems(items []SubscribeItem, hostname string, limit uint32) (Messa
 	}
 	e.String(hostname)
 	if err := fitsFrame(e.Data, limit); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }

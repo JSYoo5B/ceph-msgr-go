@@ -1,10 +1,10 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // EncodeRequest encodes the current Tentacle v6 branch selected by the
@@ -12,53 +12,53 @@ import (
 // It does not advertise or implement RESEND_ON_SPLIT or perform retries.
 // Session.Call supplies the header TID; the default v6 reqid deliberately
 // lets the server derive identity from the authenticated peer and that TID.
-func EncodeRequest(r Request, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, error) {
 	if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&featureNewOSDOp != 0 || features&featureNewOSDReply != 0 {
-		return msgr.MessageData{}, ErrFeatures
+		return message.Message{}, ErrFeatures
 	}
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if err := ValidateIgnoreCache(r, features); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateCacheRequest(r, features); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateSetChunkRequest(r); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateCopyFromRequest(r); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateTierRequest(r); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateChecksumCompoundRequest(r); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := ValidateSparseReadCompoundRequest(r); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if r.MapEpoch == 0 || r.Locator.Pool < 0 || r.Object == "" || r.Locator.Hash != -1 || len(r.Operations) == 0 || len(r.Operations) > MaxOperations {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	// Include all fixed fields and length prefixes before allocating the front.
 	const fixed = 41 + 4 + 4 + 4 + 8 + 12 + 6 + 8 + 4 + 4 + 4 + 8 + 17 + 4 + 2 + 8 + 8 + 4 + 4 + 8 + 6 + 21
 	frontBytes, err := boundedBytes(limit, fixed, uint64(len(r.Locator.Key)), uint64(len(r.Locator.Namespace)), uint64(len(r.Object)), uint64(len(r.Operations))*opWireSize, uint64(len(r.Snaps))*8)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags, dataBytes, err := ValidateOperations(r.Operations, limit)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if r.MTimeNanoseconds >= 1_000_000_000 || flags&FlagWrite == 0 && (r.MTimeSeconds != 0 || r.MTimeNanoseconds != 0) {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	snap, err := requestSnapshot(r, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if r.OrderSnap {
 		flags |= FlagOrderSnap
@@ -68,17 +68,17 @@ func EncodeRequest(r Request, features uint64, limit uint32) (msgr.MessageData, 
 	}
 	full, err := requestFullFlags(r, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags |= full
 	replica, err := requestReplicaFlags(r, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags |= replica
 	ordering, err := requestOrderingFlags(r, flags)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	flags |= ordering
 	if r.IgnoreCache {
@@ -88,20 +88,20 @@ func EncodeRequest(r Request, features uint64, limit uint32) (msgr.MessageData, 
 		flags |= FlagIgnoreOverlay
 	}
 	if r.RetryAttempt < 0 || r.RetryAttempt > MaxRetryAttempt {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	if r.RetryAttempt > 0 {
 		flags |= FlagRetry
 	}
 	if _, err := boundedBytes(limit, frontBytes, dataBytes); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	replyBudget, err := boundedBytes(limit, 190, uint64(len(r.Object)), uint64(len(r.Operations))*(opWireSize+4))
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := operationReplyBudget(limit, replyBudget, r.Operations); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(r.ClientInc)
@@ -130,7 +130,7 @@ func EncodeRequest(r Request, features uint64, limit uint32) (msgr.MessageData, 
 	identity.U32(0) // server restores client_inc for this default reqid.
 	e.Struct(2, 2, identity.Data)
 	data := appendOperationData(make([]byte, 0, int(dataBytes)), r.Operations)
-	return msgr.MessageData{Data: data, Type: RequestMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Data: data, Type: RequestMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }
 
 func encodePG(e *wire.Encoder, pg PG) {

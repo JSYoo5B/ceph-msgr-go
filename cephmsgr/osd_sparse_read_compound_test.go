@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func sparseReadCompoundInput() OSDRequest {
@@ -41,7 +42,7 @@ func sparseReadCompoundPayload(offset uint64, data []byte) []byte {
 
 // Authenticated synthetic transcript, deliberately not a native byte oracle.
 // lengths overrides each reply union's extent length (the returned bytes).
-func sparseReadCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) msgr.MessageData {
+func sparseReadCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
 	m := checksumCompoundMessage(input, profile, outputs, results, aggregate, false)
 	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	for i := range input.Operations {

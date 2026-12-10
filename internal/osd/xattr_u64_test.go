@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func u64XattrOperation(value uint64) Operation {
@@ -23,7 +24,7 @@ func TestXattrU64BoundedWireAndReply(t *testing.T) {
 		r := nativeV8Request("read")
 		op := u64XattrOperation(0xfedcba9876543210)
 		r.Operations = []Operation{op}
-		var m msgr.MessageData
+		var m message.Message
 		var err error
 		if version == 6 {
 			m, err = EncodeRequest(r.Request, oracleFeatures, 1024)

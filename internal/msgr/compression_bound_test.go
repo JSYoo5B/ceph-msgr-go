@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"github.com/klauspost/compress/snappy"
 )
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"time"
 
@@ -515,7 +516,7 @@ func convertedCompletedReply(request MDSRequest, op uint32) bool {
 	return op == mds.OpGetattr
 }
 
-func (s *MDSSession) dispatchReplyLocked(message msgr.MessageData, received time.Time) error {
+func (s *MDSSession) dispatchReplyLocked(message message.Message, received time.Time) error {
 	call := s.requests[message.Transaction]
 	if call == nil {
 		// Calls stay tracked until their safe reply or forward, after which the

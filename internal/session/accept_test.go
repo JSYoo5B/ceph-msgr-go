@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"strings"
@@ -15,7 +16,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic checks of the accepting handshake against this repository's
@@ -268,8 +269,8 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 				t.Fatal("AUTH_DONE global ID", channel.globalID)
 			}
 			// Both directions carry messages on the published transport.
-			m := msgr.MessageData{Sequence: 1, Type: 0x700, Version: 3, CompatVersion: 1, Front: []byte("open")}
-			if err := channel.w.Write(m.Frame()); err != nil {
+			m := message.Message{Sequence: 1, Type: 0x700, Version: 3, CompatVersion: 1, Front: []byte("open")}
+			if err := channel.w.Write(msgr.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
 			got, err := result.transport.Reader.Read()
@@ -279,7 +280,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			if decoded, err := msgr.DecodeMessage(got); err != nil || string(decoded.Front) != "open" {
 				t.Fatal("inbound message", err)
 			}
-			if err := result.transport.Writer.Write(msgr.MessageData{Sequence: 1, Type: 0x701, Version: 1, CompatVersion: 1}.Frame()); err != nil {
+			if err := result.transport.Writer.Write(msgr.MessageFrame(message.Message{Sequence: 1, Type: 0x701, Version: 1, CompatVersion: 1})); err != nil {
 				t.Fatal(err)
 			}
 			if back, err := channel.r.Read(); err != nil || back.Tag != msgr.Message {

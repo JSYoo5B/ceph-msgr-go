@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -37,7 +38,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 		case strings.HasSuffix(endpoint, ":6800"):
 			fixture.mgrDials.Add(1)
 			cfg.Role, cfg.ID = 16, 99
-			cfg.Command = func(m msgr.MessageData) {
+			cfg.Command = func(m message.Message) {
 				if strings.Contains(string(m.Front), "block mutation") && fixture.mutations.Add(1) == 1 {
 					close(fixture.started)
 				}
@@ -120,7 +121,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 			c.core.Mu.Lock()
 			mon, mgr := c.core.Mon, c.core.Mgr
 			c.core.Mu.Unlock()
-			if accepted, err := c.core.HandleMap(mon, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 7)}); accepted == nil || err != nil {
+			if accepted, err := c.core.HandleMap(mon, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 7)}); accepted == nil || err != nil {
 				t.Fatal("valid auth-epoch notification was rejected", accepted, err)
 			}
 			invalidated := c.core.SnapshotAuth()
@@ -223,7 +224,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			firstMonitor := c.core.Mon
 			c.core.Mu.Unlock()
 			if lagging {
-				if _, err := c.core.HandleMap(firstMonitor, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 8)}); err != nil {
+				if _, err := c.core.HandleMap(firstMonitor, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 8)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -264,7 +265,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			c.core.Mu.Lock()
 			auth := c.core.Auth
 			c.core.Mu.Unlock()
-			if accepted, err := c.core.HandleMap(firstMonitor, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(99, 99)}); accepted != nil || err != nil {
+			if accepted, err := c.core.HandleMap(firstMonitor, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(99, 99)}); accepted != nil || err != nil {
 				t.Fatal("superseded MON could invalidate current tickets", accepted, err)
 			}
 			c.core.Mu.Lock()

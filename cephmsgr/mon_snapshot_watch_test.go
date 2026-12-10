@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strconv"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type snapshotWatchHandle struct {
@@ -21,21 +22,21 @@ type snapshotWatchHandle struct {
 type snapshotWatchCase struct {
 	watch    func(*Client, context.Context) (snapshotWatchHandle, error)
 	register func(*testing.T, context.Context, *configTestPeer, *Client)
-	message  func(int) msgr.MessageData
+	message  func(int) message.Message
 	active   error
 	closed   error
 }
 
 // Independently assembled MServiceMap: a v1 envelope around epoch, modified
 // time and an empty service collection.
-func serviceMapTestMessage(epoch uint32) msgr.MessageData {
+func serviceMapTestMessage(epoch uint32) message.Message {
 	var body, front wire.Encoder
 	body.U32(epoch)
 	body.U32(0)
 	body.U32(0)
 	body.U32(0)
 	front.Struct(1, 1, body.Data)
-	return msgr.MessageData{Type: msgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
+	return message.Message{Type: msgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
 func serviceMapTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer) {
@@ -65,7 +66,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 		register: func(t *testing.T, ctx context.Context, p *configTestPeer, c *Client) {
 			p.registration(t, ctx, c.options.Identity)
 		},
-		message: func(n int) msgr.MessageData { return configTestMessage("value", strconv.Itoa(n)) },
+		message: func(n int) message.Message { return configTestMessage("value", strconv.Itoa(n)) },
 		active:  ErrConfigWatchActive, closed: ErrConfigStreamClosed,
 	},
 	"digest": {
@@ -82,7 +83,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 		register: func(t *testing.T, ctx context.Context, p *configTestPeer, _ *Client) {
 			digestTestRegistration(t, ctx, p)
 		},
-		message: func(n int) msgr.MessageData { return digestTestMessage(strconv.Itoa(n), "") },
+		message: func(n int) message.Message { return digestTestMessage(strconv.Itoa(n), "") },
 		active:  ErrDigestWatchActive, closed: ErrDigestStreamClosed,
 	},
 	"service map": {
@@ -102,7 +103,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 		register: func(t *testing.T, ctx context.Context, p *configTestPeer, _ *Client) {
 			serviceMapTestRegistration(t, ctx, p)
 		},
-		message: func(n int) msgr.MessageData { return serviceMapTestMessage(uint32(n)) },
+		message: func(n int) message.Message { return serviceMapTestMessage(uint32(n)) },
 		active:  ErrServiceMapWatchActive, closed: ErrServiceMapStreamClosed,
 	},
 }

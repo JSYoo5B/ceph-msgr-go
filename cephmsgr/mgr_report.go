@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -187,7 +188,7 @@ func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport)
 // monitorSend writes one message on MON session s with the admission and
 // outcome rules of SendReport; expire wraps the cause of a session that has
 // ended. It serves every daemon role's MON session handles.
-func (d *MgrDaemon) monitorSend(ctx context.Context, s *session.Session, message msgr.MessageData, expire func(error) error) error {
+func (d *MgrDaemon) monitorSend(ctx context.Context, s *session.Session, message message.Message, expire func(error) error) error {
 	done := ctx.Done()
 	send, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

@@ -2,10 +2,10 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Every extent read the EC primary completes asynchronously beside every
@@ -65,8 +65,8 @@ func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
 		"assert-read":   {{Code: AssertVersion, Version: 9}, read},
 		"stat-call":     {{Code: Stat}, {Code: Call, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
 	}
-	encoders := map[string]func(Request, int8) (msgr.MessageData, error){
-		"v8": func(r Request, shard int8) (msgr.MessageData, error) {
+	encoders := map[string]func(Request, int8) (message.Message, error){
+		"v8": func(r Request, shard int8) (message.Message, error) {
 			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: shard}, v8OracleFeatures, wire.DefaultLimit)
 		},
 	}

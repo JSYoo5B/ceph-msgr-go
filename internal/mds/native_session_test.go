@@ -7,12 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Fresh native Tentacle MClientSession vectors produced by
@@ -71,14 +72,14 @@ func readNativeSessionProof(t *testing.T) nativeSessionProof {
 	return proof
 }
 
-func nativeSessionMessage(t *testing.T, name string, version uint16) msgr.MessageData {
+func nativeSessionMessage(t *testing.T, name string, version uint16) message.Message {
 	t.Helper()
 	header := nativeMapBytes(t, name, "header")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, nativeMapBytes(t, name, "front"), nil, nativeMapBytes(t, name, "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 || !bytes.Equal(header, m.Frame().Segments[0]) {
+	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native offline session header lost", m)
 	}
 	if m.Type != ClientSessionMessage || m.Version != version || m.CompatVersion != 1 {
@@ -105,13 +106,13 @@ func TestEncodeClientSessionMatchesFreshNative(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		version uint16
-		encode  func() (msgr.MessageData, error)
+		encode  func() (message.Message, error)
 	}{
-		{"request-open", 7, func() (msgr.MessageData, error) {
+		{"request-open", 7, func() (message.Message, error) {
 			return EncodeRequestOpen(map[string]string{"entity_id": "admin", "root": "/"}, nativeRequestOpenFeatures), nil
 		}},
-		{"request-renewcaps", 1, func() (msgr.MessageData, error) { return EncodeSessionControl(SessionRequestRenewCaps, 5) }},
-		{"request-close", 1, func() (msgr.MessageData, error) { return EncodeSessionControl(SessionRequestClose, 0) }},
+		{"request-renewcaps", 1, func() (message.Message, error) { return EncodeSessionControl(SessionRequestRenewCaps, 5) }},
+		{"request-close", 1, func() (message.Message, error) { return EncodeSessionControl(SessionRequestClose, 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-session-native-" + tc.name
@@ -127,8 +128,8 @@ func TestEncodeClientSessionMatchesFreshNative(t *testing.T) {
 				t.Fatalf("front\n got %x\nnative %x", got.Front, native.Front)
 			}
 			got.Sequence, got.AckSequence = 1, 3
-			if header := nativeMapBytes(t, name, "header"); !bytes.Equal(got.Frame().Segments[0], header) {
-				t.Fatalf("header\n got %x\nnative %x", got.Frame().Segments[0], header)
+			if header := nativeMapBytes(t, name, "header"); !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
+				t.Fatalf("header\n got %x\nnative %x", msgr.MessageFrame(got).Segments[0], header)
 			}
 			// The native decoder receipt binds what actually crossed the wire:
 			// renewcaps set oldest_client_tid 9 at the source, but version 1

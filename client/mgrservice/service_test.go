@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
@@ -23,20 +24,20 @@ import (
 // the byte layouts are pinned separately in internal/msgr/mgr_service_test.go.
 type serviceMGR struct {
 	mu        sync.Mutex
-	received  []msgr.MessageData
+	received  []message.Message
 	period    uint32 // seconds in the configure push
 	silent    bool   // never answers the open
 	ack       bool   // echoes MMgrClose
 	closeConn bool   // drops the connection after the open
 	connects  int
 	// Test-only report payloads request pushes on this exact service connection.
-	reconfigure map[string][]msgr.MessageData
+	reconfigure map[string][]message.Message
 }
 
-func (m *serviceMGR) messages(typ uint16) []msgr.MessageData {
+func (m *serviceMGR) messages(typ uint16) []message.Message {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []msgr.MessageData
+	var out []message.Message
 	for _, got := range m.received {
 		if got.Type == typ {
 			out = append(out, got)
@@ -45,7 +46,7 @@ func (m *serviceMGR) messages(typ uint16) []msgr.MessageData {
 	return out
 }
 
-func (m *serviceMGR) handle(got msgr.MessageData, send func(msgr.MessageData) error) (bool, error) {
+func (m *serviceMGR) handle(got message.Message, send func(message.Message) error) (bool, error) {
 	switch got.Type {
 	case msgr.MgrOpenMessage, msgr.MgrUpdateMessage, msgr.MgrReportMessage, msgr.MgrCloseMessage:
 	default:
@@ -62,7 +63,7 @@ func (m *serviceMGR) handle(got msgr.MessageData, send func(msgr.MessageData) er
 	case got.Type == msgr.MgrOpenMessage && !silent:
 		return true, send(serviceConfigure(period, 3))
 	case got.Type == msgr.MgrCloseMessage && ack:
-		return true, send(msgr.MessageData{Type: msgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: got.Front})
+		return true, send(message.Message{Type: msgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: got.Front})
 	}
 	for _, push := range pushes {
 		if err := send(push); err != nil {
@@ -72,12 +73,12 @@ func (m *serviceMGR) handle(got msgr.MessageData, send func(msgr.MessageData) er
 	return true, nil
 }
 
-func serviceConfigure(period, threshold uint32) msgr.MessageData {
+func serviceConfigure(period, threshold uint32) message.Message {
 	front := binary.LittleEndian.AppendUint32(nil, period)
 	front = binary.LittleEndian.AppendUint32(front, threshold)
 	front = binary.LittleEndian.AppendUint32(front, 0)
 	front = append(front, 0)
-	return msgr.MessageData{Type: msgr.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
+	return message.Message{Type: msgr.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
 }
 
 func serviceOptions(t *testing.T, mgr *serviceMGR) cephmsgr.Options {

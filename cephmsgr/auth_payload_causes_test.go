@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"reflect"
@@ -17,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
@@ -64,7 +65,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				if dials.Add(1) != 1 {
 					return nil, errors.New("unexpected authentication retry")
 				}
-				cfg.Command = func(msgr.MessageData) { commands.Add(1) }
+				cfg.Command = func(message.Message) { commands.Add(1) }
 				if cfg.Role == test.role {
 					cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
 						if tag != test.tag {

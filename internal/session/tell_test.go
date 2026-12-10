@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -16,7 +17,7 @@ import (
 )
 
 type tellCallResult struct {
-	message msgr.MessageData
+	message message.Message
 	err     error
 }
 
@@ -50,7 +51,7 @@ func newTellTestPeer(t *testing.T) *tellTestPeer {
 	return h
 }
 
-func (h *tellTestPeer) call(ctx context.Context, message msgr.MessageData) <-chan tellCallResult {
+func (h *tellTestPeer) call(ctx context.Context, message message.Message) <-chan tellCallResult {
 	done := make(chan tellCallResult, 1)
 	h.calls.Add(1)
 	go func() {
@@ -72,16 +73,16 @@ func awaitTellCall(t *testing.T, done <-chan tellCallResult) tellCallResult {
 	}
 }
 
-func writeTellTestReply(t *testing.T, h *tellTestPeer, request msgr.MessageData, replyType uint16, sequence uint64) {
+func writeTellTestReply(t *testing.T, h *tellTestPeer, request message.Message, replyType uint16, sequence uint64) {
 	t.Helper()
 	// The session routes complete opaque replies. Payload decoding and the
 	// independent MCommandReply wire vector are tested by internal/msgr.
-	message := msgr.MessageData{
+	message := message.Message{
 		Type: replyType, Transaction: request.Transaction, Sequence: sequence,
 		Front: append([]byte("reply:"), request.Front...),
 		Data:  append([]byte{0, 0xff, 7}, request.Data...),
 	}
-	if err := h.writer.Write(message.Frame()); err != nil {
+	if err := h.writer.Write(msgr.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,11 +106,11 @@ func TestTellAndManagementRepliesRouteConcurrentTransactions(t *testing.T) {
 				if i%2 != 0 {
 					requestType = msgr.TellCommandMessage
 				}
-				done[i] = h.call(h.ctx, msgr.MessageData{
+				done[i] = h.call(h.ctx, message.Message{
 					Type: requestType, Front: []byte(fmt.Sprintf("request-%d", i)), Data: []byte{byte(i)},
 				})
 			}
-			requests := make([]msgr.MessageData, count)
+			requests := make([]message.Message, count)
 			transactions := make(map[uint64]bool, count)
 			for i := range requests {
 				requests[i] = readRequest(t, h.reader)
@@ -158,8 +159,8 @@ func TestTellReplyTypeMismatchFailsSentCallsWithoutReplay(t *testing.T) {
 		t.Run(mismatch.name, func(t *testing.T) {
 			h := newTellTestPeer(t)
 			h.session.Start()
-			target := h.call(h.ctx, msgr.MessageData{Type: mismatch.request, Front: []byte("target")})
-			other := h.call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("other")})
+			target := h.call(h.ctx, message.Message{Type: mismatch.request, Front: []byte("target")})
+			other := h.call(h.ctx, message.Message{Type: msgr.TellCommandMessage, Front: []byte("other")})
 			first, second := readRequest(t, h.reader), readRequest(t, h.reader)
 			if string(first.Front) != "target" {
 				first, second = second, first
@@ -179,7 +180,7 @@ func TestTellReplyTypeMismatchFailsSentCallsWithoutReplay(t *testing.T) {
 			if h.session.sent.Load() != 2 {
 				t.Fatal("protocol failure replayed a sent request")
 			}
-			_, err := h.session.Call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage})
+			_, err := h.session.Call(h.ctx, message.Message{Type: msgr.TellCommandMessage})
 			var unknown *OutcomeUnknownError
 			if !errors.Is(err, msgr.ErrFrame) || errors.As(err, &unknown) {
 				t.Fatal("new request on the failed session was not rejected before transmission", err)
@@ -196,8 +197,8 @@ func TestCanceledTellConsumesLateReplyAndKeepsOtherCallsAlive(t *testing.T) {
 	h.session.Start()
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
-	canceled := h.call(ctx, msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("canceled")})
-	live := h.call(h.ctx, msgr.MessageData{Type: msgr.MonCommandMessage, Front: []byte("live")})
+	canceled := h.call(ctx, message.Message{Type: msgr.TellCommandMessage, Front: []byte("canceled")})
+	live := h.call(h.ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
 	first, second := readRequest(t, h.reader), readRequest(t, h.reader)
 	if string(first.Front) != "canceled" {
 		first, second = second, first
@@ -209,7 +210,7 @@ func TestCanceledTellConsumesLateReplyAndKeepsOtherCallsAlive(t *testing.T) {
 		t.Fatal("sent tell cancellation lost its unknown execution outcome", got.err)
 	}
 	writeTellTestReply(t, h, first, msgr.TellCommandReplyMessage, 1)
-	newTell := h.call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("new")})
+	newTell := h.call(h.ctx, message.Message{Type: msgr.TellCommandMessage, Front: []byte("new")})
 	third := readRequest(t, h.reader)
 	if string(third.Front) != "new" || third.Transaction <= first.Transaction || third.Transaction <= second.Transaction || third.Sequence != 3 {
 		t.Fatal("canceled tell was replayed or its TID reused", third)
@@ -235,13 +236,13 @@ func TestCanceledTellConsumesLateReplyAndKeepsOtherCallsAlive(t *testing.T) {
 func TestTellCloseDistinguishesStartedAndQueuedCalls(t *testing.T) {
 	h := newTellTestPeer(t)
 	h.session.Start()
-	started := h.call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("started")})
+	started := h.call(h.ctx, message.Message{Type: msgr.TellCommandMessage, Front: []byte("started")})
 	// Reading only a prefix makes transmission start while the writer remains
 	// blocked on this frame. The next request therefore cannot have been sent.
 	if _, err := io.ReadFull(h.conn, make([]byte, 16)); err != nil {
 		t.Fatal(err)
 	}
-	queued := h.call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("queued")})
+	queued := h.call(h.ctx, message.Message{Type: msgr.TellCommandMessage, Front: []byte("queued")})
 	select {
 	case request := <-h.session.queue:
 		h.session.queue <- request
@@ -266,7 +267,7 @@ func TestTellCloseDistinguishesStartedAndQueuedCalls(t *testing.T) {
 	if h.session.sent.Load() != 1 {
 		t.Fatal("queued tell was sent or started tell was replayed during shutdown")
 	}
-	_, err := h.session.Call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage})
+	_, err := h.session.Call(h.ctx, message.Message{Type: msgr.TellCommandMessage})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) {
 		t.Fatal("closed session accepted another tell or reported an unsent outcome as unknown", err)
@@ -276,7 +277,7 @@ func TestTellCloseDistinguishesStartedAndQueuedCalls(t *testing.T) {
 func TestTransportACKDoesNotCompleteTell(t *testing.T) {
 	h := newTellTestPeer(t)
 	h.session.Start()
-	done := h.call(h.ctx, msgr.MessageData{Type: msgr.TellCommandMessage, Front: []byte("tell")})
+	done := h.call(h.ctx, message.Message{Type: msgr.TellCommandMessage, Front: []byte("tell")})
 	request := readRequest(t, h.reader)
 	ack := make([]byte, 8)
 	binary.LittleEndian.PutUint64(ack, request.Sequence)

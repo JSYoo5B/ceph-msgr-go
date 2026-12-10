@@ -1,11 +1,12 @@
 package maps
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MgrCommand is one MonCommand descriptor a MGR daemon advertises in its
@@ -60,7 +61,7 @@ const mgrBeaconPriority uint16 = 196
 // encoded the beacon is refused as wire.ErrLimit (the frame could not fit).
 // The caller bounds every other collection before calling, from its
 // constant per-element size; the encoded front is the caller's to check.
-func EncodeMgrBeacon(b MgrBeacon, limit uint32) (msgr.MessageData, error) {
+func EncodeMgrBeacon(b MgrBeacon, limit uint32) (message.Message, error) {
 	sets := &setBudget{remaining: uint64(limit)}
 	e := wire.Encoder{}
 	msgr.Paxos(&e)
@@ -115,9 +116,9 @@ func EncodeMgrBeacon(b MgrBeacon, limit uint32) (msgr.MessageData, error) {
 		e.String(client.Name)
 	}
 	if sets.err != nil {
-		return msgr.MessageData{}, sets.err
+		return message.Message{}, sets.err
 	}
-	return msgr.MessageData{Type: msgr.MgrBeaconMessage, Version: 11, CompatVersion: 8, Priority: mgrBeaconPriority, Front: e.Data}, nil
+	return message.Message{Type: msgr.MgrBeaconMessage, Version: 11, CompatVersion: 8, Priority: mgrBeaconPriority, Front: e.Data}, nil
 }
 
 // setBudget is the encoded bytes the distinct entries of the beacon's sets

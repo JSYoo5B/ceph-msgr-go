@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // OmapEntry is one OMAPSETVALS key/value pair. Key holds length-aware wire

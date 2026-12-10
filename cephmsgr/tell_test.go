@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
@@ -15,12 +16,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type tellRequest struct {
 	role uint8
-	data msgr.MessageData
+	data message.Message
 }
 
 type tellFixture struct {
@@ -31,7 +32,7 @@ type tellFixture struct {
 	mgrDial atomic.Uint32
 }
 
-func newTellFixture(t *testing.T, fsid [16]byte, reply func(*msgr.MessageData)) *tellFixture {
+func newTellFixture(t *testing.T, fsid [16]byte, reply func(*message.Message)) *tellFixture {
 	t.Helper()
 	f := &tellFixture{options: mockOptions(t, 20, fsid), events: make(chan tellRequest, 16)}
 	f.options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
@@ -46,7 +47,7 @@ func newTellFixture(t *testing.T, fsid [16]byte, reply func(*msgr.MessageData)) 
 			f.monDial.Add(1)
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: reply, Command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: reply, Command: func(m message.Message) {
 			f.calls.Add(1)
 			select {
 			case f.events <- tellRequest{role: role, data: m}:
@@ -154,7 +155,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				var corrupt atomic.Bool
 				corrupt.Store(true)
-				f := newTellFixture(t, [16]byte{1}, func(m *msgr.MessageData) {
+				f := newTellFixture(t, [16]byte{1}, func(m *message.Message) {
 					if m.Type == msgr.TellCommandReplyMessage && corrupt.Swap(false) {
 						if malformed == "truncated" {
 							m.Front = m.Front[:len(m.Front)-1]

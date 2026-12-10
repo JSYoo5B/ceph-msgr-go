@@ -1,4 +1,16 @@
-// Package wire implements the bounded little-endian encodings used by Ceph.
+// Package wire implements the bounded encoding primitives Ceph uses for its
+// messages and maps (Ceph v20.2.4 src/include/encoding.h and denc.h).
+//
+// Every integer is little-endian. A byte string is a 32-bit length followed by
+// its bytes, and a versioned struct is a version byte, a compatibility byte and
+// a length-delimited payload (ENCODE_START/DECODE_START). The package encodes
+// and decodes these primitives only; it knows no message or map layout.
+//
+// A Decoder never reads past its input and never allocates by a decoded
+// length alone: every length is checked against the remaining input and
+// against the decoder's limit first, and a length above the limit fails with
+// ErrLimit. The first error is sticky: once a read fails, every later read
+// returns the zero value and Err and Done report that first error.
 package wire
 
 import (
@@ -9,12 +21,20 @@ import (
 )
 
 var (
-	ErrLimit   = errors.New("ceph wire: length limit exceeded")
+	// ErrLimit means a decoded length or count exceeded the decoder's limit,
+	// or the whole input exceeded it.
+	ErrLimit = errors.New("ceph wire: length limit exceeded")
+	// ErrVersion means a versioned struct is malformed (version zero or a
+	// compatibility version above its version) or requires a newer decoder
+	// than the caller supports.
 	ErrVersion = errors.New("ceph wire: unsupported encoding version")
 )
 
+// DefaultLimit is the limit of NewDecoder: 16 MiB.
 const DefaultLimit = 16 << 20
 
+// Encoder appends Ceph encodings to Data. Its methods never fail; bounding
+// what is encoded is the caller's responsibility.
 type Encoder struct{ Data []byte }
 
 func (e *Encoder) U8(v uint8)      { e.Data = append(e.Data, v) }
@@ -24,6 +44,9 @@ func (e *Encoder) U64(v uint64)    { e.Data = binary.LittleEndian.AppendUint64(e
 func (e *Encoder) Raw(v []byte)    { e.Data = append(e.Data, v...) }
 func (e *Encoder) Bytes(v []byte)  { e.U32(uint32(len(v))); e.Raw(v) }
 func (e *Encoder) String(v string) { e.Bytes([]byte(v)) }
+
+// Struct appends a versioned struct: version, compat and the length-prefixed
+// payload.
 func (e *Encoder) Struct(version, compat uint8, payload []byte) {
 	e.U8(version)
 	e.U8(compat)
@@ -39,7 +62,11 @@ type Decoder struct {
 	err   error
 }
 
+// NewDecoder returns a decoder of data with DefaultLimit.
 func NewDecoder(data []byte) *Decoder { return NewDecoderLimit(data, DefaultLimit) }
+
+// NewDecoderLimit returns a decoder of data whose single lengths, and whole
+// input, may not exceed limit. An input longer than limit fails at once.
 func NewDecoderLimit(data []byte, limit uint32) *Decoder {
 	d := &Decoder{data: data, limit: limit}
 	if uint64(len(data)) > uint64(limit) {
@@ -47,13 +74,23 @@ func NewDecoderLimit(data []byte, limit uint32) *Decoder {
 	}
 	return d
 }
-func (d *Decoder) Err() error     { return d.err }
+
+// Err returns the first error, or nil.
+func (d *Decoder) Err() error { return d.err }
+
+// Remaining returns the number of unread input bytes.
 func (d *Decoder) Remaining() int { return len(d.data) - d.pos }
+
+// Fail records err as the decoder's error unless one is already recorded.
 func (d *Decoder) Fail(err error) {
 	if d.err == nil {
 		d.err = err
 	}
 }
+
+// Raw returns the next n bytes, borrowed from the input. It fails with
+// ErrLimit when n exceeds the limit and io.ErrUnexpectedEOF when fewer than n
+// bytes remain.
 func (d *Decoder) Raw(n uint32) []byte {
 	if d.err != nil {
 		return nil
@@ -98,8 +135,14 @@ func (d *Decoder) U64() uint64 {
 	}
 	return binary.LittleEndian.Uint64(p)
 }
-func (d *Decoder) Bytes() []byte  { return d.Raw(d.U32()) }
+
+// Bytes reads a length-prefixed byte string, borrowed from the input.
+func (d *Decoder) Bytes() []byte { return d.Raw(d.U32()) }
+
+// String reads a length-prefixed byte string as a copy.
 func (d *Decoder) String() string { return string(d.Bytes()) }
+
+// Bool reads one byte that must be 0 or 1.
 func (d *Decoder) Bool() bool {
 	v := d.U8()
 	if v > 1 {
@@ -136,6 +179,7 @@ func (d *Decoder) Struct(supported uint8) (uint8, *Decoder) {
 	return v, child
 }
 
+// Done returns the first error, or an error when unread bytes remain.
 func (d *Decoder) Done() error {
 	if d.err != nil {
 		return d.err

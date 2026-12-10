@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // SETALLOCHINT is independently implemented from Ceph v20.2.4, commit

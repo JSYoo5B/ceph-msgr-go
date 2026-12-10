@@ -2,6 +2,7 @@ package msgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
 )
@@ -12,7 +13,7 @@ import (
 // are delivered as the MGR wrote them and alias m; the library does not
 // decode them (a stock MON decodes the digest only when it applies the
 // report, which is the consumer's decision).
-func DecodeMonMgrReport(m MessageData, limit uint32) (r MonMgrReport, err error) {
+func DecodeMonMgrReport(m message.Message, limit uint32) (r MonMgrReport, err error) {
 	defer monWrap("MMonMgrReport", &err)
 	d, err := monDecoder(m, MonMgrReportMessage, 3, 1, false, true, limit)
 	if err != nil {

@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -139,7 +139,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// A failed target reference is answered with the increment's code as
 			// the aggregate while the per-op result keeps -EINPROGRESS (observed
 			// live); both pass through unchanged.
-			var reply msgr.MessageData
+			var reply message.Message
 			if profile == OSDProfileObjectHash {
 				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, OSDReplyOnDisk)
 			} else {
@@ -211,7 +211,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 				sent := peer.next(t)
-				var reply msgr.MessageData
+				var reply message.Message
 				if profile == OSDProfileObjectHash {
 					reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
 				} else {

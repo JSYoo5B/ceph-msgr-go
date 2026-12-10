@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -15,7 +16,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Log payloads below are laid out independently from the product decoder.
@@ -70,14 +71,14 @@ func logTestEntry(e LogEntry) []byte {
 	return logTestEnvelope(5, 5, p)
 }
 
-func logTestMessage(fsid [16]byte, version uint64, entries ...LogEntry) msgr.MessageData {
+func logTestMessage(fsid [16]byte, version uint64, entries ...LogEntry) message.Message {
 	p := logTestU64(logTestU16(logTestU64(nil, version), 0xffff), 0)
 	p = append(p, fsid[:]...)
 	p = logTestU32(p, uint32(len(entries)))
 	for _, entry := range entries {
 		p = append(p, logTestEntry(entry)...)
 	}
-	return msgr.MessageData{Type: 52, Version: 1, Front: p}
+	return message.Message{Type: 52, Version: 1, Front: p}
 }
 
 func logTestRawEntry(message string) LogEntry {
@@ -100,7 +101,7 @@ type logTestSubscription struct {
 }
 
 type logTestSend struct {
-	message msgr.MessageData
+	message message.Message
 	result  chan error
 }
 
@@ -108,7 +109,7 @@ type logTestPeer struct {
 	conn          net.Conn
 	sends         chan logTestSend
 	subscriptions chan logTestSubscription
-	commands      chan msgr.MessageData
+	commands      chan message.Message
 	done          chan struct{}
 	release       byte
 	owner         any
@@ -149,18 +150,18 @@ func (p *logTestPeer) serve(early bool) {
 	}()
 	defer func() { close(abort); p.conn.Close(); <-drained }()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	if early {
 		// A recovering candidate must not decode logs before MonMap admission.
-		if send(msgr.MessageData{Type: 52, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
+		if send(message.Message{Type: 52, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 			return
 		}
 	}
-	for _, m := range []msgr.MessageData{
+	for _, m := range []message.Message{
 		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
 		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
@@ -224,14 +225,14 @@ func (p *logTestPeer) serve(early bool) {
 			e.U32(0)
 			e.String("log-side status")
 			e.U32(0)
-			if send(msgr.MessageData{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+			if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 				return
 			}
 		}
 	}
 }
 
-func (p *logTestPeer) send(t *testing.T, ctx context.Context, m msgr.MessageData) {
+func (p *logTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
 	request := logTestSend{message: m, result: make(chan error, 1)}
 	select {
@@ -285,7 +286,7 @@ func logTestFixture(t *testing.T, configure ...func(int, *logTestPeer)) (*Client
 		mu.Lock()
 		index := len(all)
 		mu.Unlock()
-		p := &logTestPeer{sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan msgr.MessageData, 128), done: make(chan struct{}), release: 20}
+		p := &logTestPeer{sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan message.Message, 128), done: make(chan struct{}), release: 20}
 		for _, configurePeer := range configure {
 			configurePeer(index, p)
 		}

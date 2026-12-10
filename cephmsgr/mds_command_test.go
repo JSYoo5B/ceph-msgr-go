@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type mdsCommandResponse struct {
@@ -39,7 +40,7 @@ func mdsCommandReceive(t *testing.T, ctx context.Context, done <-chan mdsCommand
 	return mdsCommandResponse{}
 }
 
-func mdsCommandWire(t *testing.T, m msgr.MessageData) string {
+func mdsCommandWire(t *testing.T, m message.Message) string {
 	t.Helper()
 	if m.Type != 97 || m.Version != 1 || m.CompatVersion != 1 || m.Priority != 127 || m.Transaction == 0 || len(m.Middle) != 0 {
 		t.Fatal("MDS command is not canonical MCommand 97/v1/compat1", m)
@@ -142,7 +143,7 @@ func TestMDSCommandConcurrentRepliesCorrelateByTransaction(t *testing.T) {
 	for i := range results {
 		results[i] = mdsCommandAsync(m, ctx, Command{JSON: []byte(fmt.Sprintf(`{"prefix":"raw","index":%d}`, i))})
 	}
-	requests := make([]msgr.MessageData, count)
+	requests := make([]message.Message, count)
 	indices := make([]int, count)
 	seen := make(map[uint64]bool)
 	for i := range requests {
@@ -167,17 +168,17 @@ func TestMDSCommandConcurrentRepliesCorrelateByTransaction(t *testing.T) {
 func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		change func(*msgr.MessageData)
+		change func(*message.Message)
 		raw    bool
 	}{
-		{"wrong type", func(m *msgr.MessageData) { m.Type = msgr.MonCommandReplyMessage }, false},
-		{"zero version", func(m *msgr.MessageData) { m.Version = 0 }, false},
-		{"new version", func(m *msgr.MessageData) { m.Version = 2 }, true},
-		{"zero compatibility", func(m *msgr.MessageData) { m.CompatVersion = 0 }, true},
-		{"new compatibility", func(m *msgr.MessageData) { m.CompatVersion = 2 }, false},
-		{"middle", func(m *msgr.MessageData) { m.Middle = []byte{7} }, true},
-		{"truncated text", func(m *msgr.MessageData) { m.Front = m.Front[:7] }, true},
-		{"trailing front", func(m *msgr.MessageData) { m.Front = append(m.Front, 7) }, true},
+		{"wrong type", func(m *message.Message) { m.Type = msgr.MonCommandReplyMessage }, false},
+		{"zero version", func(m *message.Message) { m.Version = 0 }, false},
+		{"new version", func(m *message.Message) { m.Version = 2 }, true},
+		{"zero compatibility", func(m *message.Message) { m.CompatVersion = 0 }, true},
+		{"new compatibility", func(m *message.Message) { m.CompatVersion = 2 }, false},
+		{"middle", func(m *message.Message) { m.Middle = []byte{7} }, true},
+		{"truncated text", func(m *message.Message) { m.Front = m.Front[:7] }, true},
+		{"trailing front", func(m *message.Message) { m.Front = append(m.Front, 7) }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, m, peer, ctx, dials := mdsTestOpen(t)
@@ -186,7 +187,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 			e := wire.Encoder{}
 			e.U32(0)
 			e.String("invalid reply")
-			reply := msgr.MessageData{Type: 98, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: []byte{0, 255, 8}}
+			reply := message.Message{Type: 98, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: []byte{0, 255, 8}}
 			tc.change(&reply)
 			peer.send(t, reply)
 			got := mdsCommandReceive(t, ctx, done)

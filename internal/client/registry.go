@@ -1,10 +1,10 @@
 package client
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"iter"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -20,7 +20,7 @@ type Hooks struct {
 	// Before a MON session is admitted the core drops them; afterwards the
 	// session reader passes each to HandleMon, whose error fails the session.
 	MonTypes  []uint16
-	HandleMon func(source *session.Session, m msgr.MessageData) error
+	HandleMon func(source *session.Session, m message.Message) error
 
 	// SourceFailed gives the fatal cause of a failed MON session to what was
 	// registered on it, before a replacement makes its delayed onClose stale.
@@ -82,7 +82,7 @@ func (c *Core) registered() []Hooks {
 }
 
 // monHandler returns the registered handler of a MON subscription type.
-func (c *Core) monHandler(t uint16) func(*session.Session, msgr.MessageData) error {
+func (c *Core) monHandler(t uint16) func(*session.Session, message.Message) error {
 	for _, h := range c.registered() {
 		if h.HandleMon != nil && slices.Contains(h.MonTypes, t) {
 			return h.HandleMon

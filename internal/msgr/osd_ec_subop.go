@@ -2,8 +2,9 @@ package msgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Erasure-coded sub-operations (internal/osdrole part 2), shared by the
@@ -166,13 +167,13 @@ func rest(p *wire.Decoder) []byte {
 }
 
 // EncodeOSDECSubOpWrite builds MOSDECSubOpWrite 2/1.
-func EncodeOSDECSubOpWrite(w OSDECSubOpWrite, limit uint32) (MessageData, error) {
+func EncodeOSDECSubOpWrite(w OSDECSubOpWrite, limit uint32) (message.Message, error) {
 	compat, err := ecCompat(ecSubWriteVersions, w.Op.Version)
 	if err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := osdPeerBound(limit, len(w.Op.Rest), len(w.Data)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPGID(&e, w.PG)
@@ -190,7 +191,7 @@ func EncodeOSDECSubOpWrite(w OSDECSubOpWrite, limit uint32) (MessageData, error)
 
 // DecodeOSDECSubOpWrite reads MOSDECSubOpWrite 2/1. Data aliases the
 // message's data segment.
-func DecodeOSDECSubOpWrite(m MessageData, limit uint32) (w OSDECSubOpWrite, err error) {
+func DecodeOSDECSubOpWrite(m message.Message, limit uint32) (w OSDECSubOpWrite, err error) {
 	defer wrapDecode("EC sub-write", &err)
 	d, err := osdPeerDecoder(m, ecWriteHeader, limit)
 	if err != nil {
@@ -212,7 +213,7 @@ func DecodeOSDECSubOpWrite(m MessageData, limit uint32) (w OSDECSubOpWrite, err 
 }
 
 // EncodeOSDECSubOpWriteReply builds MOSDECSubOpWriteReply 2/1.
-func EncodeOSDECSubOpWriteReply(r OSDECSubOpWriteReply, limit uint32) (MessageData, error) {
+func EncodeOSDECSubOpWriteReply(r OSDECSubOpWriteReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeSPGID(&e, r.PG)
 	e.U32(r.MapEpoch)
@@ -229,7 +230,7 @@ func EncodeOSDECSubOpWriteReply(r OSDECSubOpWriteReply, limit uint32) (MessageDa
 }
 
 // DecodeOSDECSubOpWriteReply reads MOSDECSubOpWriteReply 2/1.
-func DecodeOSDECSubOpWriteReply(m MessageData, limit uint32) (r OSDECSubOpWriteReply, err error) {
+func DecodeOSDECSubOpWriteReply(m message.Message, limit uint32) (r OSDECSubOpWriteReply, err error) {
 	defer wrapDecode("EC sub-write reply", &err)
 	d, err := osdPeerDecoder(m, ecWriteReplyHeader, limit)
 	if err != nil {
@@ -249,13 +250,13 @@ func DecodeOSDECSubOpWriteReply(m MessageData, limit uint32) (r OSDECSubOpWriteR
 }
 
 // EncodeOSDECSubOpRead builds MOSDECSubOpRead 4/1.
-func EncodeOSDECSubOpRead(r OSDECSubOpRead, limit uint32) (MessageData, error) {
+func EncodeOSDECSubOpRead(r OSDECSubOpRead, limit uint32) (message.Message, error) {
 	compat, err := ecCompat(ecSubReadVersions, r.Op.Version)
 	if err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := osdPeerBound(limit, len(r.Op.Rest)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPGID(&e, r.PG)
@@ -273,7 +274,7 @@ func EncodeOSDECSubOpRead(r OSDECSubOpRead, limit uint32) (MessageData, error) {
 
 // DecodeOSDECSubOpRead reads MOSDECSubOpRead 4/1 and refuses versions 1 to
 // 3, and a nested ECSubRead other than 3/2 (above).
-func DecodeOSDECSubOpRead(m MessageData, limit uint32) (r OSDECSubOpRead, err error) {
+func DecodeOSDECSubOpRead(m message.Message, limit uint32) (r OSDECSubOpRead, err error) {
 	defer wrapDecode("EC sub-read", &err)
 	d, err := osdPeerDecoder(m, ecReadHeader, limit)
 	if err != nil {
@@ -295,13 +296,13 @@ func DecodeOSDECSubOpRead(m MessageData, limit uint32) (r OSDECSubOpRead, err er
 }
 
 // EncodeOSDECSubOpReadReply builds MOSDECSubOpReadReply 2/1.
-func EncodeOSDECSubOpReadReply(r OSDECSubOpReadReply, limit uint32) (MessageData, error) {
+func EncodeOSDECSubOpReadReply(r OSDECSubOpReadReply, limit uint32) (message.Message, error) {
 	compat, err := ecCompat(ecSubReadReplyVersions, r.Op.Version)
 	if err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := osdPeerBound(limit, len(r.Op.Rest), len(r.Data)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSPGID(&e, r.PG)
@@ -318,7 +319,7 @@ func EncodeOSDECSubOpReadReply(r OSDECSubOpReadReply, limit uint32) (MessageData
 
 // DecodeOSDECSubOpReadReply reads MOSDECSubOpReadReply 2/1. Data aliases the
 // message's data segment.
-func DecodeOSDECSubOpReadReply(m MessageData, limit uint32) (r OSDECSubOpReadReply, err error) {
+func DecodeOSDECSubOpReadReply(m message.Message, limit uint32) (r OSDECSubOpReadReply, err error) {
 	defer wrapDecode("EC sub-read reply", &err)
 	d, err := osdPeerDecoder(m, ecReadReplyHeader, limit)
 	if err != nil {

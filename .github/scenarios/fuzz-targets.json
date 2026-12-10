@@ -118,7 +118,7 @@
       "test": "FuzzXattrReplyDecode"
     },
     {
-      "package": "internal/wire",
+      "package": "wire",
       "test": "FuzzDecoder"
     }
   ]

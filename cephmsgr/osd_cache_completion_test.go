@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
@@ -69,7 +69,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 					if tc.code < 0 && (op.code == OSDCachePin || op.code == OSDCacheUnpin) {
 						perOp = tc.code
 					}
-					var response msgr.MessageData
+					var response message.Message
 					if profile == OSDProfileObjectHash {
 						response = osdXattrSyntheticReply(t, request.Operations, make([][]byte, 1), []int32{perOp}, tc.code, tc.flags)
 					} else {

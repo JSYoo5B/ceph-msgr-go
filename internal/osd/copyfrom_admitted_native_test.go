@@ -8,12 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // copyFromAdmittedFeatures are the default implemented features of each
@@ -167,8 +168,8 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				front := ignoreCacheNativeBytes(t, f.Front, f.FrontHash)
 				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
 				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
-				message, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, middle, data}})
-				if err != nil || message.Type != RequestMessage || uint16(message.Version) != version || message.CompatVersion != 3 || len(middle) != 0 {
+				msg, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, middle, data}})
+				if err != nil || msg.Type != RequestMessage || uint16(msg.Version) != version || msg.CompatVersion != 3 || len(middle) != 0 {
 					t.Fatal("native COPY_FROM envelope differs", err)
 				}
 				features := copyFromAdmittedFeatures[version]
@@ -194,7 +195,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				if len(d.Operations) != len(r.Operations) || d.Operations[0].Code != shape.code || d.Operations[0].Flags != 0 {
 					t.Fatal("native operation vector differs")
 				}
-				var got msgr.MessageData
+				var got message.Message
 				switch version {
 				case 6:
 					got, err = EncodeRequest(r, features, wire.DefaultLimit)
@@ -215,7 +216,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				}
 				got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
 				if shape.code != CopyFrom2 || in.Flags&CopyFromTruncateSequence != 0 {
-					if !bytes.Equal(got.Frame().Segments[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
+					if !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) {
 						t.Fatal("Go header/front/middle/data differ from the canonical fresh native request")
 					}
 					return
@@ -240,7 +241,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 					!bytes.Equal(front[:lengthOffset], got.Front[:lengthOffset]) || !bytes.Equal(front[lengthOffset+4:], got.Front[lengthOffset+4:]) {
 					t.Fatal("difference extends beyond the copy input payload length")
 				}
-				if !bytes.Equal(got.Frame().Segments[0], header) || len(got.Middle) != 0 {
+				if !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) || len(got.Middle) != 0 {
 					t.Fatal("flagless COPY_FROM2 header or middle differs")
 				}
 			})

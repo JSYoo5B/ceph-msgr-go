@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"time"
 
@@ -183,8 +184,8 @@ type mdsPeerDecoded struct {
 // receipt, before it is acknowledged (LosslessConfig.Decode): a refusal
 // ends the peer, wrapping ErrMalformedMessage. Other types are delivered
 // raw (nil).
-func decodeMDSPeer(limit uint32) func(msgr.MessageData) (any, error) {
-	return func(m msgr.MessageData) (any, error) {
+func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
+	return func(m message.Message) (any, error) {
 		if m.Type == mds.MDSMapMessageType {
 			decoded, err := mds.DecodeMDSMapMessage(m, limit)
 			if err != nil {
@@ -313,7 +314,7 @@ type MDSPeerOutbound struct {
 	Raw     *MonOutboundMessage
 }
 
-func (o MDSPeerOutbound) encode(limit uint32) (msgr.MessageData, error) {
+func (o MDSPeerOutbound) encode(limit uint32) (message.Message, error) {
 	n := 0
 	for _, set := range []bool{o.Content != nil, o.MDSMap != nil, o.Raw != nil} {
 		if set {
@@ -322,14 +323,14 @@ func (o MDSPeerOutbound) encode(limit uint32) (msgr.MessageData, error) {
 	}
 	switch {
 	case n != 1:
-		return msgr.MessageData{}, fmt.Errorf("%w: an outbound MDS-peer message needs exactly one field, %d set", ErrMDSPeerContent, n)
+		return message.Message{}, fmt.Errorf("%w: an outbound MDS-peer message needs exactly one field, %d set", ErrMDSPeerContent, n)
 	case o.Content != nil:
 		return mds.EncodePeerMessage(*o.Content, limit)
 	case o.MDSMap != nil:
 		return mds.EncodeMDSMapMessage(o.MDSMap.FSID, o.MDSMap.Map, o.MDSMap.FSName, limit)
 	}
 	r := o.Raw
-	return msgr.MessageData{Transaction: r.Transaction, Type: r.Type, Priority: r.Priority, Version: r.Version,
+	return message.Message{Transaction: r.Transaction, Type: r.Type, Priority: r.Priority, Version: r.Version,
 		CompatVersion: r.CompatVersion, Front: r.Front, Middle: r.Middle, Data: r.Data}, nil
 }
 

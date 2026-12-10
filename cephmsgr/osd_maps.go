@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -122,7 +123,7 @@ func (o *OSDConnection) acceptsMapLocked(source *session.Session) bool {
 	return !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && o.mapTerminal == nil && c.core.Auth.GlobalID == o.globalID
 }
 
-func (o *OSDConnection) handleMap(source *session.Session, m msgr.MessageData) error {
+func (o *OSDConnection) handleMap(source *session.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	accept, fsid := o.acceptsMapLocked(source), c.core.FSID
@@ -161,7 +162,7 @@ func (o *OSDConnection) handleMap(source *session.Session, m msgr.MessageData) e
 	return nil
 }
 
-func publicOSDMapBatch(m msgr.MessageData, decoded maps.OSDMessage) OSDMapBatch {
+func publicOSDMapBatch(m message.Message, decoded maps.OSDMessage) OSDMapBatch {
 	return OSDMapBatch{FSID: fmt.Sprintf("%x-%x-%x-%x-%x", decoded.FSID[:4], decoded.FSID[4:6], decoded.FSID[6:8], decoded.FSID[8:10], decoded.FSID[10:]), Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
 }
 

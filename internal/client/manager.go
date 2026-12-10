@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -113,7 +114,7 @@ retryManager:
 			var s *session.Session
 			config := c.SessionConfig()
 			selected := BindManager(mapSnapshot, auth.GlobalID)
-			config.BeforeWrite = func(msgr.MessageData) error {
+			config.BeforeWrite = func(message.Message) error {
 				return c.ManagerBeforeWrite(s, selected)
 			}
 			s = session.New(transport, config, nil, func(error) {

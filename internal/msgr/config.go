@@ -3,9 +3,10 @@ package msgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 
 // ConfigSubscribe requests continuous effective configuration updates without
 // dropping the MON/MGR map subscriptions. Empty hostname means no host mask.
-func ConfigSubscribe(hostname string) MessageData {
+func ConfigSubscribe(hostname string) message.Message {
 	return subscribe(0, 0, "config", 0, hostname)
 }
 
@@ -27,20 +28,20 @@ func ConfigSubscribe(hostname string) MessageData {
 // empty; this builder does not select another entity or infer settings from
 // the local operating system.
 // MConfig replies have no request transaction, service version or cursor.
-func GetConfig(identity, hostname string) MessageData {
+func GetConfig(identity, hostname string) message.Message {
 	e := wire.Encoder{}
 	e.U32(8) // EntityName CLIENT type, distinct from a global-ID entity_name_t.
 	e.String(strings.TrimPrefix(identity, "client."))
 	e.String(hostname)
 	e.String("")
-	return MessageData{Type: GetConfigMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: GetConfigMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
 // DecodeConfig reads Tentacle's MConfig full replacement map. It preserves raw
 // strings, including empty values and unknown option names, without applying
 // them to the client. The logical frame limit includes the 41-byte Messenger
 // message header. At most 65536 entries are accepted; failure returns no map.
-func DecodeConfig(m MessageData, limit uint32) (config map[string]string, err error) {
+func DecodeConfig(m message.Message, limit uint32) (config map[string]string, err error) {
 	defer func() {
 		if err != nil {
 			config = nil

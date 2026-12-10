@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const adminDescriptionsExample = `{"version":{"sig":["version"],"help":"daemon version","future_metadata":{"supported":true}}}`
@@ -20,7 +21,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 	for _, mgr := range []bool{false, true} {
 		t.Run(fmt.Sprint(mgr), func(t *testing.T) {
 			var denied atomic.Bool
-			f := newTellFixture(t, [16]byte{1}, func(m *msgr.MessageData) {
+			f := newTellFixture(t, [16]byte{1}, func(m *message.Message) {
 				e := wire.Encoder{}
 				code := int32(0)
 				m.Data = []byte(adminDescriptionsExample)
@@ -77,7 +78,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 
 func TestNamedMonTellCatalogUsesIndependentAdmission(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, func(p *namedTestPeer) {
-		p.reply = func(m *msgr.MessageData) { m.Data = []byte(adminDescriptionsExample) }
+		p.reply = func(m *message.Message) { m.Data = []byte(adminDescriptionsExample) }
 	})
 	before := f.c.core.SnapshotAuth()
 	response, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)})

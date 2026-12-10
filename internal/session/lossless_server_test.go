@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"testing"
@@ -125,8 +126,8 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 		},
 		"no reset": func(c *LosslessConfig) { c.NoResetCheck = true },
 		"decoders": func(c *LosslessConfig) {
-			c.Decode = func(msgr.MessageData) (any, error) { return nil, nil }
-			c.DecodeSession = func(*Link, LinkIdentity, msgr.MessageData) (any, error) { return nil, nil }
+			c.Decode = func(message.Message) (any, error) { return nil, nil }
+			c.DecodeSession = func(*Link, LinkIdentity, message.Message) (any, error) { return nil, nil }
 		},
 	} {
 		c := config
@@ -248,7 +249,7 @@ func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	var seen []LinkIdentity
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NameOf = func() (uint64, uint64) { return name, 0 } })
 	b := newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
-		c.DecodeSession = func(_ *Link, id LinkIdentity, m msgr.MessageData) (any, error) {
+		c.DecodeSession = func(_ *Link, id LinkIdentity, m message.Message) (any, error) {
 			seen = append(seen, id)
 			if m.Front[0] == 0xff {
 				return nil, errors.New("refused")

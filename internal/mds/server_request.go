@@ -1,8 +1,8 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // InboundRequest is an MClientRequest received by an MDS. HeadVersion is the
@@ -25,7 +25,7 @@ type InboundRequest struct {
 // writes one. A version 2 or 3 head's legacy 8-bit counts must be the low
 // bytes of the 32-bit ones, as the pinned encoder writes them. Releases,
 // GIDs and byte strings are bounded before allocation.
-func decodeServerRequest(m msgr.MessageData, features uint64, limit uint32) (InboundRequest, error) {
+func decodeServerRequest(m message.Message, features uint64, limit uint32) (InboundRequest, error) {
 	if err := serverEnvelope(m, ClientRequestMessage, limit, false, true, [2]uint16{6, 1}); err != nil {
 		return InboundRequest{}, err
 	}
@@ -90,9 +90,9 @@ func decodeServerRequest(m msgr.MessageData, features uint64, limit uint32) (Inb
 // wire error code, as errorcode32_t writes it on the pinned Linux build),
 // then the consumer's trace, extra and snap blobs, each bounded by the frame
 // limit and written unchanged.
-func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (message.Message, error) {
 	if err := serverWithin(limit, uint64(len(r.Trace)), uint64(len(r.Extra)), uint64(len(r.Snap))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(r.Op)
@@ -110,9 +110,9 @@ func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (msgr.MessageDat
 // EncodeRequestForward builds MClientRequestForward 1/1 with the request's
 // tid. The pinned constructor asserts client_must_resend, so MustResend
 // false is refused with ErrServerMessageContent.
-func EncodeRequestForward(f RequestForward, tid uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeRequestForward(f RequestForward, tid uint64, limit uint32) (message.Message, error) {
 	if !f.MustResend {
-		return msgr.MessageData{}, serverContent("MClientRequestForward without client_must_resend")
+		return message.Message{}, serverContent("MClientRequestForward without client_must_resend")
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(f.DestinationMDS))

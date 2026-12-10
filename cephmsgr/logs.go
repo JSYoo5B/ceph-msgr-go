@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ErrLogWatchActive means another watch still owns this client's log stream.
@@ -357,7 +358,7 @@ func (s *LogStream) run() {
 	}
 }
 
-func (c *Client) handleLog(source *session.Session, m msgr.MessageData) error {
+func (c *Client) handleLog(source *session.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.monWatches().log
 	accept := s != nil && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil

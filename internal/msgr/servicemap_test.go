@@ -2,10 +2,11 @@ package msgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func encodeStringMap(e *wire.Encoder, m map[string]string, keys []string) {
@@ -47,7 +48,7 @@ func serviceMapFront(daemonVersion uint8) []byte {
 
 func TestDecodeServiceMap(t *testing.T) {
 	for _, version := range []uint8{1, 2} {
-		got, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Version: 1, Front: serviceMapFront(version)}, 0)
+		got, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Version: 1, Front: serviceMapFront(version)}, 0)
 		if err != nil {
 			t.Fatal(version, err)
 		}
@@ -60,7 +61,7 @@ func TestDecodeServiceMap(t *testing.T) {
 		}
 	}
 	front := serviceMapFront(2)
-	for name, m := range map[string]MessageData{
+	for name, m := range map[string]message.Message{
 		"truncated": {Type: ServiceMapMessage, Front: front[:len(front)-3]},
 		"trailing":  {Type: ServiceMapMessage, Front: append(append([]byte{}, front...), 0)},
 		"type":      {Type: MgrDigestMessage, Front: front},
@@ -119,7 +120,7 @@ func FuzzDecodeServiceMap(f *testing.F) {
 	f.Add(serviceMapFront(1))
 	f.Add(serviceMapFront(2))
 	f.Fuzz(func(t *testing.T, front []byte) {
-		m, err := DecodeServiceMap(MessageData{Type: ServiceMapMessage, Front: front}, 1<<16)
+		m, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: front}, 1<<16)
 		if err == nil && len(m.Raw) != len(front) {
 			t.Fatal("raw map differs from the frame")
 		}

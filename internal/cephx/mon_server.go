@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The CephX server of an accepting MON (AUTH_MODE_MON), translated from

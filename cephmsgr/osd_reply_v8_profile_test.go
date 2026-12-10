@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These authenticated synthetic peers exercise public transport and admission;
@@ -56,7 +57,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 			return client, nil
 		}
 		dials.Add(1)
-		peer := &osdTestPeer{conn: server, requests: make(chan msgr.MessageData, 16), done: make(chan struct{})}
+		peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 16), done: make(chan struct{})}
 		peers <- peer
 		go func() {
 			defer close(peer.done)
@@ -119,7 +120,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 // Construct fault-injection v8 replies from the documented layout. The retained
 // independent native vectors are verified separately; these inputs deliberately
 // exercise both valid and contradictory operation/completion metadata.
-func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, aggregate int32, flags uint64, redirect bool) msgr.MessageData {
+func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, aggregate int32, flags uint64, redirect bool) message.Message {
 	e := wire.Encoder{}
 	e.String(input.Object.Name)
 	e.U8(1)
@@ -177,7 +178,7 @@ func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, 
 	e.U64(11)
 	e.U64(22)
 	e.U64(33)
-	return msgr.MessageData{Type: msgr.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data, Data: data}
+	return message.Message{Type: msgr.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
 func TestOSDReplyV8ProfilePlacementAdmission(t *testing.T) {

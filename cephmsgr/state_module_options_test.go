@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
 	"testing"
@@ -8,10 +9,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func moduleOptionStateMap(active maps.Mgr, epoch uint32, options map[string]ManagerModuleOption) msgr.MessageData {
+func moduleOptionStateMap(active maps.Mgr, epoch uint32, options map[string]ManagerModuleOption) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, nil)
 	e := wire.Encoder{}
 	e.Raw(base.Front[6 : len(base.Front)-12-clienttest.MgrMapTailBytes])
@@ -57,7 +58,7 @@ func moduleOptionStateMap(active maps.Mgr, epoch uint32, options map[string]Mana
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) {

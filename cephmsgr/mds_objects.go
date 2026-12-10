@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"sync/atomic"
 
@@ -172,7 +173,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	return s, nil
 }
 
-func (s *MDSObjectSession) receive(m msgr.MessageData) error {
+func (s *MDSObjectSession) receive(m message.Message) error {
 	out, err := decodeMDSControl(m, entityOSDPeer, s.generation, 0, s.limit)
 	if err != nil {
 		return err

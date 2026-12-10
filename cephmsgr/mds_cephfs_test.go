@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
 	"sync/atomic"
@@ -13,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic CephFS peers check request correlation, push ordering and
@@ -56,7 +57,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 		clientPipe, server := net.Pipe()
 		client := &mdsTestClientConn{Conn: clientPipe}
 		if endpoint == "192.0.2.1:6805" {
-			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan msgr.MessageData, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true}
+			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true}
 			peer.sessions.Store(true)
 			configure(peer, int(dials.Add(1)))
 			peers <- peer
@@ -84,7 +85,7 @@ func cephfsOpen(t *testing.T) (*Client, *MDSConnection, *MDSSession, *mdsTestPee
 	peer := <-peers
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
 	open := peer.next(t)
-	got, err := mds.DecodeClientSession(msgr.MessageData{Type: open.Type, Version: 1, CompatVersion: 1, Front: open.Front[:mds.SessionHeadBytes]}, 0)
+	got, err := mds.DecodeClientSession(message.Message{Type: open.Type, Version: 1, CompatVersion: 1, Front: open.Front[:mds.SessionHeadBytes]}, 0)
 	_ = got
 	if err != nil || !bytes.Contains(open.Front, append([]byte{8, 0, 0, 0}, mds.CephFSClientFeatures...)) {
 		t.Fatal("CephFS REQUEST_OPEN did not declare the CephFS feature set", err)
@@ -99,7 +100,7 @@ func cephfsOpen(t *testing.T) (*Client, *MDSConnection, *MDSSession, *mdsTestPee
 	return c, m, result.session, peer, ctx
 }
 
-func cephfsReply(op uint32, tid uint64, result int32, safe bool, trace []byte) msgr.MessageData {
+func cephfsReply(op uint32, tid uint64, result int32, safe bool, trace []byte) message.Message {
 	e := wire.Encoder{}
 	e.U32(op)
 	e.U32(uint32(result))
@@ -118,7 +119,7 @@ func cephfsReply(op uint32, tid uint64, result int32, safe bool, trace []byte) m
 	e.Bytes(trace)
 	e.Bytes(nil)
 	e.Bytes(nil)
-	return msgr.MessageData{Type: mds.ClientReplyMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: e.Data}
+	return message.Message{Type: mds.ClientReplyMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: e.Data}
 }
 
 func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
@@ -167,7 +168,7 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	f.U32(1)
 	f.U32(1)
 	f.U8(1)
-	peer.send(t, msgr.MessageData{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: rename.Transaction(), Front: f.Data})
+	peer.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: rename.Transaction(), Front: f.Data})
 	var forwarded *MDSRequestForwardedError
 	if _, err := rename.Wait(ctx); !errors.As(err, &forwarded) || forwarded.DestinationMDS != 1 || !forwarded.MustResend {
 		t.Fatal("forward", err)
@@ -213,7 +214,7 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	quota.U64(10)
 	quota.U64(0)
 	q.Struct(1, 1, quota.Data)
-	peer.send(t, msgr.MessageData{Type: mds.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data})
+	peer.send(t, message.Message{Type: mds.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data})
 	ack := mds.EncodeCaps(mds.Caps{Op: mds.CapOpFlushAck, Ino: 0x10000000001, CapID: 3, Dirty: 1, Files: -1, Subdirs: -1}, 77)
 	peer.send(t, ack)
 	for i, check := range []func(MDSSessionEvent) bool{
@@ -273,29 +274,29 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 }
 
 func TestCephFSProtocolViolationsAndFeatureGates(t *testing.T) {
-	for name, messages := range map[string]func(uint64) []msgr.MessageData{
-		"op mismatch": func(tid uint64) []msgr.MessageData {
-			return []msgr.MessageData{cephfsReply(MDSOpMkdir, tid, 0, true, nil)}
+	for name, messages := range map[string]func(uint64) []message.Message{
+		"op mismatch": func(tid uint64) []message.Message {
+			return []message.Message{cephfsReply(MDSOpMkdir, tid, 0, true, nil)}
 		},
-		"unknown future": func(tid uint64) []msgr.MessageData {
-			return []msgr.MessageData{cephfsReply(MDSOpGetattr, tid+1000, 0, true, nil)}
+		"unknown future": func(tid uint64) []message.Message {
+			return []message.Message{cephfsReply(MDSOpGetattr, tid+1000, 0, true, nil)}
 		},
-		"duplicate unsafe": func(tid uint64) []msgr.MessageData {
-			return []msgr.MessageData{cephfsReply(MDSOpGetattr, tid, 0, false, nil), cephfsReply(MDSOpGetattr, tid, 0, false, nil)}
+		"duplicate unsafe": func(tid uint64) []message.Message {
+			return []message.Message{cephfsReply(MDSOpGetattr, tid, 0, false, nil), cephfsReply(MDSOpGetattr, tid, 0, false, nil)}
 		},
-		"forward after reply": func(tid uint64) []msgr.MessageData {
+		"forward after reply": func(tid uint64) []message.Message {
 			f := wire.Encoder{}
 			f.U32(1)
 			f.U32(1)
 			f.U8(1)
-			return []msgr.MessageData{cephfsReply(MDSOpGetattr, tid, 0, false, nil), {Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
+			return []message.Message{cephfsReply(MDSOpGetattr, tid, 0, false, nil), {Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
 		},
-		"client cap op": func(uint64) []msgr.MessageData {
-			return []msgr.MessageData{mds.EncodeCaps(mds.Caps{Op: mds.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
+		"client cap op": func(uint64) []message.Message {
+			return []message.Message{mds.EncodeCaps(mds.Caps{Op: mds.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
 		},
-		"cap release from MDS": func(uint64) []msgr.MessageData { m, _ := mds.EncodeCapRelease(nil, 0); return []msgr.MessageData{m} },
-		"client lease action": func(uint64) []msgr.MessageData {
-			return []msgr.MessageData{mds.EncodeLease(mds.Lease{Action: mds.LeaseRelease})}
+		"cap release from MDS": func(uint64) []message.Message { m, _ := mds.EncodeCapRelease(nil, 0); return []message.Message{m} },
+		"client lease action": func(uint64) []message.Message {
+			return []message.Message{mds.EncodeLease(mds.Lease{Action: mds.LeaseRelease})}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,7 +328,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		clientPipe, server := net.Pipe()
 		client := &mdsTestClientConn{Conn: clientPipe}
 		if endpoint == "192.0.2.1:6805" {
-			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan msgr.MessageData, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true, serverFeatures: session.Features}
+			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true, serverFeatures: session.Features}
 			go peer.serve()
 		} else {
 			go mdsMockMonitor(server)
@@ -376,7 +377,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	e.U32(0)
 	e.U32(0)
 	e.U64(^uint64(0))
-	peer3.send(t, msgr.MessageData{Type: mds.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data})
+	peer3.send(t, message.Message{Type: mds.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data})
 	old := <-pending
 	if old.err != nil {
 		t.Fatal(old.err)
@@ -553,7 +554,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 	f.U32(1)
 	f.U32(2)
 	f.U8(1)
-	p0.send(t, msgr.MessageData{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+	p0.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
 	var forwarded *MDSRequestForwardedError
 	if _, err := call.Wait(ctx); !errors.As(err, &forwarded) || forwarded.Arrival == 0 {
 		t.Fatal("forward", err)

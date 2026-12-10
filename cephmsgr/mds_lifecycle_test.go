@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
 	"net/netip"
@@ -50,7 +51,7 @@ func mdsNextPeer(t *testing.T, ctx context.Context, peers <-chan *mdsTestPeer) *
 		return nil
 	}
 }
-func mdsCheckSubmission(t *testing.T, m *MDSConnection, sent msgr.MessageData, result MDSCommandResult) {
+func mdsCheckSubmission(t *testing.T, m *MDSConnection, sent message.Message, result MDSCommandResult) {
 	t.Helper()
 	want := MDSCommandSubmission{Transaction: sent.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
 	if result.Submission != want || sent.Transaction == 0 {
@@ -281,7 +282,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			// Send the command before any renewal is due: once due, the
 			// supervisor may install the new identity at any moment.
 			var pending <-chan mdsCommandOutcome
-			var sent msgr.MessageData
+			var sent message.Message
 			if changedID {
 				pending = mdsStartCommand(m, ctx)
 				sent = peer.next(t)

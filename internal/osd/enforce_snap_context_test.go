@@ -5,13 +5,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func enforceSnapEncode(version int, r V8Request) (msgr.MessageData, error) {
+func enforceSnapEncode(version int, r V8Request) (message.Message, error) {
 	switch version {
 	case 6:
 		return EncodeRequest(r.Request, oracleFeatures, 4096)

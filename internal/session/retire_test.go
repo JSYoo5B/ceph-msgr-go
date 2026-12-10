@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
@@ -16,12 +17,12 @@ func TestRetirementRejectsLateAdmissionAndDrainsAcceptedRequest(t *testing.T) {
 	defer cancel()
 	accepted := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 		accepted <- err
 	}()
 	request := readRequest(t, reader)
 	s.Retire()
-	_, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+	_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, ErrRetired) || errors.As(err, &unknown) {
 		t.Fatal("late admission was not rejected before transmission", err)
@@ -41,7 +42,7 @@ func TestRetirementRejectsLateAdmissionAndDrainsAcceptedRequest(t *testing.T) {
 		t.Fatal("retirement did not drain", err)
 	}
 	s.Fail(ErrRetired)
-	_, err = s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage})
+	_, err = s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
 	if !errors.Is(err, ErrRetired) || errors.As(err, &unknown) {
 		t.Fatal("retired session lost its admission rejection", err)
 	}

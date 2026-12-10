@@ -2,9 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func omapNativeOperations() []Operation {
@@ -28,7 +29,7 @@ func TestOmapRequestMatchesFreshNativeEncoder(t *testing.T) {
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
 	native := xattrNativeMessage(t, "omap-native-request-v6-read-all")
-	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 325 || len(native.Data) != 75 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 325 || len(native.Data) != 75 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("Go OMAP request header/front/data differ from fresh native encoding")
 	}
 	for i := range r.Operations {

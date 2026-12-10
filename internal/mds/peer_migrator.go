@@ -1,8 +1,8 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Migrator port codecs (peer_messages.go states the shared envelope, feature
@@ -23,9 +23,9 @@ type ExportDirDiscover struct {
 }
 
 // EncodeExportDirDiscover builds MExportDirDiscover 1/1.
-func EncodeExportDirDiscover(v ExportDirDiscover, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirDiscover(v ExportDirDiscover, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, []byte(v.Path.Path)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(v.From))
@@ -35,7 +35,7 @@ func EncodeExportDirDiscover(v ExportDirDiscover, limit uint32) (msgr.MessageDat
 }
 
 // DecodeExportDirDiscover reads an MExportDirDiscover 1/1.
-func DecodeExportDirDiscover(m msgr.MessageData, limit uint32) (ExportDirDiscover, error) {
+func DecodeExportDirDiscover(m message.Message, limit uint32) (ExportDirDiscover, error) {
 	d, _, err := peerFront(m, ExportDirDiscoverMessage, limit)
 	if err != nil {
 		return ExportDirDiscover{}, err
@@ -58,7 +58,7 @@ type ExportDirDiscoverAck struct {
 }
 
 // EncodeExportDirDiscoverAck builds MExportDirDiscoverAck 1/1.
-func EncodeExportDirDiscoverAck(v ExportDirDiscoverAck, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirDiscoverAck(v ExportDirDiscoverAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeBool(&e, v.Success)
@@ -66,7 +66,7 @@ func EncodeExportDirDiscoverAck(v ExportDirDiscoverAck, limit uint32) (msgr.Mess
 }
 
 // DecodeExportDirDiscoverAck reads an MExportDirDiscoverAck 1/1.
-func DecodeExportDirDiscoverAck(m msgr.MessageData, limit uint32) (ExportDirDiscoverAck, error) {
+func DecodeExportDirDiscoverAck(m message.Message, limit uint32) (ExportDirDiscoverAck, error) {
 	d, _, err := peerFront(m, ExportDirDiscoverAckMessage, limit)
 	if err != nil {
 		return ExportDirDiscoverAck{}, err
@@ -88,14 +88,14 @@ type ExportDirCancel struct {
 }
 
 // EncodeExportDirCancel builds MExportDirCancel 1/1.
-func EncodeExportDirCancel(v ExportDirCancel, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirCancel(v ExportDirCancel, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	return peerMessage(ExportDirCancelMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirCancel reads an MExportDirCancel 1/1.
-func DecodeExportDirCancel(m msgr.MessageData, limit uint32) (ExportDirCancel, error) {
+func DecodeExportDirCancel(m message.Message, limit uint32) (ExportDirCancel, error) {
 	d, _, err := peerFront(m, ExportDirCancelMessage, limit)
 	if err != nil {
 		return ExportDirCancel{}, err
@@ -127,22 +127,22 @@ type ExportDirPrep struct {
 }
 
 // EncodeExportDirPrep builds MExportDirPrep 1/1.
-func EncodeExportDirPrep(v ExportDirPrep, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirPrep(v ExportDirPrep, limit uint32) (message.Message, error) {
 	size := uint64(len(v.BaseDir)) + 4*uint64(len(v.Traces))
 	for _, t := range v.Traces {
 		size += uint64(len(t))
 	}
 	if err := peerWithinSize(limit, size+12*uint64(len(v.Bounds))+4*uint64(len(v.Bystanders))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkCount("bounds", len(v.Bounds)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkCount("traces", len(v.Traces)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkRankSet("bystanders", v.Bystanders); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
@@ -157,7 +157,7 @@ func EncodeExportDirPrep(v ExportDirPrep, limit uint32) (msgr.MessageData, error
 }
 
 // DecodeExportDirPrep reads an MExportDirPrep 1/1.
-func DecodeExportDirPrep(m msgr.MessageData, limit uint32) (ExportDirPrep, error) {
+func DecodeExportDirPrep(m message.Message, limit uint32) (ExportDirPrep, error) {
 	d, _, err := peerFront(m, ExportDirPrepMessage, limit)
 	if err != nil {
 		return ExportDirPrep{}, err
@@ -187,7 +187,7 @@ type ExportDirPrepAck struct {
 }
 
 // EncodeExportDirPrepAck builds MExportDirPrepAck 1/1.
-func EncodeExportDirPrepAck(v ExportDirPrepAck, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirPrepAck(v ExportDirPrepAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeBool(&e, v.Success)
@@ -195,7 +195,7 @@ func EncodeExportDirPrepAck(v ExportDirPrepAck, limit uint32) (msgr.MessageData,
 }
 
 // DecodeExportDirPrepAck reads an MExportDirPrepAck 1/1.
-func DecodeExportDirPrepAck(m msgr.MessageData, limit uint32) (ExportDirPrepAck, error) {
+func DecodeExportDirPrepAck(m message.Message, limit uint32) (ExportDirPrepAck, error) {
 	d, _, err := peerFront(m, ExportDirPrepAckMessage, limit)
 	if err != nil {
 		return ExportDirPrepAck{}, err
@@ -227,12 +227,12 @@ type ExportDir struct {
 }
 
 // EncodeExportDir builds MExportDir 1/1.
-func EncodeExportDir(v ExportDir, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDir(v ExportDir, limit uint32) (message.Message, error) {
 	if err := peerWithinSize(limit, uint64(len(v.ExportData))+uint64(len(v.ClientMap))+12*uint64(len(v.Bounds))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkCount("bounds", len(v.Bounds)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
@@ -243,7 +243,7 @@ func EncodeExportDir(v ExportDir, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeExportDir reads an MExportDir 1/1.
-func DecodeExportDir(m msgr.MessageData, limit uint32) (ExportDir, error) {
+func DecodeExportDir(m message.Message, limit uint32) (ExportDir, error) {
 	d, _, err := peerFront(m, ExportDirMessage, limit)
 	if err != nil {
 		return ExportDir{}, err
@@ -267,9 +267,9 @@ type ExportDirAck struct {
 }
 
 // EncodeExportDirAck builds MExportDirAck 1/1.
-func EncodeExportDirAck(v ExportDirAck, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirAck(v ExportDirAck, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.ImportedCaps); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
@@ -278,7 +278,7 @@ func EncodeExportDirAck(v ExportDirAck, limit uint32) (msgr.MessageData, error) 
 }
 
 // DecodeExportDirAck reads an MExportDirAck 1/1.
-func DecodeExportDirAck(m msgr.MessageData, limit uint32) (ExportDirAck, error) {
+func DecodeExportDirAck(m message.Message, limit uint32) (ExportDirAck, error) {
 	d, _, err := peerFront(m, ExportDirAckMessage, limit)
 	if err != nil {
 		return ExportDirAck{}, err
@@ -315,12 +315,12 @@ func decodeAuthority(d *wire.Decoder) Authority {
 }
 
 // EncodeExportDirNotify builds MExportDirNotify 1/1.
-func EncodeExportDirNotify(v ExportDirNotify, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirNotify(v ExportDirNotify, limit uint32) (message.Message, error) {
 	if err := peerWithinSize(limit, 12*uint64(len(v.Bounds))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkCount("bounds", len(v.Bounds)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.Base)
@@ -332,7 +332,7 @@ func EncodeExportDirNotify(v ExportDirNotify, limit uint32) (msgr.MessageData, e
 }
 
 // DecodeExportDirNotify reads an MExportDirNotify 1/1.
-func DecodeExportDirNotify(m msgr.MessageData, limit uint32) (ExportDirNotify, error) {
+func DecodeExportDirNotify(m message.Message, limit uint32) (ExportDirNotify, error) {
 	d, _, err := peerFront(m, ExportDirNotifyMessage, limit)
 	if err != nil {
 		return ExportDirNotify{}, err
@@ -359,7 +359,7 @@ type ExportDirNotifyAck struct {
 }
 
 // EncodeExportDirNotifyAck builds MExportDirNotifyAck 1/1.
-func EncodeExportDirNotifyAck(v ExportDirNotifyAck, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirNotifyAck(v ExportDirNotifyAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeAuthority(&e, v.NewAuth)
@@ -367,7 +367,7 @@ func EncodeExportDirNotifyAck(v ExportDirNotifyAck, limit uint32) (msgr.MessageD
 }
 
 // DecodeExportDirNotifyAck reads an MExportDirNotifyAck 1/1.
-func DecodeExportDirNotifyAck(m msgr.MessageData, limit uint32) (ExportDirNotifyAck, error) {
+func DecodeExportDirNotifyAck(m message.Message, limit uint32) (ExportDirNotifyAck, error) {
 	d, _, err := peerFront(m, ExportDirNotifyAckMessage, limit)
 	if err != nil {
 		return ExportDirNotifyAck{}, err
@@ -390,7 +390,7 @@ type ExportDirFinish struct {
 }
 
 // EncodeExportDirFinish builds MExportDirFinish 1/1.
-func EncodeExportDirFinish(v ExportDirFinish, limit uint32) (msgr.MessageData, error) {
+func EncodeExportDirFinish(v ExportDirFinish, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeBool(&e, v.Last)
@@ -398,7 +398,7 @@ func EncodeExportDirFinish(v ExportDirFinish, limit uint32) (msgr.MessageData, e
 }
 
 // DecodeExportDirFinish reads an MExportDirFinish 1/1.
-func DecodeExportDirFinish(m msgr.MessageData, limit uint32) (ExportDirFinish, error) {
+func DecodeExportDirFinish(m message.Message, limit uint32) (ExportDirFinish, error) {
 	d, _, err := peerFront(m, ExportDirFinishMessage, limit)
 	if err != nil {
 		return ExportDirFinish{}, err
@@ -428,24 +428,24 @@ type ExportCaps struct {
 }
 
 // EncodeExportCaps builds MExportCaps 2/1.
-func EncodeExportCaps(v ExportCaps, limit uint32) (msgr.MessageData, error) {
+func EncodeExportCaps(v ExportCaps, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.Caps, v.ClientMap, v.ClientMetadata); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.Ino)
 	e.Bytes(v.Caps)
 	if err := putCollection(&e, "client map", v.ClientMap, walkClientMap); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := putCollection(&e, "client metadata map", v.ClientMetadata, walkClientMetadataMap); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	return peerMessage(ExportCapsMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportCaps reads an MExportCaps 2/1.
-func DecodeExportCaps(m msgr.MessageData, limit uint32) (ExportCaps, error) {
+func DecodeExportCaps(m message.Message, limit uint32) (ExportCaps, error) {
 	d, front, err := peerFront(m, ExportCapsMessage, limit)
 	if err != nil {
 		return ExportCaps{}, err
@@ -470,9 +470,9 @@ type ExportCapsAck struct {
 }
 
 // EncodeExportCapsAck builds MExportCapsAck 1/1.
-func EncodeExportCapsAck(v ExportCapsAck, limit uint32) (msgr.MessageData, error) {
+func EncodeExportCapsAck(v ExportCapsAck, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.Caps); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.Ino)
@@ -481,7 +481,7 @@ func EncodeExportCapsAck(v ExportCapsAck, limit uint32) (msgr.MessageData, error
 }
 
 // DecodeExportCapsAck reads an MExportCapsAck 1/1.
-func DecodeExportCapsAck(m msgr.MessageData, limit uint32) (ExportCapsAck, error) {
+func DecodeExportCapsAck(m message.Message, limit uint32) (ExportCapsAck, error) {
 	d, _, err := peerFront(m, ExportCapsAckMessage, limit)
 	if err != nil {
 		return ExportCapsAck{}, err
@@ -504,14 +504,14 @@ type GatherCaps struct {
 }
 
 // EncodeGatherCaps builds MGatherCaps 1/1.
-func EncodeGatherCaps(v GatherCaps, limit uint32) (msgr.MessageData, error) {
+func EncodeGatherCaps(v GatherCaps, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(v.Ino)
 	return peerMessage(GatherCapsMessage, v.TID, e.Data, limit)
 }
 
 // DecodeGatherCaps reads an MGatherCaps 1/1.
-func DecodeGatherCaps(m msgr.MessageData, limit uint32) (GatherCaps, error) {
+func DecodeGatherCaps(m message.Message, limit uint32) (GatherCaps, error) {
 	d, _, err := peerFront(m, GatherCapsMessage, limit)
 	if err != nil {
 		return GatherCaps{}, err

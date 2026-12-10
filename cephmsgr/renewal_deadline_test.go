@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
@@ -86,7 +87,7 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 				} else {
 					cfg.MgrTTL = 500 * time.Millisecond
 				}
-				cfg.Command = func(m msgr.MessageData) {
+				cfg.Command = func(m message.Message) {
 					if strings.Contains(string(m.Front), "hold mutation") {
 						close(started)
 						<-release

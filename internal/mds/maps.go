@@ -2,9 +2,10 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently written from pinned Ceph v20.2.4 commit
@@ -12,7 +13,7 @@ import (
 // messages/MMDSMap.h, mds/{FSMapUser,MDSMap}.{h,cc}, include/CompatSet.h,
 // mds/mdstypes.cc and include/cephfs/types.h. LGPL-2.1 sources; no code copied.
 
-func frameFront(m msgr.MessageData, typ, version, compat uint16, limit uint32) ([]byte, error) {
+func frameFront(m message.Message, typ, version, compat uint16, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -43,7 +44,7 @@ func currentStruct(d *wire.Decoder, version, compat uint8) *wire.Decoder {
 
 func decodeTime(d *wire.Decoder) Time { return Time{Seconds: d.U32(), Nanoseconds: d.U32()} }
 
-func DecodeFSMapUser(m msgr.MessageData, limit uint32) (FSMapUser, error) {
+func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 	var result FSMapUser
 	raw, err := frameFront(m, FSMapUserMessage, 1, 1, limit)
 	if err != nil {
@@ -85,7 +86,7 @@ func DecodeFSMapUser(m msgr.MessageData, limit uint32) (FSMapUser, error) {
 // DecodeMDSMapMessage owns the full incoming front and nested raw map view.
 // Epoch consistency is checked; session FSID matching and epoch policy belong
 // to the receiving connection, not this standalone wire decoder.
-func DecodeMDSMapMessage(m msgr.MessageData, limit uint32) (MDSMapMessage, error) {
+func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
 	var result MDSMapMessage
 	raw, err := frameFront(m, MDSMapMessageType, 2, 1, limit)
 	if err != nil {

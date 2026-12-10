@@ -3,10 +3,10 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // SCRUBLS lists the scrub errors a PG primary retained from its last scrub
@@ -74,28 +74,28 @@ func (r ScrubListRequest) pgRequest() (PGListRequest, error) {
 }
 
 // EncodeScrubListRequest builds SCRUBLS on the v6 object-hash envelope.
-func EncodeScrubListRequest(r ScrubListRequest, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeScrubListRequest(r ScrubListRequest, features uint64, limit uint32) (message.Message, error) {
 	p, err := r.pgRequest()
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	return EncodePGListRequest(p, features, limit)
 }
 
 // EncodeScrubListRequestV8 builds SCRUBLS on the v8 actual-PG envelope.
-func EncodeScrubListRequestV8(r ScrubListRequest, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeScrubListRequestV8(r ScrubListRequest, features uint64, limit uint32) (message.Message, error) {
 	p, err := r.pgRequest()
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	return EncodePGListRequestV8(p, features, limit)
 }
 
 // EncodeScrubListRequestV9 builds SCRUBLS on the untraced v9 envelope.
-func EncodeScrubListRequestV9(r ScrubListRequest, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodeScrubListRequestV9(r ScrubListRequest, features uint64, limit uint32) (message.Message, error) {
 	p, err := r.pgRequest()
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	return EncodePGListRequestV9(p, features, limit)
 }

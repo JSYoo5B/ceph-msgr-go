@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -48,7 +49,7 @@ type mdsPeer struct {
 	limit      uint32
 }
 
-func (p *mdsPeer) receive(m msgr.MessageData) error {
+func (p *mdsPeer) receive(m message.Message) error {
 	out, err := decodeMDSControl(m, entityMGR, p.generation, 0, p.limit)
 	if err != nil {
 		return err
@@ -66,7 +67,7 @@ func mdsPeerExpired(cause error) error {
 // send delivers message as MDSMonitorSession sends do: nil once the frame
 // was written, ErrMDSPeerExpired when the session had ended before the
 // write started, an OutcomeUnknownError when it started and then failed.
-func (p *mdsPeer) send(ctx context.Context, message msgr.MessageData, err error) error {
+func (p *mdsPeer) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
 	}

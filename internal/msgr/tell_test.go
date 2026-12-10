@@ -3,11 +3,12 @@ package msgr
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MCommand.h:47-56 encodes UUID bytes and vector<string> without Paxos fields.
@@ -36,7 +37,7 @@ func TestTellCommandPinnedVector(t *testing.T) {
 		3, 0, 0, 0, 0, 0, 0, 0,
 		1, 0, 0, 0, 0,
 	}
-	f := m.Frame()
+	f := MessageFrame(m)
 	if len(f.Segments) != 4 || !bytes.Equal(f.Segments[0], header) || !bytes.Equal(f.Segments[1], front) || len(f.Segments[2]) != 0 || !bytes.Equal(f.Segments[3], input) {
 		t.Fatal("tell framing moved TID, front, or binary input")
 	}
@@ -100,7 +101,7 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 		{"future-compatibility", valid, 1024, 2, wire.ErrVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := MessageData{Type: 98, Version: 2, CompatVersion: tc.compat, Front: tc.front}
+			m := message.Message{Type: 98, Version: 2, CompatVersion: tc.compat, Front: tc.front}
 			if _, _, err := CommandReply(m, tc.limit); !errors.Is(err, tc.cause) {
 				t.Fatalf("malformed tell reply accepted or misclassified: got=%v want=%v", err, tc.cause)
 			}
@@ -109,10 +110,10 @@ func TestTellReplyRejectsMalformedBoundedFront(t *testing.T) {
 	// MCommandReply has no echoed vector. Accepting an extra count would mask
 	// the MON/MGR command-ack layout being accidentally used for local tell.
 	trailing := append(append([]byte(nil), valid...), 0, 0, 0, 0)
-	if _, _, err := CommandReply(MessageData{Type: 98, Front: trailing}, 1024); err == nil {
+	if _, _, err := CommandReply(message.Message{Type: 98, Front: trailing}, 1024); err == nil {
 		t.Fatal("tell reply accepted an unexpected echoed-command count")
 	}
-	if _, _, err := CommandReply(MessageData{Type: 97, Front: valid}, 1024); !errors.Is(err, ErrFrame) {
+	if _, _, err := CommandReply(message.Message{Type: 97, Front: valid}, 1024); !errors.Is(err, ErrFrame) {
 		t.Fatal("request type was accepted as a reply", err)
 	}
 }
@@ -124,7 +125,7 @@ func TestTellReplyUsesConfiguredLimitAndKeepsRawData(t *testing.T) {
 	front := []byte{0, 0, 0, 0x80, 1, 0, 0, 1} // min int32; status length=16MiB+1
 	front = append(front, status...)
 	data := []byte{0xff, 0, 1, 0xff}
-	m := MessageData{Type: 98, Version: 1, Front: front, Data: data}
+	m := message.Message{Type: 98, Version: 1, Front: front, Data: data}
 	code, text, err := CommandReply(m, 32<<20)
 	if err != nil || code != -2147483648 || text != status || !bytes.Equal(m.Data, data) {
 		t.Fatalf("configured tell reply lost result: code=%d statusBytes=%d err=%v", code, len(text), err)

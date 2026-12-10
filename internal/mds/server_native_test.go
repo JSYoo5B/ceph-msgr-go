@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -92,7 +93,7 @@ func mdsServerVectors(t *testing.T) map[string]mdsServerVector {
 
 // nativeServerMessage frames a vector and checks its envelope against the
 // proof's shape: type, versions, priority, TID, sequence 1 and ACK 3.
-func nativeServerMessage(t *testing.T, vectors map[string]mdsServerVector, name string) (msgr.MessageData, mdsServerVector) {
+func nativeServerMessage(t *testing.T, vectors map[string]mdsServerVector, name string) (message.Message, mdsServerVector) {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
@@ -101,7 +102,7 @@ func nativeServerMessage(t *testing.T, vectors map[string]mdsServerVector, name 
 	header := mdsRoleHex(t, v.Header)
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, mdsRoleHex(t, v.Front), mdsRoleHex(t, v.Middle), mdsRoleHex(t, v.Data)}})
 	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat || m.Priority != v.Priority ||
-		m.Transaction != v.TID || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(header, m.Frame().Segments[0]) {
+		m.Transaction != v.TID || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(header, msgr.MessageFrame(m).Segments[0]) {
 		t.Fatal("native envelope", name, m, err)
 	}
 	return m, v

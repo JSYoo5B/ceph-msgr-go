@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -224,7 +225,7 @@ func (g *OSDReplyGate) bind(c *osdReplyGateConn, size int) {
 	g.boundOnce.Do(func() { close(g.boundCh) })
 }
 
-func (g *OSDReplyGate) withholds(c *osdReplyGateConn, message msgr.MessageData, frameBytes int) bool {
+func (g *OSDReplyGate) withholds(c *osdReplyGateConn, message message.Message, frameBytes int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.bound || g.holder != c || message.Type != msgr.OSDOpReplyMessage || message.Transaction != *g.state.Transaction {

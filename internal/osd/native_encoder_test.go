@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These logical inputs are independently constructed in the compiled native
@@ -27,7 +28,7 @@ func nativeEncoderOperations() []Operation {
 	}
 }
 
-func nativeEncoderMessage(t *testing.T, name string) msgr.MessageData {
+func nativeEncoderMessage(t *testing.T, name string) message.Message {
 	t.Helper()
 	header := oracleBytes(t, name+".header")
 	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{
@@ -37,7 +38,7 @@ func nativeEncoderMessage(t *testing.T, name string) msgr.MessageData {
 		t.Fatal("cannot decode independently serialized native v2 header", err)
 	}
 	if m.Sequence != 1 || m.Transaction != 77 || m.AckSequence != 3 ||
-		m.Priority != 127 || m.Version != 6 || !bytes.Equal(m.Frame().Segments[0], header) {
+		m.Priority != 127 || m.Version != 6 || !bytes.Equal(msgr.MessageFrame(m).Segments[0], header) {
 		t.Fatal("native header identity/default priority/CRC-enabled COMPLETE flag differs from Go", m)
 	}
 	return m
@@ -68,7 +69,7 @@ func TestMutationRequestMatchesFreshNativeEncoder(t *testing.T) {
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	native := nativeEncoderMessage(t, "mutation-native-request-v6-all")
 	if native.Type != RequestMessage || native.CompatVersion != 3 ||
-		!bytes.Equal(m.Frame().Segments[0], native.Frame().Segments[0]) {
+		!bytes.Equal(msgr.MessageFrame(m).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("Go request header differs from native envelope/MessageFrame output")
 	}
 	if !bytes.Equal(m.Front, oracleBytes(t, "mutation-native-request-v6-all.front")) ||

@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Client traffic at an accepting MDS (part 4 of the internal/mdsrole
@@ -132,7 +133,7 @@ func serverLimit(limit uint32) uint32 {
 // serverEnvelope checks a received message's frame size, type, segments
 // (middle and data only where the class writes them) and header version
 // before any field is read.
-func serverEnvelope(m msgr.MessageData, typ uint16, limit uint32, middle, data bool, versions ...[2]uint16) error {
+func serverEnvelope(m message.Message, typ uint16, limit uint32, middle, data bool, versions ...[2]uint16) error {
 	if m.FrameSize() > uint64(serverLimit(limit)) {
 		return wire.ErrLimit
 	}
@@ -158,10 +159,10 @@ func serverDecoded(err error) error {
 
 // serverMessage frames an encoded payload with the class's header after
 // checking the frame limit.
-func serverMessage(typ, version, compat uint16, tid uint64, front, middle, data []byte, limit uint32) (msgr.MessageData, error) {
-	m := msgr.MessageData{Type: typ, Priority: serverPriority, Version: version, CompatVersion: compat, Transaction: tid, Front: front, Middle: middle, Data: data}
+func serverMessage(typ, version, compat uint16, tid uint64, front, middle, data []byte, limit uint32) (message.Message, error) {
+	m := message.Message{Type: typ, Priority: serverPriority, Version: version, CompatVersion: compat, Transaction: tid, Front: front, Middle: middle, Data: data}
 	if m.FrameSize() > uint64(serverLimit(limit)) {
-		return msgr.MessageData{}, serverContent("%w", wire.ErrLimit)
+		return message.Message{}, serverContent("%w", wire.ErrLimit)
 	}
 	return m, nil
 }
@@ -201,24 +202,24 @@ type ClientInbound struct {
 // delivers raw. features is the client session's negotiated feature mask.
 // Errors wrap ErrServerMessageVersion, msgr.ErrFrame, wire.ErrLimit or
 // ErrServerMessageContent.
-func DecodeClientInbound(m msgr.MessageData, features uint64, limit uint32) (ClientInbound, bool, error) {
+func DecodeClientInbound(m message.Message, features uint64, limit uint32) (ClientInbound, bool, error) {
 	in := ClientInbound{TID: m.Transaction}
 	var err error
 	switch m.Type {
 	case ClientSessionMessage:
 		err = decodeInto(&in.Session, decodeServerSession, m, limit)
 	case ClientReconnectMessage:
-		err = decodeInto(&in.Reconnect, func(m msgr.MessageData, limit uint32) (InboundReconnect, error) {
+		err = decodeInto(&in.Reconnect, func(m message.Message, limit uint32) (InboundReconnect, error) {
 			return decodeServerReconnect(m, features, limit)
 		}, m, limit)
 	case ClientReclaimMessage:
 		err = decodeInto(&in.Reclaim, decodeServerReclaim, m, limit)
 	case ClientRequestMessage:
-		err = decodeInto(&in.Request, func(m msgr.MessageData, limit uint32) (InboundRequest, error) {
+		err = decodeInto(&in.Request, func(m message.Message, limit uint32) (InboundRequest, error) {
 			return decodeServerRequest(m, features, limit)
 		}, m, limit)
 	case ClientCapsMessage:
-		err = decodeInto(&in.Caps, func(m msgr.MessageData, limit uint32) (Caps, error) {
+		err = decodeInto(&in.Caps, func(m message.Message, limit uint32) (Caps, error) {
 			return decodeServerCaps(m, features, limit)
 		}, m, limit)
 	case ClientCapReleaseMessage:
@@ -257,37 +258,37 @@ type ClientOutbound struct {
 // client session with the given negotiated features. A ClientOutbound with
 // no field or more than one set, or with a TID on a message that carries
 // none, is refused with ErrServerMessageContent.
-func EncodeClientOutbound(o ClientOutbound, features uint64, limit uint32) (msgr.MessageData, error) {
-	var set []func() (msgr.MessageData, error)
+func EncodeClientOutbound(o ClientOutbound, features uint64, limit uint32) (message.Message, error) {
+	var set []func() (message.Message, error)
 	tid := false
-	add := func(present, carriesTID bool, encode func() (msgr.MessageData, error)) {
+	add := func(present, carriesTID bool, encode func() (message.Message, error)) {
 		if present {
 			set = append(set, encode)
 			tid = carriesTID
 		}
 	}
-	add(o.Session != nil, false, func() (msgr.MessageData, error) { return EncodeServerSession(*o.Session, limit) })
-	add(o.Reply != nil, true, func() (msgr.MessageData, error) { return EncodeClientReply(*o.Reply, o.TID, limit) })
-	add(o.Forward != nil, true, func() (msgr.MessageData, error) { return EncodeRequestForward(*o.Forward, o.TID, limit) })
-	add(o.Caps != nil, true, func() (msgr.MessageData, error) { return EncodeServerCaps(*o.Caps, o.TID, features, limit) })
-	add(o.Lease != nil, false, func() (msgr.MessageData, error) { return EncodeServerLease(*o.Lease, limit) })
-	add(o.Snap != nil, false, func() (msgr.MessageData, error) { return EncodeSnap(*o.Snap, limit) })
-	add(o.Quota != nil, false, func() (msgr.MessageData, error) { return EncodeQuota(*o.Quota, limit) })
-	add(o.ReclaimReply != nil, false, func() (msgr.MessageData, error) {
+	add(o.Session != nil, false, func() (message.Message, error) { return EncodeServerSession(*o.Session, limit) })
+	add(o.Reply != nil, true, func() (message.Message, error) { return EncodeClientReply(*o.Reply, o.TID, limit) })
+	add(o.Forward != nil, true, func() (message.Message, error) { return EncodeRequestForward(*o.Forward, o.TID, limit) })
+	add(o.Caps != nil, true, func() (message.Message, error) { return EncodeServerCaps(*o.Caps, o.TID, features, limit) })
+	add(o.Lease != nil, false, func() (message.Message, error) { return EncodeServerLease(*o.Lease, limit) })
+	add(o.Snap != nil, false, func() (message.Message, error) { return EncodeSnap(*o.Snap, limit) })
+	add(o.Quota != nil, false, func() (message.Message, error) { return EncodeQuota(*o.Quota, limit) })
+	add(o.ReclaimReply != nil, false, func() (message.Message, error) {
 		return EncodeReclaimReply(*o.ReclaimReply, features, limit)
 	})
 	if len(set) != 1 {
-		return msgr.MessageData{}, serverContent("%d messages set in one ClientOutbound", len(set))
+		return message.Message{}, serverContent("%d messages set in one ClientOutbound", len(set))
 	}
 	if !tid && o.TID != 0 {
-		return msgr.MessageData{}, serverContent("TID %d on a message whose pinned sender sets none", o.TID)
+		return message.Message{}, serverContent("TID %d on a message whose pinned sender sets none", o.TID)
 	}
 	return set[0]()
 }
 
 // cloneFront returns a decoder over an owned copy of m's front, limited to
 // its length.
-func cloneFront(m msgr.MessageData) *wire.Decoder {
+func cloneFront(m message.Message) *wire.Decoder {
 	front := bytes.Clone(m.Front)
 	return wire.NewDecoderLimit(front, uint32(len(front)))
 }

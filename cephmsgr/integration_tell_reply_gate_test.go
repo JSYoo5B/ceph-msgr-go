@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
@@ -91,7 +92,7 @@ func (g *tellReplyGate) closeHeld() error {
 	return holder.Close()
 }
 
-func (g *tellReplyGate) bind(c *tellReplyGateConn, message msgr.MessageData) {
+func (g *tellReplyGate) bind(c *tellReplyGateConn, message message.Message) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.armed || g.bound || message.Type != msgr.TellCommandMessage ||
@@ -101,7 +102,7 @@ func (g *tellReplyGate) bind(c *tellReplyGateConn, message msgr.MessageData) {
 	g.bound, g.connection, g.transaction, g.sequence, g.holder = true, c.connection, message.Transaction, message.Sequence, c
 }
 
-func (g *tellReplyGate) withholds(c *tellReplyGateConn, message msgr.MessageData, frameBytes int) bool {
+func (g *tellReplyGate) withholds(c *tellReplyGateConn, message message.Message, frameBytes int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.bound || g.holder != c || message.Type != msgr.TellCommandReplyMessage || message.Transaction != g.transaction {

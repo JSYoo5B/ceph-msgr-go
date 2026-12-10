@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
@@ -28,7 +29,7 @@ type monAdmission struct {
 
 	admitted      bool
 	monMap        maps.Mon // first accepted MonMap; valid once ready is closed
-	bufferedMgr   *msgr.MessageData
+	bufferedMgr   *message.Message
 	bufferedEpoch uint32
 }
 
@@ -42,7 +43,7 @@ func (a *monAdmission) result() maps.Mon { return a.monMap }
 
 // handle is the candidate session's message callback. A message type that a
 // registered kind handles (Hooks.MonTypes) is a subscription payload.
-func (a *monAdmission) handle(m msgr.MessageData) error {
+func (a *monAdmission) handle(m message.Message) error {
 	c, s := a.client, a.session
 	if handle := c.monHandler(m.Type); handle != nil {
 		if !a.admitted {
@@ -74,7 +75,7 @@ func (a *monAdmission) handle(m msgr.MessageData) error {
 
 // bufferManagerMap validates an early MgrMap from the current candidate and
 // keeps it only when its epoch is not older than the retained one.
-func (a *monAdmission) bufferManagerMap(m msgr.MessageData) error {
+func (a *monAdmission) bufferManagerMap(m message.Message) error {
 	c := a.client
 	c.Mu.Lock()
 	current := c.Mon == a.session
@@ -92,7 +93,7 @@ func (a *monAdmission) bufferManagerMap(m msgr.MessageData) error {
 		return fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, err)
 	}
 	if a.bufferedMgr == nil || mgr.Epoch >= a.bufferedEpoch {
-		a.bufferedMgr = &msgr.MessageData{Type: m.Type, Front: m.Front}
+		a.bufferedMgr = &message.Message{Type: m.Type, Front: m.Front}
 		a.bufferedEpoch = mgr.Epoch
 	}
 	return nil

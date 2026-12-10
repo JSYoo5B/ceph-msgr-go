@@ -3,8 +3,9 @@ package msgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Replicated-backend messages (internal/osdrole part 2): MOSDRepOp and its
@@ -150,18 +151,18 @@ var (
 )
 
 // EncodeOSDRepOp builds MOSDRepOp 3/1 with the header TID op.TID.
-func EncodeOSDRepOp(op OSDRepOp, limit uint32) (MessageData, error) {
+func EncodeOSDRepOp(op OSDRepOp, limit uint32) (message.Message, error) {
 	if err := osdPeerBound(limit, hobjectWireSize(op.Object), len(op.LogEntries), len(op.PGStats), len(op.NewTempObject),
 		len(op.DiscardTempObject), len(op.HitSetHistory), len(op.Middle), len(op.Data)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := errors.Join(osdPeerRaw("pg_stats", op.PGStats, pgStatVersion), osdPeerRaw("new_temp_oid", op.NewTempObject, hobjectVersion),
 		osdPeerRaw("discard_temp_oid", op.DiscardTempObject, hobjectVersion)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if op.HitSetHistory != nil {
 		if err := osdPeerRaw("updated_hit_set_history", op.HitSetHistory, hitSetHistoryVersion); err != nil {
-			return MessageData{}, err
+			return message.Message{}, err
 		}
 	}
 	e := wire.Encoder{}
@@ -187,7 +188,7 @@ func EncodeOSDRepOp(op OSDRepOp, limit uint32) (MessageData, error) {
 
 // DecodeOSDRepOp reads MOSDRepOp 3/1 and refuses versions 1 and 2. Middle
 // and Data alias the message's segments.
-func DecodeOSDRepOp(m MessageData, limit uint32) (op OSDRepOp, err error) {
+func DecodeOSDRepOp(m message.Message, limit uint32) (op OSDRepOp, err error) {
 	defer wrapDecode("replicated operation", &err)
 	d, err := osdPeerDecoder(m, repOpHeader, limit)
 	if err != nil {
@@ -219,7 +220,7 @@ func DecodeOSDRepOp(m MessageData, limit uint32) (op OSDRepOp, err error) {
 }
 
 // EncodeOSDRepOpReply builds MOSDRepOpReply 2/1 with the header TID r.TID.
-func EncodeOSDRepOpReply(r OSDRepOpReply, limit uint32) (MessageData, error) {
+func EncodeOSDRepOpReply(r OSDRepOpReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(r.MapEpoch)
 	e.U32(r.MinEpoch)
@@ -234,7 +235,7 @@ func EncodeOSDRepOpReply(r OSDRepOpReply, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDRepOpReply reads MOSDRepOpReply 2/1 and refuses version 1.
-func DecodeOSDRepOpReply(m MessageData, limit uint32) (r OSDRepOpReply, err error) {
+func DecodeOSDRepOpReply(m message.Message, limit uint32) (r OSDRepOpReply, err error) {
 	defer wrapDecode("replicated operation reply", &err)
 	d, err := osdPeerDecoder(m, repOpReplyHeader, limit)
 	if err != nil {
@@ -256,7 +257,7 @@ func DecodeOSDRepOpReply(m MessageData, limit uint32) (r OSDRepOpReply, err erro
 }
 
 // EncodeOSDPGPCT builds MOSDPGPCT 1/1.
-func EncodeOSDPGPCT(p OSDPGPCT, limit uint32) (MessageData, error) {
+func EncodeOSDPGPCT(p OSDPGPCT, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(p.MapEpoch)
 	e.U32(p.MinEpoch)
@@ -266,7 +267,7 @@ func EncodeOSDPGPCT(p OSDPGPCT, limit uint32) (MessageData, error) {
 }
 
 // DecodeOSDPGPCT reads MOSDPGPCT 1/1.
-func DecodeOSDPGPCT(m MessageData, limit uint32) (p OSDPGPCT, err error) {
+func DecodeOSDPGPCT(m message.Message, limit uint32) (p OSDPGPCT, err error) {
 	defer wrapDecode("PG committed-to update", &err)
 	d, err := osdPeerDecoder(m, pgPCTHeader, limit)
 	if err != nil {
@@ -282,20 +283,20 @@ func DecodeOSDPGPCT(m MessageData, limit uint32) (p OSDPGPCT, err error) {
 }
 
 // EncodeOSDPGUpdateLogMissing builds MOSDPGUpdateLogMissing 3/1.
-func EncodeOSDPGUpdateLogMissing(u OSDPGUpdateLogMissing, limit uint32) (MessageData, error) {
+func EncodeOSDPGUpdateLogMissing(u OSDPGUpdateLogMissing, limit uint32) (message.Message, error) {
 	if len(u.Entries) > maxOSDPeerEntries {
-		return MessageData{}, fmt.Errorf("%w: too many log entries", ErrOSDPeerContent)
+		return message.Message{}, fmt.Errorf("%w: too many log entries", ErrOSDPeerContent)
 	}
 	sizes := make([]int, 0, len(u.Entries))
 	for _, entry := range u.Entries {
 		sizes = append(sizes, len(entry))
 	}
 	if err := osdPeerBound(limit, sizes...); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	for _, entry := range u.Entries {
 		if err := osdPeerRaw("a log entry", entry, pgLogEntryVersion); err != nil {
-			return MessageData{}, err
+			return message.Message{}, err
 		}
 	}
 	e := wire.Encoder{}
@@ -315,7 +316,7 @@ func EncodeOSDPGUpdateLogMissing(u OSDPGUpdateLogMissing, limit uint32) (Message
 
 // DecodeOSDPGUpdateLogMissing reads MOSDPGUpdateLogMissing 3/1 and refuses
 // versions 1 and 2.
-func DecodeOSDPGUpdateLogMissing(m MessageData, limit uint32) (u OSDPGUpdateLogMissing, err error) {
+func DecodeOSDPGUpdateLogMissing(m message.Message, limit uint32) (u OSDPGUpdateLogMissing, err error) {
 	defer wrapDecode("log-missing update", &err)
 	d, err := osdPeerDecoder(m, updateLogMissingHeader, limit)
 	if err != nil {
@@ -339,7 +340,7 @@ func DecodeOSDPGUpdateLogMissing(m MessageData, limit uint32) (u OSDPGUpdateLogM
 }
 
 // EncodeOSDPGUpdateLogMissingReply builds MOSDPGUpdateLogMissingReply 3/1.
-func EncodeOSDPGUpdateLogMissingReply(r OSDPGUpdateLogMissingReply, limit uint32) (MessageData, error) {
+func EncodeOSDPGUpdateLogMissingReply(r OSDPGUpdateLogMissingReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(r.MapEpoch)
 	encodeSPGID(&e, r.PG)
@@ -352,7 +353,7 @@ func EncodeOSDPGUpdateLogMissingReply(r OSDPGUpdateLogMissingReply, limit uint32
 
 // DecodeOSDPGUpdateLogMissingReply reads MOSDPGUpdateLogMissingReply 3/1
 // and refuses versions 1 and 2.
-func DecodeOSDPGUpdateLogMissingReply(m MessageData, limit uint32) (r OSDPGUpdateLogMissingReply, err error) {
+func DecodeOSDPGUpdateLogMissingReply(m message.Message, limit uint32) (r OSDPGUpdateLogMissingReply, err error) {
 	defer wrapDecode("log-missing update reply", &err)
 	d, err := osdPeerDecoder(m, updateLogMissingReplyHd, limit)
 	if err != nil {

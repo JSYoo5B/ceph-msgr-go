@@ -3,12 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestOSDWatcherLocalRejectionNeverSends(t *testing.T) {
@@ -162,7 +163,7 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			}
 			front := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "front")
 			data := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "data")
-			reply := msgr.MessageData{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			reply := message.Message{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
 			var server *OSDError

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
@@ -32,7 +33,7 @@ func TestKeepaliveAcknowledgmentsKeepAnIdleSessionAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { _, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage}); finished <- err }()
+	go func() { _, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage}); finished <- err }()
 	readRequest(t, r)
 	// Consume outgoing probes without acknowledging them. TCP stays open
 	// until the Messenger liveness detector terminates the silent session.
@@ -62,14 +63,14 @@ func TestWriteStallSeparatesStartedAndQueuedOutcomes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { _, err := s.Call(ctx, msgr.MessageData{Type: msgr.MonCommandMessage}); finished <- err }()
+	go func() { _, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage}); finished <- err }()
 	if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 		t.Fatal(err)
 	}
 	// The rest of the first frame blocks. A second request has no opportunity
 	// to start transmission, so its local deadline has a known outcome.
 	queued, stop := context.WithTimeout(ctx, 30*time.Millisecond)
-	_, err := s.Call(queued, msgr.MessageData{Type: msgr.MonCommandMessage})
+	_, err := s.Call(queued, message.Message{Type: msgr.MonCommandMessage})
 	stop()
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {

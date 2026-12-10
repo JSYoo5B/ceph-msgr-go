@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Shared test-only receipt fields and digest readers belong to the same
@@ -79,7 +80,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 					if context == "nonempty" {
 						r.SnapSeq, r.Snaps = 7, []uint64{7, 5}
 					}
-					var got msgr.MessageData
+					var got message.Message
 					var err error
 					switch version {
 					case 6:
@@ -101,7 +102,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 						t.Fatal(err)
 					}
 					got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-					if native.Type != RequestMessage || native.Version != version || native.CompatVersion != 3 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || native.Priority != 127 || len(middle) != 0 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) || !bytes.Equal(got.Frame().Segments[0], header) {
+					if native.Type != RequestMessage || native.Version != version || native.CompatVersion != 3 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || native.Priority != 127 || len(middle) != 0 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Middle, middle) || !bytes.Equal(got.Data, data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], header) {
 						t.Fatal("Go envelope/front/middle/data differ from canonical fresh native Message::encode")
 					}
 					d := f.Decoded

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -253,7 +254,7 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 				if err != nil {
 					t.Fatal(err)
 				}
-				s := New(tr, Config{}, func(msgr.MessageData) error {
+				s := New(tr, Config{}, func(message.Message) error {
 					return errors.New("unexpected MDS application message")
 				}, nil)
 				s.Start()

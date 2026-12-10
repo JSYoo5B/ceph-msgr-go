@@ -4,14 +4,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
 
-func resubmitReply(t *testing.T, input OSDRequest, attempt int32, tid uint64) msgr.MessageData {
+func resubmitReply(t *testing.T, input OSDRequest, attempt int32, tid uint64) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
 	m := osdXattrSyntheticReply(t, input.Operations, outputs, make([]int32, len(input.Operations)), 0, OSDReplyOnDisk)
@@ -37,7 +37,7 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 		r OSDReply
 		e error
 	}
-	run := func(request OSDRequest) (msgr.MessageData, chan result) {
+	run := func(request OSDRequest) (message.Message, chan result) {
 		done := make(chan result, 1)
 		go func() { r, e := o.Request(ctx, request); done <- result{r, e} }()
 		return peer.next(t), done

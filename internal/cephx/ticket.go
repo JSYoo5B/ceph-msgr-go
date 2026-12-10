@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Ticket issuance, the sealing half of decodeTicketInfo and parseReplies,

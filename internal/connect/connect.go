@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -19,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // SeedAddress parses a monitor seed, host:port optionally prefixed with v2:
@@ -130,7 +131,7 @@ func ParseFSID(s string) ([16]byte, error) {
 
 // ValidateMapMessageHeader checks the message header version of MMonMap and
 // MMgrMap.
-func ValidateMapMessageHeader(m msgr.MessageData) error {
+func ValidateMapMessageHeader(m message.Message) error {
 	// MMonMap and MMgrMap support message header version 1. Their nested map
 	// envelopes have independent versions; a newer compatible header is valid.
 	if (m.Type == msgr.MonMapMessage || m.Type == msgr.MgrMapMessage) && m.CompatVersion > 1 {

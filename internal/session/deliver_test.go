@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
@@ -35,7 +36,7 @@ func pipeSessionWith(t *testing.T, config Config) (*Session, net.Conn) {
 func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 	s, peer := pipeSession(t)
 	first := make(chan error, 1)
-	go func() { first <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("first")}) }()
+	go func() { first <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("first")}) }()
 	prefix := make([]byte, 16)
 	if _, err := io.ReadFull(peer, prefix); err != nil {
 		t.Fatal(err)
@@ -48,7 +49,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	second := make(chan error, 1)
 	go func() {
-		second <- s.Deliver(ctx, msgr.MessageData{Type: 98, Front: []byte("withdrawn")})
+		second <- s.Deliver(ctx, message.Message{Type: 98, Front: []byte("withdrawn")})
 	}()
 	for len(s.queue) == 0 {
 		time.Sleep(time.Millisecond)
@@ -58,7 +59,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 		t.Fatal("a queued, canceled Deliver must be known not sent", err)
 	}
 	third := make(chan error, 1)
-	go func() { third <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("third")}) }()
+	go func() { third <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("third")}) }()
 	reader := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
 	if m := readRequest(t, reader); string(m.Front) != "first" {
 		t.Fatal("first frame", m)
@@ -75,7 +76,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 	// A fourth write starts, then the transport fails mid-frame.
 	fourth := make(chan error, 1)
 	go func() {
-		fourth <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: bytes.Repeat([]byte{1}, 4096)})
+		fourth <- s.Deliver(context.Background(), message.Message{Type: 98, Front: bytes.Repeat([]byte{1}, 4096)})
 	}()
 	if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 		t.Fatal(err)
@@ -85,7 +86,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 	if err := <-fourth; !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
 		t.Fatal("a started, failed write must be uncertain", err)
 	}
-	if err := s.Deliver(context.Background(), msgr.MessageData{Type: 98}); !errors.Is(err, ErrNotSent) {
+	if err := s.Deliver(context.Background(), message.Message{Type: 98}); !errors.Is(err, ErrNotSent) {
 		t.Fatal("Deliver after the session failed must be known not sent", err)
 	}
 }
@@ -94,12 +95,12 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 // Deliver is queued behind a held frame: it is known not sent.
 func TestDeliverSessionFailureWithdrawsQueuedMessage(t *testing.T) {
 	s, peer := pipeSession(t)
-	go s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("held")})
+	go s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("held")})
 	if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 		t.Fatal(err)
 	}
 	queued := make(chan error, 1)
-	go func() { queued <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("queued")}) }()
+	go func() { queued <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("queued")}) }()
 	for len(s.queue) == 0 {
 		time.Sleep(time.Millisecond)
 	}
@@ -118,13 +119,13 @@ func TestDeliverSessionFailureWithdrawsQueuedMessage(t *testing.T) {
 func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 	s, peer := pipeSession(t)
 	first := make(chan error, 1)
-	go func() { first <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("held")}) }()
+	go func() { first <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("held")}) }()
 	prefix := make([]byte, 16)
 	if _, err := io.ReadFull(peer, prefix); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r, err := s.queueDelivery(ctx, msgr.MessageData{Type: 98, Front: []byte("canceled")})
+	r, err := s.queueDelivery(ctx, message.Message{Type: 98, Front: []byte("canceled")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 		t.Fatal("a request canceled before admission must be known not sent", err)
 	}
 	third := make(chan error, 1)
-	go func() { third <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("next")}) }()
+	go func() { third <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("next")}) }()
 	if m := readRequest(t, reader); string(m.Front) != "next" || m.Sequence != 2 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
@@ -155,13 +156,13 @@ func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 // and the next message takes the first sequence.
 func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s, peer := pipeSessionWith(t, Config{WriteTimeout: 2 * time.Second, Inbound: true, BeforeWrite: func(m msgr.MessageData) error {
+	s, peer := pipeSessionWith(t, Config{WriteTimeout: 2 * time.Second, Inbound: true, BeforeWrite: func(m message.Message) error {
 		if string(m.Front) == "canceled" {
 			cancel()
 		}
 		return nil
 	}})
-	r, err := s.queueDelivery(ctx, msgr.MessageData{Type: 98, Front: []byte("canceled")})
+	r, err := s.queueDelivery(ctx, message.Message{Type: 98, Front: []byte("canceled")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 		t.Fatal("a request canceled during admission must be known not sent", err)
 	}
 	next := make(chan error, 1)
-	go func() { next <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("next")}) }()
+	go func() { next <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("next")}) }()
 	if m := readRequest(t, msgr.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
@@ -195,7 +196,7 @@ func TestDeliverCanceledWhileWriterWaitsForLockIsNeverStarted(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r, err := s.queueDelivery(ctx, msgr.MessageData{Type: 98, Front: []byte("canceled")})
+	r, err := s.queueDelivery(ctx, message.Message{Type: 98, Front: []byte("canceled")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func TestDeliverCanceledWhileWriterWaitsForLockIsNeverStarted(t *testing.T) {
 		t.Fatal("a request canceled while the writer waited for the lock must be known not sent", err)
 	}
 	next := make(chan error, 1)
-	go func() { next <- s.Deliver(context.Background(), msgr.MessageData{Type: 98, Front: []byte("next")}) }()
+	go func() { next <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("next")}) }()
 	if m := readRequest(t, msgr.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}

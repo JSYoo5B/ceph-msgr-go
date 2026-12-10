@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -47,7 +48,7 @@ func (c *Client) monWatches() *monWatchState {
 		}
 		return w, client.Hooks{
 			MonTypes: []uint16{msgr.MgrDigestMessage, msgr.ServiceMapMessage, msgr.ConfigMessage, msgr.LogMessage},
-			HandleMon: func(source *session.Session, m msgr.MessageData) error {
+			HandleMon: func(source *session.Session, m message.Message) error {
 				switch m.Type {
 				case msgr.MgrDigestMessage:
 					return c.handleDigest(source, m)

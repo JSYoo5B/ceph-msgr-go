@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -49,7 +50,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 					FSID: fsid, Release: 20, Role: 1,
 					Addresses: []msgr.Address{address},
 					MonMap:    clienttest.MonMapAddresses(20, fsid, []msgr.Address{address}),
-					Command: func(m msgr.MessageData) {
+					Command: func(m message.Message) {
 						if strings.Contains(string(m.Front), "block") {
 							commands <- m.Transaction
 						}

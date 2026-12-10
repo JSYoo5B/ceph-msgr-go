@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestMgrDaemonClientEncodersMatchNativeBytes re-encodes the native MMgrOpen

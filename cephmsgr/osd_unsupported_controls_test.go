@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Source-derived synthetic controls exercise dispatch and uncertainty only.
 // They are not native payload encoder vectors or live interoperability proof.
 // https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MWatchNotify.h#L58
 // https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDBackoff.h#L54
-func unsupportedOSDControl(typ uint16) msgr.MessageData {
+func unsupportedOSDControl(typ uint16) message.Message {
 	e := wire.Encoder{}
 	if typ == 44 {
 		e.U8(1) // payload version
@@ -26,7 +27,7 @@ func unsupportedOSDControl(typ uint16) msgr.MessageData {
 		e.Bytes([]byte{0, 255, 10})
 		e.U32(0) // signed return code
 		e.U64(23)
-		return msgr.MessageData{Type: typ, Version: 3, CompatVersion: 1, Front: e.Data}
+		return message.Message{Type: typ, Version: 3, CompatVersion: 1, Front: e.Data}
 	}
 	// spg_t v1 includes pg_t v1 and signed shard -1. PG seed 0 is an
 	// actual PG, not a hash. Two equal hobjects identify a single object.
@@ -50,7 +51,7 @@ func unsupportedOSDControl(typ uint16) msgr.MessageData {
 	object.U64(1)
 	e.Struct(4, 3, object.Data)
 	e.Struct(4, 3, object.Data)
-	return msgr.MessageData{Type: typ, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) {

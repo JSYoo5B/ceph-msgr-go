@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func testFSMap() msgr.MessageData {
+func testFSMap() message.Message {
 	body := wire.Encoder{}
 	body.U32(17)
 	body.U32(1)
@@ -27,7 +28,7 @@ func testFSMap() msgr.MessageData {
 	e := wire.Encoder{}
 	e.U32(17)
 	e.Struct(1, 1, body.Data)
-	return msgr.MessageData{Type: FSMapUserMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: FSMapUserMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 func emptyCompat(e *wire.Encoder) {
 	for i := 0; i < 3; i++ {
@@ -130,13 +131,13 @@ func testMDSMap() ([]byte, map[string]int) {
 	e.Struct(5, 4, body.Data)
 	return e.Data, offsets
 }
-func testMDSMessage(blob []byte) msgr.MessageData {
+func testMDSMessage(blob []byte) message.Message {
 	e := wire.Encoder{}
 	e.Raw([]byte{0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255})
 	e.U32(23)
 	e.Bytes(blob)
 	e.String("wire-map-name")
-	return msgr.MessageData{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Front: e.Data}
 }
 
 func TestFSMapUserWireIdentityAndOwnership(t *testing.T) {
@@ -241,8 +242,8 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 	if _, err := DecodeMDSMap(append(bytes.Clone(blob), 0), 4096); err == nil {
 		t.Fatal("trailing map bytes accepted")
 	}
-	for _, m := range []msgr.MessageData{testFSMap(), testMDSMessage(blob)} {
-		decode := func(m msgr.MessageData) error {
+	for _, m := range []message.Message{testFSMap(), testMDSMessage(blob)} {
+		decode := func(m message.Message) error {
 			if m.Type == FSMapUserMessage {
 				_, err := DecodeFSMapUser(m, 4096)
 				return err
@@ -257,7 +258,7 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 				t.Fatal("truncated message accepted", m.Type, cut)
 			}
 		}
-		for _, change := range []func(*msgr.MessageData){func(m *msgr.MessageData) { m.Version++ }, func(m *msgr.MessageData) { m.CompatVersion++ }, func(m *msgr.MessageData) { m.Middle = []byte{0} }, func(m *msgr.MessageData) { m.Data = []byte{0} }, func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }} {
+		for _, change := range []func(*message.Message){func(m *message.Message) { m.Version++ }, func(m *message.Message) { m.CompatVersion++ }, func(m *message.Message) { m.Middle = []byte{0} }, func(m *message.Message) { m.Data = []byte{0} }, func(m *message.Message) { m.Front = append(m.Front, 0) }} {
 			bad := m
 			bad.Front = bytes.Clone(m.Front)
 			change(&bad)
@@ -290,9 +291,9 @@ func FuzzDecodeCurrentMaps(f *testing.F) {
 		case 0:
 			DecodeMDSMap(data, 65536)
 		case 1:
-			DecodeFSMapUser(msgr.MessageData{Type: FSMapUserMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
+			DecodeFSMapUser(message.Message{Type: FSMapUserMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
 		case 2:
-			DecodeMDSMapMessage(msgr.MessageData{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Front: data}, 65536)
+			DecodeMDSMapMessage(message.Message{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Front: data}, 65536)
 		}
 	})
 }

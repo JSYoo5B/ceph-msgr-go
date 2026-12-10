@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -17,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The MDS messenger between Go daemons (mds.a accepts, mds.b dials) and
@@ -849,8 +850,8 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v3 := msgr.MessageData{Type: mds.ClientReconnectMessage, Priority: 127, Version: 3, CompatVersion: 3, Data: []byte{0, 0, 0, 0}}
-	check := func(m msgr.MessageData, generation uint64) error {
+	v3 := message.Message{Type: mds.ClientReconnectMessage, Priority: 127, Version: 3, CompatVersion: 3, Data: []byte{0, 0, 0, 0}}
+	check := func(m message.Message, generation uint64) error {
 		// A stock client also offers MDSENC, under which a v3 reconnect
 		// decodes; the Go client does not.
 		cid := id

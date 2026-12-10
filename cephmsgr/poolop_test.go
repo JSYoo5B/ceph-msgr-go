@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ func TestPoolOpSelfManagedAndPoolSnapshots(t *testing.T) {
 	fsid := [16]byte{1, 2, 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var seen []msgr.MessageData
+	var seen []message.Message
 	options := mockOptions(t, 20, fsid)
 	dial := options.DialContext
 	_ = dial

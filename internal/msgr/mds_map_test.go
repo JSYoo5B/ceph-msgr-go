@@ -3,6 +3,7 @@ package msgr
 import (
 	"bytes"
 	"encoding/hex"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,7 @@ import (
 func TestMDSMapSubscriptionsUseOnlyFixedTopicsAndFullCursor(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		msg  MessageData
+		msg  message.Message
 		hex  string
 	}{
 		{

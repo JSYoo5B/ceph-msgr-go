@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // Reconnect state supplied by the caller's capability cache.
@@ -211,7 +211,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 	return session, calls, nil
 }
 
-func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]msgr.MessageData, error) {
+func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]message.Message, error) {
 	if len(chosen) == 0 {
 		return nil, nil
 	}
@@ -240,7 +240,7 @@ func reconnectCapFlushMessages(chosen []MDSReconnectCapFlush, limit uint32) ([]m
 	}
 	// Encode only after every entry and the aggregate budget passed. Front
 	// fields and xattrs are copied by encodeMDSCaps/EncodeCaps.
-	out := make([]msgr.MessageData, 0, len(chosen))
+	out := make([]message.Message, 0, len(chosen))
 	for _, flush := range chosen {
 		message, err := encodeMDSCaps(flush.Caps, flush.FlushTID, limit)
 		if err != nil {
@@ -294,7 +294,7 @@ func resubmissions(previous *MDSSession, chosen []*MDSRequestCall) ([]resubmissi
 // reconnectMessages splits the state into MClientReconnect messages within
 // the selected logical message budget: caps in inode order, all realms in the last message, "more" set
 // on every message but the last. Sizes follow the v5 data layout.
-func reconnectMessages(state MDSReconnectState, limit uint32) ([]msgr.MessageData, error) {
+func reconnectMessages(state MDSReconnectState, limit uint32) ([]message.Message, error) {
 	// These are exchange-wide collection bounds, not per-fragment allowances.
 	// Refuse before cloning, sorting or materializing any encoded message.
 	if len(state.Caps) > mds.MaxReconnectCaps || len(state.Realms) > mds.MaxReconnectRealms {
@@ -326,7 +326,7 @@ func reconnectMessages(state MDSReconnectState, limit uint32) ([]msgr.MessageDat
 			return nil, fmt.Errorf("ceph: duplicate MDS reconnect inode: %w", errors.Join(ErrLimitExceeded, mds.ErrRequest))
 		}
 	}
-	var messages []msgr.MessageData
+	var messages []message.Message
 	emit := func(chunk []MDSCapReconnect, realms []MDSRealmReconnect, more bool) error {
 		message, err := mds.EncodeReconnect(chunk, realms, more)
 		if err != nil {

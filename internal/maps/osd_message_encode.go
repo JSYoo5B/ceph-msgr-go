@@ -2,7 +2,8 @@ package maps
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // EncodeOSDMessage writes MOSDMap 4/3 for an accepting OSD role
@@ -20,24 +21,24 @@ import (
 // role reports), and the older forms are refused by the caller.
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h; no LGPL-2.1 source is copied.
-func EncodeOSDMessage(m OSDMessage, limit uint32) (msgr.MessageData, error) {
+func EncodeOSDMessage(m OSDMessage, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if m.FSID == [16]byte{} || m.OldestMap > m.NewestMap || len(m.FullMaps)+len(m.IncrementalMaps) > MaxOSDMapBlobs {
-		return msgr.MessageData{}, msgr.ErrFrame
+		return message.Message{}, msgr.ErrFrame
 	}
 	size := uint64(41 + 16 + 4 + 4 + 12)
 	for _, blobs := range [][]OSDBlob{m.IncrementalMaps, m.FullMaps} {
 		var previous uint32
 		for _, b := range blobs {
 			if b.Epoch == 0 || b.Epoch <= previous || len(b.Data) == 0 {
-				return msgr.MessageData{}, msgr.ErrFrame
+				return message.Message{}, msgr.ErrFrame
 			}
 			previous = b.Epoch
 			size += 8 + uint64(len(b.Data))
 			if size > uint64(limit) {
-				return msgr.MessageData{}, wire.ErrLimit
+				return message.Message{}, wire.ErrLimit
 			}
 		}
 	}
@@ -53,5 +54,5 @@ func EncodeOSDMessage(m OSDMessage, limit uint32) (msgr.MessageData, error) {
 	e.U32(m.OldestMap)
 	e.U32(m.NewestMap)
 	e.U32(0)
-	return msgr.MessageData{Type: osdMapMessage, Version: 4, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: osdMapMessage, Version: 4, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }

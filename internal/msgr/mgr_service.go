@@ -3,10 +3,11 @@ package msgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
@@ -130,15 +131,15 @@ func serviceIdentity(service, daemon string) error {
 // true): daemon and service names, caller metadata and status, and empty
 // config and config-defaults buffers. The client reads no configuration, so it
 // declares none; the MGR then keeps no config for this daemon.
-func MgrOpen(service, daemon string, metadata, status map[string]string) (MessageData, error) {
+func MgrOpen(service, daemon string, metadata, status map[string]string) (message.Message, error) {
 	if err := serviceIdentity(service, daemon); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := errors.Join(validateServiceMap("metadata", metadata), validateServiceMap("status", status)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkServiceBound(8 + uint64(len(daemon)+len(service)) + 1 + serviceMapSize(metadata) + serviceMapSize(status) + 8); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.String(daemon)
@@ -149,26 +150,26 @@ func MgrOpen(service, daemon string, metadata, status map[string]string) (Messag
 	e.U32(0) // config_bl
 	e.U32(0) // config_defaults_bl
 	if err := checkServiceSize(&e); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // MgrUpdate builds MMgrUpdate v2/compat 1 carrying replacement metadata
 // (need_metadata_update true). The MGR ignores the status map of an update, so
 // an empty one is sent; status travels in MgrReport.
-func MgrUpdate(service, daemon string, metadata map[string]string) (MessageData, error) {
+func MgrUpdate(service, daemon string, metadata map[string]string) (message.Message, error) {
 	if err := serviceIdentity(service, daemon); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if len(metadata) == 0 {
-		return MessageData{}, fmt.Errorf("%w: the MGR ignores an update without metadata", ErrServiceRegistration)
+		return message.Message{}, fmt.Errorf("%w: the MGR ignores an update without metadata", ErrServiceRegistration)
 	}
 	if err := validateServiceMap("metadata", metadata); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkServiceBound(8 + uint64(len(daemon)+len(service)) + 1 + serviceMapSize(metadata) + 4); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.String(daemon)
@@ -177,9 +178,9 @@ func MgrUpdate(service, daemon string, metadata map[string]string) (MessageData,
 	encodeServiceMap(&e, metadata)
 	encodeServiceMap(&e, nil)
 	if err := checkServiceSize(&e); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: MgrUpdateMessage, Version: 2, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MgrUpdateMessage, Version: 2, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // MgrReport builds MMgrReport v9/compat 1 for a service daemon without perf
@@ -188,15 +189,15 @@ func MgrUpdate(service, daemon string, metadata map[string]string) (MessageData,
 // The packed counter buffer is the empty versioned envelope the MGR's
 // DECODE_START requires; a report is also the liveness beacon the MGR expires
 // after mgr_service_beacon_grace.
-func MgrReport(service, daemon string, status, task map[string]string) (MessageData, error) {
+func MgrReport(service, daemon string, status, task map[string]string) (message.Message, error) {
 	if err := serviceIdentity(service, daemon); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := errors.Join(validateServiceMap("status", status), validateServiceMap("task status", task)); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkServiceBound(4 + uint64(len(daemon)) + 4 + 10 + 4 + 4 + uint64(len(service)) + optionalServiceMapSize(status) + 12 + optionalServiceMapSize(task) + 1); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.String(daemon)
@@ -221,21 +222,21 @@ func MgrReport(service, daemon string, status, task map[string]string) (MessageD
 	optionalMap(task)
 	e.U8(0) // metric_report_message absent
 	if err := checkServiceSize(&e); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
-	return MessageData{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // MgrClose builds MMgrClose v1/compat 1. The MGR echoes the same message back
 // as its acknowledgement after it removes the daemon.
-func MgrClose(service, daemon string) (MessageData, error) {
+func MgrClose(service, daemon string) (message.Message, error) {
 	if err := serviceIdentity(service, daemon); err != nil {
-		return MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.String(daemon)
 	e.String(service)
-	return MessageData{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // MgrConfigure is the MGR's statistics configuration push (MMgrConfigure).
@@ -251,7 +252,7 @@ type MgrConfigure struct {
 }
 
 // DecodeMgrConfigure reads MMgrConfigure versions 1 through 4.
-func DecodeMgrConfigure(m MessageData, limit uint32) (c MgrConfigure, err error) {
+func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err error) {
 	defer func() {
 		if err != nil {
 			c = MgrConfigure{}
@@ -296,7 +297,7 @@ func DecodeMgrConfigure(m MessageData, limit uint32) (c MgrConfigure, err error)
 }
 
 // DecodeMgrClose reads the MGR's echo of MMgrClose.
-func DecodeMgrClose(m MessageData, limit uint32) (service, daemon string, err error) {
+func DecodeMgrClose(m message.Message, limit uint32) (service, daemon string, err error) {
 	defer func() {
 		if err != nil {
 			service, daemon = "", ""

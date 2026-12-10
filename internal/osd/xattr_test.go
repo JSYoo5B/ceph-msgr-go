@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func xattrLiteral(t testing.TB, text string) []byte {
@@ -162,7 +163,7 @@ func TestXattrStagedReadsRemainUnsupported(t *testing.T) {
 
 // Reuse a native v6 envelope only as a framing template, replacing its op
 // with source-derived independent scalar bytes. No product reply encoder exists.
-func xattrTestReply(t testing.TB, code uint16, union []byte, result int32, data []byte) msgr.MessageData {
+func xattrTestReply(t testing.TB, code uint16, union []byte, result int32, data []byte) message.Message {
 	t.Helper()
 	encoded, err := os.ReadFile("testdata/reply-v6-success.front.hex")
 	if err != nil {
@@ -178,7 +179,7 @@ func xattrTestReply(t testing.TB, code uint16, union []byte, result int32, data 
 	e.U32(0) // retry attempt
 	e.U32(uint32(result))
 	e.Raw(front[150:]) // native versions, redirect and trace suffix
-	return msgr.MessageData{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
+	return message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
 func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {
@@ -199,16 +200,16 @@ func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		code uint16
-		edit func(*msgr.MessageData)
+		edit func(*message.Message)
 		want error
 	}{
-		{"reserved-first", GetXattr, func(m *msgr.MessageData) { m.Front[78] = 1 }, msgr.ErrFrame},
-		{"reserved-last", GetXattr, func(m *msgr.MessageData) { m.Front[95] = 1 }, msgr.ErrFrame},
-		{"non-cmp-operator", GetXattr, func(m *msgr.MessageData) { m.Front[76] = 1 }, msgr.ErrFrame},
-		{"non-cmp-mode", GetXattr, func(m *msgr.MessageData) { m.Front[77] = 1 }, msgr.ErrFrame},
-		{"unknown-mode", CompareXattr, func(m *msgr.MessageData) { m.Front[76], m.Front[77] = 1, 3 }, ErrOperation},
-		{"unknown-operator", CompareXattr, func(m *msgr.MessageData) { m.Front[76], m.Front[77] = 7, 1 }, ErrOperation},
-		{"huge-payload", GetXattr, func(m *msgr.MessageData) { binary.LittleEndian.PutUint32(m.Front[96:100], math.MaxUint32) }, wire.ErrLimit},
+		{"reserved-first", GetXattr, func(m *message.Message) { m.Front[78] = 1 }, msgr.ErrFrame},
+		{"reserved-last", GetXattr, func(m *message.Message) { m.Front[95] = 1 }, msgr.ErrFrame},
+		{"non-cmp-operator", GetXattr, func(m *message.Message) { m.Front[76] = 1 }, msgr.ErrFrame},
+		{"non-cmp-mode", GetXattr, func(m *message.Message) { m.Front[77] = 1 }, msgr.ErrFrame},
+		{"unknown-mode", CompareXattr, func(m *message.Message) { m.Front[76], m.Front[77] = 1, 3 }, ErrOperation},
+		{"unknown-operator", CompareXattr, func(m *message.Message) { m.Front[76], m.Front[77] = 7, 1 }, ErrOperation},
+		{"huge-payload", GetXattr, func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[96:100], math.MaxUint32) }, wire.ErrLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrTestReply(t, tc.code, union, 0, []byte{0, 255, 65, 10})

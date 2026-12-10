@@ -3,13 +3,14 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"reflect"
 	"runtime"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // peerRaw builds one raw collection or structure for the samples below.
@@ -300,7 +301,7 @@ func TestPeerMessagesRefuseMalformedEnvelopes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decode := func(m msgr.MessageData, limit uint32) error {
+			decode := func(m message.Message, limit uint32) error {
 				_, _, err := DecodePeerMessage(m, limit)
 				return err
 			}
@@ -444,7 +445,7 @@ func TestPeerMessagesRefuseContentThePinnedEncoderCannotWrite(t *testing.T) {
 	for name, r := range received {
 		t.Run("decode "+name, func(t *testing.T) {
 			h := peerHeaders[r.typ]
-			_, known, err := DecodePeerMessage(msgr.MessageData{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
+			_, known, err := DecodePeerMessage(message.Message{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
 			if !known || !errors.Is(err, ErrPeerMessageContent) {
 				t.Fatal(known, err)
 			}
@@ -460,7 +461,7 @@ func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
 		e.U32(0)
 		e.U32(0xffffffff)
 	})
-	_, _, err := DecodePeerMessage(msgr.MessageData{Type: DirUpdateMessage, Version: 1, CompatVersion: 1, Front: huge}, 0)
+	_, _, err := DecodePeerMessage(message.Message{Type: DirUpdateMessage, Version: 1, CompatVersion: 1, Front: huge}, 0)
 	if !errors.Is(err, wire.ErrLimit) {
 		t.Fatal(err)
 	}
@@ -470,11 +471,11 @@ func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
 		e.U32(MaxPeerEntries + 1)
 		e.Raw(make([]byte, 24*(MaxPeerEntries+1)))
 	})
-	_, _, err = DecodePeerMessage(msgr.MessageData{Type: CacheExpireMessage, Version: 1, CompatVersion: 1, Front: front}, 64<<20)
+	_, _, err = DecodePeerMessage(message.Message{Type: CacheExpireMessage, Version: 1, CompatVersion: 1, Front: front}, 64<<20)
 	if !errors.Is(err, wire.ErrLimit) {
 		t.Fatal(err)
 	}
-	_, _, err = DecodePeerMessage(msgr.MessageData{Type: ExportCapsAckMessage, Version: 1, CompatVersion: 1, Front: []byte{1, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 1}}, 0)
+	_, _, err = DecodePeerMessage(message.Message{Type: ExportCapsAckMessage, Version: 1, CompatVersion: 1, Front: []byte{1, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 1}}, 0)
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
@@ -482,7 +483,7 @@ func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
 
 func TestDecodePeerMessageLeavesOtherTypesRaw(t *testing.T) {
 	for _, typ := range []uint16{0x205, 0x20a, 0x300, 0x454, 0x455, MDSMapMessageType, 0x500} {
-		p, known, err := DecodePeerMessage(msgr.MessageData{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, 0)
+		p, known, err := DecodePeerMessage(message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, 0)
 		if known || err != nil || !reflect.DeepEqual(p, PeerMessage{}) {
 			t.Fatal(typ, known, err)
 		}
@@ -538,7 +539,7 @@ func TestPeerDirFragsOrderAsFragT(t *testing.T) {
 		e.U32(0)
 		e.U32(0)
 	})
-	if _, _, err := DecodePeerMessage(msgr.MessageData{Type: ResolveMessage, Version: 1, CompatVersion: 1, Front: front}, 0); !errors.Is(err, ErrPeerMessageContent) {
+	if _, _, err := DecodePeerMessage(message.Message{Type: ResolveMessage, Version: 1, CompatVersion: 1, Front: front}, 0); !errors.Is(err, ErrPeerMessageContent) {
 		t.Fatal("encoded-word order decoded", err)
 	}
 	weak := peerRaw(func(e *wire.Encoder) { e.U32(2); encodeDirFrag(e, left); encodeDirFrag(e, right) })
@@ -614,7 +615,7 @@ func TestPeerDecodersRefuseNestedVersionsAsContent(t *testing.T) {
 	for name, r := range received {
 		t.Run(name, func(t *testing.T) {
 			h := peerHeaders[r.typ]
-			_, _, err := DecodePeerMessage(msgr.MessageData{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
+			_, _, err := DecodePeerMessage(message.Message{Type: r.typ, Version: h[0], CompatVersion: h[1], Front: r.front}, 0)
 			if !errors.Is(err, ErrPeerMessageContent) || !errors.Is(err, wire.ErrVersion) || errors.Is(err, ErrPeerMessageVersion) {
 				t.Fatal(err)
 			}

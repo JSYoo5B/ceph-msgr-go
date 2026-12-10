@@ -3,9 +3,10 @@ package maps
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 const osdMapMessage uint16 = 41
@@ -39,7 +40,7 @@ type OSDMessage struct {
 // does not add support for Ceph release families earlier than Tentacle.
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h. Its LGPL-2.1 source is not copied here.
-func DecodeOSDMessage(m msgr.MessageData, limit uint32) (OSDMessage, error) {
+func DecodeOSDMessage(m message.Message, limit uint32) (OSDMessage, error) {
 	var result OSDMessage
 	if limit == 0 {
 		limit = wire.DefaultLimit

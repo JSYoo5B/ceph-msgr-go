@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
@@ -450,7 +451,7 @@ func (s *monMDSMapWatch) acceptsLocked(source *session.Session) bool {
 	c := s.client
 	return s.activeLocked() && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }
-func (c *Client) handleMonMDSMap(source *session.Session, m msgr.MessageData) error {
+func (c *Client) handleMonMDSMap(source *session.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.mdsMaps().fsMap
 	if m.Type == mds.MDSMapMessageType {

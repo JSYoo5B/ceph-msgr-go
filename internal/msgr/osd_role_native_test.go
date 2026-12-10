@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -89,7 +90,7 @@ func osdRoleVectors(t *testing.T) map[string]osdRoleVector {
 	return out
 }
 
-func osdRoleMessage(t *testing.T, vectors map[string]osdRoleVector, name string) MessageData {
+func osdRoleMessage(t *testing.T, vectors map[string]osdRoleVector, name string) message.Message {
 	t.Helper()
 	v, ok := vectors[name]
 	if !ok {
@@ -119,44 +120,44 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 	boot := osdRoleMessage(t, vectors, "boot")
 	superblock := unhex(t, vectors["boot.superblock"].Structure)
 	all := binary.LittleEndian.Uint64(boot.Front[len(boot.Front)-8:])
-	cases := map[string]func() (MessageData, error){
-		"boot": func() (MessageData, error) {
+	cases := map[string]func() (message.Message, error){
+		"boot": func() (message.Message, error) {
 			return EncodeOSDBoot(OSDBoot{PaxosVersion: 42, Superblock: superblock, HBBackAddrs: nativeOSDAddrs(6810), HBFrontAddrs: nativeOSDAddrs(6820),
 				ClusterAddrs: nativeOSDAddrs(6830), BootEpoch: 40, Metadata: map[string]string{"arch": "x86_64", "ceph_release": "tentacle", "hostname": "go-osd"}, OSDFeatures: all}, 1<<20)
 		},
-		"alive": func() (MessageData, error) { return EncodeOSDAlive(OSDAlive{PaxosVersion: 42, Want: 43}, 1<<20) },
-		"failure": func() (MessageData, error) {
+		"alive": func() (message.Message, error) { return EncodeOSDAlive(OSDAlive{PaxosVersion: 42, Want: 43}, 1<<20) },
+		"failure": func() (message.Message, error) {
 			return EncodeOSDFailure(OSDFailure{PaxosVersion: 44, FSID: nativeOSDFSID, TargetOSD: 5, TargetAddrs: nativeOSDAddrs(6840), Epoch: 44, Flags: OSDFailureFailed, FailedFor: 25}, 1<<20)
 		},
-		"failure-alive": func() (MessageData, error) {
+		"failure-alive": func() (message.Message, error) {
 			return EncodeOSDFailure(OSDFailure{PaxosVersion: 44, FSID: nativeOSDFSID, TargetOSD: 5, TargetAddrs: nativeOSDAddrs(6840), Epoch: 44, Flags: OSDFailureAlive, FailedFor: 25}, 1<<20)
 		},
-		"mark-me-down": func() (MessageData, error) {
+		"mark-me-down": func() (message.Message, error) {
 			return EncodeOSDMarkMeDown(OSDMarkMeDown{PaxosVersion: 45, FSID: nativeOSDFSID, TargetOSD: 7, TargetAddrs: nativeOSDAddrs(6800), Epoch: 45, RequestAck: true}, 1<<20)
 		},
-		"mark-me-down-dead": func() (MessageData, error) {
+		"mark-me-down-dead": func() (message.Message, error) {
 			return EncodeOSDMarkMeDown(OSDMarkMeDown{PaxosVersion: 45, FSID: nativeOSDFSID, TargetOSD: 7, TargetAddrs: nativeOSDAddrs(6800), Epoch: 45, RequestAck: true, DownAndDead: true}, 1<<20)
 		},
-		"mark-me-dead": func() (MessageData, error) {
+		"mark-me-dead": func() (message.Message, error) {
 			return EncodeOSDMarkMeDead(OSDMarkMeDead{PaxosVersion: 46, FSID: nativeOSDFSID, TargetOSD: 7, Epoch: 46}, 1<<20)
 		},
-		"full": func() (MessageData, error) {
+		"full": func() (message.Message, error) {
 			return EncodeOSDFull(OSDFull{PaxosVersion: 47, MapEpoch: 47, State: 1<<5 | 1<<6}, 1<<20)
 		},
-		"beacon": func() (MessageData, error) {
+		"beacon": func() (message.Message, error) {
 			return EncodeOSDBeacon(OSDBeacon{PaxosVersion: 48, PGs: []PGID{{1, 0}, {1, 3}, {2, 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: UTime{1700000100, 7}, ReportInterval: 300}, 1<<20)
 		},
-		"pg-temp": func() (MessageData, error) {
+		"pg-temp": func() (message.Message, error) {
 			return EncodeOSDPGTemp(OSDPGTemp{PaxosVersion: 49, MapEpoch: 49, PGTemp: []PGTempEntry{{PGID{1, 2}, []int32{7, 3}}, {PGID{1, 5}, nil}, {PGID{3, 1}, []int32{4, 7, 2}}}, Forced: true}, 1<<20)
 		},
-		"pg-created": func() (MessageData, error) { return EncodeOSDPGCreated(OSDPGCreated{PG: PGID{4, 9}}, 1<<20) },
-		"pg-ready-to-merge": func() (MessageData, error) {
+		"pg-created": func() (message.Message, error) { return EncodeOSDPGCreated(OSDPGCreated{PG: PGID{4, 9}}, 1<<20) },
+		"pg-ready-to-merge": func() (message.Message, error) {
 			return EncodeOSDPGReadyToMerge(OSDPGReadyToMerge{PaxosVersion: 54, PG: PGID{4, 3}, SourceVersion: EVersion{Version: 1001, Epoch: 50}, TargetVersion: EVersion{Version: 1002, Epoch: 51}, LastEpochStarted: 52, LastEpochClean: 53}, 1<<20)
 		},
-		"get-purged-snaps": func() (MessageData, error) {
+		"get-purged-snaps": func() (message.Message, error) {
 			return EncodeMonGetPurgedSnaps(MonGetPurgedSnaps{Start: 10, Last: 20}, 1<<20)
 		},
-		"subscribe": func() (MessageData, error) {
+		"subscribe": func() (message.Message, error) {
 			return SubscribeItems([]SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
 		},
 	}
@@ -227,16 +228,16 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 			t.Fatal(name, "re-encoding differs")
 		}
 	}
-	decoders := map[string]func(MessageData) error{
-		"purged-snaps-reply": func(m MessageData) error { _, err := DecodeMonGetPurgedSnapsReply(m, 1<<20); return err },
-		"pg-create2":         func(m MessageData) error { _, err := DecodeOSDPGCreate2(m, 1<<20); return err },
-		"scrub2":             func(m MessageData) error { _, err := DecodeOSDScrub2(m, 1<<20); return err },
-		"force-recovery":     func(m MessageData) error { _, err := DecodeOSDForceRecovery(m, 1<<20); return err },
-		"mark-me-down":       func(m MessageData) error { _, err := DecodeOSDMarkMeDown(m, 1<<20); return err },
+	decoders := map[string]func(message.Message) error{
+		"purged-snaps-reply": func(m message.Message) error { _, err := DecodeMonGetPurgedSnapsReply(m, 1<<20); return err },
+		"pg-create2":         func(m message.Message) error { _, err := DecodeOSDPGCreate2(m, 1<<20); return err },
+		"scrub2":             func(m message.Message) error { _, err := DecodeOSDScrub2(m, 1<<20); return err },
+		"force-recovery":     func(m message.Message) error { _, err := DecodeOSDForceRecovery(m, 1<<20); return err },
+		"mark-me-down":       func(m message.Message) error { _, err := DecodeOSDMarkMeDown(m, 1<<20); return err },
 	}
 	for name, decode := range decoders {
 		native := osdRoleMessage(t, vectors, name)
-		for mutation, m := range map[string]MessageData{
+		for mutation, m := range map[string]message.Message{
 			"truncated":      withFront(native, native.Front[:len(native.Front)-1]),
 			"trailing":       withFront(native, append(bytes.Clone(native.Front), 0)),
 			"version":        withHeader(native, native.Version+1, native.CompatVersion),
@@ -267,8 +268,8 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 	}
 }
 
-func withFront(m MessageData, front []byte) MessageData { m.Front = front; return m }
-func withHeader(m MessageData, version, compat uint16) MessageData {
+func withFront(m message.Message, front []byte) message.Message { m.Front = front; return m }
+func withHeader(m message.Message, version, compat uint16) message.Message {
 	m.Version, m.CompatVersion = version, compat
 	return m
 }

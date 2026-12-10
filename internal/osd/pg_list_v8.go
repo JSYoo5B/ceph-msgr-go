@@ -2,10 +2,10 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // EncodePGListRequestV8 implements dedicated head-only PGNLS in MOSDOp v8.
@@ -18,19 +18,19 @@ import (
 // object placement, a pool scan, split handling or automatic resubmission.
 // NEW_OSDOPREPLY_ENCODING changes only the final negotiated-feature u64 here;
 // SERVER_SQUID remains unsupported because it would select a v9 request.
-func EncodePGListRequestV8(r PGListRequest, features uint64, limit uint32) (msgr.MessageData, error) {
+func EncodePGListRequestV8(r PGListRequest, features uint64, limit uint32) (message.Message, error) {
 	if features&(featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask) != featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask || features&featureServerSquidMask == featureServerSquidMask {
-		return msgr.MessageData{}, ErrFeatures
+		return message.Message{}, ErrFeatures
 	}
 	return encodeReplicatedPGList(r, features, limit, 8)
 }
 
-func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, version uint16) (msgr.MessageData, error) {
+func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, version uint16) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if r.MapEpoch == 0 || r.PG.Pool > math.MaxInt64 || r.Count == 0 && r.scrub == nil || r.MaxOutputBytes < MinPGListBytes || r.MaxOutputBytes > limit {
-		return msgr.MessageData{}, ErrRequest
+		return message.Message{}, ErrRequest
 	}
 	cursor := r.Cursor
 	if len(cursor) == 0 {
@@ -44,22 +44,22 @@ func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, vers
 	}
 	code, payload, err := pgListPayload(r, cursor)
 	if err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := boundedBytes(limit, 250, traceBytes, uint64(len(r.Namespace)), uint64(len(payload))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := boundedBytes(limit, 232, uint64(r.MaxOutputBytes)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if _, err := DecodePGCursor(cursor); err != nil && r.scrub == nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	shard := int8(-1)
 	if r.Erasure {
 		if r.Shard > 127 {
-			return msgr.MessageData{}, ErrRequest
+			return message.Message{}, ErrRequest
 		}
 		shard = int8(r.Shard)
 	}
@@ -97,5 +97,5 @@ func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, vers
 	e.U32(0)
 	e.U32(0) // Attempt zero; no resend on split or unblock.
 	e.U64(features)
-	return msgr.MessageData{Type: RequestMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
+	return message.Message{Type: RequestMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
 }

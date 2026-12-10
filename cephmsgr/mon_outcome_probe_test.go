@@ -28,7 +28,7 @@ func TestMonOutcomeProbeBindsCRCRequestAndPartialWrite(t *testing.T) {
 	message := msgr.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"config-key set","key":"owned"}`}, []byte{0, 0xff})
 	message.Transaction, message.Sequence = 19, 7
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(message.Frame()); err != nil {
+	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	for _, partial := range []bool{false, true} {
@@ -49,7 +49,7 @@ func TestMonOutcomeProbeBindsCRCRequestAndPartialWrite(t *testing.T) {
 func TestMonOutcomeProbeRejectsCRCFrameCorruption(t *testing.T) {
 	message := msgr.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"status"}`}, nil)
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(message.Frame()); err != nil {
+	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	data := encoded.Bytes()

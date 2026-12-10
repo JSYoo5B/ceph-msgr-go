@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // mapVersionRelay is a test-only CRC observer. It forwards the original bytes,
@@ -112,7 +113,7 @@ func (r *mapVersionRelay) snapshot() ([]mapVersionRequest, []mapVersionReply) {
 
 // requestLocked runs only after every byte of this frame was written to the
 // underlying connection. Peer receipt is established separately by the reply.
-func (r *mapVersionRelay) requestLocked(c *mapVersionRelayConn, m msgr.MessageData) error {
+func (r *mapVersionRelay) requestLocked(c *mapVersionRelayConn, m message.Message) error {
 	if m.Type == msgr.TellCommandMessage {
 		if len(r.tells) >= 1024 {
 			return errors.New("map-version relay tell receipt bound")
@@ -140,7 +141,7 @@ func (r *mapVersionRelay) requestLocked(c *mapVersionRelayConn, m msgr.MessageDa
 	return nil
 }
 
-func (r *mapVersionRelay) reply(c *mapVersionRelayConn, m msgr.MessageData) (bool, error) {
+func (r *mapVersionRelay) reply(c *mapVersionRelayConn, m message.Message) (bool, error) {
 	if m.Type == msgr.TellCommandReplyMessage {
 		r.mu.Lock()
 		defer r.mu.Unlock()

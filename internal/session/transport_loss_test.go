@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
@@ -26,13 +27,13 @@ func TestTransportLossClassifiesCallsByTransmissionStart(t *testing.T) {
 		return s, peer
 	}
 	type outcome struct {
-		message msgr.MessageData
+		message message.Message
 		err     error
 	}
 	call := func(s *Session) <-chan outcome {
 		done := make(chan outcome, 1)
 		go func() {
-			m, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+			m, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 			done <- outcome{m, err}
 		}()
 		return done
@@ -56,7 +57,7 @@ func TestTransportLossClassifiesCallsByTransmissionStart(t *testing.T) {
 		}
 		// The session has recorded the loss: nothing is admitted.
 		for range 2 {
-			m, err := s.Call(context.Background(), msgr.MessageData{Type: msgr.MonCommandMessage})
+			m, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
 			if err != cause || m.Transaction != 0 {
 				t.Fatal("a call on the ended session was admitted or lost the session's cause", err, m.Transaction)
 			}

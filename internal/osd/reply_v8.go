@@ -3,9 +3,10 @@ package osd
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // DecodeReplyV8 decodes the current Tentacle MOSDOpReply v8/compat2 branch.
@@ -21,7 +22,7 @@ import (
 // Signed aggregate/per-operation results and completion flags remain raw.
 // Its tail is a boolean followed by a redirect structure only when true; the
 // unconditional v6 redirect structure is not accepted as v8.
-func DecodeReplyV8(m msgr.MessageData, limit uint32) (Reply, error) {
+func DecodeReplyV8(m message.Message, limit uint32) (Reply, error) {
 	var r Reply
 	if limit == 0 {
 		limit = wire.DefaultLimit

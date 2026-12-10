@@ -2,10 +2,11 @@ package msgr
 
 import (
 	"encoding/hex"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestIPv4AddressFixture(t *testing.T) {
@@ -70,9 +71,9 @@ func TestMappedIPv6AddressFixture(t *testing.T) {
 }
 
 func TestMessageHeaderFixture(t *testing.T) {
-	m := MessageData{Sequence: 1, Transaction: 2, Type: 50, Priority: 127, Version: 1, AckSequence: 3, Front: []byte("cmd")}
+	m := message.Message{Sequence: 1, Transaction: 2, Type: 50, Priority: 127, Version: 1, AckSequence: 3, Front: []byte("cmd")}
 	const want = "0100000000000000020000000000000032007f00010000000000000003000000000000000100000000"
-	f := m.Frame()
+	f := MessageFrame(m)
 	if hex.EncodeToString(f.Segments[0]) != want {
 		t.Fatalf("header %x", f.Segments[0])
 	}

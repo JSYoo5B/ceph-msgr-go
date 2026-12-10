@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"testing"
@@ -13,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic checks of the MON-role API between Go endpoints and this
@@ -161,8 +162,8 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if id.Entity != "client.admin" || id.GlobalID != 1 || id.GlobalIDStatus == "" || id.Lossless || id.Caps.Text != "allow *" || id.Generation == 0 {
 		t.Fatalf("identity %+v", id)
 	}
-	m := msgr.MessageData{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}}
-	if err := tr.Writer.Write(m.Frame()); err != nil {
+	m := message.Message{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}}
+	if err := tr.Writer.Write(msgr.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

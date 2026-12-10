@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
@@ -198,7 +199,7 @@ type MonLogPush struct{ Batch MonLogBatch }
 
 // decodeMonMessage decodes m for the MON role. A type the role does not
 // decode is reported with ErrMonMessageType; the envelope stays usable.
-func decodeMonMessage(m msgr.MessageData, limit uint32) (any, error) {
+func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 	switch m.Type {
 	case msgr.MonProbeMessage:
 		return msgr.DecodeMonProbe(m, limit)
@@ -295,7 +296,7 @@ func decodeMonMessage(m msgr.MessageData, limit uint32) (any, error) {
 }
 
 // encodeMonMessage encodes v for a session with features.
-func encodeMonMessage(v any, features uint64, limit uint32) (msgr.MessageData, error) {
+func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, error) {
 	switch m := v.(type) {
 	case MonProbe:
 		return msgr.EncodeMonProbe(m, features, limit)
@@ -350,7 +351,7 @@ func encodeMonMessage(v any, features uint64, limit uint32) (msgr.MessageData, e
 	case MonMapPush:
 		return msgr.EncodeMonMap(m.MonMap, features, limit)
 	case MonOSDMap:
-		return msgr.EncodeMonOSDMap(func(limit uint32) (msgr.MessageData, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
+		return msgr.EncodeMonOSDMap(func(limit uint32) (message.Message, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
 	case MonMDSMap:
 		return msgr.EncodeMonMDSMap(m, features, limit)
 	case MonFSMap:
@@ -374,7 +375,7 @@ func encodeMonMessage(v any, features uint64, limit uint32) (msgr.MessageData, e
 	case MDSRemoveSnaps:
 		return mds.EncodeRemoveSnaps(m, limit)
 	}
-	return msgr.MessageData{}, fmt.Errorf("%w: %T", ErrMonMessageType, v)
+	return message.Message{}, fmt.Errorf("%w: %T", ErrMonMessageType, v)
 }
 
 // SendMessage encodes m, one of the MON-role message values above, for the

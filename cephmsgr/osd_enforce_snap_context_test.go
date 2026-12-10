@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T) {
@@ -111,7 +111,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 				reply OSDReply
 				err   error
 			}
-			run := func(r OSDRequest) (msgr.MessageData, OSDReply) {
+			run := func(r OSDRequest) (message.Message, OSDReply) {
 				local, cancel := context.WithCancel(ctx)
 				defer cancel()
 				done := make(chan result, 1)
@@ -128,7 +128,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
-				return msgr.MessageData{}, OSDReply{}
+				return message.Message{}, OSDReply{}
 			}
 			plain, _ := run(request)
 			request.EnforceSnapContext = true

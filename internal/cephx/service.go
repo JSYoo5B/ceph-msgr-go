@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Service-side verification of an incoming CephX service authorizer, the

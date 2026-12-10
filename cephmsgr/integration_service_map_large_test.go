@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
@@ -360,7 +361,7 @@ func requireServiceMapLargeDaemon(t *testing.T, m ServiceMap, daemon string, rea
 			t.Fatal("raw metadata value changed", key)
 		}
 	}
-	decoded, err := msgr.DecodeServiceMap(msgr.MessageData{Type: msgr.ServiceMapMessage, Front: m.Raw}, 0)
+	decoded, err := msgr.DecodeServiceMap(message.Message{Type: msgr.ServiceMapMessage, Front: m.Raw}, 0)
 	raw := decoded.Services["ceph-msgr"].Daemons[daemon]
 	if err != nil || decoded.Epoch != m.Epoch || raw.GID != d.GID || summarizeServiceHolderPadding(raw.Metadata) != ready.serviceHolderPadSummary || !bytes.Equal(decoded.Raw, m.Raw) {
 		t.Fatal("retained raw map does not hold the delivered daemon", err)

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"slices"
 	"sync"
@@ -89,7 +90,7 @@ type mdsClientDecoded struct {
 // session it arrived in: a refusal ends the session, wrapping
 // ErrMalformedMessage. MCommand is decoded as a tell command; other types
 // are delivered raw (nil).
-func (n *MDSMessenger) decodeClient(l *session.Link, id session.LinkIdentity, m msgr.MessageData) (any, error) {
+func (n *MDSMessenger) decodeClient(l *session.Link, id session.LinkIdentity, m message.Message) (any, error) {
 	limit := n.options.MaxFrameSize
 	if m.Type == msgr.TellCommandMessage {
 		c, err := msgr.DecodeMgrCommandRequest(m, limit)

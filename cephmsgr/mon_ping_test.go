@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -23,13 +24,13 @@ import (
 // does not use the product ping encoder/decoder to create or inspect replies.
 type monPingPeer struct {
 	conn     net.Conn
-	requests chan msgr.MessageData
+	requests chan message.Message
 	sends    chan namedTestSend
 	done     chan struct{}
 	errors   chan error
 	initial  chan [2]uint64
-	mapReply msgr.MessageData
-	reply    func(msgr.MessageData) *msgr.MessageData
+	mapReply message.Message
+	reply    func(message.Message) *message.Message
 	stall    bool
 }
 
@@ -91,10 +92,10 @@ func (p *monPingPeer) serve() {
 	}()
 	defer func() { close(abort); p.conn.Close(); <-drained }()
 	var sequence uint64
-	send := func(m msgr.MessageData) error {
+	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(m.Frame())
+		return w.Write(msgr.MessageFrame(m))
 	}
 	for {
 		select {
@@ -136,7 +137,7 @@ func (p *monPingPeer) serve() {
 	}
 }
 
-func (p *monPingPeer) next(t *testing.T, ctx context.Context, typ uint16) msgr.MessageData {
+func (p *monPingPeer) next(t *testing.T, ctx context.Context, typ uint16) message.Message {
 	t.Helper()
 	for {
 		select {
@@ -152,7 +153,7 @@ func (p *monPingPeer) next(t *testing.T, ctx context.Context, typ uint16) msgr.M
 	}
 }
 
-func (p *monPingPeer) send(t *testing.T, ctx context.Context, m msgr.MessageData) {
+func (p *monPingPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
 	request := namedTestSend{message: m, result: make(chan error, 1)}
 	select {
@@ -200,15 +201,15 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 		case "192.0.2.1:3300":
 			f.monDials.Add(1)
 			p := &namedTestPeer{conn: peer, client: client, initial: true, globalID: 42,
-				mapMessage: msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
-				requests:   make(chan msgr.MessageData, 32), sends: make(chan namedTestSend), done: make(chan struct{}), initialID: make(chan uint64, 1), errors: make(chan error, 2)}
+				mapMessage: message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
+				requests:   make(chan message.Message, 32), sends: make(chan namedTestSend), done: make(chan struct{}), initialID: make(chan uint64, 1), errors: make(chan error, 2)}
 			f.primary = p
 			go p.serve()
 		case "192.0.2.2:3301":
 			f.namedDials.Add(1)
-			p := &monPingPeer{conn: peer, requests: make(chan msgr.MessageData, 16), sends: make(chan namedTestSend),
+			p := &monPingPeer{conn: peer, requests: make(chan message.Message, 16), sends: make(chan namedTestSend),
 				done: make(chan struct{}), errors: make(chan error, 2), initial: make(chan [2]uint64, 1),
-				mapReply: msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)}}
+				mapReply: message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)}}
 			if configure != nil {
 				configure(p)
 			}
@@ -274,15 +275,15 @@ func monPingWaitDone(t *testing.T, ctx context.Context, done <-chan struct{}) {
 	}
 }
 
-func monPingReplyBytes(raw []byte) msgr.MessageData {
+func monPingReplyBytes(raw []byte) message.Message {
 	// Monitor::handle_ping pre-fills the payload: native compat remains zero.
-	return msgr.MessageData{Type: 2, Version: 1, Front: append(binary.LittleEndian.AppendUint32(nil, uint32(len(raw))), raw...)}
+	return message.Message{Type: 2, Version: 1, Front: append(binary.LittleEndian.AppendUint32(nil, uint32(len(raw))), raw...)}
 }
 
 func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 	raw := []byte{0, 255, '\r', '\n', '{', '}'}
 	f := monPingFixtureFor(t, 4, func(p *monPingPeer) {
-		p.reply = func(msgr.MessageData) *msgr.MessageData { m := monPingReplyBytes(raw); return &m }
+		p.reply = func(message.Message) *message.Message { m := monPingReplyBytes(raw); return &m }
 	})
 	f.c.core.Mu.Lock()
 	primary, mgr, auth := f.c.core.Mon, f.c.core.Mgr, f.c.core.Auth
@@ -323,21 +324,21 @@ func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 func TestMonPingRejectsMalformedReply(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		edit func(*msgr.MessageData)
+		edit func(*message.Message)
 	}{
-		{"wrong-type", func(m *msgr.MessageData) { m.Type = 3 }},
-		{"wrong-version", func(m *msgr.MessageData) { m.Version = 2 }},
-		{"request-compat", func(m *msgr.MessageData) { m.CompatVersion = 1 }},
-		{"wrong-compat", func(m *msgr.MessageData) { m.CompatVersion = 2 }},
-		{"nonzero-tid", func(m *msgr.MessageData) { m.Transaction = 7 }},
-		{"middle", func(m *msgr.MessageData) { m.Middle = []byte{0} }},
-		{"data", func(m *msgr.MessageData) { m.Data = []byte{0} }},
-		{"truncated", func(m *msgr.MessageData) { m.Front = m.Front[:4] }},
-		{"trailing", func(m *msgr.MessageData) { m.Front = append(m.Front, 0) }},
+		{"wrong-type", func(m *message.Message) { m.Type = 3 }},
+		{"wrong-version", func(m *message.Message) { m.Version = 2 }},
+		{"request-compat", func(m *message.Message) { m.CompatVersion = 1 }},
+		{"wrong-compat", func(m *message.Message) { m.CompatVersion = 2 }},
+		{"nonzero-tid", func(m *message.Message) { m.Transaction = 7 }},
+		{"middle", func(m *message.Message) { m.Middle = []byte{0} }},
+		{"data", func(m *message.Message) { m.Data = []byte{0} }},
+		{"truncated", func(m *message.Message) { m.Front = m.Front[:4] }},
+		{"trailing", func(m *message.Message) { m.Front = append(m.Front, 0) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := monPingFixtureFor(t, 1, func(p *monPingPeer) {
-				p.reply = func(msgr.MessageData) *msgr.MessageData {
+				p.reply = func(message.Message) *message.Message {
 					m := monPingReplyBytes([]byte("raw"))
 					tc.edit(&m)
 					return &m

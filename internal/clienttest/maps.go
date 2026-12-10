@@ -8,7 +8,7 @@ import (
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MonMap returns a MonMap message front for release and fsid with one MON.

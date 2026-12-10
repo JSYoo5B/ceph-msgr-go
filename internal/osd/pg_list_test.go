@@ -3,9 +3,10 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func pgListNativeRequest() PGListRequest {
@@ -111,7 +112,7 @@ func TestPGListRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "pg-list-native-request-v6-list")
-	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Frame().Segments[0], native.Frame().Segments[0]) {
+	if !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(msgr.MessageFrame(got).Segments[0], msgr.MessageFrame(native).Segments[0]) {
 		t.Fatal("native PGOP request differs")
 	}
 	r.MaxOutputBytes = 1024

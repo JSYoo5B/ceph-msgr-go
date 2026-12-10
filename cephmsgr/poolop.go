@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
 
@@ -132,15 +133,15 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
-	message := msgr.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
+	msg := msgr.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
 	var s *session.Session
-	var reply msgr.MessageData
+	var reply message.Message
 	var err error
 	for {
 		if s, err = c.core.Monitor(ctx); err != nil {
 			return result, err
 		}
-		reply, err = s.Call(ctx, message)
+		reply, err = s.Call(ctx, msg)
 		var unknown *OutcomeUnknownError
 		if errors.Is(err, session.ErrRetired) && !errors.As(err, &unknown) {
 			continue

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"sync"
@@ -11,8 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
@@ -210,7 +210,7 @@ func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, 
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &logTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan msgr.MessageData, 128), done: make(chan struct{}), release: 20}
+		p := &logTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan logTestSubscription, 8), commands: make(chan message.Message, 128), done: make(chan struct{}), release: 20}
 		mu.Lock()
 		initial := len(all) == 0
 		all = append(all, p)

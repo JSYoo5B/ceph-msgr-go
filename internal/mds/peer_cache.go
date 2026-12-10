@@ -1,8 +1,8 @@
 package mds
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MDCache port codecs (peer_messages.go states the shared envelope, feature
@@ -101,31 +101,31 @@ func subtreesSize(subtrees []SubtreeBounds) uint64 {
 func collectionSize(raw []byte) uint64 { return max(uint64(len(raw)), 4) }
 
 // EncodeResolve builds MMDSResolve 1/1.
-func EncodeResolve(r Resolve, limit uint32) (msgr.MessageData, error) {
+func EncodeResolve(r Resolve, limit uint32) (message.Message, error) {
 	size := subtreesSize(r.Subtrees) + subtreesSize(r.AmbiguousImports)
 	if err := peerWithinSize(limit, size+collectionSize(r.PeerRequests)+collectionSize(r.TableClients)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkSubtrees("subtrees", r.Subtrees); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkSubtrees("ambiguous imports", r.AmbiguousImports); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeSubtrees(&e, r.Subtrees)
 	encodeSubtrees(&e, r.AmbiguousImports)
 	if err := putCollection(&e, "peer requests", r.PeerRequests, walkPeerRequests); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := putCollection(&e, "table clients", r.TableClients, walkTableClients); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	return peerMessage(ResolveMessage, r.TID, e.Data, limit)
 }
 
 // DecodeResolve reads an MMDSResolve 1/1.
-func DecodeResolve(m msgr.MessageData, limit uint32) (Resolve, error) {
+func DecodeResolve(m message.Message, limit uint32) (Resolve, error) {
 	d, front, err := peerFront(m, ResolveMessage, limit)
 	if err != nil {
 		return Resolve{}, err
@@ -162,19 +162,19 @@ type ResolveAck struct {
 }
 
 // EncodeResolveAck builds MMDSResolveAck 1/1.
-func EncodeResolveAck(r ResolveAck, limit uint32) (msgr.MessageData, error) {
+func EncodeResolveAck(r ResolveAck, limit uint32) (message.Message, error) {
 	size := uint64(8)
 	for _, c := range r.Commit {
 		size += reqIDBytes + 4 + uint64(len(c.Data))
 	}
 	if err := peerWithinSize(limit, size+reqIDBytes*uint64(len(r.Abort))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkAscending("commits", len(r.Commit), func(i int) orderKey { return r.Commit[i].ReqID.key() }); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkCount("aborts", len(r.Abort)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(len(r.Commit)))
@@ -190,7 +190,7 @@ func EncodeResolveAck(r ResolveAck, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeResolveAck reads an MMDSResolveAck 1/1.
-func DecodeResolveAck(m msgr.MessageData, limit uint32) (ResolveAck, error) {
+func DecodeResolveAck(m message.Message, limit uint32) (ResolveAck, error) {
 	d, _, err := peerFront(m, ResolveAckMessage, limit)
 	if err != nil {
 		return ResolveAck{}, err
@@ -325,17 +325,17 @@ func (c *CacheRejoin) sets() []*[]byte {
 }
 
 // EncodeCacheRejoin builds MMDSCacheRejoin 2/1 from c's op and raw sets.
-func EncodeCacheRejoin(c CacheRejoin, limit uint32) (msgr.MessageData, error) {
+func EncodeCacheRejoin(c CacheRejoin, limit uint32) (message.Message, error) {
 	sets := c.sets()
 	parts := make([][]byte, len(sets))
 	for i, s := range sets {
 		parts[i] = *s
 	}
 	if err := peerWithin(limit, parts...); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if c.Op < CacheRejoinWeak || c.Op > CacheRejoinAck {
-		return msgr.MessageData{}, contentError("cache rejoin op %d", c.Op)
+		return message.Message{}, contentError("cache rejoin op %d", c.Op)
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(c.Op))
@@ -345,14 +345,14 @@ func EncodeCacheRejoin(c CacheRejoin, limit uint32) (msgr.MessageData, error) {
 			continue
 		}
 		if err := putCollection(&e, f.name, parts[i], f.walk); err != nil {
-			return msgr.MessageData{}, err
+			return message.Message{}, err
 		}
 	}
 	return peerMessage(CacheRejoinMessage, c.TID, e.Data, limit)
 }
 
 // DecodeCacheRejoin reads an MMDSCacheRejoin 2/1.
-func DecodeCacheRejoin(m msgr.MessageData, limit uint32) (CacheRejoin, error) {
+func DecodeCacheRejoin(m message.Message, limit uint32) (CacheRejoin, error) {
 	d, front, err := peerFront(m, CacheRejoinMessage, limit)
 	if err != nil {
 		return CacheRejoin{}, err
@@ -394,9 +394,9 @@ type Discover struct {
 }
 
 // EncodeDiscover builds MDiscover 1/1.
-func EncodeDiscover(v Discover, limit uint32) (msgr.MessageData, error) {
+func EncodeDiscover(v Discover, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, []byte(v.Want.Path)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.BaseIno)
@@ -409,7 +409,7 @@ func EncodeDiscover(v Discover, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeDiscover reads an MDiscover 1/1.
-func DecodeDiscover(m msgr.MessageData, limit uint32) (Discover, error) {
+func DecodeDiscover(m message.Message, limit uint32) (Discover, error) {
 	d, _, err := peerFront(m, DiscoverMessage, limit)
 	if err != nil {
 		return Discover{}, err
@@ -455,9 +455,9 @@ type DiscoverReply struct {
 }
 
 // EncodeDiscoverReply builds MDiscoverReply 2/2.
-func EncodeDiscoverReply(v DiscoverReply, limit uint32) (msgr.MessageData, error) {
+func EncodeDiscoverReply(v DiscoverReply, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.Trace, []byte(v.ErrorDentryName)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.BaseIno)
@@ -476,7 +476,7 @@ func EncodeDiscoverReply(v DiscoverReply, limit uint32) (msgr.MessageData, error
 }
 
 // DecodeDiscoverReply reads an MDiscoverReply 2/2.
-func DecodeDiscoverReply(m msgr.MessageData, limit uint32) (DiscoverReply, error) {
+func DecodeDiscoverReply(m message.Message, limit uint32) (DiscoverReply, error) {
 	d, _, err := peerFront(m, DiscoverReplyMessage, limit)
 	if err != nil {
 		return DiscoverReply{}, err
@@ -519,12 +519,12 @@ type DirUpdate struct {
 }
 
 // EncodeDirUpdate builds MDirUpdate 1/1.
-func EncodeDirUpdate(v DirUpdate, limit uint32) (msgr.MessageData, error) {
+func EncodeDirUpdate(v DirUpdate, limit uint32) (message.Message, error) {
 	if err := peerWithinSize(limit, 41+4*uint64(len(v.DirRepBy))+uint64(len(v.Path.Path))); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	if err := checkRankSet("dir_rep_by", v.DirRepBy); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(v.FromMDS))
@@ -537,7 +537,7 @@ func EncodeDirUpdate(v DirUpdate, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeDirUpdate reads an MDirUpdate 1/1.
-func DecodeDirUpdate(m msgr.MessageData, limit uint32) (DirUpdate, error) {
+func DecodeDirUpdate(m message.Message, limit uint32) (DirUpdate, error) {
 	d, _, err := peerFront(m, DirUpdateMessage, limit)
 	if err != nil {
 		return DirUpdate{}, err
@@ -638,9 +638,9 @@ func checkCacheExpire(v CacheExpire) error {
 }
 
 // EncodeCacheExpire builds MCacheExpire 1/1.
-func EncodeCacheExpire(v CacheExpire, limit uint32) (msgr.MessageData, error) {
+func EncodeCacheExpire(v CacheExpire, limit uint32) (message.Message, error) {
 	if err := checkCacheExpire(v); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	size := uint64(8)
 	for _, r := range v.Realms {
@@ -653,7 +653,7 @@ func EncodeCacheExpire(v CacheExpire, limit uint32) (msgr.MessageData, error) {
 		}
 	}
 	if err := peerWithinSize(limit, size); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U32(uint32(v.From))
@@ -686,7 +686,7 @@ func EncodeCacheExpire(v CacheExpire, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeCacheExpire reads an MCacheExpire 1/1.
-func DecodeCacheExpire(m msgr.MessageData, limit uint32) (CacheExpire, error) {
+func DecodeCacheExpire(m message.Message, limit uint32) (CacheExpire, error) {
 	d, _, err := peerFront(m, CacheExpireMessage, limit)
 	if err != nil {
 		return CacheExpire{}, err
@@ -749,9 +749,9 @@ type DentryUnlink struct {
 }
 
 // EncodeDentryUnlink builds MDentryUnlink 1/1.
-func EncodeDentryUnlink(v DentryUnlink, limit uint32) (msgr.MessageData, error) {
+func EncodeDentryUnlink(v DentryUnlink, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.Stray, []byte(v.Name)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
@@ -761,7 +761,7 @@ func EncodeDentryUnlink(v DentryUnlink, limit uint32) (msgr.MessageData, error) 
 }
 
 // DecodeDentryUnlink reads an MDentryUnlink 1/1.
-func DecodeDentryUnlink(m msgr.MessageData, limit uint32) (DentryUnlink, error) {
+func DecodeDentryUnlink(m message.Message, limit uint32) (DentryUnlink, error) {
 	d, _, err := peerFront(m, DentryUnlinkMessage, limit)
 	if err != nil {
 		return DentryUnlink{}, err
@@ -790,9 +790,9 @@ type DentryLink struct {
 }
 
 // EncodeDentryLink builds MDentryLink 1/1.
-func EncodeDentryLink(v DentryLink, limit uint32) (msgr.MessageData, error) {
+func EncodeDentryLink(v DentryLink, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.Replica, []byte(v.Name)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.Subtree)
@@ -804,7 +804,7 @@ func EncodeDentryLink(v DentryLink, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeDentryLink reads an MDentryLink 1/1.
-func DecodeDentryLink(m msgr.MessageData, limit uint32) (DentryLink, error) {
+func DecodeDentryLink(m message.Message, limit uint32) (DentryLink, error) {
 	d, _, err := peerFront(m, DentryLinkMessage, limit)
 	if err != nil {
 		return DentryLink{}, err
@@ -834,9 +834,9 @@ type FragmentNotify struct {
 }
 
 // EncodeFragmentNotify builds MMDSFragmentNotify 2/1.
-func EncodeFragmentNotify(v FragmentNotify, limit uint32) (msgr.MessageData, error) {
+func EncodeFragmentNotify(v FragmentNotify, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.Base); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.BaseDirFrag)
@@ -847,7 +847,7 @@ func EncodeFragmentNotify(v FragmentNotify, limit uint32) (msgr.MessageData, err
 }
 
 // DecodeFragmentNotify reads an MMDSFragmentNotify 2/1.
-func DecodeFragmentNotify(m msgr.MessageData, limit uint32) (FragmentNotify, error) {
+func DecodeFragmentNotify(m message.Message, limit uint32) (FragmentNotify, error) {
 	d, _, err := peerFront(m, FragmentNotifyMessage, limit)
 	if err != nil {
 		return FragmentNotify{}, err
@@ -871,7 +871,7 @@ type FragmentNotifyAck struct {
 }
 
 // EncodeFragmentNotifyAck builds MMDSFragmentNotifyAck 1/1.
-func EncodeFragmentNotifyAck(v FragmentNotifyAck, limit uint32) (msgr.MessageData, error) {
+func EncodeFragmentNotifyAck(v FragmentNotifyAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.BaseDirFrag)
 	e.U8(uint8(v.Bits))
@@ -879,7 +879,7 @@ func EncodeFragmentNotifyAck(v FragmentNotifyAck, limit uint32) (msgr.MessageDat
 }
 
 // DecodeFragmentNotifyAck reads an MMDSFragmentNotifyAck 1/1.
-func DecodeFragmentNotifyAck(m msgr.MessageData, limit uint32) (FragmentNotifyAck, error) {
+func DecodeFragmentNotifyAck(m message.Message, limit uint32) (FragmentNotifyAck, error) {
 	d, _, err := peerFront(m, FragmentNotifyAckMessage, limit)
 	if err != nil {
 		return FragmentNotifyAck{}, err
@@ -903,7 +903,7 @@ type FindIno struct {
 }
 
 // EncodeFindIno builds MMDSFindIno 1/1.
-func EncodeFindIno(v FindIno, limit uint32) (msgr.MessageData, error) {
+func EncodeFindIno(v FindIno, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(v.RequestTID)
 	e.U64(v.Ino)
@@ -911,7 +911,7 @@ func EncodeFindIno(v FindIno, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeFindIno reads an MMDSFindIno 1/1.
-func DecodeFindIno(m msgr.MessageData, limit uint32) (FindIno, error) {
+func DecodeFindIno(m message.Message, limit uint32) (FindIno, error) {
 	d, _, err := peerFront(m, FindInoMessage, limit)
 	if err != nil {
 		return FindIno{}, err
@@ -934,9 +934,9 @@ type FindInoReply struct {
 }
 
 // EncodeFindInoReply builds MMDSFindInoReply 1/1.
-func EncodeFindInoReply(v FindInoReply, limit uint32) (msgr.MessageData, error) {
+func EncodeFindInoReply(v FindInoReply, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, []byte(v.Path.Path)); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.RequestTID)
@@ -945,7 +945,7 @@ func EncodeFindInoReply(v FindInoReply, limit uint32) (msgr.MessageData, error) 
 }
 
 // DecodeFindInoReply reads an MMDSFindInoReply 1/1.
-func DecodeFindInoReply(m msgr.MessageData, limit uint32) (FindInoReply, error) {
+func DecodeFindInoReply(m message.Message, limit uint32) (FindInoReply, error) {
 	d, _, err := peerFront(m, FindInoReplyMessage, limit)
 	if err != nil {
 		return FindInoReply{}, err
@@ -1006,9 +1006,9 @@ type OpenIno struct {
 }
 
 // EncodeOpenIno builds MMDSOpenIno 1/1.
-func EncodeOpenIno(v OpenIno, limit uint32) (msgr.MessageData, error) {
+func EncodeOpenIno(v OpenIno, limit uint32) (message.Message, error) {
 	if err := backpointersWithin(limit, v.Ancestors); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.Ino)
@@ -1017,7 +1017,7 @@ func EncodeOpenIno(v OpenIno, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeOpenIno reads an MMDSOpenIno 1/1.
-func DecodeOpenIno(m msgr.MessageData, limit uint32) (OpenIno, error) {
+func DecodeOpenIno(m message.Message, limit uint32) (OpenIno, error) {
 	d, _, err := peerFront(m, OpenInoMessage, limit)
 	if err != nil {
 		return OpenIno{}, err
@@ -1044,9 +1044,9 @@ type OpenInoReply struct {
 }
 
 // EncodeOpenInoReply builds MMDSOpenInoReply 1/1.
-func EncodeOpenInoReply(v OpenInoReply, limit uint32) (msgr.MessageData, error) {
+func EncodeOpenInoReply(v OpenInoReply, limit uint32) (message.Message, error) {
 	if err := backpointersWithin(limit, v.Ancestors); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.Ino)
@@ -1057,7 +1057,7 @@ func EncodeOpenInoReply(v OpenInoReply, limit uint32) (msgr.MessageData, error) 
 }
 
 // DecodeOpenInoReply reads an MMDSOpenInoReply 1/1.
-func DecodeOpenInoReply(m msgr.MessageData, limit uint32) (OpenInoReply, error) {
+func DecodeOpenInoReply(m message.Message, limit uint32) (OpenInoReply, error) {
 	d, _, err := peerFront(m, OpenInoReplyMessage, limit)
 	if err != nil {
 		return OpenInoReply{}, err
@@ -1083,9 +1083,9 @@ type SnapUpdate struct {
 }
 
 // EncodeSnapUpdate builds MMDSSnapUpdate 1/1.
-func EncodeSnapUpdate(v SnapUpdate, limit uint32) (msgr.MessageData, error) {
+func EncodeSnapUpdate(v SnapUpdate, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, v.SnapBlob); err != nil {
-		return msgr.MessageData{}, err
+		return message.Message{}, err
 	}
 	e := wire.Encoder{}
 	e.U64(v.Ino)
@@ -1095,7 +1095,7 @@ func EncodeSnapUpdate(v SnapUpdate, limit uint32) (msgr.MessageData, error) {
 }
 
 // DecodeSnapUpdate reads an MMDSSnapUpdate 1/1.
-func DecodeSnapUpdate(m msgr.MessageData, limit uint32) (SnapUpdate, error) {
+func DecodeSnapUpdate(m message.Message, limit uint32) (SnapUpdate, error) {
 	d, _, err := peerFront(m, SnapUpdateMessage, limit)
 	if err != nil {
 		return SnapUpdate{}, err

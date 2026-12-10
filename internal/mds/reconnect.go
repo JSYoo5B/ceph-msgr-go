@@ -2,10 +2,11 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Independently written from pinned Ceph v20.2.4 commit
@@ -49,9 +50,9 @@ type RealmReconnect struct {
 // EncodeReconnect builds one MClientReconnect v5/compat4. The payload is in
 // the data segment, as natively; caps are ordered by inode (std::map).
 // Duplicate inodes are refused.
-func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (msgr.MessageData, error) {
+func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (message.Message, error) {
 	if len(caps) > MaxReconnectCaps || len(realms) > MaxReconnectRealms {
-		return msgr.MessageData{}, wire.ErrLimit
+		return message.Message{}, wire.ErrLimit
 	}
 	ordered := slices.Clone(caps)
 	slices.SortFunc(ordered, func(a, b CapReconnect) int {
@@ -65,7 +66,7 @@ func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (m
 	})
 	for i := 1; i < len(ordered); i++ {
 		if ordered[i-1].Ino == ordered[i].Ino {
-			return msgr.MessageData{}, ErrRequest
+			return message.Message{}, ErrRequest
 		}
 	}
 	e := wire.Encoder{}
@@ -83,12 +84,12 @@ func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (m
 	} else {
 		e.U8(0)
 	}
-	return msgr.MessageData{Type: ClientReconnectMessage, Priority: 127, Version: reconnectVersion, CompatVersion: reconnectCompat, Data: e.Data}, nil
+	return message.Message{Type: ClientReconnectMessage, Priority: 127, Version: reconnectVersion, CompatVersion: reconnectCompat, Data: e.Data}, nil
 }
 
 // DecodeReconnect decodes the exact v5 layout EncodeReconnect produces
 // (vector comparison and synthetic MDS peers).
-func DecodeReconnect(m msgr.MessageData, limit uint32) ([]CapReconnect, []RealmReconnect, bool, error) {
+func DecodeReconnect(m message.Message, limit uint32) ([]CapReconnect, []RealmReconnect, bool, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}

@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 var ErrRelease = errors.New("ceph: monitor minimum release is earlier than Tentacle")

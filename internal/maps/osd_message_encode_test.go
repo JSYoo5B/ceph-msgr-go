@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // TestOSDMessageEncodeBoundsTheWholeMessage accepts an MOSDMap at exactly

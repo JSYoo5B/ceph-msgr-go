@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
 	"slices"
@@ -420,7 +421,7 @@ type MDSControlMessage struct {
 
 // decodeMDSControl builds the delivered form of m from peer; gid is this
 // daemon's global ID and limit the session's frame limit.
-func decodeMDSControl(m msgr.MessageData, peer uint8, generation, gid uint64, limit uint32) (MDSControlMessage, error) {
+func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, limit uint32) (MDSControlMessage, error) {
 	out := MDSControlMessage{Peer: peer, Generation: generation, Transaction: m.Transaction, Type: m.Type, Version: m.Version, CompatVersion: m.CompatVersion,
 		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 	var err error
@@ -480,9 +481,9 @@ func decodeMDSControl(m msgr.MessageData, peer uint8, generation, gid uint64, li
 // monitorInbound queues the MDS role's MON session messages, an MDSMap with
 // the entry of the global ID the transport authenticated. Overflow ends the
 // daemon (mgrDaemonTerminal), so no MDSMap transition is dropped.
-func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *session.Transport) (any, func(msgr.MessageData) error) {
+func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *session.Transport) (any, func(message.Message) error) {
 	queue, globalID := newInboundQueue[MDSControlMessage](r.maxInboundBytes), transport.GlobalID
-	return queue, func(m msgr.MessageData) error {
+	return queue, func(m message.Message) error {
 		out, err := decodeMDSControl(m, entityMON, h.generation, globalID, h.daemon.options.MaxFrameSize)
 		if err != nil {
 			return err
@@ -567,7 +568,7 @@ func (s *MDSMonitorSession) Next(ctx context.Context) (MDSControlMessage, error)
 
 func (s *MDSMonitorSession) limit() uint32 { return s.daemon.core.options.MaxFrameSize }
 
-func (s *MDSMonitorSession) send(ctx context.Context, message msgr.MessageData, err error) error {
+func (s *MDSMonitorSession) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
 	}

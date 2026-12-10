@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -128,7 +129,7 @@ const (
 )
 
 // decode fills the decoded field of in for a MGR daemon message type.
-func (p *MgrPeer) decode(m msgr.MessageData, in *MgrInboundMessage) (bool, error) {
+func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error) {
 	limit := p.listener.options.MaxFrameSize
 	generation := p.identity.Generation
 	if p.listener.commandsOnly && m.Type != msgr.TellCommandMessage {
@@ -184,7 +185,7 @@ func (p *MgrPeer) decode(m msgr.MessageData, in *MgrInboundMessage) (bool, error
 func notSent(err error) error { return fmt.Errorf("%w: %w", ErrNotSent, err) }
 
 // answer sends one reply through h, once.
-func (h *mgrReply) answer(ctx context.Context, m msgr.MessageData) error {
+func (h *mgrReply) answer(ctx context.Context, m message.Message) error {
 	p := h.peer
 	done := ctx.Done()
 	p.mu.Lock()
