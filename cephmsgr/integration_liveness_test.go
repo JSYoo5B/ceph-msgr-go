@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -31,7 +32,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.KeepaliveInterval = time.Second
 	options.KeepaliveTimeout = 3 * time.Second
 	var armed, wrapped atomic.Bool
@@ -211,7 +212,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.ConnectTimeout = 2 * time.Second
 	dial := options.DialContext
 	var wrapped atomic.Bool

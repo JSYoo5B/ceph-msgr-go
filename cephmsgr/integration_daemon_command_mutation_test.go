@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -449,7 +450,7 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || controlDir == "" || profile != "" && profile != "legacy-v6" {
 		t.Skip("requires the opt-in disposable legacy-v6 OSD fixture")
 	}
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.EnableOSD = true
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)
@@ -633,7 +634,7 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") != "1" || controlDir == "" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_COMMANDS=1 for the owned raw MDS command fixture")
 	}
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)
 	var scope struct {

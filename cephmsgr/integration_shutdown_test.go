@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -42,7 +43,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 	var initial runtime.MemStats
 	runtime.ReadMemStats(&initial)
 	for cycle := 0; cycle < 12; cycle++ {
-		c, err := control.Dial(ctx, integrationOptions(t))
+		c, err := control.Dial(ctx, controltest.NativeOptions(t))
 		if err != nil {
 			t.Fatalf("bootstrap during shutdown cycle %d: %v", cycle+1, err)
 		}

@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -112,7 +113,7 @@ func TestCephAppliedCurrentManagerTellIsNotReplayedIntegration(t *testing.T) {
 // is counted by padded writes only: there is no transaction, sequence or reply
 // attribution in this mode.
 func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	observer, ctx := fixtureClient(t, 3*time.Minute)
 	decoded := options.ConnectionMode == messenger.CRCMode
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

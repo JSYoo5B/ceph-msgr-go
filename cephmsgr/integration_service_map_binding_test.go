@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,7 +59,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	// The Go client only reads the owned topology for the restore barrier.
-	c, err := control.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}

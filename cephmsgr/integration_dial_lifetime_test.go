@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"testing"
 	"time"
 )
@@ -26,7 +27,7 @@ import (
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable reads MON status and MGR pg stat only and ends only its own client's MON session locally
 func TestCephDialContextLifetimeIntegration(t *testing.T) {
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	setup, cancelSetup := context.WithTimeout(context.Background(), 30*time.Second)
 	c, err := control.Dial(setup, options)
 	cancelSetup()

@@ -1,4 +1,4 @@
-package cephmsgr
+package mgr
 
 import (
 	"bytes"
@@ -8,11 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"os"
@@ -21,6 +16,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -88,7 +90,7 @@ func (p principalTicket) corrupted(t *testing.T) *cephx.Authorizer {
 // ringFingerprint commits to the daemon's rotating MGR secret of exactly
 // id without revealing it: HMAC-SHA256 keyed by the secret over a per-run
 // probe. Values are compared in memory and never logged.
-func ringFingerprint(d *MgrDaemon, id uint64, probe []byte) ([]byte, bool) {
+func ringFingerprint(d *Daemon, id uint64, probe []byte) ([]byte, bool) {
 	key, ok := d.core.RotatingKey(id)
 	if !ok {
 		return nil, false
@@ -100,7 +102,7 @@ func ringFingerprint(d *MgrDaemon, id uint64, probe []byte) ([]byte, bool) {
 // MON session, GID, rotating MGR set and listener.
 type principalListener struct {
 	name       string
-	daemon     *MgrDaemon
+	daemon     *Daemon
 	listener   *presence.Listener
 	advertised presence.ManagerAddress
 }
@@ -254,7 +256,7 @@ func TestCephMgrTicketPrincipalsIntegration(t *testing.T) {
 	if _, admitted := wipeDump(t, ctx, controlDir, "principals-admission"); !admitted {
 		t.Skip("failing over the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
-	base := integrationOptions(t)
+	base := controltest.NativeOptions(t)
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
@@ -407,7 +409,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 	}
 	var localMu sync.Mutex
 	var local netip.Addr
-	daemon, err := DialMgrDaemon(ctx, MgrDaemonOptions{
+	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {

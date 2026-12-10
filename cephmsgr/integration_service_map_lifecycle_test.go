@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"net"
 	"os"
 	"path/filepath"
@@ -78,7 +79,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	var heldRole atomic.Pointer[string]
 	var held atomic.Int64
 	if holdStoppedMONDials {

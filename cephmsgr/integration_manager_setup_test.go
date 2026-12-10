@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"io"
 	"net"
 	"sync/atomic"
@@ -56,7 +57,7 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 			t.Error("restore balancer mode", err)
 		}
 	}()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.ConnectTimeout = 30 * time.Second
 	dial := options.DialContext
 	started, release := make(chan struct{}), make(chan struct{}, 1)

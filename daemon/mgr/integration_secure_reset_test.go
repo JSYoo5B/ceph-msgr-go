@@ -1,4 +1,4 @@
-package cephmsgr
+package mgr
 
 import (
 	"bytes"
@@ -11,14 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -29,6 +21,16 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -473,7 +475,7 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 // TestCephMgrSecureResetSpecimenIntegration is the reset specimen of
 // TestCephMgrPeerResetIntegration (#141) in secure mode: a stock OSD decodes
 // a SESSION_RESET that the Go MGR acceptor writes in a secure frame. The
-// stock MGRs stop, a Go MgrDaemon (scoped mgr.<id> principal) becomes the
+// stock MGRs stop, a Go Daemon (scoped mgr.<id> principal) becomes the
 // active MGR, and secureIdentListener rewrites the first SERVER_IDENT it
 // writes, so osd.0 holds a stateful session with a nonzero server cookie.
 // Closing that session must make the same osd.0 connection lifetime log, in
@@ -508,7 +510,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	if _, admitted := wipeDump(t, ctx, controlDir, "secure-specimen-admission"); !admitted {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
-	base := integrationOptions(t)
+	base := controltest.NativeOptions(t)
 	if connect.Mode(base.ConnectionMode) != messenger.SecureMode {
 		t.Fatal("this specimen rewrites a secure frame; the CRC specimen is TestCephMgrPeerResetIntegration's")
 	}
@@ -544,7 +546,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	}
 	var localMu sync.Mutex
 	var local netip.Addr
-	daemon, err := DialMgrDaemon(ctx, MgrDaemonOptions{
+	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -599,7 +601,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 
 	// Become the active MGR.
 	var beaconMu sync.Mutex
-	beacon := MgrBeacon{Metadata: map[string]string{"gotest": "standby"}}
+	beacon := Beacon{Metadata: map[string]string{"gotest": "standby"}}
 	stopBeacons, beaconsDone := make(chan struct{}), make(chan struct{})
 	var beaconErr error
 	go func() {
@@ -675,7 +677,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	}
 	wipeDumpUntil(t, ctx, controlDir, "secure-specimen-selected", func(d wipeMgrDump) bool { return d.ActiveGID == gid })
 	beaconMu.Lock()
-	beacon = MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "secure-reset-specimen"}}
+	beacon = Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "secure-reset-specimen"}}
 	beaconMu.Unlock()
 	active := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-available", func(d wipeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && len(d.ActiveAddrs.Addrvec) == 1 && d.ActiveAddrs.Addrvec[0].Nonce == advertised[0].Nonce

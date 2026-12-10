@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -28,7 +29,7 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.KeepaliveInterval, options.KeepaliveTimeout = time.Second, 3*time.Second
 	c, err := control.Dial(ctx, options)
 	if err != nil {
@@ -108,7 +109,7 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.ConnectTimeout = time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = time.Second, 3*time.Second
 	dial := options.DialContext

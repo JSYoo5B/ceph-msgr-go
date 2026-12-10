@@ -1,4 +1,4 @@
-package cephmsgr
+package mgr
 
 import (
 	"bytes"
@@ -8,16 +8,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -305,7 +307,7 @@ var errWindowMissed = errors.New("window missed")
 // memory) authenticate as Go MGR daemons that never beacon, each with its
 // own GID, rotating set and listener. "fresh" passes the MONs' running
 // auth_service_ticket_ttl as ServiceTicketTTL, as a stock MGR reads it;
-// "lagging" passes one hour, a setting MgrDaemonOptions documents as
+// "lagging" passes one hour, a setting Options documents as
 // delaying each refresh up to 30 s after the held middle key expired. The
 // stock active MGR is the third acceptor, pinned to the native MgrMap
 // address, nonce and GID and bracketed by a second native dump.
@@ -370,7 +372,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 	if _, admitted := wipeDump(t, ctx, controlDir, "refresh-admission"); !admitted {
 		t.Skip("reading the native MgrMap requires this test alone with fixture capability mgr-daemon-control")
 	}
-	base := integrationOptions(t)
+	base := controltest.NativeOptions(t)
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)

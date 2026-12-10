@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"net"
@@ -72,7 +73,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	c, err := control.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 		// Acceptance depends on whether the MON still has this ticket's
 		// rotating secret. A new caller-created client authenticates with its
 		// long-term key; the rejected client must not reset its identity itself.
-		fresh, freshErr := control.Dial(ctx, integrationOptions(t))
+		fresh, freshErr := control.Dial(ctx, controltest.NativeOptions(t))
 		if freshErr != nil {
 			t.Fatal("fresh authentication after expired proof rejection", freshErr)
 		}
@@ -142,7 +143,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	dial := options.DialContext
 	var blocked atomic.Bool
 	blockedSetup := make(chan struct{})
@@ -218,7 +219,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 			t.Fatal("discarded proof did not block command admission with the server rejection", err)
 		}
 	}
-	fresh, err := control.Dial(ctx, integrationOptions(t))
+	fresh, err := control.Dial(ctx, controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal("explicit fresh authentication", err)
 	}

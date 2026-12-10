@@ -7,47 +7,15 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
-
-// These read-only tests are opt-in and use actual daemon responses as the
-// oracle. No Ceph executable is invoked by the client or by the Go test.
-func integrationOptions(t *testing.T) control.Options {
-	t.Helper()
-	monitors := os.Getenv("CEPH_MSGR_MONITORS")
-	if monitors == "" {
-		t.Skip("set CEPH_MSGR_MONITORS, CEPH_MSGR_KEY_FILE and CEPH_MSGR_IDENTITY for a real cluster")
-	}
-	encoded, err := os.ReadFile(os.Getenv("CEPH_MSGR_KEY_FILE"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := ceph.ParseKey(strings.TrimSpace(string(encoded)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mode := messenger.SecureMode
-	switch os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") {
-	case "", "secure":
-	case "crc":
-		if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
-			t.Fatal("CRC mode cannot use the secure-client mode-rejection fixture")
-		}
-		mode = messenger.CRCMode
-	default:
-		t.Fatal("CEPH_MSGR_TEST_CONNECTION_MODE must be secure or crc")
-	}
-	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: mode}
-}
 
 //scenario:suite mon-mgr.aes-svc-aes256k.ip4 key=aes service=aes256k family=4 stress=
 //scenario:suite mon-mgr.aes.ip4 key=aes service=aes family=4 stress=
@@ -61,7 +29,7 @@ func integrationOptions(t *testing.T) control.Options {
 //scenario:suite mon-mgr.aes256k.ip6.crc key=aes256k service=aes256k mode=crc family=6 stress=
 //fixture:shareable reads MON status and MGR pg stat only, including concurrent reads
 func TestCephIntegration(t *testing.T) {
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := control.Dial(ctx, options)
@@ -119,7 +87,7 @@ func TestCephRecoveryIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	c, err := control.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}

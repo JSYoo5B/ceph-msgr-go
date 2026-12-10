@@ -8,11 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -25,7 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -171,7 +172,7 @@ func runningServiceTicketTTL(t *testing.T, ctx context.Context, admin *control.C
 // mgr_tick_period, until stopped. Beacon content is the test consumer's.
 type beaconLoop struct {
 	mu      sync.Mutex
-	beacon  cephmsgr.MgrBeacon
+	beacon  mgr.Beacon
 	stop    chan struct{}
 	done    chan struct{}
 	failure error
@@ -186,7 +187,7 @@ func (l *beaconLoop) status() string {
 	return fmt.Sprintf("%d beacons queued, last at %s, failure %v", l.sent, l.last.Format(time.RFC3339Nano), l.failure)
 }
 
-func startBeaconLoop(daemon *cephmsgr.MgrDaemon, beacon cephmsgr.MgrBeacon) *beaconLoop {
+func startBeaconLoop(daemon *mgr.Daemon, beacon mgr.Beacon) *beaconLoop {
 	l := &beaconLoop{beacon: beacon, stop: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		defer close(l.done)
@@ -218,7 +219,7 @@ func startBeaconLoop(daemon *cephmsgr.MgrDaemon, beacon cephmsgr.MgrBeacon) *bea
 	return l
 }
 
-func (l *beaconLoop) set(beacon cephmsgr.MgrBeacon) {
+func (l *beaconLoop) set(beacon mgr.Beacon) {
 	l.mu.Lock()
 	l.beacon = beacon
 	l.mu.Unlock()
@@ -238,7 +239,7 @@ func (l *beaconLoop) close() error {
 
 // nextMgrEvent waits for the first event that satisfies ok, logging the
 // events it passes over.
-func nextMgrEvent(t *testing.T, ctx context.Context, daemon *cephmsgr.MgrDaemon, label string, ok func(cephmsgr.MgrMapEvent) bool) cephmsgr.MgrMapEvent {
+func nextMgrEvent(t *testing.T, ctx context.Context, daemon *mgr.Daemon, label string, ok func(mgr.MapEvent) bool) mgr.MapEvent {
 	t.Helper()
 	for {
 		event, err := daemon.NextMgrMap(ctx)
@@ -468,7 +469,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	base := integrationOptions(t)
 	var localMu sync.Mutex
 	var local netip.Addr
-	options := cephmsgr.MgrDaemonOptions{
+	options := mgr.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -495,7 +496,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if wrongOptions.Key, err = ceph.ParseKey(base64.StdEncoding.EncodeToString(wrong)); err != nil {
 		t.Fatal(err)
 	}
-	if d, err := cephmsgr.DialMgrDaemon(ctx, wrongOptions); err == nil {
+	if d, err := mgr.Dial(ctx, wrongOptions); err == nil {
 		d.Close()
 		t.Fatal("wrong MGR key admitted")
 	} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
@@ -504,7 +505,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 		t.Logf("wrong key for %s: MON refused method %d with code %d", entity, rejection.Method, rejection.Code)
 	}
 
-	daemon, err := cephmsgr.DialMgrDaemon(ctx, options)
+	daemon, err := mgr.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +530,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	t.Logf("rotating MGR secret IDs %v (max %d), MON session %d", rotatingIDs(first), first.MaxVersion, first.MonitorGeneration)
 
 	// Unavailable standby: empty server addrvec.
-	beacons := startBeaconLoop(daemon, cephmsgr.MgrBeacon{Metadata: map[string]string{"gotest": "standby"}})
+	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}})
 	defer func() {
 		if !t.Failed() {
 			return
@@ -560,7 +561,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 			t.Error("beacon loop", err)
 		}
 	}()
-	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
+	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
 	stock := waitMgrDump(t, ctx, controlDir, "standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(identity.GlobalID, name)
 	})
@@ -571,12 +572,12 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 
 	// A premature available beacon from a non-active daemon.
 	premature := []presence.ManagerAddress{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
-	if err := daemon.SendBeacon(ctx, cephmsgr.MgrBeacon{Available: true, Addresses: premature}); err != nil {
+	if err := daemon.SendBeacon(ctx, mgr.Beacon{Available: true, Addresses: premature}); err != nil {
 		t.Fatal(err)
 	}
-	null := nextMgrEvent(t, ctx, daemon, "null map", func(e cephmsgr.MgrMapEvent) bool { return e.Null })
+	null := nextMgrEvent(t, ctx, daemon, "null map", func(e mgr.MapEvent) bool { return e.Null })
 	after, _ := mgrDaemonDump(t, ctx, controlDir, "after-null")
-	if null.Role != cephmsgr.MgrRoleAbsent || after.ActiveGID != stock.ActiveGID || !after.standby(identity.GlobalID, name) || sameNativeAddresses(after.ActiveAddrs.Addrvec, premature) {
+	if null.Role != mgr.RoleAbsent || after.ActiveGID != stock.ActiveGID || !after.standby(identity.GlobalID, name) || sameNativeAddresses(after.ActiveAddrs.Addrvec, premature) {
 		t.Fatal("premature available beacon changed the active MGR", null, after)
 	}
 	if s := daemon.State(); s.NullMgrMaps != 1 || s.MgrMapEpoch == ^uint32(0) {
@@ -612,7 +613,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	for _, n := range append(stockNames[1:], stockNames[0]) {
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
 	}
-	selected := nextMgrEvent(t, ctx, daemon, "selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
+	selected := nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
 	if selected.Map.ActiveGlobalID != identity.GlobalID || selected.Map.ActiveName != name || selected.Map.Available {
 		t.Fatal("selection by global ID", selected.Map)
 	}
@@ -638,8 +639,8 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
-	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "active"}})
-	available := nextMgrEvent(t, ctx, daemon, "available", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive && e.Map.Available })
+	beacons.set(mgr.Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "active"}})
+	available := nextMgrEvent(t, ctx, daemon, "available", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive && e.Map.Available })
 	if !slices.Equal(available.Map.ActiveAddresses, advertised) {
 		t.Fatal("published addrvec differs from the advertised one", available.Map.ActiveAddresses, advertised)
 	}
@@ -722,7 +723,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	waitMgrDump(t, ctx, controlDir, "after-mon-loss", func(d nativeMgrDump) bool {
 		return d.ActiveGID == identity.GlobalID && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
-	reconnected := waitDaemonState(t, ctx, daemon, func(s cephmsgr.MgrDaemonState) bool {
+	reconnected := waitDaemonState(t, ctx, daemon, func(s mgr.State) bool {
 		return s.StaleMgrMaps > before.StaleMgrMaps || s.MgrMapEpoch > before.MgrMapEpoch
 	})
 	t.Logf("after reconnection: delivered epoch %d -> %d, maps not delivered again %d -> %d", before.MgrMapEpoch, reconnected.MgrMapEpoch, before.StaleMgrMaps, reconnected.StaleMgrMaps)
@@ -755,7 +756,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	// In-session renewal: the 12 s AUTH and service tickets are renewed
 	// three quarters into their validity, so one arrives within seconds of
 	// admission; the rotation steps above can be observed sooner.
-	final := waitDaemonState(t, ctx, daemon, func(s cephmsgr.MgrDaemonState) bool { return s.Renewals > 0 })
+	final := waitDaemonState(t, ctx, daemon, func(s mgr.State) bool { return s.Renewals > 0 })
 	mgrTicket := final.Tickets[slices.IndexFunc(final.Tickets, func(t presence.Ticket) bool { return t.Service == "mgr" })]
 	t.Logf("%d in-session ticket renewals; MGR service ticket secret ID %d, held rotating IDs %v", final.Renewals, mgrTicket.SecretID, rotatingIDs(final.RotatingKeys))
 
@@ -777,7 +778,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
 }
 
-func waitDaemonState(t *testing.T, ctx context.Context, daemon *cephmsgr.MgrDaemon, ok func(cephmsgr.MgrDaemonState) bool) cephmsgr.MgrDaemonState {
+func waitDaemonState(t *testing.T, ctx context.Context, daemon *mgr.Daemon, ok func(mgr.State) bool) mgr.State {
 	t.Helper()
 	for {
 		s := daemon.State()

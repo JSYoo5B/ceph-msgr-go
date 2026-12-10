@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"strings"
 	"testing"
 	"time"
@@ -85,7 +86,7 @@ func serviceLifecycleMonMap(t *testing.T, ctx context.Context, bound time.Durati
 	t.Helper()
 	read, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	c, err := control.Dial(read, integrationOptions(t))
+	c, err := control.Dial(read, controltest.NativeOptions(t))
 	if err != nil {
 		return control.ServiceMap{}, false, fmt.Errorf("fresh dial: %w", err)
 	}

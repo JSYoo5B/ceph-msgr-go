@@ -499,7 +499,7 @@
 //     global-ID refusals use the native return codes -EACCES, -EOPNOTSUPP and
 //     -EBUSY.
 //
-// Public handoff contract (Decision, modelled on MgrDaemon.Listen, Peer and
+// Public handoff contract (Decision, modelled on mgr.Daemon.Listen, Peer and
 // PeerIdentity in cephmsgr/daemon_listener.go):
 //
 //   - An accepted or dialed peer is published only after

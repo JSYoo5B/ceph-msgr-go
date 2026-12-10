@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -75,7 +76,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	}
 
 	// Close must release callers blocked on discovery and on the MGR gate.
-	closing, err := control.Dial(ctx, integrationOptions(t))
+	closing, err := control.Dial(ctx, controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}

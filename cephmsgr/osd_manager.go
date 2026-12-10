@@ -109,7 +109,7 @@ func (p *osdPeer) close() error {
 
 // dialPeer opens one lossy OSD-role session to address, whose SERVER_IDENT
 // must name entity role with numeric ID expectedID, with an authorizer for
-// service, presenting self. The daemon adopts the session (MgrDaemon.adopt).
+// service, presenting self. The daemon adopts the session (presence.Daemon.Adopt).
 func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self policy.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	options := d.Options()

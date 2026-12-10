@@ -1,4 +1,4 @@
-package cephmsgr
+package mgr
 
 import (
 	"bytes"
@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"net"
 	"net/netip"
 	"os"
@@ -19,10 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -34,7 +35,7 @@ import (
 // MON here only carries it.
 func nativeTestDigest(t *testing.T, name string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("../internal/proto/mgr/testdata/mgr-report-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/mgr/testdata/mgr-report-native-provenance.json")
 	var proof struct {
 		Fixtures map[string]struct {
 			Bytes string `json:"bytes_hex"`
@@ -64,7 +65,7 @@ func waitReports(t *testing.T, f *daemontest.FakeMon, n int) []message.Message {
 
 func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
-	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
+	d, err := Dial(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,18 +78,18 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 		t.Fatal("handle", h, err)
 	}
 	digest := nativeTestDigest(t, "digest-a")
-	report := MgrMonReport{
-		HealthChecks:   []MgrHealthCheck{{Code: "GOTEST", Severity: MgrHealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		ProgressEvents: []MgrProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+	report := MonReport{
+		HealthChecks:   []HealthCheck{{Code: "GOTEST", Severity: HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		ProgressEvents: []ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		Digest:         digest,
 	}
 	if err := h.SendReport(ctx, report); err != nil {
 		t.Fatal(err)
 	}
 	got := waitReports(t, f, 1)[0]
-	want, err := mgr.EncodeMonMgrReport(mgr.MonMgrReport{
-		HealthChecks: []mgr.HealthCheck{{Code: "GOTEST", Severity: mgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		Progress:     []mgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+	want, err := mgrproto.EncodeMonMgrReport(mgrproto.MonMgrReport{
+		HealthChecks: []mgrproto.HealthCheck{{Code: "GOTEST", Severity: mgrproto.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		Progress:     []mgrproto.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		GlobalID:     4242, Digest: digest,
 	}, 1<<20)
 	if err != nil {
@@ -98,12 +99,12 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 		t.Fatalf("received report %+v", got)
 	}
 	// Content the MON could not decode never leaves the daemon.
-	if err := h.SendReport(ctx, MgrMonReport{}); !errors.Is(err, ErrMgrReportContent) {
+	if err := h.SendReport(ctx, MonReport{}); !errors.Is(err, ErrReportContent) {
 		t.Fatal("report without a digest", err)
 	}
 	canceled, stop := context.WithCancel(context.Background())
 	stop()
-	if err := h.SendReport(canceled, report); !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, context.Canceled) {
+	if err := h.SendReport(canceled, report); !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrMonitorExpired) || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled report", err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -118,7 +119,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 // replacement session, which a new handle reaches.
 func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
-	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
+	d, err := Dial(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,9 +138,9 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("handle Done stayed open")
 	}
-	waitDaemon(t, d, func(s MgrDaemonState) bool { return s.Monitor.Ready && s.Monitor.Generation == 2 })
-	report := MgrMonReport{Digest: nativeTestDigest(t, "digest-empty")}
-	if err := old.SendReport(ctx, report); !errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	waitDaemon(t, d, func(s State) bool { return s.Monitor.Ready && s.Monitor.Generation == 2 })
+	report := MonReport{Digest: nativeTestDigest(t, "digest-empty")}
+	if err := old.SendReport(ctx, report); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("report through the replaced session's handle", err)
 	}
 	current, err := d.Monitor(ctx)
@@ -155,7 +156,7 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	d.Close()
-	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
+	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("report after Close", err)
 	}
 	if _, err := d.Monitor(ctx); !errors.Is(err, messenger.ErrClosed) {
@@ -193,7 +194,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 // one of two large reports waits unstarted. Close records the end under the
 // daemon lock and withdraws it there: while Close is held after that record
 // and before any session fails, the unstarted report has already returned
-// ErrMgrMonitorExpired wrapping messenger.ErrNotSent and messenger.ErrClosed, and a new report
+// ErrMonitorExpired wrapping messenger.ErrNotSent and messenger.ErrClosed, and a new report
 // is refused. A started one ends as an messenger.OutcomeUnknownError, never nil, and
 // the MON receives neither.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
@@ -202,7 +203,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	defer close(gate.release)
 	f.Wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
 	results := make(chan error, 2)
-	var h *MgrMonitorSession
+	var h *MonitorSession
 	var early []error
 	var late error
 	hooks := &daemon.Hooks{CloseRecorded: func() {
@@ -214,9 +215,9 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 				early = append(early, errors.New("a report did not end before the sessions failed"))
 			}
 		}
-		late = h.SendReport(context.Background(), MgrMonReport{Digest: nativeTestDigest(t, "digest-empty")})
+		late = h.SendReport(context.Background(), MonReport{Digest: nativeTestDigest(t, "digest-empty")})
 	}}
-	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
+	d, err := Dial(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if h, err = d.Monitor(ctx); err != nil {
 		t.Fatal(err)
 	}
-	big := MgrMonReport{HealthChecks: []MgrHealthCheck{{Code: "BIG", Summary: strings.Repeat("x", 512<<10)}}, Digest: nativeTestDigest(t, "digest-empty")}
+	big := MonReport{HealthChecks: []HealthCheck{{Code: "BIG", Summary: strings.Repeat("x", 512<<10)}}, Digest: nativeTestDigest(t, "digest-empty")}
 	gate.stall()
 	for range 2 {
 		go func() { results <- h.SendReport(ctx, big) }()
@@ -242,14 +243,14 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	waitFor(func() bool { return hooks.PendingSends() == 2 })
 	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
 	d.Close()
-	if len(early) != 2 || !errors.Is(late, ErrMgrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
+	if len(early) != 2 || !errors.Is(late, ErrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
 		t.Fatal("Close hook", early, late)
 	}
 	withdrawn := 0
 	for _, err := range early {
 		var unknown *messenger.OutcomeUnknownError
 		switch {
-		case errors.Is(err, ErrMgrMonitorExpired) && errors.Is(err, messenger.ErrNotSent) && errors.Is(err, messenger.ErrClosed):
+		case errors.Is(err, ErrMonitorExpired) && errors.Is(err, messenger.ErrNotSent) && errors.Is(err, messenger.ErrClosed):
 			withdrawn++
 		case errors.As(err, &unknown) && !errors.Is(err, messenger.ErrNotSent) && errors.Is(err, messenger.ErrClosed):
 		default:
@@ -272,7 +273,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 // error without consuming anything when no session is admitted in time.
 func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
-	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
+	d, err := Dial(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +313,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
 	options := mgrOptions(f)
 	options.MaxFrameSize = 64 << 10
-	d, err := DialMgrDaemon(context.Background(), options)
+	d, err := Dial(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,36 +366,36 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		send     func() error
 		maxBytes uint64
 	}
-	beacon := func(b MgrBeacon) func() error { return func() error { return d.SendBeacon(ctx, b) } }
-	report := func(r MgrMonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
+	beacon := func(b Beacon) func() error { return func() error { return d.SendBeacon(ctx, b) } }
+	report := func(r MonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
 	rows := []row{
-		{"beacon Addresses (no endpoint)", beacon(MgrBeacon{Addresses: addresses(presence.ManagerAddress{Type: 2})}), small},
-		{"beacon Addresses (IPv4)", beacon(MgrBeacon{Addresses: addresses(ipv4)}), small},
-		{"beacon Commands", beacon(MgrBeacon{Commands: make([]MgrCommandDescriptor, many)}), small},
-		{"beacon Commands[].Help", beacon(MgrBeacon{Commands: []MgrCommandDescriptor{{Help: big}}}), small},
-		{"beacon Metadata", beacon(MgrBeacon{Metadata: pairs(many)}), small},
-		{"beacon Metadata value", beacon(MgrBeacon{Metadata: map[string]string{"k": big}}), small},
-		{"beacon Services", beacon(MgrBeacon{Services: pairs(many)}), small},
-		{"beacon Modules", beacon(MgrBeacon{Modules: make([]control.ManagerModule, many)}), small},
-		{"beacon Modules[].Name", beacon(MgrBeacon{Modules: []control.ManagerModule{{Name: big}}}), small},
-		{"beacon Modules[].Options", beacon(MgrBeacon{Modules: []control.ManagerModule{{Name: "m", Options: options64k}}}), small},
-		{"beacon option Description", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Description: big})}), small},
-		{"beacon option EnumAllowed (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{EnumAllowed: strs(many, true)})}), setScratch},
-		{"beacon option Tags (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, true)})}), setScratch},
-		{"beacon option Tags (1,048,576 distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(1<<20, true)})}), setScratch},
-		{"beacon option SeeAlso (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{SeeAlso: strs(many, true)})}), setScratch},
-		{"beacon option Tags entry", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: []string{big}})}), small},
-		{"beacon Clients", beacon(MgrBeacon{Clients: make([]presence.MgrBeaconClient, many)}), small},
-		{"beacon Clients[].Name", beacon(MgrBeacon{Clients: []presence.MgrBeaconClient{{Name: big}}}), small},
-		{"beacon Clients[].Addresses", beacon(MgrBeacon{Clients: []presence.MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
-		{"report HealthChecks", report(MgrMonReport{Digest: digest, HealthChecks: make([]MgrHealthCheck, many)}), small},
-		{"report HealthChecks[].Summary", report(MgrMonReport{Digest: digest, HealthChecks: []MgrHealthCheck{{Code: "A", Summary: big}}}), small},
-		{"report HealthChecks[].Detail", report(MgrMonReport{Digest: digest, HealthChecks: []MgrHealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
-		{"report HealthChecks[].Detail line", report(MgrMonReport{Digest: digest, HealthChecks: []MgrHealthCheck{{Code: "A", Detail: []string{big}}}}), small},
-		{"report ProgressEvents", report(MgrMonReport{Digest: digest, ProgressEvents: make([]MgrProgressEvent, many)}), small},
-		{"report ProgressEvents[].Message", report(MgrMonReport{Digest: digest, ProgressEvents: []MgrProgressEvent{{ID: "p", Message: big}}}), small},
-		{"report ServiceMap", report(MgrMonReport{Digest: digest, ServiceMap: []byte(big)}), small},
-		{"report Digest", report(MgrMonReport{Digest: []byte(big)}), small},
+		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(presence.ManagerAddress{Type: 2})}), small},
+		{"beacon Addresses (IPv4)", beacon(Beacon{Addresses: addresses(ipv4)}), small},
+		{"beacon Commands", beacon(Beacon{Commands: make([]CommandDescriptor, many)}), small},
+		{"beacon Commands[].Help", beacon(Beacon{Commands: []CommandDescriptor{{Help: big}}}), small},
+		{"beacon Metadata", beacon(Beacon{Metadata: pairs(many)}), small},
+		{"beacon Metadata value", beacon(Beacon{Metadata: map[string]string{"k": big}}), small},
+		{"beacon Services", beacon(Beacon{Services: pairs(many)}), small},
+		{"beacon Modules", beacon(Beacon{Modules: make([]control.ManagerModule, many)}), small},
+		{"beacon Modules[].Name", beacon(Beacon{Modules: []control.ManagerModule{{Name: big}}}), small},
+		{"beacon Modules[].Options", beacon(Beacon{Modules: []control.ManagerModule{{Name: "m", Options: options64k}}}), small},
+		{"beacon option Description", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Description: big})}), small},
+		{"beacon option EnumAllowed (distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{EnumAllowed: strs(many, true)})}), setScratch},
+		{"beacon option Tags (distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, true)})}), setScratch},
+		{"beacon option Tags (1,048,576 distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(1<<20, true)})}), setScratch},
+		{"beacon option SeeAlso (distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{SeeAlso: strs(many, true)})}), setScratch},
+		{"beacon option Tags entry", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: []string{big}})}), small},
+		{"beacon Clients", beacon(Beacon{Clients: make([]presence.MgrBeaconClient, many)}), small},
+		{"beacon Clients[].Name", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: big}}}), small},
+		{"beacon Clients[].Addresses", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
+		{"report HealthChecks", report(MonReport{Digest: digest, HealthChecks: make([]HealthCheck, many)}), small},
+		{"report HealthChecks[].Summary", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Summary: big}}}), small},
+		{"report HealthChecks[].Detail", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
+		{"report HealthChecks[].Detail line", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: []string{big}}}}), small},
+		{"report ProgressEvents", report(MonReport{Digest: digest, ProgressEvents: make([]ProgressEvent, many)}), small},
+		{"report ProgressEvents[].Message", report(MonReport{Digest: digest, ProgressEvents: []ProgressEvent{{ID: "p", Message: big}}}), small},
+		{"report ServiceMap", report(MonReport{Digest: digest, ServiceMap: []byte(big)}), small},
+		{"report Digest", report(MonReport{Digest: []byte(big)}), small},
 	}
 	for _, r := range rows {
 		var err error
@@ -416,7 +417,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 
 	// Repeats of one tag fit after deduplication and are sent as that tag.
-	repeated := MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, false)})}
+	repeated := Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, false)})}
 	bytes := allocatedPerCall(func() {
 		if err := d.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
@@ -453,11 +454,11 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 	address := presence.ManagerAddress{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	option := control.ManagerModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
-	for name, b := range map[string]MgrBeacon{
+	for name, b := range map[string]Beacon{
 		"empty":     {},
 		"populated": {Available: true, Addresses: []presence.ManagerAddress{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
 		"modules": {Modules: []control.ManagerModule{{Name: "m", ErrorString: "e", Options: map[string]control.ManagerModuleOption{"o": option, "p": {}}}, {Name: "m"}},
-			Commands: []MgrCommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
+			Commands: []CommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
 			Clients:  []presence.MgrBeaconClient{{Name: "c", Addresses: []presence.ManagerAddress{address}}, {Name: "b"}}},
 	} {
 		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
@@ -474,7 +475,7 @@ func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if bound, front := mgrBeaconLowerBound(b, len(content.Name)), uint64(len(m.Front)); bound > front {
+		if bound, front := beaconLowerBound(b, len(content.Name)), uint64(len(m.Front)); bound > front {
 			t.Errorf("%s: bound %d exceeds the %d-byte front", name, bound, front)
 		}
 	}

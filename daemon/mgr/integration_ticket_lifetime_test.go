@@ -1,23 +1,25 @@
-package cephmsgr
+package mgr
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 // lifetimeHolds reports whether the Go daemon's rotating MGR set holds id,
 // with the held IDs for the log.
-func lifetimeHolds(d *MgrDaemon, id uint64) (bool, []uint64) {
+func lifetimeHolds(d *Daemon, id uint64) (bool, []uint64) {
 	ids := wipeIDs(d.State().RotatingKeys)
 	return slices.Contains(ids, id), ids
 }
@@ -94,7 +96,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 	if _, admitted := wipeDump(t, ctx, controlDir, "lifetime-admission"); !admitted {
 		t.Skip("reading the native MgrMap requires this test alone with fixture capability mgr-daemon-control")
 	}
-	base := integrationOptions(t)
+	base := controltest.NativeOptions(t)
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)

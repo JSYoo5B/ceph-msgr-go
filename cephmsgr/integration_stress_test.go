@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"io"
 	"net"
 	"os"
@@ -42,7 +43,7 @@ func TestCephStressIntegration(t *testing.T) {
 		t.Fatal("stress duration must be at least 45s")
 	}
 	baseline := runtime.NumGoroutine()
-	c, err := control.Dial(context.Background(), integrationOptions(t))
+	c, err := control.Dial(context.Background(), controltest.NativeOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}

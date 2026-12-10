@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"net"
 	"os"
 	"strconv"
@@ -41,7 +42,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	options.KeepaliveInterval, options.KeepaliveTimeout = time.Second, 4*time.Second
 	observer, err := control.Dial(ctx, options)
 	if err != nil {
@@ -139,7 +140,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	// The control has the same valid credentials and stateful subscriptions,
 	// but cannot send its first keepalive within the eight-second observation.
 	// Its 30-second local timeout cannot cause the expected server-side close.
-	controlOptions := integrationOptions(t)
+	controlOptions := controltest.NativeOptions(t)
 	controlOptions.Monitors = []string{seed}
 	controlOptions.KeepaliveInterval, controlOptions.KeepaliveTimeout = 10*time.Second, 30*time.Second
 	trimControl, err := control.Dial(ctx, controlOptions)

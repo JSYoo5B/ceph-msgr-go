@@ -3,22 +3,25 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"net/netip"
-	"reflect"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -224,26 +227,54 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 	}
 }
 
+// testManager is a Go MGR daemon of a FakeMon, listening on loopback and
+// admitting every peer, for the OSD's MGR session.
+func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
+	t.Helper()
+	o := daemontest.NewFakeMon(t).Options()
+	d, err := mgr.Dial(context.Background(), mgr.Options{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
+		KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, DialContext: o.DialContext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := d.WaitRotatingKeys(daemontest.Bounded(t), 0); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
+	l, err := d.Listen(presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}},
+		Authorize: func(context.Context, presence.PeerIdentity) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	return d, l
+}
+
 func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
-	fixture := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
+	manager, listener := testManager(t)
 	f := newFakeOSDMon(t, "3", "3")
 	o := dialTestOSDDaemon(t, f, "3")
-	addresses := fixture.listener.State().Advertised
+	addresses := listener.State().Advertised
 	// The MGR publishes its side before the OSD checks SERVER_IDENT; the
 	// OSD then drops the connection.
 	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
 		t.Fatal("a MGR naming another global ID was admitted")
 	}
-	stale, err := fixture.listener.Accept(daemontest.Bounded(t))
+	stale, err := listener.Accept(daemontest.Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-stale.Done()
-	s, err := o.DialManager(daemontest.Bounded(t), fixture.daemon.Identity().GlobalID, addresses)
+	s, err := o.DialManager(daemontest.Bounded(t), manager.Identity().GlobalID, addresses)
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer, err := fixture.listener.Accept(daemontest.Bounded(t))
+	peer, err := listener.Accept(daemontest.Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,8 +319,8 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	// A report the encoder refuses, or one never written, leaves the
 	// declarations as they were: the value of a path the MGR never saw
 	// declared is still refused, and the corrected report declares it.
-	badMetric := presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &mgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
-	if err := s.SendReport(daemontest.Bounded(t), badMetric); !errors.Is(err, ErrMgrReportContent) {
+	badMetric := presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &mgrproto.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	if err := s.SendReport(daemontest.Bounded(t), badMetric); !errors.Is(err, mgrproto.ErrMgrReportContent) {
 		t.Fatal("encoder refusal", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
@@ -502,7 +533,7 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) || !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("subscribe refusal", err)
 	}
-	_, err = mgr.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
+	_, err = mgrproto.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
 	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) {
 		t.Fatal("open refusal", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync"
@@ -26,7 +27,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 		t.Fatal("establish independent MON/MGR observer", err)
 	}
 	baseline := fixtureFDCount()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	dial := options.DialContext
 	var armed atomic.Bool
 	armed.Store(true)

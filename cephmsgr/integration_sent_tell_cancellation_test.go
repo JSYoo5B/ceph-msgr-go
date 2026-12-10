@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -69,7 +70,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	observer, ctx := fixtureClient(t, 3*time.Minute)
 	if _, err := observer.MgrTell(ctx, sentTellVersionCommand(0)); err != nil {
 		t.Fatal("read the current active MGR", err)

@@ -8,9 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -269,7 +270,7 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 }
 
 // TestCephMgrDaemonReportIntegration sends caller-supplied MMonMgrReports
-// from Go MGR daemons (MgrMonitorSession.SendReport) to stock Tentacle MONs
+// from Go MGR daemons (mgr.MonitorSession.SendReport) to stock Tentacle MONs
 // on a disposable fixture and reads what the MONs committed through
 // independent clients, with the stock MGRs stopped so that no other report
 // reaches the MONs.
@@ -302,7 +303,7 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 //     and the test fails.
 //  4. Connection replacement: stopping the MON holding A's session makes A
 //     reconnect to another MON. The old handle's Done closes, and a report
-//     through it is refused as ErrMgrMonitorExpired wrapping ErrNotSent
+//     through it is refused as mgr.ErrMonitorExpired wrapping ErrNotSent
 //     while Statfs keeps digest b. A new handle on the new session sends
 //     digest a with no health check: Statfs returns digest a and both
 //     markers are gone, which also restores the health check set.
@@ -354,14 +355,14 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	prefix := "GOTEST_MGR_REPORT_"
 	markerA, markerB := fmt.Sprintf("%sA_%X", prefix, nonce), fmt.Sprintf("%sB_%X", prefix, nonce)
-	checkA := cephmsgr.MgrHealthCheck{Code: markerA, Severity: cephmsgr.MgrHealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
-	checkB := cephmsgr.MgrHealthCheck{Code: markerB, Severity: cephmsgr.MgrHealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
-	reportA := cephmsgr.MgrMonReport{HealthChecks: []cephmsgr.MgrHealthCheck{checkA}, Digest: digestA.Bytes}
-	reportB := cephmsgr.MgrMonReport{HealthChecks: []cephmsgr.MgrHealthCheck{checkB}, Digest: digestB.Bytes}
-	rendered := func(c cephmsgr.MgrHealthCheck) mgrReportCheck {
-		return mgrReportCheck{Severity: map[uint8]string{cephmsgr.MgrHealthWarn: "HEALTH_WARN", cephmsgr.MgrHealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
+	checkA := mgr.HealthCheck{Code: markerA, Severity: mgr.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
+	checkB := mgr.HealthCheck{Code: markerB, Severity: mgr.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
+	reportA := mgr.MonReport{HealthChecks: []mgr.HealthCheck{checkA}, Digest: digestA.Bytes}
+	reportB := mgr.MonReport{HealthChecks: []mgr.HealthCheck{checkB}, Digest: digestB.Bytes}
+	rendered := func(c mgr.HealthCheck) mgrReportCheck {
+		return mgrReportCheck{Severity: map[uint8]string{mgr.HealthWarn: "HEALTH_WARN", mgr.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
 	}
-	only := func(got map[string]mgrReportCheck, c cephmsgr.MgrHealthCheck) bool {
+	only := func(got map[string]mgrReportCheck, c mgr.HealthCheck) bool {
 		want, ok := got[c.Code]
 		return ok && len(got) == 1 && want.Severity == rendered(c).Severity && want.Summary == c.Summary && want.Count == c.Count && slices.Equal(want.Detail, c.Detail)
 	}
@@ -375,7 +376,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 			adminCommand(t, cleanup, admin, map[string]any{"prefix": "auth rm", "entity": entity})
 		}
 	}()
-	daemonOptions := func(entity string) cephmsgr.MgrDaemonOptions {
+	daemonOptions := func(entity string) mgr.Options {
 		var created []struct {
 			Key string `json:"key"`
 		}
@@ -387,20 +388,20 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cephmsgr.MgrDaemonOptions{Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
+		return mgr.Options{Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
 			ExpectedFSID: options.ExpectedFSID, ServiceTicketTTL: ttl, DialContext: options.DialContext}
 	}
 	base := time.Now().UnixNano() % 1_000_000
 	nameA, nameB := fmt.Sprintf("gorpta%d", base), fmt.Sprintf("gorptb%d", base)
-	reporter, err := cephmsgr.DialMgrDaemon(ctx, daemonOptions("mgr."+nameA))
+	reporter, err := mgr.Dial(ctx, daemonOptions("mgr."+nameA))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reporter.Close()
 	gidA := reporter.Identity().GlobalID
-	beaconsA := startBeaconLoop(reporter, cephmsgr.MgrBeacon{Metadata: map[string]string{"gotest": "reporter"}})
+	beaconsA := startBeaconLoop(reporter, mgr.Beacon{Metadata: map[string]string{"gotest": "reporter"}})
 	defer beaconsA.close()
-	standby := nextMgrEvent(t, ctx, reporter, "reporter standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
+	standby := nextMgrEvent(t, ctx, reporter, "reporter standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
 	stock := waitMgrDump(t, ctx, controlDir, "report-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gidA, nameA)
 	})
@@ -431,14 +432,14 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	for _, n := range append(stockNames[1:], stockNames[0]) {
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
 	}
-	nextMgrEvent(t, ctx, reporter, "reporter selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
-	stale, err := cephmsgr.DialMgrDaemon(ctx, daemonOptions("mgr."+nameB))
+	nextMgrEvent(t, ctx, reporter, "reporter selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
+	stale, err := mgr.Dial(ctx, daemonOptions("mgr."+nameB))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stale.Close()
 	gidB := stale.Identity().GlobalID
-	beaconsB := startBeaconLoop(stale, cephmsgr.MgrBeacon{Metadata: map[string]string{"gotest": "stale"}})
+	beaconsB := startBeaconLoop(stale, mgr.Beacon{Metadata: map[string]string{"gotest": "stale"}})
 	defer beaconsB.close()
 	roles := waitMgrDump(t, ctx, controlDir, "report-roles", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gidA && d.ActiveName == nameA && d.standby(gidB, nameB)
@@ -578,10 +579,10 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the handle of the stopped MON's session did not end")
 	}
-	replaced := waitDaemonState(t, ctx, reporter, func(s cephmsgr.MgrDaemonState) bool {
+	replaced := waitDaemonState(t, ctx, reporter, func(s mgr.State) bool {
 		return s.Monitor.Ready && s.Monitor.Generation > handleA.Generation()
 	})
-	if err := handleA.SendReport(ctx, reportA); !errors.Is(err, cephmsgr.ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := handleA.SendReport(ctx, reportA); !errors.Is(err, mgr.ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a report through the replaced session's handle", err)
 	}
 	if s := statfs(); s.Version != committedB.Version || !digestB.matches(s) {
@@ -594,12 +595,12 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	if handleA2.Generation() < replaced.Monitor.Generation || handleA2.Endpoint() == handleA.Endpoint() {
 		t.Fatalf("new handle generation %d at %s; old %d at %s", handleA2.Generation(), handleA2.Endpoint(), handleA.Generation(), handleA.Endpoint())
 	}
-	if err := handleA2.SendReport(ctx, cephmsgr.MgrMonReport{Digest: digestA.Bytes}); err != nil {
+	if err := handleA2.SendReport(ctx, mgr.MonReport{Digest: digestA.Bytes}); err != nil {
 		t.Fatal("report on the new session", err)
 	}
 	restoredA, _ := awaitCommit("report on the new session", committedB.Version, digestA, func(c map[string]mgrReportCheck) bool { return len(c) == 0 })
 	t.Logf("mon.%s stopped: MON session %d (%s) ended, its handle refused a report as %v; session %d (%s) committed digest a with no health check at MgrStat version %d",
-		monA, handleA.Generation(), handleA.Endpoint(), cephmsgr.ErrMgrMonitorExpired, handleA2.Generation(), handleA2.Endpoint(), restoredA.Version)
+		monA, handleA.Generation(), handleA.Endpoint(), mgr.ErrMonitorExpired, handleA2.Generation(), handleA2.Endpoint(), restoredA.Version)
 	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", monA); err != nil {
 		t.Fatal("restart MON", monA, err)
 	}
@@ -621,8 +622,8 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	reporter.Close()
 	stale.Close()
-	for _, h := range []*cephmsgr.MgrMonitorSession{handleA2, handleB} {
-		if err := h.SendReport(ctx, reportA); !errors.Is(err, cephmsgr.ErrMgrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
+	for _, h := range []*mgr.MonitorSession{handleA2, handleB} {
+		if err := h.SendReport(ctx, reportA); !errors.Is(err, mgr.ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("a report after Close", err)
 		}
 	}

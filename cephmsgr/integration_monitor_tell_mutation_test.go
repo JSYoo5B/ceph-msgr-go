@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -130,7 +131,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		t.Fatal("Go client and native baseline disagree before the mutation", got, original)
 	}
 
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	if current {
 		options, err = currentMonTellBootstrap(options, target)
 		if err != nil {

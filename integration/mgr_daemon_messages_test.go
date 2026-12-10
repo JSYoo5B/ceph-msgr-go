@@ -9,10 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
 	"net/netip"
@@ -25,7 +21,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -398,7 +399,7 @@ func fsidString(f [16]byte) string {
 
 // TestCephMgrDaemonMessagesIntegration receives a stock OSD's daemon
 // messages and native clients' service and command traffic on a Go MGR
-// endpoint (MgrDaemon.Listen), on a disposable one-OSD fixture, as the
+// endpoint (mgr.Daemon.Listen), on a disposable one-OSD fixture, as the
 // MON-selected active MGR with the stock MGRs stopped (as in
 // TestCephMgrAcceptorIntegration).
 //
@@ -488,7 +489,7 @@ func fsidString(f [16]byte) string {
 // Not verified here: MMgrUpdate (only a stock MON sends it, after its own
 // version changes; native vectors and synthetic tests cover it), MDS
 // peers and MDS metric payloads on a live session,
-// MgrDaemon.Close racing pending peer waits (the listener's Close is the
+// mgr.Daemon.Close racing pending peer waits (the listener's Close is the
 // one raced here), a stock peer that stops reading a published session,
 // and the unsent or uncertain reply outcomes, including induced partial
 // writes (synthetic tests).
@@ -547,7 +548,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	}
 	var localMu sync.Mutex
 	var local netip.Addr
-	daemon, err := cephmsgr.DialMgrDaemon(ctx, cephmsgr.MgrDaemonOptions{
+	daemon, err := mgr.Dial(ctx, mgr.Options{
 		Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -633,13 +634,13 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	// with SERVER_OCTOPUS among them a native client's mgr command goes as
 	// MMgrCommand.
 	const mgrFeatures = 0x3f07fffffffdffff
-	beacons := startBeaconLoop(daemon, cephmsgr.MgrBeacon{Metadata: map[string]string{"gotest": "standby"}, Features: mgrFeatures})
+	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}, Features: mgrFeatures})
 	defer func() {
 		if err := beacons.close(); err != nil {
 			t.Error("beacon loop", err)
 		}
 	}()
-	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
+	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
 	stock := waitMgrDump(t, ctx, controlDir, "messages-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
 	})
@@ -670,8 +671,8 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	for _, n := range append(stockNames[1:], stockNames[0]) {
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
 	}
-	nextMgrEvent(t, ctx, daemon, "selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
-	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "messages"}, Features: mgrFeatures})
+	nextMgrEvent(t, ctx, daemon, "selection", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive })
+	beacons.set(mgr.Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "messages"}, Features: mgrFeatures})
 	waitMgrDump(t, ctx, controlDir, "messages-available", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})

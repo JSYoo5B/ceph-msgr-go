@@ -504,7 +504,7 @@ func (r *mdsRole) MonitorInbound(admission *presence.Admission, transport *messe
 }
 
 // MDSMonitorSession is a handle bound to one admitted MON session of an
-// MDSDaemon. Sends through it follow MgrMonitorSession.SendReport: refused
+// MDSDaemon. Sends through it follow mgr.MonitorSession.SendReport: refused
 // with ErrMDSMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: a beacon reply, if any, arrives
 // through Next), an messenger.OutcomeUnknownError when the write started and then

@@ -446,7 +446,7 @@ func pushOSD(queue *daemon.Queue[OSDControlMessage], out OSDControlMessage, m me
 }
 
 // OSDMonitorSession is a handle bound to one admitted MON session of an
-// OSDDaemon. Sends through it follow MgrMonitorSession.SendReport: refused
+// OSDDaemon. Sends through it follow mgr.MonitorSession.SendReport: refused
 // with ErrOSDMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: most OSD control messages have no
 // reply), an messenger.OutcomeUnknownError when the write started and then failed.

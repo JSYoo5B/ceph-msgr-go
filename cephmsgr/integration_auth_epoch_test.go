@@ -51,12 +51,12 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	trace := newEpochTrace(t)
 	heldContext := context.WithValue(ctx, client.AuthTraceContextKey{}, trace.hooks("held"))
 	coldContext := context.WithValue(ctx, client.AuthTraceContextKey{}, trace.hooks("cold"))
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	dial := options.DialContext
 	var managerDials atomic.Int32
 	heldDials, coldDials := &epochDialHistory{}, &epochDialHistory{}
 	options.DialContext = epochObservedDial(dial, heldDials, &managerDials)
-	coldOptions := integrationOptions(t)
+	coldOptions := controltest.NativeOptions(t)
 	coldDial := coldOptions.DialContext
 	coldOptions.DialContext = epochObservedDial(coldDial, coldDials, nil)
 	held, err := control.Dial(heldContext, options)

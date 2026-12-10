@@ -1,4 +1,4 @@
-package cephmsgr
+package mgr
 
 import (
 	"bytes"
@@ -8,12 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"os"
@@ -24,6 +18,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -102,7 +104,7 @@ func wipeCommand(t *testing.T, ctx context.Context, admin *control.Client, comma
 // HMAC-SHA256 keyed by the secret over a per-run random probe
 // (cephx.Key.Signature). The values are compared in memory and never
 // logged.
-func wipeFingerprints(d *MgrDaemon, probe []byte) map[uint64][]byte {
+func wipeFingerprints(d *Daemon, probe []byte) map[uint64][]byte {
 	d.core.Lock()
 	defer d.core.Unlock()
 	held := d.core.StateLocked().RotatingKeys.Keys
@@ -124,7 +126,7 @@ func wipeIDs(keys presence.RotatingKeys) []uint64 {
 }
 
 // TestCephMgrDaemonRotatingWipeIntegration is the native auth-epoch
-// invalidation cell of MgrDaemon (#133): one `auth wipe-rotating-service-keys`
+// invalidation cell of Daemon (#133): one `auth wipe-rotating-service-keys`
 // on a disposable one-OSD, two-MGR fixture whose service keys are never
 // restored.
 //
@@ -184,7 +186,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if _, admitted := wipeDump(t, ctx, controlDir, "wipe-admission"); !admitted {
 		t.Skip("the wipe cell requires this test alone with fixture capability mgr-daemon-control")
 	}
-	base := integrationOptions(t)
+	base := controltest.NativeOptions(t)
 	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +232,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	}
 	var localMu sync.Mutex
 	var local netip.Addr
-	daemon, err := DialMgrDaemon(ctx, MgrDaemonOptions{
+	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -283,7 +285,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 
 	// Become the active MGR.
 	var beaconMu sync.Mutex
-	beacon := MgrBeacon{Metadata: map[string]string{"gotest": "standby"}}
+	beacon := Beacon{Metadata: map[string]string{"gotest": "standby"}}
 	stopBeacons, beaconsDone := make(chan struct{}), make(chan struct{})
 	var beaconErr error
 	go func() {
@@ -359,7 +361,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	}
 	wipeDumpUntil(t, ctx, controlDir, "wipe-selected", func(d wipeMgrDump) bool { return d.ActiveGID == gid })
 	beaconMu.Lock()
-	beacon = MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "rotating-wipe"}}
+	beacon = Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "rotating-wipe"}}
 	beaconMu.Unlock()
 	wipeDumpUntil(t, ctx, controlDir, "wipe-available", func(d wipeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && len(d.ActiveAddrs.Addrvec) == 1 && d.ActiveAddrs.Addrvec[0].Nonce == advertised[0].Nonce

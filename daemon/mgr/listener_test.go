@@ -1,10 +1,8 @@
-package cephmsgr
+package mgr
 
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"io"
 	"net"
 	"net/netip"
@@ -14,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
@@ -33,7 +34,7 @@ import (
 
 type listenerFixture struct {
 	mon      *daemontest.FakeMon
-	daemon   *MgrDaemon
+	daemon   *Daemon
 	listener *presence.Listener
 	address  ceph.Address
 	ring     cephx.Key
@@ -42,7 +43,7 @@ type listenerFixture struct {
 func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listenerFixture {
 	t.Helper()
 	f := &listenerFixture{mon: daemontest.NewFakeMon(t)}
-	d, err := DialMgrDaemon(context.Background(), mgrOptions(f.mon))
+	d, err := Dial(context.Background(), mgrOptions(f.mon))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +383,7 @@ func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
 	if err := mon.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
-	state := waitDaemon(t, f.daemon, func(s MgrDaemonState) bool { return s.Err != nil })
+	state := waitDaemon(t, f.daemon, func(s State) bool { return s.Err != nil })
 	if !isFSIDMismatch(state.Err) {
 		t.Fatal("daemon cause", state.Err)
 	}
@@ -488,7 +489,7 @@ func (r *acceptRecorder) Accept() (net.Conn, error) {
 func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
 	hooks := &daemon.Hooks{}
-	d, err := DialMgrDaemon(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
+	d, err := Dial(daemon.WithHooks(context.Background(), hooks), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
 	}

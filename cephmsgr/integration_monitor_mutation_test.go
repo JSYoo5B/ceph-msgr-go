@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -66,7 +67,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		}
 		t.Logf("native cleanup submitted once: signed removal=%d status=%q; %s", receipt.Removal.Code, receipt.Removal.Status, monOutcomeResultSummary(receipt))
 	}()
-	options := integrationOptions(t)
+	options := controltest.NativeOptions(t)
 	dial := options.DialContext
 	var rejectedPort atomic.Value
 	rejectedPort.Store("")

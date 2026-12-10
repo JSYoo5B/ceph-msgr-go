@@ -22,11 +22,11 @@ import (
 )
 
 // Daemon acceptor of MGR-protocol sessions (protocol stage 3, SPEC.md
-// "Protocol stages"). The MGR role listens with it (MgrDaemon.Listen) and
+// "Protocol stages"). The MGR role listens with it (mgr.Daemon.Listen) and
 // the MDS messenger hands it its MGR command peers (CommandListener).
 //
 // A Listener accepts msgr2.1 connections from stock OSDs and clients on
-// a listener the consumer bound, as the MGR its MgrDaemon is: it verifies
+// a listener the consumer bound, as the MGR its mgr.Daemon is: it verifies
 // each peer's CephX MGR service authorizer against the daemon's rotating
 // MGR secrets (exact secret ID), answers the native challenge,
 // authenticates both transcripts, identifies itself as MGR(global ID) with
@@ -66,7 +66,7 @@ var ErrPeerOverflow = errors.New("ceph: MGR peer message buffer exceeded")
 // refused, or every peer when no hook is set.
 var ErrPeerDenied = errors.New("ceph: MGR peer not authorized")
 
-// ListenerOptions configures MgrDaemon.Listen.
+// ListenerOptions configures mgr.Daemon.Listen.
 type ListenerOptions struct {
 	// Listener is a TCP listener the consumer bound; Listen owns it from
 	// then on and Close closes it.

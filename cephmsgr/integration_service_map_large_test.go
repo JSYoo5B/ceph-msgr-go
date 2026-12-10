@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -69,7 +70,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	defer cancel()
 	dial := func(configure func(*control.Options)) *control.Client {
 		t.Helper()
-		options := integrationOptions(t)
+		options := controltest.NativeOptions(t)
 		configure(&options)
 		c, err := control.Dial(ctx, options)
 		if err != nil {

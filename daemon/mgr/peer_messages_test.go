@@ -1,4 +1,4 @@
-package cephmsgr
+package mgr
 
 import (
 	"bytes"
@@ -7,8 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,9 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -37,7 +38,7 @@ func nativeFront(t *testing.T, name string) []byte {
 			Front string `json:"front_hex"`
 		} `json:"fixtures"`
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "internal", "proto", "mgr", "testdata", "mgr-messages-native-provenance.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "proto", "mgr", "testdata", "mgr-messages-native-provenance.json"))
 	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("native vectors", err)
 	}
@@ -117,7 +118,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, mgr.ErrMgrCounterSchema) {
+	if _, err := p.Next(ctx); !errors.Is(err, mgrproto.ErrMgrCounterSchema) {
 		t.Fatal("cause", err)
 	}
 	if err := p.Configure(context.Background(), presence.MgrConfigure{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
@@ -144,7 +145,7 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 			str(""), []byte{0}, make([]byte, 12), []byte{0, 0})
 		return message.Message{Sequence: seq, Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
 	}
-	if 8*length > mgr.MaxMgrCounterSchemaPathBytes || 9*length <= mgr.MaxMgrCounterSchemaPathBytes {
+	if 8*length > mgrproto.MaxMgrCounterSchemaPathBytes || 9*length <= mgrproto.MaxMgrCounterSchemaPathBytes {
 		t.Fatal("the path length does not straddle the bound")
 	}
 	for i, letter := range strings.Split("abcdefgh", "") {
@@ -156,7 +157,7 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	o.Message(t, report(9, "i"))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, mgr.ErrMgrCounterSchemaLimit) {
+	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, mgrproto.ErrMgrCounterSchemaLimit) {
 		t.Fatal("cause", err)
 	}
 	if err := p.Configure(context.Background(), presence.MgrConfigure{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
