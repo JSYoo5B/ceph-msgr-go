@@ -98,27 +98,17 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 		if cookie.Op != msgr.MonSyncOpCookie || cookie.Cookie == 0 {
 			t.Fatalf("stock MMonSync answer to op %d: %+v", op, cookie)
 		}
+		// After a forced break with nothing queued the session stays in
+		// standby, as native lossless_peer_reuse does, and continues when the
+		// first GET_CHUNK is queued (or when the stock MON reconnects to write
+		// an unacknowledged message again). The first chunk is therefore what
+		// shows the session continued.
+		var resumesBefore, resetsBefore uint64
 		if breakAfterCookie {
+			resumesBefore, resetsBefore = peer.State()
 			peer.Break()
-			deadline := time.Now().Add(30 * time.Second)
-			for peer.Identity().Generation == gen && time.Now().Before(deadline) {
-				resumes, resets := peer.State()
-				if resumes+resets > 0 {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
-			resumes, resets := peer.State()
-			after := peer.Identity().Generation
-			if after != gen {
-				if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
-					t.Fatalf("send for the generation before the reset: %v", err)
-				}
-			}
-			t.Logf("MMonSync: forced break after the cookie: resumes %d, resets %d, generation %d -> %d", resumes, resets, gen, after)
-			gen = after
 		}
-		chunks, bytes := 0, 0
+		chunks, bytes, largest := 0, 0, 0
 		for {
 			monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie})
 			chunk := monNext(t, ctx, peer, "MMonSync chunk", func(v any) bool { _, ok := v.(cephmsgr.MonSync); return ok }).Decoded.(cephmsgr.MonSync)
@@ -127,8 +117,22 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 			}
 			chunks++
 			bytes += len(chunk.Chunk)
+			largest = max(largest, len(chunk.Chunk))
+			if breakAfterCookie && chunks == 1 {
+				resumes, resets := peer.State()
+				after := peer.Identity().Generation
+				if resumes+resets <= resumesBefore+resetsBefore {
+					t.Fatalf("MMonSync: the first chunk after the forced break arrived without a resumption or reset: resumes %d, resets %d", resumes, resets)
+				}
+				if after != gen {
+					if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
+						t.Fatalf("send for the generation before the reset: %v", err)
+					}
+				}
+				t.Logf("MMonSync: forced break after the cookie: resumes %d -> %d, resets %d -> %d, generation %d -> %d", resumesBefore, resumes, resetsBefore, resets, gen, after)
+			}
 			if chunk.Op == msgr.MonSyncOpLastChunk {
-				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes, last committed %d, last key %q", op, chunks, bytes, chunk.LastCommitted, chunk.LastKey)
+				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes (largest %d), last committed %d, last key %q", op, chunks, bytes, largest, chunk.LastCommitted, chunk.LastKey)
 				return
 			}
 			if chunks > 100000 {
@@ -239,7 +243,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *cephmsgr.MonPeer) 
 // the Go listener (control mon-role-peer) and serves each with a fakeMon;
 // it returns once each program's control completed.
 func monServiceExchanges(t *testing.T, ctx context.Context, control string, admin *cephmsgr.Client, listener *cephmsgr.MonListener,
-	input map[string]string, fsid [16]byte, monPeers *[]*cephmsgr.MonPeer) {
+	input map[string]string, fsid [16]byte, monPeers *[]monSession) {
 	osdmap := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap"})
 	var dump struct {
 		Epoch uint32 `json:"epoch"`
@@ -299,7 +303,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				}
 				id := p.Identity()
 				if id.Entity == "mon." {
-					*monPeers = append(*monPeers, p)
+					*monPeers = append(*monPeers, monSession{peer: p, source: "accepted during the " + peer.kind + " exchange", accepted: time.Now()})
 					continue
 				}
 				sessions = append(sessions, id)
@@ -373,12 +377,136 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 	}
 }
 
+// monSession is a MON session the test holds: dialed by the test or
+// accepted at its listener from a stock MON.
+type monSession struct {
+	peer     *cephmsgr.MonPeer
+	source   string
+	accepted time.Time
+}
+
+// monPostJoin reports whether v is a message a stock MON sends to a member
+// only once the member is in its MonMap: MMonProbe OP_PROBE from
+// Monitor::bootstrap, which a MonMap change triggers through
+// Paxos::do_refresh and MonmapMonitor::update_from_paxos; MMonElection
+// from Elector::propose_to_peers and later election rounds; MMonPing PING
+// from Elector::send_peer_ping. Each goes to the other ranks of the MonMap
+// (Monitor::send_mon_message), never to an address outside it.
+func monPostJoin(v any, fsid [16]byte) bool {
+	switch m := v.(type) {
+	case cephmsgr.MonProbe:
+		return m.FSID == fsid && m.Op == msgr.MonProbeOpProbe
+	case cephmsgr.MonElection:
+		return m.FSID == fsid
+	case cephmsgr.MonPing:
+		return m.Op == msgr.MonPingOpPing
+	}
+	return false
+}
+
 // monJoin sends MMonJoin for name at the Go listener's address through a
-// MON-peer session, waits until the stock quorum committed it, records the
-// stock MONs' first MON-to-MON messages to the new member at the listener,
-// and removes the member again so the fixture's quorum is what it was.
+// MON-peer session, polls until the stock quorum committed it, requires a
+// stock MON's first MON-to-MON message to the new member, and removes the
+// member again so the fixture's quorum is what it was.
+//
+// A stock MON reaches the new member through the connection its messenger
+// already holds for the member's address vector, when it has one
+// (AsyncMessenger::connect_to, _lookup_conn): the connection the test
+// dialed (it presented the listener's addresses) or one the MON opened to
+// the listener earlier and the test retained. A MON whose connection the
+// test closed reconnects to the listener with the old session, is answered
+// with a full reset, and discards what it had queued
+// (ProtocolV2::handle_session_reset, reset_session); Monitor sends nothing
+// again on a remote reset (ms_handle_remote_reset), so its newly accepted
+// session can stay idle. The message is therefore observed on every held
+// MON session and on every one the listener accepts meanwhile; each
+// session's identity, acceptance and messages are logged.
 func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *cephmsgr.MonPeer, listener *cephmsgr.MonListener,
-	fsid [16]byte, name string, address cephmsgr.ManagerAddress) {
+	held []monSession, fsid [16]byte, name string, address cephmsgr.ManagerAddress, stockRanks map[uint64]string) {
+	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
+	defer stop()
+	type observed struct {
+		session monSession
+		message cephmsgr.MonInboundMessage
+		at      time.Duration
+	}
+	var mu sync.Mutex
+	var timeline []string
+	note := func(format string, args ...any) {
+		mu.Lock()
+		timeline = append(timeline, fmt.Sprintf(format, args...))
+		mu.Unlock()
+	}
+	start := time.Now()
+	counts := func(when string) {
+		state := listener.State()
+		note("listener %s: accepted %d, continued %d, refused %d, failed %d", when, state.Accepted, state.Continued, state.Refused, state.Failed)
+	}
+	counts("before MMonJoin")
+	found := make(chan observed, 1)
+	var observers sync.WaitGroup
+	observe := func(s monSession) {
+		id := s.peer.Identity()
+		note("%s: %s rank %d generation %d dialed %v at %v", s.source, id.Entity, id.PresentedID, id.Generation, id.Dialed, s.accepted.Sub(start).Round(time.Millisecond))
+		observers.Add(1)
+		go func() {
+			defer observers.Done()
+			for {
+				m, err := s.peer.Next(deadline)
+				at := time.Since(start).Round(time.Millisecond)
+				if err != nil {
+					if deadline.Err() == nil {
+						note("%s rank %d: ended at %v: %v", s.source, id.PresentedID, at, err)
+					}
+					return
+				}
+				current := s.peer.Identity()
+				note("%s rank %d: type %d (%T) generation %d at %v", s.source, current.PresentedID, m.Type, m.Decoded, m.Generation, at)
+				_, stock := stockRanks[current.PresentedID]
+				if m.DecodeErr == nil && current.Entity == "mon." && stock && monPostJoin(m.Decoded, fsid) {
+					select {
+					case found <- observed{session: s, message: m, at: at}:
+					default:
+					}
+				}
+			}
+		}()
+	}
+	for _, s := range append([]monSession{{peer: peer, source: "dialed", accepted: start}}, held...) {
+		observe(s)
+	}
+	accepting := make(chan struct{})
+	var accepted []*cephmsgr.MonPeer
+	go func() {
+		defer close(accepting)
+		for {
+			p, err := listener.Accept(deadline)
+			if err != nil {
+				return
+			}
+			if p.Identity().Entity != "mon." {
+				p.Close()
+				continue
+			}
+			accepted = append(accepted, p)
+			observe(monSession{peer: p, source: "accepted after MMonJoin", accepted: time.Now()})
+		}
+	}()
+	defer func() {
+		stop()
+		<-accepting
+		observers.Wait()
+		counts("at the end")
+		for _, p := range accepted {
+			p.Close()
+		}
+		mu.Lock()
+		for _, line := range timeline {
+			t.Logf("MON sessions around MMonJoin: %s", line)
+		}
+		mu.Unlock()
+	}()
+
 	monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonJoin{FSID: fsid, Name: name,
 		Addresses: []msgr.Address{{Type: address.Type, Nonce: address.Nonce, Endpoint: address.Endpoint}}})
 	defer func() {
@@ -397,8 +525,6 @@ func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *ce
 			time.Sleep(time.Second)
 		}
 	}()
-	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
-	defer stop()
 	joined := false
 	for !joined {
 		var dump struct {
@@ -416,29 +542,20 @@ func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *ce
 		}
 	}
 	t.Logf("MMonJoin: the stock quorum committed mon.%s at %s", name, address.Endpoint)
-	// A stock MON now probes the new member at the listener.
-	p, err := listener.Accept(deadline)
-	for err == nil && p.Identity().Entity != "mon." {
-		p.Close()
-		p, err = listener.Accept(deadline)
+	note("MMonJoin committed by %v", time.Since(start).Round(time.Millisecond))
+	var o observed
+	select {
+	case o = <-found:
+	case <-deadline.Done():
+		t.Fatalf("stock MON to the joined member: no MMonProbe, MMonElection or MMonPing on any held or accepted MON session: %v", deadline.Err())
 	}
-	if err != nil {
-		t.Fatalf("no stock MON reached the joined member: %v", err)
-	}
-	defer p.Close()
-	m := monNext(t, deadline, p, "stock MON to the joined member", func(v any) bool {
-		switch v.(type) {
-		case cephmsgr.MonProbe, cephmsgr.MonElection, cephmsgr.MonPing:
-			return true
-		}
-		return false
-	})
-	switch v := m.Decoded.(type) {
+	rank := o.session.peer.Identity().PresentedID
+	switch v := o.message.Decoded.(type) {
 	case cephmsgr.MonProbe:
-		t.Logf("stock MON rank %d to the joined member: MMonProbe op %d from mon.%s, quorum %v", p.Identity().PresentedID, v.Op, v.Name, v.Quorum)
+		t.Logf("stock mon.%s (rank %d) to the joined member on the %s session at %v: MMonProbe op %d from mon.%s, quorum %v", stockRanks[rank], rank, o.session.source, o.at, v.Op, v.Name, v.Quorum)
 	case cephmsgr.MonElection:
-		t.Logf("stock MON rank %d to the joined member: MMonElection op %d, epoch %d, monmap %d bytes", p.Identity().PresentedID, v.Op, v.Epoch, len(v.MonMap))
+		t.Logf("stock mon.%s (rank %d) to the joined member on the %s session at %v: MMonElection op %d, epoch %d, monmap %d bytes", stockRanks[rank], rank, o.session.source, o.at, v.Op, v.Epoch, len(v.MonMap))
 	case cephmsgr.MonPing:
-		t.Logf("stock MON rank %d to the joined member: MMonPing op %d", p.Identity().PresentedID, v.Op)
+		t.Logf("stock mon.%s (rank %d) to the joined member on the %s session at %v: MMonPing op %d", stockRanks[rank], rank, o.session.source, o.at, v.Op)
 	}
 }

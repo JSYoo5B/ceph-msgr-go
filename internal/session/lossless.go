@@ -121,7 +121,10 @@ import (
 // Inbound messages are kept in order, bounded in count and bytes; a
 // sequence at or below in_seq (one written again after a resumption) is
 // acknowledged and not delivered twice. Overflow closes the link with
-// ErrLinkOverflow after the messages already accepted. A message that
+// ErrLinkOverflow after the messages already accepted, and so does a frame
+// larger than MessageLimit, which the reader refuses before reading it
+// (native has no such bound; faulting instead would resume the session and
+// the peer would write the same unacknowledged frame again). A message that
 // LosslessConfig.Decode refuses is neither acknowledged nor delivered and
 // closes the link with ErrLinkMessageRefused (native faults the
 // connection instead, and its peer would write the same message again).
@@ -216,7 +219,8 @@ type LosslessConfig struct {
 
 var (
 	// ErrLinkOverflow ends a link whose undelivered inbound messages
-	// exceeded their bounds.
+	// exceeded their bounds or whose peer sent a frame larger than
+	// MessageLimit.
 	ErrLinkOverflow = errors.New("ceph messenger: lossless peer inbound buffer exceeded")
 	// ErrStaleGeneration refuses a send for a session generation that is
 	// no longer current.
@@ -1515,6 +1519,17 @@ func (l *Link) readLoop(t *Transport, attempt uint64) {
 		f, err := t.Reader.Read()
 		if errors.Is(err, msgr.ErrAborted) {
 			continue
+		}
+		if errors.Is(err, wire.ErrLimit) {
+			// A frame over MessageLimit is refused before it is read:
+			// unacknowledged, the peer writes the same frame again after
+			// every resumption, so the link ends instead of faulting.
+			l.mu.Lock()
+			if l.attempt == attempt {
+				l.closeLocked(fmt.Errorf("%w: inbound frame larger than the frame limit: %w", ErrLinkOverflow, err))
+			}
+			l.mu.Unlock()
+			return
 		}
 		if err != nil {
 			l.fault(attempt)

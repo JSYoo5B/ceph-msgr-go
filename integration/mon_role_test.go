@@ -347,10 +347,17 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 	var authorizedMu sync.Mutex
 	var authorized []cephmsgr.MonPeerIdentity
+	// A full MMonSync chunk carries a store value whole however large it is
+	// (Monitor::handle_sync_get_chunk and the store synchronizer admit one
+	// value past mon_sync_max_payload_size), and a stock requester has no
+	// frame bound. In the broad rows the audit record of
+	// TestCephLargeMonitorReplyIntegration's 16 MiB command is such a value
+	// (over the 16 MiB default), and the Paxos version committing it holds
+	// it twice (about 32 MiB).
 	options := cephmsgr.MonEndpointOptions{
 		Rank: 7, Addresses: []cephmsgr.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode,
 		MonSecret: func() (cephmsgr.Key, bool) { return monSecret, true }, MonPeerCaps: cephmsgr.MonPeerCaps{AllowAll: true},
-		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second,
+		KeyServer: keys, Dial: base.DialContext, HandshakeTimeout: 10 * time.Second, MaxFrameSize: 64 << 20,
 		Authorize: func(_ context.Context, id cephmsgr.MonPeerIdentity) error {
 			authorizedMu.Lock()
 			defer authorizedMu.Unlock()
@@ -444,10 +451,10 @@ func TestCephMonRoleIntegration(t *testing.T) {
 
 	// Stock client, OSD, MDS and MGR at the Go listener, served by the
 	// test's fake MON.
-	var monPeers []*cephmsgr.MonPeer
+	var monPeers []monSession
 	defer func() {
-		for _, p := range monPeers {
-			p.Close()
+		for _, s := range monPeers {
+			s.peer.Close()
 		}
 	}()
 	monServiceExchanges(t, ctx, control, admin, listener, map[string]string{
@@ -495,7 +502,11 @@ func TestCephMonRoleIntegration(t *testing.T) {
 
 	// MMonJoin last: it changes the stock MonMap until monJoin removes the
 	// member again.
-	monJoin(t, ctx, admin, quorumPeer, listener, fsid, peerID, advertised)
+	stockRanks := map[uint64]string{}
+	for _, mon := range monMap.Mons {
+		stockRanks[mon.Rank] = mon.Name
+	}
+	monJoin(t, ctx, admin, quorumPeer, listener, monPeers, fsid, peerID, advertised, stockRanks)
 
 	authorizedMu.Lock()
 	for _, a := range authorized {

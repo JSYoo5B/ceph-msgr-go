@@ -358,6 +358,41 @@ func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	}
 }
 
+// A frame larger than the receiver's MessageLimit, which the sender's
+// larger limit admits, ends the receiving link with ErrLinkOverflow and
+// wire.ErrLimit. Faulting instead resumed the session, the sender wrote the
+// same unacknowledged frame again and the receiver never progressed (a
+// stock MON's MMonSync chunk carrying a store value over the Go side's
+// frame limit). The receiver here is the dialing side, as the Go
+// MON peer was.
+func TestLosslessOversizedInboundFrameEndsTheLink(t *testing.T) {
+	key := acceptTestKey(cephx.AES, 0x46)
+	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.MessageLimit = 128 << 10 })
+	b := newMonEndpoint(t, 1, key, nil)
+	la := a.dial(t, b)
+	lb := b.published(t)
+	sendAcked(t, lb, ping(1))
+	if m := next(t, la); m.Message.Front[0] != 1 {
+		t.Fatalf("delivered %+v", m)
+	}
+	oversized := ping(2)
+	oversized.Front = bytes.Repeat([]byte{2}, 256<<10)
+	if _, err := lb.Send(context.Background(), lb.Identity().Generation, oversized); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-la.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the oversized frame did not end the link: %+v", la.State())
+	}
+	if err := la.Err(); !errors.Is(err, ErrLinkOverflow) || !errors.Is(err, wire.ErrLimit) {
+		t.Fatalf("terminal cause %v", err)
+	}
+	if s := la.State(); s.Resumes != 0 || s.InSeq != 1 {
+		t.Fatalf("the refused frame resumed the session or advanced it: %+v", s)
+	}
+}
+
 func TestLosslessBoundsAndClose(t *testing.T) {
 	key := acceptTestKey(cephx.AES, 0x44)
 	a := newMonEndpoint(t, 0, key, nil)
