@@ -213,7 +213,6 @@ func mdsMockMonitorServices(conn net.Conn, id uint64, services uint32) error {
 	return clienttest.MDSMonitor(conn, clienttest.Peer{Role: 1, ClientID: id, Services: services})
 }
 
-
 func mdsTestOpen(t *testing.T) (*control.Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	return mdsTestOpenMode(t, messenger.SecureMode)

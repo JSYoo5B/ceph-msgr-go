@@ -185,9 +185,13 @@ func (r MDSReply) DecodeReaddir() (MDSReaddir, error) { return mdsproto.DecodeRe
 // for asynchronous creates; the library neither allocates from them nor
 // submits asynchronous requests, and the MDS drops them when the session
 // ends. Other replies carry no created inode and fail to decode.
-func (r MDSReply) DecodeCreateExtra() (MDSCreateExtra, error) { return mdsproto.DecodeCreateExtra(r.Extra) }
+func (r MDSReply) DecodeCreateExtra() (MDSCreateExtra, error) {
+	return mdsproto.DecodeCreateExtra(r.Extra)
+}
 
-func (r MDSReply) DecodeSnapTrace() ([]MDSSnapRealm, error) { return mdsproto.DecodeSnapTrace(r.SnapTrace) }
+func (r MDSReply) DecodeSnapTrace() ([]MDSSnapRealm, error) {
+	return mdsproto.DecodeSnapTrace(r.SnapTrace)
+}
 
 // DecodeMDSSnapTrace decodes a SnapRealmInfoNew snap trace blob, such as
 // MDSSnap.Trace or MDSCaps.SnapTrace from a push.

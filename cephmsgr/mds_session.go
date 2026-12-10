@@ -85,7 +85,9 @@ func MDSCephFSClientFeatures() []byte { return slices.Clone(mdsproto.CephFSClien
 // MDSCephFSCharmapClientFeatures is the bitset an EnableCephFS session
 // declares with EnableCephFSCharmap: MDSCephFSClientFeatures plus CHARMAP
 // (22), 0x5cb7ff in native `session ls`.
-func MDSCephFSCharmapClientFeatures() []byte { return slices.Clone(mdsproto.CephFSCharmapClientFeatures) }
+func MDSCephFSCharmapClientFeatures() []byte {
+	return slices.Clone(mdsproto.CephFSCharmapClientFeatures)
+}
 
 // MDSClientFeatures is the exact bitset this client declares in REQUEST_OPEN.
 // It is fixed by the selected profile and cannot be widened by the caller.
