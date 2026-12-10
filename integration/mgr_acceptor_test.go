@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"os"
@@ -95,7 +96,7 @@ func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener
 	}
 	id := peer.Identity()
 	if id.Entity != "osd.0" || id.PeerID != 0 || id.MgrGlobalID != gid || id.Target != advertised || id.ConnectionMode != mode ||
-		id.Features != id.PeerSupported&messenger.MgrOSDPeerFeatures || id.PeerFlags != 1 || id.GlobalID == 0 || id.Generation == 0 {
+		id.Features != id.PeerSupported&policy.MgrOSDPeerFeatures || id.PeerFlags != 1 || id.GlobalID == 0 || id.Generation == 0 {
 		t.Fatalf("%s: identity %+v", label, id)
 	}
 	if len(id.Addresses) != len(native) {
@@ -533,7 +534,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		// (entity_addrvec_t's operator<<).
 		if c.GID != "0" || c.Supported != strconv.FormatUint(s.PeerSupported, 16) || c.Required != strconv.FormatUint(s.PeerRequired, 16) ||
 			v.GID != strconv.FormatUint(gid, 10) || v.Addrs != formatAddress(advertised[0]) ||
-			v.Supported != strconv.FormatUint(messenger.MgrOSDPeerFeatures, 16) || v.Required != "800000000200000" || v.Flags != "1" || v.Cookie != "0" {
+			v.Supported != strconv.FormatUint(policy.MgrOSDPeerFeatures, 16) || v.Required != "800000000200000" || v.Flags != "1" || v.Cookie != "0" {
 			t.Fatalf("generation %d: osd.0 logged CLIENT_IDENT %v and SERVER_IDENT %v", s.Generation, c, v)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
@@ -179,7 +180,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	if mode == cephmsgr.CRCMode {
 		sessionMode = messenger.CRCMode
 	}
-	tr, err := messenger.Handshake(ctx, conn, ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint}, 1, 0, messenger.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
+	tr, err := policy.Handshake(ctx, conn, ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint}, 1, 0, policy.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
 	if err != nil {
 		t.Fatal("scoped MGR authentication", err)
 	}

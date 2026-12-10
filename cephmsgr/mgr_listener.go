@@ -246,8 +246,8 @@ func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 	role := acceptorRole{
 		self: uint8(ceph.EntityTypeMgr), service: ceph.EntityTypeMgr, serverID: func() uint64 { return gid },
 		peers: map[uint8]messenger.AcceptPeerFeatures{
-			uint8(ceph.EntityTypeOSD):    {Supported: messenger.MgrOSDPeerFeatures, Required: messenger.MgrOSDPeerRequiredFeatures},
-			uint8(ceph.EntityTypeClient): {Supported: messenger.MgrClientPeerFeatures, Required: messenger.MgrClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeOSD):    {Supported: policy.MgrOSDPeerFeatures, Required: policy.MgrOSDPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: policy.MgrClientPeerFeatures, Required: policy.MgrClientPeerRequiredFeatures},
 		},
 	}
 	return d.listen(options, role)

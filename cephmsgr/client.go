@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -182,7 +183,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 // monAuthenticator returns the authenticator of every MON handshake of this
 // client: auth, with the MON admission features its options select.
 func (c *Client) monAuthenticator(auth *cephx.Client) messenger.Authenticator {
-	return messenger.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()}
+	return policy.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()}
 }
 
 func (c *Client) openFreshMDS(ctx context.Context, address ceph.Address, rank int32, auth messenger.Authenticator) (*messenger.Transport, error) {
@@ -194,9 +195,9 @@ func (c *Client) openFreshMDS(ctx context.Context, address ceph.Address, rank in
 	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
 	// entry selects fresh stateful admission; ordinary sessions stay lossy.
 	if c.options.EnableCephFS {
-		return messenger.HandshakeFreshCephFS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
 	}
-	return messenger.HandshakeFreshMDS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
 }
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS
@@ -206,7 +207,7 @@ func (c *Client) resumeCephFS(ctx context.Context, address ceph.Address, rank in
 	if err != nil {
 		return nil, err
 	}
-	return messenger.HandshakeResumeCephFS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
+	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, c.options.ConnectionMode.sessionMode(), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails

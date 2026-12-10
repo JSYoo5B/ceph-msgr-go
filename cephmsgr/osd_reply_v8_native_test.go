@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
@@ -12,14 +13,13 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func nativeReplyV8Connection(profile OSDProfile) *OSDConnection {
 	// The fixed request/placement/backoff capabilities are separate from the
 	// newly selected reply encoding. No MON admission features are included.
-	features := messenger.Features | 1<<8 | 1<<9
+	features := policy.Features | 1<<8 | 1<<9
 	if profile == OSDProfileReplicatedPG || profile == OSDProfileReplicatedPGReplyV8 {
 		features |= 1<<21 | 1<<30 | 1<<56 | 1<<57
 	}

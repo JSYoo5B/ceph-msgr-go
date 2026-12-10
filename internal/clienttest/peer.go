@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -438,7 +439,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	ceph.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
-	features := messenger.Features
+	features := policy.Features
 	if cfg.Role == 4 {
 		features |= 1<<8 | 1<<9
 	}

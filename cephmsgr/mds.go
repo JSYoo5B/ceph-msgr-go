@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"strings"
 	"sync"
@@ -222,7 +223,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 			return err
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.openFreshMDS(linked, m.address, m.target.Rank, messenger.ServiceAuth{Authorizer: authorizer})
+		tr, err := c.openFreshMDS(linked, m.address, m.target.Rank, policy.ServiceAuth{Authorizer: authorizer})
 		release()
 		if err != nil {
 			return err
@@ -340,7 +341,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state messenger.Res
 			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, err)
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, messenger.ServiceAuth{Authorizer: authorizer}, state)
+		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, policy.ServiceAuth{Authorizer: authorizer}, state)
 		release()
 		return t, err
 	}

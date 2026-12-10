@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 
@@ -81,7 +82,7 @@ retryManager:
 				return nil, err
 			}
 			linked, release := c.LinkedContext(ctx)
-			var attemptAuth messenger.Authenticator = messenger.ServiceAuth{Authorizer: authorizer}
+			var attemptAuth messenger.Authenticator = policy.ServiceAuth{Authorizer: authorizer}
 			var finishAttempt func(error)
 			if c.AuthTrace != nil && c.AuthTrace.Manager != nil {
 				cycle := 0

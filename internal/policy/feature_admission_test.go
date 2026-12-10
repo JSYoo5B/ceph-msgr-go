@@ -1,11 +1,13 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,7 +27,7 @@ type featureAdmissionProfile struct {
 	role                uint8
 	mon                 MonAuth
 	service             ServiceAuth
-	policy              handshakePolicy
+	policy              messenger.SessionPolicy
 	supported, required uint64
 }
 
@@ -50,7 +52,7 @@ func featureAdmissionProfiles() []featureAdmissionProfile {
 	}
 	for i := range profiles {
 		profile := &profiles[i]
-		var auth Authenticator
+		var auth messenger.Authenticator
 		if profile.role == 1 {
 			auth = profile.mon
 		} else if profile.role == 4 {
@@ -59,47 +61,47 @@ func featureAdmissionProfiles() []featureAdmissionProfile {
 		profile.supported, profile.required = handshakeFeatures(profile.role, auth)
 	}
 	return append(profiles,
-		featureAdmissionProfile{name: "fresh-mds", role: 2, policy: freshMDSHandshake,
-			supported: Features, required: RequiredFeatures},
-		featureAdmissionProfile{name: "cephfs", role: 2, policy: freshCephFSHandshake,
-			supported: CephFSFeatures, required: CephFSFeatures&^Features | RequiredFeatures},
+		featureAdmissionProfile{name: "fresh-mds", role: 2, policy: messenger.StatefulClient,
+			supported: Features, required: messenger.RequiredFeatures},
+		featureAdmissionProfile{name: "cephfs", role: 2, policy: messenger.StatefulClient,
+			supported: CephFSFeatures, required: CephFSFeatures&^Features | messenger.RequiredFeatures},
 	)
 }
 
 // Exercise complete authenticated peer transcripts and the actual admission
 // decision. This is synthetic feature policy, not a native Ceph observation or
 // proof of every operation associated with an aliased feature bit.
-func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode ConnectionMode, supported, required uint64, accept bool) {
+func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode messenger.ConnectionMode, supported, required uint64, accept bool) {
 	t.Helper()
 	client, peer := net.Pipe()
 	defer client.Close()
 	defer peer.Close()
 	fixture := fixtureAuthData()
-	if mode == CRCMode {
-		fixture.secret = nil
+	if mode == messenger.CRCMode {
+		fixture.Secret = nil
 	}
-	var auth Authenticator = fixture
+	var auth messenger.Authenticator = fixture
 	if profile.role == 1 {
 		auth = replicatedPGV8MONHandshakeAuth{MonAuth: profile.mon, fixture: fixture}
 	} else if profile.role == 4 {
 		auth = replicatedPGV8HandshakeAuth{ServiceAuth: profile.service, fixture: fixture}
 	}
 	var flags uint64
-	if profile.policy == lossyHandshake {
+	if profile.policy == messenger.LossyClient {
 		flags = sessionFlagLossy
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- handshakePeer(peer, fixture, handshakePeerConfig{
-			mode: uint32(mode), offeredMode: mode, peerRole: profile.role,
-			serverFlags: flags, serverCookie: 17, serverSupported: supported, serverRequired: required,
-			identFeatures: func(got uint64) error {
+		done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+			Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: profile.role,
+			ServerFlags: flags, ServerCookie: 17, ServerSupported: supported, ServerRequired: required,
+			IdentFeatures: func(got uint64) error {
 				if got != profile.supported {
 					return fmt.Errorf("client advertised %#x, want %#x", got, profile.supported)
 				}
 				return nil
 			},
-			afterIdent: func(_ net.Conn, reader *transport.Reader, _ *transport.Writer) error {
+			AfterIdent: func(_ net.Conn, reader *transport.Reader, _ *transport.Writer) error {
 				frame, err := reader.Read()
 				if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 					return nil
@@ -113,8 +115,11 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode C
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	peerTransport, err := handshake(ctx, client, ceph.Address{Type: 2}, profile.role, 0,
-		auth, mode, 4096, time.Second, profile.policy, nil, nil)
+	config := lossyConfig(ceph.Address{Type: 2}, profile.role, 0, auth, mode, 4096, time.Second)
+	if profile.policy == messenger.StatefulClient {
+		config = freshMDSConfig(ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil, profile.supported, profile.required)
+	}
+	peerTransport, err := messenger.Dial(ctx, client, config)
 	if peerTransport != nil {
 		peerTransport.Conn.Close()
 	}
@@ -135,11 +140,11 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode C
 
 func TestEveryPeerRequiredFeatureIsRoleAndProfileScoped(t *testing.T) {
 	for _, profile := range featureAdmissionProfiles() {
-		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 			for bit := uint(0); bit < 64; bit++ {
 				t.Run(fmt.Sprintf("%s/mode%d/required%d", profile.name, mode, bit), func(t *testing.T) {
 					mask := uint64(1) << bit
-					checkFeatureAdmission(t, profile, mode, ^uint64(0), RequiredFeatures|mask, profile.supported&mask != 0)
+					checkFeatureAdmission(t, profile, mode, ^uint64(0), messenger.RequiredFeatures|mask, profile.supported&mask != 0)
 				})
 			}
 		}
@@ -148,13 +153,13 @@ func TestEveryPeerRequiredFeatureIsRoleAndProfileScoped(t *testing.T) {
 
 func TestEveryLocalRequiredFeatureIsCheckedBeforeTransportPublication(t *testing.T) {
 	for _, profile := range featureAdmissionProfiles() {
-		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 			for bit := uint(0); bit < 64; bit++ {
 				if profile.required&(uint64(1)<<bit) == 0 {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s/mode%d/missing%d", profile.name, mode, bit), func(t *testing.T) {
-					checkFeatureAdmission(t, profile, mode, ^(uint64(1) << bit), RequiredFeatures, false)
+					checkFeatureAdmission(t, profile, mode, ^(uint64(1) << bit), messenger.RequiredFeatures, false)
 				})
 			}
 		}
@@ -309,7 +314,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 		{name: "mon-role-osd-peer", supported: MonOSDPeerFeatures, required: MonClientPeerRequiredFeatures},
 		{name: "mon-role-mds-peer", supported: MonMDSPeerFeatures, required: MonClientPeerRequiredFeatures},
 		{name: "mon-role-mgr-peer", supported: MonMgrPeerFeatures, required: MonClientPeerRequiredFeatures},
-		{name: "mon-role-mon-mgrc", supported: MonMgrcFeatures, required: RequiredFeatures},
+		{name: "mon-role-mon-mgrc", supported: MonMgrcFeatures, required: messenger.RequiredFeatures},
 		{name: "mds-role-mon", supported: MDSMonFeatures, required: MDSMonRequiredFeatures},
 		{name: "mds-role-mgr", supported: MDSMgrFeatures, required: MDSMgrRequiredFeatures},
 		{name: "mds-role-mds-peer", supported: MDSPeerFeatures, required: MDSPeerRequiredFeatures},
@@ -350,7 +355,7 @@ type cephFeature struct {
 // incarnation, or whose value is not that bit, fails the test.
 func cephFeatureConstants(t *testing.T) map[int][]cephFeature {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("..", "ceph", "*.go"))
+	paths, err := filepath.Glob(filepath.Join("..", "..", "ceph", "*.go"))
 	if err != nil || len(paths) == 0 {
 		t.Fatal("ceph source inventory unavailable", err)
 	}

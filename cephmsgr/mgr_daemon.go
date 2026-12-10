@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -586,7 +587,7 @@ type daemonListener interface {
 type daemonRole interface {
 	// monitorIdentity is the messenger identity the role presents on its
 	// MON sessions.
-	monitorIdentity() messenger.DaemonIdentity
+	monitorIdentity() policy.DaemonIdentity
 	// monitorInbound creates the delivery of one MON session the transport
 	// admitted, for h: queue is what the session's handles read, deliver
 	// takes every message other than MonMap and MAuth replies in arrival
@@ -706,9 +707,9 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	}
 	var transport *messenger.Transport
 	if d.daemonRole != nil {
-		transport, err = messenger.HandshakeDaemon(linked, conn, address, 1, 0, messenger.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	} else {
-		transport, err = messenger.Handshake(linked, conn, address, 1, 0, messenger.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	}
 	if err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -309,9 +310,9 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 	if err := clientIdent.Done(); err != nil {
 		return nil, nil, err
 	}
-	wantSupported, wantRequired := messenger.Features, messenger.RequiredFeatures
+	wantSupported, wantRequired := policy.Features, messenger.RequiredFeatures
 	if cfg.CephFS {
-		wantSupported, wantRequired = messenger.CephFSFeatures, messenger.CephFSFeatures&^messenger.Features|messenger.RequiredFeatures
+		wantSupported, wantRequired = policy.CephFSFeatures, policy.CephFSFeatures&^policy.Features|messenger.RequiredFeatures
 	}
 	if cfg.Role == 2 && (clientID != cfg.ClientID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
 		return nil, nil, errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
@@ -330,9 +331,9 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 	ceph.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
-	features := messenger.Features
+	features := policy.Features
 	if cfg.CephFS {
-		features = messenger.CephFSFeatures
+		features = policy.CephFSFeatures
 	}
 	if cfg.ServerFeatures != 0 {
 		features = cfg.ServerFeatures

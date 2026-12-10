@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -188,8 +189,8 @@ type osdRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *osdRole) monitorIdentity() messenger.DaemonIdentity {
-	return messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: messenger.OSDMonFeatures, Required: messenger.OSDPeerRequiredFeatures}
+func (r *osdRole) monitorIdentity() policy.DaemonIdentity {
+	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}
 }
 
 // uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.

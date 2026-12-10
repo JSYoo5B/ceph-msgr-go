@@ -1,12 +1,8 @@
 package messenger
 
 import (
-	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"net"
 	"testing"
-	"time"
 )
 
 func TestInstanceKeepsItsNonceAndIncreasesItsGlobalSequence(t *testing.T) {
@@ -66,16 +62,5 @@ func TestInstanceGlobalSequenceFollowsAFloor(t *testing.T) {
 	}
 	if _, err := testInstance(7, 1).nextGlobalSeq(^uint64(0)); !errors.Is(err, errGlobalSeqExhausted) {
 		t.Fatal("exhausting floor wrapped", err)
-	}
-}
-
-func TestHandshakeInstanceRequiresAnInstance(t *testing.T) {
-	client, server := net.Pipe()
-	defer server.Close()
-	if tr, err := HandshakeInstance(context.Background(), client, ceph.Address{Type: 2}, 4, 0, nil, SecureMode, 4096, time.Second, nil); err == nil || tr != nil {
-		t.Fatal("nil instance admitted", err)
-	}
-	if _, err := client.Write([]byte{0}); err == nil {
-		t.Fatal("refused handshake left the connection open")
 	}
 }

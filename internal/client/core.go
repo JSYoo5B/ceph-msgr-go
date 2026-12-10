@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
@@ -170,7 +171,7 @@ func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, 
 	if err != nil {
 		return nil, err
 	}
-	return messenger.Handshake(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout)
+	return policy.Handshake(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout)
 }
 
 // OpenInstance dials endpoint and performs a lossy client handshake that
@@ -183,7 +184,7 @@ func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.A
 	if err != nil {
 		return nil, err
 	}
-	return messenger.HandshakeInstance(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout, c.Instance)
+	return policy.HandshakeInstance(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout, c.Instance)
 }
 
 // DialPeer dials endpoint. When address has no endpoint, as for a hostname

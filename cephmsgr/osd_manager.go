@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strconv"
@@ -107,7 +108,7 @@ func (p *osdPeer) close() error {
 // dialPeer opens one lossy OSD-role session to address, whose SERVER_IDENT
 // must name entity role with numeric ID expectedID, with an authorizer for
 // service, presenting self. The daemon adopts the session (MgrDaemon.adopt).
-func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self messenger.DaemonIdentity) (*osdPeer, error) {
+func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self policy.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -132,7 +133,7 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	transport, err := messenger.HandshakeDaemon(linked, conn, address, role, expectedID, messenger.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +170,7 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
-	self := messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: messenger.OSDMgrFeatures, Required: messenger.OSDPeerRequiredFeatures}
+	self := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}
 	var failures []error
 	for _, address := range wireAddresses(addresses) {
 		if address.Type != 2 {

@@ -45,7 +45,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *messen
 		}
 		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
-			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: messenger.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
+			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: policy.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
 			Mode:           messenger.SecureMode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return cephx.FromKey(secret), id == 12 }),
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
@@ -267,7 +267,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 				out <- result{err: err}
 				return
 			}
-			tr, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+			tr, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 			if tr != nil {
 				t.Cleanup(func() { tr.Conn.Close() })
 			}
@@ -366,7 +366,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := messenger.Handshake(ctx, conn, wireAddresses([]ManagerAddress{a.addr})[0], 1, 0, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(ctx, conn, wireAddresses([]ManagerAddress{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := wireAddresses([]ManagerAddress{f.addr})[0]
-		tr, err := messenger.Handshake(ctx, conn, target, 1, 2, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+		tr, err := policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}

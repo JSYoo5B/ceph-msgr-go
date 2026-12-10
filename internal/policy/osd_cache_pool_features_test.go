@@ -1,11 +1,13 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
 	"time"
@@ -23,7 +25,7 @@ func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
 				serviceBase := service
 				serviceBase.OSDCachePools = false
 				for _, tc := range []struct {
-					auth, base Authenticator
+					auth, base messenger.Authenticator
 					target     uint8
 				}{{mon, monBase, 1}, {&mon, monBase, 1}, {service, serviceBase, 4}, {&service, serviceBase, 4}} {
 					got, required := handshakeFeatures(role, tc.auth)
@@ -47,7 +49,7 @@ func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
 func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 	const cache = uint64(1 << 35)
 	for _, role := range []uint8{1, 4} {
-		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 			for _, tc := range []struct {
 				name                             string
 				optIn, peer, required, wantError bool
@@ -60,16 +62,16 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					client, peer := net.Pipe()
 					defer peer.Close()
 					fixture := fixtureAuthData()
-					if mode == CRCMode {
-						fixture.secret = nil
+					if mode == messenger.CRCMode {
+						fixture.Secret = nil
 					}
-					var auth Authenticator
+					var auth messenger.Authenticator
 					if role == 1 {
 						auth = replicatedPGV8MONHandshakeAuth{MonAuth: MonAuth{OSDCachePools: tc.optIn}, fixture: fixture}
 					} else {
 						auth = replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{OSDCachePools: tc.optIn}, fixture: fixture}
 					}
-					supported, required := featuresForRole(role), RequiredFeatures
+					supported, required := featuresForRole(role), messenger.RequiredFeatures
 					if tc.peer {
 						supported |= cache
 					}
@@ -78,7 +80,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}
 					done := make(chan error, 1)
 					go func() {
-						done <- handshakePeer(peer, fixture, handshakePeerConfig{mode: uint32(mode), offeredMode: mode, peerRole: role, serverFlags: 1, serverSupported: supported, serverRequired: required, identFeatures: func(bits uint64) error {
+						done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: role, ServerFlags: 1, ServerSupported: supported, ServerRequired: required, IdentFeatures: func(bits uint64) error {
 							if (bits&cache != 0) != tc.optIn {
 								return fmt.Errorf("wrong cache bit advertisement")
 							}

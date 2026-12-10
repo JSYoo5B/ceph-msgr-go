@@ -428,7 +428,7 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 	e := &MonEndpoint{options: options, mode: mode, peers: make(map[*messenger.Link]*MonPeer), listeners: make(map[*MonListener]struct{}), mgrs: make(map[*MonMgrSession]struct{})}
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
-		Addresses: wireAddresses(options.Addresses), Supported: messenger.MonPeerFeatures, Required: messenger.MonPeerRequiredFeatures,
+		Addresses: wireAddresses(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
 		Mode: mode, HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: e.monPeerAuth, Dial: e.dialAddress, HandshakeTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -451,7 +451,7 @@ func (e *MonEndpoint) monPeerAuth() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return messenger.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
+	return policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
 }
 
 func (e *MonEndpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -823,11 +823,11 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 	l.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: wireAddresses(o.Addresses),
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
-			uint8(ceph.EntityTypeMon):    {Supported: messenger.MonPeerFeatures, Required: messenger.MonPeerRequiredFeatures},
-			uint8(ceph.EntityTypeClient): {Supported: messenger.MonClientPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
-			uint8(ceph.EntityTypeOSD):    {Supported: messenger.MonOSDPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
-			uint8(ceph.EntityTypeMDS):    {Supported: messenger.MonMDSPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
-			uint8(ceph.EntityTypeMgr):    {Supported: messenger.MonMgrPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMon):    {Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: policy.MonClientPeerFeatures, Required: policy.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeOSD):    {Supported: policy.MonOSDPeerFeatures, Required: policy.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMDS):    {Supported: policy.MonMDSPeerFeatures, Required: policy.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMgr):    {Supported: policy.MonMgrPeerFeatures, Required: policy.MonClientPeerRequiredFeatures},
 		},
 		Mode: e.mode, Verifier: policy.MonVerifier(e.monSecret, monKeys{o.KeyServer}, o.InsecureGlobalIDReclaim),
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
@@ -1199,7 +1199,7 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	if err != nil {
 		return nil, err
 	}
-	t, err := messenger.HandshakeMonMgrc(ctx, conn, target, dial.MgrGID, messenger.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
+	t, err := policy.HandshakeMonMgrc(ctx, conn, target, dial.MgrGID, policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
 	if err != nil {
 		return nil, err
 	}

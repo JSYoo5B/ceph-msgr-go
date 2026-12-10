@@ -935,7 +935,7 @@ func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.C
 		return err
 	}
 	stage := "banner"
-	channel, err := authenticateChannel(conn, &stage, l.target, cfg.PeerType, auth, cfg.Mode, cfg.HandshakeLimit, 0)
+	channel, err := authenticateChannel(conn, &stage, l.target, cfg.PeerType, auth, cfg.Mode, cfg.HandshakeLimit, cfg.Self)
 	if err != nil {
 		return err
 	}

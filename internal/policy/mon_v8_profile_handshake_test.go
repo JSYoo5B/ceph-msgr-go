@@ -1,17 +1,17 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 // Synthetic authentication transcript proofs reuse the real MonAuth profile
@@ -23,7 +23,7 @@ type replicatedPGV8MONHandshakeAuth struct {
 
 func (a replicatedPGV8MONHandshakeAuth) Initial() ([]byte, error)      { return a.fixture.Initial() }
 func (a replicatedPGV8MONHandshakeAuth) More(p []byte) ([]byte, error) { return a.fixture.More(p) }
-func (a replicatedPGV8MONHandshakeAuth) Done(id uint64, p []byte, secret bool) (cephx.Key, []byte, error) {
+func (a replicatedPGV8MONHandshakeAuth) Done(id uint64, p []byte, secret bool) (messenger.SessionKey, []byte, error) {
 	return a.fixture.Done(id, p, secret)
 }
 
@@ -31,9 +31,9 @@ func TestReplicatedPGV8MONProfileAddsOnlyOptInHashPSPool(t *testing.T) {
 	const hashPSPool = uint64(1 << 30) // Pinned ceph_features.h OSDHASHPSPOOL, incarnation 1.
 	for _, role := range []uint8{1, 4, 16} {
 		for _, enabled := range []bool{false, true} {
-			for _, auth := range []Authenticator{MonAuth{ReplicatedPGV8: enabled}, &MonAuth{ReplicatedPGV8: enabled}} {
+			for _, auth := range []messenger.Authenticator{MonAuth{ReplicatedPGV8: enabled}, &MonAuth{ReplicatedPGV8: enabled}} {
 				supported, required := handshakeFeatures(role, auth)
-				wantSupported, wantRequired := featuresForRole(role), RequiredFeatures
+				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 				if role == 1 && enabled {
 					wantSupported |= hashPSPool
 					wantRequired |= hashPSPool
@@ -55,7 +55,7 @@ func TestReplicatedPGV8MONProfileAddsOnlyOptInHashPSPool(t *testing.T) {
 
 func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *testing.T) {
 	const hashPSPool = uint64(1 << 30)
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tc := range []struct {
 			name                                    string
 			optIn, peerHash, requireHash, wantError bool
@@ -68,11 +68,11 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 			t.Run(fmt.Sprintf("mode%d/%s", mode, tc.name), func(t *testing.T) {
 				client, peer := net.Pipe()
 				fixture := fixtureAuthData()
-				if mode == CRCMode {
-					fixture.secret = nil
+				if mode == messenger.CRCMode {
+					fixture.Secret = nil
 				}
 				auth := replicatedPGV8MONHandshakeAuth{MonAuth: MonAuth{ReplicatedPGV8: tc.optIn}, fixture: fixture}
-				peerSupported, peerRequired := featuresForRole(1), RequiredFeatures
+				peerSupported, peerRequired := featuresForRole(1), messenger.RequiredFeatures
 				if tc.peerHash {
 					peerSupported |= hashPSPool
 				}
@@ -82,11 +82,11 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 				advertised := make(chan uint64, 1)
 				done := make(chan error, 1)
 				go func() {
-					done <- handshakePeer(peer, fixture, handshakePeerConfig{
-						mode: uint32(mode), offeredMode: mode, peerRole: 1, serverFlags: 1,
-						serverSupported: peerSupported, serverRequired: peerRequired,
-						identFeatures: func(bits uint64) error { advertised <- bits; return nil },
-						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+						Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 1, ServerFlags: 1,
+						ServerSupported: peerSupported, ServerRequired: peerRequired,
+						IdentFeatures: func(bits uint64) error { advertised <- bits; return nil },
+						AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							frame, err := r.Read()
 							if err == nil {
 								return fmt.Errorf("unexpected application/control frame %d", frame.Tag)

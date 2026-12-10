@@ -1,4 +1,4 @@
-package messenger
+package policy
 
 import (
 	"bytes"
@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"net/netip"
@@ -27,7 +29,7 @@ func (mixedFreshMDSAuth) replicatedPGV8MON() bool { return true }
 
 func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 	for _, kind := range []uint16{cephx.AES, cephx.AES256K} {
-		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 			for _, rank := range []int32{0, 3} {
 				t.Run(fmt.Sprintf("key%d/mode%d/rank%d", kind, mode, rank), func(t *testing.T) {
 					auth, fixture, err := freshMDSAuthorizer(kind, mode)
@@ -38,16 +40,16 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					client, peer := net.Pipe()
 					t.Cleanup(func() { client.Close(); peer.Close() })
 					cfg := freshMDSPeerDefaults()
-					cfg.rank = uint64(rank)
-					cfg.supported |= monAdmissionFeatures | replicatedPGReplyV8Features | 1<<29 | 1<<49
-					cfg.clientIdent = func(address ceph.Address, _ uint64, _, _, cookie uint64) error {
+					cfg.Rank = uint64(rank)
+					cfg.Supported |= monAdmissionFeatures | replicatedPGReplyV8Features | 1<<29 | 1<<49
+					cfg.ClientIdent = func(address ceph.Address, _ uint64, _, _, cookie uint64) error {
 						if address.Type != 2 || address.Endpoint.Port() != 0 || cookie == 0 {
 							return errors.New("invalid fresh client address or cookie")
 						}
 						return nil
 					}
 					payload := []byte{1, 2, 3, 4, 5, 6, 7, 8}
-					cfg.afterIdent = func(r *transport.Reader, w *transport.Writer) error {
+					cfg.AfterIdent = func(r *transport.Reader, w *transport.Writer) error {
 						f, err := r.Read()
 						if err != nil {
 							return err
@@ -89,45 +91,48 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 	type testCase struct {
 		name string
 		rank int32
-		edit func(*freshMDSPeerConfig)
+		edit func(*messengertest.FreshMDSPeerConfig)
 		want error
 	}
 	cases := []testCase{
-		{"rank_zero_is_checked", 0, func(c *freshMDSPeerConfig) { c.rank = 1 }, nil},
-		{"rank_mismatch", 1, func(c *freshMDSPeerConfig) { c.rank = 0 }, nil},
-		{"gid_is_not_rank", 0, func(c *freshMDSPeerConfig) { c.rank = 42 }, nil},
-		{"zero_cookie", 0, func(c *freshMDSPeerConfig) { c.cookie = 0 }, transport.ErrFeatures},
-		{"lossy_server", 0, func(c *freshMDSPeerConfig) { c.flags = 1 }, transport.ErrFeatures},
-		{"unknown_server_flags", 0, func(c *freshMDSPeerConfig) { c.flags = 2 }, transport.ErrFeatures},
-		{"mixed_server_flags", 0, func(c *freshMDSPeerConfig) { c.flags = 3 }, transport.ErrFeatures},
-		{"missing_MSG_ADDR2", 0, func(c *freshMDSPeerConfig) { c.supported &^= 1 << 59 }, transport.ErrFeatures},
-		{"empty_addresses", 0, func(c *freshMDSPeerConfig) {
-			c.addresses = func(ceph.Address) []ceph.Address { return nil }
+		{"rank_zero_is_checked", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 1 }, nil},
+		{"rank_mismatch", 1, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 0 }, nil},
+		{"gid_is_not_rank", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 42 }, nil},
+		{"zero_cookie", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Cookie = 0 }, transport.ErrFeatures},
+		{"lossy_server", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 1 }, transport.ErrFeatures},
+		{"unknown_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 2 }, transport.ErrFeatures},
+		{"mixed_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 3 }, transport.ErrFeatures},
+		{"missing_MSG_ADDR2", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Supported &^= 1 << 59 }, transport.ErrFeatures},
+		{"empty_addresses", 0, func(c *messengertest.FreshMDSPeerConfig) {
+			c.Addresses = func(ceph.Address) []ceph.Address { return nil }
 		}, transport.ErrAuthentication},
-		{"different_address", 0, func(c *freshMDSPeerConfig) {
-			c.addresses = func(a ceph.Address) []ceph.Address {
+		{"different_address", 0, func(c *messengertest.FreshMDSPeerConfig) {
+			c.Addresses = func(a ceph.Address) []ceph.Address {
 				a.Endpoint = netip.MustParseAddrPort("192.0.2.99:6800")
 				return []ceph.Address{a}
 			}
 		}, transport.ErrAuthentication},
-		{"different_nonce", 0, func(c *freshMDSPeerConfig) {
-			c.addresses = func(a ceph.Address) []ceph.Address { a.Nonce++; return []ceph.Address{a} }
+		{"different_nonce", 0, func(c *messengertest.FreshMDSPeerConfig) {
+			c.Addresses = func(a ceph.Address) []ceph.Address { a.Nonce++; return []ceph.Address{a} }
 		}, transport.ErrAuthentication},
-		{"authorizer_reply_nonce", 0, func(c *freshMDSPeerConfig) { c.badNonce = true }, cephx.ErrIntegrity},
-		{"transcript_signature", 0, func(c *freshMDSPeerConfig) { c.badSignature = true }, transport.ErrAuthentication},
+		{"authorizer_reply_nonce", 0, func(c *messengertest.FreshMDSPeerConfig) { c.BadNonce = true }, cephx.ErrIntegrity},
+		{"transcript_signature", 0, func(c *messengertest.FreshMDSPeerConfig) { c.BadSignature = true }, transport.ErrAuthentication},
 	}
 	for _, role := range []uint8{1, 4, 16} {
-		cases = append(cases, testCase{fmt.Sprintf("wrong_role%d", role), 0, func(c *freshMDSPeerConfig) { c.role = role }, nil})
+		cases = append(cases, testCase{fmt.Sprintf("wrong_role%d", role), 0, func(c *messengertest.FreshMDSPeerConfig) { c.Role = role }, nil})
 	}
 	for _, feature := range []uint{18, 21, 25, 29, 30, 41, 48, 49, 56, 58} {
 		cases = append(cases, testCase{fmt.Sprintf("unsupported_required%d", feature), 0,
-			func(c *freshMDSPeerConfig) { c.required |= uint64(1) << feature; c.supported |= uint64(1) << feature }, transport.ErrFeatures})
+			func(c *messengertest.FreshMDSPeerConfig) {
+				c.Required |= uint64(1) << feature
+				c.Supported |= uint64(1) << feature
+			}, transport.ErrFeatures})
 	}
 	for _, truncated := range []int{1, 8, 32} {
 		cases = append(cases, testCase{fmt.Sprintf("truncated_ident%d", truncated), 0,
-			func(c *freshMDSPeerConfig) { c.truncateIdent = truncated }, message.ErrFrame})
+			func(c *messengertest.FreshMDSPeerConfig) { c.TruncateIdent = truncated }, message.ErrFrame})
 	}
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("mode%d/%s", mode, tc.name), func(t *testing.T) {
 				auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, mode)
@@ -144,7 +149,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 				if tr != nil || err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
 					t.Error("invalid admission returned a transport or wrong failure class", err)
 				}
-				if cfg.truncateIdent > 0 && !errors.Is(err, io.ErrUnexpectedEOF) {
+				if cfg.TruncateIdent > 0 && !errors.Is(err, io.ErrUnexpectedEOF) {
 					t.Error("complete truncated ident lost decode cause", err)
 				}
 				if err := <-done; err != nil {
@@ -156,8 +161,8 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 }
 
 func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
-	nativeWait := nativeWaitFrame(t)
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	nativeWait := messengertest.NativeWaitFrame(t)
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tag := range []transport.Tag{transport.SessionReconnect, transport.SessionReset, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReconnectOK, transport.Wait} {
 			t.Run(fmt.Sprintf("mode%d/tag%d", mode, tag), func(t *testing.T) {
 				auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, mode)
@@ -167,11 +172,11 @@ func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
 				client, peer := net.Pipe()
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				cfg := freshMDSPeerDefaults()
-				cfg.identTag, cfg.identPayload = tag, make([]byte, 8)
+				cfg.IdentTag, cfg.IdentPayload = tag, make([]byte, 8)
 				if tag == transport.Wait {
 					// The natively assembled WAIT frame; in CRC mode its native
 					// bytes are what the peer writes.
-					cfg.identPayload = nativeWait.Segments[0]
+					cfg.IdentPayload = nativeWait.Segments[0]
 				}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
@@ -189,7 +194,7 @@ func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
 
 func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 	for _, kind := range []uint16{cephx.AES, cephx.AES256K} {
-		for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 			for _, legacy := range []bool{false, true} {
 				t.Run(fmt.Sprintf("key%d/mode%d/legacy%t", kind, mode, legacy), func(t *testing.T) {
 					auth, fixture, err := freshMDSAuthorizer(kind, mode)
@@ -199,11 +204,11 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 					client, peer := net.Pipe()
 					t.Cleanup(func() { client.Close(); peer.Close() })
 					cfg := freshMDSPeerDefaults()
-					cfg.legacyReply = legacy
+					cfg.LegacyReply = legacy
 					if !legacy {
-						cfg.selected = SecureMode
-						if mode == SecureMode {
-							cfg.selected = CRCMode
+						cfg.Selected = uint32(messenger.SecureMode)
+						if mode == messenger.SecureMode {
+							cfg.Selected = uint32(messenger.CRCMode)
 						}
 					}
 					done := make(chan error, 1)
@@ -212,7 +217,7 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 					if tr != nil {
 						tr.Conn.Close()
 					}
-					if legacy && mode == CRCMode {
+					if legacy && mode == messenger.CRCMode {
 						if err != nil || tr == nil {
 							t.Fatal("CRC rejected valid secret-free authorizer v1 reply", err)
 						}
@@ -233,7 +238,7 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 }
 
 func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *testing.T) {
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tag := range []transport.Tag{transport.SessionReconnect, transport.SessionReset, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReconnectOK, transport.Wait} {
 			t.Run(fmt.Sprintf("mode%d/tag%d", mode, tag), func(t *testing.T) {
 				auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, mode)
@@ -243,11 +248,11 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 				client, peer := net.Pipe()
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				cfg := freshMDSPeerDefaults()
-				cfg.afterIdent = func(r *transport.Reader, w *transport.Writer) error {
+				cfg.AfterIdent = func(r *transport.Reader, w *transport.Writer) error {
 					if err := w.Write(transport.Frame{Tag: tag, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 						return err
 					}
-					return freshMDSNoTraffic(r)
+					return messengertest.FreshMDSNoTraffic(r)
 				}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
@@ -255,14 +260,14 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 				if err != nil {
 					t.Fatal(err)
 				}
-				s := New(tr, Config{}, func(message.Message) error {
+				s := messenger.New(tr, messenger.Config{}, func(message.Message) error {
 					return errors.New("unexpected MDS application message")
 				}, nil)
 				s.Start()
 				select {
 				case <-s.Done():
 				case <-time.After(time.Second):
-					s.Fail(ErrClosed)
+					s.Fail(messenger.ErrClosed)
 					t.Fatal("established MDS tried to handle recovery")
 				}
 				s.Wait()
@@ -278,17 +283,19 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 }
 
 func TestFreshMDSDoesNotChangeOriginalHandshakeLossyPolicy(t *testing.T) {
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		client, peer := net.Pipe()
 		fixture := fixtureAuthData()
-		if mode == CRCMode {
-			fixture.secret = nil
+		if mode == messenger.CRCMode {
+			fixture.Secret = nil
 		}
 		done := make(chan error, 1)
 		go func() {
-			done <- handshakePeer(peer, fixture, handshakePeerConfig{
-				mode: uint32(mode), offeredMode: mode, peerRole: 2, serverFlags: 0,
-				afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error { return freshMDSNoTraffic(r) },
+			done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+				Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 2, ServerFlags: 0,
+				AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+					return messengertest.FreshMDSNoTraffic(r)
+				},
 			})
 		}()
 		tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 2, 0, fixture, mode, 4096, time.Second)

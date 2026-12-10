@@ -1,4 +1,6 @@
-package messenger
+package policy
+
+import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 // Feature masks of the OSD daemon role's sessions (internal/osdrole,
 // "Feature contracts and advertisement"). Bit numbers are from
@@ -38,7 +40,7 @@ const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<
 // OSDPeerRequiredFeatures is what the OSD role requires of its MON and MGR:
 // a stock OSD's lossy_client(osd_required) policy for both (UID, PGID64,
 // OSDENC), plus MSG_ADDR2.
-const OSDPeerRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<13
+const OSDPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<13
 
 // OSDMgrFeatures is what the OSD role advertises on its MGR session: the
 // same mask a MGR acceptor advertises to an OSD (MgrOSDPeerFeatures). The
@@ -153,4 +155,4 @@ const OSDClusterFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<14
 // OSDENC, ceph_osd.cc) plus MSG_ADDR2. Every Tentacle OSD has the other
 // bits above; a peer without one writes forms the decoders refuse, which
 // ends the session (ErrLinkMessageRefused), not the handshake.
-const OSDClusterRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<13
+const OSDClusterRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<13

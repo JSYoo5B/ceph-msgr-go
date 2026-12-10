@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"net"
 	"os"
@@ -36,7 +37,7 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 		conn, err := options.DialContext(probe, "tcp", endpoint)
 		if err == nil {
 			var transport *messenger.Transport
-			transport, err = messenger.Handshake(probe, conn, address, 1, 0, messenger.MonAuth{Client: &candidate}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, 3*time.Second)
+			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, 3*time.Second)
 			if transport != nil {
 				transport.Conn.Close()
 			}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"os"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // principalTicket is one retained CLIENT MGR service ticket: an immutable
@@ -121,7 +121,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *Client, target p
 	local := conn.LocalAddr().(*net.TCPAddr).AddrPort()
 	local = netip.AddrPortFrom(local.Addr().Unmap(), local.Port())
 	address := ceph.Address{Type: 2, Nonce: target.advertised.Nonce, Endpoint: target.advertised.Endpoint}
-	transport, err := messenger.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, messenger.ServiceAuth{Authorizer: authorizer}, admin.options.ConnectionMode.sessionMode(), admin.options.MaxFrameSize, admin.options.ConnectTimeout)
+	transport, err := policy.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, policy.ServiceAuth{Authorizer: authorizer}, admin.options.ConnectionMode.sessionMode(), admin.options.MaxFrameSize, admin.options.ConnectTimeout)
 	if err == nil {
 		transport.Conn.Close()
 		for {
@@ -179,7 +179,7 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) ceph.Address {
 func stockPresent(ctx context.Context, admin *Client, d wipeMgrDump, address ceph.Address, authorizer *cephx.Authorizer) error {
 	open, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	transport, err := admin.core.Open(open, connect.DialAddress(address), address, 16, d.ActiveGID, messenger.ServiceAuth{Authorizer: authorizer})
+	transport, err := admin.core.Open(open, connect.DialAddress(address), address, 16, d.ActiveGID, policy.ServiceAuth{Authorizer: authorizer})
 	if err != nil {
 		return err
 	}

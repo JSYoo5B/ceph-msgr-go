@@ -29,8 +29,8 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
 	for _, noReset := range []bool{false, true} {
 		reg := func() *Lossless {
-			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: OSDClusterFeatures,
-				Required: OSDClusterRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, NoResetCheck: noReset})
+			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: testPeerFeatures,
+				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, NoResetCheck: noReset})
 			if err != nil {
 				t.Fatal(err)
 			}

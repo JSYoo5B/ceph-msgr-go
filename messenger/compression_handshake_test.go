@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -26,12 +27,12 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 		t.Run(map[transport.CompressionAlgorithm]string{transport.CompAlgZstd: "zstd", transport.CompAlgSnappy: "snappy"}[method], func(t *testing.T) {
 			client, peer := net.Pipe()
 			fixture := fixtureAuthData()
-			fixture.secret = nil
+			fixture.Secret = nil
 			peerDone := make(chan error, 1)
 			go func() {
-				peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{
-					mode: 1, offeredMode: CRCMode, serverFlags: 1, acceptedCompression: method,
-					afterIdent: func(conn net.Conn, _ *transport.Reader, w *transport.Writer) error {
+				peerDone <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+					Mode: 1, OfferedMode: uint32(CRCMode), ServerFlags: 1, AcceptedCompression: method,
+					AfterIdent: func(conn net.Conn, _ *transport.Reader, w *transport.Writer) error {
 						preamble := make([]byte, 32)
 						if _, err := io.ReadFull(conn, preamble); err != nil {
 							return err
@@ -54,7 +55,7 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 					},
 				})
 			}()
-			tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, CRCMode, 1<<20, time.Second)
+			tr, err := testHandshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, CRCMode, 1<<20, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,15 +87,15 @@ func TestHandshakeSkipsCompressionWhenPeerBannerLacksIt(t *testing.T) {
 		client, peer := net.Pipe()
 		fixture := fixtureAuthData()
 		if mode == CRCMode {
-			fixture.secret = nil
+			fixture.Secret = nil
 		}
 		peerDone := make(chan error, 1)
 		go func() {
-			peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{
-				mode: uint32(mode), offeredMode: mode, serverFlags: 1, bannerSupported: uint64(transport.Revision1),
+			peerDone <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+				Mode: uint32(mode), OfferedMode: uint32(mode), ServerFlags: 1, BannerSupported: uint64(transport.Revision1),
 			})
 		}()
-		tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, mode, 4096, time.Second)
+		tr, err := testHandshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, mode, 4096, time.Second)
 		if err != nil {
 			t.Fatalf("mode %d: %v", mode, err)
 		}

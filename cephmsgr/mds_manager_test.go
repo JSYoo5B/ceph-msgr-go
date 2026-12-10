@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -39,7 +40,7 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident fakeClientIdent
-	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ClientID: gid, ID: 99, ServerFeatures: messenger.MDSMgrFeatures,
+	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ClientID: gid, ID: 99, ServerFeatures: policy.MDSMgrFeatures,
 		HelloEntity:     func(e uint8) { g.mu.Lock(); g.hello = append(g.hello, e); g.mu.Unlock() },
 		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
 		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
@@ -114,11 +115,11 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	peerMGR.mu.Lock()
 	hello, idents := append([]uint8(nil), peerMGR.hello...), append([]fakeClientIdent(nil), peerMGR.idents...)
 	peerMGR.mu.Unlock()
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 0, supported: messenger.MDSMgrFeatures, required: messenger.MDSMgrRequiredFeatures}
+	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 0, supported: policy.MDSMgrFeatures, required: policy.MDSMgrRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("MGR session identity %v %+v", hello, idents)
 	}
-	if s.ManagerGlobalID() != 99 || s.Generation() != 1 || s.Features() != messenger.MDSMgrFeatures || s.Endpoint() != "192.0.2.5:6800" {
+	if s.ManagerGlobalID() != 99 || s.Generation() != 1 || s.Features() != policy.MDSMgrFeatures || s.Endpoint() != "192.0.2.5:6800" {
 		t.Fatal("session", s.ManagerGlobalID(), s.Generation(), s.Features(), s.Endpoint())
 	}
 
@@ -281,7 +282,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		t.Fatal("SERVER_IDENT names the messenger name", name)
 	}
 	server.U64()
-	if supported := server.U64(); supported != messenger.MDSCommandMgrFeatures {
+	if supported := server.U64(); supported != policy.MDSCommandMgrFeatures {
 		t.Fatalf("SERVER_IDENT features %#x", supported)
 	}
 

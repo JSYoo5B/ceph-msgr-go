@@ -169,7 +169,7 @@ type MDSMessengerOptions struct {
 	KeepaliveInterval time.Duration
 	KeepaliveTimeout  time.Duration
 	MaxFrameSize      uint32
-	// ClientContentFeatures adds messenger.MDSClientContentFeatures
+	// ClientContentFeatures adds policy.MDSClientContentFeatures
 	// (DIRLAYOUTHASH, CREATEPOOLID, REPLY_CREATE_INODE, MDS_INLINE_DATA,
 	// MDS_QUOTA and FS_FILE_LAYOUT_V2) to what CLIENTs are advertised. Each
 	// changes only content the consumer writes (reply traces, capability
@@ -330,13 +330,13 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients, reserved: make(map[ceph.Address]int)},
 		peers:       make(map[*messenger.Link]*MDSPeer), sessions: make(map[*messenger.Link]*MDSClientSession)}
 	handshakeLimit := min(64<<10, options.MaxFrameSize)
-	clientSupported := messenger.MDSClientFeatures
+	clientSupported := policy.MDSClientFeatures
 	if options.ClientContentFeatures {
-		clientSupported |= messenger.MDSClientContentFeatures
+		clientSupported |= policy.MDSClientContentFeatures
 	}
 	peerLinks, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeMDS), NameOf: m.role.nameOf, Addresses: addresses,
-		Supported: messenger.MDSPeerFeatures, Required: messenger.MDSPeerRequiredFeatures, Mode: mode,
+		Supported: policy.MDSPeerFeatures, Required: policy.MDSPeerRequiredFeatures, Mode: mode,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		Authenticator: m.peerAuthenticator, Dial: n.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
@@ -349,7 +349,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	}
 	clients, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeClient), NameOf: m.role.nameOf, Addresses: addresses,
-		Supported: clientSupported, Required: messenger.MDSClientRequiredFeatures, Mode: mode,
+		Supported: clientSupported, Required: policy.MDSClientRequiredFeatures, Mode: mode,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -372,9 +372,9 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	n.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeMDS), Addresses: addresses,
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
-			uint8(ceph.EntityTypeMDS):    {Supported: messenger.MDSPeerFeatures, Required: messenger.MDSPeerRequiredFeatures},
-			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: messenger.MDSClientRequiredFeatures},
-			uint8(ceph.EntityTypeMgr):    {Supported: messenger.MDSCommandMgrFeatures, Required: messenger.MDSCommandMgrRequiredFeatures},
+			uint8(ceph.EntityTypeMDS):    {Supported: policy.MDSPeerFeatures, Required: policy.MDSPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: policy.MDSClientRequiredFeatures},
+			uint8(ceph.EntityTypeMgr):    {Supported: policy.MDSCommandMgrFeatures, Required: policy.MDSCommandMgrRequiredFeatures},
 		},
 		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, d.rotatingKey),
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
@@ -424,7 +424,7 @@ func (m *MDSDaemon) peerAuthenticator() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return messenger.MDSRoleAuth{Authorizer: a}, nil
+	return policy.MDSRoleAuth{Authorizer: a}, nil
 }
 
 func (n *MDSMessenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {

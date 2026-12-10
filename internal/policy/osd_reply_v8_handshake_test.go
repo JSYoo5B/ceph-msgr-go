@@ -1,11 +1,13 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -25,9 +27,9 @@ func TestReplicatedPGReplyV8FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 				if a.replicatedPGV8() != (old || reply) || a.replicatedPGReplyV8() != reply {
 					t.Fatal("profile selector did not include its base", old, reply)
 				}
-				for _, auth := range []Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
+				for _, auth := range []messenger.Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
 					supported, required := handshakeFeatures(role, auth)
-					wantSupported, wantRequired := featuresForRole(role), RequiredFeatures
+					wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 					if role == 4 && (old || reply) {
 						wantSupported |= replicatedPGV8Features
 						wantRequired |= replicatedPGV8Features
@@ -62,41 +64,41 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 	}
 	newAuth := ServiceAuth{ReplicatedPGReplyV8: true}
 	cases := []scenario{
-		{"new_reply_required", newAuth, full, RequiredFeatures | profile, true},
-		{"reply_missing", newAuth, full &^ (1 << 58), RequiredFeatures, false},
-		{"default_rejects_reply_requirement", ServiceAuth{}, full, RequiredFeatures | 1<<58, false},
-		{"old_rejects_reply_requirement", ServiceAuth{ReplicatedPGV8: true}, full, RequiredFeatures | 1<<58, false},
-		{"old_stays_old_when_reply_optional", ServiceAuth{ReplicatedPGV8: true}, full, RequiredFeatures, true},
+		{"new_reply_required", newAuth, full, messenger.RequiredFeatures | profile, true},
+		{"reply_missing", newAuth, full &^ (1 << 58), messenger.RequiredFeatures, false},
+		{"default_rejects_reply_requirement", ServiceAuth{}, full, messenger.RequiredFeatures | 1<<58, false},
+		{"old_rejects_reply_requirement", ServiceAuth{ReplicatedPGV8: true}, full, messenger.RequiredFeatures | 1<<58, false},
+		{"old_stays_old_when_reply_optional", ServiceAuth{ReplicatedPGV8: true}, full, messenger.RequiredFeatures, true},
 	}
 	for _, missing := range []uint{8, 9, 21, 30, 56, 57} {
-		cases = append(cases, scenario{fmt.Sprintf("base_missing%d", missing), newAuth, full &^ (uint64(1) << missing), RequiredFeatures, false})
+		cases = append(cases, scenario{fmt.Sprintf("base_missing%d", missing), newAuth, full &^ (uint64(1) << missing), messenger.RequiredFeatures, false})
 	}
 	for _, unsupported := range []uint{18, 25, 41, 48, 49} {
 		cases = append(cases, scenario{fmt.Sprintf("unsupported_required%d", unsupported), newAuth,
-			full | (uint64(1) << unsupported), RequiredFeatures | (uint64(1) << unsupported), false})
+			full | (uint64(1) << unsupported), messenger.RequiredFeatures | (uint64(1) << unsupported), false})
 	}
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("mode%d/%s", mode, tc.name), func(t *testing.T) {
 				client, peer := net.Pipe()
 				fixture := fixtureAuthData()
-				if mode == CRCMode {
-					fixture.secret = nil
+				if mode == messenger.CRCMode {
+					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{ServiceAuth: tc.auth, fixture: fixture}
 				advertised, _ := handshakeFeatures(4, auth)
 				done := make(chan error, 1)
 				go func() {
-					done <- handshakePeer(peer, fixture, handshakePeerConfig{
-						mode: uint32(mode), offeredMode: mode, peerRole: 4, serverFlags: sessionFlagLossy,
-						serverSupported: tc.supported, serverRequired: tc.required,
-						identFeatures: func(bits uint64) error {
+					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+						Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: sessionFlagLossy,
+						ServerSupported: tc.supported, ServerRequired: tc.required,
+						IdentFeatures: func(bits uint64) error {
 							if bits != advertised {
 								return fmt.Errorf("unexpected ClientIdent features: %x, want %x", bits, advertised)
 							}
 							return nil
 						},
-						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+						AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							frame, err := r.Read()
 							if err == nil {
 								return fmt.Errorf("unexpected application/control traffic: %d", frame.Tag)
@@ -138,11 +140,11 @@ func TestReplicatedPGReplyV8HandshakeDoesNotDowngradeSecurity(t *testing.T) {
 	auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGReplyV8: true}, fixture: fixture}
 	done := make(chan error, 1)
 	go func() {
-		done <- handshakePeer(peer, fixture, handshakePeerConfig{mode: 1, offeredMode: SecureMode, peerRole: 4, serverFlags: sessionFlagLossy,
-			identFeatures: func(uint64) error { return errors.New("security mismatch reached identification") },
+		done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: 1, OfferedMode: uint32(messenger.SecureMode), PeerRole: 4, ServerFlags: sessionFlagLossy,
+			IdentFeatures: func(uint64) error { return errors.New("security mismatch reached identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
 	if transport != nil {
 		transport.Conn.Close()
 		t.Fatal("secure reply profile silently downgraded")
@@ -156,13 +158,13 @@ func TestReplicatedPGReplyV8HandshakeDoesNotDowngradeSecurity(t *testing.T) {
 }
 
 func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *testing.T) {
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, role := range []uint8{1, 2, 16} {
 			t.Run(fmt.Sprintf("mode%d/role%d", mode, role), func(t *testing.T) {
 				client, peer := net.Pipe()
 				fixture := fixtureAuthData()
-				if mode == CRCMode {
-					fixture.secret = nil
+				if mode == messenger.CRCMode {
+					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGReplyV8: true}, fixture: fixture}
 				// MON already admits bit 58 for its own CRUSH policy. Requiring
@@ -173,17 +175,17 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 				}
 				done := make(chan error, 1)
 				go func() {
-					done <- handshakePeer(peer, fixture, handshakePeerConfig{
-						mode: uint32(mode), offeredMode: mode, peerRole: role, serverFlags: sessionFlagLossy,
-						serverSupported: featuresForRole(role) | replicatedPGReplyV8Features,
-						serverRequired:  RequiredFeatures | extra,
-						identFeatures: func(bits uint64) error {
+					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+						Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: role, ServerFlags: sessionFlagLossy,
+						ServerSupported: featuresForRole(role) | replicatedPGReplyV8Features,
+						ServerRequired:  messenger.RequiredFeatures | extra,
+						IdentFeatures: func(bits uint64) error {
 							if bits != featuresForRole(role) {
 								return errors.New("OSD feature selection escaped its daemon role")
 							}
 							return nil
 						},
-						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+						AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							if _, err := r.Read(); errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 								return nil
 							} else if err != nil {

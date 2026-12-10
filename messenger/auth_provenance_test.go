@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -59,13 +60,13 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 			auth := &observedFixtureAuth{fixtureAuth: fixtureAuthData()}
 			peerDone := make(chan error, 1)
 			go func() {
-				peerDone <- handshakePeer(peer, auth.fixtureAuth, handshakePeerConfig{mode: 2, peerRole: 16, serverID: 77, serverFlags: 1})
+				peerDone <- handshakePeer(peer, auth.fixtureAuth, messengertest.PeerConfig{Mode: 2, PeerRole: 16, ServerID: 77, ServerFlags: 1})
 			}()
 			var conn net.Conn = client
 			if mode != "complete" {
 				conn = &authWriteFaultConn{Conn: client, partial: mode == "partial"}
 			}
-			tr, err := Handshake(context.Background(), conn, ceph.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, time.Second)
+			tr, err := testHandshake(context.Background(), conn, ceph.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, time.Second)
 			if mode == "complete" {
 				if err != nil {
 					t.Fatal(err)
@@ -107,13 +108,13 @@ func TestAuthProvenanceCompletedWriteDoesNotImplyCanceledHandshakeAcceptance(t *
 	auth := &observedFixtureAuth{fixtureAuth: fixtureAuthData()}
 	peerDone := make(chan error, 1)
 	go func() {
-		peerDone <- handshakePeer(peer, auth.fixtureAuth, handshakePeerConfig{mode: 2, peerRole: 16, serverID: 77, serverFlags: 1})
+		peerDone <- handshakePeer(peer, auth.fixtureAuth, messengertest.PeerConfig{Mode: 2, PeerRole: 16, ServerID: 77, ServerFlags: 1})
 	}()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	returned := make(chan error, 1)
 	go func() {
-		_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, 30*time.Second)
+		_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, 30*time.Second)
 		returned <- err
 	}()
 	select {

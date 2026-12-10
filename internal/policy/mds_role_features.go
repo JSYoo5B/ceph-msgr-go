@@ -1,4 +1,6 @@
-package messenger
+package policy
+
+import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 // Feature masks of the MDS daemon role's MON, MGR and command sessions (part
 // 1 of the internal/mdsrole contract), its OSD sessions (part 3), its
@@ -39,7 +41,7 @@ const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<
 // MDSMonRequiredFeatures is what the MDS role requires of its MON: the stock
 // MDS's UID and PGID64, MDSENC for the MMDSMap form it decodes, and
 // MSG_ADDR2.
-const MDSMonRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<29
+const MDSMonRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<29
 
 // MDSMgrFeatures is what the MDS role advertises on its MGR session:
 //
@@ -57,7 +59,7 @@ const MDSMgrFeatures uint64 = Features | 1<<12 | 1<<21
 
 // MDSMgrRequiredFeatures is what the MDS role requires of its MGR, as the
 // stock default policy does: OSDREPLYMUX, and MSG_ADDR2.
-const MDSMgrRequiredFeatures uint64 = RequiredFeatures | 1<<12
+const MDSMgrRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<12
 
 // MDSCommandMgrFeatures and MDSCommandMgrRequiredFeatures are the masks the
 // MDS messenger sends a MGR peer (a lossy command session): the MGR
@@ -93,7 +95,7 @@ const MDSOSDFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<12
 // MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,
 // and MSG_ADDR2.
-const MDSOSDRequiredFeatures uint64 = RequiredFeatures | 1<<8 | 1<<9 | 1<<12
+const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<8 | 1<<9 | 1<<12
 
 // MDSPeerFeatures is what the MDS role advertises on its lossless sessions
 // with MDS peers (part 2), as connector and as acceptor. Beyond the base
@@ -117,7 +119,7 @@ const MDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<29
 // MDSPeerRequiredFeatures is what the MDS role requires of an MDS peer: the
 // stock MDS's UID, PGID64 and MDSENC for the MMDSMap form it decodes, and
 // MSG_ADDR2. Every Tentacle MDS has them.
-const MDSPeerRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<29
+const MDSPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<29
 
 // MDSClientFeatures is what the MDS role advertises in SERVER_IDENT to a
 // CLIENT peer (part 4, stateful_server). Beyond the base Features, each bit
@@ -139,7 +141,7 @@ const MDSPeerRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<29
 const MDSClientFeatures uint64 = Features | 1<<3 | 1<<29 | 1<<37
 
 // MDSClientRequiredFeatures is what the MDS role requires of a CLIENT peer.
-const MDSClientRequiredFeatures uint64 = RequiredFeatures
+const MDSClientRequiredFeatures uint64 = messenger.RequiredFeatures
 
 // MDSClientContentFeatures are bits whose only effect is on content the
 // consumer supplies, added to MDSClientFeatures when the consumer claims it

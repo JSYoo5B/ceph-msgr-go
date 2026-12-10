@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
@@ -129,17 +130,17 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal("authorizations", seen)
 	}
 	for _, id := range seen {
-		if id.Generation != 0 || id.Features&messenger.OSDClusterFeatures != messenger.OSDClusterFeatures && id.Features != 0 {
+		if id.Generation != 0 || id.Features&policy.OSDClusterFeatures != policy.OSDClusterFeatures && id.Features != 0 {
 			t.Fatal("authorized identity", id)
 		}
 	}
 	dialed, accepted := client.Identity(), server.Identity()
 	if !dialed.Dialed || dialed.PeerID != 3 || dialed.IdentityBound || dialed.Entity != "" || dialed.Generation != 1 ||
-		dialed.Features != messenger.OSDClusterFeatures || !slices.Equal(dialed.Addresses, p.serverAddress) {
+		dialed.Features != policy.OSDClusterFeatures || !slices.Equal(dialed.Addresses, p.serverAddress) {
 		t.Fatalf("dialed identity %+v", dialed)
 	}
 	if accepted.Dialed || accepted.PeerID != 7 || !accepted.IdentityBound || accepted.Entity != "osd.7" || accepted.SecretID != 5 ||
-		accepted.Generation != 1 || accepted.PeerRestarted || accepted.Features != messenger.OSDClusterFeatures ||
+		accepted.Generation != 1 || accepted.PeerRestarted || accepted.Features != policy.OSDClusterFeatures ||
 		!slices.Equal(accepted.Addresses, p.clientAddress) {
 		t.Fatalf("accepted identity %+v", accepted)
 	}

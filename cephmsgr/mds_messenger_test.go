@@ -264,12 +264,12 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 	dialed, accepted := client.Identity(), server.Identity()
 	if !dialed.Dialed || dialed.PeerName != MDSRankNone || dialed.Entity != "" || dialed.GlobalID != 0 || dialed.Generation != 1 ||
-		dialed.Features != messenger.MDSPeerFeatures || !slices.Equal(dialed.Addresses, p.aAddresses) {
+		dialed.Features != policy.MDSPeerFeatures || !slices.Equal(dialed.Addresses, p.aAddresses) {
 		t.Fatalf("dialed identity %+v", dialed)
 	}
 	if accepted.Dialed || accepted.PeerName != 1 || accepted.Entity != "mds.b" || accepted.GlobalID != 51 || accepted.SecretID != 5 ||
 		accepted.Caps.Text != "allow profile osd" || accepted.Generation != 1 || accepted.PeerRestarted ||
-		accepted.Features != messenger.MDSPeerFeatures || !slices.Equal(accepted.Addresses, p.bAddresses) {
+		accepted.Features != policy.MDSPeerFeatures || !slices.Equal(accepted.Addresses, p.bAddresses) {
 		t.Fatalf("accepted identity %+v", accepted)
 	}
 	// DialPeer returns the existing peer.
@@ -721,7 +721,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	nonce := c.Snapshot().AddressNonce
 	if id.Entity != "client.test" || id.GlobalID != 42 || id.SecretID != 5 || id.Generation != 1 || id.PeerRestarted ||
 		len(id.Addresses) != 1 || id.Addresses[0].Nonce != nonce ||
-		id.Features&messenger.MDSClientContentFeatures != messenger.MDSClientContentFeatures {
+		id.Features&policy.MDSClientContentFeatures != policy.MDSClientContentFeatures {
 		t.Fatalf("client identity %+v", id)
 	}
 	if seen := n.seenClients(); len(seen) != 1 || seen[0].Generation != 0 || seen[0].Entity != "client.test" || !seen[0].Remote.IsValid() {

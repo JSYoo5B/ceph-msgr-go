@@ -154,7 +154,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
-	tr, err := messenger.Handshake(context.Background(), conn, target, 1, 2, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(context.Background(), conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
-	_, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
+	_, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
 		t.Fatalf("wrong key: %v", err)
@@ -207,7 +207,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	// No Authorize hook: an authenticated client is refused.
 	right, _ := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	conn, _ = net.Dial("tcp", f.addr.Endpoint.String())
-	if _, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: right}, messenger.SecureMode, 1<<20, 5*time.Second); err == nil {
+	if _, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: right}, messenger.SecureMode, 1<<20, 5*time.Second); err == nil {
 		t.Fatal("unauthorized client admitted")
 	}
 	r, err = f.listener.WaitRefusal(ctx, r.Sequence)

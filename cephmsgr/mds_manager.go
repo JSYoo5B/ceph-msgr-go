@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -150,8 +151,8 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 	if err != nil {
 		return nil, err
 	}
-	self := m.role.identity(messenger.MDSMgrFeatures, messenger.MDSMgrRequiredFeatures)
-	transport, err := messenger.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, messenger.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	self := m.role.identity(policy.MDSMgrFeatures, policy.MDSMgrRequiredFeatures)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}

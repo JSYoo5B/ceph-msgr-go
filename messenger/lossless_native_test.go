@@ -28,8 +28,8 @@ func TestLosslessFramesMatchNativeAssembly(t *testing.T) {
 	peer := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
 	const supported, required = 0x3f01cfbffffdffff, 0x0401020002040000
 	const clientCookie, serverCookie = 0x1111222233334444, 0x5555666677778888
-	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Name: 7, Addresses: []ceph.Address{self}, Supported: MonPeerFeatures,
-		Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Name: 7, Addresses: []ceph.Address{self}, Supported: testPeerFeatures,
+		Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +78,8 @@ func TestLosslessFramesMatchNativeAssembly(t *testing.T) {
 		"reset_partial": {linkReady, 1, 0, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}},
 		"reconnect_ok":  {linkStandby, 1, 2, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}},
 	} {
-		reg, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{low}, Supported: MonPeerFeatures,
-			Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+		reg, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{low}, Supported: testPeerFeatures,
+			Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
 		if err != nil {
 			t.Fatal(err)
 		}

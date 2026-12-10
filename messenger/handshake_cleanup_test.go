@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -77,7 +78,7 @@ func TestHandshakeWaitsForCancellationCallbackCleanup(t *testing.T) {
 			t.Cleanup(cancel)
 			finished := make(chan error, 1)
 			go func() {
-				_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
+				_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
 				finished <- err
 			}()
 			await := func(ch <-chan struct{}) {
@@ -153,7 +154,7 @@ func (c *corruptedHelloCRCConn) Read(p []byte) (int, error) {
 func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 	for _, test := range []struct {
 		name            string
-		peer            handshakePeerConfig
+		peer            messengertest.PeerConfig
 		want            error
 		wantText        string
 		authCause       error
@@ -163,16 +164,16 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 		expectedID      uint64
 		peerReadFailure bool
 	}{
-		{name: "malformed HELLO", peer: handshakePeerConfig{mode: 2, malformedTag: transport.Hello}, want: message.ErrFrame},
+		{name: "malformed HELLO", peer: messengertest.PeerConfig{Mode: 2, MalformedTag: transport.Hello}, want: message.ErrFrame},
 		{name: "explicit auth rejection", authRejection: true},
-		{name: "tampered transcript", peer: handshakePeerConfig{mode: 2, badSignature: true}, want: transport.ErrAuthentication},
-		{name: "different connection mode", peer: handshakePeerConfig{mode: 1}, wantText: "server selected connection mode 1, requested 2"},
-		{name: "wrong role", peer: handshakePeerConfig{mode: 2, peerRole: 16}, wantText: "unexpected daemon role", peerReadFailure: true},
-		{name: "wrong daemon ID", peer: handshakePeerConfig{mode: 2, serverFlags: 1}, expectedID: 99, wantText: "unexpected daemon ID", peerReadFailure: true},
-		{name: "unsupported policy", peer: handshakePeerConfig{mode: 2}, want: transport.ErrFeatures, peerReadFailure: true},
-		{name: "corrupt CRC", peer: handshakePeerConfig{mode: 2}, corruptCRC: true, want: transport.ErrCRC, peerReadFailure: true},
-		{name: "exhausted nonce", peer: handshakePeerConfig{mode: 2}, exhaustNonce: true, want: transport.ErrNonce, peerReadFailure: true},
-		{name: "wrapped refusal with pipe error", peer: handshakePeerConfig{mode: 2, authMore: true}, authCause: fmt.Errorf("challenge refused: %w", errors.Join(message.ErrFrame, io.ErrClosedPipe)), want: message.ErrFrame},
+		{name: "tampered transcript", peer: messengertest.PeerConfig{Mode: 2, BadSignature: true}, want: transport.ErrAuthentication},
+		{name: "different connection mode", peer: messengertest.PeerConfig{Mode: 1}, wantText: "server selected connection mode 1, requested 2"},
+		{name: "wrong role", peer: messengertest.PeerConfig{Mode: 2, PeerRole: 16}, wantText: "unexpected daemon role", peerReadFailure: true},
+		{name: "wrong daemon ID", peer: messengertest.PeerConfig{Mode: 2, ServerFlags: 1}, expectedID: 99, wantText: "unexpected daemon ID", peerReadFailure: true},
+		{name: "unsupported policy", peer: messengertest.PeerConfig{Mode: 2}, want: transport.ErrFeatures, peerReadFailure: true},
+		{name: "corrupt CRC", peer: messengertest.PeerConfig{Mode: 2}, corruptCRC: true, want: transport.ErrCRC, peerReadFailure: true},
+		{name: "exhausted nonce", peer: messengertest.PeerConfig{Mode: 2}, exhaustNonce: true, want: transport.ErrNonce, peerReadFailure: true},
+		{name: "wrapped refusal with pipe error", peer: messengertest.PeerConfig{Mode: 2, AuthMore: true}, authCause: fmt.Errorf("challenge refused: %w", errors.Join(message.ErrFrame, io.ErrClosedPipe)), want: message.ErrFrame},
 	} {
 		for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 			t.Run(test.name+"/"+cause.Error(), func(t *testing.T) {
@@ -193,7 +194,7 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 				if test.exhaustNonce {
 					for _, start := range []int{20, 32} {
 						for i := start; i < start+8; i++ {
-							auth.secret[i] = 0xff
+							auth.Secret[i] = 0xff
 						}
 					}
 				}
@@ -205,7 +206,7 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 				}
 				finished := make(chan error, 1)
 				go func() {
-					_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, test.expectedID, method, SecureMode, 4096, 30*time.Second)
+					_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, test.expectedID, method, SecureMode, 4096, 30*time.Second)
 					finished <- err
 				}()
 				select {
@@ -275,7 +276,7 @@ func TestHandshakeTransportFailureMapsContextDuringCleanup(t *testing.T) {
 			t.Cleanup(func() { finish(); held.Close() })
 			finished := make(chan error, 1)
 			go func() {
-				_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, 30*time.Second)
+				_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, 30*time.Second)
 				finished <- err
 			}()
 			select {
@@ -322,12 +323,12 @@ func TestHandshakeSuccessfulSetupCanceledBeforePublication(t *testing.T) {
 	t.Cleanup(func() { finish(); client.Close(); peer.Close() })
 	auth := fixtureAuthData()
 	peerDone := make(chan error, 1)
-	go func() { peerDone <- handshakePeer(peer, auth, handshakePeerConfig{mode: 2, serverFlags: 1}) }()
+	go func() { peerDone <- handshakePeer(peer, auth, messengertest.PeerConfig{Mode: 2, ServerFlags: 1}) }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, 0, auth, SecureMode, 4096, 30*time.Second)
+		_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, 0, auth, SecureMode, 4096, 30*time.Second)
 		finished <- err
 	}()
 	select {

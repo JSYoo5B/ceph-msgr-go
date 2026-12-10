@@ -289,7 +289,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	addresses := options.Addresses
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: uint64(o.id), Addresses: addresses,
-		Supported: messenger.OSDClusterFeatures, Required: messenger.OSDClusterRequiredFeatures, Mode: mode,
+		Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures, Mode: mode,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: o.clusterAuthenticator, Dial: c.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
@@ -304,7 +304,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
-		Peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDClusterFeatures, Required: messenger.OSDClusterRequiredFeatures}},
+		Peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures}},
 		Mode:  mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
@@ -322,7 +322,7 @@ func (o *OSDDaemon) clusterAuthenticator() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return messenger.OSDRoleAuth{Authorizer: a}, nil
+	return policy.OSDRoleAuth{Authorizer: a}, nil
 }
 
 func (c *OSDCluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {

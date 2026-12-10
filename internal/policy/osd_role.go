@@ -1,8 +1,9 @@
-package messenger
+package policy
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSDRoleAuth presents an OSD-role service authorizer on a lossless cluster
@@ -15,9 +16,10 @@ type OSDRoleAuth struct {
 }
 
 func (a OSDRoleAuth) entityType() uint8             { return uint8(ceph.EntityTypeOSD) }
+func (a OSDRoleAuth) Method() uint32                { return ceph.AuthMethodCephX }
 func (a OSDRoleAuth) Initial() ([]byte, error)      { return a.Authorizer.Payload(nil) }
 func (a OSDRoleAuth) More(p []byte) ([]byte, error) { return a.Authorizer.Payload(p) }
-func (a OSDRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (cephx.Key, []byte, error) {
+func (a OSDRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
 	return a.Authorizer.Key(), secret, err
 }

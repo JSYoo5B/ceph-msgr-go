@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -50,7 +51,7 @@ func (p *monPingPeer) serve() {
 			return raw
 		}
 		out := namedTestAddresses([]ceph.Address{namedTestAddressB()})
-		for _, value := range []uint64{1, 1, messenger.Features, messenger.RequiredFeatures, 1, 0} {
+		for _, value := range []uint64{1, 1, policy.Features, messenger.RequiredFeatures, 1, 0} {
 			out = binary.LittleEndian.AppendUint64(out, value)
 		}
 		return out

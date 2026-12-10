@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"sync/atomic"
@@ -150,9 +151,9 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	if err != nil {
 		return nil, err
 	}
-	self := m.role.identity(messenger.MDSOSDFeatures, messenger.MDSOSDRequiredFeatures)
+	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := messenger.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), messenger.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}

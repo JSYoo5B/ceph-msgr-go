@@ -118,7 +118,7 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 func TestLosslessServerOnlyDecisions(t *testing.T) {
 	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
-	config := LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{low}, Supported: Features,
+	config := LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{low}, Supported: testFeatures,
 		Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, ServerOnly: true}
 	// Validation: a server-only registry neither dials nor drops the reset
 	// check, and has one decoder.
@@ -197,7 +197,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	other := high
 	other.Nonce = 78
 	r, err := NewLossless(LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}},
-		Supported: Features, Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16,
+		Supported: testFeatures, Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16,
 		ServerOnly: true, SameEntity: true})
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	}
 	sendAcked(t, la, ping(1))
 	m := next(t, lb)
-	if m.Decoded != MonPeerFeatures || m.Identity.Generation != 1 || ticketOf(m.Identity.Auth).EntityType != uint32(ceph.EntityTypeMon) || len(seen) != 1 || seen[0].Features != MonPeerFeatures {
+	if m.Decoded != testPeerFeatures || m.Identity.Generation != 1 || ticketOf(m.Identity.Auth).EntityType != uint32(ceph.EntityTypeMon) || len(seen) != 1 || seen[0].Features != testPeerFeatures {
 		t.Fatalf("session decoder %+v %+v", m, seen)
 	}
 	if _, err := la.Send(context.Background(), 1, ping(0xff)); err != nil {

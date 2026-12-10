@@ -1,18 +1,18 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 // These synthetic peers exercise negotiated wire policy and authenticated
@@ -26,7 +26,7 @@ type replicatedPGV8HandshakeAuth struct {
 
 func (a replicatedPGV8HandshakeAuth) Initial() ([]byte, error)      { return a.fixture.Initial() }
 func (a replicatedPGV8HandshakeAuth) More(p []byte) ([]byte, error) { return a.fixture.More(p) }
-func (a replicatedPGV8HandshakeAuth) Done(id uint64, p []byte, secret bool) (cephx.Key, []byte, error) {
+func (a replicatedPGV8HandshakeAuth) Done(id uint64, p []byte, secret bool) (messenger.SessionKey, []byte, error) {
 	return a.fixture.Done(id, p, secret)
 }
 
@@ -40,9 +40,9 @@ func TestReplicatedPGV8HandshakeFeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 	}
 	for _, role := range []uint8{1, 16, 4} {
 		for _, enabled := range []bool{false, true} {
-			for _, auth := range []Authenticator{ServiceAuth{ReplicatedPGV8: enabled}, &ServiceAuth{ReplicatedPGV8: enabled}} {
+			for _, auth := range []messenger.Authenticator{ServiceAuth{ReplicatedPGV8: enabled}, &ServiceAuth{ReplicatedPGV8: enabled}} {
 				supported, required := handshakeFeatures(role, auth)
-				wantSupported, wantRequired := featuresForRole(role), RequiredFeatures
+				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 				if role == 4 && enabled {
 					wantSupported |= profile
 					wantRequired |= profile
@@ -61,23 +61,23 @@ func TestReplicatedPGV8HandshakeFeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplication(t *testing.T) {
 	const profile = uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57)
 	full := Features | profile
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, missing := range []uint{8, 9, 21, 30, 56, 57} {
 			t.Run(fmt.Sprintf("mode%d/missing%d", mode, missing), func(t *testing.T) {
 				client, peer := net.Pipe()
 				fixture := fixtureAuthData()
-				if mode == CRCMode {
-					fixture.secret = nil
+				if mode == messenger.CRCMode {
+					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGV8: true}, fixture: fixture}
 				done := make(chan error, 1)
 				advertised := make(chan uint64, 1)
 				go func() {
-					done <- handshakePeer(peer, fixture, handshakePeerConfig{
-						mode: uint32(mode), offeredMode: mode, peerRole: 4, serverFlags: 1,
-						serverSupported: full &^ (uint64(1) << missing), serverRequired: RequiredFeatures,
-						identFeatures: func(bits uint64) error { advertised <- bits; return nil },
-						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+						Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: 1,
+						ServerSupported: full &^ (uint64(1) << missing), ServerRequired: messenger.RequiredFeatures,
+						IdentFeatures: func(bits uint64) error { advertised <- bits; return nil },
+						AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							frame, err := r.Read()
 							if err == nil {
 								return fmt.Errorf("missing profile bit%d permitted application/control frame%d", missing, frame.Tag)
@@ -112,27 +112,27 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 
 func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *testing.T) {
 	const profile = uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57)
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
-		for _, peerRequired := range []uint64{RequiredFeatures | profile, RequiredFeatures | 1<<58, RequiredFeatures | 1<<49, RequiredFeatures | 1<<18} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
+		for _, peerRequired := range []uint64{messenger.RequiredFeatures | profile, messenger.RequiredFeatures | 1<<58, messenger.RequiredFeatures | 1<<49, messenger.RequiredFeatures | 1<<18} {
 			t.Run(fmt.Sprintf("mode%d/required%x", mode, peerRequired), func(t *testing.T) {
 				client, peer := net.Pipe()
 				fixture := fixtureAuthData()
-				if mode == CRCMode {
-					fixture.secret = nil
+				if mode == messenger.CRCMode {
+					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGV8: true}, fixture: fixture}
 				done := make(chan error, 1)
 				go func() {
-					done <- handshakePeer(peer, fixture, handshakePeerConfig{
-						mode: uint32(mode), offeredMode: mode, peerRole: 4, serverFlags: 1,
-						serverSupported: Features | profile | 1<<58 | 1<<49 | 1<<18, serverRequired: peerRequired,
-						identFeatures: func(bits uint64) error {
+					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
+						Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: 1,
+						ServerSupported: Features | profile | 1<<58 | 1<<49 | 1<<18, ServerRequired: peerRequired,
+						IdentFeatures: func(bits uint64) error {
 							if bits != Features|profile|crushV2AdmissionFeature {
 								return errors.New("OSD profile advertised uncontrolled features")
 							}
 							return nil
 						},
-						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+						AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							_, err := r.Read()
 							if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 								return nil
@@ -145,7 +145,7 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 					})
 				}()
 				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
-				if peerRequired == RequiredFeatures|profile {
+				if peerRequired == messenger.RequiredFeatures|profile {
 					if err != nil || peerTransport == nil {
 						t.Fatal("fixed profile failed negotiation", err)
 					}
@@ -173,11 +173,11 @@ func TestReplicatedPGV8HandshakeDoesNotDowngradeSecureMode(t *testing.T) {
 	auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGV8: true}, fixture: fixture}
 	done := make(chan error, 1)
 	go func() {
-		done <- handshakePeer(peer, fixture, handshakePeerConfig{mode: 1, offeredMode: SecureMode, peerRole: 4, serverFlags: 1,
-			identFeatures: func(uint64) error { return errors.New("security mismatch reached feature identification") },
+		done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: 1, OfferedMode: uint32(messenger.SecureMode), PeerRole: 4, ServerFlags: 1,
+			IdentFeatures: func(uint64) error { return errors.New("security mismatch reached feature identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
 	if transport != nil {
 		transport.Conn.Close()
 		t.Fatal("secure profile silently downgraded")

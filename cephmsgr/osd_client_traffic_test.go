@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -37,7 +37,7 @@ func publicTrafficSession(t *testing.T, supported uint64) (*testOSD, *OSDPeerSes
 
 // allFeatures is a Tentacle peer's CEPH_FEATURES_ALL as far as this test
 // needs: every bit the public mask offers.
-const allFeatures = messenger.OSDPublicFeatures | 1<<35
+const allFeatures = policy.OSDPublicFeatures | 1<<35
 
 func testRequest(t *testing.T, features uint64, transaction uint64) message.Message {
 	t.Helper()
@@ -55,7 +55,7 @@ func testRequest(t *testing.T, features uint64, transaction uint64) message.Mess
 func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	client, server := publicTrafficSession(t, allFeatures)
 	id := server.Identity()
-	if id.Features&messenger.OSDPublicFeatures != messenger.OSDPublicFeatures {
+	if id.Features&policy.OSDPublicFeatures != policy.OSDPublicFeatures {
 		t.Fatalf("negotiated %#x lacks part of the public mask", id.Features)
 	}
 	client.message(t, testRequest(t, id.Features, 0x1122))

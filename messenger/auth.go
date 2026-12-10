@@ -18,6 +18,20 @@ type SessionKey interface {
 	Signature(transcript []byte) []byte
 }
 
+// Authenticator authenticates one connecting side. Method is the
+// authentication method offered in AUTH_REQUEST, with Initial's payload;
+// More answers each AUTH_REPLY_MORE payload with an AUTH_REQUEST_MORE
+// payload; Done consumes the AUTH_DONE global ID and payload and returns
+// the session key and the connection secret, which requireSecret (secure
+// mode) requires to hold at least 40 bytes. An Authenticator belongs to one
+// handshake.
+type Authenticator interface {
+	Method() uint32
+	Initial() ([]byte, error)
+	More(payload []byte) ([]byte, error)
+	Done(globalID uint64, payload []byte, requireSecret bool) (SessionKey, []byte, error)
+}
+
 // Verifier authenticates one accepted connection. Method is the
 // authentication method it serves: an AUTH_REQUEST naming another method is
 // refused with AUTH_BAD_METHOD. Verify consumes the AUTH_REQUEST payload and

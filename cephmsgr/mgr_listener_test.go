@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -379,7 +379,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		id := peer.Identity()
 		if id.Generation != 1 || id.Entity != "osd.2" || id.GlobalID != 777 || id.SecretID != 6 || id.MgrGlobalID != 4242 ||
 			id.PeerID != 2 || id.Caps != (MgrPeerCaps{Text: "allow profile osd"}) || id.ConnectionMode != mode ||
-			id.Features != messenger.MgrOSDPeerFeatures || len(id.Addresses) != 1 || id.Remote.Addr() != netip.MustParseAddr("127.0.0.1") {
+			id.Features != policy.MgrOSDPeerFeatures || len(id.Addresses) != 1 || id.Remote.Addr() != netip.MustParseAddr("127.0.0.1") {
 			t.Fatalf("identity %+v", id)
 		}
 		mu.Lock()

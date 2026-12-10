@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -16,7 +17,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The MDS role's OSD sessions (part 3) against a synthetic OSD: the identity
@@ -38,7 +38,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	var ident fakeClientIdent
-	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeOSD), ClientID: 50, ID: osdID, ServerFeatures: messenger.MDSOSDFeatures,
+	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeOSD), ClientID: 50, ID: osdID, ServerFeatures: policy.MDSOSDFeatures,
 		HelloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
 		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
 		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
@@ -120,11 +120,11 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	fake.mu.Lock()
 	hello, idents := append([]uint8(nil), fake.hello...), append([]fakeClientIdent(nil), fake.idents...)
 	fake.mu.Unlock()
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 1, supported: messenger.MDSOSDFeatures, required: messenger.MDSOSDRequiredFeatures}
+	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 1, supported: policy.MDSOSDFeatures, required: policy.MDSOSDRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("OSD session identity %v %+v", hello, idents)
 	}
-	if s.MessengerName() != 1 || s.Generation() != 1 || s.Features() != messenger.MDSOSDFeatures || s.Target().ID != 3 {
+	if s.MessengerName() != 1 || s.Generation() != 1 || s.Features() != policy.MDSOSDFeatures || s.Target().ID != 3 {
 		t.Fatal("session", s.MessengerName(), s.Generation(), s.Features(), s.Target())
 	}
 	// A later name change does not rename the open session.

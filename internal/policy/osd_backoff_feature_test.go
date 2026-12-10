@@ -1,11 +1,13 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"testing"
@@ -23,15 +25,15 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 	done := make(chan error, 1)
 	advertised := make(chan uint64, 1)
 	go func() {
-		done <- handshakePeer(peer, auth, handshakePeerConfig{
-			mode: 2, peerRole: 4, serverFlags: 1,
-			serverSupported: Features | 1<<8 | 1<<9 | backoffMask,
-			serverRequired:  RequiredFeatures | backoffMask,
-			identFeatures: func(bits uint64) error {
+		done <- handshakePeer(peer, auth, messengertest.PeerConfig{
+			Mode: 2, PeerRole: 4, ServerFlags: 1,
+			ServerSupported: Features | 1<<8 | 1<<9 | backoffMask,
+			ServerRequired:  messenger.RequiredFeatures | backoffMask,
+			IdentFeatures: func(bits uint64) error {
 				advertised <- bits
 				return nil
 			},
-			afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+			AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 				f, err := r.Read()
 				if err == nil {
 					return fmt.Errorf("client sent frame %d after unsupported OSD feature requirement", f.Tag)
@@ -45,7 +47,7 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
+	tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
 	if tr != nil {
 		tr.Conn.Close()
 		t.Fatal("unsupported backoff feature produced a usable OSD transport")

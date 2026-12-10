@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
@@ -108,7 +109,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 		t.Fatal("Authorize saw", seen)
 	}
 	sid, supported, required, flags := serverIdentFeatures(t, client.server)
-	if sid != 3 || supported != messenger.OSDPublicFeatures || required != messenger.RequiredFeatures || flags != 1 {
+	if sid != 3 || supported != policy.OSDPublicFeatures || required != messenger.RequiredFeatures || flags != 1 {
 		t.Fatalf("SERVER_IDENT id %d supported %#x required %#x flags %d", sid, supported, required, flags)
 	}
 	if id.Features&(1<<12) == 0 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -37,8 +38,8 @@ func decodeReconnect(f transport.Frame) (reconnectFields, error) {
 }
 
 func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
-	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: Features, GlobalID: 42}
-	nativeWait := nativeWaitFrame(t)
+	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: testFeatures, GlobalID: 42}
+	nativeWait := messengertest.NativeWaitFrame(t)
 	for name, tc := range map[string]struct {
 		answers []func(reconnectFields) (transport.Tag, []byte)
 		check   func(*testing.T, []reconnectFields)
@@ -87,7 +88,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			t.Cleanup(func() { client.Close(); peer.Close() })
 			cfg := freshMDSPeerDefaults()
 			var seen []reconnectFields
-			cfg.reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
+			cfg.Reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
 				for i, answer := range tc.answers {
 					if i > 0 {
 						var err error
@@ -112,7 +113,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() { done <- freshMDSPeer(peer, fixture, SecureMode, cfg) }()
-			tr, err := HandshakeResumeCephFS(context.Background(), client, ceph.Address{Type: 2}, 0, mixedFreshMDSAuth{auth}, SecureMode, 4096, time.Second, state)
+			tr, err := testResume(context.Background(), client, ceph.Address{Type: 2}, auth, SecureMode, 4096, time.Second, state)
 			if tc.err != nil {
 				if !errors.Is(err, tc.err) {
 					t.Fatal("resume error", err)
@@ -129,7 +130,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.check(t, seen)
-			if tr.PeerSequence != tc.peer || tr.Resume.ConnectSeq != 6 || tr.Resume.GlobalSeq != 501 || tr.GlobalID != 42 || tr.Features != Features {
+			if tr.PeerSequence != tc.peer || tr.Resume.ConnectSeq != 6 || tr.Resume.GlobalSeq != 501 || tr.GlobalID != 42 || tr.Features != testFeatures {
 				t.Fatal("resumed transport", tr.PeerSequence, tr.Resume)
 			}
 			// The peer's RETRY_GLOBAL moved the client instance, not only
@@ -139,14 +140,14 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			}
 		})
 	}
-	if _, err := HandshakeResumeCephFS(context.Background(), &net.TCPConn{}, ceph.Address{}, 0, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil {
+	if _, err := testResume(context.Background(), &net.TCPConn{}, ceph.Address{}, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil {
 		t.Fatal("incomplete resume state accepted")
 	}
 	// A state without the identifying instance could not advance its
 	// sequence, so it is refused before any frame.
 	client, server := net.Pipe()
 	defer server.Close()
-	if _, err := HandshakeResumeCephFS(context.Background(), client, ceph.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, state); err == nil {
+	if _, err := testResume(context.Background(), client, ceph.Address{Type: 2}, nil, SecureMode, 4096, time.Second, state); err == nil {
 		t.Fatal("resume state without a client instance accepted")
 	}
 }

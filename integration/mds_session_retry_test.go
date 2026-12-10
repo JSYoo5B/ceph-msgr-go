@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -145,9 +146,9 @@ func mdsRetryVerdict(log handshakeLog, fresh uint64, attempts []mdsRetryAttempt)
 
 // TestCephMDSSessionRetryIntegration provokes, from a stock MDS of the pinned
 // release, the two resume answers it gives a client deterministically and
-// requires the internal stateful handshake (messenger.HandshakeResumeCephFS)
+// requires the internal stateful handshake (policy.HandshakeResumeCephFS)
 // to follow each to SESSION_RECONNECT_OK and an acknowledged keepalive.
-// One client instance identifies afresh (messenger.HandshakeFreshCephFS),
+// One client instance identifies afresh (policy.HandshakeFreshCephFS),
 // closes the connection and resumes twice, so the MDS's existing connection
 // holds connect sequence 2. A resume from the first, stale state sends
 // connect sequence 1: the MDS answers SESSION_RETRY with its 2 and the
@@ -230,7 +231,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON", err)
 	}
-	mon, err := messenger.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, messenger.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := policy.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, policy.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
 	if err != nil {
 		t.Fatal("authenticate dedicated identity with MON", err)
 	}
@@ -239,7 +240,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("obtain MDS service ticket", err)
 	}
-	mdsAuth := messenger.ServiceAuth{Authorizer: authorizer}
+	mdsAuth := policy.ServiceAuth{Authorizer: authorizer}
 
 	// The window is restored even when the test fails, before the fixture
 	// may hand the MDS to a later test.
@@ -271,7 +272,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(label, "dial the owned MDS", err)
 		}
-		tr, err := messenger.HandshakeFreshCephFS(ctx, conn, target, oracle.MDS.Rank, mdsAuth, mode, mdsFreshLimit, 10*time.Second, instance)
+		tr, err := policy.HandshakeFreshCephFS(ctx, conn, target, oracle.MDS.Rank, mdsAuth, mode, mdsFreshLimit, 10*time.Second, instance)
 		if err != nil {
 			t.Fatal(label, "fresh stateful MDS identification", err)
 		}
@@ -287,7 +288,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(label, "dial the owned MDS", err)
 		}
-		tr, err := messenger.HandshakeResumeCephFS(ctx, conn, target, oracle.MDS.Rank, mdsAuth, mode, mdsFreshLimit, 10*time.Second, state)
+		tr, err := policy.HandshakeResumeCephFS(ctx, conn, target, oracle.MDS.Rank, mdsAuth, mode, mdsFreshLimit, 10*time.Second, state)
 		if err != nil {
 			t.Fatal(label, "resume the stateful MDS session", err)
 		}

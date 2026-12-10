@@ -38,7 +38,7 @@ func newAcceptFixture(t *testing.T, kind uint16, mode ConnectionMode) *acceptFix
 	f := &acceptFixture{ServiceTicket: messengertest.NewServiceTicket(t, kind), t: t}
 	f.address = ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
 	f.policy = AcceptPolicy{
-		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Peers: map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, MgrOSDPeerRequiredFeatures}}, Mode: mode,
+		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Peers: map[uint8]AcceptPeerFeatures{4: {testMgrOSDFeatures, testMgrOSDRequiredFeatures}}, Mode: mode,
 		Verifier: serviceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: bindTicket, HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
 		Authorize: func(context.Context, AcceptedPeer) error { return nil },
@@ -46,14 +46,13 @@ func newAcceptFixture(t *testing.T, kind uint16, mode ConnectionMode) *acceptFix
 	return f
 }
 
-// osdPeerAuth presents the fixture's peer entity type (an OSD unless set)
-// in HELLO.
-type osdPeerAuth struct {
-	ServiceAuth
-	peerType uint8
-}
-
-func (a osdPeerAuth) entityType() uint8 { return a.peerType }
+// The MGR acceptor's masks toward an OSD peer (internal/policy
+// testMgrOSDFeatures and testMgrOSDRequiredFeatures): SERVER_LUMINOUS
+// (21) is required.
+const (
+	testMgrOSDFeatures         = testFeatures | 1<<0 | 1<<9 | 1<<13 | 1<<21
+	testMgrOSDRequiredFeatures = 1<<21 | RequiredFeatures
+)
 
 type osdIdent struct {
 	addresses             []ceph.Address
@@ -68,7 +67,7 @@ type osdIdent struct {
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, transport.Frame, error) {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
-	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.Authorizer()}, f.Entity()}, mode, 1<<20, 0)
+	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, cephxAuth{f.Authorizer()}, mode, 1<<20, f.Entity())
 	if err != nil {
 		return nil, transport.Frame{}, err
 	}
@@ -136,7 +135,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			f := newAcceptFixture(t, kind, mode)
 			client, server := messengertest.TCPPair(t)
 			done := f.accept(server)
-			channel, reply, err := f.osdPeer(client, mode, osdIdent{id: 3, supported: MgrOSDPeerFeatures | 1<<40})
+			channel, reply, err := f.osdPeer(client, mode, osdIdent{id: 3, supported: testMgrOSDFeatures | 1<<40})
 			if err != nil || reply.Tag != transport.ServerIdent {
 				t.Fatalf("%d/%d: server ident %v %v", kind, mode, reply.Tag, err)
 			}
@@ -148,13 +147,13 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			addresses := ceph.DecodeAddresses(d)
 			gid, gseq, supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()
 			if d.Done() != nil || len(addresses) != 1 || addresses[0] != f.address || gid != 9001 || gseq != 1 ||
-				supported != MgrOSDPeerFeatures || required != 0x0800000000200000 || flags != 1 || cookie != 0 {
+				supported != testMgrOSDFeatures || required != 0x0800000000200000 || flags != 1 || cookie != 0 {
 				t.Fatalf("server ident %v %d %d %#x %#x %d %d", addresses, gid, gseq, supported, required, flags, cookie)
 			}
 			p := result.peer
 			if p.PeerType != 4 || ticketOf(p.Auth).EntityID != "3" || ticketOf(p.Auth).GlobalID != 4242 || ticketOf(p.Auth).SecretID != 7 ||
-				p.PeerID != 3 || p.PeerGlobalSeq != 11 || p.ServerGlobalSeq != 1 || p.Features != MgrOSDPeerFeatures ||
-				p.Mode != mode || p.Target != f.address || result.transport.GlobalID != 4242 || result.transport.Features != MgrOSDPeerFeatures {
+				p.PeerID != 3 || p.PeerGlobalSeq != 11 || p.ServerGlobalSeq != 1 || p.Features != testMgrOSDFeatures ||
+				p.Mode != mode || p.Target != f.address || result.transport.GlobalID != 4242 || result.transport.Features != testMgrOSDFeatures {
 				t.Fatalf("accepted peer %+v", p)
 			}
 			if channel.globalID != 4242 {
@@ -404,10 +403,10 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 		"addresses": func(p *AcceptPolicy) { p.Addresses = nil },
 		"verifier":  func(p *AcceptPolicy) { p.Verifier = nil },
 		"authorize": func(p *AcceptPolicy) { p.Authorize = nil },
-		"required":  func(p *AcceptPolicy) { p.Peers = map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, 1 << 21}} },
+		"required":  func(p *AcceptPolicy) { p.Peers = map[uint8]AcceptPeerFeatures{4: {testMgrOSDFeatures, 1 << 21}} },
 		"peers":     func(p *AcceptPolicy) { p.Peers = nil },
 		"supported": func(p *AcceptPolicy) {
-			p.Peers = map[uint8]AcceptPeerFeatures{4: {Features, MgrOSDPeerRequiredFeatures}}
+			p.Peers = map[uint8]AcceptPeerFeatures{4: {testFeatures, testMgrOSDRequiredFeatures}}
 		},
 	} {
 		policy := f.policy

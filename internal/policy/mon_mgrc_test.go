@@ -1,4 +1,4 @@
-package messenger
+package policy
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
 	"time"
@@ -23,26 +24,26 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 	for _, lossy := range []bool{true, false} {
 		client, server := messengertest.TCPPair(t)
 		target := ceph.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}
-		policy := AcceptPolicy{
+		policy := messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
-			Peers:          map[uint8]AcceptPeerFeatures{1: {MgrClientPeerFeatures, RequiredFeatures | 1 | 1<<9}},
-			Mode:           SecureMode,
-			Verifier:       serviceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 }),
+			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
+			Mode:           messenger.SecureMode,
+			Verifier:       ServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 }),
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
-			Authorize: func(context.Context, AcceptedPeer) error { return nil },
-			CheckIdentity: func(p AcceptedPeer) error {
-				if ticketOf(p.Auth).EntityType != uint32(ceph.EntityTypeMon) || ticketOf(p.Auth).EntityID != "" || ticketOf(p.Auth).GlobalID != 0 {
-					return ErrPeerIdentity
+			Authorize: func(context.Context, messenger.AcceptedPeer) error { return nil },
+			CheckIdentity: func(p messenger.AcceptedPeer) error {
+				if PeerTicket(p.Auth).EntityType != uint32(ceph.EntityTypeMon) || PeerTicket(p.Auth).EntityID != "" || PeerTicket(p.Auth).GlobalID != 0 {
+					return messenger.ErrPeerIdentity
 				}
 				return nil
 			},
 		}
-		var lossless *Lossless
+		var lossless *messenger.Lossless
 		if !lossy {
 			// A stateful (lossless) MGR answer: flags 0 and a server cookie.
 			var err error
-			lossless, err = NewLossless(LosslessConfig{Self: 0x10, PeerType: 1, Addresses: []ceph.Address{target}, Supported: MgrClientPeerFeatures,
-				Required: RequiredFeatures, Mode: SecureMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 20})
+			lossless, err = messenger.NewLossless(messenger.LosslessConfig{Self: 0x10, PeerType: 1, Addresses: []ceph.Address{target}, Supported: MgrClientPeerFeatures,
+				Required: messenger.RequiredFeatures, Mode: messenger.SecureMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,18 +52,18 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		}
 		done := make(chan acceptResult, 1)
 		go func() {
-			tr, peer, err := Accept(context.Background(), server, policy, 3*time.Second)
+			tr, peer, err := messenger.Accept(context.Background(), server, policy, 3*time.Second)
 			done <- acceptResult{tr, peer, err}
 		}()
 		authorizer, err := cephx.NewMonMgrAuthorizer(12, mgrSecret, cephx.AuthorizerTicket{Caps: "allow *", TTL: time.Hour})
 		if err != nil {
 			t.Fatal(err)
 		}
-		instance, err := NewInstance()
+		instance, err := messenger.NewInstance()
 		if err != nil {
 			t.Fatal(err)
 		}
-		tr, err := HandshakeMonMgrc(context.Background(), client, target, 4100, MonRoleAuth{Authorizer: authorizer, Rank: 2}, SecureMode, 1<<20, 3*time.Second, instance)
+		tr, err := HandshakeMonMgrc(context.Background(), client, target, 4100, MonRoleAuth{Authorizer: authorizer, Rank: 2}, messenger.SecureMode, 1<<20, 3*time.Second, instance)
 		result := <-done
 		if !lossy {
 			if !errors.Is(err, transport.ErrFeatures) {
@@ -74,7 +75,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 			t.Fatalf("mon-mgrc: %v / %v", err, result.err)
 		}
 		p := result.peer
-		if p.PeerID != 2 || p.PeerFlags != 0 || p.PeerCookie == 0 || p.PeerSupported != MonMgrcFeatures || ticketOf(p.Auth).Caps != "allow *" {
+		if p.PeerID != 2 || p.PeerFlags != 0 || p.PeerCookie == 0 || p.PeerSupported != MonMgrcFeatures || PeerTicket(p.Auth).Caps != "allow *" {
 			t.Fatalf("CLIENT_IDENT %+v", p)
 		}
 		if tr.Features != MonMgrcFeatures&MgrClientPeerFeatures {

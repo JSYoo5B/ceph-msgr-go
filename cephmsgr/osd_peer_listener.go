@@ -198,7 +198,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	var peers map[uint8]messenger.AcceptPeerFeatures
 	switch options.Messenger {
 	case OSDMessengerPublic:
-		offer := messenger.AcceptPeerFeatures{Supported: messenger.OSDPublicFeatures, Required: messenger.RequiredFeatures}
+		offer := messenger.AcceptPeerFeatures{Supported: policy.OSDPublicFeatures, Required: messenger.RequiredFeatures}
 		peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
 	case OSDMessengerCluster:
 		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use OSDDaemon.Cluster"))

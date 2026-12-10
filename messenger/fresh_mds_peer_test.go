@@ -1,330 +1,111 @@
 package messenger
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"encoding/base64"
+	"context"
 	"errors"
-	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"io"
 	"net"
-	"net/netip"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 )
 
-// Source-derived synthetic service peer, not a native MDS oracle. In addition
-// to the Messenger transcript it opens actual ServiceAuth proof ciphertext and
-// checks service 0x02, identity, ticket and the authorizer-v2 challenge response.
-// It sends no application message.
-type freshMDSPeerConfig struct {
-	role                          uint8
-	rank, flags, cookie           uint64
-	supported, required           uint64
-	selected                      ConnectionMode
-	addresses                     func(ceph.Address) []ceph.Address
-	badNonce, badSignature        bool
-	legacyReply                   bool
-	truncateIdent                 int
-	identTag                      transport.Tag
-	identPayload                  []byte
-	clientIdent                   func(ceph.Address, uint64, uint64, uint64, uint64) error
-	beforeServerIdent, afterIdent func(*transport.Reader, *transport.Writer) error
-	// reconnect, when set, replaces ClientIdent handling: it receives the
-	// first post-authentication frame (expected SESSION_RECONNECT).
-	reconnect func(transport.Frame, *transport.Reader, *transport.Writer) error
+// testFeatures is the supported mask the engine tests present and their
+// scripted peers answer with, the base session mask of the Ceph roles
+// (internal/policy Features); any mask containing RequiredFeatures serves.
+const testFeatures uint64 = 1<<1 | 1<<2 | 1<<4 | 1<<5 | 1<<15 | 1<<23 | 1<<28 | 1<<42 | 1<<57 | RequiredFeatures | 1<<61
+
+// The masks of the lossless sessions between two endpoints of these tests:
+// SERVER_LUMINOUS (21) required, as between Ceph daemons.
+const (
+	testPeerFeatures         = testFeatures | 1<<21
+	testPeerRequiredFeatures = 1<<21 | RequiredFeatures
+)
+
+// fixtureAuth authenticates with the fixed AUTH_DONE of a scripted peer.
+type fixtureAuth struct{ messengertest.FixtureAuth }
+
+func fixtureAuthData() fixtureAuth { return fixtureAuth{messengertest.FixtureAuthData()} }
+
+func (a fixtureAuth) Method() uint32              { return ceph.AuthMethodCephX }
+func (a fixtureAuth) Initial() ([]byte, error)    { return []byte{10}, nil }
+func (a fixtureAuth) More([]byte) ([]byte, error) { return nil, errors.New("unexpected challenge") }
+func (a fixtureAuth) Done(uint64, []byte, bool) (SessionKey, []byte, error) {
+	return a.Key, a.Secret, nil
 }
 
-func freshMDSPeerDefaults() freshMDSPeerConfig {
-	return freshMDSPeerConfig{role: 2, cookie: 17, supported: Features, required: RequiredFeatures}
+// cephxAuth is a CephX service authorizer as an Authenticator.
+type cephxAuth struct{ *cephx.Authorizer }
+
+func (a cephxAuth) Method() uint32                { return ceph.AuthMethodCephX }
+func (a cephxAuth) Initial() ([]byte, error)      { return a.Payload(nil) }
+func (a cephxAuth) More(p []byte) ([]byte, error) { return a.Payload(p) }
+func (a cephxAuth) Done(_ uint64, p []byte, requireSecret bool) (SessionKey, []byte, error) {
+	secret, err := a.Finish(p, requireSecret)
+	return a.Key(), secret, err
 }
 
-func freshMDSNoTraffic(r *transport.Reader) error {
-	f, err := r.Read()
-	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return fmt.Errorf("fresh MDS emitted unexpected control or application tag %d", f.Tag)
+// cephxClientAuth is a CephX client's MON authentication as an
+// Authenticator.
+type cephxClientAuth struct{ *cephx.Client }
+
+func (a cephxClientAuth) Method() uint32                { return ceph.AuthMethodCephX }
+func (a cephxClientAuth) Initial() ([]byte, error)      { return a.Client.Initial(), nil }
+func (a cephxClientAuth) More(p []byte) ([]byte, error) { return a.Challenge(p) }
+func (a cephxClientAuth) Done(id uint64, p []byte, requireSecret bool) (SessionKey, []byte, error) {
+	key, secret, err := a.Finish(id, p, requireSecret)
+	return key, secret, err
 }
 
-func freshMDSKey(kind uint16) (cephx.Key, error) {
-	n := 16
-	if kind == cephx.AES256K {
-		n = 32
+// handshakePeer runs messengertest.Peer answering with testFeatures unless
+// the test selects the SERVER_IDENT masks.
+func handshakePeer(conn net.Conn, a fixtureAuth, cfg messengertest.PeerConfig) error {
+	if cfg.ServerSupported == 0 {
+		cfg.ServerSupported = testFeatures
 	}
-	e := wire.Encoder{}
-	e.U16(kind)
-	e.U32(0)
-	e.U32(0)
-	e.U16(uint16(n))
-	e.Raw(bytes.Repeat([]byte{0x71}, n))
-	return cephx.ParseKey(base64.StdEncoding.EncodeToString(e.Data))
+	if cfg.ServerRequired == 0 {
+		cfg.ServerRequired = RequiredFeatures
+	}
+	return messengertest.Peer(conn, a.FixtureAuth, cfg)
 }
 
-func freshMDSAuthorizer(kind uint16, mode ConnectionMode) (ServiceAuth, fixtureAuth, error) {
-	key, err := freshMDSKey(kind)
-	if err != nil {
-		return ServiceAuth{}, fixtureAuth{}, err
-	}
-	c, err := cephx.NewClient("client.fresh-mds", key, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS)
-	if err != nil {
-		return ServiceAuth{}, fixtureAuth{}, err
-	}
-	c.GlobalID = 42
-	c.Tickets[ceph.EntityTypeMDS] = cephx.Ticket{Key: key, SecretID: 7, Blob: []byte("MDS ticket"), Expires: time.Now().Add(time.Hour)}
-	a, err := c.Authorizer(ceph.EntityTypeMDS)
-	fixture := fixtureAuth{key: key}
-	if mode == SecureMode {
-		fixture.secret = make([]byte, 40)
-		for i := range fixture.secret {
-			fixture.secret[i] = byte(i + 1)
-		}
-	}
-	return ServiceAuth{Authorizer: a}, fixture, err
+// testHandshake dials a lossy session presenting testFeatures; the peer's
+// numeric name is checked for an OSD or a nonzero expectedID.
+func testHandshake(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
+	return Dial(ctx, conn, DialConfig{
+		Target: target, PeerType: role, PeerID: expectedID, CheckPeerID: role == uint8(ceph.EntityTypeOSD) || expectedID != 0,
+		Supported: testFeatures, Required: RequiredFeatures, Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
+	})
 }
 
-func freshMDSProof(key cephx.Key, payload []byte, challenge bool, nonce uint64) (uint64, error) {
-	d := wire.NewDecoder(payload)
-	if d.U8() != 1 || d.U64() != 42 || d.U32() != 0x02 || d.U8() != 1 || d.U64() != 7 || !bytes.Equal(d.Bytes(), []byte("MDS ticket")) {
-		return 0, errors.New("wrong MDS service, ticket or identity")
-	}
-	proof := d.Bytes()
-	if err := d.Done(); err != nil {
-		return 0, err
-	}
-	plain, err := key.Open(0x10, proof)
-	if err != nil {
-		return 0, err
-	}
-	d = wire.NewDecoder(plain)
-	version, gotNonce, challenged, response := d.U8(), d.U64(), d.Bool(), d.U64()
-	if err := d.Done(); err != nil {
-		return 0, err
-	}
-	if version != 2 || challenged != challenge || (challenge && (gotNonce != nonce || response != 58)) || (!challenge && response != 0) {
-		return 0, errors.New("invalid MDS authorizer-v2 proof")
-	}
-	return gotNonce, nil
+// testFreshMDS dials a fresh stateful session with MDS rank.
+func testFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+	return Dial(ctx, conn, DialConfig{
+		Target: target, PeerType: uint8(ceph.EntityTypeMDS), PeerID: uint64(rank), CheckPeerID: true,
+		Supported: testFeatures, Required: RequiredFeatures, Policy: StatefulClient, Instance: instance,
+		Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
+	})
 }
 
-func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg freshMDSPeerConfig) error {
-	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		return err
-	}
-	rx := &recordingReader{Reader: conn, active: true}
-	tx := &recordingWriter{Writer: conn, active: true}
-	banner := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
-	if _, err := transport.ReadBanner(rx, banner); err != nil {
-		return err
-	}
-	if err := transport.WriteFull(tx, banner.Encode()); err != nil {
-		return err
-	}
-	r, w := transport.NewReader(rx, 4096), transport.NewWriter(tx, 4096)
-	write := func(tag transport.Tag, p []byte) error {
-		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
-	}
-	f, err := r.Read()
-	if err != nil {
-		return err
-	}
-	if f.Tag != transport.Hello || len(f.Segments) != 1 {
-		return errors.New("client did not send HELLO")
-	}
-	d := wire.NewDecoder(f.Segments[0])
-	clientRole := d.U8()
-	ceph.DecodeAddress(d)
-	if err := d.Done(); err != nil || clientRole != 8 {
-		return errors.New("invalid CLIENT hello")
-	}
-	e := wire.Encoder{}
-	e.U8(cfg.role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&e)
-	if err := write(transport.Hello, e.Data); err != nil {
-		return err
-	}
-	if cfg.role != 2 {
-		return freshMDSNoTraffic(r)
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
-		return errors.New("missing MDS service auth request")
-	}
-	d = wire.NewDecoder(f.Segments[0])
-	method, n, offered := d.U32(), d.U32(), d.U32()
-	payload := d.Bytes()
-	if err := d.Done(); err != nil || method != 2 || n != 1 || offered != uint32(mode) {
-		return errors.New("MDS auth method or mode changed")
-	}
-	nonce, err := freshMDSProof(fixture.key, payload, false, 0)
-	if err != nil {
-		return err
-	}
-	challenge := wire.Encoder{}
-	challenge.U8(1)
-	challenge.U64(57)
-	cipher, err := fixture.key.Seal(0x11, challenge.Data)
-	if err != nil {
-		return err
-	}
-	e = wire.Encoder{}
-	e.Bytes(cipher)
-	if err := write(transport.AuthReplyMore, e.Data); err != nil {
-		return err
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if f.Tag != transport.AuthRequestMore || len(f.Segments) != 1 {
-		return errors.New("missing MDS authorizer challenge response")
-	}
-	d = wire.NewDecoder(f.Segments[0])
-	payload = d.Bytes()
-	if err := d.Done(); err != nil {
-		return err
-	}
-	if _, err := freshMDSProof(fixture.key, payload, true, nonce); err != nil {
-		return err
-	}
-	reply := wire.Encoder{}
-	if cfg.legacyReply {
-		reply.U8(1)
-	} else {
-		reply.U8(2)
-	}
-	if cfg.badNonce {
-		nonce++
-	}
-	reply.U64(nonce + 1)
-	if !cfg.legacyReply {
-		reply.Bytes(fixture.secret)
-	}
-	cipher, err = fixture.key.Seal(0x12, reply.Data)
-	if err != nil {
-		return err
-	}
-	envelope := wire.Encoder{}
-	envelope.Bytes(cipher)
-	selected := cfg.selected
-	if selected == 0 {
-		selected = mode
-	}
-	e = wire.Encoder{}
-	e.U64(42)
-	e.U32(uint32(selected))
-	e.Bytes(envelope.Data)
-	if err := write(transport.AuthDone, e.Data); err != nil {
-		return err
-	}
-	if selected != mode || cfg.badNonce || (cfg.legacyReply && mode == SecureMode) {
-		return freshMDSNoTraffic(r)
-	}
-	sig, expected := fixture.key.Signature(rx.data.Bytes()), fixture.key.Signature(tx.data.Bytes())
-	rx.active, tx.active = false, false
-	if mode == SecureMode {
-		if err := r.EnableSecure(fixture.secret[:16], fixture.secret[28:40]); err != nil {
-			return err
-		}
-		if err := w.EnableSecure(fixture.secret[:16], fixture.secret[16:28]); err != nil {
-			return err
-		}
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expected, f.Segments[0]) {
-		return errors.New("invalid MDS client transcript signature")
-	}
-	if cfg.badSignature {
-		sig[0] ^= 1
-	}
-	if err := write(transport.AuthSignature, sig); err != nil {
-		return err
-	}
-	if cfg.badSignature {
-		return freshMDSNoTraffic(r)
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	// The client offers compression on CRC connections (is_compress=1 and a
-	// method list); accept either that or a no-compression request, and answer
-	// that no compression is used so the handshake stays the test's focus.
-	if f.Tag != transport.CompressionRequest || len(f.Segments) != 1 || len(f.Segments[0]) < 5 {
-		return errors.New("unexpected MDS compression offer")
-	}
-	if err := write(transport.CompressionDone, []byte{0, 0, 0, 0, 0}); err != nil {
-		return err
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if cfg.reconnect != nil {
-		return cfg.reconnect(f, r, w)
-	}
-	if f.Tag != transport.ClientIdent || len(f.Segments) != 1 {
-		return errors.New("fresh MDS did not send ClientIdent")
-	}
-	d = wire.NewDecoder(f.Segments[0])
-	clientAddresses := ceph.DecodeAddresses(d)
-	target := ceph.DecodeAddress(d)
-	globalID, globalSeq := d.U64(), d.U64()
-	supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64()
-	if err := d.Done(); err != nil {
-		return err
-	}
-	if len(clientAddresses) != 1 || globalID != 42 || flags != 0 || cookie == 0 || supported != Features || required != RequiredFeatures {
-		return fmt.Errorf("invalid fresh MDS ClientIdent masks/flags/cookie or identity")
-	}
-	if cfg.clientIdent != nil {
-		if err := cfg.clientIdent(clientAddresses[0], globalSeq, supported, required, cookie); err != nil {
-			return err
-		}
-	}
-	if cfg.beforeServerIdent != nil {
-		return cfg.beforeServerIdent(r, w)
-	}
-	if cfg.identTag != 0 {
-		if err := write(cfg.identTag, cfg.identPayload); err != nil {
-			return err
-		}
-		return freshMDSNoTraffic(r)
-	}
-	addresses := []ceph.Address{target}
-	if cfg.addresses != nil {
-		addresses = cfg.addresses(target)
-	}
-	e = wire.Encoder{}
-	ceph.EncodeAddresses(&e, addresses)
-	e.U64(cfg.rank)
-	e.U64(19)
-	e.U64(cfg.supported)
-	e.U64(cfg.required)
-	e.U64(cfg.flags)
-	e.U64(cfg.cookie)
-	if cfg.truncateIdent > 0 {
-		e.Data = e.Data[:len(e.Data)-cfg.truncateIdent]
-	}
-	if err := write(transport.ServerIdent, e.Data); err != nil {
-		return err
-	}
-	if cfg.afterIdent != nil {
-		return cfg.afterIdent(r, w)
-	}
-	return freshMDSNoTraffic(r)
+// testResume resumes state with an MDS.
+func testResume(ctx context.Context, conn net.Conn, target ceph.Address, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, state ResumeState) (*Transport, error) {
+	return Dial(ctx, conn, DialConfig{
+		Target: target, PeerType: uint8(ceph.EntityTypeMDS), CheckPeerID: true, Resume: &state,
+		Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
+	})
+}
+
+func freshMDSPeerDefaults() messengertest.FreshMDSPeerConfig {
+	return messengertest.FreshMDSPeerConfig{Role: 2, Cookie: 17, Supported: testFeatures, Required: RequiredFeatures,
+		ClientSupported: testFeatures, ClientRequired: RequiredFeatures}
+}
+
+func freshMDSAuthorizer(kind uint16, mode ConnectionMode) (cephxAuth, fixtureAuth, error) {
+	a, fixture, err := messengertest.FreshMDSAuthorizer(kind, uint32(mode))
+	return cephxAuth{a}, fixtureAuth{fixture}, err
+}
+
+func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg messengertest.FreshMDSPeerConfig) error {
+	return messengertest.FreshMDSPeer(conn, fixture.FixtureAuth, uint32(mode), cfg)
 }

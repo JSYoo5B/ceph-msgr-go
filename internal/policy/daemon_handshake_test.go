@@ -1,11 +1,13 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"slices"
@@ -33,15 +35,15 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 	a := fixtureAuthData()
 	peerDone := make(chan error, 1)
 	go func() {
-		peerDone <- handshakePeer(server, a, handshakePeerConfig{
-			mode: 2, serverFlags: 1, serverSupported: MDSMonFeatures,
-			clientHello: func(p []byte) error {
+		peerDone <- handshakePeer(server, a, messengertest.PeerConfig{
+			Mode: 2, ServerFlags: 1, ServerSupported: MDSMonFeatures,
+			ClientHello: func(p []byte) error {
 				if len(p) == 0 || p[0] != 2 {
 					return fmt.Errorf("HELLO entity type %v, want MDS", p)
 				}
 				return nil
 			},
-			clientIdent: func(p []byte) error {
+			ClientIdent: func(p []byte) error {
 				d := wire.NewDecoder(p)
 				addresses := ceph.DecodeAddresses(d)
 				ceph.DecodeAddress(d)
@@ -59,7 +61,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 			},
 		})
 	}()
-	tr, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, self, SecureMode, 4096, time.Second)
+	tr, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, self, messenger.SecureMode, 4096, time.Second)
 	if err != nil {
 		t.Fatal(err, <-peerDone)
 	}
@@ -89,7 +91,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 		self := good
 		mutate(&self)
 		client, server := net.Pipe()
-		if _, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), self, SecureMode, 4096, time.Second); err == nil {
+		if _, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), self, messenger.SecureMode, 4096, time.Second); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		server.Close()
@@ -99,9 +101,9 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 	peerDone := make(chan error, 1)
 	// A MON without MDSENC (29) cannot send the MDS map form the role reads.
 	go func() {
-		peerDone <- handshakePeer(server, a, handshakePeerConfig{mode: 2, serverFlags: 1, serverSupported: MDSMonFeatures &^ (1 << 29)})
+		peerDone <- handshakePeer(server, a, messengertest.PeerConfig{Mode: 2, ServerFlags: 1, ServerSupported: MDSMonFeatures &^ (1 << 29)})
 	}()
-	_, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, a, good, SecureMode, 4096, time.Second)
+	_, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, a, good, messenger.SecureMode, 4096, time.Second)
 	if !errors.Is(err, transport.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}

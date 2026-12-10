@@ -1,0 +1,40 @@
+package policy
+
+import "github.com/JSYoo5B/ceph-msgr-go/messenger"
+
+// Feature masks of the MGR acceptor (cephmsgr MgrListener), per admitted
+// peer type.
+
+// MgrOSDPeerFeatures is what a MGR acceptor advertises to an OSD peer in
+// SERVER_IDENT: the base Features, SERVER_LUMINOUS (21), which it requires,
+// and the three bits a stock OSD requires of its MGR (src/ceph_osd.cc
+// osd_required: UID 0, PGID64 9, OSDENC 13). OSDENC and PGID64 make the OSD
+// encode its MGR messages in their current form, the only form a decoder of
+// this repository reads (internal/proto/mgr pgstats.go); UID carries no field of
+// its own. Native MGR
+// advertises CEPH_FEATURES_ALL; promising every daemon encoding is not done
+// here.
+const MgrOSDPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<13 | 1<<21
+
+// MgrOSDPeerRequiredFeatures is the native required mask DaemonServer sends
+// an OSD: CEPH_FEATURE_SERVER_LUMINOUS (bit 21 alone; the call site uses the
+// FEATURE macro, not FEATUREMASK, so bit 57 is not added) plus ProtocolV2's
+// msgr2_required MSG_ADDR2 (bit 59), 0x0800000000200000.
+const MgrOSDPeerRequiredFeatures uint64 = 1<<21 | messenger.RequiredFeatures
+
+// MgrClientPeerFeatures is what a MGR acceptor advertises to a client
+// peer: the OSD peer's mask plus OSDREPLYMUX (12), which librados requires
+// of every server it talks to (src/librados/RadosClient.cc,
+// lossy_client(CEPH_FEATURE_OSDREPLYMUX)). At the pinned release the bit is
+// only a required peer feature in messenger policies (librados, neorados,
+// a stock OSD's ms_objecter and the stock MDS default policy) and a member
+// of CEPH_FEATURES_ALL; no encoder or decoder reads it, so advertising it to
+// a client is admission only. The MGR messages a client sends (MMgrOpen,
+// MMgrReport, MMgrClose, the two command families) and the replies sent to
+// it have no feature-dependent encoding.
+const MgrClientPeerFeatures uint64 = MgrOSDPeerFeatures | 1<<12
+
+// MgrClientPeerRequiredFeatures is the native required mask DaemonServer
+// sends a client: its default Policy::stateless_server(0) requires nothing
+// beyond ProtocolV2's MSG_ADDR2.
+const MgrClientPeerRequiredFeatures uint64 = messenger.RequiredFeatures

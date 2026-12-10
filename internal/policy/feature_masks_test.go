@@ -1,6 +1,7 @@
-package messenger
+package policy
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ import (
 // the caller selects that profile. The meaning of each advertised bit is in
 // tentacleFeatureBits.
 func TestFeatureMasksByRole(t *testing.T) {
-	delta := func(role uint8, auth Authenticator) [2]uint64 {
+	delta := func(role uint8, auth messenger.Authenticator) [2]uint64 {
 		baseS, baseR := handshakeFeatures(role, nil)
 		gotS, gotR := handshakeFeatures(role, auth)
 		return [2]uint64{gotS &^ baseS, gotR &^ baseR}
@@ -48,13 +49,13 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"adds OSD reply-v8", [2]uint64{replicatedPGReplyV8Features, replicatedPGReplyV8Features}, [2]uint64{0x0700000040200300, 0x0700000040200300}},
 		{"adds OSD request-v9", [2]uint64{replicatedPGRequestV9Features, replicatedPGRequestV9Features}, [2]uint64{0x0702000040200300, 0x0702000040200300}},
 		// A fresh MDS session offers the base only.
-		{"fresh MDS", [2]uint64{Features, RequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
+		{"fresh MDS", [2]uint64{Features, messenger.RequiredFeatures}, [2]uint64{0x2a00040010808036, 0x0800000000000000}},
 		// A fresh CephFS session adds FLOCK (3), DIRLAYOUTHASH (7),
 		// CREATEPOOLID (26), REPLY_CREATE_INODE (27), EXPORT_PEER (37),
 		// MDS_INLINE_DATA (40), MDS_QUOTA (47) and FS_FILE_LAYOUT_V2 (58),
 		// each also required, so a missing one is refused before any CephFS
 		// message.
-		{"fresh CephFS", [2]uint64{CephFSFeatures, CephFSFeatures&^Features | RequiredFeatures}, [2]uint64{0x2e0085201c8080be, 0x0c0081200c000088}},
+		{"fresh CephFS", [2]uint64{CephFSFeatures, CephFSFeatures&^Features | messenger.RequiredFeatures}, [2]uint64{0x2e0085201c8080be, 0x0c0081200c000088}},
 		// MON MDSENC (29) for EnableMDSMaps, MON OSDHASHPSPOOL (30) for the
 		// replicated-PG profile, OSD_CACHEPOOL (35) for EnableOSDCachePools.
 		{"adds MON MDSENC", delta(1, MonAuth{MDSMaps: true}), [2]uint64{0x0000000020000000, 0x0000000020000000}},
@@ -91,7 +92,7 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"MON acceptor to MGR", [2]uint64{MonMgrPeerFeatures, MonClientPeerRequiredFeatures}, [2]uint64{0x2a0004001080aa36, 0x0800000000000000}},
 		// mon-mgrc adds UID (0) and PGID64 (9), which DaemonServer requires
 		// of a MON.
-		{"mon-mgrc", [2]uint64{MonMgrcFeatures, RequiredFeatures}, [2]uint64{0x2a00040010808237, 0x0800000000000000}},
+		{"mon-mgrc", [2]uint64{MonMgrcFeatures, messenger.RequiredFeatures}, [2]uint64{0x2a00040010808237, 0x0800000000000000}},
 		// The MDS role's MON session: the MON mask plus UID (0), SERVER_OCTOPUS
 		// (16, for the MRemoveSnaps answer), MDSENC (29) and OSDHASHPSPOOL (30);
 		// it requires UID, PGID64, MDSENC and MSG_ADDR2.

@@ -189,7 +189,7 @@ func (o *OSDDaemon) DialHeartbeat(ctx context.Context, channel OSDHeartbeatChann
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}
-	identity := messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}
+	identity := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}
 	p, err := o.dialPeer(ctx, address, uint8(ceph.EntityTypeOSD), uint64(peerID), ceph.EntityTypeOSD, identity)
 	if err != nil {
 		return nil, err
@@ -291,7 +291,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 		daemon: o, limits: limits, listener: options.Listener, what: "heartbeat",
 		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers:          map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
+			Peers:          map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
 			Mode:           mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,

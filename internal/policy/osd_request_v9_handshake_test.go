@@ -1,11 +1,13 @@
-package messenger
+package policy
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"testing"
@@ -22,9 +24,9 @@ func TestReplicatedPGRequestV9FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 		t.Fatal("new fixed profile omitted its base")
 	}
 	for _, role := range []uint8{1, 2, 4, 16} {
-		for _, auth := range []Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
+		for _, auth := range []messenger.Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
 			got, required := handshakeFeatures(role, auth)
-			want, wantRequired := featuresForRole(role), RequiredFeatures
+			want, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 			if role == 4 {
 				want |= profile
 				wantRequired |= profile
@@ -53,28 +55,28 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 		supported, required uint64
 		accept              bool
 	}
-	cases := []scenario{{"new-fixed-profile", ServiceAuth{ReplicatedPGRequestV9: true}, full, RequiredFeatures | replicatedPGRequestV9Features, true}, {"v8-refuses-v9-required", ServiceAuth{ReplicatedPGReplyV8: true}, full, RequiredFeatures | 1<<49, false}, {"v6-refuses-v9-required", ServiceAuth{}, full, RequiredFeatures | 1<<49, false}, {"v8-with-peer-v9-optional", ServiceAuth{ReplicatedPGReplyV8: true}, full, RequiredFeatures, true}, {"v9-refuses-msr", ServiceAuth{ReplicatedPGRequestV9: true}, full | 1<<38, RequiredFeatures | 1<<38, false}}
+	cases := []scenario{{"new-fixed-profile", ServiceAuth{ReplicatedPGRequestV9: true}, full, messenger.RequiredFeatures | replicatedPGRequestV9Features, true}, {"v8-refuses-v9-required", ServiceAuth{ReplicatedPGReplyV8: true}, full, messenger.RequiredFeatures | 1<<49, false}, {"v6-refuses-v9-required", ServiceAuth{}, full, messenger.RequiredFeatures | 1<<49, false}, {"v8-with-peer-v9-optional", ServiceAuth{ReplicatedPGReplyV8: true}, full, messenger.RequiredFeatures, true}, {"v9-refuses-msr", ServiceAuth{ReplicatedPGRequestV9: true}, full | 1<<38, messenger.RequiredFeatures | 1<<38, false}}
 	for _, missing := range []uint{8, 9, 21, 30, 49, 56, 57, 58} {
-		cases = append(cases, scenario{fmt.Sprintf("missing%d", missing), ServiceAuth{ReplicatedPGRequestV9: true}, full &^ (uint64(1) << missing), RequiredFeatures, false})
+		cases = append(cases, scenario{fmt.Sprintf("missing%d", missing), ServiceAuth{ReplicatedPGRequestV9: true}, full &^ (uint64(1) << missing), messenger.RequiredFeatures, false})
 	}
-	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
+	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("mode%d/%s", mode, tc.name), func(t *testing.T) {
 				client, peer := net.Pipe()
 				fixture := fixtureAuthData()
-				if mode == CRCMode {
-					fixture.secret = nil
+				if mode == messenger.CRCMode {
+					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{ServiceAuth: tc.auth, fixture: fixture}
 				advertised, _ := handshakeFeatures(4, auth)
 				done := make(chan error, 1)
 				go func() {
-					done <- handshakePeer(peer, fixture, handshakePeerConfig{mode: uint32(mode), offeredMode: mode, peerRole: 4, serverFlags: sessionFlagLossy, serverSupported: tc.supported, serverRequired: tc.required, identFeatures: func(bits uint64) error {
+					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: sessionFlagLossy, ServerSupported: tc.supported, ServerRequired: tc.required, IdentFeatures: func(bits uint64) error {
 						if bits != advertised {
 							return fmt.Errorf("unexpected v9 ClientIdent %x", bits)
 						}
 						return nil
-					}, afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
+					}, AfterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 						frame, err := r.Read()
 						if err == nil {
 							return fmt.Errorf("unexpected application/control after admission: %d", frame.Tag)

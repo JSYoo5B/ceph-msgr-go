@@ -34,7 +34,7 @@ func newAcceptFixture(t *testing.T, kind uint16, mode messenger.ConnectionMode) 
 	f.address = ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
 	f.policy = messenger.AcceptPolicy{
 		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Mode: mode,
-		Peers:    map[uint8]messenger.AcceptPeerFeatures{4: {Supported: messenger.MgrOSDPeerFeatures, Required: messenger.MgrOSDPeerRequiredFeatures}},
+		Peers:    map[uint8]messenger.AcceptPeerFeatures{4: {Supported: MgrOSDPeerFeatures, Required: MgrOSDPeerRequiredFeatures}},
 		Verifier: ServiceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: CheckIdentity(false),
 		HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
@@ -70,24 +70,24 @@ func acceptRefusal(t *testing.T, result acceptResult, stage messenger.AcceptStag
 	}
 }
 
-func daemonSelf(id uint64) messenger.DaemonIdentity {
-	return messenger.DaemonIdentity{
+func daemonSelf(id uint64) DaemonIdentity {
+	return DaemonIdentity{
 		EntityType: 4,
 		ID:         id,
 		Addresses: []ceph.Address{
 			{Type: 2, Nonce: 91, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")},
 			{Type: 1, Nonce: 91, Endpoint: netip.MustParseAddrPort("192.0.2.30:6803")},
 		},
-		Supported: messenger.MgrOSDPeerFeatures,
-		Required:  messenger.MgrOSDPeerRequiredFeatures,
+		Supported: MgrOSDPeerFeatures,
+		Required:  MgrOSDPeerRequiredFeatures,
 	}
 }
 
-func dialDaemon(t *testing.T, f *acceptFixture, self messenger.DaemonIdentity) (*messenger.Transport, error, acceptResult) {
+func dialDaemon(t *testing.T, f *acceptFixture, self DaemonIdentity) (*messenger.Transport, error, acceptResult) {
 	t.Helper()
 	client, server := messengertest.TCPPair(t)
 	done := f.accept(server)
-	transport, err := messenger.HandshakeDaemon(context.Background(), client, f.address, 0x10, 9001, messenger.ServiceAuth{Authorizer: f.Authorizer()}, self, messenger.CRCMode, 1<<20, 3*time.Second)
+	transport, err := HandshakeDaemon(context.Background(), client, f.address, 0x10, 9001, ServiceAuth{Authorizer: f.Authorizer()}, self, messenger.CRCMode, 1<<20, 3*time.Second)
 	return transport, err, <-done
 }
 
@@ -106,7 +106,7 @@ func TestHandshakeDaemonPresentsItsIdentity(t *testing.T) {
 			p.PeerRequired != self.Required || p.PeerFlags != 1 || p.PeerCookie != 0 || !IdentityBound(p) {
 			t.Fatalf("accepted daemon %+v", p)
 		}
-		if transport.GlobalID != f.GlobalID || transport.Features != messenger.MgrOSDPeerFeatures {
+		if transport.GlobalID != f.GlobalID || transport.Features != MgrOSDPeerFeatures {
 			t.Fatalf("transport global ID %d features %#x", transport.GlobalID, transport.Features)
 		}
 		transport.Conn.Close()
@@ -146,16 +146,16 @@ func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 
 func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 	valid := daemonSelf(3)
-	for name, mutate := range map[string]func(*messenger.DaemonIdentity){
-		"no entity type":     func(d *messenger.DaemonIdentity) { d.EntityType = 0 },
-		"no address":         func(d *messenger.DaemonIdentity) { d.Addresses = nil },
-		"no MSG_ADDR2":       func(d *messenger.DaemonIdentity) { d.Required = 1 << 21 },
-		"required beyond us": func(d *messenger.DaemonIdentity) { d.Required |= 1 << 40 },
+	for name, mutate := range map[string]func(*DaemonIdentity){
+		"no entity type":     func(d *DaemonIdentity) { d.EntityType = 0 },
+		"no address":         func(d *DaemonIdentity) { d.Addresses = nil },
+		"no MSG_ADDR2":       func(d *DaemonIdentity) { d.Required = 1 << 21 },
+		"required beyond us": func(d *DaemonIdentity) { d.Required |= 1 << 40 },
 	} {
 		self := valid
 		mutate(&self)
 		client, server := net.Pipe()
-		_, err := messenger.HandshakeDaemon(context.Background(), client, ceph.Address{}, 4, 3, messenger.ServiceAuth{}, self, messenger.CRCMode, 1<<20, time.Second)
+		_, err := HandshakeDaemon(context.Background(), client, ceph.Address{}, 4, 3, ServiceAuth{}, self, messenger.CRCMode, 1<<20, time.Second)
 		if err == nil {
 			t.Fatalf("%s: admitted", name)
 		}
@@ -177,8 +177,8 @@ func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
 	}{{"ticket global ID", 4242, true}, {"other ID", 4243, false}} {
 		f := newAcceptFixture(t, cephx.AES, messenger.CRCMode)
 		f.PeerType, f.EntityID = uint8(ceph.EntityTypeMgr), "x"
-		f.policy.Peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeMgr): {Supported: messenger.MDSCommandMgrFeatures, Required: messenger.MDSCommandMgrRequiredFeatures}}
-		self := messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMgr), ID: c.id, Addresses: daemonSelf(0).Addresses, Supported: ^uint64(0), Required: messenger.RequiredFeatures}
+		f.policy.Peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeMgr): {Supported: MDSCommandMgrFeatures, Required: MDSCommandMgrRequiredFeatures}}
+		self := DaemonIdentity{EntityType: uint8(ceph.EntityTypeMgr), ID: c.id, Addresses: daemonSelf(0).Addresses, Supported: ^uint64(0), Required: messenger.RequiredFeatures}
 		transport, err, result := dialDaemon(t, f, self)
 		if c.ok {
 			if err != nil || result.err != nil || result.peer.PeerType != uint8(ceph.EntityTypeMgr) || result.peer.PeerID != 4242 {

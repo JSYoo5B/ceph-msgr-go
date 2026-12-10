@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
@@ -41,14 +42,14 @@ func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
 			auth := fixtureAuthData()
 			identified, finished := make(chan ceph.Address, 1), make(chan error, 1)
 			go func() {
-				finished <- handshakePeer(peer, auth, handshakePeerConfig{mode: 2, serverFlags: 1, serverAddrWire: serverWire, serverAddresses: func(actual ceph.Address) []ceph.Address {
+				finished <- handshakePeer(peer, auth, messengertest.PeerConfig{Mode: 2, ServerFlags: 1, ServerAddrWire: serverWire, ServerAddresses: func(actual ceph.Address) []ceph.Address {
 					identified <- actual
 					return nil
 				}})
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			peerTransport, err := Handshake(ctx, client, target, 1, 0, auth, SecureMode, 4096, time.Second)
+			peerTransport, err := testHandshake(ctx, client, target, 1, 0, auth, SecureMode, 4096, time.Second)
 			if peerTransport != nil {
 				peerTransport.Conn.Close()
 			}

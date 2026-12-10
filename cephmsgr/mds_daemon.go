@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -203,12 +204,12 @@ type mdsRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *mdsRole) identity(supported, required uint64) messenger.DaemonIdentity {
-	return messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
+func (r *mdsRole) identity(supported, required uint64) policy.DaemonIdentity {
+	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
-func (r *mdsRole) monitorIdentity() messenger.DaemonIdentity {
-	return r.identity(messenger.MDSMonFeatures, messenger.MDSMonRequiredFeatures)
+func (r *mdsRole) monitorIdentity() policy.DaemonIdentity {
+	return r.identity(policy.MDSMonFeatures, policy.MDSMonRequiredFeatures)
 }
 
 // MDSDaemon is one MDS identity's MON control channel. Its methods are safe

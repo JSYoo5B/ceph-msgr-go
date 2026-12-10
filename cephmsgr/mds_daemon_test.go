@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -21,7 +22,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -36,7 +36,7 @@ var testMDSAddresses = []ManagerAddress{{Type: 2, Nonce: 9, Endpoint: netip.Must
 // of the first daemon of the native populated MDSMap vector.
 func newFakeMDSMon(t *testing.T) *fakeMgrMon {
 	f := newFakeMgrMon(t)
-	f.entity, f.name, f.services, f.serverFeatures = ceph.EntityTypeMDS, "a", cephx.MDSDaemonServices, messenger.MDSMonFeatures
+	f.entity, f.name, f.services, f.serverFeatures = ceph.EntityTypeMDS, "a", cephx.MDSDaemonServices, policy.MDSMonFeatures
 	f.gids = []uint64{50}
 	return f
 }
@@ -151,7 +151,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) {
 		t.Fatal("HELLO entity type", hello)
 	}
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: MDSRankNone, supported: messenger.MDSMonFeatures, required: messenger.MDSMonRequiredFeatures}
+	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: MDSRankNone, supported: policy.MDSMonFeatures, required: policy.MDSMonRequiredFeatures}
 	if len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("CLIENT_IDENT %+v, want %+v", idents, want)
 	}
@@ -163,7 +163,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	if !reflect.DeepEqual(services, []string{"auth", "mon", "osd", "mds", "mgr"}) {
 		t.Fatal("native MDS ticket set", services)
 	}
-	if state.MessengerName != MDSRankNone || state.Monitor.Features != messenger.MDSMonFeatures || !state.Monitor.Ready {
+	if state.MessengerName != MDSRankNone || state.Monitor.Features != policy.MDSMonFeatures || !state.Monitor.Ready {
 		t.Fatalf("state %+v", state)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -188,7 +188,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.Generation() != 1 || h.Features() != messenger.MDSMonFeatures {
+	if h.Generation() != 1 || h.Features() != policy.MDSMonFeatures {
 		t.Fatal("handle", h.Generation(), h.Features())
 	}
 

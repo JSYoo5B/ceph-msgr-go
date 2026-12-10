@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"os"
@@ -22,7 +23,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // wipeMgrDump is the part of the native `mgr dump` the wipe cell reads,
@@ -398,7 +398,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		}
 		localAddress = conn.LocalAddr().(*net.TCPAddr).AddrPort()
 		localAddress = netip.AddrPortFrom(localAddress.Addr().Unmap(), localAddress.Port())
-		transport, err := messenger.Handshake(dial, conn, target, 16, gid, messenger.ServiceAuth{Authorizer: authorizer}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, options.ConnectTimeout)
+		transport, err := policy.Handshake(dial, conn, target, 16, gid, policy.ServiceAuth{Authorizer: authorizer}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, options.ConnectTimeout)
 		if err == nil {
 			transport.Conn.Close()
 			for {

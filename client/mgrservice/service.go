@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
@@ -249,7 +250,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
 			linked, release := c.LinkedContext(ctx)
-			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, messenger.ServiceAuth{Authorizer: authorizer})
+			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, policy.ServiceAuth{Authorizer: authorizer})
 			release()
 			if err != nil {
 				if err := ctx.Err(); err != nil {

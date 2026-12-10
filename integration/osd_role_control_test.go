@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"maps"
 	"net"
@@ -24,7 +25,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -514,12 +514,13 @@ func randomUUID(t *testing.T) string {
 // emptyAuthorizer presents a CephX AUTH_REQUEST without an authorizer.
 type emptyAuthorizer struct{}
 
+func (emptyAuthorizer) Method() uint32           { return ceph.AuthMethodCephX }
 func (emptyAuthorizer) Initial() ([]byte, error) { return nil, nil }
 func (emptyAuthorizer) More([]byte) ([]byte, error) {
 	return nil, errors.New("no authorizer to continue")
 }
-func (emptyAuthorizer) Done(uint64, []byte, bool) (cephx.Key, []byte, error) {
-	return cephx.Key{}, nil, errors.New("no authorizer to finish")
+func (emptyAuthorizer) Done(uint64, []byte, bool) (messenger.SessionKey, []byte, error) {
+	return nil, nil, errors.New("no authorizer to finish")
 }
 
 // heartbeatServer answers every PING on the accepted sessions of one
@@ -1703,8 +1704,8 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if base.ConnectionMode == cephmsgr.CRCMode {
 		mode = messenger.CRCMode
 	}
-	_, err = messenger.HandshakeDaemon(ctx, raw, stockTargets[cephmsgr.OSDHeartbeatFront], 4, 0, emptyAuthorizer{},
-		messenger.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures},
+	_, err = policy.HandshakeDaemon(ctx, raw, stockTargets[cephmsgr.OSDHeartbeatFront], 4, 0, emptyAuthorizer{},
+		policy.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures},
 		mode, 16<<20, 30*time.Second)
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Method != 2 || refusal.Code >= 0 {

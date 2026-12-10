@@ -175,7 +175,7 @@ func TestOversizedHelloTranscriptStopsBeforeAuthentication(t *testing.T) {
 		f, err := r.Read()
 		peerDone <- err == nil && f.Tag == transport.AuthRequest
 	}()
-	_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 2<<20, time.Second)
+	_, err := testHandshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 2<<20, time.Second)
 	authSent := <-peerDone
 	if !errors.Is(err, wire.ErrLimit) || authSent {
 		t.Fatal("oversized HELLO advanced past the transcript limit", err, authSent)

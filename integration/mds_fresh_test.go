@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net/netip"
@@ -217,7 +218,7 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 }
 
 // TestCephMDSFreshIntegration accepts the internal fresh MDS handshake
-// (messenger.HandshakeFreshMDS) and one authenticated keepalive whose ACK must
+// (policy.HandshakeFreshMDS) and one authenticated keepalive whose ACK must
 // echo its timestamp. The native session list must not show the GlobalID: an
 // accepted connection holds only a closed Session until OPEN
 // (mds/MDSDaemon.cc). Not established: CephFS OPEN, sessions, metadata I/O,
@@ -313,7 +314,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON once", err)
 	}
-	mon, err := messenger.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, messenger.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := policy.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, policy.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
 	if err != nil {
 		t.Fatal("authenticate dedicated MDS fresh identity with MON", err)
 	}
@@ -339,13 +340,13 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial owned active MDS once", err)
 	}
-	mds, err := messenger.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, messenger.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
+	mds, err := policy.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, policy.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
 	if err != nil {
 		t.Fatal("authenticate fresh MDS Messenger connection", err)
 	}
 	defer func() { mds.Conn.Close(); evidence.TransportClosed = true }()
 	evidence.MDSFeatures = mds.Features
-	if mds.GlobalID != auth.GlobalID || mds.Features&^messenger.Features != 0 || mds.Features&messenger.RequiredFeatures != messenger.RequiredFeatures {
+	if mds.GlobalID != auth.GlobalID || mds.Features&^policy.Features != 0 || mds.Features&messenger.RequiredFeatures != messenger.RequiredFeatures {
 		t.Fatal("fresh MDS identity or fixed feature contract differs")
 	}
 	if err := mdsFreshKeepalive(ctx, mds, &evidence); err != nil {

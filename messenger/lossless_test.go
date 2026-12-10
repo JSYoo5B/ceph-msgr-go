@@ -58,11 +58,11 @@ func newMonEndpoint(t *testing.T, rank uint64, key cephx.Key, tune func(*Lossles
 	e.addr = ceph.Address{Type: 2, Endpoint: listener.Addr().(*net.TCPAddr).AddrPort()}
 	e.config = LosslessConfig{
 		Self: 1, PeerType: 1, Name: rank, Addresses: []ceph.Address{e.addr},
-		Supported: MonPeerFeatures, Required: MonPeerRequiredFeatures, Mode: CRCMode,
+		Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode,
 		HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		Authenticator: func() (Authenticator, error) {
 			a, err := cephx.NewMonPeerAuthorizer(e.key, cephx.AuthorizerTicket{AllowAll: true, TTL: time.Hour})
-			return MonRoleAuth{Authorizer: a, Rank: rank}, err
+			return cephxAuth{a}, err
 		},
 		Dial: func(ctx context.Context, a ceph.Address) (net.Conn, error) {
 			var d net.Dialer
@@ -114,7 +114,7 @@ func (e *monEndpoint) serve() {
 			reg := e.registry()
 			policy := AcceptPolicy{
 				Self: 1, ServerID: e.rank, Addresses: []ceph.Address{e.addr},
-				Peers: map[uint8]AcceptPeerFeatures{1: {MonPeerFeatures, MonPeerRequiredFeatures}},
+				Peers: map[uint8]AcceptPeerFeatures{1: {testPeerFeatures, testPeerRequiredFeatures}},
 				Mode:  CRCMode, Verifier: monPeerVerifier(func() (cephx.Key, bool) { return e.key, true }),
 				HandshakeLimit: 64 << 10, MessageLimit: 1 << 20, GlobalSeq: reg.NextGlobalSeq,
 				Authorize:     func(context.Context, AcceptedPeer) error { return nil },
@@ -200,7 +200,7 @@ func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
 	if ia.Generation != 1 || ib.Generation != 1 || !ia.Dialed || ib.Dialed || ia.PeerID != 1 || ib.PeerID != 0 {
 		t.Fatalf("identities %+v %+v", ia, ib)
 	}
-	if ticketOf(ib.Auth).EntityType != uint32(ceph.EntityTypeMon) || ticketOf(ib.Auth).GlobalID != 0 || ia.Features != MonPeerFeatures || ib.Features != MonPeerFeatures {
+	if ticketOf(ib.Auth).EntityType != uint32(ceph.EntityTypeMon) || ticketOf(ib.Auth).GlobalID != 0 || ia.Features != testPeerFeatures || ib.Features != testPeerFeatures {
 		t.Fatalf("accepted identity %+v", ib)
 	}
 	sendAcked(t, la, ping(1))
@@ -441,8 +441,8 @@ func TestLosslessDecisions(t *testing.T) {
 		t.Fatal("address order")
 	}
 	newReg := func(self ceph.Address) *Lossless {
-		r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: MonPeerFeatures,
-			Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+		r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: testPeerFeatures,
+			Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -667,8 +667,8 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	self := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
 	peer := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
-	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: MonPeerFeatures,
-		Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
+	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: testPeerFeatures,
+		Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
 	if err != nil {
 		t.Fatal(err)
 	}
