@@ -12,6 +12,8 @@ import (
 	ctdiagnostics "github.com/JSYoo5B/ceph-testcontainers-go/ceph/diagnostics"
 	"github.com/moby/moby/api/types/container"
 	"github.com/testcontainers/testcontainers-go"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 func TestShortTicketProfileUsesNativeSurvivableFractionalAuthTTL(t *testing.T) {
@@ -41,8 +43,8 @@ func TestShortTicketProfileUsesNativeSurvivableFractionalAuthTTL(t *testing.T) {
 	}
 }
 
-func gateState(active string, activeGID uint64, standby string, standbyGID uint64) managerPreparationMap {
-	state := managerPreparationMap{Epoch: 9}
+func gateState(active string, activeGID uint64, standby string, standbyGID uint64) ceph.ManagerStatus {
+	state := ceph.ManagerStatus{Epoch: 9}
 	state.Available, state.ActiveName, state.ActiveGID = true, active, activeGID
 	if standby != "" {
 		state.Standbys = append(state.Standbys, struct {

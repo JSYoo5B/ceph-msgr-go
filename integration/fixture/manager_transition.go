@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 // The secure-mgr control restarts both owned MGRs under a temporary policy. A
@@ -30,12 +32,10 @@ import (
 // rosters come from Container.Managers and Container.Monitors, the stop and
 // start from the ManagerContainer handles, the container instances from those
 // handles' State and container ID, and the beacon sessions from each
-// MonitorContainer.AdminSocket "sessions" (observeManagerSessions). The
-// bracketing MgrMap reads compare epochs through a native `mgr dump` through
-// Container.Ceph (observeManagerMap). They were written when
-// Observer.ManagerStatus dropped the epoch. The provider's ManagerStatus
-// now carries it, and the fixture has not moved to it. The sample
-// classification and the receipt schema are this consumer's own judgment.
+// MonitorContainer.AdminSocket "sessions" (observeManagerSessions), and the
+// bracketing MgrMap reads, whose epochs are compared, from
+// Observer.ManagerStatus (observeManagerMap). The sample classification and
+// the receipt schema are this consumer's own judgment.
 const (
 	transitionReceiptSchema = "ceph-msgr-go/mgr-transition-receipt/v1"
 	transitionReceiptFile   = "mgr-transition-receipt.json"
@@ -61,7 +61,7 @@ type transitionRegistration struct {
 type transitionMap struct {
 	Status    string                   `json:"status"`
 	Error     string                   `json:"error,omitempty"`
-	Epoch     uint32                   `json:"epoch,omitempty"`
+	Epoch     uint64                   `json:"epoch,omitempty"`
 	Available bool                     `json:"available"`
 	Active    transitionRegistration   `json:"active"`
 	Standbys  []transitionRegistration `json:"standbys"`
@@ -85,7 +85,7 @@ func (m transitionMap) registered(name string) (uint64, bool) {
 
 // selectTransitionMap keeps the selected fields of one MgrMap read; the full
 // `mgr dump` holds a few hundred KB of module option descriptions.
-func selectTransitionMap(state managerPreparationMap, err error) transitionMap {
+func selectTransitionMap(state ceph.ManagerStatus, err error) transitionMap {
 	if err != nil {
 		return transitionMap{Status: queryStatus(err), Error: queryError(err), Standbys: []transitionRegistration{}}
 	}
@@ -230,7 +230,7 @@ func frozenInstance(frozen transitionFrozen, name string) (transitionInstance, b
 }
 
 type transitionBackend struct {
-	managerMap func(context.Context) (managerPreparationMap, error)
+	managerMap func(context.Context) (ceph.ManagerStatus, error)
 	sessions   func(context.Context) []monitorManagerSessions
 	instance   func(context.Context, string) transitionInstance
 	wait       func(context.Context) error

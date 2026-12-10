@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 func gateSessions(beacons ...managerSession) []monitorManagerSessions {
@@ -21,7 +23,7 @@ func TestShortTicketGateAttributesRefusalsToTheRegisteredSlot(t *testing.T) {
 	live := gateSessions(managerSession{"mgr.a", 24110}, managerSession{"mgr.b", 24120})
 	for _, test := range []struct {
 		name     string
-		state    managerPreparationMap
+		state    ceph.ManagerStatus
 		refusals map[string]managerRefusal
 		sessions []monitorManagerSessions
 		stale    string

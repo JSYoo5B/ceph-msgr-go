@@ -13,7 +13,7 @@ import (
 // This backend observes native fixture state only. It never handles a Go
 // authentication attempt or repeats the mutation under test.
 type managerPreparationBackend struct {
-	observe   func(context.Context) (managerPreparationMap, error)
+	observe   func(context.Context) (ceph.ManagerStatus, error)
 	rejection func(context.Context, string) (managerRefusal, error)
 	stop      func(context.Context, string) error
 	start     func(context.Context, string) error
@@ -26,16 +26,12 @@ type managerPreparationBackend struct {
 // reclaim the owned MONs refused for that daemon's entity since the same
 // process started. A ceph-mgr runs several MonClients (the beacon client whose
 // global_id is the MgrMap GID, and module clients), so the line alone does not
-// say which client lost its MON session. Start is that process's start line.
+// say which client lost its MON session. Start is the line where that process
+// begins (diagnostics.ProcessLog.Start).
 type managerRefusal struct {
 	Line    string
 	Refused []uint64
 	Start   string
-}
-
-type managerPreparationMap struct {
-	ceph.ManagerStatus
-	Epoch uint32 `json:"epoch"`
 }
 
 type managerPreparationReceipt struct {
@@ -43,7 +39,6 @@ type managerPreparationReceipt struct {
 	Daemon           string    `json:"daemon"`
 	NativeRejection  string    `json:"native_rejection"`
 	RefusedGlobalIDs []uint64  `json:"refused_global_ids"`
-	Epoch            uint32    `json:"epoch"`
 	Registered       bool      `json:"registered"`
 	GID              uint64    `json:"gid"`
 	Action           string    `json:"action"`
@@ -56,7 +51,7 @@ const (
 	managerActionOtherClient       = "observe native refusal of a non-registered MonClient; registered slot retained"
 )
 
-func managerPreparationIdentities(state managerPreparationMap, names map[string]bool) (map[string]uint64, error) {
+func managerPreparationIdentities(state ceph.ManagerStatus, names map[string]bool) (map[string]uint64, error) {
 	if state.Epoch == 0 || (state.ActiveName == "") != (state.ActiveGID == 0) || state.Available && state.ActiveGID == 0 {
 		return nil, errors.New("invalid native MGR preparation map identity")
 	}
@@ -161,8 +156,8 @@ func prepareManagerFailoverWithBackend(parent context.Context, owned []string, b
 			record := func(evidence managerRefusal, action string) error {
 				return backend.record(managerPreparationReceipt{
 					ObservedAt: time.Now().UTC(), Daemon: "mgr." + name, NativeRejection: evidence.Line,
-					RefusedGlobalIDs: evidence.Refused, Epoch: state.Epoch, Registered: gid != 0, GID: gid,
-					Action: action, ManagerStatus: state.ManagerStatus,
+					RefusedGlobalIDs: evidence.Refused, Registered: gid != 0, GID: gid,
+					Action: action, ManagerStatus: state,
 				})
 			}
 			if line == "" {
@@ -228,7 +223,7 @@ func prepareManagerFailoverWithBackend(parent context.Context, owned []string, b
 				return fmt.Errorf("start refused native mgr.%s: %w", name, err)
 			}
 		}
-		if !blocked && managerFailoverReady(state.ManagerStatus, names) {
+		if !blocked && managerFailoverReady(state, names) {
 			return nil
 		}
 		if err := wait(ctx); err != nil {

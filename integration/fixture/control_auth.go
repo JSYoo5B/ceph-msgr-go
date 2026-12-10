@@ -1,221 +1,86 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/testcontainers/testcontainers-go"
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	ctdiagnostics "github.com/JSYoo5B/ceph-testcontainers-go/ceph/diagnostics"
 )
 
-// managerAuthRejection recognizes an explicit native MonClient refusal in the
-// latest ceph-mgr process only. Old refusals from an earlier respawn cannot
-// authorize another restart. No Go subject's authentication is retried here.
-// Pinned MonClient.cc:1968-1998 and CephxServiceHandler.cc:253-260 explain the
-// failure after the MON no longer retains the native daemon's AUTH secret.
-// It also returns the latest process-start line, which bounds MON attribution.
-func managerAuthRejection(log string) (rejection, start string) {
-	started := strings.LastIndex(log, " ceph version ")
-	if started < 0 {
-		return "", ""
-	}
-	lineStart := strings.LastIndexByte(log[:started], '\n') + 1
-	lines := strings.Split(log[lineStart:], "\n")
-	for _, line := range lines {
-		if strings.Contains(line, "monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied") {
-			rejection = line
-		}
-	}
-	return rejection, lines[0]
-}
+// managerAuthRejectionText is the explicit native MonClient refusal that a
+// ceph-mgr logs once the MON no longer retains its AUTH secret (pinned
+// MonClient.cc:1968-1998 and CephxServiceHandler.cc:253-260). Only one of the
+// latest ceph-mgr process counts: an old refusal from an earlier respawn
+// cannot authorize another restart. No Go subject's authentication is
+// retried here.
+const managerAuthRejectionText = "monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
 
-// managerRejectionLogLimit bounds the complete MGR container log.
-const managerRejectionLogLimit = 8 << 20
+// managerRefusalLogBytes bounds each log window of one
+// diagnostics.CollectManagerRefusals read: the MGR's latest process and each
+// MON since that process started.
+const managerRefusalLogBytes = 32 << 20
 
-func nativeManagerRejection(ctx context.Context, daemon testcontainers.Container) (rejection, start string, err error) {
-	return managerRejectionFromLog(ctx, daemon.Logs)
-}
-
-// managerRejectionFromLog interprets one complete MGR log. An oversized log
-// is an error, never a shorter log without a refusal.
-func managerRejectionFromLog(ctx context.Context, open containerLogOpener) (rejection, start string, err error) {
-	data, err := readCompleteContainerLog(ctx, open, managerRejectionLogLimit)
-	if errors.Is(err, errContainerLogExceedsBound) {
-		return "", "", errors.New("native MGR preparation log exceeds bound")
-	}
-	if err != nil {
-		return "", "", err
-	}
-	rejection, start = managerAuthRejection(string(data))
-	return rejection, start, nil
-}
-
-// Pinned src/log/LogClock.h:139-164 prints coarse millisecond or fine
-// microsecond local time with a numeric zone. Docker daemons on one host share
-// the kernel clock, so MON and MGR entries are comparable instants.
-var cephLogEntry = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.(?:\d{3}|\d{6})[+-]\d{4}) [0-9a-f]+ +-?\d+ (.*)$`)
-
-func cephLogTime(stamp string) (time.Time, error) {
-	layout := "2006-01-02T15:04:05.000-0700"
-	if len(stamp) == len("2006-01-02T15:04:05.000000-0700") {
-		layout = "2006-01-02T15:04:05.000000-0700"
-	}
-	return time.Parse(layout, stamp)
-}
-
-// cephLogEntryTime parses the leading timestamp of one native log entry.
-func cephLogEntryTime(line string) (time.Time, string, error) {
-	entry := cephLogEntry.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
-	if entry == nil {
-		return time.Time{}, "", errors.New("line is not a timestamped native Ceph log entry")
-	}
-	stamp, err := cephLogTime(entry[1])
-	return stamp, entry[2], err
-}
-
-// monitorReclaimLogLimit bounds candidate refusal evidence from each MON.
-// Unrelated debug history is streamed without being retained by the filter.
-const monitorReclaimLogLimit = 32 << 20
-
-// The three refusals in pinned CephxServiceHandler.cc:111-113, 126-128 and
-// 141-143 share this dout prefix (line 30) and name the global_id whose
-// reclaim the MON refused with -EACCES.
-var monitorReclaimSuffixes = []string{" without presenting ticket", " using bad ticket", " using mismatching ticket"}
-
-type countedReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countedReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
-}
-
-// scanMonitorReclaimRefusals returns, sorted and unique, the global IDs one MON
-// log refused to reclaim for mgr.<name> at or after since. A matching line that
-// is not an exact native entry is an explicit error rather than silent absence.
-// The prefix covers the three reclaim refusals of
-// ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxServiceHandler.cc; timestamps
-// follow ceph/ceph/blob/v20.2.4/src/log/LogClock.h, and all daemons share the
-// Docker host's clock.
-func scanMonitorReclaimRefusals(r io.Reader, name string, since time.Time, limit int) ([]uint64, error) {
-	if name == "" || limit <= 0 || since.IsZero() {
-		return nil, errors.New("invalid native MON reclaim attribution scope")
-	}
-	prefix := "cephx server mgr." + name + ":  attempt to reclaim global_id "
-	counted := &countedReader{r: io.LimitReader(r, int64(limit)+1)}
-	scanner := bufio.NewScanner(counted)
-	scanner.Buffer(make([]byte, 0, 64<<10), limit+1)
-	found := make(map[uint64]bool)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.Contains(line, prefix) {
-			continue
-		}
-		stamp, message, err := cephLogEntryTime(line)
-		if err != nil || !strings.HasPrefix(message, prefix) {
-			return nil, fmt.Errorf("malformed native MON reclaim refusal for mgr.%s: %q", name, line)
-		}
-		if stamp.Before(since) {
-			continue
-		}
-		value, suffix, _ := strings.Cut(message[len(prefix):], " ")
-		suffix = " " + suffix
-		id, err := strconv.ParseUint(value, 10, 64)
-		if err != nil || id == 0 || value[0] == '0' || !slices.Contains(monitorReclaimSuffixes, suffix) {
-			return nil, fmt.Errorf("malformed native MON reclaim global_id for mgr.%s: %q", name, line)
-		}
-		found[id] = true
-	}
-	if counted.n > int64(limit) {
-		return nil, fmt.Errorf("native MON log exceeds %d-byte reclaim attribution bound", limit)
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	return slices.Sorted(maps.Keys(found)), nil
-}
-
-type monitorLogSource struct {
-	name string
-	logs containerLogOpener
-}
-
-// monitorReclaimRefusals unions every owned MON's attribution. A missing MON
-// set is an error: no observation must never read as "nothing refused".
-func monitorReclaimRefusals(ctx context.Context, monitors []monitorLogSource, name string, since time.Time) ([]uint64, error) {
-	if len(monitors) == 0 {
-		return nil, errors.New("no owned MON logs for native MGR refusal attribution")
-	}
-	found := make(map[uint64]bool)
-	for _, mon := range monitors {
-		var ids []uint64
-		opened := false
-		err := withContainerLog(ctx, func(ctx context.Context) (io.ReadCloser, error) {
-			logs, err := mon.logs(ctx)
-			opened = err == nil
-			return logs, err
-		}, func(logs io.Reader) error {
-			var scanErr error
-			ids, scanErr = scanMonitorReclaimRefusals(newMonitorReclaimLogReader(ctx, logs, name), name, since, monitorReclaimLogLimit)
-			return scanErr
-		})
-		if err != nil && !opened {
-			return nil, fmt.Errorf("read mon.%s log for native MGR refusal attribution: %w", mon.name, err)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("mon.%s native MGR refusal attribution: %w", mon.name, err)
-		}
-		for _, id := range ids {
-			found[id] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(found)), nil
-}
-
-// nativeManagerRefusal reads one owned MGR's latest-process MonClient -13 line
-// and attributes it to MonClient global IDs using MON evidence from the same
-// process only. With scanAlways the MONs are read even without a -13 line.
-// It reads the handles' container logs. It was written when
-// ceph-testcontainers-go had no observation of latest-process MonClient
-// refusals and the bounded log tail of diagnostics.Collect did not cover a
-// whole process. The provider's diagnostics.CollectManagerRefusals now
-// observes those refusals; the fixture has not moved to it.
-func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, name string, daemon testcontainers.Container, scanAlways bool) (managerRefusal, error) {
-	line, start, err := nativeManagerRejection(ctx, daemon)
-	if err != nil || line == "" && !scanAlways {
-		return managerRefusal{Line: line, Start: start}, err
-	}
-	started, _, err := cephLogEntryTime(start)
-	if err != nil {
-		return managerRefusal{}, fmt.Errorf("native mgr.%s process start %q: %w", name, start, err)
-	}
-	var monitors []monitorLogSource
-	owned, err := c.cluster.Monitors(ctx)
+// nativeManagerRefusal reads one owned MGR's latest-process MonClient -13
+// line and the global IDs whose reclaim the owned MONs refused for its
+// entity since that process started, through
+// diagnostics.CollectManagerRefusals. With scanAlways the MON evidence is
+// required even without a -13 line.
+func (c *fixtureCluster) nativeManagerRefusal(ctx context.Context, manager *ceph.ManagerContainer, scanAlways bool) (managerRefusal, error) {
+	observed, err := ctdiagnostics.CollectManagerRefusals(ctx, c.cluster, manager, ctdiagnostics.LogConfig{MaxBytes: managerRefusalLogBytes})
 	if err != nil {
 		return managerRefusal{}, err
 	}
-	for _, mon := range owned {
-		monitors = append(monitors, monitorLogSource{name: mon.DaemonName, logs: mon.Logs})
+	return interpretManagerRefusals(observed, scanAlways)
+}
+
+// interpretManagerRefusals keeps the latest exact MonClient -13 line of the
+// MGR's latest process and unions the global IDs of the MONs' refused
+// reclaims (CephxServiceHandler.cc:111-143 names the refused global_id; an
+// "unexpected key" refusal names none). A window that is not complete is an
+// error, never "nothing refused": the MGR's when it has a -13 line or
+// scanAlways asks for MON attribution, and every MON's then.
+func interpretManagerRefusals(observed *ctdiagnostics.ManagerRefusals, scanAlways bool) (managerRefusal, error) {
+	if observed == nil {
+		return managerRefusal{}, errors.New("no native MGR refusal observation")
 	}
-	refused, err := monitorReclaimRefusals(ctx, monitors, name, started)
-	if err != nil {
-		return managerRefusal{}, err
+	daemon := "mgr." + observed.Name
+	refusal := managerRefusal{Start: observed.Start.Text}
+	for _, line := range observed.Refusals {
+		if strings.Contains(line.Text, managerAuthRejectionText) {
+			refusal.Line = line.Text
+		}
 	}
-	return managerRefusal{Line: line, Refused: refused, Start: start}, nil
+	if refusal.Line == "" && !scanAlways && observed.Status != ctdiagnostics.LogChanged && observed.Status != ctdiagnostics.LogTruncated {
+		return managerRefusal{Start: refusal.Start}, nil
+	}
+	if observed.Status != ctdiagnostics.LogComplete {
+		return managerRefusal{}, fmt.Errorf("native %s latest-process log is %s", daemon, observed.Status)
+	}
+	if len(observed.Monitors) == 0 {
+		return managerRefusal{}, fmt.Errorf("no owned MON logs for native %s refusal attribution", daemon)
+	}
+	for _, mon := range observed.Monitors {
+		if mon.Status != ctdiagnostics.LogComplete {
+			return managerRefusal{}, fmt.Errorf("mon.%s log for native %s refusal attribution is %s", mon.Name, daemon, mon.Status)
+		}
+		for _, refused := range mon.Refusals {
+			if refused.GlobalID != 0 {
+				refusal.Refused = append(refusal.Refused, refused.GlobalID)
+			}
+		}
+	}
+	slices.Sort(refusal.Refused)
+	refusal.Refused = slices.Compact(refusal.Refused)
+	return refusal, nil
 }
 
 // controlManagerAuthRequest answers "<id> <name> <paused GID> [expiry]" for
@@ -256,7 +121,7 @@ func (c *fixtureCluster) controlManagerAuthRequest(ctx context.Context, out stri
 			observation.BeaconExpiry = &expiry
 		}
 		// The refusal is read before the map (managerPauseObservation).
-		refusal, err := c.nativeManagerRefusal(ctx, fields[1], daemon, false)
+		refusal, err := c.nativeManagerRefusal(ctx, daemon, false)
 		if err != nil {
 			return err
 		}

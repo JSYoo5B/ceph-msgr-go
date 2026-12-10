@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 // States of one native observation of a standby MGR that the native MGR
@@ -144,17 +146,17 @@ func (c *fixtureCluster) readManagerBeaconExpiry(ctx context.Context) (managerBe
 // paused GID after the MONs refused it happened after that beacon client's
 // last possible beacon.
 type managerPauseObservation struct {
-	Started       time.Time             `json:"started"`
-	Finished      time.Time             `json:"finished"`
-	Daemon        string                `json:"daemon"`
-	PausedGID     uint64                `json:"paused_gid"`
-	Epoch         uint32                `json:"epoch"`
-	GID           uint64                `json:"gid"`
-	Missing       bool                  `json:"missing"`
-	ProcessStart  string                `json:"process_start"`
-	Rejection     string                `json:"native_rejection"`
-	Refused       []uint64              `json:"refused_global_ids"`
-	State         string                `json:"state"`
-	BeaconExpiry  *managerBeaconExpiry  `json:"beacon_expiry,omitempty"`
-	ManagerStatus managerPreparationMap `json:"status"`
+	Started       time.Time            `json:"started"`
+	Finished      time.Time            `json:"finished"`
+	Daemon        string               `json:"daemon"`
+	PausedGID     uint64               `json:"paused_gid"`
+	Epoch         uint64               `json:"epoch"`
+	GID           uint64               `json:"gid"`
+	Missing       bool                 `json:"missing"`
+	ProcessStart  string               `json:"process_start"`
+	Rejection     string               `json:"native_rejection"`
+	Refused       []uint64             `json:"refused_global_ids"`
+	State         string               `json:"state"`
+	BeaconExpiry  *managerBeaconExpiry `json:"beacon_expiry,omitempty"`
+	ManagerStatus ceph.ManagerStatus   `json:"status"`
 }

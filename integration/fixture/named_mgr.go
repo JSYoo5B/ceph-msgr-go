@@ -8,16 +8,18 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 type namedManagerOracleReceipt struct {
-	Phase   string                `json:"phase"`
-	Before  managerPreparationMap `json:"before"`
-	After   managerPreparationMap `json:"after"`
-	Version json.RawMessage       `json:"version"`
+	Phase   string             `json:"phase"`
+	Before  ceph.ManagerStatus `json:"before"`
+	After   ceph.ManagerStatus `json:"after"`
+	Version json.RawMessage    `json:"version"`
 }
 
-func namedManagerOracleReady(current managerPreparationMap, previous *namedManagerOracleReceipt) bool {
+func namedManagerOracleReady(current ceph.ManagerStatus, previous *namedManagerOracleReceipt) bool {
 	if !current.Available || current.ActiveGID == 0 || (current.ActiveName != "a" && current.ActiveName != "b") {
 		return false
 	}
@@ -41,7 +43,7 @@ func (c *fixtureCluster) namedManagerOracle(ctx context.Context, out string, fie
 		}
 		previous = &baseline
 	}
-	var before managerPreparationMap
+	var before ceph.ManagerStatus
 	for {
 		var err error
 		before, err = c.observeManagerMap(call)

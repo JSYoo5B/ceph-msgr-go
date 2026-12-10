@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,55 +10,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
+	ctdiagnostics "github.com/JSYoo5B/ceph-testcontainers-go/ceph/diagnostics"
 )
-
-func TestManagerAuthRejectionRequiresLatestNativeProcess(t *testing.T) {
-	const start = "0 ceph version 20.2.4 tentacle, process ceph-mgr\n"
-	const rejected = "-1 monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied\n"
-	for _, tc := range []struct {
-		name, log string
-		want      bool
-	}{
-		{"latest refuses", start + rejected, true},
-		{"old refusal then healthy respawn", start + rejected + start, false},
-		{"unattributed truncated log", rejected, false},
-		{"other daemon error", start + "cephx: verify_authorizer could not get service secret for service mgr secret_id=14\n", false},
-		{"different auth code", start + "monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (5) Input/output error\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if line, _ := managerAuthRejection(tc.log); (line != "") != tc.want {
-				t.Fatalf("rejection=%q want=%t", line, tc.want)
-			}
-		})
-	}
-}
-
-func TestManagerAuthRejectionReturnsLatestLineWithinLatestProcess(t *testing.T) {
-	const start = "0 ceph version 20.2.4 tentacle, process ceph-mgr\n"
-	const rejected = " monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
-	log := start + "old" + rejected + "\n" + start + "first" + rejected + "\nlast" + rejected + "\n"
-	if got, process := managerAuthRejection(log); got != "last"+rejected || process+"\n" != start {
-		t.Fatalf("matched refusal %q from process %q must be latest line from latest process", got, process)
-	}
-}
-
-func TestManagerAuthRejectionReturnsTimestampedProcessStart(t *testing.T) {
-	const log = "2026-10-14T23:51:56.039+0000 7ff1dc32f100  0 ceph version 20.2.4 (old) tentacle, process ceph-mgr, pid 1\n" +
-		"2026-10-14T23:52:04.137+0000 7f663f410100  0 ceph version 20.2.4 (7f79373) tentacle (stable), process ceph-mgr, pid 1\n" +
-		"2026-10-14T23:52:20.502+0000 7f663d3b6640 -1 monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied\n"
-	line, start := managerAuthRejection(log)
-	if line == "" {
-		t.Fatal("latest refusal not observed")
-	}
-	started, message, err := cephLogEntryTime(start)
-	want := time.Date(2026, 10, 14, 23, 52, 4, 137e6, time.UTC)
-	if err != nil || !started.Equal(want) || !strings.HasPrefix(message, "ceph version 20.2.4 (7f79373)") {
-		t.Fatal("latest process start not returned with its native timestamp", start, started, err)
-	}
-	if _, _, err := cephLogEntryTime("0 ceph version 20.2.4 tentacle, process ceph-mgr"); err == nil {
-		t.Fatal("untimestamped process start accepted for MON attribution")
-	}
-}
 
 func TestManagerFailoverReadyRequiresExactOwnedActiveAndStandby(t *testing.T) {
 	names := map[string]bool{"a": true, "b": true}
@@ -91,7 +43,7 @@ func TestManagerFailoverReadyRequiresExactOwnedActiveAndStandby(t *testing.T) {
 }
 
 type managerPreparationFrame struct {
-	state   managerPreparationMap
+	state   ceph.ManagerStatus
 	lines   map[string]string
 	refused map[string][]uint64 // MON-attributed reclaim refusals per daemon.
 }
@@ -104,8 +56,8 @@ type fakeManagerPreparation struct {
 	startErr error
 }
 
-func managerMap(epoch uint32, active, standby uint64) managerPreparationMap {
-	state := managerPreparationMap{Epoch: epoch}
+func managerMap(epoch uint64, active, standby uint64) ceph.ManagerStatus {
+	state := ceph.ManagerStatus{Epoch: epoch}
 	if active != 0 {
 		state.Available, state.ActiveName, state.ActiveGID = true, "a", active
 	}
@@ -125,7 +77,7 @@ func (f *fakeManagerPreparation) backend() managerPreparationBackend {
 			frame := f.frames[f.index]
 			return managerRefusal{Line: frame.lines[name], Refused: frame.refused[name]}, ctx.Err()
 		},
-		observe: func(ctx context.Context) (managerPreparationMap, error) {
+		observe: func(ctx context.Context) (ceph.ManagerStatus, error) {
 			f.events = append(f.events, "map")
 			return f.frames[f.index].state, ctx.Err()
 		},
@@ -271,7 +223,7 @@ func TestManagerPreparationCancelledLateHealthyObservationCannotPublishReadiness
 	defer cancel()
 	f := fakeManagerPreparation{frames: []managerPreparationFrame{{state: managerMap(44, 100, 200)}}}
 	backend := f.backend()
-	backend.observe = func(context.Context) (managerPreparationMap, error) {
+	backend.observe = func(context.Context) (ceph.ManagerStatus, error) {
 		cancel()
 		return managerMap(44, 100, 200), nil
 	}
@@ -389,116 +341,53 @@ func TestManagerPreparationRejectsInconsistentAttribution(t *testing.T) {
 	}
 }
 
-const reclaimProcessStart = "2026-10-14T23:52:04.137+0000"
-
-func reclaimSince(t *testing.T) time.Time {
-	t.Helper()
-	since, err := cephLogTime(reclaimProcessStart)
-	if err != nil {
-		t.Fatal(err)
+func TestInterpretManagerRefusalsKeepsLatestExactLineAndReclaimedIDs(t *testing.T) {
+	const start = "2026-10-14T23:52:04.137+0000 7f663f410100  0 ceph version 20.2.4 (7f79373) tentacle (stable), process ceph-mgr, pid 1"
+	const rejected = " monclient(hunting): handle_auth_bad_method failed to auth with my available methods: (13) Permission denied"
+	line := func(text string) ctdiagnostics.LogLine { return ctdiagnostics.LogLine{Text: text} }
+	monitor := func(name string, status ctdiagnostics.LogStatus, refusals ...ctdiagnostics.MonitorRefusal) ctdiagnostics.MonitorRefusals {
+		return ctdiagnostics.MonitorRefusals{LogSource: ctdiagnostics.LogSource{Role: "mon", Name: name, Status: status}, Refusals: refusals}
 	}
-	return since
-}
-
-func TestScanMonitorReclaimRefusalsCollectsLatestProcessEntityIDs(t *testing.T) {
-	log := strings.Join([]string{
-		"2026-10-14T23:52:03.000+0000 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id 1 using bad ticket", // Before process start.
-		"2026-10-14T23:52:03.500+0000 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id 01x",                // Earlier process.
-		reclaimProcessStart + " 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id 15059 using bad ticket",   // At start.
-		"2026-10-14T23:52:20.500+0000 7ff7ec39b640  0 cephx: ceph_decode_ticket could not get service secret for service_id=auth secret_id=13",
-		"2026-10-14T23:52:20.500+0000 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id 15059 using bad ticket",
-		"2026-10-14T23:52:20.500+0000 7ff7ec39b640  0 cephx server mgr.b:  could not verify old ticket",
-		"2026-10-14T23:52:20.501123+0000 7ff7f63a5640  0 cephx server mgr.b:  attempt to reclaim global_id 5280 without presenting ticket",
-		"2026-10-15T08:52:20.502+0900 7ff7f63a5640 -1 cephx server mgr.b:  attempt to reclaim global_id 18446744073709551615 using mismatching ticket\r",
-		"2026-10-15T08:52:03.000+0900 7ff7f63a5640  0 cephx server mgr.b:  attempt to reclaim global_id 2 using bad ticket", // Before start in another zone.
-		"2026-10-14T23:52:20.502+0000 7ff7f63a5640  0 cephx server mgr.a:  attempt to reclaim global_id 15056 using bad ticket",
-		"2026-10-14T23:52:20.502+0000 7ff7f63a5640  0 cephx server mgr.bb:  attempt to reclaim global_id 7 using bad ticket",
-		"2026-10-14T23:52:20.502+0000 7ff7f63a5640  0 cephx server client.admin:  attempt to reclaim global_id 8 using bad ticket",
-		"2026-10-14T23:52:20.502+0000 7ff7f63a5640  1 mon.c@2(peon).auth v26 stopping due to failed auth ((13) Permission denied)",
-		"untimestamped entrypoint output",
-	}, "\n") + "\n"
-	got, err := scanMonitorReclaimRefusals(strings.NewReader(log), "b", reclaimSince(t), len(log))
-	if err != nil || !reflect.DeepEqual(got, []uint64{5280, 15059, 18446744073709551615}) {
-		t.Fatal("MON reclaim attribution", got, err)
+	reclaim := func(id uint64) ctdiagnostics.MonitorRefusal {
+		return ctdiagnostics.MonitorRefusal{Reason: "using bad ticket", GlobalID: id}
 	}
-	if got, err := scanMonitorReclaimRefusals(strings.NewReader(log), "c", reclaimSince(t), len(log)); err != nil || len(got) != 0 {
-		t.Fatal("other daemon attributed", got, err)
+	observed := func(status ctdiagnostics.LogStatus, refusals []ctdiagnostics.LogLine, monitors ...ctdiagnostics.MonitorRefusals) *ctdiagnostics.ManagerRefusals {
+		return &ctdiagnostics.ManagerRefusals{LogSource: ctdiagnostics.LogSource{Role: "mgr", Name: "b", Status: status}, Start: line(start), Refusals: refusals, Monitors: monitors}
 	}
-}
-
-func TestScanMonitorReclaimRefusalsRejectsMalformedAttribution(t *testing.T) {
-	const prefix = reclaimProcessStart + " 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id "
-	for _, line := range []string{
-		prefix + "15059abc using bad ticket",
-		prefix + "-1 using bad ticket",
-		prefix + "+1 using bad ticket",
-		prefix + "0 using bad ticket",
-		prefix + "015059 using bad ticket",
-		prefix + " using bad ticket",
-		prefix + "18446744073709551616 using bad ticket",
-		prefix + "15059",
-		prefix + "15059 using other ticket",
-		prefix + "15059 using bad ticket trailing",
-		"2026-10-14 23:52:20.500 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id 15059 using bad ticket",
-		reclaimProcessStart + " 7ff7ec39b640  0 audit cmd=[cephx server mgr.b:  attempt to reclaim global_id 15059 using bad ticket]",
+	complete := ctdiagnostics.LogComplete
+	got, err := interpretManagerRefusals(observed(complete,
+		[]ctdiagnostics.LogLine{line("first" + rejected), line("last" + rejected), line("2026 7f -1 monclient: get_monmap_and_config failed: (13) Permission denied")},
+		monitor("a", complete), monitor("b", complete, reclaim(15059), ctdiagnostics.MonitorRefusal{Reason: "unexpected key"}), monitor("c", complete, reclaim(15059), reclaim(200))), false)
+	if err != nil || got.Line != "last"+rejected || got.Start != start || !reflect.DeepEqual(got.Refused, []uint64{200, 15059}) {
+		t.Fatal("latest exact refusal and MON reclaim union", got, err)
+	}
+	// Without a -13 line only a scanAlways read needs the MON evidence.
+	if got, err := interpretManagerRefusals(observed(complete, nil, monitor("a", ctdiagnostics.LogTruncated)), false); err != nil || got.Line != "" || got.Refused != nil || got.Start != start {
+		t.Fatal("unrefused process judged on MON evidence", got, err)
+	}
+	if got, err := interpretManagerRefusals(observed(complete, nil, monitor("a", complete, reclaim(7))), true); err != nil || got.Line != "" || !reflect.DeepEqual(got.Refused, []uint64{7}) {
+		t.Fatal("scanAlways MON attribution", got, err)
+	}
+	if got, err := interpretManagerRefusals(observed(complete, nil, monitor("a", complete)), true); err != nil || got.Refused != nil {
+		t.Fatal("no attributed reclaim must stay nil in the receipt", got, err)
+	}
+	refused := []ctdiagnostics.LogLine{line("last" + rejected)}
+	for name, tc := range map[string]struct {
+		observed   *ctdiagnostics.ManagerRefusals
+		scanAlways bool
+		want       string
+	}{
+		"no observation":                   {nil, true, "no native MGR refusal observation"},
+		"MGR log changed":                  {observed(ctdiagnostics.LogChanged, nil, monitor("a", complete)), false, "changed"},
+		"MGR log truncated":                {observed(ctdiagnostics.LogTruncated, nil, monitor("a", complete)), false, "truncated"},
+		"refusal without process start":    {observed(ctdiagnostics.LogStartNotFound, refused, monitor("a", complete)), false, "start-not-found"},
+		"scanAlways without process start": {observed(ctdiagnostics.LogStartNotFound, nil, monitor("a", complete)), true, "start-not-found"},
+		"no MON evidence":                  {observed(complete, refused), false, "no owned MON logs"},
+		"truncated MON log":                {observed(complete, refused, monitor("a", complete), monitor("c", ctdiagnostics.LogTruncated)), false, "mon.c"},
+		"MON log without MGR start":        {observed(complete, nil, monitor("a", ctdiagnostics.LogStartNotFound)), true, "mon.a"},
 	} {
-		if got, err := scanMonitorReclaimRefusals(strings.NewReader(line+"\n"), "b", reclaimSince(t), 1<<20); err == nil {
-			t.Fatal("malformed MON attribution accepted", line, got)
+		if got, err := interpretManagerRefusals(tc.observed, tc.scanAlways); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(name, "incomplete refusal evidence accepted", got, err)
 		}
-	}
-}
-
-func TestScanMonitorReclaimRefusalsEnforcesByteBound(t *testing.T) {
-	log := reclaimProcessStart + " 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id 15059 using bad ticket\n"
-	if got, err := scanMonitorReclaimRefusals(strings.NewReader(log), "b", reclaimSince(t), len(log)); err != nil || !reflect.DeepEqual(got, []uint64{15059}) {
-		t.Fatal("log at bound rejected", got, err)
-	}
-	if got, err := scanMonitorReclaimRefusals(strings.NewReader(log+"x"), "b", reclaimSince(t), len(log)); err == nil || !strings.Contains(err.Error(), "bound") {
-		t.Fatal("log beyond bound accepted", got, err)
-	}
-	if got, err := scanMonitorReclaimRefusals(strings.NewReader(strings.Repeat("y", 4096)), "b", reclaimSince(t), 1024); err == nil || !strings.Contains(err.Error(), "bound") {
-		t.Fatal("single oversized line accepted", got, err)
-	}
-	for _, scope := range []struct {
-		name  string
-		since time.Time
-		limit int
-	}{{"", reclaimSince(t), 1}, {"b", time.Time{}, 1}, {"b", reclaimSince(t), 0}} {
-		if _, err := scanMonitorReclaimRefusals(strings.NewReader(log), scope.name, scope.since, scope.limit); err == nil {
-			t.Fatal("unbounded or unscoped attribution accepted", scope)
-		}
-	}
-}
-
-type closeRecorder struct {
-	io.Reader
-	closed *int
-}
-
-func (c closeRecorder) Close() error { *c.closed++; return nil }
-
-func TestMonitorReclaimRefusalsUnionsOwnedMONsAndFailsExplicitly(t *testing.T) {
-	closed := 0
-	source := func(name, log string) monitorLogSource {
-		return monitorLogSource{name: name, logs: func(context.Context) (io.ReadCloser, error) {
-			return closeRecorder{strings.NewReader(log), &closed}, nil
-		}}
-	}
-	line := func(id string) string {
-		return reclaimProcessStart + " 7ff7ec39b640  0 cephx server mgr.b:  attempt to reclaim global_id " + id + " using bad ticket\n"
-	}
-	got, err := monitorReclaimRefusals(context.Background(), []monitorLogSource{source("a", ""), source("b", line("15059")), source("c", line("15059")+line("200"))}, "b", reclaimSince(t))
-	if err != nil || !reflect.DeepEqual(got, []uint64{200, 15059}) || closed != 3 {
-		t.Fatal("owned MON attribution union", got, err, closed)
-	}
-	if _, err := monitorReclaimRefusals(context.Background(), nil, "b", reclaimSince(t)); err == nil {
-		t.Fatal("missing MON evidence treated as no refusal")
-	}
-	failing := monitorLogSource{name: "c", logs: func(context.Context) (io.ReadCloser, error) { return nil, errors.New("logs unavailable") }}
-	if _, err := monitorReclaimRefusals(context.Background(), []monitorLogSource{source("a", ""), failing}, "b", reclaimSince(t)); err == nil || !strings.Contains(err.Error(), "mon.c") {
-		t.Fatal("unreadable MON log masked", err)
-	}
-	if _, err := monitorReclaimRefusals(context.Background(), []monitorLogSource{source("a", line("x"))}, "b", reclaimSince(t)); err == nil || !strings.Contains(err.Error(), "mon.a") {
-		t.Fatal("malformed MON log masked", err)
 	}
 }

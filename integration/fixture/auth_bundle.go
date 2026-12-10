@@ -30,14 +30,11 @@ import (
 // mon_status and sessions run through MonitorContainer.AdminSocket (looked up
 // by Container.Monitors), quorum_names through Observer.QuorumStatus, MGR and
 // MON container instances through the Managers/Monitors handles' State and
-// container ID, the behavioural controls through ControlContainer and
-// RunNativeCommand, and redaction through diagnostics.Redact. One step stays
-// a native read: the MgrMap read keeps its epoch (mgr_map_epoch and
-// mgr_map_epoch_after) through a native `mgr dump` through Container.Ceph
-// (observeManagerMap). It was written when Observer.ManagerStatus dropped the
-// epoch. The provider's ManagerStatus now carries it, and the
-// fixture has not moved to it. The request/bundle schema, the classifier and
-// the secrecy check are this consumer's own judgment.
+// container ID, the MgrMap with its epoch (mgr_map_epoch and
+// mgr_map_epoch_after) through Observer.ManagerStatus (observeManagerMap), the
+// behavioural controls through ControlContainer and RunNativeCommand, and
+// redaction through diagnostics.Redact. The request/bundle schema, the
+// classifier and the secrecy check are this consumer's own judgment.
 //
 // The collection never repeats the tested authentication, never submits a
 // wipe, never restarts or reconfigures a daemon (debug_auth prints keys in
@@ -199,8 +196,8 @@ type authFirstFailureBundle struct {
 	Tickets            []authBundleTicket   `json:"consumer_tickets,omitempty"`
 	Monitors           []authBundleMonitor  `json:"monitors"`
 	Quorum             []string             `json:"quorum_names,omitempty"`
-	MgrMapEpoch        uint32               `json:"mgr_map_epoch,omitempty"`
-	MgrMapEpochAfter   uint32               `json:"mgr_map_epoch_after,omitempty"`
+	MgrMapEpoch        uint64               `json:"mgr_map_epoch,omitempty"`
+	MgrMapEpochAfter   uint64               `json:"mgr_map_epoch_after,omitempty"`
 	Managers           []authBundleManager  `json:"managers"`
 	ManagersAfter      []authBundleManager  `json:"managers_after"`
 	Controls           []authBundleControl  `json:"native_controls"`
@@ -215,7 +212,7 @@ type authFirstFailureBundle struct {
 // until its context ends.
 type authBundleSources interface {
 	AdminSocket(ctx context.Context, daemon string, args ...string) ([]byte, error)
-	ManagerMap(ctx context.Context) (managerPreparationMap, error)
+	ManagerMap(ctx context.Context) (ceph.ManagerStatus, error)
 	QuorumStatus(ctx context.Context) (ceph.QuorumStatus, error)
 	OwnedManagers() []string
 	// ContainerInstance returns the container ID and start time of an owned
@@ -320,8 +317,8 @@ var (
 	errAuthControlTruncated = fmt.Errorf("native control output truncated: %w", ceph.ErrNativeCommandIncomplete)
 )
 
-func (c *authBundleCollector) observeManagers(phase string, sessions []monitorManagerSessions) ([]authBundleManager, uint32) {
-	var state managerPreparationMap
+func (c *authBundleCollector) observeManagers(phase string, sessions []monitorManagerSessions) ([]authBundleManager, uint64) {
+	var state ceph.ManagerStatus
 	mapped := c.query("mgr dump "+phase, "observation", func(ctx context.Context) ([]byte, error) {
 		var err error
 		state, err = c.sources.ManagerMap(ctx)
@@ -643,7 +640,7 @@ type fixtureAuthBundleSources struct {
 func (s fixtureAuthBundleSources) AdminSocket(ctx context.Context, daemon string, args ...string) ([]byte, error) {
 	return adminSocket(ctx, s.c.cluster, daemon, args...)
 }
-func (s fixtureAuthBundleSources) ManagerMap(ctx context.Context) (managerPreparationMap, error) {
+func (s fixtureAuthBundleSources) ManagerMap(ctx context.Context) (ceph.ManagerStatus, error) {
 	return s.c.observeManagerMap(ctx)
 }
 func (s fixtureAuthBundleSources) QuorumStatus(ctx context.Context) (ceph.QuorumStatus, error) {

@@ -11,7 +11,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 	"github.com/JSYoo5B/ceph-testcontainers-go/override"
-	"github.com/testcontainers/testcontainers-go"
 )
 
 func managerFailoverReady(status ceph.ManagerStatus, names map[string]bool) bool {
@@ -25,26 +24,20 @@ func managerFailoverReady(status ceph.ManagerStatus, names map[string]bool) bool
 // preparation budget silently.
 const nativeManagerMapTimeout = 15 * time.Second
 
-// observeManagerMap reads the MgrMap with its epoch. Observer.ManagerStatus
-// runs the same native `mgr dump` through the same CLI path and decodes the
-// same ceph.ManagerStatus, but drops the epoch that the MGR receipts record and
-// compare, so the read stays here. The provider kept this native read rather
-// than adding the epoch (JSYoo5B/ceph-testcontainers-go#540).
-func (c *fixtureCluster) observeManagerMap(ctx context.Context) (managerPreparationMap, error) {
+// observeManagerMap reads the MgrMap, with its epoch, through
+// Observer.ManagerStatus within nativeManagerMapTimeout.
+func (c *fixtureCluster) observeManagerMap(ctx context.Context) (ceph.ManagerStatus, error) {
 	call, cancel := context.WithTimeout(ctx, nativeManagerMapTimeout)
 	defer cancel()
-	data, err := c.cluster.Ceph(call, "mgr", "dump", "--format", "json")
-	var state managerPreparationMap
-	if err == nil {
-		err = json.Unmarshal(data, &state)
-	} else if call.Err() != nil && ctx.Err() == nil {
+	state, err := observe(c.cluster).ManagerStatus(call)
+	if err != nil && call.Err() != nil && ctx.Err() == nil {
 		err = fmt.Errorf("native mgr dump exceeded %v: %w", nativeManagerMapTimeout, err)
 	}
 	return state, err
 }
 
-func (c *fixtureCluster) ownedManagers(ctx context.Context) (map[string]testcontainers.Container, []string, error) {
-	daemons := make(map[string]testcontainers.Container)
+func (c *fixtureCluster) ownedManagers(ctx context.Context) (map[string]*ceph.ManagerContainer, []string, error) {
+	daemons := make(map[string]*ceph.ManagerContainer)
 	var names []string
 	managers, err := c.cluster.Managers(ctx)
 	if err != nil {
@@ -54,7 +47,7 @@ func (c *fixtureCluster) ownedManagers(ctx context.Context) (map[string]testcont
 		if _, duplicate := daemons[d.DaemonName]; duplicate {
 			return nil, nil, errors.New("duplicate owned MGR preparation identity")
 		}
-		daemons[d.DaemonName] = d.Container
+		daemons[d.DaemonName] = d
 		names = append(names, d.DaemonName)
 	}
 	return daemons, names, nil
@@ -68,7 +61,7 @@ func (c *fixtureCluster) prepareManagerFailover(ctx context.Context, out string)
 	backend := managerPreparationBackend{
 		observe: c.observeManagerMap,
 		rejection: func(call context.Context, name string) (managerRefusal, error) {
-			return c.nativeManagerRefusal(call, name, daemons[name], false)
+			return c.nativeManagerRefusal(call, daemons[name], false)
 		},
 		stop:  func(call context.Context, name string) error { return daemons[name].Stop(call, nil) },
 		start: func(call context.Context, name string) error { return daemons[name].Start(call) },

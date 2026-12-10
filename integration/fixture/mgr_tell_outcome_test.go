@@ -31,10 +31,10 @@ type fakeMgrTell struct {
 
 func (f *fakeMgrTell) backend() mgrTellBackend {
 	return mgrTellBackend{
-		managerMap: func(context.Context) (managerPreparationMap, error) {
+		managerMap: func(context.Context) (ceph.ManagerStatus, error) {
 			f.mapReads++
 			if f.mapErr != nil {
-				return managerPreparationMap{}, f.mapErr
+				return ceph.ManagerStatus{}, f.mapErr
 			}
 			name, gid := f.active, f.gid
 			if f.restartAfter != 0 && f.mapReads > f.restartAfter {
@@ -44,7 +44,7 @@ func (f *fakeMgrTell) backend() mgrTellBackend {
 				name, gid = map[string]string{"a": "b", "b": "a"}[name], gid+1
 			}
 			standby := map[string]string{"a": "b", "b": "a"}[name]
-			state := managerPreparationMap{ManagerStatus: ceph.ManagerStatus{Available: true, ActiveName: name, ActiveGID: gid}, Epoch: 4}
+			state := ceph.ManagerStatus{Available: true, ActiveName: name, ActiveGID: gid, Epoch: 4}
 			state.Standbys = append(state.Standbys, struct {
 				Name string `json:"name"`
 				GID  uint64 `json:"gid"`

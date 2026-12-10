@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
 // The short-ticket keyring gate observes native fixture state only, before
@@ -32,17 +34,10 @@ import (
 //
 // The gate composes public ceph-testcontainers-go primitives: the
 // rosters come from Container.Managers and Container.Monitors, the sessions
-// from each MonitorContainer.AdminSocket, and the refusal evidence from the
-// handles' container logs. Two steps keep consumer code written when the
-// provider had no observation for them: the epoch-bearing MgrMap read
-// (observeManagerMap, a native `mgr dump` through Container.Ceph), and the
-// latest-process MonClient refusal attribution (nativeManagerRefusal), which
-// scans the MGR container log for its latest process and every MON log since
-// that process started. diagnostics.Collect keeps only a bounded tail of those
-// logs, so it cannot replace the scan. The provider now offers both
-// (Observer.ManagerStatus carries the MgrMap epoch, and
-// diagnostics.CollectManagerRefusals observes the refusals); the fixture has
-// not moved to them.
+// from each MonitorContainer.AdminSocket, the MgrMap with its epoch from
+// Observer.ManagerStatus (observeManagerMap), and the latest-process MonClient
+// refusals with the MONs' refused reclaims since that process started from
+// diagnostics.CollectManagerRefusals (nativeManagerRefusal).
 var shortTicketGateLabels = map[string]bool{"pre-dial": true, "post-failure": true}
 
 const shortTicketGateFile = "manager-keyring-gate.json"
@@ -78,7 +73,7 @@ type shortTicketGateDaemon struct {
 type shortTicketGateReceipt struct {
 	ObservedAt   time.Time                `json:"observed_at"`
 	Label        string                   `json:"label"`
-	Epoch        uint32                   `json:"epoch"`
+	Epoch        uint64                   `json:"epoch"`
 	Daemons      []shortTicketGateDaemon  `json:"daemons"`
 	Sessions     []monitorManagerSessions `json:"monitor_sessions"`
 	FixtureError string                   `json:"fixture_error,omitempty"`
@@ -87,7 +82,7 @@ type shortTicketGateReceipt struct {
 // evaluateShortTicketGate classifies every owned MGR from its latest-process
 // refusal evidence, the MgrMap and every owned MON's sessions. Missing or
 // incomplete observations are errors, never a clean result.
-func evaluateShortTicketGate(label string, state managerPreparationMap, owned []string, refusals map[string]managerRefusal, sessions []monitorManagerSessions) (shortTicketGateReceipt, error) {
+func evaluateShortTicketGate(label string, state ceph.ManagerStatus, owned []string, refusals map[string]managerRefusal, sessions []monitorManagerSessions) (shortTicketGateReceipt, error) {
 	receipt := shortTicketGateReceipt{ObservedAt: time.Now().UTC(), Label: label, Epoch: state.Epoch, Sessions: sessions}
 	if !shortTicketGateLabels[label] || len(owned) == 0 {
 		return receipt, errors.New("invalid native MGR keyring gate scope")
@@ -163,14 +158,14 @@ func (c *fixtureCluster) verifyShortTicketGate(ctx context.Context, out, label s
 	}
 	refusals := make(map[string]managerRefusal)
 	for _, name := range names {
-		if refusals[name], err = c.nativeManagerRefusal(ctx, name, daemons[name], true); err != nil {
+		if refusals[name], err = c.nativeManagerRefusal(ctx, daemons[name], true); err != nil {
 			return fmt.Errorf("native MGR keyring gate: %w", err)
 		}
 	}
 	// The sessions read must belong to one MgrMap: a map that moved meanwhile
 	// would correlate registrations of two maps. Such a transitional sample is
 	// read again (read-only observation, at most three samples).
-	var state managerPreparationMap
+	var state ceph.ManagerStatus
 	var sessions []monitorManagerSessions
 	for sample := 1; ; sample++ {
 		if state, err = c.observeManagerMap(ctx); err != nil {
@@ -201,7 +196,7 @@ func (c *fixtureCluster) verifyShortTicketGate(ctx context.Context, out, label s
 
 // sameManagerMap reports whether two MgrMap reads hold the same epoch and
 // registrations.
-func sameManagerMap(a, b managerPreparationMap) bool {
+func sameManagerMap(a, b ceph.ManagerStatus) bool {
 	return a.Epoch == b.Epoch && a.Available == b.Available && a.ActiveName == b.ActiveName && a.ActiveGID == b.ActiveGID && slices.Equal(a.Standbys, b.Standbys)
 }
 
