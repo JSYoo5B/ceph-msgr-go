@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestConnectionModeDefaultAndWireSelection(t *testing.T) {
-	if (Options{}).ConnectionMode != SecureMode || SecureMode.sessionMode() != session.SecureMode || CRCMode.sessionMode() != session.CRCMode {
+	if (Options{}).ConnectionMode != SecureMode || SecureMode.sessionMode() != messenger.SecureMode || CRCMode.sessionMode() != messenger.CRCMode {
 		t.Fatal("connection mode defaults or wire selections changed")
 	}
 }

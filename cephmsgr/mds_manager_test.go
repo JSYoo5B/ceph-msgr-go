@@ -18,7 +18,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -39,7 +39,7 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident fakeClientIdent
-	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ClientID: gid, ID: 99, ServerFeatures: session.MDSMgrFeatures,
+	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ClientID: gid, ID: 99, ServerFeatures: messenger.MDSMgrFeatures,
 		HelloEntity:     func(e uint8) { g.mu.Lock(); g.hello = append(g.hello, e); g.mu.Unlock() },
 		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
 		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
@@ -114,11 +114,11 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	peerMGR.mu.Lock()
 	hello, idents := append([]uint8(nil), peerMGR.hello...), append([]fakeClientIdent(nil), peerMGR.idents...)
 	peerMGR.mu.Unlock()
-	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 0, supported: session.MDSMgrFeatures, required: session.MDSMgrRequiredFeatures}
+	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: 0, supported: messenger.MDSMgrFeatures, required: messenger.MDSMgrRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("MGR session identity %v %+v", hello, idents)
 	}
-	if s.ManagerGlobalID() != 99 || s.Generation() != 1 || s.Features() != session.MDSMgrFeatures || s.Endpoint() != "192.0.2.5:6800" {
+	if s.ManagerGlobalID() != 99 || s.Generation() != 1 || s.Features() != messenger.MDSMgrFeatures || s.Endpoint() != "192.0.2.5:6800" {
 		t.Fatal("session", s.ManagerGlobalID(), s.Generation(), s.Features(), s.Endpoint())
 	}
 
@@ -254,7 +254,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	ring, _ := mockCredential()
 	dial := func(c testOSDConfig) (*testOSD, error) {
-		c.secretID, c.ringKey, c.target, c.service, c.required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, session.RequiredFeatures
+		c.secretID, c.ringKey, c.target, c.service, c.required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, messenger.RequiredFeatures
 		return dialTestOSD(t, endpoint.String(), c)
 	}
 	// An OSD is not a peer of the MDS messenger, a ticket for the MGR
@@ -263,7 +263,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if _, err := dial(testOSDConfig{osd: 2, globalID: 700}); err == nil {
 		t.Fatal("OSD peer admitted")
 	}
-	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{peerType: uint8(ceph.EntityTypeMgr), globalID: 701, secretID: 6, ringKey: cephx.FromKey(ring), target: address, required: session.RequiredFeatures}); err == nil {
+	if _, err := dialTestOSD(t, endpoint.String(), testOSDConfig{peerType: uint8(ceph.EntityTypeMgr), globalID: 701, secretID: 6, ringKey: cephx.FromKey(ring), target: address, required: messenger.RequiredFeatures}); err == nil {
 		t.Fatal("MGR-service ticket admitted")
 	}
 	if _, err := dial(testOSDConfig{client: true, globalID: 702}); err == nil {
@@ -281,7 +281,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		t.Fatal("SERVER_IDENT names the messenger name", name)
 	}
 	server.U64()
-	if supported := server.U64(); supported != session.MDSCommandMgrFeatures {
+	if supported := server.U64(); supported != messenger.MDSCommandMgrFeatures {
 		t.Fatalf("SERVER_IDENT features %#x", supported)
 	}
 

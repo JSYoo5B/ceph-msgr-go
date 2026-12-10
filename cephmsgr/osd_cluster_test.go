@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSD cluster sessions between two Go OSDs: osd.3 accepts on its cluster
@@ -129,17 +129,17 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal("authorizations", seen)
 	}
 	for _, id := range seen {
-		if id.Generation != 0 || id.Features&session.OSDClusterFeatures != session.OSDClusterFeatures && id.Features != 0 {
+		if id.Generation != 0 || id.Features&messenger.OSDClusterFeatures != messenger.OSDClusterFeatures && id.Features != 0 {
 			t.Fatal("authorized identity", id)
 		}
 	}
 	dialed, accepted := client.Identity(), server.Identity()
 	if !dialed.Dialed || dialed.PeerID != 3 || dialed.IdentityBound || dialed.Entity != "" || dialed.Generation != 1 ||
-		dialed.Features != session.OSDClusterFeatures || !slices.Equal(dialed.Addresses, p.serverAddress) {
+		dialed.Features != messenger.OSDClusterFeatures || !slices.Equal(dialed.Addresses, p.serverAddress) {
 		t.Fatalf("dialed identity %+v", dialed)
 	}
 	if accepted.Dialed || accepted.PeerID != 7 || !accepted.IdentityBound || accepted.Entity != "osd.7" || accepted.SecretID != 5 ||
-		accepted.Generation != 1 || accepted.PeerRestarted || accepted.Features != session.OSDClusterFeatures ||
+		accepted.Generation != 1 || accepted.PeerRestarted || accepted.Features != messenger.OSDClusterFeatures ||
 		!slices.Equal(accepted.Addresses, p.clientAddress) {
 		t.Fatalf("accepted identity %+v", accepted)
 	}
@@ -275,7 +275,7 @@ func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 // continues the session as lossless_peer does: the accepted generation
 // increases with PeerRestarted and nothing is published. What happens to a
 // message queued for the old instance depends, as natively, on the new
-// instance's global sequence (internal/session covers each branch with a
+// instance's global sequence (messenger covers each branch with a
 // fixed one): above the session's, it is carried under the same handle and
 // acknowledged in generation 2; below it, the reconnecting session is
 // dropped and the message finishes as not sent (or uncertain when it was
@@ -328,7 +328,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 			t.Fatalf("carried across a reset %+v", s)
 		}
 	case OSDClusterSendNotSent, OSDClusterSendUncertain:
-		if !errors.Is(cause, session.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == OSDClusterSendNotSent) != (len(written) == 0) {
+		if !errors.Is(cause, messenger.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == OSDClusterSendNotSent) != (len(written) == 0) {
 			t.Fatal("dropped outcome", state, cause, written)
 		}
 		if s := server.State(); s.Resets != 1 {
@@ -759,7 +759,7 @@ func TestOSDClusterDialRechecksCapacity(t *testing.T) {
 	_, serverAddress := listeningCluster(t, "3", 33, OSDClusterOptions{})
 	_, otherAddress := listeningCluster(t, "9", 99, OSDClusterOptions{})
 	c := dialingCluster(t, "7", []OSDAddress{unusedAddress(t, 77)}, OSDClusterOptions{MaxPeers: 1})
-	l, err := c.lossless.Dial(bounded(t), serverAddress, func(context.Context, session.LinkIdentity) error { return nil })
+	l, err := c.lossless.Dial(bounded(t), serverAddress, func(context.Context, messenger.LinkIdentity) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

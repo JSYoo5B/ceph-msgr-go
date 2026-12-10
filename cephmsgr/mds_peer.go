@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MDS-peer sessions of the MDS messenger (internal/mdsrole part 2;
@@ -152,7 +152,7 @@ type MDSPeerIdentity struct {
 	Remote netip.AddrPort
 }
 
-func (n *MDSMessenger) acceptedPeerIdentity(peer session.AcceptedPeer, remote netip.AddrPort) MDSPeerIdentity {
+func (n *MDSMessenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) MDSPeerIdentity {
 	t := peer.Ticket
 	return MDSPeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
@@ -162,7 +162,7 @@ func (n *MDSMessenger) acceptedPeerIdentity(peer session.AcceptedPeer, remote ne
 }
 
 // peerIdentity is a peer's identity from its link.
-func (n *MDSMessenger) peerIdentity(id session.LinkIdentity) MDSPeerIdentity {
+func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 	out := MDSPeerIdentity{
 		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: managerAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: n.options.ConnectionMode,
@@ -217,7 +217,7 @@ func malformed(err error) error {
 // outlives its transports; its methods are safe for concurrent use.
 type MDSPeer struct {
 	messenger *MDSMessenger
-	link      *session.Link
+	link      *messenger.Link
 }
 
 // Identity returns the current session's identity; its slices are copies.

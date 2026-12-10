@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrServiceMapWatchActive means another watch owns this client's service map stream.
@@ -109,7 +109,7 @@ func newServiceMapStream(c *Client, ctx context.Context, cancel context.CancelFu
 
 // registerSource subscribes from epoch 0 so an admitted MON session sends its
 // current full service map, then each later epoch.
-func (s *ServiceMapStream) registerSource(ctx context.Context, monSession *session.Session, _ string) error {
+func (s *ServiceMapStream) registerSource(ctx context.Context, monSession *messenger.Session, _ string) error {
 	return monSession.Send(ctx, mon.ServiceMapSubscribe(0, s.watch.client.options.Hostname))
 }
 
@@ -175,7 +175,7 @@ func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
 	}, s.watch.stop)
 }
 
-func (c *Client) handleServiceMap(source *session.Session, m message.Message) error {
+func (c *Client) handleServiceMap(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.monWatches().serviceMap
 	accept := s != nil && s.watch.acceptsLocked(source)

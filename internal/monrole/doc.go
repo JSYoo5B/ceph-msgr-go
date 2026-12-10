@@ -98,7 +98,7 @@
 // (osd_required in ceph_osd.cc); an MDS requires UID and PGID64 (ceph_mds.cc);
 // a MGR's DaemonServer requires UID and PGID64 of the MON's MgrClient
 // (DaemonServer::init in mgr/DaemonServer.cc). The repository's masks
-// (TestFeatureMasksByRole in internal/session) contain PGID64 only in the MON
+// (TestFeatureMasksByRole in messenger) contain PGID64 only in the MON
 // and OSD connector rows and contain neither UID nor OSDENC.
 //
 // Accepting side (Monitor::handle_auth_request):
@@ -224,7 +224,7 @@
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
-// (TestFeatureMasksByRole in internal/session/feature_masks_test.go). Of
+// (TestFeatureMasksByRole in messenger/feature_masks_test.go). Of
 // these, SERVER_NAUTILUS selects MForward's header (messages/MForward.h line
 // 73), is asserted by MMonJoin (messages/MMonJoin.h line 62) and selects the
 // entity_addr_t encoding (msg/msg_types.h line 487), and CEPHX_V2 selects the
@@ -457,7 +457,7 @@
 //
 // Implemented. The contract of each item is in the doc comments of its code:
 // the lossless MON-peer registry, connector and acceptor (session.Lossless,
-// session.Link and the acceptor in internal/session), the MON-peer and
+// session.Link and the acceptor in messenger), the MON-peer and
 // MON-to-MGR authorizers and the MON-peer verifier
 // (cephx.NewMonPeerAuthorizer, cephx.NewMonMgrAuthorizer,
 // cephx.NewMonPeerVerifier), the AUTH_MODE_MON server (cephx.MonAuthServer
@@ -465,13 +465,13 @@
 // (session.HandshakeMonMgrc), and the public endpoint (cephmsgr.MonEndpoint,
 // its MonListener, MonPeer and MonMgrSession). The evidence is
 // TestMonRoleNativeTranscript and TestMonRoleNativeRefusals (internal/cephx),
-// TestLosslessFramesMatchNativeAssembly (internal/session) and
+// TestLosslessFramesMatchNativeAssembly (messenger) and
 // TestCephMonRoleIntegration (integration). The scope below is the
 // requirement those satisfy.
 //
 // Required scope:
 //
-//  1. A MON-role listener over the internal/session Accept, with the
+//  1. A MON-role listener over the messenger Accept, with the
 //     per-peer-type policy of the first section. MON peers are not lossy: the
 //     resumption, full reset and partial reset of "Session reset and
 //     resumption", WAIT and the connection race of
@@ -718,7 +718,7 @@
 // Implemented. The contract of each message is in the doc comments of its
 // code: the codecs in internal/proto/mon (mon_service.go), internal/proto/osd
 // (mon_service_osd.go), internal/proto/mgr (mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go) and internal/proto/mds,
-// the client, OSD, MDS and MGR session masks in internal/session
+// the client, OSD, MDS and MGR session masks in messenger
 // (mon_role.go), and the public types and MonPeer.SendMessage in cephmsgr
 // (mon_messages.go). The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (cephmsgr),

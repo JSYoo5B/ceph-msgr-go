@@ -8,7 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrOSDMapOverflow fails an OSD session whose unread map queue exceeded its
@@ -118,12 +118,12 @@ func (o *OSDConnection) stopMaps(err error) {
 	o.client.core.Mu.Unlock()
 }
 
-func (o *OSDConnection) acceptsMapLocked(source *session.Session) bool {
+func (o *OSDConnection) acceptsMapLocked(source *messenger.Session) bool {
 	c := o.client
 	return !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && o.mapTerminal == nil && c.core.Auth.GlobalID == o.globalID
 }
 
-func (o *OSDConnection) handleMap(source *session.Session, m message.Message) error {
+func (o *OSDConnection) handleMap(source *messenger.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	accept, fsid := o.acceptsMapLocked(source), c.core.FSID

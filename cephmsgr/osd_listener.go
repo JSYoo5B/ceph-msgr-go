@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The accept loop shared by the OSD role's listeners (the heartbeat
@@ -110,13 +110,13 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	daemon   *OSDDaemon
 	limits   osdListenerLimits
 	listener net.Listener
-	policy   session.AcceptPolicy
+	policy   messenger.AcceptPolicy
 	what     string
 	// identify builds the identity of an identified peer; admit checks it
 	// before the consumer's hook; authorize is that hook; publish wraps
 	// the started peer session; public decodes client operation traffic.
-	identify  func(peer session.AcceptedPeer, local, remote netip.AddrPort) I
-	admit     func(session.AcceptedPeer) error
+	identify  func(peer messenger.AcceptedPeer, local, remote netip.AddrPort) I
+	admit     func(messenger.AcceptedPeer) error
 	authorize func(context.Context, I) error
 	publish   func(*osdPeer, I) S
 	public    bool
@@ -152,7 +152,7 @@ func (a *osdAcceptor[S, I]) start() {
 	go a.serve()
 }
 
-func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer session.AcceptedPeer, local, remote netip.AddrPort, reserved *bool) error {
+func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer messenger.AcceptedPeer, local, remote netip.AddrPort, reserved *bool) error {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
@@ -231,10 +231,10 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	remote, local := remoteOf(conn), endpointOf(conn.LocalAddr())
 	policy := a.policy
 	reserved := false
-	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
+	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		return a.authorizePeer(ctx, peer, local, remote, &reserved)
 	}
-	transport, peer, err := session.Accept(a.ctx, conn, policy, a.limits.HandshakeTimeout)
+	transport, peer, err := messenger.Accept(a.ctx, conn, policy, a.limits.HandshakeTimeout)
 	a.mu.Lock()
 	a.handshakes--
 	if reserved {
@@ -242,11 +242,11 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	}
 	if err == nil && a.closed {
 		transport.Conn.Close()
-		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
 	}
 	if err != nil {
 		refusal := OSDListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *session.AcceptError
+		var accept *messenger.AcceptError
 		if errors.As(err, &accept) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
@@ -258,8 +258,8 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		return
 	}
 	p := &osdPeer{daemon: a.daemon, inbound: newInboundQueue[OSDControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
-	config := session.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout, Inbound: true}
-	p.session = session.New(transport, config, p.receive, func(error) {})
+	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout, Inbound: true}
+	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	s := a.publish(p, a.identify(peer, local, remote))
 	a.peers[s] = struct{}{}
 	a.pending = append(a.pending, s)

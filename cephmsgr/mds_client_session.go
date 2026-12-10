@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // CLIENT sessions of the MDS messenger (internal/mdsrole part 4;
@@ -91,7 +91,7 @@ type mdsClientDecoded struct {
 // session it arrived in: a refusal ends the session, wrapping
 // ErrMalformedMessage. MCommand is decoded as a tell command; other types
 // are delivered raw (nil).
-func (n *MDSMessenger) decodeClient(l *session.Link, id session.LinkIdentity, m message.Message) (any, error) {
+func (n *MDSMessenger) decodeClient(l *messenger.Link, id messenger.LinkIdentity, m message.Message) (any, error) {
 	limit := n.options.MaxFrameSize
 	if m.Type == ceph.TellCommandMessage {
 		c, err := command.DecodeMgrCommandRequest(m, limit)
@@ -155,7 +155,7 @@ func (id MDSClientIdentity) clone() MDSClientIdentity {
 	return id
 }
 
-func (n *MDSMessenger) acceptedClientIdentity(peer session.AcceptedPeer, remote netip.AddrPort) MDSClientIdentity {
+func (n *MDSMessenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) MDSClientIdentity {
 	t := peer.Ticket
 	return MDSClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
@@ -164,7 +164,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer session.AcceptedPeer, remote 
 	}
 }
 
-func (n *MDSMessenger) clientIdentity(id session.LinkIdentity) MDSClientIdentity {
+func (n *MDSMessenger) clientIdentity(id messenger.LinkIdentity) MDSClientIdentity {
 	t := id.Ticket
 	return MDSClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
@@ -177,7 +177,7 @@ func (n *MDSMessenger) clientIdentity(id session.LinkIdentity) MDSClientIdentity
 // It outlives its transports; its methods are safe for concurrent use.
 type MDSClientSession struct {
 	messenger *MDSMessenger
-	link      *session.Link
+	link      *messenger.Link
 	// opens serializes the sends that record a reconnect selector.
 	opens sync.Mutex
 }

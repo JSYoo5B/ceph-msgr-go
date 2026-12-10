@@ -15,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -317,11 +317,11 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			c := &Client{options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
+			c := &Client{options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 			osdBase, osdCancel := context.WithCancel(base)
 			o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 			close(o.setupDone)
-			source := session.New(&session.Transport{Conn: held}, session.Config{}, nil, o.stopMaps)
+			source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
 			o.session = source
 			c.osdConns().conns.Put(0, o)
 			c.core.Sessions[source] = struct{}{}
@@ -409,11 +409,11 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*session.Session]struct{})}}
+	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*messenger.Session]struct{})}}
 	osdBase, osdCancel := context.WithCancel(base)
 	o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 	close(o.setupDone)
-	source := session.New(&session.Transport{Conn: held}, session.Config{}, nil, o.stopMaps)
+	source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
 	o.session = source
 	c.osdConns().conns.Put(0, o)
 	c.core.Sessions[source] = struct{}{}

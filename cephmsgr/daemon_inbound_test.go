@@ -6,7 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // daemonInboundRawType is a type no daemon-role decoder knows: every
@@ -60,7 +60,7 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			return path{s.receive, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
 		},
 		"mds monitor": func() path {
-			queue, receive := (&mdsRole{maxInboundBytes: limit}).monitorInbound(monitor, &session.Transport{GlobalID: 4})
+			queue, receive := (&mdsRole{maxInboundBytes: limit}).monitorInbound(monitor, &messenger.Transport{GlobalID: 4})
 			q := queue.(*inboundQueue[MDSControlMessage])
 			return path{receive, func() int { return len(q.queue) }, ErrMDSInboundOverflow}
 		},

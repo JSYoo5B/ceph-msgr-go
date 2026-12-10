@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type configTestReentrantContext struct {
@@ -139,7 +139,7 @@ func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {
 	}
 	defer replacement.Close()
 	p.registration(t, ctx, c.options.Identity)
-	c.stopMonSnapshotsForFailedSession(new(session.Session), cause)
+	c.stopMonSnapshotsForFailedSession(new(messenger.Session), cause)
 	p.send(t, ctx, configTestMessage("current source", "still active"))
 	if config, err := replacement.Next(ctx); err != nil || config["current source"] != "still active" {
 		t.Fatal("stale source stopped current watch", config, err)

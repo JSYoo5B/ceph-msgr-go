@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrMonitorNotFound means the exact requested name is absent from the
@@ -187,13 +187,13 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 	}
 }
 
-func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address) (_ *session.Session, err error) {
+func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address) (_ *messenger.Session, err error) {
 	return c.openPrivateMonitor(ctx, name, fsid, address, nil)
 }
 
 // The private connection independently admits its MON before dispatching any
 // operation payload. Its authentication never replaces the primary credentials.
-func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address, handle func(message.Message) error) (_ *session.Session, err error) {
+func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address, handle func(message.Message) error) (_ *messenger.Session, err error) {
 	// Tentacle's directed Tell connections start a full MON CephX exchange
 	// with global ID zero. Their private credentials never replace c.auth.
 	auth, err := cephx.NewClient(c.options.Identity, cephx.FromKey(c.options.Key), 0)
@@ -202,14 +202,14 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	}
 	setup, release := c.core.LinkedContext(ctx)
 	defer release()
-	peerTransport, err := c.core.Open(setup, connect.DialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
+	peerTransport, err := c.core.Open(setup, connect.DialAddress(address), address, 1, 0, messenger.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
 	if err != nil {
 		return nil, err
 	}
 	ready := make(chan struct{})
 	var admitted sync.Once
 	var verified bool // Accessed only by the session reader.
-	s := session.New(peerTransport, c.core.SessionConfig(), func(m message.Message) error {
+	s := messenger.New(peerTransport, c.core.SessionConfig(), func(m message.Message) error {
 		if m.Type != ceph.MonMapMessage {
 			if verified && handle != nil {
 				return handle(m)

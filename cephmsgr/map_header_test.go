@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -52,7 +52,7 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
+				c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(messenger.Session)}}
 				beforeMon, beforeMgr := c.core.MonMap, c.core.MgrMap
 				accepted, err := c.core.HandleMap(c.core.Mon, msg)
 				if header.unsupported {
@@ -73,9 +73,9 @@ func TestMapMessageHeaderCompatibility(t *testing.T) {
 }
 
 func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
-	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
+	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(messenger.Session)}}
 	for _, typ := range []uint16{ceph.MonMapMessage, ceph.MgrMapMessage} {
-		if accepted, err := c.core.HandleMap(new(session.Session), message.Message{Type: typ, Version: 2, CompatVersion: 2}); accepted != nil || err != nil {
+		if accepted, err := c.core.HandleMap(new(messenger.Session), message.Message{Type: typ, Version: 2, CompatVersion: 2}); accepted != nil || err != nil {
 			t.Fatal("retired monitor's incompatible message was processed", accepted, err)
 		}
 	}

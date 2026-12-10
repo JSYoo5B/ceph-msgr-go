@@ -12,7 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MDS role's MGR session (part 1 of the MDS daemon role; mds_daemon.go).
@@ -44,7 +44,7 @@ var ErrMDSPeerExpired = errors.New("ceph: MDS role peer session ended")
 // mdsPeer is one MGR session the daemon opened.
 type mdsPeer struct {
 	daemon     *MDSDaemon
-	session    *session.Session
+	session    *messenger.Session
 	inbound    *inboundQueue[MDSControlMessage]
 	generation uint64
 	features   uint64
@@ -150,14 +150,14 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 	if err != nil {
 		return nil, err
 	}
-	self := m.role.identity(session.MDSMgrFeatures, session.MDSMgrRequiredFeatures)
-	transport, err := session.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	self := m.role.identity(messenger.MDSMgrFeatures, messenger.MDSMgrRequiredFeatures)
+	transport, err := messenger.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, messenger.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
 	p := &mdsPeer{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), generation: m.generations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
-	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: true}
-	p.session = session.New(transport, config, p.receive, func(error) {})
+	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: true}
+	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	if !d.adopt(p.session) {
 		p.session.Fail(ErrClosed)
 		p.session.Wait()

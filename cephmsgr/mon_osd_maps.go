@@ -8,7 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var ErrOSDMapWatchActive = errors.New("ceph: an OSD map watch is already active")
@@ -41,7 +41,7 @@ type OSDMapStream struct {
 	limit      uint64
 
 	// Protected by client.mu.
-	source, observed *session.Session
+	source, observed *messenger.Session
 	queue            []queuedOSDMap
 	bufferedBytes    uint64
 	lastEpoch        uint64
@@ -164,7 +164,7 @@ func (s *OSDMapStream) Next(ctx context.Context) (OSDMapBatch, error) {
 
 // Preserve a registered source's terminal protocol error before a replacement
 // can make it stale. Custom error inspection and cancellation run outside mu.
-func (c *Client) stopOSDMapForFailedSession(source *session.Session, err error) {
+func (c *Client) stopOSDMapForFailedSession(source *messenger.Session, err error) {
 	if !fatalLogSessionError(err) {
 		return
 	}
@@ -183,7 +183,7 @@ func (c *Client) stopOSDMapForFailedSession(source *session.Session, err error) 
 	}
 }
 
-func (s *OSDMapStream) failCurrent(source *session.Session, err error) bool {
+func (s *OSDMapStream) failCurrent(source *messenger.Session, err error) bool {
 	c := s.client
 	c.core.Mu.Lock()
 	current := s.terminal == nil && c.osdMaps().watch == s && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
@@ -283,7 +283,7 @@ func (s *OSDMapStream) run() {
 	}
 }
 
-func (c *Client) handleMonOSDMap(source *session.Session, m message.Message) error {
+func (c *Client) handleMonOSDMap(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.osdMaps().watch
 	accept := s != nil && s.acceptsLocked(source)
@@ -340,7 +340,7 @@ func (c *Client) handleMonOSDMap(source *session.Session, m message.Message) err
 	return nil
 }
 
-func (s *OSDMapStream) acceptsLocked(source *session.Session) bool {
+func (s *OSDMapStream) acceptsLocked(source *messenger.Session) bool {
 	c := s.client
 	return c.osdMaps().watch == s && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }

@@ -5,7 +5,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // inboundQueue is one daemon-role session's undelivered messages, in
@@ -58,7 +58,7 @@ func (q *inboundQueue[T]) push(m T, size uint64) bool {
 // ended, expire applied to s's cause. A canceled wait consumes nothing,
 // also with a message queued: cancellation is decided under the queue lock
 // immediately before the dequeue.
-func (q *inboundQueue[T]) next(ctx context.Context, s *session.Session, expire func(error) error) (T, error) {
+func (q *inboundQueue[T]) next(ctx context.Context, s *messenger.Session, expire func(error) error) (T, error) {
 	var zero T
 	done := ctx.Done()
 	for {

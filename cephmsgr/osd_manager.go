@@ -12,7 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSD role's MGR session (ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc as an
@@ -46,7 +46,7 @@ type (
 // MON session: a MGR session or a heartbeat session.
 type osdPeer struct {
 	daemon     *OSDDaemon
-	session    *session.Session
+	session    *messenger.Session
 	inbound    *inboundQueue[OSDControlMessage]
 	peer       uint8
 	generation uint64
@@ -107,7 +107,7 @@ func (p *osdPeer) close() error {
 // dialPeer opens one lossy OSD-role session to address, whose SERVER_IDENT
 // must name entity role with numeric ID expectedID, with an authorizer for
 // service, presenting self. The daemon adopts the session (MgrDaemon.adopt).
-func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self session.DaemonIdentity) (*osdPeer, error) {
+func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self messenger.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -132,13 +132,13 @@ func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uin
 	if err != nil {
 		return nil, err
 	}
-	transport, err := session.HandshakeDaemon(linked, conn, address, role, expectedID, session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := messenger.HandshakeDaemon(linked, conn, address, role, expectedID, messenger.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
 	p := &osdPeer{daemon: o, inbound: newInboundQueue[OSDControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
-	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
-	p.session = session.New(transport, config, p.receive, func(error) {})
+	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
+	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	if !d.adopt(p.session) {
 		p.session.Fail(ErrClosed)
 		p.session.Wait()
@@ -169,7 +169,7 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
-	self := session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: session.OSDMgrFeatures, Required: session.OSDPeerRequiredFeatures}
+	self := messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: messenger.OSDMgrFeatures, Required: messenger.OSDPeerRequiredFeatures}
 	var failures []error
 	for _, address := range wireAddresses(addresses) {
 		if address.Type != 2 {

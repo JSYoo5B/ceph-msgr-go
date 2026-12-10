@@ -19,7 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MDS daemon role, part 1: MON/MGR control and rank identity (protocol stage
@@ -203,12 +203,12 @@ type mdsRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *mdsRole) identity(supported, required uint64) session.DaemonIdentity {
-	return session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
+func (r *mdsRole) identity(supported, required uint64) messenger.DaemonIdentity {
+	return messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
-func (r *mdsRole) monitorIdentity() session.DaemonIdentity {
-	return r.identity(session.MDSMonFeatures, session.MDSMonRequiredFeatures)
+func (r *mdsRole) monitorIdentity() messenger.DaemonIdentity {
+	return r.identity(messenger.MDSMonFeatures, messenger.MDSMonRequiredFeatures)
 }
 
 // MDSDaemon is one MDS identity's MON control channel. Its methods are safe
@@ -226,7 +226,7 @@ type MDSDaemon struct {
 	// (MaxInFlight); objectInstance supplies its OSD sessions' increasing
 	// CLIENT_IDENT global sequence (mds_objects.go).
 	objectCalls    chan struct{}
-	objectInstance *session.Instance
+	objectInstance *messenger.Instance
 	// messenger is the open MDS messenger (Serve), at most one.
 	messenger atomic.Pointer[MDSMessenger]
 }
@@ -278,7 +278,7 @@ func DialMDSDaemon(ctx context.Context, options MDSDaemonOptions) (*MDSDaemon, e
 	if err != nil {
 		return nil, err
 	}
-	instance, err := session.NewInstance()
+	instance, err := messenger.NewInstance()
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +481,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 // monitorInbound queues the MDS role's MON session messages, an MDSMap with
 // the entry of the global ID the transport authenticated. Overflow ends the
 // daemon (mgrDaemonTerminal), so no MDSMap transition is dropped.
-func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *session.Transport) (any, func(message.Message) error) {
+func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *messenger.Transport) (any, func(message.Message) error) {
 	queue, globalID := newInboundQueue[MDSControlMessage](r.maxInboundBytes), transport.GlobalID
 	return queue, func(m message.Message) error {
 		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), h.generation, globalID, h.daemon.options.MaxFrameSize)
@@ -503,7 +503,7 @@ func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *session.Transpo
 // failed. Nothing is resent on a replacement session.
 type MDSMonitorSession struct {
 	daemon     *MDSDaemon
-	session    *session.Session
+	session    *messenger.Session
 	inbound    *inboundQueue[MDSControlMessage]
 	generation uint64
 	endpoint   string

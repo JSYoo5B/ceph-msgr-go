@@ -25,8 +25,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -1699,12 +1699,12 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("reach osd.0's front heartbeat address", err)
 	}
-	mode := session.SecureMode
+	mode := messenger.SecureMode
 	if base.ConnectionMode == cephmsgr.CRCMode {
-		mode = session.CRCMode
+		mode = messenger.CRCMode
 	}
-	_, err = session.HandshakeDaemon(ctx, raw, stockTargets[cephmsgr.OSDHeartbeatFront], 4, 0, emptyAuthorizer{},
-		session.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures},
+	_, err = messenger.HandshakeDaemon(ctx, raw, stockTargets[cephmsgr.OSDHeartbeatFront], 4, 0, emptyAuthorizer{},
+		messenger.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures},
 		mode, 16<<20, 30*time.Second)
 	var refusal *cephx.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Method != 2 || refusal.Code >= 0 {

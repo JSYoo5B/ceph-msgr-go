@@ -16,7 +16,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx.Client) (bool, error) {
@@ -35,8 +35,8 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
 		conn, err := options.DialContext(probe, "tcp", endpoint)
 		if err == nil {
-			var transport *session.Transport
-			transport, err = session.Handshake(probe, conn, address, 1, 0, session.MonAuth{Client: &candidate}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, 3*time.Second)
+			var transport *messenger.Transport
+			transport, err = messenger.Handshake(probe, conn, address, 1, 0, messenger.MonAuth{Client: &candidate}, options.ConnectionMode.sessionMode(), options.MaxFrameSize, 3*time.Second)
 			if transport != nil {
 				transport.Conn.Close()
 			}

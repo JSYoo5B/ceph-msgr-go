@@ -15,7 +15,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestLogWatchLifetimeCancellationDrainsAcceptedData(t *testing.T) {
@@ -123,7 +123,7 @@ func TestLogWatchSourceGuardsAndCursorOverflow(t *testing.T) {
 	defer stream.Close()
 	p.subscription(t, ctx, "log-info", 0)
 	bad := message.Message{Type: 52, Version: 2, CompatVersion: 2, Front: []byte{0}}
-	if err := c.handleLog(new(session.Session), bad); err != nil {
+	if err := c.handleLog(new(messenger.Session), bad); err != nil {
 		t.Fatal("retired source was decoded before identity guard", err)
 	}
 	c.core.Mu.Lock()
@@ -136,7 +136,7 @@ func TestLogWatchSourceGuardsAndCursorOverflow(t *testing.T) {
 		t.Fatal("unadmitted MON log was decoded", err)
 	}
 	unadmitted.core.MonReady = true
-	unadmitted.monWatches().log.source = new(session.Session)
+	unadmitted.monWatches().log.source = new(messenger.Session)
 	if err := unadmitted.handleLog(current, bad); err != nil {
 		t.Fatal("watch belonging to another MON decoded this source", err)
 	}

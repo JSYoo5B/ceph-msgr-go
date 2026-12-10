@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSD role cluster sessions (internal/osdrole, "Part 2: peering and
@@ -24,7 +24,7 @@ import (
 // either side may dial (OSDService::get_con_osd_cluster in
 // ceph/ceph/blob/v20.2.4/src/osd/OSD.cc). OSDDaemon.Cluster serves that
 // messenger for this daemon on the shared lossless session code
-// (internal/session lossless.go with NoResetCheck): one OSDClusterPeer per
+// (messenger lossless.go with NoResetCheck): one OSDClusterPeer per
 // peer cluster address, which outlives its transports.
 //
 // Session policy, as native: a transport fault requeues what the peer did
@@ -197,8 +197,8 @@ type OSDClusterState struct {
 type OSDCluster struct {
 	daemon   *OSDDaemon
 	options  OSDClusterOptions
-	lossless *session.Lossless
-	policy   session.AcceptPolicy
+	lossless *messenger.Lossless
+	policy   messenger.AcceptPolicy
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
@@ -209,7 +209,7 @@ type OSDCluster struct {
 	failure    error
 	handshakes int
 	reserved   map[ceph.Address]int
-	peers      map[*session.Link]*OSDClusterPeer
+	peers      map[*messenger.Link]*OSDClusterPeer
 	pending    []*OSDClusterPeer
 	accepted   uint64
 	continued  uint64
@@ -284,11 +284,11 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	if options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
 		return fail(errors.New("ceph: invalid OSD cluster bounds"))
 	}
-	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*session.Link]*OSDClusterPeer), reserved: make(map[ceph.Address]int)}
+	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*messenger.Link]*OSDClusterPeer), reserved: make(map[ceph.Address]int)}
 	addresses := options.Addresses
-	lossless, err := session.NewLossless(session.LosslessConfig{
+	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: uint64(o.id), Addresses: addresses,
-		Supported: session.OSDClusterFeatures, Required: session.OSDClusterRequiredFeatures, Mode: mode,
+		Supported: messenger.OSDClusterFeatures, Required: messenger.OSDClusterRequiredFeatures, Mode: mode,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: o.clusterAuthenticator, Dial: c.dialAddress,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
@@ -301,9 +301,9 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	}
 	c.lossless = lossless
 	c.ctx, c.cancel = context.WithCancel(context.Background())
-	c.policy = session.AcceptPolicy{
+	c.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
-		Peers: map[uint8]session.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: session.OSDClusterFeatures, Required: session.OSDClusterRequiredFeatures}},
+		Peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDClusterFeatures, Required: messenger.OSDClusterRequiredFeatures}},
 		Mode:  mode, Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, ReportOSDIdentity: true, Lossless: lossless,
@@ -316,12 +316,12 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	return c, nil
 }
 
-func (o *OSDDaemon) clusterAuthenticator() (session.Authenticator, error) {
+func (o *OSDDaemon) clusterAuthenticator() (messenger.Authenticator, error) {
 	a, err := o.ticket().Authorizer(ceph.EntityTypeOSD)
 	if err != nil {
 		return nil, err
 	}
-	return session.OSDRoleAuth{Authorizer: a}, nil
+	return messenger.OSDRoleAuth{Authorizer: a}, nil
 }
 
 func (c *OSDCluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -417,7 +417,7 @@ func (c *OSDCluster) serve() {
 	}
 }
 
-func (c *OSDCluster) acceptedIdentity(peer session.AcceptedPeer, remote netip.AddrPort) OSDClusterIdentity {
+func (c *OSDCluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) OSDClusterIdentity {
 	t := peer.Ticket
 	return OSDClusterIdentity{
 		PeerID: peer.PeerID, IdentityBound: peer.IdentityBound,
@@ -429,7 +429,7 @@ func (c *OSDCluster) acceptedIdentity(peer session.AcceptedPeer, remote netip.Ad
 }
 
 // linkIdentity is a peer's current identity from its link.
-func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
+func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity {
 	out := OSDClusterIdentity{
 		Generation: id.Generation, Dialed: id.Dialed, PeerID: id.PeerID,
 		Addresses: slices.Clone(id.Addresses), PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features,
@@ -493,12 +493,12 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	policy := c.policy
 	reserved := false
 	var key ceph.Address
-	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
+	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		if err := checkOSDPeerID(peer); err != nil {
 			return err
 		}
 		if !c.lossless.Live(peer.Addresses) {
-			key = session.LinkKey(peer.Addresses)
+			key = messenger.LinkKey(peer.Addresses)
 			c.mu.Lock()
 			err := c.reserveLocked(true, key)
 			reserved = err == nil
@@ -515,7 +515,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	_, peer, err := session.Accept(c.ctx, conn, policy, c.options.HandshakeTimeout)
+	_, peer, err := messenger.Accept(c.ctx, conn, policy, c.options.HandshakeTimeout)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.handshakes--
@@ -523,11 +523,11 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 		c.releaseLocked(key)
 	}
 	if err == nil && peer.Link == nil {
-		err = &session.AcceptError{Stage: session.AcceptIdentification, Err: errors.New("ceph: not a lossless OSD cluster session")}
+		err = &messenger.AcceptError{Stage: messenger.AcceptIdentification, Err: errors.New("ceph: not a lossless OSD cluster session")}
 	}
 	if err == nil && peer.Published && c.closed {
 		peer.Link.Close()
-		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
 	}
 	// A concurrent Dial for this peer may have adopted the link this
 	// handshake installed before it got here: that peer is this link,
@@ -540,14 +540,14 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	// reservation, and a reserved one has just released its own: either
 	// way the slot is checked again before the link is published.
 	if err == nil && peer.Published && adopted == nil {
-		if limit := c.capacityLocked(true, session.LinkKey(peer.Addresses)); limit != nil {
+		if limit := c.capacityLocked(true, messenger.LinkKey(peer.Addresses)); limit != nil {
 			peer.Link.Close()
-			err = &session.AcceptError{Stage: "admission", Refused: true, Err: limit}
+			err = &messenger.AcceptError{Stage: "admission", Refused: true, Err: limit}
 		}
 	}
 	if err != nil {
 		refusal := OSDClusterRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *session.AcceptError
+		var accept *messenger.AcceptError
 		if errors.As(err, &accept) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
@@ -583,7 +583,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 
 // adoptLocked publishes a link as a peer and removes it once it ends (mu
 // held).
-func (c *OSDCluster) adoptLocked(l *session.Link) *OSDClusterPeer {
+func (c *OSDCluster) adoptLocked(l *messenger.Link) *OSDClusterPeer {
 	p := &OSDClusterPeer{cluster: c, link: l}
 	c.peers[l] = p
 	c.wg.Add(1)
@@ -614,7 +614,7 @@ func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClus
 		return nil, err
 	}
 	// A new peer takes a slot under MaxPeers while it is established.
-	key := session.LinkKey(addresses)
+	key := messenger.LinkKey(addresses)
 	reserved := false
 	if !c.lossless.Live(addresses) {
 		c.mu.Lock()
@@ -625,7 +625,7 @@ func (c *OSDCluster) Dial(ctx context.Context, addresses []OSDAddress) (*OSDClus
 		}
 		reserved = true
 	}
-	l, err := c.lossless.Dial(ctx, addresses, func(ctx context.Context, id session.LinkIdentity) error {
+	l, err := c.lossless.Dial(ctx, addresses, func(ctx context.Context, id messenger.LinkIdentity) error {
 		if c.options.Authorize == nil {
 			return ErrOSDPeerDenied
 		}
@@ -753,7 +753,7 @@ func (c *OSDCluster) State() OSDClusterState {
 // use.
 type OSDClusterPeer struct {
 	cluster *OSDCluster
-	link    *session.Link
+	link    *messenger.Link
 }
 
 // Identity returns the current session's identity; its slices are copies.

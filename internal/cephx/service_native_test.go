@@ -45,7 +45,7 @@ type nativeExchange struct {
 // 7f793731f1b39eb4f465e960113d2363c311b964) against a native
 // CephXTicketHandler authorizer, native refusals of altered authorizers,
 // native plaintext and aes encodings, and natively assembled CRC-mode
-// msgr2.1 control frames (used by internal/session). Regenerate on a Linux
+// msgr2.1 control frames (used by messenger). Regenerate on a Linux
 // amd64 Docker host with copies of tools/mgr_acceptor_native_encoder.{py,cc}
 // and tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted
 // at /tools and a cache or empty directory at /work:

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The state below is kept beside the client core as client kinds, never as
@@ -47,7 +47,7 @@ func (c *Client) monWatches() *monWatchState {
 		}
 		return w, client.Hooks{
 			MonTypes: []uint16{ceph.MgrDigestMessage, ceph.ServiceMapMessage, ceph.ConfigMessage, ceph.LogMessage},
-			HandleMon: func(source *session.Session, m message.Message) error {
+			HandleMon: func(source *messenger.Session, m message.Message) error {
 				switch m.Type {
 				case ceph.MgrDigestMessage:
 					return c.handleDigest(source, m)
@@ -59,7 +59,7 @@ func (c *Client) monWatches() *monWatchState {
 					return c.handleLog(source, m)
 				}
 			},
-			SourceFailed: func(source *session.Session, err error) {
+			SourceFailed: func(source *messenger.Session, err error) {
 				c.stopLogForFailedSession(source, err)
 				c.stopMonSnapshotsForFailedSession(source, err)
 			},
@@ -97,7 +97,7 @@ func (c *Client) osdMaps() *osdMapWatchState {
 			},
 			SettleSources: func() {
 				c.core.Mu.Lock()
-				var source *session.Session
+				var source *messenger.Session
 				if watch := w.watch; watch != nil {
 					source = watch.observed
 				}
@@ -130,8 +130,8 @@ func (c *Client) osdMaps() *osdMapWatchState {
 // and their per-MON-session bindings.
 type mdsMapWatchState struct {
 	fsMap, mdsMap     *monMDSMapWatch
-	bindings          map[*session.Session]mdsMapBinding
-	sourceGenerations map[*session.Session]uint64
+	bindings          map[*messenger.Session]mdsMapBinding
+	sourceGenerations map[*messenger.Session]uint64
 	nextWatchID       uint64
 	generation        uint64
 }
@@ -153,14 +153,14 @@ func (c *Client) mdsMaps() *mdsMapWatchState {
 			MonTypes:     []uint16{ceph.FSMapUserMessage, ceph.MDSMapMessage},
 			HandleMon:    c.handleMonMDSMap,
 			SourceFailed: c.stopMDSMapsForFailedSession,
-			SourceClosedLocked: func(source *session.Session) {
+			SourceClosedLocked: func(source *messenger.Session) {
 				delete(w.bindings, source)
 				delete(w.sourceGenerations, source)
 			},
 			ResetSourcesLocked: c.resetMDSMapSourcesLocked,
 			SettleSources: func() {
 				c.core.Mu.Lock()
-				var sources []*session.Session
+				var sources []*messenger.Session
 				for _, watch := range []*monMDSMapWatch{w.fsMap, w.mdsMap} {
 					if watch != nil {
 						sources = append(sources, watch.observed)
@@ -194,7 +194,7 @@ func (c *Client) osdConns() *osdConnectionState {
 		k := &osdConnectionState{}
 		return k, client.Hooks{
 			IdentityChangedLocked: func() func() {
-				var retired []*session.Session
+				var retired []*messenger.Session
 				for _, osd := range k.conns.All() {
 					if osd.session != nil {
 						osd.session.Retire()
@@ -229,7 +229,7 @@ func (c *Client) mdsConns() *mdsConnectionState {
 		k := &mdsConnectionState{}
 		return k, client.Hooks{
 			IdentityChangedLocked: func() func() {
-				var retired []*session.Session
+				var retired []*messenger.Session
 				for _, mds := range k.conns.All() {
 					if mds.session != nil {
 						mds.session.Retire()

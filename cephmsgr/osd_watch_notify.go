@@ -9,7 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const (
@@ -347,12 +347,12 @@ func (o *OSDConnection) stopWatch(err error) {
 	}
 }
 
-func (o *OSDConnection) acceptsWatchLocked(source *session.Session) bool {
+func (o *OSDConnection) acceptsWatchLocked(source *messenger.Session) bool {
 	c := o.client
 	return !c.core.Closed && !o.closed && o.session == source && c.osdConns().conns.Get(o.target.ID) == o && c.core.Auth.GlobalID == o.globalID
 }
 
-func (o *OSDConnection) handleWatch(source *session.Session, m message.Message) error {
+func (o *OSDConnection) handleWatch(source *messenger.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	active := o.acceptsWatchLocked(source)
@@ -371,7 +371,7 @@ func (o *OSDConnection) handleWatch(source *session.Session, m message.Message) 
 	return o.publishWatchEvent(source, e)
 }
 
-func (o *OSDConnection) publishWatchEvent(source *session.Session, e osd.WatchEvent) error {
+func (o *OSDConnection) publishWatchEvent(source *messenger.Session, e osd.WatchEvent) error {
 	c := o.client
 	event := OSDWatchEvent{Opcode: e.Opcode, Cookie: e.Cookie, Version: e.Version, NotifyID: e.NotifyID, NotifierGlobalID: e.NotifierGlobalID, ReturnCode: e.ReturnCode, Payload: e.Payload, RawFront: e.RawFront, RawData: e.RawData, Source: o.target, GlobalID: o.globalID, SessionGeneration: o.generation}
 	for _, r := range e.Replies {

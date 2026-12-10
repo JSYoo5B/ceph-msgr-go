@@ -26,8 +26,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeMDSCephFSRecoveryPlan struct {
@@ -505,7 +505,7 @@ func describeRecoveryError(err error) recoveryErrorChain {
 		return recoveryErrorChain{}
 	}
 	var unknown *cephmsgr.OutcomeUnknownError
-	return recoveryErrorChain{Error: err.Error(), SessionReset: errors.Is(err, session.ErrSessionReset), EOF: errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF),
+	return recoveryErrorChain{Error: err.Error(), SessionReset: errors.Is(err, messenger.ErrSessionReset), EOF: errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF),
 		ConnectionRefused: errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(err.Error(), "connection refused"), ResumeDeadline: errors.Is(err, context.DeadlineExceeded),
 		OutcomeUnknown: errors.As(err, &unknown), MDSSessionClosed: errors.Is(err, cephmsgr.ErrMDSSessionClosed), MDSSessionReconnectDenied: errors.Is(err, cephmsgr.ErrMDSSessionReconnectDenied)}
 }

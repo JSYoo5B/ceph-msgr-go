@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // PoolOpKind selects an MPoolOp operation (include/ceph_fs.h POOL_OP_*). Pool
@@ -134,7 +134,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
 	msg := mon.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
-	var s *session.Session
+	var s *messenger.Session
 	var reply message.Message
 	var err error
 	for {
@@ -143,7 +143,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 		}
 		reply, err = s.Call(ctx, msg)
 		var unknown *OutcomeUnknownError
-		if errors.Is(err, session.ErrRetired) && !errors.As(err, &unknown) {
+		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			continue
 		}
 		break

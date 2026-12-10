@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type timeoutOnlyError struct{}
@@ -41,7 +41,7 @@ func TestIsRecoveryErrorRequiresEveryCauseToBeAllowed(t *testing.T) {
 	auth := &cephx.AuthenticationError{Method: 2, Code: -13}
 	changed := errors.New("active manager changed")
 	badJoin := errors.Join(io.EOF, message.ErrFrame)
-	unknown := func(cause error) error { return &session.OutcomeUnknownError{Cause: cause} }
+	unknown := func(cause error) error { return &messenger.OutcomeUnknownError{Cause: cause} }
 	for _, test := range []struct {
 		name            string
 		err             error
@@ -70,12 +70,12 @@ func TestIsRecoveryErrorRequiresEveryCauseToBeAllowed(t *testing.T) {
 		{name: "allowed network deadline", err: &net.OpError{Err: context.DeadlineExceeded}, allowed: []error{context.DeadlineExceeded}, want: true},
 		{name: "cancel requires policy", err: context.Canceled},
 		{name: "allowed cancel", err: fmt.Errorf("setup: %w", context.Canceled), allowed: []error{context.Canceled}, want: true},
-		{name: "retirement requires policy", err: session.ErrRetired},
-		{name: "allowed retirement", err: unknown(session.ErrRetired), allowed: []error{session.ErrRetired}, want: true},
-		{name: "allowed keepalive", err: unknown(session.ErrKeepaliveTimeout), allowed: []error{session.ErrKeepaliveTimeout}, want: true},
+		{name: "retirement requires policy", err: messenger.ErrRetired},
+		{name: "allowed retirement", err: unknown(messenger.ErrRetired), allowed: []error{messenger.ErrRetired}, want: true},
+		{name: "allowed keepalive", err: unknown(messenger.ErrKeepaliveTimeout), allowed: []error{messenger.ErrKeepaliveTimeout}, want: true},
 		{name: "allowed manager change", err: unknown(changed), allowed: []error{changed}, want: true},
-		{name: "Close requires policy", err: session.ErrClosed},
-		{name: "allowed Close", err: unknown(session.ErrClosed), allowed: []error{session.ErrClosed}, want: true},
+		{name: "Close requires policy", err: messenger.ErrClosed},
+		{name: "allowed Close", err: unknown(messenger.ErrClosed), allowed: []error{messenger.ErrClosed}, want: true},
 		{name: "unknown protocol", err: unknown(message.ErrFrame), formerlyAllowed: true},
 		{name: "unknown crypto", err: unknown(transport.ErrAuthentication), formerlyAllowed: true},
 		{name: "unknown auth", err: unknown(auth), formerlyAllowed: true},
@@ -87,7 +87,7 @@ func TestIsRecoveryErrorRequiresEveryCauseToBeAllowed(t *testing.T) {
 		{name: "net operation wraps protocol", err: &net.OpError{Err: fmt.Errorf("decode: %w", message.ErrFrame)}, formerlyAllowed: true},
 		{name: "nil operation cause", err: &net.OpError{}, formerlyAllowed: true},
 		{name: "typed nil operation", err: (*net.OpError)(nil)},
-		{name: "typed nil unknown", err: (*session.OutcomeUnknownError)(nil), formerlyAllowed: true},
+		{name: "typed nil unknown", err: (*messenger.OutcomeUnknownError)(nil), formerlyAllowed: true},
 		{name: "custom Is hides failure", err: misleadingRecoveryError{}, formerlyAllowed: true},
 		{name: "joined transport and protocol", err: errors.Join(op, message.ErrFrame), formerlyAllowed: true},
 		{name: "joined transport and auth", err: errors.Join(op, auth), formerlyAllowed: true},
@@ -96,7 +96,7 @@ func TestIsRecoveryErrorRequiresEveryCauseToBeAllowed(t *testing.T) {
 		{name: "nested uncertain bad join", err: unknown(fmt.Errorf("setup: %w", errors.Join(io.EOF, auth))), formerlyAllowed: true},
 		{name: "allowed sentinel cannot hide join", err: errors.Join(context.DeadlineExceeded, message.ErrFrame), allowed: []error{context.DeadlineExceeded}},
 		{name: "allowed outer join cannot hide cause", err: badJoin, allowed: []error{badJoin}, formerlyAllowed: true},
-		{name: "all joined causes allowed", err: unknown(errors.Join(op, session.ErrRetired)), allowed: []error{session.ErrRetired}, want: true},
+		{name: "all joined causes allowed", err: unknown(errors.Join(op, messenger.ErrRetired)), allowed: []error{messenger.ErrRetired}, want: true},
 		{name: "network policy does not leak across join", err: errors.Join(op, syscall.ECONNRESET), formerlyAllowed: true},
 		{name: "network join checks every cause", err: &net.OpError{Err: errors.Join(syscall.ECONNRESET, message.ErrFrame)}, formerlyAllowed: true},
 		{name: "cycle rejected", err: &cyclicRecoveryError{}},
@@ -108,7 +108,7 @@ func TestIsRecoveryErrorRequiresEveryCauseToBeAllowed(t *testing.T) {
 			if test.formerlyAllowed {
 				// The old recovery-read oracle accepted any unknown outcome or
 				// net.OpError; its errors.Is checks could also hide joined causes.
-				var uncertain *session.OutcomeUnknownError
+				var uncertain *messenger.OutcomeUnknownError
 				var network *net.OpError
 				old := errors.As(test.err, &uncertain) || errors.As(test.err, &network) || errors.Is(test.err, io.EOF) || errors.Is(test.err, io.ErrUnexpectedEOF) || errors.Is(test.err, net.ErrClosed)
 				if !old || test.want {

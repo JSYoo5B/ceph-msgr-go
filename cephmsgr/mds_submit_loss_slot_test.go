@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Keep the ordered transport queue full without starting its writer. This
@@ -19,9 +19,9 @@ import (
 func mdsSubmitBlockedAtAdmission(t *testing.T) (*Client, *MDSSession, context.CancelFunc, <-chan error) {
 	t.Helper()
 	local, remote := net.Pipe()
-	transport := session.New(&session.Transport{Conn: local}, session.Config{}, nil, nil)
-	t.Cleanup(func() { transport.Fail(session.ErrClosed); remote.Close(); transport.Wait() })
-	for range 64 { // internal/session.New's bounded ordered writer queue.
+	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
+	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
+	for range 64 { // internal/messenger.New's bounded ordered writer queue.
 		ctx, stop := context.WithTimeout(context.Background(), time.Second)
 		err := transport.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage})
 		stop()

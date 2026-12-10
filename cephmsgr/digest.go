@@ -8,7 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrDigestWatchActive means another watch owns this client's digest stream.
@@ -62,7 +62,7 @@ func newDigestStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 }
 
 // registerSource subscribes to periodic full digests on an admitted MON session.
-func (s *DigestStream) registerSource(ctx context.Context, monSession *session.Session, _ string) error {
+func (s *DigestStream) registerSource(ctx context.Context, monSession *messenger.Session, _ string) error {
 	return monSession.Send(ctx, mon.DigestSubscribe(s.watch.client.options.Hostname))
 }
 
@@ -129,7 +129,7 @@ func (s *DigestStream) Next(ctx context.Context) (ClusterDigest, error) {
 	}, s.watch.stop)
 }
 
-func (c *Client) handleDigest(source *session.Session, m message.Message) error {
+func (c *Client) handleDigest(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.monWatches().digest
 	accept := s != nil && s.watch.acceptsLocked(source)

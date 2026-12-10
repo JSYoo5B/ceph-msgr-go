@@ -3,7 +3,7 @@ package cephmsgr
 import (
 	"context"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // monSnapshotWatch owns the lifecycle shared by the MON full-snapshot watches
@@ -29,16 +29,16 @@ type monSnapshotWatch[S any] struct {
 	self *S
 	// register sends the stream's subscription payload on an admitted MON.
 	// identity is the authenticated client name captured with the decision.
-	register func(ctx context.Context, mon *session.Session, identity string) error
+	register func(ctx context.Context, mon *messenger.Session, identity string) error
 
 	// All fields below are protected by client.mu.
-	source   *session.Session // admitted MON this watch registered on; nil requests registration
-	observed *session.Session // last registered MON, retained until terminal for failure attribution
+	source   *messenger.Session // admitted MON this watch registered on; nil requests registration
+	observed *messenger.Session // last registered MON, retained until terminal for failure attribution
 	terminal error
 	changed  chan struct{}
 }
 
-func newMonSnapshotWatch[S any](c *Client, ctx context.Context, cancel context.CancelFunc, limit uint64, slot **S, self *S, register func(context.Context, *session.Session, string) error) monSnapshotWatch[S] {
+func newMonSnapshotWatch[S any](c *Client, ctx context.Context, cancel context.CancelFunc, limit uint64, slot **S, self *S, register func(context.Context, *messenger.Session, string) error) monSnapshotWatch[S] {
 	return monSnapshotWatch[S]{client: c, ctx: ctx, cancel: cancel, done: make(chan struct{}), limit: limit, slot: slot, self: self, register: register, changed: make(chan struct{})}
 }
 
@@ -46,7 +46,7 @@ func newMonSnapshotWatch[S any](c *Client, ctx context.Context, cancel context.C
 // without knowing its typed unread value.
 type monSnapshotLifecycle interface {
 	stopLocked(error) bool
-	failSourceLocked(*session.Session, error) bool
+	failSourceLocked(*messenger.Session, error) bool
 	resetSourceLocked()
 	cancelWatch()
 }
@@ -90,7 +90,7 @@ func (c *Client) resetMonSnapshotSourcesLocked() {
 
 // stopMonSnapshotsForFailedSession records a registered source's fatal cause
 // before a replacement can make its delayed onClose callback stale.
-func (c *Client) stopMonSnapshotsForFailedSession(source *session.Session, err error) {
+func (c *Client) stopMonSnapshotsForFailedSession(source *messenger.Session, err error) {
 	if !fatalLogSessionError(err) {
 		return
 	}
@@ -142,13 +142,13 @@ func (w *monSnapshotWatch[S]) resetSourceLocked() { w.source = nil }
 
 // failSourceLocked stops the watch registered in the slot on the current MON
 // source with that source's fatal cause. mu held.
-func (w *monSnapshotWatch[S]) failSourceLocked(source *session.Session, err error) bool {
+func (w *monSnapshotWatch[S]) failSourceLocked(source *messenger.Session, err error) bool {
 	return w.ownsSlotLocked() && w.client.core.Mon == source && w.observed == source && w.stopLocked(err)
 }
 
 // failCurrent is failSourceLocked for the worker and Close: an ordinary client
 // shutdown or explicit authentication rejection already owns the cause.
-func (w *monSnapshotWatch[S]) failCurrent(source *session.Session, err error) bool {
+func (w *monSnapshotWatch[S]) failCurrent(source *messenger.Session, err error) bool {
 	c := w.client
 	c.core.Mu.Lock()
 	current := w.terminal == nil && !c.core.Closed && c.core.AuthErr == nil && w.failSourceLocked(source, err)
@@ -161,7 +161,7 @@ func (w *monSnapshotWatch[S]) failCurrent(source *session.Session, err error) bo
 
 // acceptsLocked reports whether a payload from source belongs to this watch's
 // current registration on the admitted MON. mu held.
-func (w *monSnapshotWatch[S]) acceptsLocked(source *session.Session) bool {
+func (w *monSnapshotWatch[S]) acceptsLocked(source *messenger.Session) bool {
 	c := w.client
 	return w.ownsSlotLocked() && w.terminal == nil && w.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }

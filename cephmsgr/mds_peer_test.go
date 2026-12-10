@@ -19,7 +19,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -309,9 +309,9 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 	if err := clientIdent.Done(); err != nil {
 		return nil, nil, err
 	}
-	wantSupported, wantRequired := session.Features, session.RequiredFeatures
+	wantSupported, wantRequired := messenger.Features, messenger.RequiredFeatures
 	if cfg.CephFS {
-		wantSupported, wantRequired = session.CephFSFeatures, session.CephFSFeatures&^session.Features|session.RequiredFeatures
+		wantSupported, wantRequired = messenger.CephFSFeatures, messenger.CephFSFeatures&^messenger.Features|messenger.RequiredFeatures
 	}
 	if cfg.Role == 2 && (clientID != cfg.ClientID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
 		return nil, nil, errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
@@ -330,9 +330,9 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 	ceph.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
-	features := session.Features
+	features := messenger.Features
 	if cfg.CephFS {
-		features = session.CephFSFeatures
+		features = messenger.CephFSFeatures
 	}
 	if cfg.ServerFeatures != 0 {
 		features = cfg.ServerFeatures
@@ -341,7 +341,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		features |= 1<<8 | 1<<9
 	}
 	ident.U64(features)
-	ident.U64(session.RequiredFeatures)
+	ident.U64(messenger.RequiredFeatures)
 	if cfg.Role == 2 {
 		ident.U64(0) // fresh stateful; no CEPH_MSG_CONNECT_LOSSY
 		ident.U64(0x1020304050607080)

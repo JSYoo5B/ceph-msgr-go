@@ -11,7 +11,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testing.T) {
@@ -45,7 +45,7 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 		t.Fatal("unadmitted candidate was decoded", err)
 	}
 	unadmitted.core.MonReady = true
-	unadmitted.monWatches().config.watch.source = new(session.Session)
+	unadmitted.monWatches().config.watch.source = new(messenger.Session)
 	if err := unadmitted.handleConfig(current, bad); err != nil {
 		t.Fatal("watch belonging to another source decoded this message", err)
 	}

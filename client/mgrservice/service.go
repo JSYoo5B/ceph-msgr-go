@@ -19,7 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MaxServices bounds the service registrations one client holds open.
@@ -96,7 +96,7 @@ type Service struct {
 	options Options
 	key     serviceKey
 	binding client.ManagerBinding
-	s       *session.Session
+	s       *messenger.Session
 
 	mu         sync.Mutex
 	configure  cephmsgr.MgrServiceConfigure
@@ -249,7 +249,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
 			linked, release := c.LinkedContext(ctx)
-			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, session.ServiceAuth{Authorizer: authorizer})
+			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, messenger.ServiceAuth{Authorizer: authorizer})
 			release()
 			if err != nil {
 				if err := ctx.Err(); err != nil {
@@ -261,7 +261,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			svc.binding = client.BindManager(mapSnapshot, auth.GlobalID)
 			config := c.SessionConfig()
 			config.BeforeWrite = func(message.Message) error { return beforeWrite(c, svc.binding) }
-			svc.s = session.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
+			svc.s = messenger.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
 			c.Mu.Lock()
 			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || !svc.binding.Matches(c.MgrMap, auth.GlobalID)
 			if !stale {

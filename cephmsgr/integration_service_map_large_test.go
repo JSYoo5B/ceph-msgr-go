@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // serviceMapLargeSelector exclusively selects the large-map cell.
@@ -190,7 +190,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		t.Fatal("budget overflow was not the stable cause after the accepted maps", overflow, err, drained)
 	}
 	// Ticket renewal may have retired the source meanwhile; it must not have failed.
-	if err := budgetedSource.Err(); err != nil && !errors.Is(err, session.ErrRetired) {
+	if err := budgetedSource.Err(); err != nil && !errors.Is(err, messenger.ErrRetired) {
 		t.Fatal("watch budget overflow failed the shared MON session", err)
 	}
 	requireServiceMapLargeClient(t, ctx, budgeted, identities[budgeted], "after the watch budget overflow")

@@ -22,7 +22,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // monServiceVector is one fixture of
@@ -118,8 +118,8 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 	}
 	// The native objects were encoded under the masks this package's
 	// listener advertises; a mask change invalidates the vectors.
-	for name, want := range map[string]uint64{"mon_peer": session.MonPeerFeatures, "client": session.MonClientPeerFeatures,
-		"osd": session.MonOSDPeerFeatures, "mds": session.MonMDSPeerFeatures, "mgr": session.MonMgrPeerFeatures} {
+	for name, want := range map[string]uint64{"mon_peer": messenger.MonPeerFeatures, "client": messenger.MonClientPeerFeatures,
+		"osd": messenger.MonOSDPeerFeatures, "mds": messenger.MonMDSPeerFeatures, "mgr": messenger.MonMgrPeerFeatures} {
 		if proof.Features[name] != fmt.Sprintf("0x%016x", want) {
 			t.Fatalf("native %s session features %s, listener advertises %#x", name, proof.Features[name], want)
 		}
@@ -235,7 +235,7 @@ func TestMonMessagesDecodeNative(t *testing.T) {
 			continue
 		}
 		echoed++
-		got, err := encodeMonMessage(echo, session.MonPeerFeatures, limit)
+		got, err := encodeMonMessage(echo, messenger.MonPeerFeatures, limit)
 		if err != nil {
 			t.Errorf("%s: re-encode: %v", name, err)
 			continue
@@ -318,36 +318,36 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 		features uint64
 		value    any
 	}{
-		{"auth-reply", session.MonClientPeerFeatures, MonAuthReply{Protocol: 2, Result: -13, GlobalID: 4242,
+		{"auth-reply", messenger.MonClientPeerFeatures, MonAuthReply{Protocol: 2, Result: -13, GlobalID: 4242,
 			Payload: []byte("cephx-reply"), Message: "denied"}},
-		{"subscribe-ack", session.MonClientPeerFeatures, MonSubscribeAck{Interval: 300, FSID: monNativeFSID}},
-		{"mon-command-ack", session.MonClientPeerFeatures, MonCommandAck{PaxosVersion: 23, Result: -22, Status: "bad",
+		{"subscribe-ack", messenger.MonClientPeerFeatures, MonSubscribeAck{Interval: 300, FSID: monNativeFSID}},
+		{"mon-command-ack", messenger.MonClientPeerFeatures, MonCommandAck{PaxosVersion: 23, Result: -22, Status: "bad",
 			Command: []string{`{"prefix": "status"}`}, Output: []byte("output")}},
-		{"command-reply", session.MonClientPeerFeatures, MonTellCommandReply{Result: -2, Status: "missing", Output: []byte("out")}},
-		{"statfs-reply", session.MonClientPeerFeatures, MonStatfsReply{FSID: monNativeFSID, Version: 24, KB: 1000,
+		{"command-reply", messenger.MonClientPeerFeatures, MonTellCommandReply{Result: -2, Status: "missing", Output: []byte("out")}},
+		{"statfs-reply", messenger.MonClientPeerFeatures, MonStatfsReply{FSID: monNativeFSID, Version: 24, KB: 1000,
 			KBUsed: 10, KBAvail: 990, Objects: 3}},
-		{"pool-op-reply", session.MonClientPeerFeatures, MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
+		{"pool-op-reply", messenger.MonClientPeerFeatures, MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
 			Code: uint32(0xffffffef), Epoch: 25}},
-		{"pool-op-reply-data", session.MonClientPeerFeatures, MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
+		{"pool-op-reply-data", messenger.MonClientPeerFeatures, MonPoolOpReply{PaxosVersion: 26, FSID: monNativeFSID,
 			Epoch: 25, Response: []byte("snap")}},
-		{"get-pool-stats-reply", session.MonClientPeerFeatures, MonGetPoolStatsReply{PaxosVersion: 27, FSID: monNativeFSID,
+		{"get-pool-stats-reply", messenger.MonClientPeerFeatures, MonGetPoolStatsReply{PaxosVersion: 27, FSID: monNativeFSID,
 			PoolStats: structure("get-pool-stats-reply"), PerPool: true}},
-		{"log-push", session.MonClientPeerFeatures, MonLogPush{Batch: MonLogBatch{FSID: monNativeFSID, Entries: []mon.LogEntry{entry}}}},
-		{"config", session.MonClientPeerFeatures, MonConfig{Config: map[string]string{"debug_ms": "1", "osd_pool_default_size": "1"}}},
-		{"get-version-reply", session.MonClientPeerFeatures, MonGetVersionReply{Handle: 37, Version: 45, OldestVersion: 1}},
-		{"monmap", session.MonClientPeerFeatures, MonMapPush{MonMap: structure("monmap")}},
-		{"osdmap", session.MonOSDPeerFeatures, MonOSDMap{FSID: monNativeFSID, OldestMap: 30, NewestMap: 42,
+		{"log-push", messenger.MonClientPeerFeatures, MonLogPush{Batch: MonLogBatch{FSID: monNativeFSID, Entries: []mon.LogEntry{entry}}}},
+		{"config", messenger.MonClientPeerFeatures, MonConfig{Config: map[string]string{"debug_ms": "1", "osd_pool_default_size": "1"}}},
+		{"get-version-reply", messenger.MonClientPeerFeatures, MonGetVersionReply{Handle: 37, Version: 45, OldestVersion: 1}},
+		{"monmap", messenger.MonClientPeerFeatures, MonMapPush{MonMap: structure("monmap")}},
+		{"osdmap", messenger.MonOSDPeerFeatures, MonOSDMap{FSID: monNativeFSID, OldestMap: 30, NewestMap: 42,
 			FullMaps:        []MonOSDMapBlob{{Epoch: 41, Data: []byte("full-osdmap-41")}},
 			IncrementalMaps: []MonOSDMapBlob{{Epoch: 42, Data: []byte("incremental-42")}}}},
-		{"mdsmap", session.MonMDSPeerFeatures, MonMDSMap{FSID: monNativeFSID, Epoch: 2, Map: structure("mdsmap"), FSName: "cephfs"}},
-		{"fsmap", session.MonMgrPeerFeatures, MonFSMap{Epoch: 1, Map: structure("fsmap")}},
-		{"fsmap-user", session.MonClientPeerFeatures, MonFSMap{User: true, Epoch: 5, Map: structure("fsmap-user")}},
-		{"mgrmap", session.MonMgrPeerFeatures, MonMgrMap{Map: structure("mgrmap")}},
-		{"servicemap", session.MonMgrPeerFeatures, MonServiceMap{Map: structure("servicemap")}},
-		{"mgr-digest", session.MonMgrPeerFeatures, MonMgrDigest{MonStatus: []byte(`{"quorum":[0]}`),
+		{"mdsmap", messenger.MonMDSPeerFeatures, MonMDSMap{FSID: monNativeFSID, Epoch: 2, Map: structure("mdsmap"), FSName: "cephfs"}},
+		{"fsmap", messenger.MonMgrPeerFeatures, MonFSMap{Epoch: 1, Map: structure("fsmap")}},
+		{"fsmap-user", messenger.MonClientPeerFeatures, MonFSMap{User: true, Epoch: 5, Map: structure("fsmap-user")}},
+		{"mgrmap", messenger.MonMgrPeerFeatures, MonMgrMap{Map: structure("mgrmap")}},
+		{"servicemap", messenger.MonMgrPeerFeatures, MonServiceMap{Map: structure("servicemap")}},
+		{"mgr-digest", messenger.MonMgrPeerFeatures, MonMgrDigest{MonStatus: []byte(`{"quorum":[0]}`),
 			Health: []byte(`{"status":"HEALTH_OK"}`)}},
-		{"nvmeof-map", session.MonClientPeerFeatures, MonNVMeofGwMap{Epoch: 10, Map: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}}},
-		{"remove-snaps-push", session.MonOSDPeerFeatures, MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
+		{"nvmeof-map", messenger.MonClientPeerFeatures, MonNVMeofGwMap{Epoch: 10, Map: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}}},
+		{"remove-snaps-push", messenger.MonOSDPeerFeatures, MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
 	}
 	for _, c := range cases {
 		want := monServiceMessage(t, vectors, c.name)

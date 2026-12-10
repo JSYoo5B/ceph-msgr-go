@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -335,11 +335,11 @@ type MgrDaemon struct {
 	fsid     [16]byte
 	monMap   maps.Mon
 
-	mon           *session.Session
+	mon           *messenger.Session
 	monReady      bool
 	monEndpoint   string
 	monGeneration uint64
-	sessions      map[*session.Session]struct{}
+	sessions      map[*messenger.Session]struct{}
 	pending       []mgrAuthRequest
 	lastRenewal   time.Time
 	lastRotating  time.Time
@@ -475,7 +475,7 @@ func checkDaemonOptions(options *MgrDaemonOptions) error {
 func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Client, role daemonRole) (*MgrDaemon, error) {
 	var err error
 	base, cancel := context.WithCancel(context.Background())
-	d := &MgrDaemon{options: options, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*session.Session]struct{}), sends: make(map[*mgrMonitorSend]struct{}), daemonRole: role}
+	d := &MgrDaemon{options: options, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*messenger.Session]struct{}), sends: make(map[*mgrMonitorSend]struct{}), daemonRole: role}
 	d.hooks, _ = ctx.Value(mgrDaemonHooksKey{}).(*mgrDaemonHooks)
 	d.identity = MgrDaemonIdentity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
@@ -514,12 +514,12 @@ func (d *MgrDaemon) fail(err error) {
 // failLocked records the first terminal cause and returns the sessions the
 // caller passes to stop once it has released daemon.mu: failing a session
 // runs its close callback, which takes the lock. daemon.mu held.
-func (d *MgrDaemon) failLocked(err error) []*session.Session {
+func (d *MgrDaemon) failLocked(err error) []*messenger.Session {
 	if d.failure == nil {
 		d.failure = err
 	}
 	d.expireSendsLocked(nil, d.failure)
-	all := make([]*session.Session, 0, len(d.sessions))
+	all := make([]*messenger.Session, 0, len(d.sessions))
 	for s := range d.sessions {
 		all = append(all, s)
 	}
@@ -531,7 +531,7 @@ func (d *MgrDaemon) failLocked(err error) []*session.Session {
 // published before the failure is in d.listeners by then, and publishing a
 // later one is refused (publishListener), so reading the set here, after
 // the record, misses none.
-func (d *MgrDaemon) stop(all []*session.Session, err error) {
+func (d *MgrDaemon) stop(all []*messenger.Session, err error) {
 	d.mu.Lock()
 	listeners := d.listenersLocked()
 	d.mu.Unlock()
@@ -586,13 +586,13 @@ type daemonListener interface {
 type daemonRole interface {
 	// monitorIdentity is the messenger identity the role presents on its
 	// MON sessions.
-	monitorIdentity() session.DaemonIdentity
+	monitorIdentity() messenger.DaemonIdentity
 	// monitorInbound creates the delivery of one MON session the transport
 	// admitted, for h: queue is what the session's handles read, deliver
 	// takes every message other than MonMap and MAuth replies in arrival
 	// order. deliver runs on the session's reader; an error ends the
 	// session, a *mgrDaemonTerminal the daemon.
-	monitorInbound(h *mgrDaemonSession, transport *session.Transport) (queue any, deliver func(message.Message) error)
+	monitorInbound(h *mgrDaemonSession, transport *messenger.Transport) (queue any, deliver func(message.Message) error)
 }
 
 // adopt registers s, a session a daemon role opened besides its MON session
@@ -600,7 +600,7 @@ type daemonRole interface {
 // and starts it, so that the daemon's Close and failure end it and Close
 // joins its workers. A daemon already closed or failed refuses s; the
 // caller then fails it.
-func (d *MgrDaemon) adopt(s *session.Session) bool {
+func (d *MgrDaemon) adopt(s *messenger.Session) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed || d.failure != nil {
@@ -704,11 +704,11 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 			return errors.New("ceph: dialer returned no peer IP address")
 		}
 	}
-	var transport *session.Transport
+	var transport *messenger.Transport
 	if d.daemonRole != nil {
-		transport, err = session.HandshakeDaemon(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = messenger.HandshakeDaemon(linked, conn, address, 1, 0, messenger.MonAuth{Client: auth}, d.daemonRole.monitorIdentity(), d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	} else {
-		transport, err = session.Handshake(linked, conn, address, 1, 0, session.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = messenger.Handshake(linked, conn, address, 1, 0, messenger.MonAuth{Client: auth}, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	}
 	if err != nil {
 		return err
@@ -718,7 +718,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 		return ErrMgrDaemonIdentityChanged
 	}
 	admitted := make(chan struct{})
-	var s *session.Session
+	var s *messenger.Session
 	var generation uint64
 	handler := &mgrDaemonSession{daemon: d, admitted: admitted}
 	var queue any
@@ -728,8 +728,8 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	// A daemon role's consumer correlates its MON replies itself (the MDS
 	// role's MDSMonitorSession.SendCommand); the daemon issues no requests,
 	// so every message, MON command replies included, reaches handle.
-	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: d.daemonRole != nil}
-	s = session.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
+	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: d.daemonRole != nil}
+	s = messenger.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
 		if d.hooks != nil && d.hooks.beforeSessionClosed != nil {
 			d.hooks.beforeSessionClosed(handler.generation)
 		}
@@ -821,7 +821,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 
 // sessionClosed runs once per MON session with its cause, after the session
 // made Done observable and closed its transport.
-func (d *MgrDaemon) sessionClosed(s *session.Session, cause error) {
+func (d *MgrDaemon) sessionClosed(s *messenger.Session, cause error) {
 	d.mu.Lock()
 	all, fatal := d.settleLocked(s, cause)
 	d.mu.Unlock()
@@ -840,7 +840,7 @@ func (d *MgrDaemon) sessionClosed(s *session.Session, cause error) {
 // still names s, and the replacing admission, which also takes that lock,
 // can only follow. A fatal cause is recorded here, and the caller passes the
 // returned sessions to stop after releasing daemon.mu. daemon.mu held.
-func (d *MgrDaemon) settleLocked(s *session.Session, cause error) ([]*session.Session, bool) {
+func (d *MgrDaemon) settleLocked(s *messenger.Session, cause error) ([]*messenger.Session, bool) {
 	if d.mon != s || cause == nil {
 		return nil, false
 	}
@@ -858,7 +858,7 @@ func (d *MgrDaemon) settleLocked(s *session.Session, cause error) ([]*session.Se
 // ended. Only such a session publishes maps, tickets or rotating secrets or
 // queues an auth request: between a session's end and its settlement, d.mon
 // still names it. daemon.mu held.
-func (d *MgrDaemon) ownsLocked(s *session.Session) bool {
+func (d *MgrDaemon) ownsLocked(s *messenger.Session) bool {
 	return d.mon == s && s.Err() == nil
 }
 
@@ -871,7 +871,7 @@ func (d *MgrDaemon) supervise() {
 	for {
 		d.mu.Lock()
 		s := d.mon
-		var all []*session.Session
+		var all []*messenger.Session
 		var fatal bool
 		var cause error
 		if s != nil {
@@ -918,7 +918,7 @@ func (d *MgrDaemon) supervise() {
 // maintain retires a session whose oldest MAuth passed its deadline, and
 // otherwise sends at most one ticket renewal and one rotating request while
 // none of that kind is outstanding, each at most once a second.
-func (d *MgrDaemon) maintain(s *session.Session) {
+func (d *MgrDaemon) maintain(s *messenger.Session) {
 	now := time.Now()
 	var messages []message.Message
 	d.mu.Lock()
@@ -976,7 +976,7 @@ func ticketsNeedRenewal(auth *cephx.Client, now time.Time) bool {
 // mgrDaemonSession handles one MON session's messages on its reader.
 type mgrDaemonSession struct {
 	daemon     *MgrDaemon
-	session    *session.Session
+	session    *messenger.Session
 	generation uint64
 	admitted   chan struct{}
 	ready      bool // A MonMap arrived; guarded by daemon.mu.
@@ -1500,7 +1500,7 @@ func (d *MgrDaemon) Close() error {
 		d.signal()
 	}
 	d.expireSendsLocked(nil, ErrClosed)
-	all := make([]*session.Session, 0, len(d.sessions))
+	all := make([]*messenger.Session, 0, len(d.sessions))
 	for s := range d.sessions {
 		all = append(all, s)
 	}

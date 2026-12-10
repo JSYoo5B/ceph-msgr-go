@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSD role heartbeat channels (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc
@@ -188,7 +188,7 @@ func (o *OSDDaemon) DialHeartbeat(ctx context.Context, channel OSDHeartbeatChann
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}
-	identity := session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}
+	identity := messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}
 	p, err := o.dialPeer(ctx, address, uint8(ceph.EntityTypeOSD), uint64(peerID), ceph.EntityTypeOSD, identity)
 	if err != nil {
 		return nil, err
@@ -288,9 +288,9 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	l := &OSDHeartbeatListener{options: options}
 	a := &osdAcceptor[*OSDHeartbeatSession, OSDHeartbeatIdentity]{
 		daemon: o, limits: limits, listener: options.Listener, what: "heartbeat",
-		policy: session.AcceptPolicy{
+		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers:   map[uint8]session.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}},
+			Peers:   map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures}},
 			Mode:    mode,
 			Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
@@ -320,14 +320,14 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 
 // checkOSDPeerID refuses an OSD peer whose presented numeric name is not
 // an OSD ID (int32, osd/osd_types.h).
-func checkOSDPeerID(peer session.AcceptedPeer) error {
+func checkOSDPeerID(peer messenger.AcceptedPeer) error {
 	if peer.PeerType == uint8(ceph.EntityTypeOSD) && peer.PeerID > 1<<31-1 {
 		return errors.New("ceph: OSD peer ID is not an OSD ID")
 	}
 	return nil
 }
 
-func (l *OSDHeartbeatListener) identity(peer session.AcceptedPeer, local, remote netip.AddrPort) OSDHeartbeatIdentity {
+func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remote netip.AddrPort) OSDHeartbeatIdentity {
 	t := peer.Ticket
 	return OSDHeartbeatIdentity{
 		Channel: l.options.Channel, Accepted: true, Generation: peer.ServerGlobalSeq,

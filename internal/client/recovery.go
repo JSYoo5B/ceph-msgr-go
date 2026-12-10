@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Recovery opens fresh lossy sessions. It never replays an outstanding command.
@@ -125,7 +125,7 @@ func (c *Core) RejectAuthentication(err error) {
 	c.AuthErr = err
 	c.MonReady = false
 	c.Mgr = nil
-	all := make([]*session.Session, 0, len(c.Sessions))
+	all := make([]*messenger.Session, 0, len(c.Sessions))
 	for s := range c.Sessions {
 		// Close admission before publishing the rejection. A caller that
 		// resolved a previous session must not start a new command on it.
@@ -146,11 +146,11 @@ func (c *Core) RejectAuthentication(err error) {
 
 // RetireMonitor stops admitting calls on a replaced MON session s and fails
 // it once its admitted calls finish or ConnectTimeout passes.
-func (c *Core) RetireMonitor(s *session.Session) {
+func (c *Core) RetireMonitor(s *messenger.Session) {
 	c.Mu.Lock()
 	if c.Closed {
 		c.Mu.Unlock()
-		s.Fail(session.ErrClosed)
+		s.Fail(messenger.ErrClosed)
 		return
 	}
 	s.Retire()
@@ -161,6 +161,6 @@ func (c *Core) RetireMonitor(s *session.Session) {
 		ctx, cancel := context.WithTimeout(c.Ctx, c.Config.ConnectTimeout)
 		defer cancel()
 		s.WaitIdle(ctx)
-		s.Fail(session.ErrRetired)
+		s.Fail(messenger.ErrRetired)
 	}()
 }

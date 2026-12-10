@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func controlFixtureMonitors(ctx context.Context, control string, start bool) error {
@@ -58,7 +58,7 @@ func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 			}
 			return nil
 		}
-		if !testcluster.IsRecoveryError(err, ErrManagerChanged, ErrKeepaliveTimeout, session.ErrRetired) {
+		if !testcluster.IsRecoveryError(err, ErrManagerChanged, ErrKeepaliveTimeout, messenger.ErrRetired) {
 			return err
 		}
 		// This is a read-only oracle. Mutations are never retried by this

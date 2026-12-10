@@ -10,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // monSubscriptionKind stands for a kind that handles MON subscription
@@ -20,13 +20,13 @@ var monSubscriptionKind = NewKind[struct{}]("unit MON subscription")
 func monAdmissionUnit(t *testing.T) (*Core, *monAdmission) {
 	c := &Core{Changed: make(chan struct{}), Wake: make(chan struct{}, 1), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}}
 	monSubscriptionKind.Of(c, func() (*struct{}, Hooks) {
-		return &struct{}{}, Hooks{MonTypes: []uint16{ceph.ConfigMessage}, HandleMon: func(*session.Session, message.Message) error {
+		return &struct{}{}, Hooks{MonTypes: []uint16{ceph.ConfigMessage}, HandleMon: func(*messenger.Session, message.Message) error {
 			t.Error("unadmitted subscription payload was delivered")
 			return nil
 		}}
 	})
 	a := newMonAdmission(c)
-	a.session = new(session.Session)
+	a.session = new(messenger.Session)
 	c.Mon = a.session
 	return c, a
 }
@@ -121,7 +121,7 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 	})
 	t.Run("stale candidate", func(t *testing.T) {
 		c, a := monAdmissionUnit(t)
-		c.Mon = new(session.Session) // Rolled back or replaced before its maps arrive.
+		c.Mon = new(messenger.Session) // Rolled back or replaced before its maps arrive.
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}

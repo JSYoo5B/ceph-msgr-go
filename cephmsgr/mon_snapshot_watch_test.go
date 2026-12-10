@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -130,7 +130,7 @@ func TestMonSnapshotWatchesShareTerminalTransition(t *testing.T) {
 			current := c.core.Mon
 			c.core.Mu.Unlock()
 			fatal := fmt.Errorf("unit fatal source: %w", message.ErrFrame)
-			c.stopMonSnapshotsForFailedSession(new(session.Session), fatal)
+			c.stopMonSnapshotsForFailedSession(new(messenger.Session), fatal)
 			if err := first.close(); err != nil {
 				t.Fatal(err)
 			}

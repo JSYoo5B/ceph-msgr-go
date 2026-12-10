@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -95,7 +95,7 @@ func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener
 	}
 	id := peer.Identity()
 	if id.Entity != "osd.0" || id.PeerID != 0 || id.MgrGlobalID != gid || id.Target != advertised || id.ConnectionMode != mode ||
-		id.Features != id.PeerSupported&session.MgrOSDPeerFeatures || id.PeerFlags != 1 || id.GlobalID == 0 || id.Generation == 0 {
+		id.Features != id.PeerSupported&messenger.MgrOSDPeerFeatures || id.PeerFlags != 1 || id.GlobalID == 0 || id.Generation == 0 {
 		t.Fatalf("%s: identity %+v", label, id)
 	}
 	if len(id.Addresses) != len(native) {
@@ -184,7 +184,7 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 // service or secret ID, a replayed challenge response, a tampered
 // authorizer or signature, a refused feature mask and a partial write.
 // Those are synthetic tests (internal/cephx service tests,
-// internal/session accept tests, cephmsgr listener tests), the authorizer
+// messenger accept tests, cephmsgr listener tests), the authorizer
 // cases also against the native verifier's own refusals
 // (internal/cephx/testdata/mgr-acceptor-native-provenance.json). MDS and
 // CLIENT peers, messages sent to the peer, IPv6 and VIP addresses are not
@@ -476,7 +476,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 				continue // records of stock MON peers are refused at HELLO
 			}
 			after = r.Sequence
-			if r.Refused && r.Stage == "authentication" && errors.Is(r.Err, session.ErrModeRefused) {
+			if r.Refused && r.Stage == "authentication" && errors.Is(r.Err, messenger.ErrModeRefused) {
 				t.Logf("%s osd.0 offering only %s refused at %s: %s", r.Time.Format("15:04:05.000"), other, r.Stage, r.Reason)
 				refused = true
 				break
@@ -492,7 +492,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	monRefusals, recentRecords := 0, 0
 	for _, r := range listener.State().Recent {
 		recentRecords++
-		if r.Stage == "hello" && r.Refused && errors.Is(r.Err, session.ErrPeerIdentity) && r.Remote.Addr() != osdHost {
+		if r.Stage == "hello" && r.Refused && errors.Is(r.Err, messenger.ErrPeerIdentity) && r.Remote.Addr() != osdHost {
 			monRefusals++
 		}
 	}
@@ -533,7 +533,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		// (entity_addrvec_t's operator<<).
 		if c.GID != "0" || c.Supported != strconv.FormatUint(s.PeerSupported, 16) || c.Required != strconv.FormatUint(s.PeerRequired, 16) ||
 			v.GID != strconv.FormatUint(gid, 10) || v.Addrs != formatAddress(advertised[0]) ||
-			v.Supported != strconv.FormatUint(session.MgrOSDPeerFeatures, 16) || v.Required != "800000000200000" || v.Flags != "1" || v.Cookie != "0" {
+			v.Supported != strconv.FormatUint(messenger.MgrOSDPeerFeatures, 16) || v.Required != "800000000200000" || v.Flags != "1" || v.Cookie != "0" {
 			t.Fatalf("generation %d: osd.0 logged CLIENT_IDENT %v and SERVER_IDENT %v", s.Generation, c, v)
 		}
 	}

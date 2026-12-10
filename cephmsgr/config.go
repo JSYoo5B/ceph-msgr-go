@@ -6,7 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // ErrConfigWatchActive means another watch owns this client's config stream.
@@ -56,7 +56,7 @@ func newConfigStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 
 // registerSource requests config updates and an immediate full map for the
 // authenticated identity on an admitted MON session.
-func (s *ConfigStream) registerSource(ctx context.Context, monSession *session.Session, identity string) error {
+func (s *ConfigStream) registerSource(ctx context.Context, monSession *messenger.Session, identity string) error {
 	hostname := s.watch.client.options.Hostname
 	if err := monSession.Send(ctx, mon.ConfigSubscribe(hostname)); err != nil {
 		return err
@@ -129,7 +129,7 @@ func (s *ConfigStream) Next(ctx context.Context) (map[string]string, error) {
 	}, s.watch.stop)
 }
 
-func (c *Client) handleConfig(source *session.Session, m message.Message) error {
+func (c *Client) handleConfig(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.monWatches().config
 	accept := s != nil && s.watch.acceptsLocked(source)

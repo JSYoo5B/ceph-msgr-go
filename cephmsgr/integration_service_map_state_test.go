@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // What else a failed read of the ServiceMap lifecycle cell reports, beside
@@ -180,7 +180,7 @@ func (cell *serviceLifecycleCell) goState() serviceLifecycleGoState {
 	return s
 }
 
-func serviceLifecyclePeer(s *session.Session) string {
+func serviceLifecyclePeer(s *messenger.Session) string {
 	if s == nil {
 		return "none"
 	}

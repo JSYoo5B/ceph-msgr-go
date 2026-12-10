@@ -19,7 +19,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type namedTestSend struct {
@@ -69,7 +69,7 @@ func (p *namedTestPeer) serve() {
 			// Independent exact SERVER_IDENT address vector. The feature words
 			// are semantic constants; no product address encoder is used here.
 			out := namedTestAddresses([]ceph.Address{p.address})
-			for _, value := range []uint64{1, 1, session.Features, session.RequiredFeatures, 1, 0} {
+			for _, value := range []uint64{1, 1, messenger.Features, messenger.RequiredFeatures, 1, 0} {
 				out = binary.LittleEndian.AppendUint64(out, value)
 			}
 			return out

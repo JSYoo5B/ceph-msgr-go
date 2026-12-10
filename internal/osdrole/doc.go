@@ -238,9 +238,9 @@
 // cluster session; nothing beyond MSG_ADDR2 on heartbeat sessions. The
 // repository's base mask has none of 0, 13 and 21, and only the OSD client
 // profiles add 9 and 21 (TestFeatureMasksByRole in
-// internal/session/feature_masks_test.go). The MGR acceptor already advertises
+// messenger/feature_masks_test.go). The MGR acceptor already advertises
 // 0, 9, 13 and 21 to OSD peers, each with a recorded meaning
-// (MgrOSDPeerFeatures in internal/session/accept.go, tentacleFeatureBits).
+// (MgrOSDPeerFeatures in messenger/accept.go, tentacleFeatureBits).
 //
 // Features that change what a stock peer sends or does on a session, beyond
 // admission:
@@ -847,7 +847,7 @@
 // channels, and OSDPeerListener (osd_peer_listener.go) for the public
 // acceptor, which shares the heartbeat listener's accept loop
 // (osd_listener.go); the cluster messenger is part 2's OSDCluster. Their
-// session masks are internal/session osd_role_features.go and their codecs
+// session masks are messenger osd_role_features.go and their codecs
 // internal/proto/osd osd_control.go and osd_ping.go. The doc comments of that
 // code are the part's contract: identity binding, send outcomes, inbound
 // ordering and bounds, session ends and Close. The sections above remain
@@ -892,7 +892,7 @@
 //
 // Part 4 is implemented in package cephmsgr: the public session of
 // OSDPeerListener carries it (osd_client_traffic.go), with the public mask
-// in internal/session osd_role_features.go and the accepting-side codecs in
+// in messenger osd_role_features.go and the accepting-side codecs in
 // internal/proto/osd server.go and internal/proto/maps osd_message_encode.go. The doc
 // comments of that code are the part's contract: which messages are
 // decoded and delivered, the explicit reply and send calls, the admitted
@@ -931,9 +931,9 @@
 // replies and send outcomes below are implemented in package cephmsgr
 // (OSDCluster in osd_cluster.go and osd_cluster_messages.go, whose doc
 // comments are this part's public contract) on the shared lossless session
-// code (internal/session lossless.go with NoResetCheck), with the cluster
-// masks in internal/session osd_role_features.go. Evidence: unit tests of
-// the session decisions (internal/session lossless_peer_test.go) and of two
+// code (messenger lossless.go with NoResetCheck), with the cluster
+// masks in messenger osd_role_features.go. Evidence: unit tests of
+// the session decisions (messenger lossless_peer_test.go) and of two
 // Go OSDs (cephmsgr osd_cluster_test.go), and the stock exchange of
 // integration/osd_role_peering_test.go, whose doc comment states what it
 // observed. Not done: the frame vectors, the interval-change and restart
@@ -944,7 +944,7 @@
 // capability: the repository's Accept implements only the stateless server and
 // answers every reconnect with SESSION_RESET, while the connector already
 // resumes stateful MDS sessions (ResumeState in
-// internal/session/handshake.go). Part 2 implements the OSD cluster policy
+// messenger/handshake.go). Part 2 implements the OSD cluster policy
 // (not lossy, standby, no reset check, the connection race of
 // handle_existing_connection) with every continuation of "Cluster-session
 // reset, restart and resumption" on the shared session code, as the stock

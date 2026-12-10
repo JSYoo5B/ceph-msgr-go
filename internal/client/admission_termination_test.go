@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func admissionTerminationSession(t *testing.T) *session.Session {
+func admissionTerminationSession(t *testing.T) *messenger.Session {
 	t.Helper()
 	conn, peer := net.Pipe()
-	s := session.New(&session.Transport{Conn: conn}, session.Config{}, nil, nil)
-	t.Cleanup(func() { s.Fail(session.ErrClosed); peer.Close(); s.Wait() })
+	s := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{}, nil, nil)
+	t.Cleanup(func() { s.Fail(messenger.ErrClosed); peer.Close(); s.Wait() })
 	return s
 }
 

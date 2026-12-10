@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -329,7 +329,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		clientPipe, server := net.Pipe()
 		client := &mdsTestClientConn{Conn: clientPipe}
 		if endpoint == "192.0.2.1:6805" {
-			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true, serverFeatures: session.Features}
+			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true, serverFeatures: messenger.Features}
 			go peer.serve()
 		} else {
 			go mdsMockMonitor(server)

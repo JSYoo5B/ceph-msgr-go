@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The private peer uses the native MPing envelope directly. It deliberately
@@ -50,7 +50,7 @@ func (p *monPingPeer) serve() {
 			return raw
 		}
 		out := namedTestAddresses([]ceph.Address{namedTestAddressB()})
-		for _, value := range []uint64{1, 1, session.Features, session.RequiredFeatures, 1, 0} {
+		for _, value := range []uint64{1, 1, messenger.Features, messenger.RequiredFeatures, 1, 0} {
 			out = binary.LittleEndian.AppendUint64(out, value)
 		}
 		return out

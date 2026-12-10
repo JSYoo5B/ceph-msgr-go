@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -68,7 +68,7 @@ func newFakeOSDMon(t *testing.T, id, ticketEntity string) *fakeMgrMon {
 	f := newFakeMgrMon(t)
 	f.entity, f.name, f.services = ceph.EntityTypeOSD, id, cephx.OSDDaemonServices
 	f.extraTickets = osdServiceTickets(t, ticketEntity)
-	f.serverFeatures = session.OSDMonFeatures
+	f.serverFeatures = messenger.OSDMonFeatures
 	return f
 }
 

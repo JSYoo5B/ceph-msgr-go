@@ -220,7 +220,7 @@
 //     the session lacks PGID64, MDSENC, MSG_ADDR2 or the full SERVER_NAUTILUS
 //     mask (MMDSMap::encode_payload); the header stays 2/1. The repository's
 //     MON-session option that admits MDS maps already negotiates the bits a
-//     CLIENT decoder needs for that form (internal/session
+//     CLIENT decoder needs for that form (messenger
 //     mds_map_features_test.go).
 //   - OSDMonitor::preprocess_remove_snaps replies MRemoveSnaps to an MDS only
 //     on a session with the full SERVER_OCTOPUS mask.
@@ -244,7 +244,7 @@
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
-// (TestFeatureMasksByRole in internal/session/feature_masks_test.go). A bit a
+// (TestFeatureMasksByRole in messenger/feature_masks_test.go). A bit a
 // stock peer requires of an MDS is classified below. Admission-only means the
 // bit changes no encoding or behaviour of a message this contract assigns to
 // the library on that session type; it is advertised on that session type
@@ -585,7 +585,7 @@
 // as ClientInc; the MDS identity comes from the part-1 principal and the
 // CLIENT_IDENT gid, never from a client.* key. The OSD feature profiles of
 // cephmsgr are CLIENT connector rows; an MDS-role OSD session advertises and
-// requires its own mask (internal/session MDSOSDFeatures): the base,
+// requires its own mask (messenger MDSOSDFeatures): the base,
 // OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
 // codecs, and OSDREPLYMUX (12), admission only; no CRUSH bit, not even the
 // CLIENT OSD session's CRUSH_V2 admission bit, and no bit selecting a later
@@ -725,7 +725,7 @@
 // 4 is source-derived from the pinned files; no native run was made for it.
 // Parts 2 and 4 have native codec vectors (internal/proto/mds), their sessions are
 // unit-tested between Go peers (cephmsgr mds_messenger_test.go,
-// internal/session lossless_server_test.go), and only the stock exchanges
+// messenger lossless_server_test.go), and only the stock exchanges
 // named in their native evidence were observed; frame vectors and
 // transcripts do not exist. Part 3 is not observed against a
 // stock MDS's own object traffic (the reference is the pinned source), on

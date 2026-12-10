@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -46,7 +46,7 @@ func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) message.Mess
 	return message.Message{Type: ceph.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
-func serviceMapLimitsSession(c *Client) *session.Session {
+func serviceMapLimitsSession(c *Client) *messenger.Session {
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
 	return c.core.Mon

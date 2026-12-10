@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -108,7 +108,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 		t.Fatal("Authorize saw", seen)
 	}
 	sid, supported, required, flags := serverIdentFeatures(t, client.server)
-	if sid != 3 || supported != session.OSDPublicFeatures || required != session.RequiredFeatures || flags != 1 {
+	if sid != 3 || supported != messenger.OSDPublicFeatures || required != messenger.RequiredFeatures || flags != 1 {
 		t.Fatalf("SERVER_IDENT id %d supported %#x required %#x flags %d", sid, supported, required, flags)
 	}
 	if id.Features&(1<<12) == 0 {
@@ -187,7 +187,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 		t.Fatal("a foreign authorizer was admitted")
 	}
 	refusal, err = public.listener.NextRefusal(bounded(t), refusal.Sequence)
-	if err != nil || refusal.Stage != string(session.AcceptAuthentication) || refusal.Entity != "" {
+	if err != nil || refusal.Stage != string(messenger.AcceptAuthentication) || refusal.Entity != "" {
 		t.Fatal("authorizer refusal", refusal, err)
 	}
 

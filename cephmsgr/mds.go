@@ -12,7 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var (
@@ -73,7 +73,7 @@ type MDSConnection struct {
 	closeOnce sync.Once
 	// client.mu guards setupErr, session publication, cephfs and closed.
 	setupErr                       error
-	session                        *session.Session
+	session                        *messenger.Session
 	cephfs                         *MDSSession
 	resumes                        atomic.Uint64
 	closed                         bool
@@ -222,7 +222,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 			return err
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.openFreshMDS(linked, m.address, m.target.Rank, session.ServiceAuth{Authorizer: authorizer})
+		tr, err := c.openFreshMDS(linked, m.address, m.target.Rank, messenger.ServiceAuth{Authorizer: authorizer})
 		release()
 		if err != nil {
 			return err
@@ -239,7 +239,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 			config.Resume = m.resumeTransport
 			config.OnResume = func() { m.resumes.Add(1) }
 		}
-		s := session.New(tr, config, m.dispatchMDSMessage, m.mdsTransportEnded)
+		s := messenger.New(tr, config, m.dispatchMDSMessage, m.mdsTransportEnded)
 		c.core.Mu.Lock()
 		stale := c.core.Closed || m.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {
@@ -314,7 +314,7 @@ func (m *MDSConnection) operationError(err error) error {
 // resumeTransport authenticates a new connection to the same MDS address and
 // resumes the stateful Messenger session. The client GlobalID must be
 // unchanged; an expired ticket waits for renewal within ctx.
-func (m *MDSConnection) resumeTransport(ctx context.Context, state session.ResumeState) (*session.Transport, error) {
+func (m *MDSConnection) resumeTransport(ctx context.Context, state messenger.ResumeState) (*messenger.Transport, error) {
 	c := m.client
 	for {
 		c.core.Mu.Lock()
@@ -340,7 +340,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state session.Resum
 			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, err)
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, session.ServiceAuth{Authorizer: authorizer}, state)
+		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, messenger.ServiceAuth{Authorizer: authorizer}, state)
 		release()
 		return t, err
 	}

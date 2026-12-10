@@ -11,7 +11,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MDS daemon role, part 3: role-authenticated journal and metadata object
@@ -92,7 +92,7 @@ var mdsObjectOperations = map[OSDOpcode]bool{
 // ends it.
 type MDSObjectSession struct {
 	daemon     *MDSDaemon
-	session    *session.Session
+	session    *messenger.Session
 	inbound    *inboundQueue[MDSControlMessage]
 	target     OSDTarget
 	name       uint64
@@ -150,17 +150,17 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	if err != nil {
 		return nil, err
 	}
-	self := m.role.identity(session.MDSOSDFeatures, session.MDSOSDRequiredFeatures)
+	self := m.role.identity(messenger.MDSOSDFeatures, messenger.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := session.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := messenger.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), messenger.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
 	s := &MDSObjectSession{daemon: m, inbound: newInboundQueue[MDSControlMessage](m.role.maxInboundBytes), target: target,
 		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: d.options.MaxFrameSize}
-	config := session.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval,
+	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval,
 		KeepaliveTimeout: d.options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take}
-	s.session = session.New(transport, config, s.receive, func(error) {})
+	s.session = messenger.New(transport, config, s.receive, func(error) {})
 	if !d.adopt(s.session) {
 		s.session.Fail(ErrClosed)
 		s.session.Wait()

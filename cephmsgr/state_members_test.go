@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func memberStateMap(epoch uint32, members []namedTestMember) message.Message {
@@ -99,7 +99,7 @@ func TestSnapshotMonitorMembersIgnoreRejectedAndStaleMaps(t *testing.T) {
 			}
 		})
 	}
-	if accepted, err := f.c.core.HandleMap(new(session.Session), memberStateMap(9, members)); accepted != nil || err != nil {
+	if accepted, err := f.c.core.HandleMap(new(messenger.Session), memberStateMap(9, members)); accepted != nil || err != nil {
 		t.Fatal("stale session published a newer map", accepted, err)
 	}
 	if accepted, err := f.c.core.HandleMap(current, memberStateMap(0, members)); accepted == nil || err != nil {

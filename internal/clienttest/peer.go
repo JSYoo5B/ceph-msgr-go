@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -438,7 +438,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	ceph.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
-	features := session.Features
+	features := messenger.Features
 	if cfg.Role == 4 {
 		features |= 1<<8 | 1<<9
 	}
@@ -446,7 +446,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		features = cfg.ServerFeatures
 	}
 	ident.U64(features)
-	ident.U64(session.RequiredFeatures)
+	ident.U64(messenger.RequiredFeatures)
 	ident.U64(1)
 	ident.U64(0)
 	if err := write(transport.ServerIdent, ident.Data); err != nil {

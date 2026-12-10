@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -28,7 +28,7 @@ import (
 // session. It decides nothing about the peer: the consumer's Authorize
 // hook admits or refuses each authenticated peer (deny by default), and
 // what the messages mean, every reply and every role decision stay with
-// the consumer. The wire contract and its refusals are internal/session
+// the consumer. The wire contract and its refusals are messenger
 // Accept (accept.go) and internal/cephx ServiceVerifier (service.go);
 // native policy: ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
 // (stateless_server policy for OSDs requiring SERVER_LUMINOUS, the default
@@ -207,7 +207,7 @@ type MgrListener struct {
 	daemon   *MgrDaemon
 	options  MgrListenerOptions
 	listener net.Listener
-	policy   session.AcceptPolicy
+	policy   messenger.AcceptPolicy
 	// serverID is the SERVER_IDENT numeric name of the next handshake: the
 	// MGR's global ID.
 	serverID func() uint64
@@ -244,9 +244,9 @@ func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 	gid := d.Identity().GlobalID
 	role := acceptorRole{
 		self: uint8(ceph.EntityTypeMgr), service: ceph.EntityTypeMgr, serverID: func() uint64 { return gid },
-		peers: map[uint8]session.AcceptPeerFeatures{
-			uint8(ceph.EntityTypeOSD):    {Supported: session.MgrOSDPeerFeatures, Required: session.MgrOSDPeerRequiredFeatures},
-			uint8(ceph.EntityTypeClient): {Supported: session.MgrClientPeerFeatures, Required: session.MgrClientPeerRequiredFeatures},
+		peers: map[uint8]messenger.AcceptPeerFeatures{
+			uint8(ceph.EntityTypeOSD):    {Supported: messenger.MgrOSDPeerFeatures, Required: messenger.MgrOSDPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: messenger.MgrClientPeerFeatures, Required: messenger.MgrClientPeerRequiredFeatures},
 		},
 	}
 	return d.listen(options, role)
@@ -259,7 +259,7 @@ type acceptorRole struct {
 	self     uint8
 	service  uint32
 	serverID func() uint64
-	peers    map[uint8]session.AcceptPeerFeatures
+	peers    map[uint8]messenger.AcceptPeerFeatures
 }
 
 func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrListener, error) {
@@ -333,7 +333,7 @@ func (d *MgrDaemon) listen(options MgrListenerOptions, role acceptorRole) (*MgrL
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &MgrListener{daemon: d, options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*MgrPeer]struct{}),
 		serverID: role.serverID}
-	l.policy = session.AcceptPolicy{
+	l.policy = messenger.AcceptPolicy{
 		Self: role.self, Addresses: wireAddresses(options.Addresses),
 		Peers:   role.peers,
 		Mode:    mode,
@@ -364,7 +364,7 @@ var errMgrPeerLimit = errors.New("ceph: MGR peer or pending-session limit reache
 
 // authorize reserves a publication slot, then asks the consumer's hook. A
 // reservation held by a handshake is released when it ends.
-func (l *MgrListener) authorize(ctx context.Context, peer session.AcceptedPeer, serverID uint64, reserved *bool) error {
+func (l *MgrListener) authorize(ctx context.Context, peer messenger.AcceptedPeer, serverID uint64, reserved *bool) error {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
@@ -388,7 +388,7 @@ func (l *MgrListener) authorize(ctx context.Context, peer session.AcceptedPeer, 
 	return nil
 }
 
-func (l *MgrListener) identity(peer session.AcceptedPeer, serverID uint64, remote netip.AddrPort) MgrPeerIdentity {
+func (l *MgrListener) identity(peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort) MgrPeerIdentity {
 	t := peer.Ticket
 	target := managerAddresses([]ceph.Address{peer.Target})
 	return MgrPeerIdentity{
@@ -462,10 +462,10 @@ func (l *MgrListener) handshake(conn net.Conn) {
 	policy := l.policy
 	policy.ServerID = l.serverID()
 	reserved := false
-	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
+	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		return l.authorize(ctx, peer, policy.ServerID, &reserved)
 	}
-	transport, peer, err := session.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
+	transport, peer, err := messenger.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.handshakes--
@@ -475,9 +475,9 @@ func (l *MgrListener) handshake(conn net.Conn) {
 }
 
 // acceptRefusal is the record of a handshake that ended with err.
-func acceptRefusal(remote netip.AddrPort, peer session.AcceptedPeer, err error) MgrListenerRefusal {
+func acceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error) MgrListenerRefusal {
 	refusal := MgrListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-	var accept *session.AcceptError
+	var accept *messenger.AcceptError
 	if errors.As(err, &accept) {
 		refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 	}
@@ -491,20 +491,20 @@ func acceptRefusal(remote netip.AddrPort, peer session.AcceptedPeer, err error) 
 // slot authorize reserved and publishes the session of an admitted peer,
 // returning the handshake's cause when no session was published. The MDS
 // messenger finishes its MGR command handshakes here too.
-func (l *MgrListener) finishLocked(transport *session.Transport, peer session.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved bool, err error) error {
+func (l *MgrListener) finishLocked(transport *messenger.Transport, peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort, reserved bool, err error) error {
 	if reserved {
 		l.reserved--
 	}
 	if err == nil && l.closed {
 		transport.Conn.Close()
-		err = &session.AcceptError{Stage: "admission", Err: ErrClosed}
+		err = &messenger.AcceptError{Stage: "admission", Err: ErrClosed}
 	}
 	if err != nil {
 		return err
 	}
 	p := &MgrPeer{listener: l, identity: l.identity(peer, serverID, remote), changed: make(chan struct{})}
-	config := session.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout, Inbound: true}
-	p.session = session.New(transport, config, p.enqueue, p.closed)
+	config := messenger.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout, Inbound: true}
+	p.session = messenger.New(transport, config, p.enqueue, p.closed)
 	l.peers[p] = struct{}{}
 	l.pending = append(l.pending, p)
 	l.accepted++
@@ -666,7 +666,7 @@ func (l *MgrListener) Close() error {
 type MgrPeer struct {
 	listener *MgrListener
 	identity MgrPeerIdentity
-	session  *session.Session
+	session  *messenger.Session
 
 	mu      sync.Mutex
 	changed chan struct{}

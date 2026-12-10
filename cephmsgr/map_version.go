@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MapKind names a map whose committed version range MapVersion reports.
@@ -75,7 +75,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 	}
 	handle := c.versionHandle.Add(1)
 	msg := mon.MonGetVersion(handle, string(kind))
-	var s *session.Session
+	var s *messenger.Session
 	var reply message.Message
 	var err error
 	for {
@@ -84,7 +84,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 		}
 		reply, err = s.Call(ctx, msg)
 		var unknown *OutcomeUnknownError
-		if errors.Is(err, session.ErrRetired) && !errors.As(err, &unknown) {
+		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			continue
 		}
 		break

@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const mdsFreshSource = "7f793731f1b39eb4f465e960113d2363c311b964"
@@ -38,14 +38,14 @@ func mdsFreshExpectedKeyType(profile string) (uint16, error) {
 	}
 }
 
-func mdsFreshConnectionMode(profile string) (session.ConnectionMode, error) {
+func mdsFreshConnectionMode(profile string) (messenger.ConnectionMode, error) {
 	// Public ConnectionMode uses zero for its default secure selection, while
 	// this internal wire enum uses 2. Do not cast between these distinct enums.
 	switch profile {
 	case "crc":
-		return session.CRCMode, nil
+		return messenger.CRCMode, nil
 	case "secure":
-		return session.SecureMode, nil
+		return messenger.SecureMode, nil
 	default:
 		return 0, errors.New("MDS fresh connection mode must explicitly select crc or secure")
 	}
@@ -166,7 +166,7 @@ type mdsFreshEvidence struct {
 	After                   nativeMDSFreshSessions `json:"after"`
 }
 
-func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mdsFreshEvidence) error {
+func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *mdsFreshEvidence) error {
 	// Handshake's setup context ceases to govern an admitted transport. This
 	// separate I/O deadline and cancellation close bound the established wait.
 	deadline := time.Now().Add(5 * time.Second)
@@ -217,7 +217,7 @@ func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mds
 }
 
 // TestCephMDSFreshIntegration accepts the internal fresh MDS handshake
-// (session.HandshakeFreshMDS) and one authenticated keepalive whose ACK must
+// (messenger.HandshakeFreshMDS) and one authenticated keepalive whose ACK must
 // echo its timestamp. The native session list must not show the GlobalID: an
 // accepted connection holds only a closed Session until OPEN
 // (mds/MDSDaemon.cc). Not established: CephFS OPEN, sessions, metadata I/O,
@@ -313,7 +313,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON once", err)
 	}
-	mon, err := session.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, session.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := messenger.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, messenger.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
 	if err != nil {
 		t.Fatal("authenticate dedicated MDS fresh identity with MON", err)
 	}
@@ -339,13 +339,13 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial owned active MDS once", err)
 	}
-	mds, err := session.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, session.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
+	mds, err := messenger.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, messenger.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
 	if err != nil {
 		t.Fatal("authenticate fresh MDS Messenger connection", err)
 	}
 	defer func() { mds.Conn.Close(); evidence.TransportClosed = true }()
 	evidence.MDSFeatures = mds.Features
-	if mds.GlobalID != auth.GlobalID || mds.Features&^session.Features != 0 || mds.Features&session.RequiredFeatures != session.RequiredFeatures {
+	if mds.GlobalID != auth.GlobalID || mds.Features&^messenger.Features != 0 || mds.Features&messenger.RequiredFeatures != messenger.RequiredFeatures {
 		t.Fatal("fresh MDS identity or fixed feature contract differs")
 	}
 	if err := mdsFreshKeepalive(ctx, mds, &evidence); err != nil {
@@ -398,7 +398,7 @@ func TestMDSFreshRequiresExplicitKeyProfiles(t *testing.T) {
 func TestMDSFreshRequiresExplicitWireModeMapping(t *testing.T) {
 	for _, tc := range []struct {
 		profile string
-		want    session.ConnectionMode
+		want    messenger.ConnectionMode
 	}{{"crc", 1}, {"secure", 2}, {"", 0}, {"CRC", 0}, {"unknown", 0}} {
 		got, err := mdsFreshConnectionMode(tc.profile)
 		if got != tc.want || (err != nil) != (tc.want == 0) {

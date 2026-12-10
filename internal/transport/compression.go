@@ -4,7 +4,7 @@
 //
 // The client offers SupportedCompressionMethods in CompressionRequest only on
 // CRC connections whose peer banner advertises compression; secure connections
-// send is_compress=0 with no methods (internal/session/handshake.go). Once a
+// send is_compress=0 with no methods (messenger/handshake.go). Once a
 // method is negotiated, each segment of a frame at least compMin bytes long is
 // compressed separately, the preamble carries the compressed lengths and
 // FrameEarlyDataCompressed, and compression runs before CRC or encryption;

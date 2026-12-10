@@ -23,7 +23,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -641,13 +641,13 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				var once sync.Once
 				finish := func() { once.Do(func() { close(release) }) }
-				c := &Client{options: Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
+				c := &Client{options: Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 				watchBase, watchCancel := context.WithCancel(base)
 				gate := &logTestLoopGate{Context: watchBase, entered: make(chan struct{}), release: make(chan struct{})}
 				gate.armed.Store(true)
 				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
-				var source *session.Session
-				source = session.New(&session.Transport{Conn: held}, session.Config{}, nil, func(err error) { c.stopMDSMapsForFailedSession(source, err) })
+				var source *messenger.Session
+				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopMDSMapsForFailedSession(source, err) })
 				c.core.Mon, c.core.MonReady = source, true
 				if isMDS {
 					c.mdsMaps().mdsMap = s

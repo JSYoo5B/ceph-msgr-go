@@ -26,8 +26,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -573,7 +573,7 @@ func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
 			close(r.changed)
 			r.changed = make(chan struct{})
 		},
-		Manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
+		Manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying messenger.Authenticator) (messenger.Authenticator, func(error)) {
 			ticket := auth.Tickets[ceph.EntityTypeMgr]
 			r.mu.Lock()
 			a := &epochMgrAttempt{receipt: ticket.ReceiptIdentity(), Client: owner, Cycle: cycle, Attempt: uint64(len(r.attempts) + 1),
@@ -603,7 +603,7 @@ func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
 }
 
 type epochTracedAuth struct {
-	session.Authenticator
+	messenger.Authenticator
 	trace   *epochTrace
 	attempt *epochMgrAttempt
 }
@@ -737,7 +737,7 @@ func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.
 }
 
 func epochTestIssuer(cycle int, sequence uint64, endpoint string) client.AuthIssuerObservation {
-	return client.AuthIssuerObservation{Cycle: cycle, Sequence: sequence, Session: &session.Session{}, Endpoint: endpoint, MonMap: maps.Mon{Epoch: 10, AuthEpoch: 4}}
+	return client.AuthIssuerObservation{Cycle: cycle, Sequence: sequence, Session: &messenger.Session{}, Endpoint: endpoint, MonMap: maps.Mon{Epoch: 10, AuthEpoch: 4}}
 }
 
 func TestEpochTraceRetainsExactIssuerForRetainedTicket(t *testing.T) {
@@ -786,7 +786,7 @@ func TestEpochTraceRejectsWrongCycleIssuerAndReusedSecretID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, ceph.Address{}, messenger.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -823,7 +823,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, messenger.ServiceAuth{Authorizer: underlying})
 	// Installation callback delivery can race selection. Join by opaque receipt,
 	// not callback delivery order or a later cached c.auth pointer.
 	hooks.Installed(epochTestIssuer(1, 1, "first-monitor:3300"), selected)
@@ -852,7 +852,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	ticket := tampered.Tickets[ceph.EntityTypeMgr]
 	ticket.Blob = []byte("different-private-ticket")
 	tampered.Tickets[ceph.EntityTypeMgr] = ticket
-	wrapped, _ := hooks.Manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: wrong})
+	wrapped, _ := hooks.Manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, messenger.ServiceAuth{Authorizer: wrong})
 	if _, err := wrapped.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -872,7 +872,7 @@ func TestEpochTraceRedactionAndPartialWriteFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, messenger.ServiceAuth{Authorizer: underlying})
 	payload, err := auth.Initial()
 	if err != nil {
 		t.Fatal(err)
@@ -987,7 +987,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 	manager := hooks.Manager
 	var owner atomic.Pointer[Client]
 	var reentered atomic.Bool
-	hooks.Manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
+	hooks.Manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying messenger.Authenticator) (messenger.Authenticator, func(error)) {
 		if c := owner.Load(); c != nil {
 			state := c.Snapshot()
 			if state.Manager.GlobalID != target.GlobalID {
@@ -1138,7 +1138,7 @@ func TestEpochTraceKeepsExplicitRefusalSeparateFromCompletedWrite(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, messenger.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Synthetic checks of MON-role admission, ownership and send bounds
@@ -26,7 +26,7 @@ import (
 // syntheticMgr accepts one mon-mgrc connection as a MGR (numeric name
 // 4100, rotating secret ID 12) with this repository's acceptor and sends
 // its transport, or nil when the handshake failed.
-func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *session.Transport) {
+func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *messenger.Transport) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -35,23 +35,23 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *sessio
 	t.Cleanup(func() { ln.Close() })
 	addr := ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
 	target := wireAddresses([]ManagerAddress{addr})[0]
-	out := make(chan *session.Transport, 1)
+	out := make(chan *messenger.Transport, 1)
 	go func() {
 		conn, err := ln.Accept()
 		if err != nil {
 			out <- nil
 			return
 		}
-		tr, _, err := session.Accept(context.Background(), conn, session.AcceptPolicy{
+		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
-			Peers: map[uint8]session.AcceptPeerFeatures{1: {Supported: session.MgrClientPeerFeatures, Required: session.RequiredFeatures | 1 | 1<<9}},
-			Mode:  session.SecureMode, Service: ceph.EntityTypeMgr,
+			Peers: map[uint8]messenger.AcceptPeerFeatures{1: {Supported: messenger.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
+			Mode:  messenger.SecureMode, Service: ceph.EntityTypeMgr,
 			Keys:           func(id uint64) (cephx.Key, bool) { return cephx.FromKey(secret), id == 12 },
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
-			Authorize: func(context.Context, session.AcceptedPeer) error { return nil },
-			CheckIdentity: func(p session.AcceptedPeer) error {
+			Authorize: func(context.Context, messenger.AcceptedPeer) error { return nil },
+			CheckIdentity: func(p messenger.AcceptedPeer) error {
 				if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
-					return session.ErrPeerIdentity
+					return messenger.ErrPeerIdentity
 				}
 				return nil
 			},
@@ -68,7 +68,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *sessio
 	return addr, out
 }
 
-func mgrTransport(t *testing.T, ch <-chan *session.Transport) *session.Transport {
+func mgrTransport(t *testing.T, ch <-chan *messenger.Transport) *messenger.Transport {
 	t.Helper()
 	select {
 	case tr := <-ch:
@@ -83,7 +83,7 @@ func mgrTransport(t *testing.T, ch <-chan *session.Transport) *session.Transport
 }
 
 // nextTransportMessage reads frames from tr until a MESSAGE arrives.
-func nextTransportMessage(t *testing.T, tr *session.Transport) message.Message {
+func nextTransportMessage(t *testing.T, tr *messenger.Transport) message.Message {
 	t.Helper()
 	if err := tr.Conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 	}, func(o *MonEndpointOptions) { o.MaxPendingPeers = 1 })
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
 	type result struct {
-		tr  *session.Transport
+		tr  *messenger.Transport
 		err error
 	}
 	connect := func() <-chan result {
@@ -266,7 +266,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 				out <- result{err: err}
 				return
 			}
-			tr, err := session.Handshake(context.Background(), conn, target, 1, 0, session.MonAuth{Client: client}, session.SecureMode, 1<<20, 5*time.Second)
+			tr, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 			if tr != nil {
 				t.Cleanup(func() { tr.Conn.Close() })
 			}
@@ -365,7 +365,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := session.Handshake(ctx, conn, wireAddresses([]ManagerAddress{a.addr})[0], 1, 0, session.MonAuth{Client: client}, session.SecureMode, 1<<20, 5*time.Second)
+	tr, err := messenger.Handshake(ctx, conn, wireAddresses([]ManagerAddress{a.addr})[0], 1, 0, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := wireAddresses([]ManagerAddress{f.addr})[0]
-		tr, err := session.Handshake(ctx, conn, target, 1, 2, session.MonAuth{Client: client}, session.SecureMode, 1<<20, 5*time.Second)
+		tr, err := messenger.Handshake(ctx, conn, target, 1, 2, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -21,7 +21,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -627,7 +627,7 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	source := c.core.Mon
 	c.core.Mu.Unlock()
 	bad := message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}
-	if err := c.handleMonOSDMap(new(session.Session), bad); err != nil {
+	if err := c.handleMonOSDMap(new(messenger.Session), bad); err != nil {
 		t.Fatal("unregistered source decoded an OSD map", err)
 	}
 	isolated := &Client{options: c.options, core: &client.Core{Mon: source}}
@@ -636,7 +636,7 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 		t.Fatal("unadmitted MON decoded an OSD map", err)
 	}
 	isolated.core.MonReady = true
-	isolated.osdMaps().watch.source = new(session.Session)
+	isolated.osdMaps().watch.source = new(messenger.Session)
 	if err := isolated.handleMonOSDMap(source, bad); err != nil {
 		t.Fatal("watch registered to another session decoded an OSD map", err)
 	}
@@ -825,13 +825,13 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			c := &Client{options: Options{MaxFrameSize: 64 << 10}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
+			c := &Client{options: Options{MaxFrameSize: 64 << 10}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 			watchBase, watchCancel := context.WithCancel(base)
 			gate := &logTestLoopGate{Context: watchBase, entered: make(chan struct{}), release: make(chan struct{})}
 			gate.armed.Store(true)
 			stream := &OSDMapStream{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
-			var source *session.Session
-			source = session.New(&session.Transport{Conn: held}, session.Config{}, nil, func(err error) { c.stopOSDMapForFailedSession(source, err) })
+			var source *messenger.Session
+			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopOSDMapForFailedSession(source, err) })
 			c.core.Mon, c.core.MonReady, c.osdMaps().watch = source, true, stream
 			stream.source, stream.observed = source, source
 			c.core.Sessions[source] = struct{}{}
@@ -946,7 +946,7 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 				t.Fatal("private connection wrapper was not owned", ctx.Err())
 			}
 			c.core.Mu.Lock()
-			var source *session.Session
+			var source *messenger.Session
 			for candidate := range c.core.Sessions {
 				if candidate != c.core.Mon {
 					source = candidate
@@ -1004,7 +1004,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				conn, peer := net.Pipe()
 				release := make(chan struct{})
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
-				source := session.New(&session.Transport{Conn: held}, session.Config{}, nil, nil)
+				source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, nil)
 				t.Cleanup(func() { close(release); source.Fail(ErrClosed); source.Wait(); peer.Close() })
 				var cause error
 				switch failure {

@@ -11,13 +11,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func backoffUnitConnection() *OSDConnection {
 	ctx := context.Background()
 	c := &Client{options: Options{MaxFrameSize: 4096, OSDProfile: OSDProfileReplicatedPG}, core: &client.Core{Ctx: ctx, Auth: &cephx.Client{GlobalID: 7}}}
-	o := &OSDConnection{client: c, ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: session.New(&session.Transport{}, session.Config{}, nil, nil)}
+	o := &OSDConnection{client: c, ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
 	c.osdConns().conns.Put(3, o)
 	o.backoffState = newOSDBackoffState(4096)
 	return o
@@ -204,7 +204,7 @@ func TestOSDBackoffDecodedControlCannotPublishAfterIdentityChange(t *testing.T) 
 			case "authentication":
 				o.client.core.Auth = &cephx.Client{GlobalID: 8}
 			case "session":
-				o.session = session.New(&session.Transport{}, session.Config{}, nil, nil)
+				o.session = messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)
 			case "owner":
 				o.client.osdConns().conns.Release(o.target.ID, o)
 			case "closed":

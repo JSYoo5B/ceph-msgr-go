@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSD role public acceptor (internal/osdrole, "Part 1", required scope 1,
@@ -194,11 +194,11 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 		options.Listener.Close()
 		return nil, err
 	}
-	var peers map[uint8]session.AcceptPeerFeatures
+	var peers map[uint8]messenger.AcceptPeerFeatures
 	switch options.Messenger {
 	case OSDMessengerPublic:
-		offer := session.AcceptPeerFeatures{Supported: session.OSDPublicFeatures, Required: session.RequiredFeatures}
-		peers = map[uint8]session.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
+		offer := messenger.AcceptPeerFeatures{Supported: messenger.OSDPublicFeatures, Required: messenger.RequiredFeatures}
+		peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
 	case OSDMessengerCluster:
 		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use OSDDaemon.Cluster"))
 	default:
@@ -222,7 +222,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	a := &osdAcceptor[*OSDPeerSession, OSDPeerIdentity]{
 		daemon: o, limits: limits, listener: options.Listener, what: options.Messenger.String(),
 		public: true,
-		policy: session.AcceptPolicy{
+		policy: messenger.AcceptPolicy{
 			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
 			Peers: peers, Mode: mode,
 			Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
@@ -250,7 +250,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	return l, nil
 }
 
-func (l *OSDPeerListener) identity(peer session.AcceptedPeer, local, remote netip.AddrPort) OSDPeerIdentity {
+func (l *OSDPeerListener) identity(peer messenger.AcceptedPeer, local, remote netip.AddrPort) OSDPeerIdentity {
 	t := peer.Ticket
 	return OSDPeerIdentity{
 		Messenger: l.options.Messenger, Generation: peer.ServerGlobalSeq,

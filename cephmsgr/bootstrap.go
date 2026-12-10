@@ -1,9 +1,9 @@
 package cephmsgr
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func retryableSetup(err error) bool {
-	return session.RetryableSetupError(err)
+	return messenger.RetryableSetupError(err)
 }

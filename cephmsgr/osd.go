@@ -11,7 +11,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var ErrOSDDisabled = errors.New("ceph: OSD communication requires EnableOSD")
@@ -67,7 +67,7 @@ type OSDConnection struct {
 	setupDone    chan struct{}
 	closeOnce    sync.Once
 	closed       bool // guarded by client.mu, as are session and setupErr
-	session      *session.Session
+	session      *messenger.Session
 	setupErr     error
 	features     uint64
 	compression  transport.CompressionAlgorithm // negotiated onwire compression
@@ -201,7 +201,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			return err
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), session.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.replicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.replyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.requestV9()})
+		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), messenger.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.replicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.replyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.requestV9()})
 		release()
 		if err != nil {
 			return err
@@ -215,8 +215,8 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		if o.client.options.OSDProfile.replicatedPG() {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
-		var s *session.Session
-		s = session.New(tr, config, func(m message.Message) error {
+		var s *messenger.Session
+		s = messenger.New(tr, config, func(m message.Message) error {
 			if m.Type == ceph.OSDMapMessage {
 				return o.handleMap(s, m)
 			}

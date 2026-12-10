@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MGR daemon reports to MON (protocol stage 3, SPEC.md "Protocol stages").
@@ -90,7 +90,7 @@ type MgrMonReport struct {
 // MgrDaemon. Its identity is fixed when Monitor returns it.
 type MgrMonitorSession struct {
 	daemon     *MgrDaemon
-	session    *session.Session
+	session    *messenger.Session
 	generation uint64
 	endpoint   string
 }
@@ -98,15 +98,15 @@ type MgrMonitorSession struct {
 // mgrMonitorSend is one SendReport between its admission and its outcome;
 // cancel withdraws it with the recorded end of its session.
 type mgrMonitorSend struct {
-	session *session.Session
+	session *messenger.Session
 	cancel  context.CancelCauseFunc
 }
 
 // expireSendsLocked withdraws every send in flight on a session other than
 // keep (nil: every send) with cause. A withdrawn send whose write has not
-// started is never written (session.Deliver decides that under the
+// started is never written (messenger.Deliver decides that under the
 // session's lock). daemon.mu held.
-func (d *MgrDaemon) expireSendsLocked(keep *session.Session, cause error) {
+func (d *MgrDaemon) expireSendsLocked(keep *messenger.Session, cause error) {
 	for send := range d.sends {
 		if send.session != keep {
 			send.cancel(cause)
@@ -188,7 +188,7 @@ func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport)
 // monitorSend writes one message on MON session s with the admission and
 // outcome rules of SendReport; expire wraps the cause of a session that has
 // ended. It serves every daemon role's MON session handles.
-func (d *MgrDaemon) monitorSend(ctx context.Context, s *session.Session, message message.Message, expire func(error) error) error {
+func (d *MgrDaemon) monitorSend(ctx context.Context, s *messenger.Session, message message.Message, expire func(error) error) error {
 	done := ctx.Done()
 	send, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

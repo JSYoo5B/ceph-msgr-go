@@ -10,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MGR daemon messages on a MgrPeer (protocol stage 3).
@@ -52,7 +52,7 @@ import (
 // new connection, which delivers them as new commands with new handles.
 
 // ErrNotSent reports a send that is known not to have started on the wire.
-var ErrNotSent = session.ErrNotSent
+var ErrNotSent = messenger.ErrNotSent
 
 // ErrMgrReplyExpired refuses an answer whose connection has ended. It also
 // wraps ErrNotSent.

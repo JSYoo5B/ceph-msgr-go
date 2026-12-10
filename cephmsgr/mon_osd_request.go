@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSDMapRequest selects inclusive native full and incremental ranges. Each
@@ -147,7 +147,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 // Operation cancellation and source failure can become visible together while
 // private connection cleanup is still blocked. Preserve an already published
 // fatal protocol cause before mapping local cancellation to client shutdown.
-func (c *Client) requestedOSDMapError(source *session.Session, err error) error {
+func (c *Client) requestedOSDMapError(source *messenger.Session, err error) error {
 	if previous := source.Err(); fatalLogSessionError(previous) {
 		err = previous
 	}

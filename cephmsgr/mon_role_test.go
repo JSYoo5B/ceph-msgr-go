@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -153,7 +153,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
-	tr, err := session.Handshake(context.Background(), conn, target, 1, 2, session.MonAuth{Client: client}, session.SecureMode, 1<<20, 5*time.Second)
+	tr, err := messenger.Handshake(context.Background(), conn, target, 1, 2, messenger.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
-	_, err := session.Handshake(context.Background(), conn, target, 1, 0, session.MonAuth{Client: wrong}, session.SecureMode, 1<<20, 5*time.Second)
+	_, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
 	var refusal *cephx.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
 		t.Fatalf("wrong key: %v", err)
@@ -206,7 +206,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	// No Authorize hook: an authenticated client is refused.
 	right, _ := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	conn, _ = net.Dial("tcp", f.addr.Endpoint.String())
-	if _, err := session.Handshake(context.Background(), conn, target, 1, 0, session.MonAuth{Client: right}, session.SecureMode, 1<<20, 5*time.Second); err == nil {
+	if _, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: right}, messenger.SecureMode, 1<<20, 5*time.Second); err == nil {
 		t.Fatal("unauthorized client admitted")
 	}
 	r, err = f.listener.WaitRefusal(ctx, r.Sequence)
@@ -273,16 +273,16 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 // client session, as at a stock MON; a daemon messenger is a service session
 // under its ticket's name.
 func TestMonCheckIdentity(t *testing.T) {
-	peer := func(hello uint8, kind uint32, id string, gid uint64) session.AcceptedPeer {
-		return session.AcceptedPeer{PeerType: hello, Ticket: cephx.PeerTicket{EntityType: kind, EntityID: id, GlobalID: gid}}
+	peer := func(hello uint8, kind uint32, id string, gid uint64) messenger.AcceptedPeer {
+		return messenger.AcceptedPeer{PeerType: hello, Ticket: cephx.PeerTicket{EntityType: kind, EntityID: id, GlobalID: gid}}
 	}
 	for _, c := range []struct {
-		peer session.AcceptedPeer
+		peer messenger.AcceptedPeer
 		want error
 	}{
 		{peer(1, ceph.EntityTypeMon, "", 0), nil},
-		{peer(1, ceph.EntityTypeMon, "", 7), session.ErrPeerIdentity},
-		{peer(1, ceph.EntityTypeClient, "admin", 7), session.ErrPeerIdentity},
+		{peer(1, ceph.EntityTypeMon, "", 7), messenger.ErrPeerIdentity},
+		{peer(1, ceph.EntityTypeClient, "admin", 7), messenger.ErrPeerIdentity},
 		{peer(uint8(ceph.EntityTypeClient), ceph.EntityTypeClient, "admin", 7), nil},
 		{peer(uint8(ceph.EntityTypeClient), ceph.EntityTypeOSD, "0", 7), nil},
 		{peer(uint8(ceph.EntityTypeOSD), ceph.EntityTypeOSD, "0", 7), nil},

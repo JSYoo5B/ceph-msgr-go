@@ -10,7 +10,7 @@ import (
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var (
@@ -85,7 +85,7 @@ type monMDSMapWatch struct {
 	startEpoch   uint64
 	limit        uint64
 	// All remaining fields are protected by client.mu.
-	source, observed     *session.Session
+	source, observed     *messenger.Session
 	generation           uint64
 	requested            uint64
 	queueHead, queueTail *queuedMONMDSMap
@@ -281,7 +281,7 @@ func (s *monMDSMapWatch) next(ctx context.Context) (queuedMONMDSMap, error) {
 		}
 	}
 }
-func (s *monMDSMapWatch) failCurrent(source *session.Session, err error) bool {
+func (s *monMDSMapWatch) failCurrent(source *messenger.Session, err error) bool {
 	c := s.client
 	c.core.Mu.Lock()
 	current := s.terminal == nil && s.activeLocked() && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
@@ -294,7 +294,7 @@ func (s *monMDSMapWatch) failCurrent(source *session.Session, err error) bool {
 	}
 	return current
 }
-func (c *Client) stopMDSMapsForFailedSession(source *session.Session, err error) {
+func (c *Client) stopMDSMapsForFailedSession(source *messenger.Session, err error) {
 	if !fatalLogSessionError(err) {
 		return
 	}
@@ -376,7 +376,7 @@ func (s *monMDSMapWatch) run() {
 						localErr = ErrMDSMapSourceBound
 					} else {
 						if c.mdsMaps().bindings == nil {
-							c.mdsMaps().bindings = make(map[*session.Session]mdsMapBinding)
+							c.mdsMaps().bindings = make(map[*messenger.Session]mdsMapBinding)
 						}
 						c.mdsMaps().bindings[mon] = mdsMapBinding{s.id, s.filesystemID}
 					}
@@ -390,7 +390,7 @@ func (s *monMDSMapWatch) run() {
 						c.mdsMaps().generation++
 						generation = c.mdsMaps().generation
 						if c.mdsMaps().sourceGenerations == nil {
-							c.mdsMaps().sourceGenerations = make(map[*session.Session]uint64)
+							c.mdsMaps().sourceGenerations = make(map[*messenger.Session]uint64)
 						}
 						c.mdsMaps().sourceGenerations[mon] = generation
 					}
@@ -448,11 +448,11 @@ func (s *monMDSMapWatch) run() {
 		}
 	}
 }
-func (s *monMDSMapWatch) acceptsLocked(source *session.Session) bool {
+func (s *monMDSMapWatch) acceptsLocked(source *messenger.Session) bool {
 	c := s.client
 	return s.activeLocked() && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }
-func (c *Client) handleMonMDSMap(source *session.Session, m message.Message) error {
+func (c *Client) handleMonMDSMap(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.mdsMaps().fsMap
 	if m.Type == ceph.MDSMapMessage {

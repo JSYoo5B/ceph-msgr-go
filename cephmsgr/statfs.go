@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // StatfsResult is the MON's MStatfsReply. The three sizes are KiB; Version is
@@ -61,7 +61,7 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
 	msg := mon.Statfs(fsid, dataPool)
-	var s *session.Session
+	var s *messenger.Session
 	var reply message.Message
 	var err error
 	for {
@@ -70,7 +70,7 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 		}
 		reply, err = s.Call(ctx, msg)
 		var unknown *OutcomeUnknownError
-		if errors.Is(err, session.ErrRetired) && !errors.As(err, &unknown) {
+		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			continue
 		}
 		break

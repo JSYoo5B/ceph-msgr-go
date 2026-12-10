@@ -9,7 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Peering and replication messages of an OSD cluster session
@@ -374,22 +374,22 @@ type OSDClusterSendState uint8
 
 const (
 	// OSDClusterSendQueued: not yet written.
-	OSDClusterSendQueued = OSDClusterSendState(session.SendQueued)
+	OSDClusterSendQueued = OSDClusterSendState(messenger.SendQueued)
 	// OSDClusterSendWritten: written at least once, not acknowledged.
-	OSDClusterSendWritten = OSDClusterSendState(session.SendWritten)
+	OSDClusterSendWritten = OSDClusterSendState(messenger.SendWritten)
 	// OSDClusterSendAcknowledged: a msgr2 ACK of the peer covered it (final).
-	OSDClusterSendAcknowledged = OSDClusterSendState(session.SendAcknowledged)
+	OSDClusterSendAcknowledged = OSDClusterSendState(messenger.SendAcknowledged)
 	// OSDClusterSendNotSent: discarded before any write (final).
-	OSDClusterSendNotSent = OSDClusterSendState(session.SendNotSent)
+	OSDClusterSendNotSent = OSDClusterSendState(messenger.SendNotSent)
 	// OSDClusterSendUncertain: written, then discarded unacknowledged by a
 	// full session reset or Close (final).
-	OSDClusterSendUncertain = OSDClusterSendState(session.SendUncertain)
+	OSDClusterSendUncertain = OSDClusterSendState(messenger.SendUncertain)
 )
 
 // OSDClusterSend is one queued message's handle (see "Send outcomes" in
 // osd_cluster.go).
 type OSDClusterSend struct {
-	outbound *session.Outbound
+	outbound *messenger.Outbound
 }
 
 // Generation is the session generation the message was sent for.

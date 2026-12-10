@@ -363,7 +363,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 // so that osd.0 holds a stateful session with a nonzero server cookie.
 // Closing that session must make the same OSD connection lifetime log
 // fault_reconnect, a SESSION_RECONNECT carrying that cookie, a decoded
-// SESSION_RESET full=1 (written by the Go acceptor, internal/session
+// SESSION_RESET full=1 (written by the Go acceptor, messenger
 // Accept), reset_session, and a fresh CLIENT_IDENT and SERVER_IDENT, after
 // which the Go listener admits the session. This is a native reset
 // specimen decoded by a stock receiver; it does not claim that a stock MGR

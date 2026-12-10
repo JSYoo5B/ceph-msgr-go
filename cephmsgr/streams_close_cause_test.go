@@ -13,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -33,7 +33,7 @@ func (e *streamCloseCause) Unwrap() error {
 type streamCloseFixture struct {
 	client              *Client
 	ctx                 context.Context
-	source              *session.Session
+	source              *messenger.Session
 	held                *clienttest.CleanupConn
 	config              *ConfigStream
 	logs                *LogStream
@@ -48,9 +48,9 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	clientConn, peer := net.Pipe()
 	release := make(chan struct{})
 	held := &clienttest.CleanupConn{Conn: clientConn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
-	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}, MonReady: true, Sessions: make(map[*session.Session]struct{})}}
-	var source *session.Session
-	source = session.New(&session.Transport{Conn: held}, session.Config{}, nil, func(err error) {
+	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}, MonReady: true, Sessions: make(map[*messenger.Session]struct{})}}
+	var source *messenger.Session
+	source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) {
 		c.stopLogForFailedSession(source, err)
 		c.stopMonSnapshotsForFailedSession(source, err)
 	})
@@ -124,7 +124,7 @@ func (f *streamCloseFixture) replaceSource(t *testing.T, updateObserved bool) {
 	t.Helper()
 	conn, peer := net.Pipe()
 	t.Cleanup(func() { peer.Close() })
-	replacement := session.New(&session.Transport{Conn: conn}, session.Config{}, nil, nil)
+	replacement := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{}, nil, nil)
 	f.client.core.Mu.Lock()
 	f.client.core.Mon = replacement
 	if updateObserved {

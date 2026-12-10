@@ -7,7 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // monAdmission owns the candidate-local message state of one MON dial
@@ -24,7 +24,7 @@ import (
 // no lock; ConnectMonitor reads the result only after ready closes.
 type monAdmission struct {
 	client  *Core
-	session *session.Session
+	session *messenger.Session
 	ready   chan struct{}
 
 	admitted      bool

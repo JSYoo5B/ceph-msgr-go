@@ -19,7 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -834,8 +834,8 @@ func isTerminalFrame(err error) bool {
 // TestMgrDaemonIgnoresFatalCauseOfReplacedSession checks that only the
 // current MON session's cause can end the daemon.
 func TestMgrDaemonIgnoresFatalCauseOfReplacedSession(t *testing.T) {
-	replaced, current := &session.Session{}, &session.Session{}
-	d := &MgrDaemon{changed: make(chan struct{}), wake: make(chan struct{}, 1), cancel: func() {}, sessions: map[*session.Session]struct{}{}, mon: current, monReady: true}
+	replaced, current := &messenger.Session{}, &messenger.Session{}
+	d := &MgrDaemon{changed: make(chan struct{}), wake: make(chan struct{}, 1), cancel: func() {}, sessions: map[*messenger.Session]struct{}{}, mon: current, monReady: true}
 	d.sessionClosed(replaced, maps.ErrRelease)
 	if d.failure != nil || !d.monReady {
 		t.Fatal("a replaced session's cause changed the daemon", d.failure, d.monReady)

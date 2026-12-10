@@ -41,7 +41,7 @@ import (
 // secret from the AUTH_DONE the acceptor writes, and then reads and
 // rewrites the acceptor's secure frames with the acceptor's own transmit
 // key and nonce sequence (secret[:16], secret[16:28];
-// internal/session acceptor.verifyTranscripts). The rewritten frame keeps
+// messenger acceptor.verifyTranscripts). The rewritten frame keeps
 // its length, so the nonce sequence of every later frame is unchanged.
 // Nothing here is logged.
 type secureIdentListener struct {
@@ -473,7 +473,7 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 // Closing that session must make the same osd.0 connection lifetime log, in
 // its own debug_ms 5 log read by the fixture control mgr-handshake-log,
 // fault_reconnect, a SESSION_RECONNECT carrying that cookie, a decoded
-// SESSION_RESET full=1 (written by the Go acceptor, internal/session
+// SESSION_RESET full=1 (written by the Go acceptor, messenger
 // Accept), reset_session, and a fresh CLIENT_IDENT and SERVER_IDENT, after
 // which the Go listener admits the session again, in secure mode. The stock
 // MGRs are restored afterwards.

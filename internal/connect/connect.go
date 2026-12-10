@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -100,12 +100,12 @@ const (
 
 // SessionMode maps a cephmsgr.ConnectionMode value to its session transport
 // mode. An unknown value returns zero.
-func SessionMode(mode uint8) session.ConnectionMode {
+func SessionMode(mode uint8) messenger.ConnectionMode {
 	switch mode {
 	case SecureMode:
-		return session.SecureMode
+		return messenger.SecureMode
 	case CRCMode:
-		return session.CRCMode
+		return messenger.CRCMode
 	default:
 		return 0
 	}

@@ -5,12 +5,12 @@ import (
 	"errors"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func (c *Core) bootstrap(ctx context.Context) error {
 	err := c.ConnectMonitor(ctx)
-	if ctx.Err() != nil || !session.RetryableSetupError(err) {
+	if ctx.Err() != nil || !messenger.RetryableSetupError(err) {
 		return err
 	}
 	// Tentacle can close a new authentication connection when temporarily
@@ -35,7 +35,7 @@ func (c *Core) bootstrap(ctx context.Context) error {
 		if retryCtx.Err() != nil {
 			return errors.Join(err, retryCtx.Err())
 		}
-		if !session.RetryableSetupError(err) {
+		if !messenger.RetryableSetupError(err) {
 			return err
 		}
 		if backoff < 2*time.Second {

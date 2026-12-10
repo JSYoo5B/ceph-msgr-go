@@ -15,7 +15,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var namedMgrVersion = ceph.Command{JSON: []byte(`{"prefix":"version"}`), Input: []byte{0, 255, 7}}
@@ -149,7 +149,7 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			c.core.Mu.Unlock()
 			if field == "stale-source" {
 				m := mockMgrMapWithStandbys(maps.Mgr{Name: "wrong", GlobalID: 101, Addresses: original}, 100, nil)
-				if _, err := c.core.HandleMap(new(session.Session), m); err != nil {
+				if _, err := c.core.HandleMap(new(messenger.Session), m); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -349,7 +349,7 @@ func TestNamedMgrBeforeWriteRefusesQueuedCallAfterMONAdmissionLoss(t *testing.T)
 		t.Fatal("already started call lost valid reply", err)
 	}
 	var unknown *OutcomeUnknownError
-	if err := admissionResult(t, ctx, second); !errors.Is(err, session.ErrRetired) || errors.As(err, &unknown) {
+	if err := admissionResult(t, ctx, second); !errors.Is(err, messenger.ErrRetired) || errors.As(err, &unknown) {
 		t.Fatal("unadmitted MON allowed queued named tell", err)
 	}
 	if f.calls.Load() != 1 {

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -23,7 +23,7 @@ import (
 //
 // Peers and policies (ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
 // ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc; wire contract in
-// internal/session lossless.go, accept.go and mon_role.go):
+// messenger lossless.go, accept.go and mon_role.go):
 //
 //   - MON peers, either side connecting (Listen, DialMon): lossless
 //     sessions that resume across transport breaks and reset as native
@@ -39,7 +39,7 @@ import (
 //     mon. sealed with the MGR rotating secret the consumer supplies.
 //   - OSD, MDS and MGR messengers (Listen): stateless service sessions
 //     authenticated by AUTH_MODE_MON like clients, each advertised the
-//     mask of its type (internal/session mon_role.go): the bits a stock
+//     mask of its type (messenger mon_role.go): the bits a stock
 //     daemon requires of a MON and those that select the current form of
 //     the maps the MON pushes to it.
 //
@@ -87,7 +87,7 @@ import (
 // ErrMonPeerOverflow ends a client peer whose undelivered inbound messages
 // exceeded their bounds; a MON peer ends with the same cause, also when it
 // sent a frame larger than MaxFrameSize.
-var ErrMonPeerOverflow = session.ErrLinkOverflow
+var ErrMonPeerOverflow = messenger.ErrLinkOverflow
 
 var errMonPendingFull = errors.New("ceph: pending MON-role peer limit reached")
 
@@ -101,7 +101,7 @@ var ErrMonAuthBusy = cephx.ErrMonAuthBusy
 
 // ErrStaleGeneration refuses a send for a session generation that is no
 // longer current; it is wrapped with ErrNotSent.
-var ErrStaleGeneration = session.ErrStaleGeneration
+var ErrStaleGeneration = messenger.ErrStaleGeneration
 
 // MonEntitySecrets is an entity's secret and, during rotation, its pending
 // secret (HasPending).
@@ -313,16 +313,16 @@ type MonOutboundMessage struct {
 type MonSendState uint8
 
 const (
-	MonSendQueued       = MonSendState(session.SendQueued)
-	MonSendWritten      = MonSendState(session.SendWritten)
-	MonSendAcknowledged = MonSendState(session.SendAcknowledged)
-	MonSendNotSent      = MonSendState(session.SendNotSent)
-	MonSendUncertain    = MonSendState(session.SendUncertain)
+	MonSendQueued       = MonSendState(messenger.SendQueued)
+	MonSendWritten      = MonSendState(messenger.SendWritten)
+	MonSendAcknowledged = MonSendState(messenger.SendAcknowledged)
+	MonSendNotSent      = MonSendState(messenger.SendNotSent)
+	MonSendUncertain    = MonSendState(messenger.SendUncertain)
 )
 
 // MonSend is one send's handle.
 type MonSend struct {
-	outbound *session.Outbound
+	outbound *messenger.Outbound
 	state    MonSendState
 	err      error
 }
@@ -352,8 +352,8 @@ func (s *MonSend) Result(ctx context.Context) error {
 // concurrent use.
 type MonEndpoint struct {
 	options  MonEndpointOptions
-	mode     session.ConnectionMode
-	lossless *session.Lossless
+	mode     messenger.ConnectionMode
+	lossless *messenger.Lossless
 
 	// ctx ends with Close; setups counts DialMgr calls in progress.
 	ctx    context.Context
@@ -362,7 +362,7 @@ type MonEndpoint struct {
 
 	mu        sync.Mutex
 	closed    bool
-	peers     map[*session.Link]*MonPeer
+	peers     map[*messenger.Link]*MonPeer
 	listeners map[*MonListener]struct{}
 	mgrs      map[*MonMgrSession]struct{}
 }
@@ -424,10 +424,10 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 		var d net.Dialer
 		options.Dial = d.DialContext
 	}
-	e := &MonEndpoint{options: options, mode: mode, peers: make(map[*session.Link]*MonPeer), listeners: make(map[*MonListener]struct{}), mgrs: make(map[*MonMgrSession]struct{})}
-	lossless, err := session.NewLossless(session.LosslessConfig{
+	e := &MonEndpoint{options: options, mode: mode, peers: make(map[*messenger.Link]*MonPeer), listeners: make(map[*MonListener]struct{}), mgrs: make(map[*MonMgrSession]struct{})}
+	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
-		Addresses: wireAddresses(options.Addresses), Supported: session.MonPeerFeatures, Required: session.MonPeerRequiredFeatures,
+		Addresses: wireAddresses(options.Addresses), Supported: messenger.MonPeerFeatures, Required: messenger.MonPeerRequiredFeatures,
 		Mode: mode, HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: e.monPeerAuth, Dial: e.dialAddress, HandshakeTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -441,7 +441,7 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 	return e, nil
 }
 
-func (e *MonEndpoint) monPeerAuth() (session.Authenticator, error) {
+func (e *MonEndpoint) monPeerAuth() (messenger.Authenticator, error) {
 	secret, ok := e.options.MonSecret()
 	if !ok {
 		return nil, errors.New("ceph: no mon. secret")
@@ -450,7 +450,7 @@ func (e *MonEndpoint) monPeerAuth() (session.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return session.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
+	return messenger.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
 }
 
 func (e *MonEndpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -463,7 +463,7 @@ func (e *MonEndpoint) monSecret() (cephx.Key, bool) {
 }
 
 // peerFor returns the published MonPeer of a link, creating it.
-func (e *MonEndpoint) peerFor(l *session.Link) (*MonPeer, error) {
+func (e *MonEndpoint) peerFor(l *messenger.Link) (*MonPeer, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -487,7 +487,7 @@ func (e *MonEndpoint) peerFor(l *session.Link) (*MonPeer, error) {
 // authenticated); a refusal, or no Authorize, closes it and is returned
 // wrapping ErrMonPeerDenied.
 func (e *MonEndpoint) DialMon(ctx context.Context, addresses []ManagerAddress) (*MonPeer, error) {
-	l, err := e.lossless.Dial(ctx, wireAddresses(addresses), func(ctx context.Context, id session.LinkIdentity) error {
+	l, err := e.lossless.Dial(ctx, wireAddresses(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
 		if e.options.Authorize == nil {
 			return ErrMonPeerDenied
 		}
@@ -538,10 +538,10 @@ func (e *MonEndpoint) Close() error {
 // outlives its transports, or a client's stateless one.
 type MonPeer struct {
 	endpoint *MonEndpoint
-	link     *session.Link
+	link     *messenger.Link
 
 	// Stateless sessions only.
-	session  *session.Session
+	session  *messenger.Session
 	identity MonPeerIdentity
 	auth     *cephx.MonAuthServer
 	authMu   sync.Mutex
@@ -564,7 +564,7 @@ func (p *MonPeer) Identity() MonPeerIdentity {
 	return linkIdentity(p.link.Identity(), p.endpoint.options.ConnectionMode)
 }
 
-func linkIdentity(id session.LinkIdentity, mode ConnectionMode) MonPeerIdentity {
+func linkIdentity(id messenger.LinkIdentity, mode ConnectionMode) MonPeerIdentity {
 	out := MonPeerIdentity{
 		Generation: id.Generation, EntityType: ceph.EntityTypeMon, Entity: ceph.EntityName{Type: ceph.EntityTypeMon, ID: ""}.String(),
 		PresentedID: id.PeerID, Addresses: managerAddresses(id.Addresses), Features: id.Features,
@@ -784,7 +784,7 @@ type MonListenerState struct {
 type MonListener struct {
 	endpoint *MonEndpoint
 	listener net.Listener
-	policy   session.AcceptPolicy
+	policy   messenger.AcceptPolicy
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
@@ -819,14 +819,14 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 	o := e.options
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &MonListener{endpoint: e, listener: listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), clients: make(map[*MonPeer]struct{})}
-	l.policy = session.AcceptPolicy{
+	l.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: wireAddresses(o.Addresses),
-		Peers: map[uint8]session.AcceptPeerFeatures{
-			uint8(ceph.EntityTypeMon):    {Supported: session.MonPeerFeatures, Required: session.MonPeerRequiredFeatures},
-			uint8(ceph.EntityTypeClient): {Supported: session.MonClientPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			uint8(ceph.EntityTypeOSD):    {Supported: session.MonOSDPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			uint8(ceph.EntityTypeMDS):    {Supported: session.MonMDSPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			uint8(ceph.EntityTypeMgr):    {Supported: session.MonMgrPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+		Peers: map[uint8]messenger.AcceptPeerFeatures{
+			uint8(ceph.EntityTypeMon):    {Supported: messenger.MonPeerFeatures, Required: messenger.MonPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: messenger.MonClientPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeOSD):    {Supported: messenger.MonOSDPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMDS):    {Supported: messenger.MonMDSPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMgr):    {Supported: messenger.MonMgrPeerFeatures, Required: messenger.MonClientPeerRequiredFeatures},
 		},
 		Mode: e.mode, MonSecret: e.monSecret, MonKeys: monKeys{o.KeyServer}, InsecureReclaim: o.InsecureGlobalIDReclaim,
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
@@ -854,10 +854,10 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 // is a client session under that name; an OSD, MDS or MGR messenger is a
 // service session of that type under the ticket's name. The presented
 // numeric name is reported, not bound.
-func monCheckIdentity(p session.AcceptedPeer) error {
+func monCheckIdentity(p messenger.AcceptedPeer) error {
 	t := p.Ticket
 	if p.PeerType == uint8(ceph.EntityTypeMon) && (t.EntityType != ceph.EntityTypeMon || t.EntityID != "" || t.GlobalID != 0) {
-		return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", session.ErrPeerIdentity)
+		return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", messenger.ErrPeerIdentity)
 	}
 	return nil
 }
@@ -911,7 +911,7 @@ func (l *MonListener) serve() {
 	}
 }
 
-func (l *MonListener) identity(peer session.AcceptedPeer, remote netip.AddrPort) MonPeerIdentity {
+func (l *MonListener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) MonPeerIdentity {
 	t := peer.Ticket
 	id := MonPeerIdentity{
 		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
@@ -934,7 +934,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 	// it without one (it publishes nothing); should that session close
 	// before the claim, publication rechecks the bound.
 	reserved := false
-	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
+	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		if peer.PeerType != uint8(ceph.EntityTypeMon) || !l.endpoint.lossless.Live(peer.Addresses) {
 			l.mu.Lock()
 			if len(l.pending)+l.reserved < l.endpoint.options.MaxPendingPeers {
@@ -956,7 +956,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	transport, peer, err := session.Accept(l.ctx, conn, policy, l.endpoint.options.HandshakeTimeout)
+	transport, peer, err := messenger.Accept(l.ctx, conn, policy, l.endpoint.options.HandshakeTimeout)
 	var published *MonPeer
 	if err == nil && peer.Link != nil {
 		if !peer.Published {
@@ -989,11 +989,11 @@ func (l *MonListener) handshake(conn net.Conn) {
 		if !l.closed {
 			cause = errMonPendingFull
 		}
-		err = &session.AcceptError{Stage: "admission", Err: cause}
+		err = &messenger.AcceptError{Stage: "admission", Err: cause}
 	}
 	if err != nil {
 		refusal := MonListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *session.AcceptError
+		var accept *messenger.AcceptError
 		if errors.As(err, &accept) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
@@ -1006,8 +1006,8 @@ func (l *MonListener) handshake(conn net.Conn) {
 	if published == nil {
 		p := &MonPeer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: peer.MonAuth, sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
 		o := l.endpoint.options
-		config := session.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, Inbound: true}
-		p.session = session.New(transport, config, p.enqueue, p.closed)
+		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, Inbound: true}
+		p.session = messenger.New(transport, config, p.enqueue, p.closed)
 		l.clients[p] = struct{}{}
 		l.wg.Add(1)
 		go func() {
@@ -1148,7 +1148,7 @@ type MonMgrDial struct {
 // ErrMonPeerOverflow.
 type MonMgrSession struct {
 	endpoint *MonEndpoint
-	session  *session.Session
+	session  *messenger.Session
 	features uint64
 	maxFrame uint32
 	sends    chan struct{} // admitStatelessSend slots
@@ -1189,7 +1189,7 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	if err != nil {
 		return nil, err
 	}
-	instance, err := session.NewInstance()
+	instance, err := messenger.NewInstance()
 	if err != nil {
 		return nil, err
 	}
@@ -1198,12 +1198,12 @@ func (e *MonEndpoint) dialMgr(ctx context.Context, dial MonMgrDial) (*MonMgrSess
 	if err != nil {
 		return nil, err
 	}
-	t, err := session.HandshakeMonMgrc(ctx, conn, target, dial.MgrGID, session.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
+	t, err := messenger.HandshakeMonMgrc(ctx, conn, target, dial.MgrGID, messenger.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
 	if err != nil {
 		return nil, err
 	}
 	s := &MonMgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), changed: make(chan struct{})}
-	s.session = session.New(t, session.Config{WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout, Inbound: true}, s.enqueue, s.closed)
+	s.session = messenger.New(t, messenger.Config{WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout, Inbound: true}, s.enqueue, s.closed)
 	e.mu.Lock()
 	closed := e.closed
 	if !closed {
@@ -1310,7 +1310,7 @@ func (s *MonMgrSession) Send(ctx context.Context, m MonOutboundMessage) error {
 // copies nothing and the copies held by Sends in progress stay bounded.
 // Taking a slot ends with ctx or the session; release returns it once
 // Deliver has returned.
-func admitStatelessSend(ctx context.Context, slots chan struct{}, s *session.Session) (release func(), err error) {
+func admitStatelessSend(ctx context.Context, slots chan struct{}, s *messenger.Session) (release func(), err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, notSent(err)
 	}

@@ -17,7 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -263,12 +263,12 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 	dialed, accepted := client.Identity(), server.Identity()
 	if !dialed.Dialed || dialed.PeerName != MDSRankNone || dialed.Entity != "" || dialed.GlobalID != 0 || dialed.Generation != 1 ||
-		dialed.Features != session.MDSPeerFeatures || !slices.Equal(dialed.Addresses, p.aAddresses) {
+		dialed.Features != messenger.MDSPeerFeatures || !slices.Equal(dialed.Addresses, p.aAddresses) {
 		t.Fatalf("dialed identity %+v", dialed)
 	}
 	if accepted.Dialed || accepted.PeerName != 1 || accepted.Entity != "mds.b" || accepted.GlobalID != 51 || accepted.SecretID != 5 ||
 		accepted.Caps.Text != "allow profile osd" || accepted.Generation != 1 || accepted.PeerRestarted ||
-		accepted.Features != session.MDSPeerFeatures || !slices.Equal(accepted.Addresses, p.bAddresses) {
+		accepted.Features != messenger.MDSPeerFeatures || !slices.Equal(accepted.Addresses, p.bAddresses) {
 		t.Fatalf("accepted identity %+v", accepted)
 	}
 	// DialPeer returns the existing peer.
@@ -405,7 +405,7 @@ func TestMDSPeerSessionResumesWithoutDuplicates(t *testing.T) {
 // generation increases with PeerRestarted and nothing is published. A
 // message queued for the old instance is carried when the new instance's
 // global sequence is above the session's and dropped otherwise
-// (internal/session covers each branch with a fixed one).
+// (messenger covers each branch with a fixed one).
 func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -458,7 +458,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 			t.Fatalf("carried across a reset %+v", s)
 		}
 	case MDSSendNotSent, MDSSendUncertain:
-		if !errors.Is(cause, session.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == MDSSendNotSent) != (len(written) == 0) {
+		if !errors.Is(cause, messenger.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == MDSSendNotSent) != (len(written) == 0) {
 			t.Fatal("dropped outcome", state, cause, written)
 		}
 		if s := server.State(); s.Resets != 1 {
@@ -720,7 +720,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	nonce := c.Snapshot().AddressNonce
 	if id.Entity != "client.test" || id.GlobalID != 42 || id.SecretID != 5 || id.Generation != 1 || id.PeerRestarted ||
 		len(id.Addresses) != 1 || id.Addresses[0].Nonce != nonce ||
-		id.Features&session.MDSClientContentFeatures != session.MDSClientContentFeatures {
+		id.Features&messenger.MDSClientContentFeatures != messenger.MDSClientContentFeatures {
 		t.Fatalf("client identity %+v", id)
 	}
 	if seen := n.seenClients(); len(seen) != 1 || seen[0].Generation != 0 || seen[0].Entity != "client.test" || !seen[0].Remote.IsValid() {
@@ -909,32 +909,32 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 // ticket's global ID; a SESSION_RECONNECT (no target) and an MDS peer's
 // name are not bound.
 func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
-	if err := mdsCheckIdentity(session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS))}}); !errors.Is(err, session.ErrPeerIdentity) {
+	if err := mdsCheckIdentity(messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS))}}); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("ticket of another entity type", err)
 	}
-	bound := session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), PeerID: 9, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42},
+	bound := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), PeerID: 9, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42},
 		Target: ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
-	if err := mdsCheckIdentity(bound); !errors.Is(err, session.ErrPeerIdentity) {
+	if err := mdsCheckIdentity(bound); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("CLIENT_IDENT name other than the ticket's global ID", err)
 	}
 	bound.PeerType, bound.Ticket.EntityType = uint8(ceph.EntityTypeMgr), uint32(uint8(ceph.EntityTypeMgr))
-	if err := mdsCheckIdentity(bound); !errors.Is(err, session.ErrPeerIdentity) {
+	if err := mdsCheckIdentity(bound); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("MGR CLIENT_IDENT name other than the ticket's global ID", err)
 	}
 	bound.PeerID = 42
 	if err := mdsCheckIdentity(bound); err != nil {
 		t.Fatal(err)
 	}
-	reconnect := session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42}}
+	reconnect := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42}}
 	if err := mdsCheckIdentity(reconnect); err != nil {
 		t.Fatal("reconnect", err)
 	}
-	peer := session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeMDS), PeerID: 1, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS)), GlobalID: 51}, Target: bound.Target}
+	peer := messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeMDS), PeerID: 1, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS)), GlobalID: 51}, Target: bound.Target}
 	if err := mdsCheckIdentity(peer); err != nil {
 		t.Fatal("MDS peer", err)
 	}
-	osd := session.AcceptedPeer{PeerType: 4, Ticket: cephx.PeerTicket{EntityType: 4}}
-	if err := mdsCheckIdentity(osd); !errors.Is(err, session.ErrPeerIdentity) {
+	osd := messenger.AcceptedPeer{PeerType: 4, Ticket: cephx.PeerTicket{EntityType: 4}}
+	if err := mdsCheckIdentity(osd); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("OSD peer", err)
 	}
 }

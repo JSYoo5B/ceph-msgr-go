@@ -7,7 +7,7 @@ import pathlib
 import subprocess
 import sys
 
-# Fixed test-client peer masks, matching internal/session/handshake.go.
+# Fixed test-client peer masks, matching messenger/handshake.go.
 # The MON-only CRUSH admission bits do not establish map application support.
 # https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/mon/OSDMonitor.cc#L4609
 # Native MON/OSD senders re-encode maps with canonical features intersected with

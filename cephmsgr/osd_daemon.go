@@ -21,7 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // OSD daemon role, part 1 (internal/osdrole states the source facts it rests
@@ -188,8 +188,8 @@ type osdRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *osdRole) monitorIdentity() session.DaemonIdentity {
-	return session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: session.OSDMonFeatures, Required: session.OSDPeerRequiredFeatures}
+func (r *osdRole) monitorIdentity() messenger.DaemonIdentity {
+	return messenger.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: messenger.OSDMonFeatures, Required: messenger.OSDPeerRequiredFeatures}
 }
 
 // uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
@@ -433,7 +433,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 
 // monitorInbound queues the OSD role's MON session messages; overflow ends
 // the session with ErrOSDInboundOverflow.
-func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *session.Transport) (any, func(message.Message) error) {
+func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *messenger.Transport) (any, func(message.Message) error) {
 	queue := newInboundQueue[OSDControlMessage](r.maxInboundBytes)
 	return queue, func(m message.Message) error {
 		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), h.generation, h.daemon.options.MaxFrameSize)
@@ -461,7 +461,7 @@ func pushOSD(queue *inboundQueue[OSDControlMessage], out OSDControlMessage, m me
 // Nothing is resent on a replacement session.
 type OSDMonitorSession struct {
 	daemon     *OSDDaemon
-	session    *session.Session
+	session    *messenger.Session
 	inbound    *inboundQueue[OSDControlMessage]
 	generation uint64
 	endpoint   string

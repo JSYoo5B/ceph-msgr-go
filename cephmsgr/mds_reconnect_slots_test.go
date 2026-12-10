@@ -11,14 +11,14 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnection, *MDSSession, MDSReconnectState) {
 	t.Helper()
 	local, remote := net.Pipe()
-	transport := session.New(&session.Transport{Conn: local}, session.Config{}, nil, nil)
-	t.Cleanup(func() { transport.Fail(session.ErrClosed); remote.Close(); transport.Wait() })
+	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
+	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
 	for range queued {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		err := transport.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage})

@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Native holders outlive their control requests. The second registration is
@@ -338,7 +338,7 @@ func waitServiceLifecycleMap(t *testing.T, ctx context.Context, watch *ServiceMa
 	}
 }
 
-func waitServiceLifecycleSource(ctx context.Context, watch *ServiceMapStream, old *session.Session) error {
+func waitServiceLifecycleSource(ctx context.Context, watch *ServiceMapStream, old *messenger.Session) error {
 	c := watch.watch.client
 	for {
 		c.core.Mu.Lock()

@@ -62,14 +62,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // ErrClosed reports that Client.Close, or Close of the OSD or MDS connection
 // in use, ended the operation. A command or request whose transmission had
 // already started reports it as the Cause of an OutcomeUnknownError instead.
-var ErrClosed = session.ErrClosed
+var ErrClosed = messenger.ErrClosed
 var ErrManagerChanged = errors.New("ceph: active manager changed")
 
 // ErrMalformedMessage identifies invalid Messenger framing or message encoding.
@@ -91,7 +91,7 @@ var ErrLimitExceeded = wire.ErrLimit
 
 // ErrKeepaliveTimeout means an established connection received no complete
 // Messenger frame within KeepaliveTimeout. Started commands remain uncertain.
-var ErrKeepaliveTimeout = session.ErrKeepaliveTimeout
+var ErrKeepaliveTimeout = messenger.ErrKeepaliveTimeout
 
 // OutcomeUnknownError reports that a command or request was being written to
 // the daemon, or had been written, when its call failed. The daemon may have
@@ -122,7 +122,7 @@ var ErrKeepaliveTimeout = session.ErrKeepaliveTimeout
 // sent". A call issued after the session recorded the loss of its connection,
 // or admitted but not yet taken by the writer, gets the session's cause
 // without this wrapper.
-type OutcomeUnknownError = session.OutcomeUnknownError
+type OutcomeUnknownError = messenger.OutcomeUnknownError
 
 // AuthenticationError is an explicit server rejection of authentication or
 // renewal. It preserves the method and server result code for errors.As.
@@ -142,7 +142,7 @@ const (
 	CRCMode
 )
 
-func (mode ConnectionMode) sessionMode() session.ConnectionMode {
+func (mode ConnectionMode) sessionMode() messenger.ConnectionMode {
 	return connect.SessionMode(uint8(mode))
 }
 
@@ -356,7 +356,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	}
 	jsonCommand := string(raw.JSON)
 	input := append([]byte(nil), raw.Input...)
-	var s *session.Session
+	var s *messenger.Session
 	var err error
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
@@ -391,7 +391,7 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		}
 		reply, err = s.Call(ctx, request)
 		var unknown *OutcomeUnknownError
-		if binding == nil && errors.Is(err, session.ErrRetired) && !errors.As(err, &unknown) {
+		if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
 			// Retirement rejected this call before admission. Resolve the
 			// new session; never resend a call whose transmission started.
 			continue

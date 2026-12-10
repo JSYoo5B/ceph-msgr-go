@@ -12,7 +12,7 @@ import (
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -105,8 +105,8 @@ type LogStream struct {
 	limit        uint64
 
 	// All fields below are protected by client.mu.
-	source        *session.Session
-	observed      *session.Session // Last session admitted to this watch.
+	source        *messenger.Session
+	observed      *messenger.Session // Last session admitted to this watch.
 	queue         []queuedLogBatch
 	bufferedBytes uint64
 	lastVersion   uint64
@@ -241,7 +241,7 @@ func fatalLogSessionError(err error) bool {
 
 // Preserve a registered source's terminal protocol error before a replacement
 // can make it stale. Custom error inspection and cancellation run outside mu.
-func (c *Client) stopLogForFailedSession(source *session.Session, err error) {
+func (c *Client) stopLogForFailedSession(source *messenger.Session, err error) {
 	if !fatalLogSessionError(err) {
 		return
 	}
@@ -260,7 +260,7 @@ func (c *Client) stopLogForFailedSession(source *session.Session, err error) {
 	}
 }
 
-func (s *LogStream) failCurrent(source *session.Session, err error) bool {
+func (s *LogStream) failCurrent(source *messenger.Session, err error) bool {
 	c := s.client
 	c.core.Mu.Lock()
 	current := s.terminal == nil && c.monWatches().log == s && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
@@ -360,7 +360,7 @@ func (s *LogStream) run() {
 	}
 }
 
-func (c *Client) handleLog(source *session.Session, m message.Message) error {
+func (c *Client) handleLog(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.monWatches().log
 	accept := s != nil && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestMonitorFailoverDoesNotReplayUncertainCommand(t *testing.T) {
@@ -94,7 +94,7 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	select {
 	case err := <-done:
 		var unknown *OutcomeUnknownError
-		if !errors.As(err, &unknown) || !errors.Is(err, session.ErrRetired) {
+		if !errors.As(err, &unknown) || !errors.Is(err, messenger.ErrRetired) {
 			t.Fatal("transmitted retirement was treated as safe admission rejection", err)
 		}
 	case <-ctx.Done():

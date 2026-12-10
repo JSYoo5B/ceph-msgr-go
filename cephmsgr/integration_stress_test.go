@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type stressSnapshotContext struct {
@@ -79,7 +79,7 @@ func TestCephStressIntegration(t *testing.T) {
 				if err != nil {
 					// Check every cause before honoring workload shutdown. A
 					// coincident deadline must not hide a protocol/auth failure.
-					if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, ErrManagerChanged, ErrKeepaliveTimeout, session.ErrRetired) {
+					if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, ErrManagerChanged, ErrKeepaliveTimeout, messenger.ErrRetired) {
 						t.Errorf("unexpected %s error under load: %v", prefix, err)
 						cancel()
 						return
@@ -93,7 +93,7 @@ func TestCephStressIntegration(t *testing.T) {
 					switch {
 					case errors.Is(err, ErrManagerChanged):
 						cause = "MGR-changed"
-					case errors.Is(err, session.ErrRetired):
+					case errors.Is(err, messenger.ErrRetired):
 						cause = "MON-retired"
 					case errors.Is(err, ErrKeepaliveTimeout):
 						cause = "keepalive-timeout"

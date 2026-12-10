@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type recoverySnapshotChecks struct {
@@ -147,7 +147,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 				} else if errors.Is(err, cephmsgr.ErrClosed) && closing.Load() && testcluster.IsRecoveryError(err, cephmsgr.ErrClosed) {
 					closedCalls[role].Add(1)
 					return
-				} else if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, cephmsgr.ErrManagerChanged, cephmsgr.ErrKeepaliveTimeout, session.ErrRetired) {
+				} else if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, cephmsgr.ErrManagerChanged, cephmsgr.ErrKeepaliveTimeout, messenger.ErrRetired) {
 					// Uncertainty alone never accepts an authentication, command,
 					// protocol or crypto failure, including mixed joined causes.
 					t.Errorf("unexpected reentrant-context recovery error: role=%d error=%v", role, err)

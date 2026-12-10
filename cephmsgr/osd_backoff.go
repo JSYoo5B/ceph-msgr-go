@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Backoff controls are available on the explicit replicated PG profile.
@@ -173,7 +173,7 @@ func (o *OSDConnection) stopBackoffs(err error) {
 	b.stop(err)
 }
 
-func (o *OSDConnection) handleBackoff(source *session.Session, m message.Message) error {
+func (o *OSDConnection) handleBackoff(source *messenger.Session, m message.Message) error {
 	c := o.client
 	c.core.Mu.Lock()
 	accept := !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && c.core.Auth.GlobalID == o.globalID
@@ -191,7 +191,7 @@ func (o *OSDConnection) handleBackoff(source *session.Session, m message.Message
 // Keep source admission and queue publication under the same client lock.
 // Decoding can race an identity change, but an older source must not publish
 // into the live connection's queue or install an active restriction afterward.
-func (o *OSDConnection) publishBackoff(source *session.Session, decoded osd.Backoff) error {
+func (o *OSDConnection) publishBackoff(source *messenger.Session, decoded osd.Backoff) error {
 	c := o.client
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()
