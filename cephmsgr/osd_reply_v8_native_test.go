@@ -103,7 +103,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("public v8 reply lost native signed status, flags, versions, operation output or redirect\ngot:  %+v\nwant: %+v", got, want)
 			}
-			if err := validateOSDReply(request, r, tc.redirect); tc.mutation {
+			if err := osd.ValidateReply(request, r, tc.redirect); tc.mutation {
 				if err == nil || !strings.Contains(err.Error(), "ONDISK") {
 					t.Fatal("native ACK-only mutation must fail specifically for absent ONDISK completion", err)
 				}
@@ -111,7 +111,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 				t.Fatal("matching native reply did not validate", err)
 			}
 			request.Hash++
-			if err := validateOSDReply(request, r, tc.redirect); err == nil {
+			if err := osd.ValidateReply(request, r, tc.redirect); err == nil {
 				t.Fatal("reply with another actual PG was accepted")
 			}
 			// Decoder ownership must survive input buffer reuse; public slices

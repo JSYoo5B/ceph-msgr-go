@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -255,16 +254,7 @@ func (o *OSDConnection) validateErasureReexecution(request OSDRequest) error {
 	return nil
 }
 
-// Each encoded OMAP entry needs at least two length prefixes, each assertion
-// two prefixes and an operator, and the whole request data must fit one frame.
-// Refuse impossible maps, summed across the vector, before copying headers.
+// osdOmapEntryBound applies osd.OmapEntryBound to the OMAP maps of ops.
 func osdOmapEntryBound(ops []OSDOperation, limit uint32) error {
-	var minimum uint64
-	for _, op := range ops {
-		minimum += uint64(len(op.Omap.Entries))*8 + uint64(len(op.Omap.Assertions))*12
-		if minimum > uint64(limit) {
-			return messenger.ErrLimitExceeded
-		}
-	}
-	return nil
+	return osd.OmapEntryBound(len(ops), func(i int) (int, int) { return len(ops[i].Omap.Entries), len(ops[i].Omap.Assertions) }, limit)
 }

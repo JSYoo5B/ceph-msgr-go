@@ -229,7 +229,7 @@ func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 		return osd.Operation{Code: ceph.OSDOpSetAllocHint, Flags: osd.OpFailOK, AllocHint: h}
 	}
 	maxReply := decode("alloc-hint-native-reply-v6-max")
-	if err := validateOSDReply(request(failok(max)), maxReply, false); err != nil {
+	if err := osd.ValidateReply(request(failok(max)), maxReply, false); err != nil {
 		t.Fatal("native max reply rejected for its own request", err)
 	}
 	for _, other := range []osd.AllocHintInput{
@@ -237,24 +237,24 @@ func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 		{ExpectedObjectSize: ^uint64(0) - 1, ExpectedWriteSize: ^uint64(0), Flags: osd.AllocHintFlags},
 		{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: 0, Flags: osd.AllocHintFlags},
 	} {
-		if err := validateOSDReply(request(failok(other)), maxReply, false); err == nil {
+		if err := osd.ValidateReply(request(failok(other)), maxReply, false); err == nil {
 			t.Fatal("native max echo accepted for a different submitted hint", other)
 		}
 	}
-	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: max}), maxReply, false); err == nil {
+	if err := osd.ValidateReply(request(osd.Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: max}), maxReply, false); err == nil {
 		t.Fatal("native FAILOK echo accepted for a FAILOK-free request")
 	}
 	refused := decode("alloc-hint-native-reply-v6-failok-refused")
-	if err := validateOSDReply(request(failok(hint), writeFull), refused, false); err != nil {
+	if err := osd.ValidateReply(request(failok(hint), writeFull), refused, false); err != nil {
 		t.Fatal("native FAILOK -95 reply rejected", err)
 	}
-	if err := validateOSDReply(request(osd.Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: hint}, writeFull), refused, false); err == nil {
+	if err := osd.ValidateReply(request(osd.Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: hint}, writeFull), refused, false); err == nil {
 		t.Fatal("successful vector with an ordinary failed SETALLOCHINT accepted")
 	}
 	// A committed success without ONDISK is never a durability receipt.
 	success := decode("alloc-hint-native-reply-v6-success")
 	success.Flags &^= osd.FlagOnDisk
-	if err := validateOSDReply(request(failok(hint), writeFull, failok(osd.AllocHintInput{})), success, false); err == nil {
+	if err := osd.ValidateReply(request(failok(hint), writeFull, failok(osd.AllocHintInput{})), success, false); err == nil {
 		t.Fatal("SETALLOCHINT success without ONDISK accepted")
 	}
 }

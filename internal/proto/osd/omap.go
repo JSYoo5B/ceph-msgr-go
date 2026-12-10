@@ -407,3 +407,21 @@ func ValidateOmapReply(requested Operation, reply OperationResult, success bool)
 	}
 	return d.Done()
 }
+
+// OmapEntryBound refuses, with wire.ErrLimit, a vector of n operations whose
+// OMAP maps cannot fit one frame of limit bytes. Each encoded OMAP entry
+// needs at least two length prefixes, each assertion two prefixes and an
+// operator, and the whole request data must fit one frame; counts returns
+// the entry and assertion counts of operation i. Callers apply it to
+// refuse impossible maps, summed across the vector, before copying headers.
+func OmapEntryBound(n int, counts func(i int) (entries, assertions int), limit uint32) error {
+	var minimum uint64
+	for i := range n {
+		entries, assertions := counts(i)
+		minimum += uint64(entries)*8 + uint64(assertions)*12
+		if minimum > uint64(limit) {
+			return wire.ErrLimit
+		}
+	}
+	return nil
+}

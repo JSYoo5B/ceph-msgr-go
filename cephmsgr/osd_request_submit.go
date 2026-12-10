@@ -187,7 +187,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		if request.Placement != nil {
 			input.Hash = request.Placement.PG.Seed
 		}
-		err = validateOSDReply(input, decoded, redirect)
+		err = osd.ValidateReply(input, decoded, redirect)
 	}
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)

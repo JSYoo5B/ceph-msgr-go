@@ -238,7 +238,9 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	if cause := s.session.Err(); cause != nil {
 		return result, mdsPeerExpired(cause)
 	}
-	if err := osdOmapEntryBound(request.Operations, s.limit); err != nil {
+	if err := osd.OmapEntryBound(len(request.Operations), func(i int) (int, int) {
+		return len(request.Operations[i].Omap.Entries), len(request.Operations[i].Omap.Assertions)
+	}, s.limit); err != nil {
 		return result, err
 	}
 	// One MaxInFlight slot, taken before anything is copied or encoded and
@@ -288,7 +290,7 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	result.Transaction, result.GlobalID = reply.Transaction, globalID
 	redirect := errors.Is(err, osd.ErrRedirect)
 	if err == nil || redirect {
-		err = validateOSDReply(input, decoded, redirect)
+		err = osd.ValidateReply(input, decoded, redirect)
 	}
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)

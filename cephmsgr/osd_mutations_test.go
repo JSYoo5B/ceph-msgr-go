@@ -15,26 +15,26 @@ func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 	reply := osd.Reply{Object: "object", PG: osd.PG{Pool: 1}, Operations: []osd.OperationResult{{Code: ceph.OSDOpAppend, Length: 1}}}
 	for _, flags := range []uint64{0, osd.FlagAck, osd.FlagOnNVRAM, osd.FlagAck | osd.FlagOnNVRAM} {
 		reply.Flags = flags
-		if err := validateOSDReply(input, reply, false); err == nil {
+		if err := osd.ValidateReply(input, reply, false); err == nil {
 			t.Fatal("preliminary completion accepted", flags)
 		}
 	}
 	reply.Flags = osd.FlagOnDisk | osd.FlagAck
-	if err := validateOSDReply(input, reply, false); err != nil {
+	if err := osd.ValidateReply(input, reply, false); err != nil {
 		t.Fatal(err)
 	}
 	reply.Flags, reply.Result = 0, -17
-	if err := validateOSDReply(input, reply, false); err != nil {
+	if err := osd.ValidateReply(input, reply, false); err != nil {
 		t.Fatal("known server refusal must not require durability", err)
 	}
 	input.Operations = []osd.Operation{{Code: ceph.OSDOpZero, Offset: 2, Length: 9}}
 	reply.Result, reply.Flags = 0, osd.FlagOnDisk
 	reply.Operations = []osd.OperationResult{{Code: ceph.OSDOpTruncate, Offset: 2, Length: 9}}
-	if err := validateOSDReply(input, reply, false); err != nil {
+	if err := osd.ValidateReply(input, reply, false); err != nil {
 		t.Fatal("native zero-to-truncate normalization", err)
 	}
 	reply.Operations[0].Code = ceph.OSDOpDelete
-	if err := validateOSDReply(input, reply, false); err == nil {
+	if err := osd.ValidateReply(input, reply, false); err == nil {
 		t.Fatal("unrelated opcode accepted")
 	}
 }
@@ -129,19 +129,19 @@ func TestOSDCompareExtentReplyMayShortenAtEOF(t *testing.T) {
 		reply.Operations[0].Length = length
 		for _, code := range []int32{0, -4097} {
 			reply.Result, reply.Operations[0].Result = code, code
-			if err := validateOSDReply(input, reply, false); err != nil {
+			if err := osd.ValidateReply(input, reply, false); err != nil {
 				t.Fatal("native EOF normalization rejected", length, code, err)
 			}
 		}
 	}
 	reply.Operations[0].Length = 5
-	if err := validateOSDReply(input, reply, false); err == nil {
+	if err := osd.ValidateReply(input, reply, false); err == nil {
 		t.Fatal("comparison extent exceeded requested bound")
 	}
 	reply.Operations[0].Length = 2
 	reply.Operations[0].PayloadLength = 1
 	reply.Operations[0].Data = []byte{1}
-	if err := validateOSDReply(input, reply, false); err == nil {
+	if err := osd.ValidateReply(input, reply, false); err == nil {
 		t.Fatal("comparison unexpectedly returned payload")
 	}
 }

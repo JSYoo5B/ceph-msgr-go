@@ -48,18 +48,18 @@ func TestOSDTruncateFieldNativeRepliesValidate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := nativeTruncateReply(t, tc.name)
-			if err := validateOSDReply(request(tc.op), r, false); err != nil {
+			if err := osd.ValidateReply(request(tc.op), r, false); err != nil {
 				t.Fatal("native truncate-field reply refused", err)
 			}
 			other := tc.op
 			other.TruncateSequence++
-			if err := validateOSDReply(request(other), r, false); err == nil {
+			if err := osd.ValidateReply(request(other), r, false); err == nil {
 				t.Fatal("native reply accepted for another truncate sequence")
 			}
 			if tc.op.Code != ceph.OSDOpTruncate {
 				plain := tc.op
 				plain.TruncateSize, plain.TruncateSequence = 0, 0
-				if err := validateOSDReply(request(plain), r, false); err == nil {
+				if err := osd.ValidateReply(request(plain), r, false); err == nil {
 					t.Fatal("native reply accepted for a request without truncate fields")
 				}
 			}
