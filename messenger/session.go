@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -156,11 +155,17 @@ type Config struct {
 	// before retained frames are resent; it must not block or call into the
 	// session.
 	OnResume func()
-	// Inbound marks a session that issues no requests (an accepted one, or
-	// a daemon role's session whose consumer correlates replies itself):
-	// every received message, whatever its type, goes to onMessage, and
-	// none is matched to a pending request.
-	Inbound bool
+	// Replies maps each request message type the session's Calls send to
+	// the reply message type that completes them. A received message whose
+	// type is a reply type in the table is matched by transaction ID to the
+	// pending Call; a reply whose type is not the one the pending request's
+	// type maps to fails the session with message.ErrFrame, and a reply with
+	// no pending Call is dropped. Every other message goes to onMessage. A
+	// session without a table (an accepted one, or a daemon role's session
+	// whose consumer correlates replies itself) delivers every received
+	// message to onMessage and matches none to a pending request. New copies
+	// the table; the session never changes the caller's map.
+	Replies map[uint16]uint16
 }
 
 type Session struct {
@@ -183,6 +188,10 @@ type Session struct {
 	lastReceive    atomic.Pointer[time.Time]
 	onMessage      func(message.Message) error
 	onClose        func(error)
+	// replies is the session's copy of Config.Replies; replyTypes holds its
+	// reply message types.
+	replies    map[uint16]uint16
+	replyTypes map[uint16]struct{}
 	// Stateful resume (Config.Resume); guarded by mu.
 	epoch       uint64
 	stop        chan struct{}
@@ -210,7 +219,18 @@ func New(t *Transport, config Config, onMessage func(message.Message) error, onC
 	if config.MaxUnacked == 0 {
 		config.MaxUnacked = 1024
 	}
-	return &Session{transport: t, config: config, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: onMessage, onClose: onClose, resumeState: t.Resume}
+	var replies map[uint16]uint16
+	var replyTypes map[uint16]struct{}
+	if len(config.Replies) != 0 {
+		replies = make(map[uint16]uint16, len(config.Replies))
+		replyTypes = make(map[uint16]struct{}, len(config.Replies))
+		for request, reply := range config.Replies {
+			replies[request] = reply
+			replyTypes[reply] = struct{}{}
+		}
+	}
+	config.Replies = nil
+	return &Session{transport: t, config: config, replies: replies, replyTypes: replyTypes, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: onMessage, onClose: onClose, resumeState: t.Resume}
 }
 
 // Resumes counts successful stateful transport resumes.
@@ -737,26 +757,12 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 			case s.ack <- struct{}{}:
 			default:
 			}
-			if !s.config.Inbound && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MgrCommandReplyMessage || m.Type == ceph.TellCommandReplyMessage || m.Type == ceph.OSDOpReplyMessage || m.Type == ceph.PoolOpReplyMessage || m.Type == ceph.StatfsReplyMessage || m.Type == ceph.MonGetVersionReplyMessage) {
+			if _, reply := s.replyTypes[m.Type]; reply {
 				s.mu.Lock()
 				r := s.pending[m.Transaction]
 				if r != nil {
-					expected := ceph.MonCommandReplyMessage
-					switch r.message.Type {
-					case ceph.MgrCommandMessage:
-						expected = ceph.MgrCommandReplyMessage
-					case ceph.TellCommandMessage:
-						expected = ceph.TellCommandReplyMessage
-					case ceph.OSDOpMessage:
-						expected = ceph.OSDOpReplyMessage
-					case ceph.PoolOpMessage:
-						expected = ceph.PoolOpReplyMessage
-					case ceph.StatfsMessage:
-						expected = ceph.StatfsReplyMessage
-					case ceph.MonGetVersionMessage:
-						expected = ceph.MonGetVersionReplyMessage
-					}
-					if !r.started || m.Type != expected {
+					expected, known := s.replies[r.message.Type]
+					if !r.started || !known || m.Type != expected {
 						// Leave it pending so Fail preserves whether transmission
 						// started, for this request and every other affected call.
 						s.mu.Unlock()

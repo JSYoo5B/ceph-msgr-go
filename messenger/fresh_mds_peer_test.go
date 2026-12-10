@@ -16,6 +16,19 @@ import (
 // (internal/policy Features); any mask containing RequiredFeatures serves.
 const testFeatures uint64 = 1<<1 | 1<<2 | 1<<4 | 1<<5 | 1<<15 | 1<<23 | 1<<28 | 1<<42 | 1<<57 | RequiredFeatures | 1<<61
 
+// testReplies is the request-to-reply table of the engine tests' sessions
+// that issue Calls, the Ceph table (internal/policy Replies), which this
+// package's tests cannot import.
+var testReplies = map[uint16]uint16{
+	ceph.MonCommandMessage:    ceph.MonCommandReplyMessage,
+	ceph.MgrCommandMessage:    ceph.MgrCommandReplyMessage,
+	ceph.TellCommandMessage:   ceph.TellCommandReplyMessage,
+	ceph.OSDOpMessage:         ceph.OSDOpReplyMessage,
+	ceph.PoolOpMessage:        ceph.PoolOpReplyMessage,
+	ceph.StatfsMessage:        ceph.StatfsReplyMessage,
+	ceph.MonGetVersionMessage: ceph.MonGetVersionReplyMessage,
+}
+
 // The masks of the lossless sessions between two endpoints of these tests:
 // SERVER_LUMINOUS (21) required, as between Ceph daemons.
 const (

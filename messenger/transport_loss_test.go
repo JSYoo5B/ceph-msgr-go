@@ -22,7 +22,7 @@ func TestTransportLossClassifiesCallsByTransmissionStart(t *testing.T) {
 		t.Helper()
 		client, peer := net.Pipe()
 		peer.SetDeadline(time.Now().Add(3 * time.Second))
-		s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{WriteTimeout: time.Second}, nil, nil)
+		s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
 		t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 		return s, peer
 	}

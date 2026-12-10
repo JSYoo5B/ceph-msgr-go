@@ -999,7 +999,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	if published == nil {
 		p := &Peer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
 		o := l.endpoint.options
-		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, Inbound: true}
+		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout}
 		p.session = messenger.New(transport, config, p.enqueue, p.closed)
 		l.clients[p] = struct{}{}
 		l.wg.Add(1)
@@ -1196,7 +1196,7 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 		return nil, err
 	}
 	s := &MgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), changed: make(chan struct{})}
-	s.session = messenger.New(t, messenger.Config{WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout, Inbound: true}, s.enqueue, s.closed)
+	s.session = messenger.New(t, messenger.Config{WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout}, s.enqueue, s.closed)
 	e.mu.Lock()
 	closed := e.closed
 	if !closed {

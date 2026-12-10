@@ -264,7 +264,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		return
 	}
 	p := &osdPeer{daemon: a.daemon, inbound: daemon.NewQueue[ControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
-	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout, Inbound: true}
+	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout}
 	p.session = messenger.New(transport, config, p.receive, func(error) {})
 	s := a.publish(p, a.identify(peer, local, remote))
 	a.peers[s] = struct{}{}

@@ -14,7 +14,7 @@ import (
 
 func pipeSession(t *testing.T) (*Session, net.Conn) {
 	t.Helper()
-	return pipeSessionWith(t, Config{WriteTimeout: 2 * time.Second, Inbound: true})
+	return pipeSessionWith(t, Config{WriteTimeout: 2 * time.Second})
 }
 
 func pipeSessionWith(t *testing.T, config Config) (*Session, net.Conn) {
@@ -155,7 +155,7 @@ func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 // and the next message takes the first sequence.
 func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s, peer := pipeSessionWith(t, Config{WriteTimeout: 2 * time.Second, Inbound: true, BeforeWrite: func(m message.Message) error {
+	s, peer := pipeSessionWith(t, Config{WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
 		if string(m.Front) == "canceled" {
 			cancel()
 		}

@@ -35,7 +35,7 @@ func TestWaitIncludesConnectionAndCallbackCleanup(t *testing.T) {
 			releaseCallback := func() { callbackOnce.Do(func() { close(callbackRelease) }) }
 			held := &cleanupConn{Conn: conn, entered: make(chan struct{}), release: closeRelease}
 			callbackEntered, failed := make(chan struct{}), make(chan struct{})
-			s := New(&Transport{Conn: held, Reader: transport.NewReader(held, 0), Writer: transport.NewWriter(held, 0)}, Config{WriteTimeout: time.Second}, nil, func(error) {
+			s := New(&Transport{Conn: held, Reader: transport.NewReader(held, 0), Writer: transport.NewWriter(held, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, func(error) {
 				close(callbackEntered)
 				<-callbackRelease
 			})
@@ -94,7 +94,7 @@ func TestWaitIncludesConnectionAndCallbackCleanup(t *testing.T) {
 
 func TestWaitBeforeStartWaitsForSessionTermination(t *testing.T) {
 	conn, peer := net.Pipe()
-	s := New(&Transport{Conn: conn, Reader: transport.NewReader(conn, 0), Writer: transport.NewWriter(conn, 0)}, Config{WriteTimeout: time.Second}, nil, nil)
+	s := New(&Transport{Conn: conn, Reader: transport.NewReader(conn, 0), Writer: transport.NewWriter(conn, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	waited := make(chan struct{})
 	go func() { s.Wait(); close(waited) }()

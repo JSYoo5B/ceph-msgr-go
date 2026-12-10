@@ -402,7 +402,7 @@ func (l *Listener) finishLocked(transport *messenger.Transport, peer messenger.A
 		return err
 	}
 	p := &Peer{listener: l, identity: l.identity(peer, serverID, remote), changed: make(chan struct{})}
-	config := messenger.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout, Inbound: true}
+	config := messenger.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout}
 	p.session = messenger.New(transport, config, p.enqueue, p.closed)
 	l.peers[p] = struct{}{}
 	l.pending = append(l.pending, p)

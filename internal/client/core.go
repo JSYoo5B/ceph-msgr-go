@@ -243,9 +243,10 @@ func (c *Core) Attach(s *messenger.Session) bool {
 	return true
 }
 
-// SessionConfig returns the write and keepalive bounds of every session.
+// SessionConfig returns the write and keepalive bounds of every session
+// and the Ceph reply table its Calls complete with.
 func (c *Core) SessionConfig() messenger.Config {
-	return messenger.Config{WriteTimeout: c.Config.ConnectTimeout, KeepaliveInterval: c.Config.KeepaliveInterval, KeepaliveTimeout: c.Config.KeepaliveTimeout}
+	return messenger.Config{WriteTimeout: c.Config.ConnectTimeout, KeepaliveInterval: c.Config.KeepaliveInterval, KeepaliveTimeout: c.Config.KeepaliveTimeout, Replies: policy.Replies()}
 }
 
 // Monitor waits under ctx for the admitted MON session. An explicit

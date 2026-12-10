@@ -206,7 +206,9 @@ type Admission struct {
 // session's reader; an error ends the session, a *TerminalError the
 // daemon. Queue is what the session's handles read (Monitor.Inbound).
 // Release, when set, runs under the daemon's lock once the session is
-// admitted. Inbound selects messenger.Config.Inbound for the session.
+// admitted. Inbound leaves the session without a reply table
+// (messenger.Config.Replies), so every received message reaches Deliver;
+// otherwise the session takes the Ceph reply table.
 type Delivery struct {
 	Queue   any
 	Deliver func(message.Message) error
@@ -610,7 +612,10 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	// A daemon role's consumer correlates its MON replies itself (the MDS
 	// role's mds.MonitorSession.SendCommand); the daemon issues no requests,
 	// so every message, MON command replies included, reaches handle.
-	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: delivery.Inbound}
+	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout}
+	if !delivery.Inbound {
+		config.Replies = policy.Replies()
+	}
 	s = messenger.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
 		if d.hooks != nil && d.hooks.BeforeSessionClosed != nil {
 			d.hooks.BeforeSessionClosed(admission.Generation)

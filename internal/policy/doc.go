@@ -6,7 +6,9 @@
 // admission bits, the identities the roles present (HELLO entity type and
 // CLIENT_IDENT numeric name), the identity binding of accepted peers, the
 // handshake variants of the roles (lossy, fresh and resumed MDS, daemon,
-// mon-mgrc) expressed as messenger.DialConfig, and the adapters that make
-// internal/cephx a messenger.Authenticator and messenger.Verifier.
+// mon-mgrc) expressed as messenger.DialConfig, the request-to-reply
+// message types sessions take as messenger.Config.Replies, and the
+// adapters that make internal/cephx a messenger.Authenticator and
+// messenger.Verifier.
 // Nothing here frames or encodes Messenger traffic; the messenger does.
 package policy
