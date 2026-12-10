@@ -109,7 +109,7 @@ type MonRoleAuth struct {
 	Rank       uint64
 }
 
-func (a MonRoleAuth) entityType() uint8               { return uint8(cephx.ServiceMon) }
+func (a MonRoleAuth) entityType() uint8               { return uint8(ceph.EntityTypeMon) }
 func (a MonRoleAuth) clientIdentName() (uint64, bool) { return a.Rank, true }
 func (a MonRoleAuth) Initial() ([]byte, error)        { return a.Authorizer.Payload(nil) }
 func (a MonRoleAuth) More(p []byte) ([]byte, error)   { return a.Authorizer.Payload(p) }
@@ -127,5 +127,5 @@ func HandshakeMonMgrc(ctx context.Context, conn net.Conn, target ceph.Address, m
 		conn.Close()
 		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and an authorizer")
 	}
-	return handshake(ctx, conn, target, uint8(cephx.ServiceMgr), mgrGID, auth, mode, limit, timeout, monMgrcHandshake, nil, instance)
+	return handshake(ctx, conn, target, uint8(ceph.EntityTypeMgr), mgrGID, auth, mode, limit, timeout, monMgrcHandshake, nil, instance)
 }

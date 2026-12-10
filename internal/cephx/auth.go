@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"strconv"
 	"strings"
@@ -14,29 +15,21 @@ import (
 )
 
 const (
-	// Pinned Ceph v20.2.4 include/msgr.h:91-96: CEPH_ENTITY_TYPE_MON, MDS,
-	// OSD, CLIENT, MGR and AUTH.
-	ServiceMon        uint32 = 0x01
-	ServiceMDS        uint32 = 0x02
-	ServiceOSD        uint32 = 0x04
-	ServiceMgr        uint32 = 0x10
-	ServiceAuth       uint32 = 0x20
-	defaultServices          = ServiceAuth | ServiceMgr
-	supportedServices        = defaultServices | ServiceOSD | ServiceMDS
-	entityClient      uint32 = 0x08
+	defaultServices   = ceph.EntityTypeAuth | ceph.EntityTypeMgr
+	supportedServices = defaultServices | ceph.EntityTypeOSD | ceph.EntityTypeMDS
 	// MgrDaemonServices is native MgrStandby's fixed want_keys,
 	// MON|OSD|MDS|MGR, together with the AUTH ticket every exchange returns
 	// (ceph/ceph/blob/v20.2.4/src/mgr/MgrStandby.cc init). A MGR daemon
 	// identity requests exactly this mask.
-	MgrDaemonServices = ServiceMon | ServiceOSD | ServiceMDS | ServiceMgr | ServiceAuth
+	MgrDaemonServices = ceph.EntityTypeMon | ceph.EntityTypeOSD | ceph.EntityTypeMDS | ceph.EntityTypeMgr | ceph.EntityTypeAuth
 	// MDSDaemonServices is a native MDS's fixed want_keys, MON|OSD|MDS|MGR,
 	// together with the AUTH ticket (ceph/ceph/blob/v20.2.4/src/mds/MDSDaemon.cc
 	// MDSDaemon::init). An MDS daemon identity requests exactly this mask.
-	MDSDaemonServices = ServiceMon | ServiceOSD | ServiceMDS | ServiceMgr | ServiceAuth
+	MDSDaemonServices = ceph.EntityTypeMon | ceph.EntityTypeOSD | ceph.EntityTypeMDS | ceph.EntityTypeMgr | ceph.EntityTypeAuth
 	// OSDDaemonServices is a native OSD's fixed want_keys, MON|OSD|MGR,
 	// together with the AUTH ticket (ceph/ceph/blob/v20.2.4/src/osd/OSD.cc
 	// OSD::init). An OSD daemon identity requests exactly this mask.
-	OSDDaemonServices = ServiceMon | ServiceOSD | ServiceMgr | ServiceAuth
+	OSDDaemonServices = ceph.EntityTypeMon | ceph.EntityTypeOSD | ceph.EntityTypeMgr | ceph.EntityTypeAuth
 )
 
 var ErrTicket = errors.New("cephx: missing, expired or malformed ticket")
@@ -130,7 +123,7 @@ func NewMgrDaemon(name string, key Key) (*Client, error) {
 	if key.Type() != AES && key.Type() != AES256K {
 		return nil, ErrKey
 	}
-	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: MgrDaemonServices, entity: ServiceMgr}, nil
+	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: MgrDaemonServices, entity: ceph.EntityTypeMgr}, nil
 }
 
 // NewMDSDaemon selects an mds.<name> daemon identity. A native MDS refuses a
@@ -148,7 +141,7 @@ func NewMDSDaemon(name string, key Key) (*Client, error) {
 	if key.Type() != AES && key.Type() != AES256K {
 		return nil, ErrKey
 	}
-	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: MDSDaemonServices, entity: ServiceMDS}, nil
+	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: MDSDaemonServices, entity: ceph.EntityTypeMDS}, nil
 }
 
 // NewOSDDaemon selects an osd.<id> daemon identity, <id> a decimal OSD ID
@@ -165,7 +158,7 @@ func NewOSDDaemon(name string, key Key) (*Client, error) {
 	if key.Type() != AES && key.Type() != AES256K {
 		return nil, ErrKey
 	}
-	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: OSDDaemonServices, entity: ServiceOSD}, nil
+	return &Client{Name: name, Key: key, Tickets: make(map[uint32]Ticket), services: OSDDaemonServices, entity: ceph.EntityTypeOSD}, nil
 }
 
 // Services returns the immutable request mask, preserved by Client value copies.
@@ -176,7 +169,7 @@ func (c *Client) Services() uint32 { return c.services }
 // for a NewOSDDaemon identity.
 func (c *Client) EntityType() uint32 {
 	if c.entity == 0 {
-		return entityClient
+		return ceph.EntityTypeClient
 	}
 	return c.entity
 }
@@ -194,11 +187,11 @@ func validServices(services uint32) bool {
 
 func (c *Client) validMask() bool {
 	switch c.entity {
-	case ServiceMgr:
+	case ceph.EntityTypeMgr:
 		return c.services == MgrDaemonServices
-	case ServiceMDS:
+	case ceph.EntityTypeMDS:
 		return c.services == MDSDaemonServices
-	case ServiceOSD:
+	case ceph.EntityTypeOSD:
 		return c.services == OSDDaemonServices
 	}
 	return validServices(c.services)
@@ -276,7 +269,7 @@ func (c *Client) authRequest(challenge, nonce uint64) ([]byte, error) {
 	e.U8(3)
 	e.U64(nonce)
 	e.U64(sum)
-	c.Tickets[ServiceAuth].encode(&e)
+	c.Tickets[ceph.EntityTypeAuth].encode(&e)
 	e.U32(c.services)
 	return e.Data, nil
 }
@@ -321,7 +314,7 @@ func parseReplies(d *wire.Decoder, secret Key, old map[uint32]Ticket, now time.T
 	seen := make(map[uint32]bool)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		typ := d.U32()
-		if typ == 0 || typ&(typ-1) != 0 || typ > ServiceAuth || seen[typ] {
+		if typ == 0 || typ&(typ-1) != 0 || typ > ceph.EntityTypeAuth || seen[typ] {
 			return nil, ErrTicket
 		}
 		seen[typ] = true
@@ -414,7 +407,7 @@ func (c *Client) Finish(globalID uint64, p []byte, requireConnectionSecret bool)
 	if err != nil {
 		return Key{}, nil, err
 	}
-	auth, ok := tickets[ServiceAuth]
+	auth, ok := tickets[ceph.EntityTypeAuth]
 	if !ok {
 		return Key{}, nil, ErrTicket
 	}
@@ -473,7 +466,7 @@ type Authorizer struct {
 // was not requested enables no authorizer. An authorizer keeps the service key
 // it was built with when a renewal publishes a new ticket snapshot.
 func (c *Client) Authorizer(service uint32) (*Authorizer, error) {
-	if (service != ServiceMgr && service != ServiceOSD && service != ServiceMDS) || c.services&service == 0 {
+	if (service != ceph.EntityTypeMgr && service != ceph.EntityTypeOSD && service != ceph.EntityTypeMDS) || c.services&service == 0 {
 		return nil, ErrTicket
 	}
 	t, ok := c.Tickets[service]

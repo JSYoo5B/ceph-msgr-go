@@ -216,7 +216,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil || key.Type() != wantClientKey {
 		t.Fatal("dedicated client key differs from the selected profile", err)
 	}
-	auth, err := cephx.NewClient(identity, key, cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceMDS)
+	auth, err := cephx.NewClient(identity, key, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 		t.Fatal("authenticate dedicated identity with MON", err)
 	}
 	defer mon.Conn.Close()
-	authorizer, err := auth.Authorizer(cephx.ServiceMDS)
+	authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
 	if err != nil {
 		t.Fatal("obtain MDS service ticket", err)
 	}

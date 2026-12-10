@@ -92,7 +92,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				if round == 3 {
 					// The renewal handshake raced the key refresh: its tickets
 					// must not be published before the barrier handshake.
-					_, err := client.Load().core.SnapshotAuth().Authorizer(cephx.ServiceMgr)
+					_, err := client.Load().core.SnapshotAuth().Authorizer(ceph.EntityTypeMgr)
 					barrierHeld <- errors.Is(err, cephx.ErrTicket)
 				}
 				if round == 2 {
@@ -125,10 +125,10 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				t.Fatal("valid auth-epoch notification was rejected", accepted, err)
 			}
 			invalidated := c.core.SnapshotAuth()
-			if _, err := invalidated.Authorizer(cephx.ServiceMgr); !errors.Is(err, cephx.ErrTicket) {
+			if _, err := invalidated.Authorizer(ceph.EntityTypeMgr); !errors.Is(err, cephx.ErrTicket) {
 				t.Fatal("new MGR authorizer admitted a wiped service ticket", err)
 			}
-			if invalidated.GlobalID != before.GlobalID || !bytes.Equal(invalidated.Tickets[cephx.ServiceAuth].Blob, before.Tickets[cephx.ServiceAuth].Blob) || invalidated.Tickets[cephx.ServiceAuth].SecretID != before.Tickets[cephx.ServiceAuth].SecretID {
+			if invalidated.GlobalID != before.GlobalID || !bytes.Equal(invalidated.Tickets[ceph.EntityTypeAuth].Blob, before.Tickets[ceph.EntityTypeAuth].Blob) || invalidated.Tickets[ceph.EntityTypeAuth].SecretID != before.Tickets[ceph.EntityTypeAuth].SecretID {
 				t.Fatal("auth-epoch notification discarded the reclaimable AUTH proof")
 			}
 			select {
@@ -217,7 +217,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 				return nil
 			})
 			initial := c.core.SnapshotAuth()
-			if _, err := initial.Authorizer(cephx.ServiceMgr); err != nil || fixture.monDials.Load() != 1 {
+			if _, err := initial.Authorizer(ceph.EntityTypeMgr); err != nil || fixture.monDials.Load() != 1 {
 				t.Fatal("initial nonzero auth epoch invalidated newly authenticated tickets", err)
 			}
 			c.core.Mu.Lock()
@@ -231,9 +231,9 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			// Trigger one ordinary renewal. Its AUTH exchange completes before
 			// the candidate sends the changed/lagging MonMap over the wire.
 			updated := c.core.SnapshotAuth()
-			ticket := updated.Tickets[cephx.ServiceAuth]
+			ticket := updated.Tickets[ceph.EntityTypeAuth]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
-			updated.Tickets[cephx.ServiceAuth] = ticket
+			updated.Tickets[ceph.EntityTypeAuth] = ticket
 			c.core.Mu.Lock()
 			c.core.Auth = updated
 			c.core.Mu.Unlock()
@@ -243,7 +243,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("candidate publication resurrected older-epoch tickets", ctx.Err(), fixture.monDials.Load())
 			}
-			if _, err := c.core.SnapshotAuth().Authorizer(cephx.ServiceMgr); !errors.Is(err, cephx.ErrTicket) {
+			if _, err := c.core.SnapshotAuth().Authorizer(ceph.EntityTypeMgr); !errors.Is(err, cephx.ErrTicket) {
 				t.Fatal("candidate restored invalidated MGR authorizer admission", err)
 			}
 			wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)

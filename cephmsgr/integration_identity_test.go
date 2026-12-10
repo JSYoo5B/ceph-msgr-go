@@ -85,7 +85,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	// Expire the actual Ceph-issued authentication ticket while no MON can
 	// renew it. Tentacle may still accept its cryptographic proof for global
 	// ID reclaim while the corresponding rotating secret remains available.
-	wait := time.Until(initial.Tickets[cephx.ServiceAuth].Expires.Add(time.Second))
+	wait := time.Until(initial.Tickets[ceph.EntityTypeAuth].Expires.Add(time.Second))
 	if wait <= 0 {
 		t.Fatal("fixture did not issue a current ticket")
 	}
@@ -124,7 +124,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 		t.Fatal("MON after authentication ticket expiration", err)
 	}
 	current := c.core.SnapshotAuth()
-	if current.GlobalID != initial.GlobalID || !current.Tickets[cephx.ServiceAuth].Expires.After(initial.Tickets[cephx.ServiceAuth].Expires) {
+	if current.GlobalID != initial.GlobalID || !current.Tickets[ceph.EntityTypeAuth].Expires.After(initial.Tickets[ceph.EntityTypeAuth].Expires) {
 		t.Fatal("accepted reclaim did not preserve identity and renew the ticket", initial.GlobalID, current.GlobalID)
 	}
 	t.Logf("strict reclaim: global ID=%d retained after ticket lifetime expired and renewed", current.GlobalID)
@@ -199,7 +199,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 			t.Fatal("MONs did not discard the preserved authentication proof", ctx.Err())
 		}
 	}
-	t.Logf("all MONs reject preserved auth secret ID=%d with -13 after %s of running quorum", initial.Tickets[cephx.ServiceAuth].SecretID, time.Since(started).Round(time.Millisecond))
+	t.Logf("all MONs reject preserved auth secret ID=%d with -13 after %s of running quorum", initial.Tickets[ceph.EntityTypeAuth].SecretID, time.Since(started).Round(time.Millisecond))
 	c.core.Mu.Lock()
 	unchanged := c.core.Auth == preservedAuth
 	c.core.Mu.Unlock()

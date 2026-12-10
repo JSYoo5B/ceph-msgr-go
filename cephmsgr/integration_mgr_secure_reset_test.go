@@ -794,10 +794,10 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	authorizer := wire.Encoder{}
 	authorizer.U8(1)
 	authorizer.U64(4100)
-	authorizer.U32(cephx.ServiceMgr)
+	authorizer.U32(ceph.EntityTypeMgr)
 	authorizer.U8(1)
 	authorizer.U64(secretID)
-	authorizer.Bytes(peerTicketInfo(t, cephx.FromKey(ring), sessionBytes, cephx.ServiceOSD, "0", 4100))
+	authorizer.Bytes(peerTicketInfo(t, cephx.FromKey(ring), sessionBytes, ceph.EntityTypeOSD, "0", 4100))
 	authorizer.Bytes([]byte{1, 2, 3})
 	request := wire.Encoder{}
 	request.U32(2)

@@ -38,7 +38,7 @@ func TestConfigRequestsIndependentVectors(t *testing.T) {
 	get := GetConfig("client.unit.scope", "")
 	want = prototest.Hex(t, `08000000 0a000000 756e69742e73636f7065 00000000 00000000`)
 	if get.Type != 63 || get.Version != 1 || get.CompatVersion != 1 || get.Priority != 127 || get.Transaction != 0 || !reflect.DeepEqual(get.Front, want) || len(get.Middle) != 0 || len(get.Data) != 0 {
-		t.Fatal("getconfig changed its client EntityName, empty masks or header")
+		t.Fatal("getconfig changed its client ceph.EntityName, empty masks or header")
 	}
 	header := prototest.Hex(t, `000000000000000000000000000000003f007f00010000000000000000000000000000000101000000`)
 	if !reflect.DeepEqual(get.Segments()[0], header) {

@@ -282,7 +282,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if key.Type() != wantClientKey {
 		t.Fatalf("dedicated client key type %d differs from selected profile type %d", key.Type(), wantClientKey)
 	}
-	services := cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceMDS
+	services := ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS
 	auth, err := cephx.NewClient(identity, key, services)
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if auth.GlobalID == 0 || mon.GlobalID != auth.GlobalID || auth.Services() != services {
 		t.Fatal("dedicated CephX service or GlobalID receipt differs")
 	}
-	authorizer, err := auth.Authorizer(cephx.ServiceMDS)
+	authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
 	if err != nil {
 		t.Fatal("obtain parsed MDS service ticket", err)
 	}

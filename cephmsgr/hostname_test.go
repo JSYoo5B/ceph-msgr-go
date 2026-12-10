@@ -3,13 +3,12 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
@@ -110,9 +109,9 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 			// Move only the fixture ticket's renewal time. The real coordinator
 			// performs a fresh encrypted CephX exchange and watch registration.
 			auth := client.core.SnapshotAuth()
-			ticket := auth.Tickets[cephx.ServiceAuth]
+			ticket := auth.Tickets[ceph.EntityTypeAuth]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
-			auth.Tickets[cephx.ServiceAuth] = ticket
+			auth.Tickets[ceph.EntityTypeAuth] = ticket
 			client.core.Mu.Lock()
 			client.core.Auth = auth
 			client.core.Mu.Unlock()

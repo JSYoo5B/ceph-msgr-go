@@ -23,7 +23,7 @@ func ConfigSubscribe(hostname string) message.Message {
 // MConfig replies have no request transaction, service version or cursor.
 func GetConfig(identity, hostname string) message.Message {
 	e := wire.Encoder{}
-	e.U32(8) // EntityName CLIENT type, distinct from a global-ID entity_name_t.
+	e.U32(8) // ceph.EntityName CLIENT type, distinct from a global-ID entity_name_t.
 	e.String(strings.TrimPrefix(identity, "client."))
 	e.String(hostname)
 	e.String("")

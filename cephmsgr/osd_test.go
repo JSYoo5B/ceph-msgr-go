@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -146,7 +145,7 @@ func osdTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) 
 			peers <- peer
 			go peer.serve()
 		} else {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD})
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		}
 		return client, nil
 	}

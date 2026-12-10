@@ -73,13 +73,13 @@ func freshMDSAuthorizer(kind uint16, mode ConnectionMode) (ServiceAuth, fixtureA
 	if err != nil {
 		return ServiceAuth{}, fixtureAuth{}, err
 	}
-	c, err := cephx.NewClient("client.fresh-mds", key, cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceMDS)
+	c, err := cephx.NewClient("client.fresh-mds", key, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS)
 	if err != nil {
 		return ServiceAuth{}, fixtureAuth{}, err
 	}
 	c.GlobalID = 42
-	c.Tickets[cephx.ServiceMDS] = cephx.Ticket{Key: key, SecretID: 7, Blob: []byte("MDS ticket"), Expires: time.Now().Add(time.Hour)}
-	a, err := c.Authorizer(cephx.ServiceMDS)
+	c.Tickets[ceph.EntityTypeMDS] = cephx.Ticket{Key: key, SecretID: 7, Blob: []byte("MDS ticket"), Expires: time.Now().Add(time.Hour)}
+	a, err := c.Authorizer(ceph.EntityTypeMDS)
 	fixture := fixtureAuth{key: key}
 	if mode == SecureMode {
 		fixture.secret = make([]byte, 40)

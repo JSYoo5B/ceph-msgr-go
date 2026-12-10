@@ -265,7 +265,7 @@ func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	}
 	sendAcked(t, la, ping(1))
 	m := next(t, lb)
-	if m.Decoded != MonPeerFeatures || m.Identity.Generation != 1 || m.Identity.Ticket.EntityType != uint32(cephx.ServiceMon) || len(seen) != 1 || seen[0].Features != MonPeerFeatures {
+	if m.Decoded != MonPeerFeatures || m.Identity.Generation != 1 || m.Identity.Ticket.EntityType != uint32(ceph.EntityTypeMon) || len(seen) != 1 || seen[0].Features != MonPeerFeatures {
 		t.Fatalf("session decoder %+v %+v", m, seen)
 	}
 	if _, err := la.Send(context.Background(), 1, ping(0xff)); err != nil {

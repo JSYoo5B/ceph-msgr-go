@@ -196,9 +196,6 @@ type MDSDaemonState struct {
 	StaleRotatingReplies uint64
 }
 
-// entityMDS is CEPH_ENTITY_TYPE_MDS (entityMON and entityMGR: osd_daemon.go).
-const entityMDS = 0x02
-
 // mdsRole is the MDS role's part of a MON control channel.
 type mdsRole struct {
 	addresses       []ceph.Address
@@ -207,7 +204,7 @@ type mdsRole struct {
 }
 
 func (r *mdsRole) identity(supported, required uint64) session.DaemonIdentity {
-	return session.DaemonIdentity{EntityType: entityMDS, ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
+	return session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
 func (r *mdsRole) monitorIdentity() session.DaemonIdentity {
@@ -429,7 +426,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 	var err error
 	switch {
-	case peer == entityMON && m.Type == ceph.MDSMapMessage:
+	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSMapMessage:
 		var decoded mds.MDSMapMessage
 		if decoded, err = mds.DecodeMDSMapMessage(m, limit); err == nil {
 			update := publicMDSMap(decoded, -1, generation)
@@ -442,22 +439,22 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 			}
 			out.MDSMap = role
 		}
-	case peer == entityMON && m.Type == ceph.MDSBeaconMessage:
+	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSBeaconMessage:
 		var b mds.Beacon
 		if b, err = mds.DecodeBeacon(m, limit); err == nil {
 			out.BeaconReply = &b
 		}
-	case peer == entityMON && m.Type == ceph.RemoveSnapsMessage:
+	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.RemoveSnapsMessage:
 		var r mds.RemoveSnaps
 		if r, _, err = mds.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
 		}
-	case peer == entityMON && m.Type == ceph.MonCommandReplyMessage:
+	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MonCommandReplyMessage:
 		var reply MDSMonCommandReply
 		if reply.Result, reply.Status, err = command.CommandReply(m, limit); err == nil {
 			out.CommandReply = &reply
 		}
-	case m.Type == ceph.MgrMapMessage && peer == entityMON:
+	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
@@ -465,12 +462,12 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 				out.MgrMap = &mapped
 			}
 		}
-	case peer == entityMGR && m.Type == ceph.MgrConfigureMessage:
+	case peer == uint8(ceph.EntityTypeMgr) && m.Type == ceph.MgrConfigureMessage:
 		var c mgr.MgrConfigure
 		if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
 			out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 		}
-	case peer == entityMGR && m.Type == ceph.MgrCloseMessage:
+	case peer == uint8(ceph.EntityTypeMgr) && m.Type == ceph.MgrCloseMessage:
 		if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {
 			out.MgrClose = true
 		}
@@ -487,7 +484,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 func (r *mdsRole) monitorInbound(h *mgrDaemonSession, transport *session.Transport) (any, func(message.Message) error) {
 	queue, globalID := newInboundQueue[MDSControlMessage](r.maxInboundBytes), transport.GlobalID
 	return queue, func(m message.Message) error {
-		out, err := decodeMDSControl(m, entityMON, h.generation, globalID, h.daemon.options.MaxFrameSize)
+		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), h.generation, globalID, h.daemon.options.MaxFrameSize)
 		if err != nil {
 			return err
 		}

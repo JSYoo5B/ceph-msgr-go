@@ -189,15 +189,11 @@ type osdRole struct {
 }
 
 func (r *osdRole) monitorIdentity() session.DaemonIdentity {
-	return session.DaemonIdentity{EntityType: entityOSD, ID: uint64(r.id), Addresses: r.public, Supported: session.OSDMonFeatures, Required: session.OSDPeerRequiredFeatures}
+	return session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: session.OSDMonFeatures, Required: session.OSDPeerRequiredFeatures}
 }
 
-// entityOSD and entityMON are CEPH_ENTITY_TYPE_OSD and _MON.
-const (
-	entityOSD = 0x04
-	entityMON = 0x01
-	entityMGR = 0x10
-)
+// uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
+const ()
 
 // OSDDaemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
@@ -409,21 +405,21 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 			out.ForceRecovery = &r
 		}
 	case ceph.MgrConfigureMessage:
-		if peer == entityMGR {
+		if peer == uint8(ceph.EntityTypeMgr) {
 			var c mgr.MgrConfigure
 			if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
 				out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 			}
 		}
 	case ceph.OSDPingMessage:
-		if peer == entityOSD {
+		if peer == uint8(ceph.EntityTypeOSD) {
 			var p osd.OSDPing
 			if p, err = osd.DecodeOSDPing(m, limit); err == nil {
 				out.Ping = &p
 			}
 		}
 	case ceph.MgrCloseMessage:
-		if peer == entityMGR {
+		if peer == uint8(ceph.EntityTypeMgr) {
 			if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {
 				out.MgrClose = true
 			}
@@ -440,7 +436,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 func (r *osdRole) monitorInbound(h *mgrDaemonSession, _ *session.Transport) (any, func(message.Message) error) {
 	queue := newInboundQueue[OSDControlMessage](r.maxInboundBytes)
 	return queue, func(m message.Message) error {
-		out, err := decodeOSDControl(m, entityMON, h.generation, h.daemon.options.MaxFrameSize)
+		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), h.generation, h.daemon.options.MaxFrameSize)
 		if err != nil {
 			return err
 		}

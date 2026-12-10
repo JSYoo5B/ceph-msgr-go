@@ -9,7 +9,6 @@ import (
 	"math"
 	"sync/atomic"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -88,9 +87,6 @@ var mdsObjectOperations = map[OSDOpcode]bool{
 	OSDOpcode(ceph.OSDOpOmapClear): true, OSDOpcode(ceph.OSDOpGetXattr): true, OSDOpcode(ceph.OSDOpSetXattr): true, OSDOpcode(ceph.OSDOpCall): true,
 }
 
-// entityOSDPeer is CEPH_ENTITY_TYPE_OSD.
-const entityOSDPeer = 0x04
-
 // MDSObjectSession is one OSD session of an MDS daemon. Its methods are safe
 // for concurrent use; Close ends it, and the daemon's Close or failure also
 // ends it.
@@ -143,7 +139,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	if err != nil {
 		return nil, err
 	}
-	authorizer, err := m.ticket().Authorizer(cephx.ServiceOSD)
+	authorizer, err := m.ticket().Authorizer(ceph.EntityTypeOSD)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +152,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	}
 	self := m.role.identity(session.MDSOSDFeatures, session.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := session.HandshakeDaemon(linked, conn, address, entityOSDPeer, uint64(target.ID), session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := session.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +170,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 }
 
 func (s *MDSObjectSession) receive(m message.Message) error {
-	out, err := decodeMDSControl(m, entityOSDPeer, s.generation, 0, s.limit)
+	out, err := decodeMDSControl(m, uint8(ceph.EntityTypeOSD), s.generation, 0, s.limit)
 	if err != nil {
 		return err
 	}

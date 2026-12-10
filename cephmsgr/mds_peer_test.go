@@ -117,7 +117,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		proof.Bytes()
 		services := cfg.Services
 		if services == 0 {
-			services = cephx.ServiceAuth | cephx.ServiceMgr
+			services = ceph.EntityTypeAuth | ceph.EntityTypeMgr
 		}
 		if proof.U32() != services || proof.Done() != nil {
 			return nil, nil, errors.New("ticket request")
@@ -133,7 +133,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		if got != want {
 			return nil, nil, errors.New("bad challenge proof")
 		}
-		tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, cephx.ServiceAuth, cfg.AuthTTL)
+		tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, ceph.EntityTypeAuth, cfg.AuthTTL)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -149,7 +149,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		// combine its entry, rather than assuming a fixed MGR/OSD count.
 		extra := []byte{1, 0, 0, 0, 0}
 		var count uint32
-		for _, service := range []uint32{cephx.ServiceMgr, cephx.ServiceOSD, cephx.ServiceMDS} {
+		for _, service := range []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS} {
 			if services&service == 0 {
 				continue
 			}
@@ -174,11 +174,11 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 		response.Bytes(extra)
 		final = response.Data
 	} else {
-		service := cephx.ServiceMgr
+		service := ceph.EntityTypeMgr
 		if cfg.Role == 4 {
-			service = cephx.ServiceOSD
+			service = ceph.EntityTypeOSD
 		} else if cfg.Role == 2 {
-			service = cephx.ServiceMDS
+			service = ceph.EntityTypeMDS
 		}
 		parse := func(p []byte) (uint64, bool, uint64, error) {
 			d := wire.NewDecoder(p)
@@ -543,7 +543,7 @@ func mdsMockMonitor(conn net.Conn) error {
 }
 
 func mdsMockMonitorID(conn net.Conn, id uint64) error {
-	return mdsMockMonitorServices(conn, id, cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceMDS)
+	return mdsMockMonitorServices(conn, id, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS)
 }
 
 func mdsMockMonitorServices(conn net.Conn, id uint64, services uint32) error {

@@ -3,10 +3,10 @@ package cephmsgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
 
@@ -204,13 +204,13 @@ func (c *Client) Snapshot() State {
 	if mgrSession != nil {
 		state.Manager.Ready = state.Monitor.Ready && mgrSession.Err() == nil
 	}
-	auth, mgr := c.core.Auth.Tickets[cephx.ServiceAuth], c.core.Auth.Tickets[cephx.ServiceMgr]
+	auth, mgr := c.core.Auth.Tickets[ceph.EntityTypeAuth], c.core.Auth.Tickets[ceph.EntityTypeMgr]
 	state.AuthTicket = TicketState{Expires: auth.Expires, RenewAfter: auth.RenewAfter}
 	state.MgrTicket = TicketState{Expires: mgr.Expires, RenewAfter: mgr.RenewAfter}
-	osd := c.core.Auth.Tickets[cephx.ServiceOSD]
+	osd := c.core.Auth.Tickets[ceph.EntityTypeOSD]
 	state.OSDTicket = TicketState{Expires: osd.Expires, RenewAfter: osd.RenewAfter}
 	if c.options.EnableMDS {
-		mds := c.core.Auth.Tickets[cephx.ServiceMDS]
+		mds := c.core.Auth.Tickets[ceph.EntityTypeMDS]
 		state.MDSTicket = TicketState{Expires: mds.Expires, RenewAfter: mds.RenewAfter}
 	}
 	c.core.Mu.Unlock()

@@ -39,7 +39,7 @@ func retainPrincipalTicket(t *testing.T, ctx context.Context, admin *Client, lab
 	t.Helper()
 	for deadline := time.Now().Add(within); ; {
 		auth := admin.core.SnapshotAuth()
-		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && !slices.Contains(seen, ticket.SecretID) && time.Until(ticket.Expires) >= validity {
+		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && !slices.Contains(seen, ticket.SecretID) && time.Until(ticket.Expires) >= validity {
 			return principalTicket{auth: auth, ticket: ticket}
 		}
 		if time.Now().After(deadline) {
@@ -56,7 +56,7 @@ func retainPrincipalTicket(t *testing.T, ctx context.Context, admin *Client, lab
 // authorizer builds a fresh authorizer of the retained ticket.
 func (p principalTicket) authorizer(t *testing.T) *cephx.Authorizer {
 	t.Helper()
-	a, err := p.auth.Authorizer(cephx.ServiceMgr)
+	a, err := p.auth.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal("authorizer of the retained ticket", err)
 	}
@@ -69,13 +69,13 @@ func (p principalTicket) authorizer(t *testing.T) *cephx.Authorizer {
 func (p principalTicket) corrupted(t *testing.T) *cephx.Authorizer {
 	t.Helper()
 	auth := connect.CopyAuth(p.auth)
-	ticket := auth.Tickets[cephx.ServiceMgr]
+	ticket := auth.Tickets[ceph.EntityTypeMgr]
 	ticket.Blob = bytes.Clone(ticket.Blob)
 	// The first cipher block: with AES-CBC it holds the encrypted magic,
 	// with aes256k any change fails the HMAC.
 	ticket.Blob[0] ^= 0x10
-	auth.Tickets[cephx.ServiceMgr] = ticket
-	a, err := auth.Authorizer(cephx.ServiceMgr)
+	auth.Tickets[ceph.EntityTypeMgr] = ticket
+	a, err := auth.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal("authorizer of the corrupted ticket", err)
 	}

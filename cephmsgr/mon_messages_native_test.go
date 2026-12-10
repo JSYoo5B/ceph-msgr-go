@@ -265,7 +265,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		"statfs-pool":    mon.MonStatfs{PaxosVersion: 17, FSID: monNativeFSID, DataPool: &pool},
 		"pool-op":        mon.MonPoolOp{PaxosVersion: 21, FSID: monNativeFSID, Pool: 3, Op: 0x11, SnapID: 7, Name: "rbd", CrushRule: 1},
 		"get-pool-stats": mon.MonGetPoolStats{PaxosVersion: 22, FSID: monNativeFSID, Pools: []string{"rbd", ".mgr"}},
-		"get-config": mon.MonGetConfig{Entity: mon.EntityName{Type: 4, ID: "3"}, Host: "go-host",
+		"get-config": mon.MonGetConfig{Entity: ceph.EntityName{Type: 4, ID: "3"}, Host: "go-host",
 			DeviceClass: "ssd"},
 		"get-version":      mon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
 		"mds-load-targets": mon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},

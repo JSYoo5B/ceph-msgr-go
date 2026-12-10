@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -25,7 +24,7 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	c.core.Mu.Lock()
 	old, name, id := c.core.Mgr, c.core.MgrMap.Name, c.core.MgrMap.GlobalID
 	c.core.Mu.Unlock()
-	ticket := c.core.SnapshotAuth().Tickets[cephx.ServiceAuth]
+	ticket := c.core.SnapshotAuth().Tickets[ceph.EntityTypeAuth]
 	started := time.Now()
 	if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
 		t.Fatal("stop active MGR process", err)
@@ -99,7 +98,7 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("command on automatically promoted MGR", err)
 	}
-	if !c.core.SnapshotAuth().Tickets[cephx.ServiceAuth].Expires.After(ticket.Expires) {
+	if !c.core.SnapshotAuth().Tickets[ceph.EntityTypeAuth].Expires.After(ticket.Expires) {
 		t.Fatal("client did not renew authentication while waiting for daemon takeover")
 	}
 	c.core.Mu.Lock()

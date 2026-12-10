@@ -86,8 +86,8 @@ func TestCompleteEncryptedMgrChallengeRetainsDecodeFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	auth.GlobalID = 42
-	auth.Tickets[cephx.ServiceMgr] = cephx.Ticket{Key: fixture.key, Expires: time.Now().Add(time.Hour)}
-	authorizer, err := auth.Authorizer(cephx.ServiceMgr)
+	auth.Tickets[ceph.EntityTypeMgr] = cephx.Ticket{Key: fixture.key, Expires: time.Now().Add(time.Hour)}
+	authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal(err)
 	}

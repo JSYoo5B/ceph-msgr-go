@@ -1,7 +1,7 @@
 // Package cephx implements Tentacle credential and ticket cryptography.
 //
 // The exchanges ride Messenger AuthRequest/ReplyMore/RequestMore/Done frames
-// (the session's MonAuth and ServiceAuth adapters). A client.* identity's
+// (the session's MonAuth and ceph.EntityTypeAuth adapters). A client.* identity's
 // tickets are renewed by a new handshake. A daemon identity, a
 // NewMgrDaemon mgr.<id> or NewMDSDaemon mds.<name> principal, names its MGR
 // or MDS entity type, requests the fixed native mask of that daemon (MON,

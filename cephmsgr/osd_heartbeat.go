@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"net"
 	"net/netip"
@@ -10,7 +11,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -188,8 +188,8 @@ func (o *OSDDaemon) DialHeartbeat(ctx context.Context, channel OSDHeartbeatChann
 			return nil, errors.New("ceph: a presented heartbeat address needs type 1 or 2 and an endpoint")
 		}
 	}
-	identity := session.DaemonIdentity{EntityType: entityOSD, ID: uint64(o.id), Addresses: self, Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}
-	p, err := o.dialPeer(ctx, address, entityOSD, uint64(peerID), cephx.ServiceOSD, identity)
+	identity := session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: self, Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}
+	p, err := o.dialPeer(ctx, address, uint8(ceph.EntityTypeOSD), uint64(peerID), ceph.EntityTypeOSD, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -289,10 +289,10 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 	a := &osdAcceptor[*OSDHeartbeatSession, OSDHeartbeatIdentity]{
 		daemon: o, limits: limits, listener: options.Listener, what: "heartbeat",
 		policy: session.AcceptPolicy{
-			Self: entityOSD, ServerID: uint64(o.id), Addresses: options.Addresses,
-			Peers:   map[uint8]session.AcceptPeerFeatures{entityOSD: {Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}},
+			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
+			Peers:   map[uint8]session.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: session.OSDHeartbeatFeatures, Required: session.RequiredFeatures}},
 			Mode:    mode,
-			Service: cephx.ServiceOSD, Keys: o.rotatingKey,
+			Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
 			GlobalSeq: d.nextGlobalSeq, ReportOSDIdentity: true,
 		},
@@ -321,7 +321,7 @@ func (o *OSDDaemon) ListenHeartbeat(options OSDHeartbeatListenerOptions) (*OSDHe
 // checkOSDPeerID refuses an OSD peer whose presented numeric name is not
 // an OSD ID (int32, osd/osd_types.h).
 func checkOSDPeerID(peer session.AcceptedPeer) error {
-	if peer.PeerType == entityOSD && peer.PeerID > 1<<31-1 {
+	if peer.PeerType == uint8(ceph.EntityTypeOSD) && peer.PeerID > 1<<31-1 {
 		return errors.New("ceph: OSD peer ID is not an OSD ID")
 	}
 	return nil
@@ -332,7 +332,7 @@ func (l *OSDHeartbeatListener) identity(peer session.AcceptedPeer, local, remote
 	return OSDHeartbeatIdentity{
 		Channel: l.options.Channel, Accepted: true, Generation: peer.ServerGlobalSeq,
 		PeerID: int32(peer.PeerID), IdentityBound: peer.IdentityBound,
-		Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID, SecretID: t.SecretID,
+		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,

@@ -158,7 +158,7 @@ func (id MDSClientIdentity) clone() MDSClientIdentity {
 func (n *MDSMessenger) acceptedClientIdentity(peer session.AcceptedPeer, remote netip.AddrPort) MDSClientIdentity {
 	t := peer.Ticket
 	return MDSClientIdentity{
-		Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
+		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
 		Features: peer.Features, ConnectionMode: n.options.ConnectionMode, Remote: remote,
 	}
@@ -167,7 +167,7 @@ func (n *MDSMessenger) acceptedClientIdentity(peer session.AcceptedPeer, remote 
 func (n *MDSMessenger) clientIdentity(id session.LinkIdentity) MDSClientIdentity {
 	t := id.Ticket
 	return MDSClientIdentity{
-		Generation: id.Generation, Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID, SecretID: t.SecretID,
+		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: n.options.ConnectionMode,
 	}

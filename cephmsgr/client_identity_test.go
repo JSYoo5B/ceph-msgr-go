@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -67,7 +66,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 				}
 			}()
 		default:
-			go mdsMockMonitorServices(server, 42, cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceOSD|cephx.ServiceMDS)
+			go mdsMockMonitorServices(server, 42, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD|ceph.EntityTypeMDS)
 		}
 		return clientPipe, nil
 	}

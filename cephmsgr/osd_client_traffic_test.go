@@ -72,7 +72,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 	// The stock client leaves the request ID empty but for its incarnation;
 	// the effective ID names the session's presented client and the TID.
-	if op.ReqID != (OSDReqID{Inc: 7}) || op.EffectiveReqID != (OSDReqID{NameType: entityTypeClient, NameNum: 4100, TID: 0x1122, Inc: 7}) {
+	if op.ReqID != (OSDReqID{Inc: 7}) || op.EffectiveReqID != (OSDReqID{NameType: uint8(ceph.EntityTypeClient), NameNum: 4100, TID: 0x1122, Inc: 7}) {
 		t.Fatal("request IDs", op.ReqID, op.EffectiveReqID)
 	}
 	if !bytes.Equal(in.Front, testRequest(t, id.Features, 0x1122).Front) {

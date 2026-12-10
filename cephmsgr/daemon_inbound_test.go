@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -35,12 +36,12 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	paths := map[string]func() path{
 		"osd peer": func() path {
 			q := newInboundQueue[OSDControlMessage](limit)
-			p := &osdPeer{inbound: q, peer: entityMGR, generation: 1, limit: frame}
+			p := &osdPeer{inbound: q, peer: uint8(ceph.EntityTypeMgr), generation: 1, limit: frame}
 			return path{p.receive, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
 		},
 		"osd public peer": func() path {
 			q := newInboundQueue[OSDControlMessage](limit)
-			p := &osdPeer{inbound: q, peer: entityOSD, generation: 1, limit: frame, public: true}
+			p := &osdPeer{inbound: q, peer: uint8(ceph.EntityTypeOSD), generation: 1, limit: frame, public: true}
 			return path{p.receive, func() int { return len(q.queue) }, ErrOSDInboundOverflow}
 		},
 		"osd monitor": func() path {

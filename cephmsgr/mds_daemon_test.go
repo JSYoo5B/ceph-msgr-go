@@ -36,7 +36,7 @@ var testMDSAddresses = []ManagerAddress{{Type: 2, Nonce: 9, Endpoint: netip.Must
 // of the first daemon of the native populated MDSMap vector.
 func newFakeMDSMon(t *testing.T) *fakeMgrMon {
 	f := newFakeMgrMon(t)
-	f.entity, f.name, f.services, f.serverFeatures = cephx.ServiceMDS, "a", cephx.MDSDaemonServices, session.MDSMonFeatures
+	f.entity, f.name, f.services, f.serverFeatures = ceph.EntityTypeMDS, "a", cephx.MDSDaemonServices, session.MDSMonFeatures
 	f.gids = []uint64{50}
 	return f
 }
@@ -148,7 +148,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	f.mu.Lock()
 	hello, idents := append([]uint8(nil), f.hello...), append([]fakeClientIdent(nil), f.idents...)
 	f.mu.Unlock()
-	if !reflect.DeepEqual(hello, []uint8{entityMDS}) {
+	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) {
 		t.Fatal("HELLO entity type", hello)
 	}
 	want := fakeClientIdent{addresses: wireAddresses(testMDSAddresses), name: MDSRankNone, supported: session.MDSMonFeatures, required: session.MDSMonRequiredFeatures}
@@ -258,7 +258,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		}
 	}
 	m := nextMDS(t, h.Next)
-	if m.Peer != entityMON || m.Generation != 1 || m.MDSMap == nil || m.MDSMap.NullEpoch || m.MDSMap.Update.Epoch != 23 || m.MDSMap.Update.FilesystemID != -1 {
+	if m.Peer != uint8(ceph.EntityTypeMon) || m.Generation != 1 || m.MDSMap == nil || m.MDSMap.NullEpoch || m.MDSMap.Update.Epoch != 23 || m.MDSMap.Update.FilesystemID != -1 {
 		t.Fatalf("MDSMap %+v", m)
 	}
 	if self := m.MDSMap.Self; self == nil || self.GID != 50 || self.Name == "" {
@@ -438,18 +438,18 @@ func TestMDSDaemonDeliversNativeNullAndStandbyMaps(t *testing.T) {
 		}
 		return m
 	}
-	null, err := decodeMDSControl(native("mdsmap-null"), entityMON, 3, 4242, 1<<20)
+	null, err := decodeMDSControl(native("mdsmap-null"), uint8(ceph.EntityTypeMon), 3, 4242, 1<<20)
 	if err != nil || null.MDSMap == nil || !null.MDSMap.NullEpoch || null.MDSMap.Self != nil || null.MDSMap.Update.Epoch != math.MaxUint32 || null.Generation != 3 {
 		t.Fatalf("native null map delivered as %+v %v", null.MDSMap, err)
 	}
-	standby, err := decodeMDSControl(native("mdsmap-standby"), entityMON, 3, 4242, 1<<20)
+	standby, err := decodeMDSControl(native("mdsmap-standby"), uint8(ceph.EntityTypeMon), 3, 4242, 1<<20)
 	if err != nil || standby.MDSMap == nil || standby.MDSMap.NullEpoch || standby.MDSMap.Update.Epoch != 12 {
 		t.Fatalf("native standby map delivered as %+v %v", standby.MDSMap, err)
 	}
 	if self := standby.MDSMap.Self; self == nil || self.GID != 4242 || self.Name != "go-a0" || self.Rank != -1 || self.State != MDSStateStandby || self.StateSequence != 3 {
 		t.Fatalf("own standby entry %+v", standby.MDSMap.Self)
 	}
-	other, err := decodeMDSControl(native("mdsmap-standby"), entityMON, 3, 4243, 1<<20)
+	other, err := decodeMDSControl(native("mdsmap-standby"), uint8(ceph.EntityTypeMon), 3, 4243, 1<<20)
 	if err != nil || other.MDSMap == nil || other.MDSMap.Self != nil {
 		t.Fatalf("another GID found an entry: %+v %v", other.MDSMap, err)
 	}

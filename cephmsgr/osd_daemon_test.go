@@ -40,7 +40,7 @@ func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time
 		out := wire.Encoder{}
 		out.U8(1)
 		out.U32(3)
-		for _, service := range []uint32{cephx.ServiceMgr, cephx.ServiceOSD, cephx.ServiceMon} {
+		for _, service := range []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMon} {
 			e := wire.Encoder{}
 			e.U8(1)
 			e.Raw(encoded)
@@ -53,7 +53,7 @@ func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time
 			blob := wire.Encoder{}
 			blob.U8(1)
 			blob.U64(5)
-			blob.Bytes(peerTicketInfo(t, key, encoded, cephx.ServiceOSD, entity, 4242))
+			blob.Bytes(peerTicketInfo(t, key, encoded, ceph.EntityTypeOSD, entity, 4242))
 			out.U32(service)
 			out.U8(1)
 			out.Bytes(encrypted)
@@ -66,7 +66,7 @@ func osdServiceTickets(t *testing.T, entity string) func(cephx.Key, []byte, time
 
 func newFakeOSDMon(t *testing.T, id, ticketEntity string) *fakeMgrMon {
 	f := newFakeMgrMon(t)
-	f.entity, f.name, f.services = cephx.ServiceOSD, id, cephx.OSDDaemonServices
+	f.entity, f.name, f.services = ceph.EntityTypeOSD, id, cephx.OSDDaemonServices
 	f.extraTickets = osdServiceTickets(t, ticketEntity)
 	f.serverFeatures = session.OSDMonFeatures
 	return f
@@ -137,7 +137,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	f.mu.Lock()
 	hello, idents := append([]uint8(nil), f.hello...), append([]fakeClientIdent(nil), f.idents...)
 	f.mu.Unlock()
-	if len(hello) == 0 || hello[0] != entityOSD || len(idents) == 0 || !reflect.DeepEqual(idents[0].addresses, testOSDPublic) {
+	if len(hello) == 0 || hello[0] != uint8(ceph.EntityTypeOSD) || len(idents) == 0 || !reflect.DeepEqual(idents[0].addresses, testOSDPublic) {
 		t.Fatal("presented identity", hello, idents)
 	}
 	if o.State().Monitor.Features == 0 || m.Features() == 0 {
@@ -186,7 +186,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	echo, err := m.Next(bounded(t))
-	if err != nil || echo.Peer != entityMON || echo.MarkMeDown == nil || !reflect.DeepEqual(*echo.MarkMeDown, down) {
+	if err != nil || echo.Peer != uint8(ceph.EntityTypeMon) || echo.MarkMeDown == nil || !reflect.DeepEqual(*echo.MarkMeDown, down) {
 		t.Fatal("echo", echo, err)
 	}
 	raw, err := m.Next(bounded(t))
@@ -265,7 +265,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := s.Next(bounded(t))
-	if err != nil || c.Peer != entityMGR || c.MgrConfigure == nil || c.MgrConfigure.StatsPeriod != 5*time.Second {
+	if err != nil || c.Peer != uint8(ceph.EntityTypeMgr) || c.MgrConfigure == nil || c.MgrConfigure.StatsPeriod != 5*time.Second {
 		t.Fatal("configure", c, err)
 	}
 	// Reports are checked against the session's declarations before they
@@ -401,7 +401,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	in, err := server.Next(bounded(t))
-	if err != nil || in.Peer != entityOSD || in.Ping == nil || !reflect.DeepEqual(*in.Ping, ping) || len(in.Front) != 2000+4+4+16+9 {
+	if err != nil || in.Peer != uint8(ceph.EntityTypeOSD) || in.Ping == nil || !reflect.DeepEqual(*in.Ping, ping) || len(in.Front) != 2000+4+4+16+9 {
 		t.Fatal("received ping", in.Ping, len(in.Front), err)
 	}
 	reply := ping
@@ -488,7 +488,7 @@ func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
 // library does not decode with all three segments, as owned copies.
 func TestOSDControlKeepsEveryRawSegment(t *testing.T) {
 	m := message.Message{Type: 0x7fff, Version: 2, CompatVersion: 1, Front: []byte("front"), Middle: []byte("middle"), Data: []byte("data")}
-	out, err := decodeOSDControl(m, entityMON, 1, 1<<20)
+	out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), 1, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -51,7 +50,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, Payload: func(tag transport.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
 			return client, nil
 		}
 		dials.Add(1)

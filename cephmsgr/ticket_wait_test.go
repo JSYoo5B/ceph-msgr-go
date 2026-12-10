@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
@@ -44,9 +42,9 @@ func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
 	defer c.Close()
 	defer close(release)
 	updated := c.core.SnapshotAuth()
-	ticket := updated.Tickets[cephx.ServiceMgr]
+	ticket := updated.Tickets[ceph.EntityTypeMgr]
 	ticket.Expires, ticket.RenewAfter = time.Now().Add(-time.Second), time.Now().Add(-time.Second)
-	updated.Tickets[cephx.ServiceMgr] = ticket
+	updated.Tickets[ceph.EntityTypeMgr] = ticket
 	c.core.Mu.Lock()
 	c.core.Auth = updated
 	c.core.Mu.Unlock()

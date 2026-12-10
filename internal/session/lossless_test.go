@@ -29,25 +29,25 @@ import (
 // AUTH_MODE_MON.
 type noMonKeys struct{}
 
-func (noMonKeys) StartSession(cephx.EntityName, uint64) (uint64, error) {
+func (noMonKeys) StartSession(ceph.EntityName, uint64) (uint64, error) {
 	return 0, cephx.ErrMonAuthBusy
 }
-func (noMonKeys) Entity(cephx.EntityName) (cephx.MonEntitySecrets, bool) {
+func (noMonKeys) Entity(ceph.EntityName) (cephx.MonEntitySecrets, bool) {
 	return cephx.MonEntitySecrets{}, false
 }
-func (noMonKeys) UsedPendingKey(cephx.EntityName) {}
+func (noMonKeys) UsedPendingKey(ceph.EntityName) {}
 func (noMonKeys) ServiceSecret(uint32) (cephx.MonServiceSecret, bool) {
 	return cephx.MonServiceSecret{}, false
 }
 func (noMonKeys) ServiceSecretByID(uint32, uint64) (cephx.Key, bool) { return cephx.Key{}, false }
-func (noMonKeys) Caps(cephx.EntityName, uint32) (bool, string, bool) { return false, "", false }
-func (noMonKeys) Rotating(cephx.EntityName) (cephx.RotatingSecrets, bool) {
+func (noMonKeys) Caps(ceph.EntityName, uint32) (bool, string, bool)  { return false, "", false }
+func (noMonKeys) Rotating(ceph.EntityName) (cephx.RotatingSecrets, bool) {
 	return cephx.RotatingSecrets{}, false
 }
 
 // monPeerIdentity is the MON-peer identity check of the MON role.
 func monPeerIdentity(p AcceptedPeer) error {
-	if p.Ticket.EntityType != uint32(cephx.ServiceMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
+	if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
 		return ErrPeerIdentity
 	}
 	return nil
@@ -219,7 +219,7 @@ func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
 	if ia.Generation != 1 || ib.Generation != 1 || !ia.Dialed || ib.Dialed || ia.PeerID != 1 || ib.PeerID != 0 {
 		t.Fatalf("identities %+v %+v", ia, ib)
 	}
-	if ib.Ticket.EntityType != uint32(cephx.ServiceMon) || ib.Ticket.GlobalID != 0 || ia.Features != MonPeerFeatures || ib.Features != MonPeerFeatures {
+	if ib.Ticket.EntityType != uint32(ceph.EntityTypeMon) || ib.Ticket.GlobalID != 0 || ia.Features != MonPeerFeatures || ib.Features != MonPeerFeatures {
 		t.Fatalf("accepted identity %+v", ib)
 	}
 	sendAcked(t, la, ping(1))

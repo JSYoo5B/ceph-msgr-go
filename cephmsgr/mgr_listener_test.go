@@ -80,7 +80,7 @@ type testOSDConfig struct {
 }
 
 func osdTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
-	return peerTicketInfo(t, ringKey, sessionBytes, cephx.ServiceOSD, fmt.Sprint(osd), globalID)
+	return peerTicketInfo(t, ringKey, sessionBytes, ceph.EntityTypeOSD, fmt.Sprint(osd), globalID)
 }
 
 func peerTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) []byte {
@@ -137,7 +137,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	if c.peerType != 0 {
 		hello.U8(c.peerType)
 	} else if c.client {
-		hello.U8(entityTypeClient)
+		hello.U8(uint8(ceph.EntityTypeClient))
 	} else {
 		hello.U8(4)
 	}
@@ -150,21 +150,21 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	_, sessionBytes := mockCredential()
 	session, _ := mockCredential()
-	client, err := cephx.NewClient("client.osd", cephx.FromKey(session), cephx.ServiceAuth|cephx.ServiceMDS|cephx.ServiceMgr|cephx.ServiceOSD)
+	client, err := cephx.NewClient("client.osd", cephx.FromKey(session), ceph.EntityTypeAuth|ceph.EntityTypeMDS|ceph.EntityTypeMgr|ceph.EntityTypeOSD)
 	if err != nil {
 		return fail(err)
 	}
 	client.GlobalID = c.globalID
 	blob := osdTicketInfo(t, c.ringKey, cephx.FromKey(session), sessionBytes, c.osd, c.globalID)
 	if c.client {
-		blob = peerTicketInfo(t, c.ringKey, sessionBytes, entityTypeClient, "test", c.globalID)
+		blob = peerTicketInfo(t, c.ringKey, sessionBytes, ceph.EntityTypeClient, "test", c.globalID)
 	}
 	if c.peerType != 0 {
 		blob = peerTicketInfo(t, c.ringKey, sessionBytes, uint32(c.peerType), "x", c.globalID)
 	}
 	service := c.service
 	if service == 0 {
-		service = cephx.ServiceMgr
+		service = ceph.EntityTypeMgr
 	}
 	client.Tickets[service] = cephx.Ticket{Key: cephx.FromKey(session), SecretID: c.secretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
 	authorizer, err := client.Authorizer(service)

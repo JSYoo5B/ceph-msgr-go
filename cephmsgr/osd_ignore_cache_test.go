@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -128,10 +127,10 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					return client, nil
 				}
 				if endpoint != "192.0.2.1:6804" {
-					services := uint32(cephx.ServiceAuth | cephx.ServiceMgr)
+					services := uint32(ceph.EntityTypeAuth | ceph.EntityTypeMgr)
 					primary := monDials.Add(1) == 1
 					if primary {
-						services |= cephx.ServiceOSD
+						services |= ceph.EntityTypeOSD
 					}
 					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool

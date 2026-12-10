@@ -263,7 +263,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			f.renewals++
 			ttl := f.authTTL
 			f.mu.Unlock()
-			tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, cephx.ServiceAuth, ttl)
+			tickets, err := clienttest.Ticket(cephx.FromKey(key), encoded, ceph.EntityTypeAuth, ttl)
 			if err != nil {
 				return
 			}

@@ -441,7 +441,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	var retained *cephx.Client
 	for deadline := time.Now().Add(time.Minute); ; {
 		auth := admin.core.SnapshotAuth()
-		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && time.Until(ticket.Expires) >= 9*time.Second {
+		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && time.Until(ticket.Expires) >= 9*time.Second {
 			retained = auth
 			break
 		}
@@ -450,12 +450,12 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	retainedTicket := retained.Tickets[cephx.ServiceMgr]
-	beforeUse, err := retained.Authorizer(cephx.ServiceMgr)
+	retainedTicket := retained.Tickets[ceph.EntityTypeMgr]
+	beforeUse, err := retained.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	afterUse, err := retained.Authorizer(cephx.ServiceMgr)
+	afterUse, err := retained.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +591,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	var fresh *cephx.Client
 	for deadline := time.Now().Add(2 * ttl); ; {
 		auth := admin.core.SnapshotAuth()
-		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && !ticket.Expires.Before(post.Received.Add(ttl-time.Second)) {
+		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && !ticket.Expires.Before(post.Received.Add(ttl-time.Second)) {
 			fresh = auth
 			break
 		}
@@ -600,7 +600,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	freshUse, err := fresh.Authorizer(cephx.ServiceMgr)
+	freshUse, err := fresh.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal(err)
 	}

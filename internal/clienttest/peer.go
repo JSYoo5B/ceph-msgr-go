@@ -95,12 +95,12 @@ func Ticket(key cephx.Key, encoded []byte, service uint32, validity time.Duratio
 // ServiceTickets encodes the extra tickets of every requested non-AUTH
 // service: MGR first, as the original mock did, then OSD, MON and MDS.
 func ServiceTickets(key cephx.Key, encoded []byte, services uint32, validity time.Duration) ([]byte, error) {
-	extra, err := Ticket(key, encoded, cephx.ServiceMgr, validity)
+	extra, err := Ticket(key, encoded, ceph.EntityTypeMgr, validity)
 	if err != nil {
 		return nil, err
 	}
 	count := uint32(1)
-	for _, service := range []uint32{cephx.ServiceOSD, cephx.ServiceMon, cephx.ServiceMDS} {
+	for _, service := range []uint32{ceph.EntityTypeOSD, ceph.EntityTypeMon, ceph.EntityTypeMDS} {
 		if services&service == 0 {
 			continue
 		}
@@ -262,7 +262,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		oldSecretID, oldTicket := proof.U64(), proof.Bytes()
 		services := cfg.Services
 		if services == 0 {
-			services = cephx.ServiceAuth | cephx.ServiceMgr
+			services = ceph.EntityTypeAuth | ceph.EntityTypeMgr
 		}
 		if proof.U32() != services || proof.Done() != nil {
 			return nil, nil, errors.New("ticket request")
@@ -281,7 +281,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		if got != want {
 			return nil, nil, errors.New("bad challenge proof")
 		}
-		tickets, err := Ticket(key, encoded, cephx.ServiceAuth, cfg.AuthTTL)
+		tickets, err := Ticket(key, encoded, ceph.EntityTypeAuth, cfg.AuthTTL)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -311,9 +311,9 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		response.Bytes(extra)
 		final = response.Data
 	} else {
-		service := cephx.ServiceMgr
+		service := ceph.EntityTypeMgr
 		if cfg.Role == 4 {
-			service = cephx.ServiceOSD
+			service = ceph.EntityTypeOSD
 		}
 		parse := func(p []byte) (uint64, bool, uint64, error) {
 			d := wire.NewDecoder(p)

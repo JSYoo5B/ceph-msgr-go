@@ -97,7 +97,7 @@ func newAcceptFixture(t *testing.T, kind uint16, mode ConnectionMode) *acceptFix
 	f.address = ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
 	f.policy = AcceptPolicy{
 		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Peers: map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, MgrOSDPeerRequiredFeatures}}, Mode: mode,
-		Service: cephx.ServiceMgr, Keys: f.lookup, HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
+		Service: ceph.EntityTypeMgr, Keys: f.lookup, HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
 		Authorize: func(context.Context, AcceptedPeer) error { return nil },
 	}
@@ -117,8 +117,8 @@ func (f *acceptFixture) authorizer() *cephx.Authorizer {
 		f.t.Fatal(err)
 	}
 	c.GlobalID = f.globalID
-	c.Tickets[cephx.ServiceMgr] = cephx.Ticket{Key: f.session, SecretID: f.secretID, Blob: osdTicketBlob(f.t, f.service, f.kind, 0x52, uint32(f.entity()), f.osdID, f.globalID), Expires: time.Now().Add(time.Hour)}
-	a, err := c.Authorizer(cephx.ServiceMgr)
+	c.Tickets[ceph.EntityTypeMgr] = cephx.Ticket{Key: f.session, SecretID: f.secretID, Blob: osdTicketBlob(f.t, f.service, f.kind, 0x52, uint32(f.entity()), f.osdID, f.globalID), Expires: time.Now().Add(time.Hour)}
+	a, err := c.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -542,8 +542,8 @@ func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
 		ok   bool
 	}{{"ticket global ID", 4242, true}, {"other ID", 4243, false}} {
 		f := newAcceptFixture(t, cephx.AES, CRCMode)
-		f.peerType, f.osdID = uint8(cephx.ServiceMgr), "x"
-		f.policy.Peers = map[uint8]AcceptPeerFeatures{uint8(cephx.ServiceMgr): {MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}}
+		f.peerType, f.osdID = uint8(ceph.EntityTypeMgr), "x"
+		f.policy.Peers = map[uint8]AcceptPeerFeatures{uint8(ceph.EntityTypeMgr): {MDSCommandMgrFeatures, MDSCommandMgrRequiredFeatures}}
 		client, server := tcpPair(t)
 		done := f.accept(server)
 		_, reply, err := f.osdPeer(client, CRCMode, osdIdent{id: c.id, required: RequiredFeatures})
@@ -552,7 +552,7 @@ func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
 				t.Fatalf("%s: reply %v %v", c.name, reply.Tag, err)
 			}
 			result := <-done
-			if result.err != nil || result.peer.PeerType != uint8(cephx.ServiceMgr) || result.peer.PeerID != 4242 {
+			if result.err != nil || result.peer.PeerType != uint8(ceph.EntityTypeMgr) || result.peer.PeerID != 4242 {
 				t.Fatalf("%s: %+v %v", c.name, result.peer, result.err)
 			}
 			result.transport.Conn.Close()

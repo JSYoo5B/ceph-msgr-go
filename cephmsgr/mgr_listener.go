@@ -10,11 +10,9 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -201,9 +199,6 @@ type MgrListenerState struct {
 
 const maxRecentRefusals = 32
 
-// entityTypeClient is CEPH_ENTITY_TYPE_CLIENT.
-const entityTypeClient = 0x08
-
 // MgrListener accepts OSD and client sessions for one MgrDaemon. The MDS
 // messenger (MDSDaemon.Serve) holds one without a socket of its own for its
 // MGR command peers: it runs their handshakes and hands each admitted one
@@ -248,10 +243,10 @@ type MgrListener struct {
 func (d *MgrDaemon) Listen(options MgrListenerOptions) (*MgrListener, error) {
 	gid := d.Identity().GlobalID
 	role := acceptorRole{
-		self: uint8(cephx.ServiceMgr), service: cephx.ServiceMgr, serverID: func() uint64 { return gid },
+		self: uint8(ceph.EntityTypeMgr), service: ceph.EntityTypeMgr, serverID: func() uint64 { return gid },
 		peers: map[uint8]session.AcceptPeerFeatures{
-			uint8(cephx.ServiceOSD): {Supported: session.MgrOSDPeerFeatures, Required: session.MgrOSDPeerRequiredFeatures},
-			entityTypeClient:        {Supported: session.MgrClientPeerFeatures, Required: session.MgrClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeOSD):    {Supported: session.MgrOSDPeerFeatures, Required: session.MgrOSDPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: session.MgrClientPeerFeatures, Required: session.MgrClientPeerRequiredFeatures},
 		},
 	}
 	return d.listen(options, role)
@@ -393,20 +388,11 @@ func (l *MgrListener) authorize(ctx context.Context, peer session.AcceptedPeer, 
 	return nil
 }
 
-func entityName(kind uint32, id string) string {
-	names := map[uint32]string{cephx.ServiceMon: "mon", cephx.ServiceMDS: "mds", cephx.ServiceOSD: "osd", entityTypeClient: "client", cephx.ServiceMgr: "mgr", cephx.ServiceAuth: "auth"}
-	name, ok := names[kind]
-	if !ok {
-		name = "type" + strconv.FormatUint(uint64(kind), 10)
-	}
-	return name + "." + id
-}
-
 func (l *MgrListener) identity(peer session.AcceptedPeer, serverID uint64, remote netip.AddrPort) MgrPeerIdentity {
 	t := peer.Ticket
 	target := managerAddresses([]ceph.Address{peer.Target})
 	return MgrPeerIdentity{
-		Generation: peer.ServerGlobalSeq, Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID,
+		Generation: peer.ServerGlobalSeq, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID,
 		SecretID: t.SecretID, TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		MgrGlobalID: serverID, Addresses: managerAddresses(peer.Addresses), Target: target[0],
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,
@@ -496,7 +482,7 @@ func acceptRefusal(remote netip.AddrPort, peer session.AcceptedPeer, err error) 
 		refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 	}
 	if peer.Ticket.EntityID != "" {
-		refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
+		refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
 	}
 	return refusal
 }

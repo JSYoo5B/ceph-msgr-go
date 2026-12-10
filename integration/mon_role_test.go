@@ -38,7 +38,7 @@ type monRoleKeys struct {
 	nextID   uint64
 }
 
-func (k *monRoleKeys) StartSession(e cephmsgr.MonEntity, id uint64) (uint64, error) {
+func (k *monRoleKeys) StartSession(e ceph.EntityName, id uint64) (uint64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if id == 0 {
@@ -47,13 +47,13 @@ func (k *monRoleKeys) StartSession(e cephmsgr.MonEntity, id uint64) (uint64, err
 	}
 	return id, nil
 }
-func (k *monRoleKeys) Entity(e cephmsgr.MonEntity) (cephmsgr.MonEntitySecrets, bool) {
+func (k *monRoleKeys) Entity(e ceph.EntityName) (cephmsgr.MonEntitySecrets, bool) {
 	if id, ok := k.ids[e.Type]; !ok || id != e.ID {
 		return cephmsgr.MonEntitySecrets{}, false
 	}
 	return cephmsgr.MonEntitySecrets{Secret: k.peerKey}, true
 }
-func (k *monRoleKeys) UsedPendingKey(cephmsgr.MonEntity) {}
+func (k *monRoleKeys) UsedPendingKey(ceph.EntityName) {}
 func (k *monRoleKeys) ServiceSecret(service uint32) (cephmsgr.MonServiceSecret, bool) {
 	s, ok := k.services[service]
 	return s, ok
@@ -62,11 +62,11 @@ func (k *monRoleKeys) ServiceSecretByID(service uint32, id uint64) (ceph.Key, bo
 	s, ok := k.services[service]
 	return s.Secret, ok && s.ID == id
 }
-func (k *monRoleKeys) Caps(e cephmsgr.MonEntity, service uint32) (bool, string, bool) {
+func (k *monRoleKeys) Caps(e ceph.EntityName, service uint32) (bool, string, bool) {
 	_, known := k.Entity(e)
 	return false, "allow *", known
 }
-func (k *monRoleKeys) Rotating(e cephmsgr.MonEntity) ([]cephmsgr.MonRotatingSecret, uint64, bool) {
+func (k *monRoleKeys) Rotating(e ceph.EntityName) ([]cephmsgr.MonRotatingSecret, uint64, bool) {
 	set, ok := k.rotating[e.Type]
 	if _, known := k.Entity(e); !known || !ok {
 		return nil, 0, false
@@ -335,9 +335,9 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	peerID := fmt.Sprintf("gomon%d", time.Now().UnixNano()%1_000_000)
 	peerKey, peerEncoded := monRoleKey(t, keyType)
 	keys := &monRoleKeys{peerKey: peerKey, nextID: 4100,
-		ids:      map[uint32]string{8: peerID, cephx.ServiceOSD: "7", cephx.ServiceMDS: peerID, cephx.ServiceMgr: peerID},
+		ids:      map[uint32]string{8: peerID, ceph.EntityTypeOSD: "7", ceph.EntityTypeMDS: peerID, ceph.EntityTypeMgr: peerID},
 		services: map[uint32]cephmsgr.MonServiceSecret{}, rotating: map[uint32][]cephmsgr.MonRotatingSecret{}}
-	for _, service := range []uint32{cephx.ServiceAuth, cephx.ServiceMon, cephx.ServiceOSD, cephx.ServiceMDS, cephx.ServiceMgr} {
+	for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMon, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMgr} {
 		secret, _ := monRoleKey(t, keyType)
 		keys.services[service] = cephmsgr.MonServiceSecret{ID: 1, Secret: secret, TTL: time.Hour}
 		// A daemon needs a rotating set of three whose middle secret has

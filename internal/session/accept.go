@@ -544,7 +544,7 @@ func (a *acceptor) authenticate(refused *bool) error {
 	}
 	secure := a.policy.Mode == SecureMode
 	switch {
-	case a.policy.MonKeys != nil && a.peer.PeerType == uint8(cephx.ServiceMon):
+	case a.policy.MonKeys != nil && a.peer.PeerType == uint8(ceph.EntityTypeMon):
 		a.verifier = cephx.NewMonPeerVerifier(a.policy.MonSecret, secure)
 	case a.policy.MonKeys != nil:
 		server := cephx.NewMonAuthServer(a.policy.MonKeys, secure, a.policy.InsecureReclaim)
@@ -773,7 +773,7 @@ func (a *acceptor) checkIdentity() error {
 		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", ErrPeerIdentity, p.Ticket.EntityType, p.PeerType)
 	}
 	switch p.PeerType {
-	case uint8(cephx.ServiceOSD):
+	case uint8(ceph.EntityTypeOSD):
 		id, err := strconv.ParseUint(p.Ticket.EntityID, 10, 32)
 		if err != nil || strconv.FormatUint(id, 10) != p.Ticket.EntityID {
 			return fmt.Errorf("%w: ticket osd.%s is not an OSD ID", ErrPeerIdentity, p.Ticket.EntityID)
@@ -782,7 +782,7 @@ func (a *acceptor) checkIdentity() error {
 			return fmt.Errorf("%w: ticket osd.%s, identification %d", ErrPeerIdentity, p.Ticket.EntityID, p.PeerID)
 		}
 		p.IdentityBound = id == p.PeerID
-	case entityClient, uint8(cephx.ServiceMgr):
+	case uint8(ceph.EntityTypeClient), uint8(ceph.EntityTypeMgr):
 		if p.PeerID != p.Ticket.GlobalID {
 			return fmt.Errorf("%w: ticket global ID %d, identification %d", ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
 		}
@@ -792,9 +792,6 @@ func (a *acceptor) checkIdentity() error {
 	}
 	return nil
 }
-
-// entityClient is CEPH_ENTITY_TYPE_CLIENT.
-const entityClient = 0x08
 
 // MgrOSDPeerFeatures is what a MGR acceptor advertises to an OSD peer in
 // SERVER_IDENT: the base Features, SERVER_LUMINOUS (21), which it requires,

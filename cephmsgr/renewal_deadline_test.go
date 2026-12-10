@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
@@ -73,7 +72,7 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 	for _, service := range []struct {
 		name string
 		id   uint32
-	}{{"AUTH", cephx.ServiceAuth}, {"MGR", cephx.ServiceMgr}} {
+	}{{"AUTH", ceph.EntityTypeAuth}, {"MGR", ceph.EntityTypeMgr}} {
 		t.Run(service.name, func(t *testing.T) {
 			started, release := make(chan struct{}), make(chan struct{})
 			var releaseOnce sync.Once
@@ -82,7 +81,7 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 				if n != 1 {
 					return
 				}
-				if service.id == cephx.ServiceAuth {
+				if service.id == ceph.EntityTypeAuth {
 					cfg.AuthTTL = 500 * time.Millisecond
 				} else {
 					cfg.MgrTTL = 500 * time.Millisecond
@@ -197,7 +196,7 @@ func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 	}
 	for {
 		c.core.Mu.Lock()
-		ready := c.core.Mon != old && c.core.MonReady && c.core.Auth.Tickets[cephx.ServiceAuth].RenewAfter.After(time.Now())
+		ready := c.core.Mon != old && c.core.MonReady && c.core.Auth.Tickets[ceph.EntityTypeAuth].RenewAfter.After(time.Now())
 		changed := c.core.Changed
 		c.core.Mu.Unlock()
 		if ready {
@@ -311,11 +310,11 @@ func TestAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
 			c.core.Mu.Lock()
 			auth, ready, changed := c.core.Auth, c.core.MonReady, c.core.Changed
 			c.core.Mu.Unlock()
-			if ready && auth.Tickets[cephx.ServiceAuth].Expires.After(attempt.at) {
+			if ready && auth.Tickets[ceph.EntityTypeAuth].Expires.After(attempt.at) {
 				// The bootstrap proof expired before this attempt began. A
 				// newer expiry therefore proves a successful renewal published.
 				now := time.Now()
-				for _, service := range []uint32{cephx.ServiceAuth, cephx.ServiceMgr} {
+				for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMgr} {
 					if now.Before(auth.Tickets[service].Expires) {
 						t.Fatal("test peer published a ticket before its expiration gate", attempt.number)
 					}

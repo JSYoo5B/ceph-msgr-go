@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"slices"
@@ -250,7 +251,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
 		if peer.Ticket.EntityID != "" {
-			refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
+			refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
 		}
 		a.record(refusal)
 		a.mu.Unlock()

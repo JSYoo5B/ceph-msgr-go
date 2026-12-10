@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
@@ -62,7 +61,7 @@ func mdsCheckSubmission(t *testing.T, m *MDSConnection, sent message.Message, re
 
 func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 	c, peers, ctx, dials := mdsTestClient(t, SecureMode)
-	if c.core.Auth.Services() != cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceMDS || c.options.EnableOSD || c.options.EnableMDSMaps || c.Snapshot().MDSTicket.Expires.IsZero() {
+	if c.core.Auth.Services() != ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeMDS || c.options.EnableOSD || c.options.EnableMDSMaps || c.Snapshot().MDSTicket.Expires.IsZero() {
 		t.Fatal("MDS opt-in copied unrelated services or lost ticket metadata")
 	}
 	target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
@@ -292,9 +291,9 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			// authentication/install path without sleeping or opening another MDS.
 			c.core.Mu.Lock()
 			expired := connect.CopyAuth(c.core.Auth)
-			ticket := expired.Tickets[cephx.ServiceMDS]
+			ticket := expired.Tickets[ceph.EntityTypeMDS]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
-			expired.Tickets[cephx.ServiceMDS] = ticket
+			expired.Tickets[ceph.EntityTypeMDS] = ticket
 			c.core.Auth = expired
 			c.core.Mu.Unlock()
 			if needed, _, _ := c.core.RenewalState(time.Now()); !needed {

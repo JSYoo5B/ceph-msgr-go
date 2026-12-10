@@ -57,7 +57,7 @@ const publicRequired = 1<<12 | 1<<59
 
 func (f *peerListenerFixture) dial(t *testing.T, c testOSDConfig) (*testOSD, error) {
 	t.Helper()
-	c.service, c.secretID, c.ringKey, c.target = cephx.ServiceOSD, 5, f.ring, f.address
+	c.service, c.secretID, c.ringKey, c.target = ceph.EntityTypeOSD, 5, f.ring, f.address
 	if c.required == 0 && f.listener.options.Messenger == OSDMessengerPublic {
 		c.required = publicRequired
 	}
@@ -99,7 +99,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 		t.Fatal(err)
 	}
 	id := server.Identity()
-	if id.Messenger != OSDMessengerPublic || id.PeerType != entityTypeClient || id.PeerID != 4100 || !id.IdentityBound ||
+	if id.Messenger != OSDMessengerPublic || id.PeerType != uint8(ceph.EntityTypeClient) || id.PeerID != 4100 || !id.IdentityBound ||
 		id.Entity != "client.test" || id.GlobalID != 4100 || id.SecretID != 5 || id.Caps.Text != "allow profile osd" ||
 		id.Target != f.address || id.Local != f.address.Endpoint || id.Generation == 0 {
 		t.Fatal("client identity", id)
@@ -118,7 +118,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	// MOSDMap front that would not decode leaves the session up.
 	client.send(t, 1, ceph.OSDMapMessage, []byte{9, 9, 9})
 	in, err := server.Next(bounded(t))
-	if err != nil || in.Peer != entityTypeClient || in.Type != ceph.OSDMapMessage || string(in.Front) != "\x09\x09\x09" || in.OSDMap != nil || in.Generation != id.Generation {
+	if err != nil || in.Peer != uint8(ceph.EntityTypeClient) || in.Type != ceph.OSDMapMessage || string(in.Front) != "\x09\x09\x09" || in.OSDMap != nil || in.Generation != id.Generation {
 		t.Fatal("raw delivery", in, err)
 	}
 	select {
@@ -135,7 +135,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := osd.Identity(); id.PeerType != entityOSD || id.PeerID != 7 || !id.IdentityBound || id.Entity != "osd.7" {
+	if id := osd.Identity(); id.PeerType != uint8(ceph.EntityTypeOSD) || id.PeerID != 7 || !id.IdentityBound || id.Entity != "osd.7" {
 		t.Fatal("OSD identity", id)
 	}
 
@@ -182,7 +182,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	// An authorizer sealed with another rotating secret is refused before
 	// any identity is known.
 	c := testOSDConfig{client: true, globalID: 4100, required: publicRequired}
-	c.service, c.secretID, c.ringKey, c.target = cephx.ServiceOSD, 5, acceptKey(0x44), public.address
+	c.service, c.secretID, c.ringKey, c.target = ceph.EntityTypeOSD, 5, acceptKey(0x44), public.address
 	if _, err := dialTestOSD(t, public.address.Endpoint.String(), c); err == nil {
 		t.Fatal("a foreign authorizer was admitted")
 	}

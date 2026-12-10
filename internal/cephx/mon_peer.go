@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"time"
 
@@ -53,13 +54,13 @@ type AuthorizerTicket struct {
 var ErrMonPeerSecret = errors.New("cephx: invalid MON-role authorizer secret")
 
 // MonName is the shared entity name every MON presents in its own tickets.
-var MonName = EntityName{Type: ServiceMon}
+var MonName = ceph.EntityName{Type: ceph.EntityTypeMon}
 
 // NewMonPeerAuthorizer builds the authorizer a MON presents to another MON:
 // a ticket for service MON sealed with monSecret under the all-ones secret
 // ID.
 func NewMonPeerAuthorizer(monSecret Key, ticket AuthorizerTicket) (*Authorizer, error) {
-	return newSelfAuthorizer(rand.Reader, time.Now(), ServiceMon, monSecret, allOnesSecretID, ticket)
+	return newSelfAuthorizer(rand.Reader, time.Now(), ceph.EntityTypeMon, monSecret, allOnesSecretID, ticket)
 }
 
 // NewMonMgrAuthorizer builds the authorizer a MON's MgrClient presents to a
@@ -69,7 +70,7 @@ func NewMonMgrAuthorizer(secretID uint64, mgrSecret Key, ticket AuthorizerTicket
 	if secretID == allOnesSecretID {
 		return nil, ErrMonPeerSecret
 	}
-	return newSelfAuthorizer(rand.Reader, time.Now(), ServiceMgr, mgrSecret, secretID, ticket)
+	return newSelfAuthorizer(rand.Reader, time.Now(), ceph.EntityTypeMgr, mgrSecret, secretID, ticket)
 }
 
 func newSelfAuthorizer(random io.Reader, now time.Time, service uint32, secret Key, secretID uint64, ticket AuthorizerTicket) (*Authorizer, error) {
@@ -118,7 +119,7 @@ type MonSecretLookup func() (Key, bool)
 // the all-ones secret ID, the ticket sealed with the consumer's mon. secret.
 // Any other secret ID is refused as unknown; nothing else is looked up.
 func NewMonPeerVerifier(monSecret MonSecretLookup, secure bool) *ServiceVerifier {
-	v := NewServiceVerifier(ServiceMon, func(uint64) (Key, bool) { return Key{}, false }, secure)
+	v := NewServiceVerifier(ceph.EntityTypeMon, func(uint64) (Key, bool) { return Key{}, false }, secure)
 	v.general = monSecret
 	return v
 }

@@ -231,7 +231,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 				return cephmsgr.ErrClosed
 			}
 		}
-		authorizer, err := auth.Authorizer(cephx.ServiceMgr)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
 		if errors.Is(err, cephx.ErrTicket) {
 			c.WakeMonitor()
 			select {

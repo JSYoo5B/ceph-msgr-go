@@ -52,7 +52,7 @@ type mdsPeer struct {
 }
 
 func (p *mdsPeer) receive(m message.Message) error {
-	out, err := decodeMDSControl(m, entityMGR, p.generation, 0, p.limit)
+	out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMgr), p.generation, 0, p.limit)
 	if err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 	if !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: a MGR address needs an endpoint")
 	}
-	authorizer, err := m.ticket().Authorizer(cephx.ServiceMgr)
+	authorizer, err := m.ticket().Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +151,7 @@ func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globa
 		return nil, err
 	}
 	self := m.role.identity(session.MDSMgrFeatures, session.MDSMgrRequiredFeatures)
-	transport, err := session.HandshakeDaemon(linked, conn, address, entityMGR, globalID, session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
+	transport, err := session.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, session.ServiceAuth{Authorizer: authorizer}, self, d.options.ConnectionMode.sessionMode(), d.options.MaxFrameSize, d.options.ConnectTimeout)
 	if err != nil {
 		return nil, err
 	}

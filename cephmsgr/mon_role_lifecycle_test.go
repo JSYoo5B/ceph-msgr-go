@@ -43,14 +43,14 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ManagerAddress, <-chan *sessio
 			return
 		}
 		tr, _, err := session.Accept(context.Background(), conn, session.AcceptPolicy{
-			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []ceph.Address{target},
+			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers: map[uint8]session.AcceptPeerFeatures{1: {Supported: session.MgrClientPeerFeatures, Required: session.RequiredFeatures | 1 | 1<<9}},
-			Mode:  session.SecureMode, Service: cephx.ServiceMgr,
+			Mode:  session.SecureMode, Service: ceph.EntityTypeMgr,
 			Keys:           func(id uint64) (cephx.Key, bool) { return cephx.FromKey(secret), id == 12 },
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
 			Authorize: func(context.Context, session.AcceptedPeer) error { return nil },
 			CheckIdentity: func(p session.AcceptedPeer) error {
-				if p.Ticket.EntityType != uint32(cephx.ServiceMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
+				if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
 					return session.ErrPeerIdentity
 				}
 				return nil

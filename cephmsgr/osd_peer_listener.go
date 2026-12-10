@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -198,7 +198,7 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 	switch options.Messenger {
 	case OSDMessengerPublic:
 		offer := session.AcceptPeerFeatures{Supported: session.OSDPublicFeatures, Required: session.RequiredFeatures}
-		peers = map[uint8]session.AcceptPeerFeatures{entityTypeClient: offer, entityOSD: offer}
+		peers = map[uint8]session.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
 	case OSDMessengerCluster:
 		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use OSDDaemon.Cluster"))
 	default:
@@ -223,9 +223,9 @@ func (o *OSDDaemon) ListenPeers(options OSDPeerListenerOptions) (*OSDPeerListene
 		daemon: o, limits: limits, listener: options.Listener, what: options.Messenger.String(),
 		public: true,
 		policy: session.AcceptPolicy{
-			Self: entityOSD, ServerID: uint64(o.id), Addresses: options.Addresses,
+			Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: options.Addresses,
 			Peers: peers, Mode: mode,
-			Service: cephx.ServiceOSD, Keys: o.rotatingKey,
+			Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
 			GlobalSeq: d.nextGlobalSeq, ReportOSDIdentity: true,
 		},
@@ -255,7 +255,7 @@ func (l *OSDPeerListener) identity(peer session.AcceptedPeer, local, remote neti
 	return OSDPeerIdentity{
 		Messenger: l.options.Messenger, Generation: peer.ServerGlobalSeq,
 		PeerType: peer.PeerType, PeerID: peer.PeerID, IdentityBound: peer.IdentityBound,
-		Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID, SecretID: t.SecretID,
+		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,

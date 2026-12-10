@@ -177,7 +177,7 @@ func authenticationPlaintextPayload(field string, tag transport.Tag, payload []b
 		if err := p.Done(); err != nil {
 			return nil, err
 		}
-		if count != 1 || service != cephx.ServiceAuth || encrypted {
+		if count != 1 || service != ceph.EntityTypeAuth || encrypted {
 			return nil, errors.New("unexpected synthetic MON ticket structure")
 		}
 		plain, err := cephx.FromKey(key).Open(4, ciphertext)

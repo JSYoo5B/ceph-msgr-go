@@ -94,14 +94,7 @@ func decodeEntityInst(d *wire.Decoder) EntityInst {
 	return EntityInst{Type: d.U8(), Num: d.U64(), Address: ceph.DecodeAddress(d)}
 }
 
-// EntityName is a CephX EntityName as messages encode it: u32 type and the
-// ID string.
-type EntityName struct {
-	Type uint32
-	ID   string
-}
-
-func compareEntityName(a, b EntityName) int {
+func compareEntityName(a, b ceph.EntityName) int {
 	return cmp.Or(cmp.Compare(a.Type, b.Type), strings.Compare(a.ID, b.ID))
 }
 
@@ -534,7 +527,7 @@ type MonForward struct {
 	Caps             string
 	Message          MonNestedMessage
 	ConFeatures      uint64
-	Entity           EntityName
+	Entity           ceph.EntityName
 }
 
 // EncodeMonForward builds MForward 4/4; the pinned encoder writes it only
@@ -573,7 +566,7 @@ func DecodeMonForward(m message.Message, limit uint32) (f MonForward, err error)
 	codec.End(d, v, 4, p)
 	f.Message = decodeNested(d)
 	f.ConFeatures = d.U64()
-	f.Entity = EntityName{Type: d.U32(), ID: d.String()}
+	f.Entity = ceph.EntityName{Type: d.U32(), ID: d.String()}
 	return f, codec.MonDone(d)
 }
 
@@ -798,12 +791,12 @@ type CryptoKey struct {
 
 // MonUsedPendingKey is one MMonUsedPendingKeys entry.
 type MonUsedPendingKey struct {
-	Entity EntityName
+	Entity ceph.EntityName
 	Key    CryptoKey
 }
 
 // MonUsedPendingKeys is MMonUsedPendingKeys 1/1: entities that
-// authenticated with their pending key, in ascending EntityName order. It
+// authenticated with their pending key, in ascending ceph.EntityName order. It
 // carries secrets; the library never logs them.
 type MonUsedPendingKeys struct {
 	PaxosVersion uint64
@@ -842,7 +835,7 @@ func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u MonUsedPending
 	u.PaxosVersion = codec.DecodePaxos(d)
 	n := d.Count(4+4+2+8+2, codec.MaxMonEntries)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		k := MonUsedPendingKey{Entity: EntityName{Type: d.U32(), ID: d.String()}}
+		k := MonUsedPendingKey{Entity: ceph.EntityName{Type: d.U32(), ID: d.String()}}
 		k.Key.Type = d.U16()
 		k.Key.Created = codec.DecodeUTime(d)
 		k.Key.Secret = d.Raw(uint32(d.U16()))

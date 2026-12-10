@@ -440,7 +440,7 @@ func EncodeMonLog(b LogBatch, limit uint32) (message.Message, error) {
 // MonGetConfig is a received MGetConfig 1/1: the entity, host and device
 // class the sender asks configuration for.
 type MonGetConfig struct {
-	Entity      EntityName
+	Entity      ceph.EntityName
 	Host        string
 	DeviceClass string
 }
@@ -452,7 +452,7 @@ func DecodeMonGetConfig(m message.Message, limit uint32) (g MonGetConfig, err er
 	if err != nil {
 		return g, err
 	}
-	g.Entity = EntityName{Type: d.U32(), ID: d.String()}
+	g.Entity = ceph.EntityName{Type: d.U32(), ID: d.String()}
 	g.Host, g.DeviceClass = d.String(), d.String()
 	return g, codec.MonDone(d)
 }

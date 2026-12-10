@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"reflect"
 	"testing"
@@ -98,9 +99,9 @@ func FuzzAuthenticationPlaintextPublication(f *testing.F) {
 		var output []byte
 		var err error
 		if mode < 4 {
-			service := ServiceAuth
+			service := ceph.EntityTypeAuth
 			if mode&1 != 0 {
-				service = ServiceMgr
+				service = ceph.EntityTypeMgr
 			}
 			body, blob := plaintextTestKeyPayload(key), plaintextTestBlob()
 			if mode < 2 {
@@ -119,16 +120,16 @@ func FuzzAuthenticationPlaintextPublication(f *testing.F) {
 					t.Fatal("failed plaintext authentication published credentials or client state")
 				}
 			} else {
-				auth, exists := c.Tickets[ServiceAuth]
+				auth, exists := c.Tickets[ceph.EntityTypeAuth]
 				if !exists || !reflect.DeepEqual(auth.Key, session) || c.GlobalID != 99 || session.Type() == 0 || !bytes.Equal(output, connectionSecret) || c.Name != before.Name || !reflect.DeepEqual(c.Key, before.Key) {
 					t.Fatal("successful plaintext authentication lost its identity or complete secret")
 				}
 			}
 		} else {
-			a := &Authorizer{ticket: c.Tickets[ServiceMgr], base: []byte{1, 2, 3}, nonce: 123}
+			a := &Authorizer{ticket: c.Tickets[ceph.EntityTypeMgr], base: []byte{1, 2, 3}, nonce: 123}
 			beforeAuthorizer := *a
 			beforeAuthorizer.base = append([]byte(nil), a.base...)
-			beforeAuthorizer.ticket = before.Tickets[ServiceMgr]
+			beforeAuthorizer.ticket = before.Tickets[ceph.EntityTypeMgr]
 			usage := uint32(0x11)
 			if mode == 5 {
 				usage = 0x12
@@ -158,9 +159,9 @@ func FuzzAuthenticationPlaintextPublication(f *testing.F) {
 				t.Fatal("full independent plaintext control was rejected", err)
 			}
 			if mode < 4 {
-				service := ServiceAuth
+				service := ceph.EntityTypeAuth
 				if mode&1 != 0 {
-					service = ServiceMgr
+					service = ceph.EntityTypeMgr
 				}
 				ticket, exists := c.Tickets[service]
 				if !exists || ticket.SecretID != 7 || ticket.Key.Type() != key.Type() || !bytes.Equal(ticket.Blob, []byte("opaque")) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"testing"
 	"time"
@@ -90,7 +91,7 @@ func testAuthReply(t testing.TB, key, auth, mgr Key, old *Ticket) []byte {
 	e := wire.Encoder{}
 	e.U16(0x100)
 	e.U32(0)
-	e.Raw(testTickets(t, key, auth, ServiceAuth, old))
+	e.Raw(testTickets(t, key, auth, ceph.EntityTypeAuth, old))
 	secret := wire.Encoder{}
 	secret.Bytes(bytes.Repeat([]byte{0x17}, 40))
 	enc, err := auth.Seal(3, secret.Data)
@@ -100,7 +101,7 @@ func testAuthReply(t testing.TB, key, auth, mgr Key, old *Ticket) []byte {
 	container := wire.Encoder{}
 	container.Bytes(enc)
 	e.Bytes(container.Data)
-	e.Bytes(testTickets(t, auth, mgr, ServiceMgr, nil))
+	e.Bytes(testTickets(t, auth, mgr, ceph.EntityTypeMgr, nil))
 	return e.Data
 }
 
@@ -126,7 +127,7 @@ func FuzzAuthenticationPublication(f *testing.F) {
 			t.Fatal(err)
 		}
 		c.GlobalID = 42
-		for _, service := range []uint32{ServiceAuth, ServiceMgr} {
+		for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMgr} {
 			c.Tickets[service] = Ticket{Key: key, SecretID: 3, Blob: []byte("previous proof"), Expires: time.Now().Add(time.Minute)}
 		}
 		before := make(map[uint32]Ticket, len(c.Tickets))
@@ -152,21 +153,21 @@ func TestTicketRenewalAndAtomicFailure(t *testing.T) {
 	if err != nil || session.Type() != AES256K || len(secret) != 40 {
 		t.Fatal(err)
 	}
-	if c.GlobalID != 42 || !c.Tickets[ServiceMgr].Expires.After(time.Now()) {
+	if c.GlobalID != 42 || !c.Tickets[ceph.EntityTypeMgr].Expires.After(time.Now()) {
 		t.Fatal("ticket state")
 	}
-	old := c.Tickets[ServiceAuth]
+	old := c.Tickets[ceph.EntityTypeAuth]
 	next := Key{kind: AES256K, secret: bytes.Repeat([]byte{0x41}, 32)}
 	renew := testAuthReply(t, key, next, mgr, &old)
 	if _, _, err := c.Finish(42, renew, true); err != nil {
 		t.Fatal("renewal", err)
 	}
-	previous := c.Tickets[ServiceAuth].Key.Signature(nil)
+	previous := c.Tickets[ceph.EntityTypeAuth].Key.Signature(nil)
 	renew[len(renew)-1] ^= 1
 	if _, _, err := c.Finish(99, renew, true); err == nil {
 		t.Fatal("damaged renewal accepted")
 	}
-	if c.GlobalID != 42 || !bytes.Equal(previous, c.Tickets[ServiceAuth].Key.Signature(nil)) {
+	if c.GlobalID != 42 || !bytes.Equal(previous, c.Tickets[ceph.EntityTypeAuth].Key.Signature(nil)) {
 		t.Fatal("partial ticket update")
 	}
 }
@@ -175,8 +176,8 @@ func TestAuthorizerChallengeAndReply(t *testing.T) {
 	k := rfcKey(t)
 	c, _ := NewClient("client.admin", k, 0)
 	c.GlobalID = 42
-	c.Tickets[ServiceMgr] = Ticket{Key: k, Blob: []byte("opaque"), Expires: time.Now().Add(time.Minute)}
-	a, err := c.Authorizer(ServiceMgr)
+	c.Tickets[ceph.EntityTypeMgr] = Ticket{Key: k, Blob: []byte("opaque"), Expires: time.Now().Add(time.Minute)}
+	a, err := c.Authorizer(ceph.EntityTypeMgr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,8 +229,8 @@ func TestAuthorizerChallengeAndReply(t *testing.T) {
 			t.Fatal("bad nonce accepted")
 		}
 	}
-	c.Tickets[ServiceMgr] = Ticket{Key: k, Expires: time.Now().Add(-time.Second)}
-	if _, err := c.Authorizer(ServiceMgr); !errors.Is(err, ErrTicket) {
+	c.Tickets[ceph.EntityTypeMgr] = Ticket{Key: k, Expires: time.Now().Add(-time.Second)}
+	if _, err := c.Authorizer(ceph.EntityTypeMgr); !errors.Is(err, ErrTicket) {
 		t.Fatal("expired ticket accepted")
 	}
 }

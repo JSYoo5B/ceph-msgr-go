@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -288,7 +287,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*session.Link]*OSDClusterPeer), reserved: make(map[ceph.Address]int)}
 	addresses := options.Addresses
 	lossless, err := session.NewLossless(session.LosslessConfig{
-		Self: entityOSD, PeerType: entityOSD, Name: uint64(o.id), Addresses: addresses,
+		Self: uint8(ceph.EntityTypeOSD), PeerType: uint8(ceph.EntityTypeOSD), Name: uint64(o.id), Addresses: addresses,
 		Supported: session.OSDClusterFeatures, Required: session.OSDClusterRequiredFeatures, Mode: mode,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: o.clusterAuthenticator, Dial: c.dialAddress,
@@ -303,9 +302,9 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	c.lossless = lossless
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.policy = session.AcceptPolicy{
-		Self: entityOSD, ServerID: uint64(o.id), Addresses: addresses,
-		Peers: map[uint8]session.AcceptPeerFeatures{entityOSD: {Supported: session.OSDClusterFeatures, Required: session.OSDClusterRequiredFeatures}},
-		Mode:  mode, Service: cephx.ServiceOSD, Keys: o.rotatingKey,
+		Self: uint8(ceph.EntityTypeOSD), ServerID: uint64(o.id), Addresses: addresses,
+		Peers: map[uint8]session.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: session.OSDClusterFeatures, Required: session.OSDClusterRequiredFeatures}},
+		Mode:  mode, Service: ceph.EntityTypeOSD, Keys: o.rotatingKey,
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, ReportOSDIdentity: true, Lossless: lossless,
 	}
@@ -318,7 +317,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 }
 
 func (o *OSDDaemon) clusterAuthenticator() (session.Authenticator, error) {
-	a, err := o.ticket().Authorizer(cephx.ServiceOSD)
+	a, err := o.ticket().Authorizer(ceph.EntityTypeOSD)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +421,7 @@ func (c *OSDCluster) acceptedIdentity(peer session.AcceptedPeer, remote netip.Ad
 	t := peer.Ticket
 	return OSDClusterIdentity{
 		PeerID: peer.PeerID, IdentityBound: peer.IdentityBound,
-		Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
+		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
 		Caps:      MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
 		ConnectionMode: c.options.ConnectionMode, Remote: remote,
@@ -438,9 +437,9 @@ func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
 	}
 	if !id.Dialed {
 		t := id.Ticket
-		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires = entityName(t.EntityType, t.EntityID), t.GlobalID, t.SecretID, t.Expires
+		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires = ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), t.GlobalID, t.SecretID, t.Expires
 		out.Caps = MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
-		out.IdentityBound = t.EntityType == entityOSD && id.PeerID <= 1<<31-1 && t.EntityID == strconv.FormatUint(id.PeerID, 10)
+		out.IdentityBound = t.EntityType == ceph.EntityTypeOSD && id.PeerID <= 1<<31-1 && t.EntityID == strconv.FormatUint(id.PeerID, 10)
 	}
 	return out
 }
@@ -553,7 +552,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
 		if peer.Ticket.EntityID != "" {
-			refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
+			refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
 		}
 		c.record(refusal)
 		return

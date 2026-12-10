@@ -3,6 +3,7 @@ package cephx
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func TestMonPeerAuthorizerVerifiesOnlyAgainstMonSecret(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ticket.EntityType != ServiceMon || ticket.EntityID != "" || ticket.GlobalID != 0 || ticket.SecretID != ^uint64(0) || ticket.Caps != "allow *" || ticket.AllowAll {
+		if ticket.EntityType != ceph.EntityTypeMon || ticket.EntityID != "" || ticket.GlobalID != 0 || ticket.SecretID != ^uint64(0) || ticket.Caps != "allow *" || ticket.AllowAll {
 			t.Fatalf("ticket %+v", ticket)
 		}
 		if !ticket.Expires.After(ticket.Created) {
@@ -87,7 +88,7 @@ func TestMonPeerAuthorizerVerifiesOnlyAgainstMonSecret(t *testing.T) {
 		// Every other service keeps refusing the all-ones ID, also with a
 		// lookup that would answer any ID.
 		any := func(uint64) (Key, bool) { return mon, true }
-		for _, service := range []uint32{ServiceMgr, ServiceOSD, ServiceMDS} {
+		for _, service := range []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS} {
 			v := NewServiceVerifier(service, any, true)
 			first, _ := a.Payload(nil)
 			if _, _, err := v.Verify(first); !errors.As(err, &refusal) || (refusal.Reason != RefusedService && refusal.Reason != RefusedGeneralSecret) {
@@ -114,11 +115,11 @@ func TestMonMgrAuthorizerVerifiesAgainstRotatingSecret(t *testing.T) {
 	}
 	lookup := func(id uint64) (Key, bool) { return secret, id == 41 }
 	for _, secure := range []bool{true, false} {
-		ticket, err := runVerifier(t, a, NewServiceVerifier(ServiceMgr, lookup, secure))
+		ticket, err := runVerifier(t, a, NewServiceVerifier(ceph.EntityTypeMgr, lookup, secure))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ticket.EntityType != ServiceMon || ticket.EntityID != "" || ticket.GlobalID != 0 || ticket.SecretID != 41 || ticket.Caps != "allow profile mon" {
+		if ticket.EntityType != ceph.EntityTypeMon || ticket.EntityID != "" || ticket.GlobalID != 0 || ticket.SecretID != 41 || ticket.Caps != "allow profile mon" {
 			t.Fatalf("ticket %+v", ticket)
 		}
 	}
@@ -132,18 +133,18 @@ func TestMonMgrAuthorizerVerifiesAgainstRotatingSecret(t *testing.T) {
 
 // testKeyServer is a consumer KeyServer with fixed state.
 type testKeyServer struct {
-	entities  map[EntityName]MonEntitySecrets
-	caps      map[EntityName]map[uint32]string
+	entities  map[ceph.EntityName]MonEntitySecrets
+	caps      map[ceph.EntityName]map[uint32]string
 	services  map[uint32]MonServiceSecret
 	old       map[uint32]map[uint64]Key
 	rotating  map[uint32]RotatingSecrets
 	nextID    uint64
 	busy      bool
-	pending   []EntityName
+	pending   []ceph.EntityName
 	sessionID []uint64
 }
 
-func (k *testKeyServer) StartSession(entity EntityName, id uint64) (uint64, error) {
+func (k *testKeyServer) StartSession(entity ceph.EntityName, id uint64) (uint64, error) {
 	if k.busy {
 		return 0, ErrMonAuthBusy
 	}
@@ -154,11 +155,11 @@ func (k *testKeyServer) StartSession(entity EntityName, id uint64) (uint64, erro
 	k.sessionID = append(k.sessionID, id)
 	return id, nil
 }
-func (k *testKeyServer) Entity(e EntityName) (MonEntitySecrets, bool) {
+func (k *testKeyServer) Entity(e ceph.EntityName) (MonEntitySecrets, bool) {
 	s, ok := k.entities[e]
 	return s, ok
 }
-func (k *testKeyServer) UsedPendingKey(e EntityName) { k.pending = append(k.pending, e) }
+func (k *testKeyServer) UsedPendingKey(e ceph.EntityName) { k.pending = append(k.pending, e) }
 func (k *testKeyServer) ServiceSecret(service uint32) (MonServiceSecret, bool) {
 	s, ok := k.services[service]
 	return s, ok
@@ -170,30 +171,30 @@ func (k *testKeyServer) ServiceSecretByID(service uint32, id uint64) (Key, bool)
 	key, ok := k.old[service][id]
 	return key, ok
 }
-func (k *testKeyServer) Caps(e EntityName, service uint32) (bool, string, bool) {
+func (k *testKeyServer) Caps(e ceph.EntityName, service uint32) (bool, string, bool) {
 	c, ok := k.caps[e]
 	if !ok {
 		return false, "", false
 	}
 	return false, c[service], true
 }
-func (k *testKeyServer) Rotating(e EntityName) (RotatingSecrets, bool) {
+func (k *testKeyServer) Rotating(e ceph.EntityName) (RotatingSecrets, bool) {
 	s, ok := k.rotating[e.Type]
 	return s, ok
 }
 
 func newTestKeyServer(t *testing.T, kind uint16) (*testKeyServer, Key) {
 	entity := testKey(t, kind, 0x11)
-	name := EntityName{Type: entityClient, ID: "admin"}
+	name := ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}
 	return &testKeyServer{
-		entities: map[EntityName]MonEntitySecrets{name: {Secret: entity}},
-		caps:     map[EntityName]map[uint32]string{name: {ServiceMon: "allow *", ServiceMgr: "allow *", ServiceOSD: "allow rw"}},
+		entities: map[ceph.EntityName]MonEntitySecrets{name: {Secret: entity}},
+		caps:     map[ceph.EntityName]map[uint32]string{name: {ceph.EntityTypeMon: "allow *", ceph.EntityTypeMgr: "allow *", ceph.EntityTypeOSD: "allow rw"}},
 		services: map[uint32]MonServiceSecret{
-			ServiceAuth: {ID: 5, Secret: testKey(t, kind, 0x21), TTL: time.Hour},
-			ServiceMgr:  {ID: 9, Secret: testKey(t, AES, 0x22), TTL: time.Hour},
-			ServiceOSD:  {ID: 2, Secret: testKey(t, kind, 0x23), TTL: time.Hour},
+			ceph.EntityTypeAuth: {ID: 5, Secret: testKey(t, kind, 0x21), TTL: time.Hour},
+			ceph.EntityTypeMgr:  {ID: 9, Secret: testKey(t, AES, 0x22), TTL: time.Hour},
+			ceph.EntityTypeOSD:  {ID: 2, Secret: testKey(t, kind, 0x23), TTL: time.Hour},
 		},
-		rotating: map[uint32]RotatingSecrets{entityClient: {Keys: []RotatingKey{{ID: 1, Key: testKey(t, kind, 0x31), Expires: time.Unix(1800000000, 0)}}, MaxVersion: 1}},
+		rotating: map[uint32]RotatingSecrets{ceph.EntityTypeClient: {Keys: []RotatingKey{{ID: 1, Key: testKey(t, kind, 0x31), Expires: time.Unix(1800000000, 0)}}, MaxVersion: 1}},
 	}, entity
 }
 
@@ -226,7 +227,7 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 	for _, kind := range []uint16{AES, AES256K} {
 		for _, secure := range []bool{true, false} {
 			keys, entity := newTestKeyServer(t, kind)
-			c, err := NewClient("client.admin", entity, ServiceAuth|ServiceMgr|ServiceOSD)
+			c, err := NewClient("client.admin", entity, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -236,7 +237,7 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 				t.Fatalf("kind %d secure %v: %v", kind, secure, err)
 			}
 			ticket, _ := s.Ticket()
-			if ticket.EntityType != entityClient || ticket.EntityID != "admin" || ticket.GlobalID != 1 || ticket.Caps != "allow *" || ticket.SecretID != 5 {
+			if ticket.EntityType != ceph.EntityTypeClient || ticket.EntityID != "admin" || ticket.GlobalID != 1 || ticket.Caps != "allow *" || ticket.SecretID != 5 {
 				t.Fatalf("ticket %+v", ticket)
 			}
 			if s.GlobalIDStatus() != GlobalIDNewOK {
@@ -248,19 +249,19 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 			if !bytes.Equal(sessionKey.secret, s.SessionKey().secret) {
 				t.Fatal("session keys differ")
 			}
-			for _, service := range []uint32{ServiceAuth, ServiceMgr, ServiceOSD} {
+			for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMgr, ceph.EntityTypeOSD} {
 				if _, ok := c.Tickets[service]; !ok {
 					t.Fatalf("no ticket for service %d", service)
 				}
 			}
 			// The issued MGR ticket opens at a MGR verifier with the
 			// entity's MGR caps and the issued global ID.
-			mgr := keys.services[ServiceMgr]
-			a, err := c.Authorizer(ServiceMgr)
+			mgr := keys.services[ceph.EntityTypeMgr]
+			a, err := c.Authorizer(ceph.EntityTypeMgr)
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer, err := runVerifier(t, a, NewServiceVerifier(ServiceMgr, func(id uint64) (Key, bool) { return mgr.Secret, id == mgr.ID }, true))
+			peer, err := runVerifier(t, a, NewServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (Key, bool) { return mgr.Secret, id == mgr.ID }, true))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -292,7 +293,7 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 				t.Fatalf("rotating %+v %v", set, err)
 			}
 			// A principal session key request with the AUTH ticket.
-			result, status = s.Handle(principalRequest(t, c, ServiceOSD))
+			result, status = s.Handle(principalRequest(t, c, ceph.EntityTypeOSD))
 			if status != 0 {
 				t.Fatalf("principal status %d: %s", status, s.LastRefusal())
 			}
@@ -300,8 +301,8 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 			if d.U16() != requestPrincipalKey || d.U32() != 0 {
 				t.Fatal("principal header")
 			}
-			tickets, err := parseReplies(d, c.Tickets[ServiceAuth].Key, nil, time.Now())
-			if err != nil || d.Done() != nil || len(tickets) != 1 || tickets[ServiceOSD].SecretID != 2 {
+			tickets, err := parseReplies(d, c.Tickets[ceph.EntityTypeAuth].Key, nil, time.Now())
+			if err != nil || d.Done() != nil || len(tickets) != 1 || tickets[ceph.EntityTypeOSD].SecretID != 2 {
 				t.Fatalf("principal reply %v %v", tickets, err)
 			}
 		}
@@ -313,12 +314,12 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 // a challenge, then CephXServiceTicketRequest.
 func principalRequest(t *testing.T, c *Client, keys uint32) []byte {
 	t.Helper()
-	auth := c.Tickets[ServiceAuth]
+	auth := c.Tickets[ceph.EntityTypeAuth]
 	a := &Authorizer{ticket: auth, nonce: 77}
 	base := wire.Encoder{}
 	base.U8(1)
 	base.U64(c.GlobalID)
-	base.U32(ServiceAuth)
+	base.U32(ceph.EntityTypeAuth)
 	auth.encode(&base)
 	a.base = base.Data
 	payload, err := a.Payload(nil)
@@ -370,13 +371,13 @@ func TestMonAuthServerRefusals(t *testing.T) {
 	}
 	// Missing MON caps.
 	saved := keys.caps
-	keys.caps = map[EntityName]map[uint32]string{{Type: entityClient, ID: "admin"}: {ServiceMgr: "allow *"}}
+	keys.caps = map[ceph.EntityName]map[uint32]string{{Type: ceph.EntityTypeClient, ID: "admin"}: {ceph.EntityTypeMgr: "allow *"}}
 	if _, _, err := monHandshake(t, c, NewMonAuthServer(keys, true, false), true); code(err) != CodeEACCES {
 		t.Fatal("empty MON caps accepted")
 	}
 	keys.caps = saved
 	// The pending key is accepted and reported.
-	pendingName := EntityName{Type: entityClient, ID: "admin"}
+	pendingName := ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}
 	keys.entities[pendingName] = MonEntitySecrets{Secret: testKey(t, AES256K, 0x41), Pending: entity}
 	fresh, _ := NewClient("client.admin", entity, 0)
 	if _, _, err := monHandshake(t, fresh, NewMonAuthServer(keys, true, false), true); err != nil || len(keys.pending) != 1 {

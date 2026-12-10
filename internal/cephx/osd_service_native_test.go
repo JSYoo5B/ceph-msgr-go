@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
@@ -89,7 +90,7 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 		lookup := func(id uint64) (Key, bool) { return service, id == 7 }
 		for mode, m := range map[string]nativeExchangeMode{"secure": e.Secure, "crc": e.CRC} {
 			secure := mode == "secure"
-			v := NewServiceVerifier(ServiceOSD, lookup, secure)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, secure)
 			// The verifier draws the challenge, the challenge's aes256k
 			// confounder, the connection secret and the reply's confounder.
 			var confounder []byte
@@ -131,7 +132,7 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 				}
 			}
 			ticket, _ := v.Ticket()
-			if ticket.EntityType != ServiceOSD || ticket.EntityID != "3" || ticket.GlobalID != 4242 || ticket.SecretID != 7 || ticket.Caps != "allow profile osd" {
+			if ticket.EntityType != ceph.EntityTypeOSD || ticket.EntityID != "3" || ticket.GlobalID != 4242 || ticket.SecretID != 7 || ticket.Caps != "allow profile osd" {
 				t.Fatalf("%s %s: ticket %+v", name, mode, ticket)
 			}
 			if !bytes.Equal(v.ConnectionSecret(), nativeHex(t, m.ConnectionSecret)) {
@@ -160,13 +161,13 @@ func TestOSDServiceVerifierRefusalsAndAdmissionsFollowNative(t *testing.T) {
 			t.Fatal(name, "native case set")
 		}
 		for c, r := range e.Refusals {
-			v := NewServiceVerifier(ServiceOSD, lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, true)
 			if _, _, err := v.Verify(nativeHex(t, r.Authorizer)); refusalOf(t, err) != refused[c] {
 				t.Errorf("%s %s: %v", name, c, err)
 			}
 		}
 		for c, a := range e.Admitted {
-			v := NewServiceVerifier(ServiceOSD, lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, true)
 			_, done, err := v.Verify(nativeHex(t, a.Authorizer))
 			switch c {
 			case "expired", "empty_caps":

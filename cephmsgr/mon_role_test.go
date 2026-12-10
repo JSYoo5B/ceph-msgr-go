@@ -51,7 +51,7 @@ type fixedKeyServer struct {
 	nextID uint64
 }
 
-func (k *fixedKeyServer) StartSession(e MonEntity, id uint64) (uint64, error) {
+func (k *fixedKeyServer) StartSession(e ceph.EntityName, id uint64) (uint64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if id == 0 {
@@ -60,18 +60,18 @@ func (k *fixedKeyServer) StartSession(e MonEntity, id uint64) (uint64, error) {
 	}
 	return id, nil
 }
-func (k *fixedKeyServer) Entity(e MonEntity) (MonEntitySecrets, bool) {
-	if e != (MonEntity{EntityTypeClient, "admin"}) {
+func (k *fixedKeyServer) Entity(e ceph.EntityName) (MonEntitySecrets, bool) {
+	if e != (ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}) {
 		return MonEntitySecrets{}, false
 	}
 	return MonEntitySecrets{Secret: k.admin}, true
 }
-func (k *fixedKeyServer) UsedPendingKey(MonEntity) {}
+func (k *fixedKeyServer) UsedPendingKey(ceph.EntityName) {}
 func (k *fixedKeyServer) ServiceSecret(service uint32) (MonServiceSecret, bool) {
 	switch service {
-	case EntityTypeAuth:
+	case ceph.EntityTypeAuth:
 		return k.auth, true
-	case EntityTypeMon:
+	case ceph.EntityTypeMon:
 		return k.mon, true
 	}
 	return MonServiceSecret{}, false
@@ -80,10 +80,10 @@ func (k *fixedKeyServer) ServiceSecretByID(service uint32, id uint64) (ceph.Key,
 	s, ok := k.ServiceSecret(service)
 	return s.Secret, ok && s.ID == id
 }
-func (k *fixedKeyServer) Caps(e MonEntity, service uint32) (bool, string, bool) {
-	return false, "allow *", e.Type == EntityTypeClient && service == EntityTypeMon
+func (k *fixedKeyServer) Caps(e ceph.EntityName, service uint32) (bool, string, bool) {
+	return false, "allow *", e.Type == ceph.EntityTypeClient && service == ceph.EntityTypeMon
 }
-func (k *fixedKeyServer) Rotating(MonEntity) ([]MonRotatingSecret, uint64, bool) {
+func (k *fixedKeyServer) Rotating(ceph.EntityName) ([]MonRotatingSecret, uint64, bool) {
 	return nil, 0, false
 }
 
@@ -280,14 +280,14 @@ func TestMonCheckIdentity(t *testing.T) {
 		peer session.AcceptedPeer
 		want error
 	}{
-		{peer(1, cephx.ServiceMon, "", 0), nil},
-		{peer(1, cephx.ServiceMon, "", 7), session.ErrPeerIdentity},
-		{peer(1, entityTypeClient, "admin", 7), session.ErrPeerIdentity},
-		{peer(entityTypeClient, entityTypeClient, "admin", 7), nil},
-		{peer(entityTypeClient, cephx.ServiceOSD, "0", 7), nil},
-		{peer(uint8(cephx.ServiceOSD), cephx.ServiceOSD, "0", 7), nil},
-		{peer(uint8(cephx.ServiceMDS), cephx.ServiceMDS, "a", 7), nil},
-		{peer(uint8(cephx.ServiceMgr), entityTypeClient, "admin", 7), nil},
+		{peer(1, ceph.EntityTypeMon, "", 0), nil},
+		{peer(1, ceph.EntityTypeMon, "", 7), session.ErrPeerIdentity},
+		{peer(1, ceph.EntityTypeClient, "admin", 7), session.ErrPeerIdentity},
+		{peer(uint8(ceph.EntityTypeClient), ceph.EntityTypeClient, "admin", 7), nil},
+		{peer(uint8(ceph.EntityTypeClient), ceph.EntityTypeOSD, "0", 7), nil},
+		{peer(uint8(ceph.EntityTypeOSD), ceph.EntityTypeOSD, "0", 7), nil},
+		{peer(uint8(ceph.EntityTypeMDS), ceph.EntityTypeMDS, "a", 7), nil},
+		{peer(uint8(ceph.EntityTypeMgr), ceph.EntityTypeClient, "admin", 7), nil},
 	} {
 		if err := monCheckIdentity(c.peer); !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
 			t.Errorf("%+v: %v, want %v", c.peer.Ticket, err, c.want)

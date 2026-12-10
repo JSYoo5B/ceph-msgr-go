@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"reflect"
 	"testing"
@@ -33,7 +34,7 @@ func authReplyWithConnection(t *testing.T, key, auth Key, old *Ticket, connectio
 	t.Helper()
 	p := binary.LittleEndian.AppendUint16(nil, 0x100)
 	p = binary.LittleEndian.AppendUint32(p, 0)
-	p = append(p, testTickets(t, key, auth, ServiceAuth, old)...)
+	p = append(p, testTickets(t, key, auth, ceph.EntityTypeAuth, old)...)
 	p = plaintextTestBytes(p, connection)
 	return plaintextTestBytes(p, extra)
 }
@@ -74,7 +75,7 @@ func TestMONConnectionSecretModeRequirements(t *testing.T) {
 					t.Run(control.name+"/"+mode, func(t *testing.T) {
 						c := plaintextTestClient(t, key)
 						before := plaintextFuzzSnapshot(c)
-						extra := testTickets(t, auth, key, ServiceMgr, nil)
+						extra := testTickets(t, auth, key, ceph.EntityTypeMgr, nil)
 						p := authReplyWithConnection(t, key, auth, nil, control.connection, extra)
 						session, secret, err := c.Finish(99, p, requireSecret)
 						valid, want := control.valid, control.want
@@ -85,7 +86,7 @@ func TestMONConnectionSecretModeRequirements(t *testing.T) {
 							}
 						}
 						if valid {
-							if err != nil || !reflect.DeepEqual(session, auth) || !bytes.Equal(secret, control.secret) || c.GlobalID != 99 || !reflect.DeepEqual(c.Tickets[ServiceMgr].Key, key) || c.Tickets[ServiceMgr].SecretID != 7 {
+							if err != nil || !reflect.DeepEqual(session, auth) || !bytes.Equal(secret, control.secret) || c.GlobalID != 99 || !reflect.DeepEqual(c.Tickets[ceph.EntityTypeMgr].Key, key) || c.Tickets[ceph.EntityTypeMgr].SecretID != 7 {
 								t.Fatal("valid authentication did not publish complete credentials", err)
 							}
 						} else if err == nil || want != nil && !errors.Is(err, want) || session.Type() != 0 || secret != nil || !reflect.DeepEqual(*c, before) {
@@ -108,10 +109,10 @@ func TestCRCAuthenticationRenewalVerifiesExtraTicketsAtomically(t *testing.T) {
 		c := plaintextTestClient(t, key)
 		for _, invalidExtra := range []bool{false, true} {
 			before := plaintextFuzzSnapshot(c)
-			old := c.Tickets[ServiceAuth]
+			old := c.Tickets[ceph.EntityTypeAuth]
 			auth := Key{kind: kind, secret: bytes.Repeat([]byte{byte(old.SecretID + 60)}, size)}
 			connection := connectionSecretCiphertext(t, auth, plaintextTestBytes(nil, nil))
-			extra := testTickets(t, auth, key, ServiceMgr, nil)
+			extra := testTickets(t, auth, key, ceph.EntityTypeMgr, nil)
 			if invalidExtra {
 				extra = []byte{2} // Authenticated MON reply, invalid extra-ticket version.
 			}
@@ -121,7 +122,7 @@ func TestCRCAuthenticationRenewalVerifiesExtraTicketsAtomically(t *testing.T) {
 				if !errors.Is(err, wire.ErrVersion) || session.Type() != 0 || secret != nil || !reflect.DeepEqual(*c, before) {
 					t.Fatal("empty CRC secret bypassed atomic extra-ticket verification", err)
 				}
-			} else if err != nil || len(secret) != 0 || c.GlobalID != 99 || !reflect.DeepEqual(session, auth) || !reflect.DeepEqual(c.Tickets[ServiceAuth].Key, auth) || c.Tickets[ServiceMgr].SecretID != 7 {
+			} else if err != nil || len(secret) != 0 || c.GlobalID != 99 || !reflect.DeepEqual(session, auth) || !reflect.DeepEqual(c.Tickets[ceph.EntityTypeAuth].Key, auth) || c.Tickets[ceph.EntityTypeMgr].SecretID != 7 {
 				t.Fatal("CRC renewal failed to publish verified tickets", err)
 			}
 		}

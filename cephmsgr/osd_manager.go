@@ -169,13 +169,13 @@ func (o *OSDDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
-	self := session.DaemonIdentity{EntityType: entityOSD, ID: uint64(o.id), Addresses: o.role.public, Supported: session.OSDMgrFeatures, Required: session.OSDPeerRequiredFeatures}
+	self := session.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: session.OSDMgrFeatures, Required: session.OSDPeerRequiredFeatures}
 	var failures []error
 	for _, address := range wireAddresses(addresses) {
 		if address.Type != 2 {
 			continue
 		}
-		p, err := o.dialPeer(ctx, address, entityMGR, globalID, cephx.ServiceMgr, self)
+		p, err := o.dialPeer(ctx, address, uint8(ceph.EntityTypeMgr), globalID, ceph.EntityTypeMgr, self)
 		if err == nil {
 			return &OSDManagerSession{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
 		}

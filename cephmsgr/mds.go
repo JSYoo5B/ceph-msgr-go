@@ -208,7 +208,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 		c.core.Mu.Lock()
 		auth, changed := c.core.Auth, c.core.Changed
 		c.core.Mu.Unlock()
-		authorizer, err := auth.Authorizer(cephx.ServiceMDS)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
 		if errors.Is(err, cephx.ErrTicket) {
 			c.core.WakeMonitor()
 			select {
@@ -326,7 +326,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state session.Resum
 		if auth.GlobalID != state.GlobalID {
 			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, ErrMDSIdentityChanged)
 		}
-		authorizer, err := auth.Authorizer(cephx.ServiceMDS)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
 		if errors.Is(err, cephx.ErrTicket) {
 			c.core.WakeMonitor()
 			select {

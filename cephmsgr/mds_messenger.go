@@ -334,7 +334,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		clientSupported |= session.MDSClientContentFeatures
 	}
 	peerLinks, err := session.NewLossless(session.LosslessConfig{
-		Self: entityMDS, PeerType: entityMDS, NameOf: m.role.nameOf, Addresses: addresses,
+		Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeMDS), NameOf: m.role.nameOf, Addresses: addresses,
 		Supported: session.MDSPeerFeatures, Required: session.MDSPeerRequiredFeatures, Mode: mode,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		Authenticator: m.peerAuthenticator, Dial: n.dialAddress,
@@ -347,7 +347,7 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 		return fail(err)
 	}
 	clients, err := session.NewLossless(session.LosslessConfig{
-		Self: entityMDS, PeerType: entityTypeClient, NameOf: m.role.nameOf, Addresses: addresses,
+		Self: uint8(ceph.EntityTypeMDS), PeerType: uint8(ceph.EntityTypeClient), NameOf: m.role.nameOf, Addresses: addresses,
 		Supported: clientSupported, Required: session.MDSClientRequiredFeatures, Mode: mode,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
@@ -369,13 +369,13 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 			KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		}}
 	n.policy = session.AcceptPolicy{
-		Self: entityMDS, Addresses: addresses,
+		Self: uint8(ceph.EntityTypeMDS), Addresses: addresses,
 		Peers: map[uint8]session.AcceptPeerFeatures{
-			entityMDS:        {Supported: session.MDSPeerFeatures, Required: session.MDSPeerRequiredFeatures},
-			entityTypeClient: {Supported: clientSupported, Required: session.MDSClientRequiredFeatures},
-			entityMGR:        {Supported: session.MDSCommandMgrFeatures, Required: session.MDSCommandMgrRequiredFeatures},
+			uint8(ceph.EntityTypeMDS):    {Supported: session.MDSPeerFeatures, Required: session.MDSPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: session.MDSClientRequiredFeatures},
+			uint8(ceph.EntityTypeMgr):    {Supported: session.MDSCommandMgrFeatures, Required: session.MDSCommandMgrRequiredFeatures},
 		},
-		Mode: mode, Service: cephx.ServiceMDS, Keys: d.rotatingKey,
+		Mode: mode, Service: ceph.EntityTypeMDS, Keys: d.rotatingKey,
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.nextGlobalSeq, CheckIdentity: mdsCheckIdentity,
 		Lossless: peerLinks, MoreLossless: []*session.Lossless{clients},
@@ -407,9 +407,9 @@ func mdsCheckIdentity(p session.AcceptedPeer) error {
 		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", session.ErrPeerIdentity, p.Ticket.EntityType, p.PeerType)
 	}
 	switch p.PeerType {
-	case entityMDS:
+	case uint8(ceph.EntityTypeMDS):
 		return nil
-	case entityTypeClient, entityMGR:
+	case uint8(ceph.EntityTypeClient), uint8(ceph.EntityTypeMgr):
 		if p.Target.Endpoint.IsValid() && p.PeerID != p.Ticket.GlobalID {
 			return fmt.Errorf("%w: ticket global ID %d, identification %d", session.ErrPeerIdentity, p.Ticket.GlobalID, p.PeerID)
 		}
@@ -419,7 +419,7 @@ func mdsCheckIdentity(p session.AcceptedPeer) error {
 }
 
 func (m *MDSDaemon) peerAuthenticator() (session.Authenticator, error) {
-	a, err := m.ticket().Authorizer(cephx.ServiceMDS)
+	a, err := m.ticket().Authorizer(ceph.EntityTypeMDS)
 	if err != nil {
 		return nil, err
 	}
@@ -572,9 +572,9 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	var key ceph.Address
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
 		switch peer.PeerType {
-		case entityMGR:
+		case uint8(ceph.EntityTypeMgr):
 			return n.commands.authorize(ctx, peer, policy.ServerID, &commandReserved)
-		case entityMDS:
+		case uint8(ceph.EntityTypeMDS):
 			if !n.peerLinks.Live(peer.Addresses) {
 				key = session.LinkKey(peer.Addresses)
 				n.mu.Lock()
@@ -643,15 +643,15 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	}
 	// A session that presented an earlier messenger name (one renamed
 	// while this handshake ran) is not published or continued.
-	if err == nil && peer.PeerType == entityMDS && peer.Link.Identity().NameEpoch != n.daemon.role.naming.Load().epoch {
+	if err == nil && peer.PeerType == uint8(ceph.EntityTypeMDS) && peer.Link.Identity().NameEpoch != n.daemon.role.naming.Load().epoch {
 		peer.Link.CloseWith(ErrMDSMessengerRenamed)
 		err = &session.AcceptError{Stage: "admission", Err: ErrMDSMessengerRenamed}
 	}
 	if err == nil && peer.Published && !peerReserved && !clientReserved {
 		var full error
-		if peer.PeerType == entityMDS && n.peers[peer.Link] == nil {
+		if peer.PeerType == uint8(ceph.EntityTypeMDS) && n.peers[peer.Link] == nil {
 			full = n.peerSlots.full(len(n.peers), len(n.pendingPeers), true, session.LinkKey(peer.Addresses))
-		} else if peer.PeerType != entityMDS {
+		} else if peer.PeerType != uint8(ceph.EntityTypeMDS) {
 			full = n.clientSlots.full(len(n.sessions), len(n.pendingClients), true, session.LinkKey(peer.Addresses))
 		}
 		if full != nil {
@@ -683,7 +683,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 		n.signal()
 		return
 	}
-	if peer.PeerType == entityMDS {
+	if peer.PeerType == uint8(ceph.EntityTypeMDS) {
 		n.pendingPeers = append(n.pendingPeers, n.adoptPeerLocked(peer.Link))
 	} else {
 		n.pendingClients = append(n.pendingClients, n.adoptClientLocked(peer.Link))

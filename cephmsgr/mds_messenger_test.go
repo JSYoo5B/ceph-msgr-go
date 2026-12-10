@@ -127,7 +127,7 @@ func startMDSNode(t *testing.T, name string, gid uint64, addresses []ManagerAddr
 	t.Helper()
 	f := newFakeMDSMon(t)
 	f.name, f.gids = name, []uint64{gid}
-	f.extraTickets = mdsServiceTickets(t, []uint32{cephx.ServiceMgr, cephx.ServiceOSD, cephx.ServiceMDS, cephx.ServiceMon}, cephx.ServiceMDS, name, gid)
+	f.extraTickets = mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMon}, ceph.EntityTypeMDS, name, gid)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
 		o.Identity, o.Addresses = "mds."+name, addresses
 		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -672,11 +672,11 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *Client {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.MaxMDSConnections, options.MaxInFlight = true, cephfs, 2, 4
-	tickets := mdsServiceTickets(t, []uint32{cephx.ServiceMgr, cephx.ServiceMDS}, entityTypeClient, "test", 42)
+	tickets := mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeMDS}, ceph.EntityTypeClient, "test", 42)
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == fakeMonEndpoint {
 			client, server := net.Pipe()
-			go mdsMockMonitorConfig(server, clienttest.Peer{Role: 1, ClientID: 42, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceMDS, ExtraTickets: tickets})
+			go mdsMockMonitorConfig(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer
@@ -909,15 +909,15 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 // ticket's global ID; a SESSION_RECONNECT (no target) and an MDS peer's
 // name are not bound.
 func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
-	if err := mdsCheckIdentity(session.AcceptedPeer{PeerType: entityTypeClient, Ticket: cephx.PeerTicket{EntityType: uint32(entityMDS)}}); !errors.Is(err, session.ErrPeerIdentity) {
+	if err := mdsCheckIdentity(session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS))}}); !errors.Is(err, session.ErrPeerIdentity) {
 		t.Fatal("ticket of another entity type", err)
 	}
-	bound := session.AcceptedPeer{PeerType: entityTypeClient, PeerID: 9, Ticket: cephx.PeerTicket{EntityType: uint32(entityTypeClient), GlobalID: 42},
+	bound := session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), PeerID: 9, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42},
 		Target: ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
 	if err := mdsCheckIdentity(bound); !errors.Is(err, session.ErrPeerIdentity) {
 		t.Fatal("CLIENT_IDENT name other than the ticket's global ID", err)
 	}
-	bound.PeerType, bound.Ticket.EntityType = entityMGR, uint32(entityMGR)
+	bound.PeerType, bound.Ticket.EntityType = uint8(ceph.EntityTypeMgr), uint32(uint8(ceph.EntityTypeMgr))
 	if err := mdsCheckIdentity(bound); !errors.Is(err, session.ErrPeerIdentity) {
 		t.Fatal("MGR CLIENT_IDENT name other than the ticket's global ID", err)
 	}
@@ -925,11 +925,11 @@ func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
 	if err := mdsCheckIdentity(bound); err != nil {
 		t.Fatal(err)
 	}
-	reconnect := session.AcceptedPeer{PeerType: entityTypeClient, Ticket: cephx.PeerTicket{EntityType: uint32(entityTypeClient), GlobalID: 42}}
+	reconnect := session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeClient)), GlobalID: 42}}
 	if err := mdsCheckIdentity(reconnect); err != nil {
 		t.Fatal("reconnect", err)
 	}
-	peer := session.AcceptedPeer{PeerType: entityMDS, PeerID: 1, Ticket: cephx.PeerTicket{EntityType: uint32(entityMDS), GlobalID: 51}, Target: bound.Target}
+	peer := session.AcceptedPeer{PeerType: uint8(ceph.EntityTypeMDS), PeerID: 1, Ticket: cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS)), GlobalID: 51}, Target: bound.Target}
 	if err := mdsCheckIdentity(peer); err != nil {
 		t.Fatal("MDS peer", err)
 	}

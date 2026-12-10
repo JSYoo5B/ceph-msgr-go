@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
@@ -36,7 +35,7 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	// Force a missing MGR ticket, then let the actual coordinator attempt
 	// renewal. The waiting call has not submitted a command to any daemon.
 	snapshot := c.core.SnapshotAuth()
-	delete(snapshot.Tickets, cephx.ServiceMgr)
+	delete(snapshot.Tickets, ceph.EntityTypeMgr)
 	c.core.Mu.Lock()
 	c.core.Auth = snapshot
 	c.core.Mu.Unlock()
@@ -103,7 +102,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	snapshot := c.core.SnapshotAuth()
-	delete(snapshot.Tickets, cephx.ServiceMgr)
+	delete(snapshot.Tickets, ceph.EntityTypeMgr)
 	c.core.Mu.Lock()
 	c.core.Auth = snapshot
 	c.core.Mu.Unlock()
@@ -161,7 +160,7 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 	}
 	rejecting.Store(true)
 	snapshot := c.core.SnapshotAuth()
-	delete(snapshot.Tickets, cephx.ServiceMgr)
+	delete(snapshot.Tickets, ceph.EntityTypeMgr)
 	c.core.Mu.Lock()
 	c.core.Auth = snapshot
 	c.core.Mu.Unlock()

@@ -17,7 +17,7 @@ type LogBatch struct {
 }
 
 // LogEntry preserves Tentacle's source identity, raw timestamp and priority.
-// NameID is the EntityName identifier, without an invented type-name prefix.
+// NameID is the ceph.EntityName identifier, without an invented type-name prefix.
 // RankNumber is signed because Ceph uses negative ranks for unknown entities.
 type LogEntry struct {
 	NameType             uint32

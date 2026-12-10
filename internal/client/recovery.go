@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -80,7 +81,7 @@ func (c *Core) RenewalState(now time.Time) (needed bool, deadline time.Time, clo
 		return false, time.Time{}, true
 	}
 	needed = !c.MonReady || c.Mon == nil || c.Mon.Err() != nil
-	for service := uint32(1); service <= cephx.ServiceAuth; service <<= 1 {
+	for service := uint32(1); service <= ceph.EntityTypeAuth; service <<= 1 {
 		if c.Auth.Services()&service == 0 {
 			continue
 		}

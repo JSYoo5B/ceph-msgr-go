@@ -103,25 +103,6 @@ var ErrMonAuthBusy = cephx.ErrMonAuthBusy
 // longer current; it is wrapped with ErrNotSent.
 var ErrStaleGeneration = session.ErrStaleGeneration
 
-// Entity types a MON endpoint distinguishes (CEPH_ENTITY_TYPE).
-const (
-	EntityTypeMon    uint32 = cephx.ServiceMon
-	EntityTypeMDS    uint32 = cephx.ServiceMDS
-	EntityTypeOSD    uint32 = cephx.ServiceOSD
-	EntityTypeClient uint32 = entityTypeClient
-	EntityTypeMgr    uint32 = cephx.ServiceMgr
-	EntityTypeAuth   uint32 = cephx.ServiceAuth
-)
-
-// MonEntity is a CephX entity name: its type and ID ("" for the shared
-// mon. name).
-type MonEntity struct {
-	Type uint32
-	ID   string
-}
-
-func (e MonEntity) String() string { return entityName(e.Type, e.ID) }
-
 // MonEntitySecrets is an entity's secret and, during rotation, its pending
 // secret (HasPending).
 type MonEntitySecrets struct {
@@ -151,35 +132,35 @@ type MonRotatingSecret struct {
 type MonKeyServer interface {
 	// StartSession keeps a nonzero global ID or assigns one for zero.
 	// ErrMonAuthBusy refuses with -EBUSY, any other error with -EACCES.
-	StartSession(entity MonEntity, globalID uint64) (uint64, error)
+	StartSession(entity ceph.EntityName, globalID uint64) (uint64, error)
 	// Entity returns the entity's secrets; false for an unknown entity.
-	Entity(entity MonEntity) (MonEntitySecrets, bool)
+	Entity(entity ceph.EntityName) (MonEntitySecrets, bool)
 	// UsedPendingKey reports that the server fell back to entity's pending
 	// secret because the current one did not match (native
 	// note_used_pending_key in CephxServiceHandler::handle_request). It is
 	// called before the proof made with the pending secret is compared, so
 	// the attempt may still be refused: it is not verified proof, and not a
 	// completed rotation.
-	UsedPendingKey(entity MonEntity)
+	UsedPendingKey(entity ceph.EntityName)
 	// ServiceSecret is the current secret of a service (entity type).
 	ServiceSecret(service uint32) (MonServiceSecret, bool)
 	// ServiceSecretByID is the secret of a service with exactly id.
 	ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool)
 	// Caps is the entity's caps for a service; false without an entry.
-	Caps(entity MonEntity, service uint32) (allowAll bool, caps string, ok bool)
+	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating is the rotating set of the entity's own service type, in
 	// ascending ID order, and its max version.
-	Rotating(entity MonEntity) ([]MonRotatingSecret, uint64, bool)
+	Rotating(entity ceph.EntityName) ([]MonRotatingSecret, uint64, bool)
 }
 
 type monKeys struct{ MonKeyServer }
 
-func publicEntity(n cephx.EntityName) MonEntity { return MonEntity{Type: n.Type, ID: n.ID} }
+func publicEntity(n ceph.EntityName) ceph.EntityName { return ceph.EntityName{Type: n.Type, ID: n.ID} }
 
-func (k monKeys) StartSession(n cephx.EntityName, id uint64) (uint64, error) {
+func (k monKeys) StartSession(n ceph.EntityName, id uint64) (uint64, error) {
 	return k.MonKeyServer.StartSession(publicEntity(n), id)
 }
-func (k monKeys) Entity(n cephx.EntityName) (cephx.MonEntitySecrets, bool) {
+func (k monKeys) Entity(n ceph.EntityName) (cephx.MonEntitySecrets, bool) {
 	s, ok := k.MonKeyServer.Entity(publicEntity(n))
 	out := cephx.MonEntitySecrets{Secret: cephx.FromKey(s.Secret)}
 	if s.HasPending {
@@ -187,7 +168,7 @@ func (k monKeys) Entity(n cephx.EntityName) (cephx.MonEntitySecrets, bool) {
 	}
 	return out, ok
 }
-func (k monKeys) UsedPendingKey(n cephx.EntityName) { k.MonKeyServer.UsedPendingKey(publicEntity(n)) }
+func (k monKeys) UsedPendingKey(n ceph.EntityName) { k.MonKeyServer.UsedPendingKey(publicEntity(n)) }
 func (k monKeys) ServiceSecret(service uint32) (cephx.MonServiceSecret, bool) {
 	s, ok := k.MonKeyServer.ServiceSecret(service)
 	return cephx.MonServiceSecret{ID: s.ID, Secret: cephx.FromKey(s.Secret), TTL: s.TTL}, ok
@@ -196,10 +177,10 @@ func (k monKeys) ServiceSecretByID(service uint32, id uint64) (cephx.Key, bool) 
 	s, ok := k.MonKeyServer.ServiceSecretByID(service, id)
 	return cephx.FromKey(s), ok
 }
-func (k monKeys) Caps(n cephx.EntityName, service uint32) (bool, string, bool) {
+func (k monKeys) Caps(n ceph.EntityName, service uint32) (bool, string, bool) {
 	return k.MonKeyServer.Caps(publicEntity(n), service)
 }
-func (k monKeys) Rotating(n cephx.EntityName) (cephx.RotatingSecrets, bool) {
+func (k monKeys) Rotating(n ceph.EntityName) (cephx.RotatingSecrets, bool) {
 	secrets, version, ok := k.MonKeyServer.Rotating(publicEntity(n))
 	out := cephx.RotatingSecrets{MaxVersion: version}
 	for _, s := range secrets {
@@ -445,7 +426,7 @@ func NewMonEndpoint(options MonEndpointOptions) (*MonEndpoint, error) {
 	}
 	e := &MonEndpoint{options: options, mode: mode, peers: make(map[*session.Link]*MonPeer), listeners: make(map[*MonListener]struct{}), mgrs: make(map[*MonMgrSession]struct{})}
 	lossless, err := session.NewLossless(session.LosslessConfig{
-		Self: uint8(cephx.ServiceMon), PeerType: uint8(cephx.ServiceMon), Name: options.Rank,
+		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
 		Addresses: wireAddresses(options.Addresses), Supported: session.MonPeerFeatures, Required: session.MonPeerRequiredFeatures,
 		Mode: mode, HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: e.monPeerAuth, Dial: e.dialAddress, HandshakeTimeout: options.HandshakeTimeout,
@@ -585,7 +566,7 @@ func (p *MonPeer) Identity() MonPeerIdentity {
 
 func linkIdentity(id session.LinkIdentity, mode ConnectionMode) MonPeerIdentity {
 	out := MonPeerIdentity{
-		Generation: id.Generation, EntityType: EntityTypeMon, Entity: entityName(EntityTypeMon, ""),
+		Generation: id.Generation, EntityType: ceph.EntityTypeMon, Entity: ceph.EntityName{Type: ceph.EntityTypeMon, ID: ""}.String(),
 		PresentedID: id.PeerID, Addresses: managerAddresses(id.Addresses), Features: id.Features,
 		ConnectionMode: mode, Lossless: true, Dialed: id.Dialed,
 	}
@@ -839,13 +820,13 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &MonListener{endpoint: e, listener: listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), clients: make(map[*MonPeer]struct{})}
 	l.policy = session.AcceptPolicy{
-		Self: uint8(cephx.ServiceMon), ServerID: o.Rank, Addresses: wireAddresses(o.Addresses),
+		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: wireAddresses(o.Addresses),
 		Peers: map[uint8]session.AcceptPeerFeatures{
-			uint8(cephx.ServiceMon): {Supported: session.MonPeerFeatures, Required: session.MonPeerRequiredFeatures},
-			entityTypeClient:        {Supported: session.MonClientPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			uint8(cephx.ServiceOSD): {Supported: session.MonOSDPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			uint8(cephx.ServiceMDS): {Supported: session.MonMDSPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
-			uint8(cephx.ServiceMgr): {Supported: session.MonMgrPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMon):    {Supported: session.MonPeerFeatures, Required: session.MonPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: session.MonClientPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeOSD):    {Supported: session.MonOSDPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMDS):    {Supported: session.MonMDSPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
+			uint8(ceph.EntityTypeMgr):    {Supported: session.MonMgrPeerFeatures, Required: session.MonClientPeerRequiredFeatures},
 		},
 		Mode: e.mode, MonSecret: e.monSecret, MonKeys: monKeys{o.KeyServer}, InsecureReclaim: o.InsecureGlobalIDReclaim,
 		HandshakeLimit: min(64<<10, o.MaxFrameSize), MessageLimit: o.MaxFrameSize,
@@ -875,7 +856,7 @@ func (e *MonEndpoint) Listen(listener net.Listener) (*MonListener, error) {
 // numeric name is reported, not bound.
 func monCheckIdentity(p session.AcceptedPeer) error {
 	t := p.Ticket
-	if p.PeerType == uint8(cephx.ServiceMon) && (t.EntityType != cephx.ServiceMon || t.EntityID != "" || t.GlobalID != 0) {
+	if p.PeerType == uint8(ceph.EntityTypeMon) && (t.EntityType != ceph.EntityTypeMon || t.EntityID != "" || t.GlobalID != 0) {
 		return fmt.Errorf("%w: a MON peer's ticket must be mon. with global ID 0", session.ErrPeerIdentity)
 	}
 	return nil
@@ -933,10 +914,10 @@ func (l *MonListener) serve() {
 func (l *MonListener) identity(peer session.AcceptedPeer, remote netip.AddrPort) MonPeerIdentity {
 	t := peer.Ticket
 	id := MonPeerIdentity{
-		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: entityName(t.EntityType, t.EntityID),
+		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
 		GlobalID: t.GlobalID, Caps: MonPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}, PresentedID: peer.PeerID,
 		Addresses: managerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: l.endpoint.options.ConnectionMode,
-		Lossless: peer.PeerType == uint8(cephx.ServiceMon), Remote: remote,
+		Lossless: peer.PeerType == uint8(ceph.EntityTypeMon), Remote: remote,
 	}
 	if peer.MonAuth != nil {
 		id.GlobalIDStatus = peer.MonAuth.GlobalIDStatus().String()
@@ -954,7 +935,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 	// before the claim, publication rechecks the bound.
 	reserved := false
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
-		if peer.PeerType != uint8(cephx.ServiceMon) || !l.endpoint.lossless.Live(peer.Addresses) {
+		if peer.PeerType != uint8(ceph.EntityTypeMon) || !l.endpoint.lossless.Live(peer.Addresses) {
 			l.mu.Lock()
 			if len(l.pending)+l.reserved < l.endpoint.options.MaxPendingPeers {
 				l.reserved++
@@ -1017,7 +998,7 @@ func (l *MonListener) handshake(conn net.Conn) {
 			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
 		}
 		if peer.Ticket.EntityType != 0 {
-			refusal.Entity = entityName(peer.Ticket.EntityType, peer.Ticket.EntityID)
+			refusal.Entity = ceph.EntityName{Type: peer.Ticket.EntityType, ID: peer.Ticket.EntityID}.String()
 		}
 		l.record(refusal)
 		return

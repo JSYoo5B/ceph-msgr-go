@@ -136,13 +136,13 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	var services uint32
 	if options.EnableOSD || options.EnableMDS {
-		services = cephx.ServiceAuth | cephx.ServiceMgr
+		services = ceph.EntityTypeAuth | ceph.EntityTypeMgr
 	}
 	if options.EnableOSD {
-		services |= cephx.ServiceOSD
+		services |= ceph.EntityTypeOSD
 	}
 	if options.EnableMDS {
-		services |= cephx.ServiceMDS
+		services |= ceph.EntityTypeMDS
 	}
 	auth, err := cephx.NewClient(options.Identity, cephx.FromKey(options.Key), services)
 	if err != nil {

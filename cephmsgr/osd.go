@@ -187,7 +187,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		c.core.Mu.Lock()
 		auth, changed := c.core.Auth, c.core.Changed
 		c.core.Mu.Unlock()
-		authorizer, err := auth.Authorizer(cephx.ServiceOSD)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeOSD)
 		if errors.Is(err, cephx.ErrTicket) {
 			c.core.WakeMonitor()
 			select {

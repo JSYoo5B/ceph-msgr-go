@@ -72,7 +72,7 @@ func monCodecCases() []monCodecCase {
 		func(v any, l uint32) (message.Message, error) { return EncodeMonJoin(v.(MonJoin), features, l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonJoin(m, l) })
 	add("forward", MonForward{TID: 77, ClientType: 8, ClientAddrs: monTestAddrs, ClientSocketAddr: monTestAddrs[0], Caps: "allow r",
-		Message: nested, ConFeatures: 0x3f, Entity: EntityName{Type: 8, ID: "admin"}},
+		Message: nested, ConFeatures: 0x3f, Entity: ceph.EntityName{Type: 8, ID: "admin"}},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonForward(v.(MonForward), features, l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonForward(m, l) })
 	add("route", MonRoute{SessionMonTID: 78, Message: &nested, SendOSDMapFirst: 5},
@@ -93,8 +93,8 @@ func monCodecCases() []monCodecCase {
 		func(v any, l uint32) (message.Message, error) { return EncodeMonGlobalID(v.(MonGlobalID), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonGlobalID(m, l) })
 	add("used-pending-keys", MonUsedPendingKeys{PaxosVersion: 1, Keys: []MonUsedPendingKey{
-		{Entity: EntityName{Type: 4, ID: "3"}, Key: CryptoKey{Type: 1, Created: codec.UTime{Seconds: 1, Nanoseconds: 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
-		{Entity: EntityName{Type: 8, ID: "admin"}, Key: CryptoKey{Type: 1, Secret: bytes.Repeat([]byte{8}, 16)}}}},
+		{Entity: ceph.EntityName{Type: 4, ID: "3"}, Key: CryptoKey{Type: 1, Created: codec.UTime{Seconds: 1, Nanoseconds: 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
+		{Entity: ceph.EntityName{Type: 8, ID: "admin"}, Key: CryptoKey{Type: 1, Secret: bytes.Repeat([]byte{8}, 16)}}}},
 		func(v any, l uint32) (message.Message, error) {
 			return EncodeMonUsedPendingKeys(v.(MonUsedPendingKeys), l)
 		},

@@ -961,7 +961,7 @@ func (d *MgrDaemon) maintain(s *session.Session) {
 // ticketsNeedRenewal is CephXTicketManager's need: a requested ticket that is
 // missing or past its renewal time.
 func ticketsNeedRenewal(auth *cephx.Client, now time.Time) bool {
-	for service := uint32(1); service <= cephx.ServiceAuth; service <<= 1 {
+	for service := uint32(1); service <= ceph.EntityTypeAuth; service <<= 1 {
 		if auth.Services()&service == 0 {
 			continue
 		}
@@ -1209,8 +1209,8 @@ func (d *MgrDaemon) State() MgrDaemonState {
 	state.Monitor.Generation, state.Monitor.MapEpoch, state.Monitor.AuthEpoch = d.monGeneration, d.monMap.Epoch, d.monMap.AuthEpoch
 	state.MgrMapEpoch, state.Role, state.StaleMgrMaps, state.NullMgrMaps = d.mgrEpoch, d.role, d.staleMaps, d.nullMaps
 	state.Advertised = slices.Clone(d.advertised)
-	names := map[uint32]string{cephx.ServiceAuth: "auth", cephx.ServiceMon: "mon", cephx.ServiceOSD: "osd", cephx.ServiceMDS: "mds", cephx.ServiceMgr: "mgr"}
-	for _, service := range []uint32{cephx.ServiceAuth, cephx.ServiceMon, cephx.ServiceOSD, cephx.ServiceMDS, cephx.ServiceMgr} {
+	names := map[uint32]string{ceph.EntityTypeAuth: "auth", ceph.EntityTypeMon: "mon", ceph.EntityTypeOSD: "osd", ceph.EntityTypeMDS: "mds", ceph.EntityTypeMgr: "mgr"}
+	for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMon, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMgr} {
 		if ticket, ok := d.auth.Tickets[service]; ok {
 			state.Tickets = append(state.Tickets, MgrDaemonTicket{Service: names[service], SecretID: ticket.SecretID, Expires: ticket.Expires, RenewAfter: ticket.RenewAfter})
 		}

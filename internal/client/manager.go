@@ -58,7 +58,7 @@ retryManager:
 				return nil, session.ErrClosed
 			}
 		}
-		authorizer, err := auth.Authorizer(cephx.ServiceMgr)
+		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
 		if errors.Is(err, cephx.ErrTicket) {
 			// No command or MGR handshake has started. Let the coordinator
 			// obtain a current ticket and keep waiting under this context.

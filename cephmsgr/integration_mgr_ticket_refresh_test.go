@@ -82,7 +82,7 @@ func forgedTicket(t *testing.T, retained principalTicket, entity string, sealing
 	}
 	auth := connect.CopyAuth(retained.auth)
 	ticket := cephx.Ticket{Key: session, SecretID: secretID, Blob: blob, Expires: expires, RenewAfter: expires}
-	auth.Tickets[cephx.ServiceMgr] = ticket
+	auth.Tickets[ceph.EntityTypeMgr] = ticket
 	return principalTicket{auth: auth, ticket: ticket}
 }
 
@@ -422,7 +422,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 	for deadline := time.Now().Add(4 * time.Minute); ; {
 		keys := lagging.daemon.State().RotatingKeys
 		auth := c.admin.core.SnapshotAuth()
-		ticket, ok := auth.Tickets[cephx.ServiceMgr]
+		ticket, ok := auth.Tickets[ceph.EntityTypeMgr]
 		if len(keys.Keys) == 3 && ok && ticket.SecretID == keys.Keys[1].ID && time.Until(ticket.Expires) >= 2*time.Second {
 			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
 				retained = principalTicket{auth: auth, ticket: ticket}
@@ -504,7 +504,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 			return fmt.Errorf("%w: lagging refreshed before the admin held a ticket it lacks: lagging %v", errWindowMissed, wipeIDs(l))
 		}
 		auth := c.admin.core.SnapshotAuth()
-		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && time.Until(ticket.Expires) >= 2*time.Second && !slices.Contains(wipeIDs(l), ticket.SecretID) {
+		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && time.Until(ticket.Expires) >= 2*time.Second && !slices.Contains(wipeIDs(l), ticket.SecretID) {
 			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
 				renewed = principalTicket{auth: auth, ticket: ticket}
 				break

@@ -73,7 +73,7 @@ func TestCephIntegration(t *testing.T) {
 		if cipher == "aes" || cephx.FromKey(options.Key).Type() == cephx.AES {
 			want = cephx.AES
 		}
-		if got := c.core.SnapshotAuth().Tickets[cephx.ServiceMgr].Key.Type(); got != want {
+		if got := c.core.SnapshotAuth().Tickets[ceph.EntityTypeMgr].Key.Type(); got != want {
 			t.Fatalf("MGR service ticket cipher: got %d want %d", got, want)
 		}
 		t.Logf("credential type=%d MGR service ticket type=%d", cephx.FromKey(options.Key).Type(), want)

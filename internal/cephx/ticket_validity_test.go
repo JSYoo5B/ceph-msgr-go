@@ -3,6 +3,7 @@ package cephx
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func TestPositiveTicketValidityCodec(t *testing.T) {
 			for _, service := range []struct {
 				name string
 				id   uint32
-			}{{"auth", ServiceAuth}, {"mgr", ServiceMgr}} {
+			}{{"auth", ceph.EntityTypeAuth}, {"mgr", ceph.EntityTypeMgr}} {
 				for _, validity := range []time.Duration{time.Nanosecond, 500 * time.Millisecond, time.Second - time.Nanosecond, time.Second, time.Duration(^uint32(0))*time.Second + time.Second - time.Nanosecond} {
 					t.Run(service.name+"/"+validity.String(), func(t *testing.T) {
 						now := time.Unix(42, 0)
@@ -89,7 +90,7 @@ func TestInvalidTicketValidityDoesNotPublishAuthentication(t *testing.T) {
 				for _, service := range []struct {
 					name string
 					id   uint32
-				}{{"auth", ServiceAuth}, {"mgr", ServiceMgr}} {
+				}{{"auth", ceph.EntityTypeAuth}, {"mgr", ceph.EntityTypeMgr}} {
 					t.Run(field.name+"/"+service.name, func(t *testing.T) {
 						c, err := NewClient("client.validity", key, 0)
 						if err != nil {
@@ -97,12 +98,12 @@ func TestInvalidTicketValidityDoesNotPublishAuthentication(t *testing.T) {
 						}
 						c.GlobalID = 42
 						previous := Ticket{Key: key, SecretID: 3, Blob: []byte("previous proof"), Expires: time.Unix(100, 0), RenewAfter: time.Unix(90, 0)}
-						c.Tickets[ServiceAuth], c.Tickets[ServiceMgr] = previous, previous
-						before := map[uint32]Ticket{ServiceAuth: previous, ServiceMgr: previous}
-						authReply := validityTicketReply(t, key, key, ServiceAuth, 60, 0)
-						mgrReply := validityTicketReply(t, key, key, ServiceMgr, 60, 0)
+						c.Tickets[ceph.EntityTypeAuth], c.Tickets[ceph.EntityTypeMgr] = previous, previous
+						before := map[uint32]Ticket{ceph.EntityTypeAuth: previous, ceph.EntityTypeMgr: previous}
+						authReply := validityTicketReply(t, key, key, ceph.EntityTypeAuth, 60, 0)
+						mgrReply := validityTicketReply(t, key, key, ceph.EntityTypeMgr, 60, 0)
 						invalid := validityTicketReply(t, key, key, service.id, field.sec, field.ns)
-						if service.id == ServiceAuth {
+						if service.id == ceph.EntityTypeAuth {
 							authReply = invalid
 						} else {
 							mgrReply = invalid

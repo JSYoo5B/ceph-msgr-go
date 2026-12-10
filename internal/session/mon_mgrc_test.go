@@ -23,14 +23,14 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		client, server := tcpPair(t)
 		target := ceph.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}
 		policy := AcceptPolicy{
-			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []ceph.Address{target},
+			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers: map[uint8]AcceptPeerFeatures{1: {MgrClientPeerFeatures, RequiredFeatures | 1 | 1<<9}},
-			Mode:  SecureMode, Service: cephx.ServiceMgr,
+			Mode:  SecureMode, Service: ceph.EntityTypeMgr,
 			Keys:           func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 },
 			HandshakeLimit: 1 << 16, MessageLimit: 1 << 20, GlobalSeq: func() uint64 { return 1 },
 			Authorize: func(context.Context, AcceptedPeer) error { return nil },
 			CheckIdentity: func(p AcceptedPeer) error {
-				if p.Ticket.EntityType != uint32(cephx.ServiceMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
+				if p.Ticket.EntityType != uint32(ceph.EntityTypeMon) || p.Ticket.EntityID != "" || p.Ticket.GlobalID != 0 {
 					return ErrPeerIdentity
 				}
 				return nil

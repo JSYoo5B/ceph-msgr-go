@@ -79,7 +79,7 @@ var (
 // MON-to-MON messages (internal/proto/mon mon_quorum.go).
 type (
 	MonEntityInst        = mon.EntityInst
-	MonEntityName        = mon.EntityName
+	MonEntityName        = ceph.EntityName
 	MonProbe             = mon.MonProbe
 	MonSync              = mon.MonSync
 	MonElection          = mon.MonElection

@@ -16,7 +16,7 @@ import (
 )
 
 // Independent pinned-layout bytes: Paxos service cursor, FSID, deque count,
-// LogEntry v5/compat5, EntityName, signed rank, two MSG_ADDR2 addresses, utime,
+// LogEntry v5/compat5, ceph.EntityName, signed rank, two MSG_ADDR2 addresses, utime,
 // entry sequence, raw priority, binary text and channel. No product encoder
 // constructs this vector. Its entry sequence deliberately differs from cursor.
 const logVector = `

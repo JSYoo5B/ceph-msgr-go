@@ -155,7 +155,7 @@ type MDSPeerIdentity struct {
 func (n *MDSMessenger) acceptedPeerIdentity(peer session.AcceptedPeer, remote netip.AddrPort) MDSPeerIdentity {
 	t := peer.Ticket
 	return MDSPeerIdentity{
-		PeerName: peer.PeerID, Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID, SecretID: t.SecretID,
+		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
 		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: managerAddresses(peer.Addresses),
 		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: n.options.ConnectionMode, Remote: remote,
 	}
@@ -169,7 +169,7 @@ func (n *MDSMessenger) peerIdentity(id session.LinkIdentity) MDSPeerIdentity {
 	}
 	if !id.Dialed {
 		t := id.Ticket
-		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires, out.Caps = entityName(t.EntityType, t.EntityID), t.GlobalID, t.SecretID, t.Expires, identityCaps(t)
+		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires, out.Caps = ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), t.GlobalID, t.SecretID, t.Expires, identityCaps(t)
 	}
 	return out
 }
