@@ -392,7 +392,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		dial, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
 		var localAddress netip.AddrPort
-		options := *refOf(admin).options
+		options := *client.OptionsOf[control.Client, control.Options](admin)
 		// A direct dial: the listener is local, and its record names this
 		// connection's own local address.
 		conn, err := (&net.Dialer{}).DialContext(dial, "tcp", advertised[0].Endpoint.String())

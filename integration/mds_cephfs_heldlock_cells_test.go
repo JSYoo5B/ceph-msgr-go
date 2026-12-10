@@ -4,12 +4,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Held-lock recovery cells of the unsplit recovery recipe (issue #10): a lock
@@ -303,7 +302,7 @@ func (r heldFlockRecipe) expectedCalls(client, second uint64) []heldFlockCall {
 func heldLockResubmissions(requests []*recoveryRequestEvidence, waiterTID uint64) error {
 	var got []uint64
 	for _, r := range requests {
-		if r.Op == cephmsgr.MDSOpSetFileLock && r.ResubmittedFrom != 0 {
+		if r.Op == mds.MDSOpSetFileLock && r.ResubmittedFrom != 0 {
 			if r.Transaction != r.ResubmittedFrom {
 				return fmt.Errorf("resubmitted SETFILELOCK changed its TID from %d to %d", r.ResubmittedFrom, r.Transaction)
 			}
@@ -366,9 +365,9 @@ const heldLockWaitingEvent = "failed to add lock, waiting"
 // checkHeldLockInFlight checks one lock-inflight receipt of request gid:tid on
 // the daemon mds. With waiting set the request must be tracked as a waiting
 // setfilelock with wait 1; otherwise it must not be tracked at all.
-func checkHeldLockInFlight(r nativeMDSCephFSReceipt, gid, tid, mds uint64, waiting bool) error {
+func checkHeldLockInFlight(r nativeMDSCephFSReceipt, gid, tid, mdsGID uint64, waiting bool) error {
 	f := r.LockInFlight
-	if f == nil || r.Action != "lock-inflight" || f.GlobalID != gid || f.TID != tid || f.MDSGID != mds || r.MDSGID != mds || f.InFlight != (f.Op != nil) {
+	if f == nil || r.Action != "lock-inflight" || f.GlobalID != gid || f.TID != tid || f.MDSGID != mdsGID || r.MDSGID != mdsGID || f.InFlight != (f.Op != nil) {
 		return fmt.Errorf("native in-flight lock receipt scope differs: %+v", f)
 	}
 	if !waiting {
@@ -531,7 +530,7 @@ func TestCephFSHeldLockCellRecipes(t *testing.T) {
 	}
 
 	// Resubmissions: only the waiter, with its own TID.
-	ledger := []*recoveryRequestEvidence{{Op: cephmsgr.MDSOpCreate, Transaction: 3, ResubmittedFrom: 3}, {Op: cephmsgr.MDSOpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}
+	ledger := []*recoveryRequestEvidence{{Op: mds.MDSOpCreate, Transaction: 3, ResubmittedFrom: 3}, {Op: mds.MDSOpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}
 	if err := heldLockResubmissions(ledger, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +542,7 @@ func TestCephFSHeldLockCellRecipes(t *testing.T) {
 		"another lock request":   {ledger, 8},
 		"resubmitted twice":      {append(slices.Clone(ledger), ledger[1]), 7},
 		"lock without a waiter":  {ledger, 0},
-		"TID changed":            {[]*recoveryRequestEvidence{{Op: cephmsgr.MDSOpSetFileLock, Transaction: 8, ResubmittedFrom: 7}}, 7},
+		"TID changed":            {[]*recoveryRequestEvidence{{Op: mds.MDSOpSetFileLock, Transaction: 8, ResubmittedFrom: 7}}, 7},
 	} {
 		if heldLockResubmissions(tc.ledger, tc.tid) == nil {
 			t.Fatal("wrong SETFILELOCK resubmissions accepted:", name)
@@ -551,8 +550,8 @@ func TestCephFSHeldLockCellRecipes(t *testing.T) {
 	}
 	// A resubmission is not a new submission of the hooked calls.
 	calls := []heldFlockCall{{TID: 5}, {TID: 7}}
-	if err := heldFlockLedgerMatches([]*recoveryRequestEvidence{{Op: cephmsgr.MDSOpSetFileLock, Transaction: 5}, {Op: cephmsgr.MDSOpSetFileLock, Transaction: 7},
-		{Op: cephmsgr.MDSOpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}, calls); err != nil {
+	if err := heldFlockLedgerMatches([]*recoveryRequestEvidence{{Op: mds.MDSOpSetFileLock, Transaction: 5}, {Op: mds.MDSOpSetFileLock, Transaction: 7},
+		{Op: mds.MDSOpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}, calls); err != nil {
 		t.Fatal("a waiter resubmission was counted as a new submission", err)
 	}
 }
@@ -685,21 +684,21 @@ func TestCephFSHeldLockTwoClients(t *testing.T) {
 // TestCephFSHeldLockInFlightChecks is a cluster-free check of the waiting
 // request receipt refusals.
 func TestCephFSHeldLockInFlightChecks(t *testing.T) {
-	const gid, tid, mds = 4711, 9, 4100
+	const gid, tid, mdsGID = 4711, 9, 4100
 	op := &nativeMDSCephFSHistoricOp{Description: fmt.Sprintf("client_request(client.%d:%d setfilelock rule 2, type 2, owner 9223372038109642755, pid 0, start 0, length 0, wait 1 #0x10000000002 2026-11-24T00:00:00.000000+0000 caller_uid=0, caller_gid=0{})", gid, tid),
 		Events: []string{"initiated", "throttled", "header_read", "all_read", "dispatched", "acquired locks", heldLockWaitingEvent}}
 	receipt := func(edit func(*nativeMDSCephFSReceipt)) nativeMDSCephFSReceipt {
-		r := nativeMDSCephFSReceipt{Action: "lock-inflight", MDSGID: mds, LockInFlight: &nativeMDSCephFSLockInFlight{GlobalID: gid, TID: tid, MDSGID: mds, InFlight: true, Op: op}}
+		r := nativeMDSCephFSReceipt{Action: "lock-inflight", MDSGID: mdsGID, LockInFlight: &nativeMDSCephFSLockInFlight{GlobalID: gid, TID: tid, MDSGID: mdsGID, InFlight: true, Op: op}}
 		if edit != nil {
 			edit(&r)
 		}
 		return r
 	}
 	gone := func(r *nativeMDSCephFSReceipt) { r.LockInFlight.InFlight, r.LockInFlight.Op = false, nil }
-	if err := checkHeldLockInFlight(receipt(nil), gid, tid, mds, true); err != nil {
+	if err := checkHeldLockInFlight(receipt(nil), gid, tid, mdsGID, true); err != nil {
 		t.Fatal("waiting request refused", err)
 	}
-	if err := checkHeldLockInFlight(receipt(gone), gid, tid, mds, false); err != nil {
+	if err := checkHeldLockInFlight(receipt(gone), gid, tid, mdsGID, false); err != nil {
 		t.Fatal("finished request refused", err)
 	}
 	clone := func(edit func(*nativeMDSCephFSHistoricOp)) func(*nativeMDSCephFSReceipt) {
@@ -732,7 +731,7 @@ func TestCephFSHeldLockInFlightChecks(t *testing.T) {
 		"no receipt":          {func(r *nativeMDSCephFSReceipt) { r.LockInFlight = nil }, true},
 		"another action":      {func(r *nativeMDSCephFSReceipt) { r.Action = "recovery-ops" }, true},
 	} {
-		if checkHeldLockInFlight(receipt(tc.edit), gid, tid, mds, tc.waiting) == nil {
+		if checkHeldLockInFlight(receipt(tc.edit), gid, tid, mdsGID, tc.waiting) == nil {
 			t.Fatal("wrong in-flight lock receipt accepted:", name)
 		}
 	}

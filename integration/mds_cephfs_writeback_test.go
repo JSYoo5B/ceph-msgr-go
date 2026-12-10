@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Test-only consumer bookkeeping for interrupted OSD writeback (issue #10
@@ -124,7 +123,7 @@ func (l *cephfsWritebackLedger) mayResend(i int) error {
 // wait and records each outcome. It stops at the first write that did not
 // complete, as the consumer then knows its writeback is interrupted.
 func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc osd.SnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) []string {
+	snapc osd.SnapContext, mtime mds.MDSTime, trunc cephfsTrunc, wait time.Duration) []string {
 	d.wait = wait
 	defer func() { d.wait = 0 }()
 	var outcomes []string
@@ -261,12 +260,12 @@ func (a *cephfsCapAgent) finishBufferedWritebackLocked(ino uint64, d *cephfsDirt
 // buffered data. The latch keeps its outcome in Resolved; FILE_BUFFER stops
 // being used and check_caps runs, which releases a revoked Fb. The data is
 // not written and an uncertain extent stays uncertain.
-func (a *cephfsCapAgent) evictBuffered(ino uint64) (cephmsgr.MDSCaps, bool, error) {
+func (a *cephfsCapAgent) evictBuffered(ino uint64) (mds.MDSCaps, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	d := a.dirty[ino]
 	if d == nil || d.Latch == nil || d.writing {
-		return cephmsgr.MDSCaps{}, false, fmt.Errorf("inode %d has no latched buffered data to evict", ino)
+		return mds.MDSCaps{}, false, fmt.Errorf("inode %d has no latched buffered data to evict", ino)
 	}
 	l := *cloneCephFSWritebackLatch(d.Latch)
 	l.Decision, l.Decided = "evicted", time.Now()
@@ -275,7 +274,7 @@ func (a *cephfsCapAgent) evictBuffered(ino uint64) (cephmsgr.MDSCaps, bool, erro
 	d.Events = append(d.Events, cephfsDirtyEvent{At: l.Decided, Kind: "buffer-evicted", Note: fmt.Sprintf("explicit eviction of %s buffered data %v", l.Outcome, l.Extents)})
 	c := a.caps[ino]
 	if c == nil || c.CapID == 0 || c.Released {
-		return cephmsgr.MDSCaps{}, false, nil
+		return mds.MDSCaps{}, false, nil
 	}
 	return a.checkCapsLocked(c, "latched buffered data evicted by explicit decision")
 }
@@ -326,7 +325,7 @@ func (a *cephfsCapAgent) latchedFiles() []uint64 {
 // bufferedWriteback returns a markDirty WriteBack that issues one file range
 // through the ledger and reports its per-extent outcomes when it stops.
 func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc osd.SnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) func() error {
+	snapc osd.SnapContext, mtime mds.MDSTime, trunc cephfsTrunc, wait time.Duration) func() error {
 	return func() error {
 		out := l.writeback(d, phase, ino, layout, offset, data, snapc, mtime, trunc, wait)
 		if len(out) == 0 || slices.ContainsFunc(out, func(o string) bool { return o != cephfsWriteCompleted }) {
@@ -356,9 +355,9 @@ type cephfsRevokeWriteback struct {
 // writeback-fence recipe flushed only before the interruption, the
 // mixed-extent recipe only its completed prefix after it.
 func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, control *mdsCephFSDataControl, client *control.Client, dials *recoveryDials,
-	oldConnection *cephmsgr.MDSConnection, oldSession *cephmsgr.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]cephmsgr.MDSSnapRealm,
+	oldConnection *mds.MDSConnection, oldSession *mds.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]mds.MDSSnapRealm,
 	metadata map[string]string, io *cephfsDataIO, ino uint64, facts map[string]any,
-) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, cephmsgr.MDSTarget) {
+) (*mds.MDSConnection, *mds.MDSSession, *cephfsCapAgent, mds.MDSTarget) {
 	t.Helper()
 	request := func(action string, args ...string) nativeMDSCephFSDataReceipt {
 		t.Helper()
@@ -385,7 +384,7 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 	}
 	lost := oldSession.Status()
 	facts["lost"], facts["resume_error"] = lost, describeRecoveryError(oldSession.Err())
-	if lost.State != cephmsgr.MDSSessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
+	if lost.State != mds.MDSSessionLost || !describeRecoveryError(oldSession.Err()).SessionReset {
 		t.Fatal("writeback session did not end with the restarted MDS's RESET", lost)
 	}
 	select {
@@ -422,7 +421,7 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 	}
 	reconnecting := time.Now()
 	caps, realmState, err := oldAgent.reconnectState(realms)
-	if err != nil || !slices.ContainsFunc(caps, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino == ino }) {
+	if err != nil || !slices.ContainsFunc(caps, func(c mds.MDSCapReconnect) bool { return c.Ino == ino }) {
 		t.Fatal("writeback reconnect state", caps, err)
 	}
 	facts["reconnect_caps"], facts["reconnect_realms"] = caps, realmState
@@ -430,14 +429,14 @@ func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, contro
 		t.Fatal(err)
 	}
 	dials.allowMDS(next.Endpoint)
-	target := cephmsgr.MDSTarget{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := cephmsgr.OpenMDS(ctx, client, target)
+	target := mds.MDSTarget{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
+	connection, err := mds.OpenMDS(ctx, client, target)
 	if err != nil {
 		t.Fatal("open writeback replacement MDS", err)
 	}
 	opening, stop := context.WithTimeout(ctx, 30*time.Second)
-	s, calls, err := connection.ReconnectSession(opening, oldSession, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState},
-		cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
+	s, calls, err := connection.ReconnectSession(opening, oldSession, mds.MDSReconnectState{Caps: caps, Realms: realmState},
+		mds.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024})
 	stop()
 	if err != nil || len(calls) != 0 || s.Status().ReconnectedFrom != lost.Generation || s.Status().GlobalID != identity.GlobalID {
 		t.Fatal("reconnect after interrupted writeback", err)

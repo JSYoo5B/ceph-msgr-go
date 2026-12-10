@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -229,9 +230,9 @@ type MDSClientMessage struct {
 	Reconnect  *MDSInboundReconnect
 	Reclaim    *MDSReclaim
 	Request    *MDSInboundRequest
-	Caps       *MDSCaps
+	Caps       *mds.MDSCaps
 	CapRelease *MDSCapRelease
-	Lease      *MDSLease
+	Lease      *mds.MDSLease
 	Metrics    *MDSClientMetrics
 	Command    *MDSClientCommand
 

@@ -185,7 +185,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	if err := controlFixtureMonitors(ctx, controlDir, true); err != nil {
 		t.Fatal(err)
 	}
-	probeOptions := *refOf(c).options
+	probeOptions := *client.OptionsOf[control.Client, control.Options](c)
 	probeOptions.DialContext = dial
 	started := time.Now()
 	for {

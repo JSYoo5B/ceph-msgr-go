@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Held FCNTL byte-range locks across an owned MDS restart (issue #10). The
@@ -344,7 +343,7 @@ func TestCephFSFcntlRecipeBlobAndChecks(t *testing.T) {
 			kind = cephFlockUnlock
 		}
 		h.acceptFlock(fmt.Sprint(i), l, kind)(uint64(10 + i))
-		h.settleFlock(cephmsgr.MDSReply{}, nil)
+		h.settleFlock(mds.MDSReply{}, nil)
 	}
 	if err := heldFlockCallsExact(h.Calls, locks); err != nil {
 		t.Fatal("the FCNTL recipe's SETFILELOCK calls were refused", err, h.Calls)

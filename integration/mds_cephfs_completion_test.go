@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"os"
@@ -19,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -355,12 +355,12 @@ type completionReply struct {
 	ExtraIno    uint64 `json:",omitempty"`
 	// ExtraDelegation is true for the openc_response_t form of a created-inode
 	// extra; ExtraDelegated holds its raw ranges.
-	ExtraDelegation bool                     `json:",omitempty"`
-	ExtraDelegated  []cephmsgr.MDSInodeRange `json:",omitempty"`
-	TargetIno       uint64                   `json:",omitempty"`
-	DentryName      string                   `json:",omitempty"`
-	TargetMode      uint32                   `json:",omitempty"`
-	TargetCaps      string                   `json:",omitempty"`
+	ExtraDelegation bool                `json:",omitempty"`
+	ExtraDelegated  []mds.MDSInodeRange `json:",omitempty"`
+	TargetIno       uint64              `json:",omitempty"`
+	DentryName      string              `json:",omitempty"`
+	TargetMode      uint32              `json:",omitempty"`
+	TargetCaps      string              `json:",omitempty"`
 	Arrival         uint64
 	AfterMicros     int64
 	Error           string             `json:",omitempty"`
@@ -368,7 +368,7 @@ type completionReply struct {
 	ExpectedNote    string             `json:",omitempty"`
 }
 
-func describeCompletionReply(name string, call *cephmsgr.MDSRequestCall, r cephmsgr.MDSReply, err error, since time.Time) completionReply {
+func describeCompletionReply(name string, call *mds.MDSRequestCall, r mds.MDSReply, err error, since time.Time) completionReply {
 	e := completionReply{Name: name, Transaction: call.Transaction()}
 	if err != nil {
 		e.Error, e.ErrorChain = err.Error(), describeRecoveryError(err)
@@ -430,7 +430,7 @@ type completionDenyEvidence struct {
 	Blocklisted              *nativeMDSSessionsBlock
 	SessionAfter             *nativeMDSSession
 	SameClientError          recoveryErrorChain
-	SameClientReject         *cephmsgr.MDSSessionRejectedError
+	SameClientReject         *mds.MDSSessionRejectedError
 	NewClientGlobalID        uint64
 	NewClientOpen            *mdsSessionEvidence
 	NewClientClosed          bool
@@ -483,8 +483,8 @@ type completionLeaseEvidence struct {
 	LeasedIno        uint64
 	GoDirCaps        string
 	Lookup           completionReply
-	LeaseStat        cephmsgr.MDSLeaseStat
-	Renew            cephmsgr.MDSLease
+	LeaseStat        mds.MDSLeaseStat
+	Renew            mds.MDSLease
 	Answer           *cephfsLeaseRenewal
 	AnswerAfterMicro int64
 	PushBefore       uint64
@@ -495,11 +495,11 @@ type completionLeaseEvidence struct {
 type completionSnapEvidence struct {
 	SnapDirIno, FileIno uint64
 	CapBefore           cephfsCap
-	FollowsRealm        cephmsgr.MDSSnapRealm
+	FollowsRealm        mds.MDSSnapRealm
 	Snapshot            *nativeMDSCephFSOutput
 	SnapEvents          []cephfsSnapEvent
 	CapAfterSplit       cephfsCap
-	FlushSnap           cephmsgr.MDSCaps
+	FlushSnap           mds.MDSCaps
 	FlushTID            uint64
 	Ack                 *cephfsFlushSnapAck
 	AckAfterMicros      int64
@@ -570,14 +570,14 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
-	target := func(m nativeMDSCephFSDaemon) cephmsgr.MDSTarget {
-		return cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", m.Endpoint, m.Nonce)}
+	target := func(m nativeMDSCephFSDaemon) mds.MDSTarget {
+		return mds.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", m.Endpoint, m.Nonce)}
 	}
 	metadata := func(role string) map[string]string {
 		return map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-" + role, "root": "/"}
 	}
-	sessionOptions := func(role string) cephmsgr.MDSSessionOptions {
-		return cephmsgr.MDSSessionOptions{Metadata: metadata(role), RenewInterval: 2 * time.Second, MaxEvents: 1024}
+	sessionOptions := func(role string) mds.MDSSessionOptions {
+		return mds.MDSSessionOptions{Metadata: metadata(role), RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	}
 
 	var (
@@ -590,7 +590,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		agents     = map[string]*cephfsCapAgent{}
 		facts      = map[string]any{}
 		caseTimes  = map[string]int64{}
-		realms     = map[uint64]cephmsgr.MDSSnapRealm{}
+		realms     = map[uint64]mds.MDSSnapRealm{}
 		requests   []completionReply
 		findings   []string
 		started    = time.Now()
@@ -673,9 +673,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		nativeControl.goGIDs[snap.GlobalID] = true
 		return c, dials
 	}
-	open := func(t *testing.T, c *control.Client, role string) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, string) {
+	open := func(t *testing.T, c *control.Client, role string) (*mds.MDSConnection, *mds.MDSSession, *cephfsCapAgent, string) {
 		t.Helper()
-		conn, err := cephmsgr.OpenMDS(ctx, c, target(nativeControl.mds))
+		conn, err := mds.OpenMDS(ctx, c, target(nativeControl.mds))
 		if err != nil {
 			t.Fatal("open explicit MDS target", role, err)
 		}
@@ -697,7 +697,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 	// submit sends one request and waits for its first reply (and the safe
 	// reply when flush asks for it).
-	submit := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, name string, request cephmsgr.MDSRequest, safe bool) (*cephmsgr.MDSRequestCall, cephmsgr.MDSReply, cephmsgr.MDSTrace) {
+	submit := func(t *testing.T, s *mds.MDSSession, a *cephfsCapAgent, name string, request mds.MDSRequest, safe bool) (*mds.MDSRequestCall, mds.MDSReply, mds.MDSTrace) {
 		t.Helper()
 		request.MDSMapEpoch = epoch
 		begin := time.Now()
@@ -737,15 +737,15 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		}
 		return call, first, trace
 	}
-	create := func(parent uint64, name string) cephmsgr.MDSRequest {
-		return cephmsgr.MDSRequest{Op: cephmsgr.MDSOpCreate, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0),
-			Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}
+	create := func(parent uint64, name string) mds.MDSRequest {
+		return mds.MDSRequest{Op: mds.MDSOpCreate, Flags: mds.MDSRequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0),
+			Path: mds.MDSFilePath{Ino: parent, Path: name}}
 	}
-	mkdir := func(parent uint64, name string) cephmsgr.MDSRequest {
-		return cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}
+	mkdir := func(parent uint64, name string) mds.MDSRequest {
+		return mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: mds.MDSFilePath{Ino: parent, Path: name}}
 	}
-	lookup := func(parent uint64, name string) cephmsgr.MDSRequest {
-		return cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLookup, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}
+	lookup := func(parent uint64, name string) mds.MDSRequest {
+		return mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: parent, Path: name}}
 	}
 	// waitRank polls the transitional rank-0 status until done.
 	waitRank := func(t *testing.T, limit time.Duration, timeline *[]recoveryStatusSample, fired time.Time, done func(*nativeMDSCephFSDaemon) bool) *nativeMDSCephFSDaemon {
@@ -768,7 +768,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		}
 	}
 	// fire fails the armed daemon and waits until session s is Lost.
-	fire := func(t *testing.T, s *cephmsgr.MDSSession) (time.Time, time.Duration) {
+	fire := func(t *testing.T, s *mds.MDSSession) (time.Time, time.Duration) {
 		t.Helper()
 		lost := make(chan time.Time, 1)
 		go func() {
@@ -779,7 +779,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		req(t, "restart-fire")
 		select {
 		case at := <-lost:
-			if st := s.Status().State; st != cephmsgr.MDSSessionLost {
+			if st := s.Status().State; st != mds.MDSSessionLost {
 				t.Fatalf("session ended %d, not Lost: %v", st, s.Err())
 			}
 			return fired, at.Sub(fired)
@@ -796,7 +796,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		}
 		return r.Log.Lines
 	}
-	closeSession := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, gid uint64) {
+	closeSession := func(t *testing.T, s *mds.MDSSession, a *cephfsCapAgent, gid uint64) {
 		t.Helper()
 		items, barrier := a.releaseAll()
 		if len(items) != 0 {
@@ -810,7 +810,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		closing, stop := context.WithTimeout(ctx, 15*time.Second)
 		err := s.Close(closing)
 		stop()
-		if err != nil || s.Status().State != cephmsgr.MDSSessionClosed {
+		if err != nil || s.Status().State != mds.MDSSessionClosed {
 			t.Fatal("Close was not confirmed by the MDS", err, s.Err())
 		}
 		if r, _ := observe(t, gid); r.session(gid) != nil {
@@ -820,10 +820,10 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 
 	clientA, dialsA := client(t, "main", false, current.MDS.Endpoint)
 	gidA, nonceA := clientA.Snapshot().GlobalID, clientA.Snapshot().AddressNonce
-	var connA *cephmsgr.MDSConnection
-	var sessionA *cephmsgr.MDSSession
+	var connA *mds.MDSConnection
+	var sessionA *mds.MDSSession
 	var agentA *cephfsCapAgent
-	activeA := func() *cephmsgr.MDSSession { return sessionA }
+	activeA := func() *mds.MDSSession { return sessionA }
 	t.Cleanup(func() {
 		closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
@@ -837,7 +837,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		connA, sessionA, agentA, address = open(t, clientA, "main")
 		status := sessionA.Status()
 		for _, bit := range []uint{7, 9, ceph.CephFSFeatureMultiReconnect, 18, 19, 20} {
-			if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
+			if !mds.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 				t.Fatal("MDS OPEN lacks a feature this acceptance relies on", bit)
 			}
 		}
@@ -879,7 +879,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		req(t, "debug-on")
 		// Locker::handle_client_lease reads the directory inode (head, last
 		// CEPH_NOSNAP), the dentry name and the action; it echoes the rest.
-		leaseEv.Renew = cephmsgr.MDSLease{Action: cephmsgr.MDSLeaseRenew, Mask: 1, Ino: leaseEv.LeaseDirIno, First: 0xfffffffffffffffe, Last: 0xfffffffffffffffe,
+		leaseEv.Renew = mds.MDSLease{Action: mds.MDSLeaseRenew, Mask: 1, Ino: leaseEv.LeaseDirIno, First: 0xfffffffffffffffe, Last: 0xfffffffffffffffe,
 			Seq: trace.Lease.Seq, DentryName: "leased"}
 		before := agentA.snapshot()
 		leaseEv.PushBefore = sessionA.Status().PushSequence
@@ -906,7 +906,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		l := leaseEv.Answer.Lease
 		// The answer is the request copied with a new sequence and the
 		// pool-1 duration (MDCache client_lease_durations[1] = 30 s).
-		if l.Action != cephmsgr.MDSLeaseRenew || l.Mask != leaseEv.Renew.Mask || l.Ino != leaseEv.LeaseDirIno || l.First != leaseEv.Renew.First || l.Last != leaseEv.Renew.Last ||
+		if l.Action != mds.MDSLeaseRenew || l.Mask != leaseEv.Renew.Mask || l.Ino != leaseEv.LeaseDirIno || l.First != leaseEv.Renew.First || l.Last != leaseEv.Renew.Last ||
 			l.Seq != trace.Lease.Seq+1 || l.DurationMS != 30000 || l.DentryName != "leased" || leaseEv.PushAfter < leaseEv.PushBefore+1 || leaseEv.Answer.Arrival <= first.Arrival {
 			t.Fatalf("lease RENEW answer differs: %+v", leaseEv)
 		}
@@ -925,30 +925,30 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	// the option it sends the bare inode. Every created inode is compared
 	// with an independent native statx, and the decoded ranges with the
 	// native session's delegated_inos.
-	sameRanges := func(decoded []cephmsgr.MDSInodeRange, native []nativeMDSInoRange) bool {
-		return slices.EqualFunc(decoded, native, func(d cephmsgr.MDSInodeRange, n nativeMDSInoRange) bool {
+	sameRanges := func(decoded []mds.MDSInodeRange, native []nativeMDSInoRange) bool {
+		return slices.EqualFunc(decoded, native, func(d mds.MDSInodeRange, n nativeMDSInoRange) bool {
 			return d.Start == n.Start && d.Length == n.Length
 		})
 	}
 	// delegSession opens a fresh session whose native entry holds no range.
 	// A failed leaf must not leave it open: the next owned restart would wait
 	// its whole reconnect window for it.
-	delegSession := func(t *testing.T, role string) (*cephmsgr.MDSSession, *cephfsCapAgent, uint64) {
+	delegSession := func(t *testing.T, role string) (*mds.MDSSession, *cephfsCapAgent, uint64) {
 		t.Helper()
 		c, _ := client(t, role, false, nativeControl.mds.Endpoint)
 		gid := c.Snapshot().GlobalID
-		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
+		if !mds.MDSFeatureBitsetHas(mds.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
 		_, s, a, _ := open(t, c, role)
 		t.Cleanup(func() {
-			if s.Status().State == cephmsgr.MDSSessionOpen {
+			if s.Status().State == mds.MDSSessionOpen {
 				closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 				defer stop()
 				s.Close(closing)
 			}
 		})
-		if !cephmsgr.MDSFeatureBitsetHas(s.Status().Open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
+		if !mds.MDSFeatureBitsetHas(s.Status().Open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
 			t.Fatal("MDS OPEN does not advertise DELEG_INO")
 		}
 		if _, n := observe(t, gid); n == nil || len(n.DelegatedInos) != 0 {
@@ -958,7 +958,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 	// delegCreate creates name and returns the decoded extra, its bytes and
 	// the native session's delegated ranges after the reply.
-	delegCreate := func(t *testing.T, ev map[string]any, s *cephmsgr.MDSSession, a *cephfsCapAgent, gid uint64, name string) (cephmsgr.MDSCreateExtra, []byte, []nativeMDSInoRange) {
+	delegCreate := func(t *testing.T, ev map[string]any, s *mds.MDSSession, a *cephfsCapAgent, gid uint64, name string) (mds.MDSCreateExtra, []byte, []nativeMDSInoRange) {
 		t.Helper()
 		_, first, trace := submit(t, s, a, "create "+name, create(dirIno, name), true)
 		extra, err := first.DecodeCreateExtra()
@@ -1175,14 +1175,14 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resubmit := []*cephmsgr.MDSRequestCall{callR, callL, callM}
+		resubmit := []*mds.MDSRequestCall{callR, callL, callM}
 		reconnectStarted := time.Now()
-		connA, err = cephmsgr.OpenMDS(ctx, clientA, target(*newRank))
+		connA, err = mds.OpenMDS(ctx, clientA, target(*newRank))
 		if err != nil {
 			t.Fatal("open the new MDS incarnation", err)
 		}
 		reconnectCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-		s2, calls, err := connA.ReconnectSession(reconnectCtx, lost, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState, Resubmit: resubmit}, sessionOptions("main"))
+		s2, calls, err := connA.ReconnectSession(reconnectCtx, lost, mds.MDSReconnectState{Caps: caps, Realms: realmState, Resubmit: resubmit}, sessionOptions("main"))
 		stop()
 		e.ReconnectMicros, e.ReconnectError = time.Since(reconnectStarted).Microseconds(), describeRecoveryError(err)
 		if err != nil || len(calls) != 3 {
@@ -1214,7 +1214,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		adopted := req(t, "restart-adopt")
 		e.AdoptedGID, e.AdoptedIncarnation, e.OldIncarnationFencing = active.GID, adopted.Restart.Adopted.Incarnation, adopted.Restart.OldFencing
 		rM := e.Replies[2]
-		if rM.Error != "" || sessionA.Status().State != cephmsgr.MDSSessionOpen {
+		if rM.Error != "" || sessionA.Status().State != mds.MDSSessionOpen {
 			// Containment only, not reached when the converted reply is
 			// accepted: a client that lost its transport leaves the MDS
 			// holding the session and its caps, so a native mount would wait
@@ -1249,7 +1249,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		rR, rL := e.Replies[0], e.Replies[1]
 		// REPLAY of a journaled create: "already completed", a traceless safe
 		// reply whose extra is the created inode (Server::handle_client_request).
-		check(rR.Error == "" && rR.Op == cephmsgr.MDSOpCreate && rR.Result == 0 && rR.Safe && !rR.IsDentry && !rR.IsTarget && rR.TraceBytes == 0 && rR.ExtraIno == e.ReplayedIno,
+		check(rR.Error == "" && rR.Op == mds.MDSOpCreate && rR.Result == 0 && rR.Safe && !rR.IsDentry && !rR.IsTarget && rR.TraceBytes == 0 && rR.ExtraIno == e.ReplayedIno,
 			"REPLAY answer differs: %+v", rR)
 		// Both completed answers were queued for replay, so the MDS chose the
 		// delegated form for this DELEG_INO session but delegated nothing with
@@ -1260,7 +1260,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		check(len(log.find("queuing replayed op")) >= 1 && len(log.find("queuing completed op")) >= 2, "log lacks the replay queue lines")
 		// Retried create without REPLAY during clientreplay: opened, not
 		// recreated; the reply carries the trace and the created inode.
-		check(rL.Error == "" && rL.Op == cephmsgr.MDSOpCreate && rL.Result == 0 && rL.Safe && rL.IsDentry && rL.IsTarget && rL.TargetIno == inos["lost-file"] && rL.ExtraIno == inos["lost-file"] &&
+		check(rL.Error == "" && rL.Op == mds.MDSOpCreate && rL.Result == 0 && rL.Safe && rL.IsDentry && rL.IsTarget && rL.TargetIno == inos["lost-file"] && rL.ExtraIno == inos["lost-file"] &&
 			rL.DentryName == "lost-file", "retried create answer differs: %+v", rL)
 		check(e.NativeListing["replayed"] == e.ReplayedIno && e.NativeListing["lost-file"] == inos["lost-file"] && e.NativeListing["lost-dir"] == inos["lost-dir"] &&
 			e.NativeLostDirMode == 0o40755, "native listing differs: %+v", e.NativeListing)
@@ -1276,9 +1276,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			// The session keeps running: the converted reply is accepted, it
 			// carries the MDS's op (LOOKUP, dentry wanted), the created
 			// directory as dentry and target, and arrives after the create's.
-			check(rM.Op == cephmsgr.MDSOpLookup && rM.Result == 0 && rM.Safe && rM.IsDentry && rM.IsTarget && rM.TargetIno == inos["lost-dir"] && rM.DentryName == "lost-dir" &&
+			check(rM.Op == mds.MDSOpLookup && rM.Result == 0 && rM.Safe && rM.IsDentry && rM.IsTarget && rM.TargetIno == inos["lost-dir"] && rM.DentryName == "lost-dir" &&
 				rM.TargetMode == 0o40755 && rM.Arrival > rL.Arrival && rL.Arrival > rR.Arrival, "retried mkdir answer differs: %+v", rM)
-			check(e.SessionError.Error == "" && e.SessionAfterReplies == fmt.Sprint(cephmsgr.MDSSessionOpen), "the session ended after the converted reply: %s %+v", e.SessionAfterReplies, e.SessionError)
+			check(e.SessionError.Error == "" && e.SessionAfterReplies == fmt.Sprint(mds.MDSSessionOpen), "the session ended after the converted reply: %s %+v", e.SessionAfterReplies, e.SessionError)
 		}
 		if sessionA != nil {
 			// Close the main session so later restarts wait for no client
@@ -1326,16 +1326,16 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn2, err := cephmsgr.OpenMDS(ctx, clientB, target(*newRank))
+			conn2, err := mds.OpenMDS(ctx, clientB, target(*newRank))
 			if err != nil {
 				t.Fatal(err)
 			}
 			e.ReconnectAfterFireMicros = time.Since(fired).Microseconds()
 			reconnectCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-			s2, _, err := conn2.ReconnectSession(reconnectCtx, sessionB, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState}, sessionOptions("deny"))
+			s2, _, err := conn2.ReconnectSession(reconnectCtx, sessionB, mds.MDSReconnectState{Caps: caps, Realms: realmState}, sessionOptions("deny"))
 			stop()
 			e.ReconnectError = describeRecoveryError(err)
-			if s2 != nil || !errors.Is(err, cephmsgr.ErrMDSSessionReconnectDenied) || !errors.Is(err, cephmsgr.ErrMDSSessionClosed) {
+			if s2 != nil || !errors.Is(err, mds.ErrMDSSessionReconnectDenied) || !errors.Is(err, mds.ErrMDSSessionClosed) {
 				t.Fatal("reconnect was not denied with CLOSE", err)
 			}
 			delete(agents, "deny")
@@ -1360,13 +1360,13 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err := conn2.Close(); err != nil {
 				t.Fatal(err)
 			}
-			conn3, err := cephmsgr.OpenMDS(ctx, clientB, target(nativeControl.mds))
+			conn3, err := mds.OpenMDS(ctx, clientB, target(nativeControl.mds))
 			if err != nil {
 				t.Fatal(err)
 			}
 			s3, err := conn3.OpenSession(ctx, sessionOptions("deny"))
 			e.SameClientError = describeRecoveryError(err)
-			var reject *cephmsgr.MDSSessionRejectedError
+			var reject *mds.MDSSessionRejectedError
 			if errors.As(err, &reject) {
 				e.SameClientReject = reject
 			}
@@ -1466,17 +1466,17 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn2, err := cephmsgr.OpenMDS(ctx, clientC, target(nativeControl.mds))
+			conn2, err := mds.OpenMDS(ctx, clientC, target(nativeControl.mds))
 			if err != nil {
 				t.Fatal(err)
 			}
 			e.ReconnectAfterFire = time.Since(fired).Microseconds()
 			reconnectCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-			s2, _, err := conn2.ReconnectSession(reconnectCtx, sessionC, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState}, sessionOptions("window"))
+			s2, _, err := conn2.ReconnectSession(reconnectCtx, sessionC, mds.MDSReconnectState{Caps: caps, Realms: realmState}, sessionOptions("window"))
 			stop()
 			e.ReconnectError = describeRecoveryError(err)
 			e.ReconnectLogLines = logLines(t, gidC, nonceC)
-			if s2 != nil || !errors.Is(err, cephmsgr.ErrMDSSessionReconnectDenied) {
+			if s2 != nil || !errors.Is(err, mds.ErrMDSSessionReconnectDenied) {
 				t.Fatal("a reconnect after the window was not denied with CLOSE", err)
 			}
 			delete(agents, "window")
@@ -1508,8 +1508,8 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 
 	clientE, dialsE := client(t, "readonly", false, nativeControl.mds.Endpoint)
 	gidE, nonceE := clientE.Snapshot().GlobalID, clientE.Snapshot().AddressNonce
-	var connE *cephmsgr.MDSConnection
-	var sessionE *cephmsgr.MDSSession
+	var connE *mds.MDSConnection
+	var sessionE *mds.MDSSession
 	var agentE *cephfsCapAgent
 	t.Cleanup(func() {
 		closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1554,7 +1554,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				if len(s.ReadOnly) > len(before.ReadOnly) {
 					e.ForceROAfterMicros = s.ReadOnly[len(s.ReadOnly)-1].Sub(sent).Microseconds()
 					for _, rec := range s.Records[len(before.Records):] {
-						if rec.Kind == "session" && rec.Op == cephmsgr.MDSSessionOpForceReadOnly {
+						if rec.Kind == "session" && rec.Op == mds.MDSSessionOpForceReadOnly {
 							e.ForceROArrival = rec.Arrival
 						}
 						if rec.Kind == "caps" || rec.Kind == "update" {
@@ -1577,12 +1577,12 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			e.MkdirReply = describeCompletionReply("mkdir ro-dir (read-only)", call, first, nil, first.Received)
 			call, first, _ = submit(t, sessionE, agentE, "lookup ro-file (read-only)", lookup(dirIno, "ro-file"), false)
 			e.LookupReply = describeCompletionReply("lookup ro-file (read-only)", call, first, nil, first.Received)
-			call, first, _ = submit(t, sessionE, agentE, "getattr ro-file (read-only)", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
-				Path: cephmsgr.MDSFilePath{Ino: e.FileIno}}, false)
+			call, first, _ = submit(t, sessionE, agentE, "getattr ro-file (read-only)", mds.MDSRequest{Op: mds.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
+				Path: mds.MDSFilePath{Ino: e.FileIno}}, false)
 			e.GetReply = describeCompletionReply("getattr ro-file (read-only)", call, first, nil, first.Received)
 			e.MDSLogLines = logLines(t, gidE, nonceE)
 			req(t, "debug-off")
-			if m := e.MkdirReply; m.Result != -30 || !m.Safe || m.IsTarget || m.Op != cephmsgr.MDSOpMkdir {
+			if m := e.MkdirReply; m.Result != -30 || !m.Safe || m.IsTarget || m.Op != mds.MDSOpMkdir {
 				t.Fatalf("mutation on a read-only MDS did not fail with EROFS: %+v", m)
 			}
 			if e.LookupReply.Result != 0 || e.LookupReply.TargetIno != e.FileIno || e.GetReply.Result != 0 || e.GetReply.TargetIno != e.FileIno {
@@ -1607,12 +1607,12 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			connE, err = cephmsgr.OpenMDS(ctx, clientE, target(*newRank))
+			connE, err = mds.OpenMDS(ctx, clientE, target(*newRank))
 			if err != nil {
 				t.Fatal(err)
 			}
 			reconnectCtx, stop := context.WithTimeout(ctx, 30*time.Second)
-			s2, _, err := connE.ReconnectSession(reconnectCtx, sessionE, cephmsgr.MDSReconnectState{Caps: caps, Realms: realmState}, sessionOptions("readonly"))
+			s2, _, err := connE.ReconnectSession(reconnectCtx, sessionE, mds.MDSReconnectState{Caps: caps, Realms: realmState}, sessionOptions("readonly"))
 			stop()
 			e.ReconnectError = describeRecoveryError(err)
 			if err != nil {
@@ -1636,7 +1636,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		})
 	}
 
-	if consistent && sessionE != nil && sessionE.Status().State == cephmsgr.MDSSessionOpen {
+	if consistent && sessionE != nil && sessionE.Status().State == mds.MDSSessionOpen {
 		leaf("cap_snap_flush", func(t *testing.T) {
 			e := &snapEv
 			_, _, dtrace := submit(t, sessionE, agentE, "mkdir snap", mkdir(dirIno, "snap"), true)
@@ -1666,7 +1666,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				s := agentE.snapshot()
 				e.SnapEvents = s.Snaps[len(before.Snaps):]
 				if slices.ContainsFunc(e.SnapEvents, func(ev cephfsSnapEvent) bool {
-					return ev.Op == cephmsgr.MDSSnapOpSplit && ev.Split == e.SnapDirIno && slices.Contains(ev.Moved, e.FileIno)
+					return ev.Op == mds.MDSSnapOpSplit && ev.Split == e.SnapDirIno && slices.Contains(ev.Moved, e.FileIno)
 				}) {
 					break
 				}
@@ -1680,7 +1680,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			// Client::flush_snaps: the cap snap follows the old realm sequence
 			// and carries the dirty Fw state with this client's flush TID.
 			e.FlushTID = 1
-			e.FlushSnap = cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpFlushSnap, Ino: e.FileIno, Realm: c.Realm, CapID: c.CapID, MigrateSeq: c.MSeq, Caps: c.Issued, Dirty: cephCapFileWR,
+			e.FlushSnap = mds.MDSCaps{Op: mds.MDSCapOpFlushSnap, Ino: e.FileIno, Realm: c.Realm, CapID: c.CapID, MigrateSeq: c.MSeq, Caps: c.Issued, Dirty: cephCapFileWR,
 				SnapFollows: e.FollowsRealm.Seq, UID: c.UID, GID: c.GID, Mode: c.Mode, Size: c.Size, MTime: c.MTime, ATime: c.ATime, CTime: c.CTime, TimeWarpSeq: c.TimeWarpSeq,
 				OldestFlushTID: e.FlushTID, BTime: c.BTime, ChangeAttr: c.ChangeAttr, Files: -1, Subdirs: -1}
 			if err := agentE.expectFlushSnap(e.FileIno, e.FollowsRealm.Seq, e.FlushTID, cephCapFileWR); err != nil {
@@ -1706,7 +1706,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			e.MDSLogLines = logLines(t, gidE, nonceE)
 			req(t, "debug-off")
 			a := e.Ack.Caps
-			if e.Ack.Transaction != e.FlushTID || a.Op != cephmsgr.MDSCapOpFlushSnapAck || a.Ino != e.FileIno || a.SnapFollows != e.FollowsRealm.Seq || a.Dirty != cephCapFileWR {
+			if e.Ack.Transaction != e.FlushTID || a.Op != mds.MDSCapOpFlushSnapAck || a.Ino != e.FileIno || a.SnapFollows != e.FollowsRealm.Seq || a.Dirty != cephCapFileWR {
 				t.Fatalf("FLUSHSNAP_ACK differs: %+v", e.Ack)
 			}
 			removed := req(t, "snapshot-remove")
@@ -1764,7 +1764,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			t.Skip("an owned restart is pending; cleanup is left to the fixture")
 		}
 		s, a, gid := sessionE, agentE, gidE
-		if s == nil || s.Status().State != cephmsgr.MDSSessionOpen {
+		if s == nil || s.Status().State != mds.MDSSessionOpen {
 			if connE != nil {
 				connE.Close()
 			}
@@ -1772,11 +1772,11 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			sessionE, agentE = s, a
 		}
 		remove := func(parent uint64, name string, dir bool) {
-			op := cephmsgr.MDSOpUnlink
+			op := mds.MDSOpUnlink
 			if dir {
-				op = cephmsgr.MDSOpRmdir
+				op = mds.MDSOpRmdir
 			}
-			_, first, _ := submit(t, s, a, "remove "+name, cephmsgr.MDSRequest{Op: op, Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}}, true)
+			_, first, _ := submit(t, s, a, "remove "+name, mds.MDSRequest{Op: op, Path: mds.MDSFilePath{Ino: parent, Path: name}}, true)
 			if first.Result != 0 && first.Result != -2 {
 				t.Fatalf("remove %s: %d", name, first.Result)
 			}

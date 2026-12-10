@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -158,11 +158,11 @@ type pushRequestEvidence struct {
 	SafeArrival             uint64
 	FirstMicros, SafeMicros int64
 	IsDentry, IsTarget      bool
-	DentryName              string                  `json:",omitempty"`
-	Lease                   *cephmsgr.MDSLeaseStat  `json:",omitempty"`
-	Dir, Target             *mdsCephFSInode         `json:",omitempty"`
-	Realms                  []cephmsgr.MDSSnapRealm `json:",omitempty"`
-	ReaddirEntries          int                     `json:",omitempty"`
+	DentryName              string             `json:",omitempty"`
+	Lease                   *mds.MDSLeaseStat  `json:",omitempty"`
+	Dir, Target             *mdsCephFSInode    `json:",omitempty"`
+	Realms                  []mds.MDSSnapRealm `json:",omitempty"`
+	ReaddirEntries          int                `json:",omitempty"`
 	PushBefore, PushAfter   uint64
 	Error                   string `json:",omitempty"`
 }
@@ -259,7 +259,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		!oracle.PushBaseline.AllowSnaps || oracle.PushBaseline.Section != "mds."+fresh.MDS.Name || oracle.PushBaseline.DaemonMinCaps <= plan.MaxCaps || oracle.PushBaseline.DaemonMaxCaps <= plan.MaxCaps {
 		t.Fatal("owned CephFS push oracle, plan, baseline or identities differ")
 	}
-	target := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
+	target := mds.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
 	metadata := func(role string) map[string]string {
 		return map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-" + role, "root": "/"}
 	}
@@ -268,7 +268,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		receipts            []nativeMDSCephFSReceipt
 		requests            []*pushRequestEvidence
 		agentA, agentB      *cephfsCapAgent
-		sessionA, sessionB  *cephmsgr.MDSSession
+		sessionA, sessionB  *mds.MDSSession
 		openA, openB        *mdsSessionEvidence
 		facts               = map[string]any{}
 		pushes              = map[string][2]uint64{}
@@ -295,7 +295,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		data, err := json.Marshal(struct {
 			Source       string                    `json:"source_commit"`
 			Oracle       nativeMDSCephFSPushOracle `json:"oracle"`
-			Target       cephmsgr.MDSTarget        `json:"target"`
+			Target       mds.MDSTarget             `json:"target"`
 			StartTarget  nativeMDSCephFSTarget     `json:"start_target"`
 			GlobalIDs    [2]uint64                 `json:"global_ids_go_holder"`
 			OpenA        *mdsSessionEvidence       `json:"open_go"`
@@ -375,7 +375,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	}
 	// submit sends one request, applies its first reply to the agent and asks
 	// for a journal flush after an unsafe reply, as a waiting native client does.
-	submit := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, label, name string, request cephmsgr.MDSRequest) (cephmsgr.MDSReply, cephmsgr.MDSReply, cephmsgr.MDSTrace, *cephmsgr.MDSReaddir, *pushRequestEvidence) {
+	submit := func(t *testing.T, s *mds.MDSSession, a *cephfsCapAgent, label, name string, request mds.MDSRequest) (mds.MDSReply, mds.MDSReply, mds.MDSTrace, *mds.MDSReaddir, *pushRequestEvidence) {
 		t.Helper()
 		request.MDSMapEpoch = epoch
 		e := &pushRequestEvidence{Name: name, Session: label, Op: request.Op, MDSMapEpoch: epoch, PushBefore: s.Status().PushSequence}
@@ -426,10 +426,10 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		}
 		return first, safe, trace, listing, e
 	}
-	mkdir := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, label string, parent uint64, name string) uint64 {
+	mkdir := func(t *testing.T, s *mds.MDSSession, a *cephfsCapAgent, label string, parent uint64, name string) uint64 {
 		t.Helper()
-		first, safe, trace, _, e := submit(t, s, a, label, "mkdir "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
-			Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}})
+		first, safe, trace, _, e := submit(t, s, a, label, "mkdir "+name, mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
+			Path: mds.MDSFilePath{Ino: parent, Path: name}})
 		if first.Result != 0 || safe.Result != 0 || trace.Target == nil || trace.DentryName != name || trace.DirInode == nil || trace.DirInode.Ino != parent {
 			t.Fatalf("mkdir %s differs: %+v", name, e)
 		}
@@ -437,10 +437,10 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	}
 	// create makes a file and closes its read-write handle, as an application
 	// would; check_caps then drops what a closed file does not retain.
-	create := func(t *testing.T, s *cephmsgr.MDSSession, a *cephfsCapAgent, label string, parent uint64, name string) uint64 {
+	create := func(t *testing.T, s *mds.MDSSession, a *cephfsCapAgent, label string, parent uint64, name string) uint64 {
 		t.Helper()
-		first, safe, trace, _, e := submit(t, s, a, label, "create "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpCreate, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}})
+		first, safe, trace, _, e := submit(t, s, a, label, "create "+name, mds.MDSRequest{Op: mds.MDSOpCreate, Flags: mds.MDSRequestFlagWantDentry,
+			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.MDSFilePath{Ino: parent, Path: name}})
 		if first.Result != 0 || safe.Result != 0 || trace.Target == nil || trace.DentryName != name || !cephfsCreated(first.Extra, trace.Target.Ino) {
 			t.Fatalf("create %s differs: %+v", name, e)
 		}
@@ -472,15 +472,15 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		for _, side := range []struct {
 			client  *control.Client
 			role    string
-			session **cephmsgr.MDSSession
+			session **mds.MDSSession
 			agent   **cephfsCapAgent
 			open    **mdsSessionEvidence
 		}{{clientA, "push", &sessionA, &agentA, &openA}, {clientB, "push-holder", &sessionB, &agentB, &openB}} {
-			conn, err := cephmsgr.OpenMDS(ctx, side.client, target)
+			conn, err := mds.OpenMDS(ctx, side.client, target)
 			if err != nil {
 				t.Fatal("open explicit MDS target", side.role, err)
 			}
-			if *side.session, err = conn.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata(side.role), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+			if *side.session, err = conn.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metadata(side.role), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
 				t.Fatal("open CephFS session", side.role, err)
 			}
 			s := *side.session
@@ -494,11 +494,11 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			e.Metadata = metadata(side.role)
 			*side.open = &e
 			status := s.Status()
-			if status.State != cephmsgr.MDSSessionOpen || status.PushSequence != 0 || status.ReadOnly || status.Err != nil {
+			if status.State != mds.MDSSessionOpen || status.PushSequence != 0 || status.ReadOnly || status.Err != nil {
 				t.Fatalf("Go CephFS session %s did not open cleanly: %+v", side.role, e)
 			}
 			for _, bit := range []uint{7, 9, 18, 19, 20} {
-				if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
+				if !mds.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 					t.Fatal("MDS OPEN lacks a feature this acceptance relies on", bit)
 				}
 			}
@@ -531,8 +531,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		victimIno = create(t, sessionB, agentB, "holder", dIno, plan.Victim)
 		holderDir, _ := agentB.cap(dIno)
 		facts["lease_holder_dir_caps"] = cephCapString(holderDir.Issued)
-		first, _, trace, _, e := submit(t, sessionA, agentA, "go", "lookup "+plan.Victim, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLookup, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: cephmsgr.MDSFilePath{Ino: dIno, Path: plan.Victim}})
+		first, _, trace, _, e := submit(t, sessionA, agentA, "go", "lookup "+plan.Victim, mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: mds.MDSFilePath{Ino: dIno, Path: plan.Victim}})
 		goDir, _ := agentA.cap(dIno)
 		facts["lease_go_dir_caps"] = cephCapString(goDir.Issued)
 		if first.Result != 0 || !first.Safe || !first.IsDentry || trace.Target == nil || trace.Target.Ino != victimIno || trace.DentryName != plan.Victim || trace.Lease == nil {
@@ -567,8 +567,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		r := ev.Revoke
 		// Locker::revoke_client_leases: mask 1|CEPH_LOCK_DN, the lease's seq,
 		// the directory inode and its first snap, CEPH_NOSNAP, the dentry name.
-		if r.Action != cephmsgr.MDSLeaseRevoke || r.Mask != 1 || r.Ino != dIno || r.Seq != lease.Seq || r.Last != 0xfffffffffffffffe || r.DentryName != plan.Victim ||
-			ev.Release != (cephmsgr.MDSLease{Action: cephmsgr.MDSLeaseRelease, Mask: r.Mask, Ino: r.Ino, First: r.First, Last: r.Last, Seq: r.Seq, DentryName: r.DentryName}) {
+		if r.Action != mds.MDSLeaseRevoke || r.Mask != 1 || r.Ino != dIno || r.Seq != lease.Seq || r.Last != 0xfffffffffffffffe || r.DentryName != plan.Victim ||
+			ev.Release != (mds.MDSLease{Action: mds.MDSLeaseRelease, Mask: r.Mask, Ino: r.Ino, First: r.First, Last: r.Last, Seq: r.Seq, DentryName: r.DentryName}) {
 			t.Fatalf("lease revoke or its release differs: %+v", ev)
 		}
 		if ev.Error != "" || ev.Held != hold || ev.Released.Sub(ev.Received) < hold || ev.Arrival <= first.Arrival {
@@ -598,8 +598,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		if r.Native.Stat == nil || !r.Native.Stat.Exists || r.Native.Stat.Mode&0o170000 != 0o040000 {
 			t.Fatalf("native snapshot creation differs: %+v", r.Native.Stat)
 		}
-		isSplit := func(e cephfsSnapEvent) bool { return e.Op == cephmsgr.MDSSnapOpSplit && e.Split == sIno }
-		isGlobal := func(e cephfsSnapEvent) bool { return e.Op == cephmsgr.MDSSnapOpUpdate && e.Split == 3 }
+		isSplit := func(e cephfsSnapEvent) bool { return e.Op == mds.MDSSnapOpSplit && e.Split == sIno }
+		isGlobal := func(e cephfsSnapEvent) bool { return e.Op == mds.MDSSnapOpUpdate && e.Split == 3 }
 		afterA := waitAgent(t, agentA, 10*time.Second, "snapshot split push", func(s cephfsAgentSnapshot) bool {
 			return slices.ContainsFunc(s.Snaps[len(beforeA.Snaps):], isSplit) && slices.ContainsFunc(s.Snaps[len(beforeA.Snaps):], isGlobal)
 		})
@@ -653,7 +653,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		if r.Native.Stat == nil || r.Native.Stat.Ino != qIno || string(readback) != strconv.FormatInt(plan.QuotaMaxBytes, 10) || r.Native.QuotaAbsent {
 			t.Fatalf("native quota readback differs: %q %+v", readback, r.Native.Stat)
 		}
-		isSplit := func(e cephfsSnapEvent) bool { return e.Op == cephmsgr.MDSSnapOpSplit && e.Split == qIno }
+		isSplit := func(e cephfsSnapEvent) bool { return e.Op == mds.MDSSnapOpSplit && e.Split == qIno }
 		after := waitAgent(t, agentA, 10*time.Second, "quota push and quota realm split", func(s cephfsAgentSnapshot) bool {
 			return slices.ContainsFunc(s.Quotas[len(before.Quotas):], func(q cephfsQuotaEvent) bool { return q.Quota.Ino == qIno }) &&
 				slices.ContainsFunc(s.Snaps[len(before.Snaps):], isSplit)
@@ -687,17 +687,17 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 
 	if !leaf("charmap_metadata_without_the_charmap_feature", func(t *testing.T) {
 		const charmapBit = 22 // CEPHFS_FEATURE_CHARMAP
-		if cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSCephFSClientFeatures(), charmapBit) {
+		if mds.MDSFeatureBitsetHas(mds.MDSCephFSClientFeatures(), charmapBit) {
 			t.Fatal("the CephFS profile declares CHARMAP; this leaf is the undeclared-bit checkpoint")
 		}
 		_, n := observe(t, gidA)
-		if n == nil || n.ClientFeatures != nativeFeatureBits(cephmsgr.MDSCephFSClientFeatures()) {
+		if n == nil || n.ClientFeatures != nativeFeatureBits(mds.MDSCephFSClientFeatures()) {
 			t.Fatal("the MDS records a different client feature set for the Go session", n)
 		}
-		getattr := func(name string, ino uint64) (*cephmsgr.MDSInodeStat, cephmsgr.MDSOptionalMetadata) {
+		getattr := func(name string, ino uint64) (*mds.MDSInodeStat, mds.MDSOptionalMetadata) {
 			t.Helper()
-			first, _, trace, _, e := submit(t, sessionA, agentA, "go", name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
-				Path: cephmsgr.MDSFilePath{Ino: ino}})
+			first, _, trace, _, e := submit(t, sessionA, agentA, "go", name, mds.MDSRequest{Op: mds.MDSOpGetattr, Args: cephfsGetattrArgs(cephStatAll),
+				Path: mds.MDSFilePath{Ino: ino}})
 			if first.Result != 0 || !first.Safe || trace.Target == nil || trace.Target.Ino != ino {
 				t.Fatalf("%s differs: %+v", name, e)
 			}
@@ -707,7 +707,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			}
 			return trace.Target, opt
 		}
-		zero := func(name string, st *cephmsgr.MDSInodeStat, opt cephmsgr.MDSOptionalMetadata) {
+		zero := func(name string, st *mds.MDSInodeStat, opt mds.MDSOptionalMetadata) {
 			t.Helper()
 			if string(st.OptionalMetadata) != "\x00\x00\x00\x00" || opt.Options != nil || opt.Charmap != nil {
 				t.Fatalf("%s is not the zero-option control: %x %+v", name, st.OptionalMetadata, opt)
@@ -722,8 +722,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			t.Fatalf("native charmap readback differs: %+v %+v", c, r.Native.Stat)
 		}
 		st, opt = getattr("getattr charmap dir", cIno)
-		want := cephmsgr.MDSCharmap{CaseSensitive: false, Normalization: plan.CharmapNormalization, Encoding: "utf8"}
-		if opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 || opt.Options[0].Kind != cephmsgr.MDSOptionalMetadataCharmap ||
+		want := mds.MDSCharmap{CaseSensitive: false, Normalization: plan.CharmapNormalization, Encoding: "utf8"}
+		if opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 || opt.Options[0].Kind != mds.MDSOptionalMetadataCharmap ||
 			opt.Options[0].Version != 1 || opt.Options[0].Compat != 1 {
 			t.Fatalf("Go charmap differs from the native readback %+v: %x %+v", *c, st.OptionalMetadata, opt)
 		}
@@ -733,8 +733,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		// Entry creation in the charmap directory is refused to a session
 		// without the bit; the same request in any other owned directory of
 		// this test succeeds.
-		first, safe, _, _, e := submit(t, sessionA, agentA, "go", "mkdir in charmap dir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: cIno, Path: plan.CharmapEntry}})
+		first, safe, _, _, e := submit(t, sessionA, agentA, "go", "mkdir in charmap dir", mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.MDSFilePath{Ino: cIno, Path: plan.CharmapEntry}})
 		if first.Result != -1 || safe.Result != -1 || first.IsTarget {
 			t.Fatalf("mkdir in the charmap directory was not refused with -EPERM: %+v", e)
 		}
@@ -817,8 +817,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	}
 
 	if !leaf("flushmsg_acknowledged_after_cache_drop", func(t *testing.T) {
-		first, _, trace, listing, e := submit(t, sessionA, agentA, "go", "readdir "+plan.RecallDir, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpReaddir,
-			Args: cephfsReaddirArgs(0, 1024, 0, cephReaddirReplyBitflags, 0), Path: cephmsgr.MDSFilePath{Ino: rIno}})
+		first, _, trace, listing, e := submit(t, sessionA, agentA, "go", "readdir "+plan.RecallDir, mds.MDSRequest{Op: mds.MDSOpReaddir,
+			Args: cephfsReaddirArgs(0, 1024, 0, cephReaddirReplyBitflags, 0), Path: mds.MDSFilePath{Ino: rIno}})
 		if first.Result != 0 || listing == nil || len(listing.Entries) != len(plan.RecallFiles) || trace.Target == nil || trace.Target.Ino != rIno {
 			t.Fatalf("readdir of the recall directory differs: %+v", e)
 		}
@@ -881,8 +881,8 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		if removed.Native.Stat == nil || removed.Native.Stat.Exists || removed.Native.Stat.Errno != 2 {
 			t.Fatalf("native snapshot removal differs: %+v", removed.Native.Stat)
 		}
-		isDestroy := func(e cephfsSnapEvent) bool { return e.Op == cephmsgr.MDSSnapOpDestroy && e.Split == 3 }
-		isSplit := func(e cephfsSnapEvent) bool { return e.Op == cephmsgr.MDSSnapOpSplit && e.Split == sIno }
+		isDestroy := func(e cephfsSnapEvent) bool { return e.Op == mds.MDSSnapOpDestroy && e.Split == 3 }
+		isSplit := func(e cephfsSnapEvent) bool { return e.Op == mds.MDSSnapOpSplit && e.Split == sIno }
 		after := waitAgent(t, agentA, 10*time.Second, "snapshot removal pushes", func(s cephfsAgentSnapshot) bool {
 			return slices.ContainsFunc(s.Snaps[len(before.Snaps):], isDestroy) && slices.ContainsFunc(s.Snaps[len(before.Snaps):], isSplit)
 		})
@@ -904,13 +904,13 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		})
 		facts["quota_clear_events_go"], facts["quota_clear_native_absent"] = after.Quotas[len(before.Quotas):], cleared.Native.QuotaAbsent
 		unlink := func(parent uint64, name string) {
-			first, safe, _, _, e := submit(t, sessionA, agentA, "go", "unlink "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}})
+			first, safe, _, _, e := submit(t, sessionA, agentA, "go", "unlink "+name, mds.MDSRequest{Op: mds.MDSOpUnlink, Path: mds.MDSFilePath{Ino: parent, Path: name}})
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("unlink %s differs: %+v", name, e)
 			}
 		}
 		rmdir := func(parent uint64, name string) {
-			first, safe, _, _, e := submit(t, sessionA, agentA, "go", "rmdir "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: parent, Path: name}})
+			first, safe, _, _, e := submit(t, sessionA, agentA, "go", "rmdir "+name, mds.MDSRequest{Op: mds.MDSOpRmdir, Path: mds.MDSFilePath{Ino: parent, Path: name}})
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("rmdir %s differs: %+v", name, e)
 			}
@@ -932,7 +932,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		for _, side := range []struct {
 			gid     uint64
 			role    string
-			session *cephmsgr.MDSSession
+			session *mds.MDSSession
 			agent   *cephfsCapAgent
 		}{{gidA, "push", sessionA, agentA}, {gidB, "push-holder", sessionB, agentB}} {
 			_, n := observe(t, side.gid)
@@ -964,7 +964,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
 			closeErr := side.session.Close(closing)
 			stopClose()
-			if closeErr != nil || side.session.Status().State != cephmsgr.MDSSessionClosed || !errors.Is(side.session.Err(), cephmsgr.ErrMDSSessionClosed) {
+			if closeErr != nil || side.session.Status().State != mds.MDSSessionClosed || !errors.Is(side.session.Err(), mds.ErrMDSSessionClosed) {
 				t.Fatal("Close was not confirmed by the MDS", side.role, closeErr, side.session.Err())
 			}
 			select {
@@ -980,7 +980,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 				t.Fatal("closed session remains in the native session map", side.role)
 			}
 			s := side.agent.snapshot()
-			if len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, cephmsgr.ErrMDSSessionClosed.Error()) {
+			if len(s.Errors) != 0 || s.Pending != 0 || !strings.Contains(s.EndError, mds.ErrMDSSessionClosed.Error()) {
 				t.Fatal("capability agent ended with errors or unapplied pushes", side.role, s.Errors, s.Pending, s.EndError)
 			}
 			var kinds []string

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -673,13 +674,13 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 	}
 	options.Identity, options.EnableMDS, options.MaxMDSConnections = scope.Identity, true, 1
 	address := fmt.Sprintf("%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)
-	target := MDSTarget{FilesystemID: scope.FSCID, Rank: 0, Address: "v2:" + address}
+	target := mds.MDSTarget{FilesystemID: scope.FSCID, Rank: 0, Address: "v2:" + address}
 	cell := daemonCommandCell{api: "MDSConnection.Command", target: nativeDaemonCommandTarget{Kind: "mds", ID: fresh.MDS.Name},
 		endpoint: fresh.MDS.Endpoint, address: address, options: options, values: optionDaemonCommandValues,
 		read: monTellGetCommand(), value: parseMonTellEffective,
 		mutation: func(a nativeMonTellState) ceph.Command { return monTellSetCommand(a.value, 40<<10) }}
 	cell.open = func(ctx context.Context, c *control.Client) (daemonCommandHandle, error) {
-		m, err := OpenMDS(ctx, c, target)
+		m, err := mds.OpenMDS(ctx, c, target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}

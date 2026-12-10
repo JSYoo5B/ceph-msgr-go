@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -387,8 +388,8 @@ func (m *MDSDaemon) ticket() *cephx.Client {
 // (MDSMonitor::preprocess_beacon, MDSMap::create_null_mdsmap); a stock MDS
 // respawns on it. What either means for the daemon is the consumer's.
 type MDSRoleMap struct {
-	Update    MDSMapUpdate
-	Self      *MDSMapDaemon
+	Update    mds.MDSMapUpdate
+	Self      *mds.MDSMapDaemon
 	NullEpoch bool
 }
 
@@ -432,7 +433,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSMapMessage:
 		var decoded mdsproto.MDSMapMessage
 		if decoded, err = mdsproto.DecodeMDSMapMessage(m, limit); err == nil {
-			update := publicMDSMap(decoded, -1, generation)
+			update := mdsConversions.MapUpdate(decoded, -1, generation)
 			role := &MDSRoleMap{Update: update, NullEpoch: decoded.Epoch == math.MaxUint32}
 			for i := range update.Map.Daemons {
 				if update.Map.Daemons[i].GID == gid {

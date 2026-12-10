@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -255,17 +255,17 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		t.Fatal("consumer-request oracle, native caps or closed plan differs")
 	}
 	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
-	target := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
+	target := mds.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
 	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	snap := client.Snapshot()
 	nativeControl.goGIDs[snap.GlobalID] = true
-	declared := cephmsgr.MDSClientFeatures(client)
-	if !bytes.Equal(declared, cephmsgr.MDSCephFSClientFeatures()) || cephmsgr.MDSFeatureBitsetHas(declared, 17) || cephmsgr.MDSFeatureBitsetHas(declared, 23) {
+	declared := mds.MDSClientFeatures(client)
+	if !bytes.Equal(declared, mds.MDSCephFSClientFeatures()) || mds.MDSFeatureBitsetHas(declared, 17) || mds.MDSFeatureBitsetHas(declared, 23) {
 		t.Fatal("the default CephFS client declares op_getvxattr or blockdiff", declared)
 	}
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-consumer", "root": "/"}
-	var session *cephmsgr.MDSSession
+	var session *mds.MDSSession
 	var agent *cephfsCapAgent
 	var epoch uint32
 	var dirIno, bdiffIno, fileIno uint64
@@ -303,7 +303,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 	// submit sends one request and waits for its first reply, then makes a
 	// successful unsafe reply safe. The caller checks the result.
-	submit := func(t *testing.T, name string, r cephmsgr.MDSRequest) (cephmsgr.MDSReply, cephmsgr.MDSTrace) {
+	submit := func(t *testing.T, name string, r mds.MDSRequest) (mds.MDSReply, mds.MDSTrace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		e := consumerReply{Name: name, Op: r.Op}
@@ -340,7 +340,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 	vxattr := func(t *testing.T, ino uint64, name string) (string, int32) {
 		t.Helper()
-		first, _ := submit(t, "getvxattr "+name, cephmsgr.MDSRequest{Op: mdsproto.OpGetVxattr, Path: cephmsgr.MDSFilePath{Ino: ino}, Path2: cephmsgr.MDSFilePath{Path: name}})
+		first, _ := submit(t, "getvxattr "+name, mds.MDSRequest{Op: mdsproto.OpGetVxattr, Path: mds.MDSFilePath{Ino: ino}, Path2: mds.MDSFilePath{Path: name}})
 		if first.Op != mdsproto.OpGetVxattr || !first.Safe {
 			t.Fatal("GETVXATTR reply op or safety differs", name, first.Op, first.Safe)
 		}
@@ -356,7 +356,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		}
 		return value, 0
 	}
-	snapPath := func(i int, file bool) cephmsgr.MDSFilePath {
+	snapPath := func(i int, file bool) mds.MDSFilePath {
 		// Client::file_blockdiff sends make_nosnap_relative_path: the live
 		// directory inode, the empty snapdir component, the snapshot name and
 		// the file.
@@ -364,14 +364,14 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		if file {
 			p += "/" + plan.File
 		}
-		return cephmsgr.MDSFilePath{Ino: bdiffIno, Path: p}
+		return mds.MDSFilePath{Ino: bdiffIno, Path: p}
 	}
-	blockdiff := func(t *testing.T, label string, a, b cephmsgr.MDSFilePath) ([]cephfsBlockdiffPage, int32) {
+	blockdiff := func(t *testing.T, label string, a, b mds.MDSFilePath) ([]cephfsBlockdiffPage, int32) {
 		t.Helper()
 		var pages []cephfsBlockdiffPage
 		var scan uint64
 		for len(pages) < 64 {
-			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), cephmsgr.MDSRequest{Op: mdsproto.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
+			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), mds.MDSRequest{Op: mdsproto.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
 			if first.Op != mdsproto.OpFileBlockdiff || !first.Safe {
 				t.Fatal("FILE_BLOCKDIFF reply op or safety differs", first.Op, first.Safe)
 			}
@@ -393,18 +393,18 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 
 	if !t.Run("default_session_without_the_bits", func(t *testing.T) {
-		connection, err := cephmsgr.OpenMDS(ctx, client, target)
+		connection, err := mds.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if session, err = connection.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
+		if session, err = connection.OpenSession(ctx, mds.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
 			t.Fatal(err)
 		}
 		agent = startCephFSCapAgent(ctx, session)
 		// The stock client sends each request only when the MDS advertises
 		// its bit; a consumer gating the same way finds both here.
 		advertised := session.Status().Open.SupportedFeatures
-		if !cephmsgr.MDSFeatureBitsetHas(advertised, 17) || !cephmsgr.MDSFeatureBitsetHas(advertised, 23) {
+		if !mds.MDSFeatureBitsetHas(advertised, 17) || !mds.MDSFeatureBitsetHas(advertised, 23) {
 			t.Fatal("the MDS does not advertise op_getvxattr and blockdiff", advertised)
 		}
 		native := observe(t)
@@ -412,14 +412,14 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		facts["advertised_hex"], facts["native_session"] = hex.EncodeToString(advertised), native
-		first, trace := submit(t, "mkdir owned directory", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		first, trace := submit(t, "mkdir owned directory", mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
 		if first.Result != 0 || trace.Target == nil {
 			t.Fatal("owned directory mkdir differs", first.Result)
 		}
 		dirIno = trace.Target.Ino
-		first, trace = submit(t, "mkdir blockdiff directory", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpMkdir, Flags: cephmsgr.MDSRequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: plan.Dir}})
+		first, trace = submit(t, "mkdir blockdiff directory", mds.MDSRequest{Op: mds.MDSOpMkdir, Flags: mds.MDSRequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: mds.MDSFilePath{Ino: dirIno, Path: plan.Dir}})
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Dir {
 			t.Fatal("blockdiff directory mkdir differs", first.Result)
 		}
@@ -438,8 +438,8 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			prepared.Snapshots[0].Size != plan.Objects*object || prepared.Snapshots[1].Size != size {
 			t.Fatal("native preparation differs", prepared.Stat, prepared.FileStat, prepared.Written, prepared.Snapshots)
 		}
-		first, trace := submit(t, "lookup file", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpLookup, Flags: cephmsgr.MDSRequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: cephmsgr.MDSFilePath{Ino: bdiffIno, Path: plan.File}})
+		first, trace := submit(t, "lookup file", mds.MDSRequest{Op: mds.MDSOpLookup, Flags: mds.MDSRequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+			Path: mds.MDSFilePath{Ino: bdiffIno, Path: plan.File}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != prepared.FileStat.Ino || trace.Target.Size != size {
 			t.Fatal("Go lookup of the native file differs", first.Result)
 		}
@@ -534,7 +534,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			base uint64
 			name string
 		}{{dirIno, plan.Dir}, {1, oracle.Plan.Directory}} {
-			if first, _ := submit(t, "rmdir "+step.name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
+			if first, _ := submit(t, "rmdir "+step.name, mds.MDSRequest{Op: mds.MDSOpRmdir, Path: mds.MDSFilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
 				t.Fatal("rmdir", step.name, first.Result)
 			}
 		}
@@ -551,7 +551,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		closing, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err = session.Close(closing)
 		cancel()
-		if err != nil || session.Status().State != cephmsgr.MDSSessionClosed {
+		if err != nil || session.Status().State != mds.MDSSessionClosed {
 			t.Fatal("consumer-request close unconfirmed", err)
 		}
 		if observe(t) != nil {

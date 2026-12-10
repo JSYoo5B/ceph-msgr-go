@@ -3,12 +3,11 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Held-lock cells of the split reconnect recipe (issue #10): FCNTL ranges in
@@ -175,10 +174,10 @@ func TestCephFSHeldLockSplitCellRecipes(t *testing.T) {
 		}
 		return h
 	}
-	caps := func() []cephmsgr.MDSCapReconnect {
-		c := []cephmsgr.MDSCapReconnect{{Ino: 1}, {Ino: dir}}
+	caps := func() []mds.MDSCapReconnect {
+		c := []mds.MDSCapReconnect{{Ino: 1}, {Ino: dir}}
 		for ino := uint64(first); ino <= last; ino++ {
-			c = append(c, cephmsgr.MDSCapReconnect{Ino: ino})
+			c = append(c, mds.MDSCapReconnect{Ino: ino})
 		}
 		return c
 	}
@@ -213,7 +212,7 @@ func TestCephFSHeldLockSplitCellRecipes(t *testing.T) {
 		h.Locks[0].ReconnectBlobHex != hex.EncodeToString(state[2].Flock) || h.Locks[2].ReconnectBlobHex != h.Locks[0].ReconnectBlobHex {
 		t.Fatal("the FCNTL split blob differs", fcntl, flock, err)
 	}
-	if slices.ContainsFunc(state, func(c cephmsgr.MDSCapReconnect) bool { return c.Ino != first && len(c.Flock) != 0 }) {
+	if slices.ContainsFunc(state, func(c mds.MDSCapReconnect) bool { return c.Ino != first && len(c.Flock) != 0 }) {
 		t.Fatal("another capability carries a lock blob")
 	}
 	want := func(h *splitHeldFlock) []string {

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"net"
@@ -309,7 +310,7 @@ func (c *mdsRoleConsumer) until(t *testing.T, ctx context.Context, what string, 
 }
 
 // lastSelf is the own entry of the newest MDSMap the daemon received.
-func (c *mdsRoleConsumer) lastSelf() (*cephmsgr.MDSMapDaemon, bool) {
+func (c *mdsRoleConsumer) lastSelf() (*mds.MDSMapDaemon, bool) {
 	if len(c.maps) == 0 {
 		return nil, false
 	}

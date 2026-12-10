@@ -4,14 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Test-only consumer capability agent for live CephFS acceptance. The product
@@ -119,7 +118,7 @@ type cephfsCap struct {
 	Size, MaxSize, TruncateSize uint64
 	ReportedSize                uint64
 	TruncateSeq, TimeWarpSeq    uint32
-	MTime, ATime, CTime, BTime  cephmsgr.MDSTime
+	MTime, ATime, CTime, BTime  mds.MDSTime
 	ChangeAttr, XattrVersion    uint64
 	FscryptAuth, FscryptFile    []byte
 	Open                        map[int]int
@@ -132,7 +131,7 @@ type cephfsCap struct {
 	// appended when it is added or re-added after a release).
 	Added uint64 `json:",omitempty"`
 	// Quota is the latest MClientQuota for this inode (handle_quota).
-	Quota *cephmsgr.MDSQuota `json:",omitempty"`
+	Quota *mds.MDSQuota `json:",omitempty"`
 	// Exported reports that this rank's cap was removed by a cap migration
 	// (EXPORT, or IMPORT on another rank naming it as the peer); the inode
 	// stays known, as in the native inode cache.
@@ -146,7 +145,7 @@ type cephfsCap struct {
 }
 
 // cephfsTimeAfter orders two MDS times.
-func cephfsTimeAfter(a, b cephmsgr.MDSTime) bool {
+func cephfsTimeAfter(a, b mds.MDSTime) bool {
 	return a.Seconds > b.Seconds || a.Seconds == b.Seconds && a.Nanoseconds > b.Nanoseconds
 }
 
@@ -166,7 +165,7 @@ func (c *cephfsCap) updateFileSize(size uint64, truncateSeq uint32, truncateSize
 // updateFileTime restates update_inode_file_time: with write, buffer or
 // exclusive caps (or dirty state) times only move forward; otherwise the
 // MDS's times are taken.
-func (c *cephfsCap) updateFileTime(issued, timeWarpSeq uint32, ctime, mtime, atime cephmsgr.MDSTime) {
+func (c *cephfsCap) updateFileTime(issued, timeWarpSeq uint32, ctime, mtime, atime mds.MDSTime) {
 	if issued&(cephCapFileExcl|cephCapFileWR|cephCapFileBuffer|cephCapAuthExcl|cephCapXattrExcl) != 0 {
 		if cephfsTimeAfter(ctime, c.CTime) {
 			c.CTime = ctime
@@ -242,10 +241,10 @@ type cephfsLeaseEvent struct {
 	Arrival      uint64
 	Received     time.Time
 	PushesBefore uint64
-	Revoke       cephmsgr.MDSLease
+	Revoke       mds.MDSLease
 	Held         time.Duration `json:",omitempty"`
 	Released     time.Time
-	Release      cephmsgr.MDSLease
+	Release      mds.MDSLease
 	Sent         bool
 	Error        string `json:",omitempty"`
 }
@@ -255,7 +254,7 @@ type cephfsLeaseRenewal struct {
 	Arrival      uint64
 	Received     time.Time
 	PushesBefore uint64
-	Lease        cephmsgr.MDSLease
+	Lease        mds.MDSLease
 }
 
 // cephfsFlushSnapAck is one FLUSHSNAP_ACK matched to a FLUSHSNAP the test
@@ -264,7 +263,7 @@ type cephfsFlushSnapAck struct {
 	Arrival     uint64
 	Received    time.Time
 	Transaction uint64
-	Caps        cephmsgr.MDSCaps
+	Caps        mds.MDSCaps
 }
 
 // cephfsSnapEvent is one MClientSnap with its decoded SnapRealmInfoNew trace
@@ -277,7 +276,7 @@ type cephfsSnapEvent struct {
 	SplitInos   []uint64 `json:",omitempty"`
 	SplitRealms []uint64 `json:",omitempty"`
 	TraceBytes  int
-	Realms      []cephmsgr.MDSSnapRealm
+	Realms      []mds.MDSSnapRealm
 	Moved       []uint64 `json:",omitempty"`
 	Error       string   `json:",omitempty"`
 }
@@ -286,7 +285,7 @@ type cephfsSnapEvent struct {
 type cephfsQuotaEvent struct {
 	Arrival  uint64
 	Received time.Time
-	Quota    cephmsgr.MDSQuota
+	Quota    mds.MDSQuota
 	Known    bool
 }
 
@@ -296,7 +295,7 @@ type cephfsRecallEvent struct {
 	Received           time.Time
 	MaxCaps, MaxLeases uint32
 	Before, After      int
-	Released           []cephmsgr.MDSCapItem `json:",omitempty"`
+	Released           []mds.MDSCapItem `json:",omitempty"`
 	Barrier            uint32
 	Sent               time.Time
 	Error              string `json:",omitempty"`
@@ -364,14 +363,14 @@ type cephfsFlushAck struct {
 	Arrival     uint64
 	Received    time.Time
 	Transaction uint64
-	Caps        cephmsgr.MDSCaps
+	Caps        mds.MDSCaps
 }
 
 // cephfsTruncEvent is one TRUNC push and the size state around it.
 type cephfsTruncEvent struct {
 	Arrival           uint64
 	Received          time.Time
-	Caps              cephmsgr.MDSCaps
+	Caps              mds.MDSCaps
 	SizeBefore        uint64
 	TruncateSeqBefore uint32
 	SizeAfter         uint64
@@ -404,18 +403,18 @@ type cephfsMigrationEvent struct {
 	MSeq          uint32
 	Caps, Wanted  string
 	Realm         uint64
-	Peer          cephmsgr.MDSCapPeer
+	Peer          mds.MDSCapPeer
 	Action        string
 	Released      bool   `json:",omitempty"`
 	Error         string `json:",omitempty"`
 }
 
 type cephfsCapAgent struct {
-	s       *cephmsgr.MDSSession
+	s       *mds.MDSSession
 	ctx     context.Context
 	mu      *sync.Mutex
 	caps    map[uint64]*cephfsCap
-	pending []cephmsgr.MDSSessionEvent
+	pending []mds.MDSSessionEvent
 	holds   map[uint64]*cephfsHold
 	held    map[uint64]bool
 	barrier uint32
@@ -427,7 +426,7 @@ type cephfsCapAgent struct {
 	pushes uint64
 	// added numbers caps in the order they were added (cephfsCap.Added).
 	added      uint64
-	realms     map[uint64]cephmsgr.MDSSnapRealm
+	realms     map[uint64]mds.MDSSnapRealm
 	leaseHolds map[string]time.Duration
 	leases     []cephfsLeaseEvent
 	snaps      []cephfsSnapEvent
@@ -454,15 +453,15 @@ type cephfsCapAgent struct {
 	truncs    []cephfsTruncEvent
 	maxSizes  []cephfsMaxSizeEvent
 	// capSend replaces the session's SendCaps in cluster-free tests.
-	capSend func(context.Context, cephmsgr.MDSCaps, uint64) error
+	capSend func(context.Context, mds.MDSCaps, uint64) error
 }
 
-func newCephFSCapAgent(ctx context.Context, s *cephmsgr.MDSSession) *cephfsCapAgent {
+func newCephFSCapAgent(ctx context.Context, s *mds.MDSSession) *cephfsCapAgent {
 	return &cephfsCapAgent{s: s, ctx: ctx, mu: &sync.Mutex{}, caps: map[uint64]*cephfsCap{}, holds: map[uint64]*cephfsHold{}, held: map[uint64]bool{}, done: make(chan struct{}),
-		realms: map[uint64]cephmsgr.MDSSnapRealm{}, leaseHolds: map[string]time.Duration{}, dirty: map[uint64]*cephfsDirtyFile{}, flushing: map[uint64]uint64{}}
+		realms: map[uint64]mds.MDSSnapRealm{}, leaseHolds: map[string]time.Duration{}, dirty: map[uint64]*cephfsDirtyFile{}, flushing: map[uint64]uint64{}}
 }
 
-func startCephFSCapAgent(ctx context.Context, s *cephmsgr.MDSSession) *cephfsCapAgent {
+func startCephFSCapAgent(ctx context.Context, s *mds.MDSSession) *cephfsCapAgent {
 	a := newCephFSCapAgent(ctx, s)
 	go a.run()
 	return a
@@ -496,7 +495,7 @@ func (a *cephfsCapAgent) failLocked(format string, args ...any) {
 	a.errs = append(a.errs, fmt.Sprintf(format, args...))
 }
 
-func (a *cephfsCapAgent) handleLocked(e cephmsgr.MDSSessionEvent) {
+func (a *cephfsCapAgent) handleLocked(e mds.MDSSessionEvent) {
 	if e.Caps != nil || e.Lease != nil || e.Snap != nil || e.Quota != nil {
 		// got_mds_push: every counted push, whatever it carries.
 		a.pushes++
@@ -521,7 +520,7 @@ func (a *cephfsCapAgent) handleLocked(e cephmsgr.MDSSessionEvent) {
 	default:
 		r := cephfsCapRecord{Kind: "session", Received: e.Received, Arrival: e.Arrival, Op: e.Op, Seq: uint32(e.Sequence)}
 		switch e.Op {
-		case cephmsgr.MDSSessionOpFlushMessage:
+		case mds.MDSSessionOpFlushMessage:
 			// Native clients flush pending cap releases, then acknowledge. This
 			// agent sends releases at once, so nothing is pending here.
 			ev := cephfsFlushEvent{Arrival: e.Arrival, Received: e.Received, Sequence: e.Sequence, AgentPushes: a.pushes}
@@ -560,12 +559,12 @@ func (a *cephfsCapAgent) handleLocked(e cephmsgr.MDSSessionEvent) {
 			}
 			r.Note = fmt.Sprintf("flushmsg seq=%d agent_pushes=%d", e.Sequence, a.pushes)
 			a.flushes = append(a.flushes, ev)
-		case cephmsgr.MDSSessionOpForceReadOnly:
+		case mds.MDSSessionOpForceReadOnly:
 			// force_session_readonly marks the session read-only and wakes
 			// writers waiting for Fw; the client sends nothing.
 			a.readOnly = append(a.readOnly, e.Received)
 			r.Note = "force read-only"
-		case cephmsgr.MDSSessionOpRecallState:
+		case mds.MDSSessionOpRecallState:
 			ev := a.trimCapsLocked(e)
 			r.Note = fmt.Sprintf("recall max_caps=%d max_leases=%d caps %d->%d released=%d", e.MaxCaps, e.MaxLeases, ev.Before, ev.After, len(ev.Released))
 			if ev.Error != "" {
@@ -582,21 +581,21 @@ func (a *cephfsCapAgent) handleLocked(e cephmsgr.MDSSessionEvent) {
 // handleLeaseLocked restates handle_lease: every REVOKE is answered with a
 // RELEASE echoing its sequence, mask, inode, snap range and dentry name. A
 // hold registered for the dentry name delays that answer once.
-func (a *cephfsCapAgent) handleLeaseLocked(e cephmsgr.MDSSessionEvent) {
+func (a *cephfsCapAgent) handleLeaseLocked(e mds.MDSSessionEvent) {
 	l := *e.Lease
 	a.recordLocked(cephfsCapRecord{Kind: "lease", Received: e.Received, Arrival: e.Arrival, Ino: l.Ino, Op: uint32(l.Action), Seq: l.Seq,
 		Note: fmt.Sprintf("mask=%d dentry=%q first=%d last=%#x", l.Mask, l.DentryName, l.First, l.Last)})
-	if l.Action == cephmsgr.MDSLeaseRenew {
+	if l.Action == mds.MDSLeaseRenew {
 		// handle_lease: a RENEW refreshes the dentry lease (sequence and
 		// duration); nothing is answered.
 		a.renewals = append(a.renewals, cephfsLeaseRenewal{Arrival: e.Arrival, Received: e.Received, PushesBefore: a.pushes - 1, Lease: l})
 		return
 	}
-	if l.Action != cephmsgr.MDSLeaseRevoke {
+	if l.Action != mds.MDSLeaseRevoke {
 		a.failLocked("unexpected MDS lease action %d", l.Action)
 		return
 	}
-	release := cephmsgr.MDSLease{Action: cephmsgr.MDSLeaseRelease, Mask: l.Mask, Ino: l.Ino, First: l.First, Last: l.Last, Seq: l.Seq, DentryName: l.DentryName}
+	release := mds.MDSLease{Action: mds.MDSLeaseRelease, Mask: l.Mask, Ino: l.Ino, First: l.First, Last: l.Last, Seq: l.Seq, DentryName: l.DentryName}
 	a.leases = append(a.leases, cephfsLeaseEvent{Arrival: e.Arrival, Received: e.Received, PushesBefore: a.pushes - 1, Revoke: l, Release: release})
 	index := len(a.leases) - 1
 	answer := func() {
@@ -629,11 +628,11 @@ func (a *cephfsCapAgent) handleLeaseLocked(e cephmsgr.MDSSessionEvent) {
 // trace is then recorded (update_snap_trace). The data acceptance opts into
 // capturing dirty cap-snap generations with their pre-update contexts; it
 // drains their writeback and sends FLUSHSNAP explicitly. Nothing is sent here.
-func (a *cephfsCapAgent) handleSnapLocked(e cephmsgr.MDSSessionEvent) {
+func (a *cephfsCapAgent) handleSnapLocked(e mds.MDSSessionEvent) {
 	m := e.Snap
 	oldContexts := a.oldDirtySnapContextsLocked()
 	ev := cephfsSnapEvent{Arrival: e.Arrival, Received: e.Received, Op: m.Op, Split: m.Split, SplitInos: slices.Clone(m.SplitInos), SplitRealms: slices.Clone(m.SplitRealms), TraceBytes: len(m.Trace)}
-	realms, err := cephmsgr.MDSReply{SnapTrace: m.Trace}.DecodeSnapTrace()
+	realms, err := mds.MDSReply{SnapTrace: m.Trace}.DecodeSnapTrace()
 	ev.Realms = realms
 	switch {
 	case err != nil:
@@ -642,10 +641,10 @@ func (a *cephfsCapAgent) handleSnapLocked(e cephmsgr.MDSSessionEvent) {
 	case len(realms) == 0:
 		ev.Error = "empty snap trace"
 		a.failLocked("snap op %d without a realm", m.Op)
-	case m.Op == cephmsgr.MDSSnapOpSplit && realms[0].Ino != m.Split:
+	case m.Op == mds.MDSSnapOpSplit && realms[0].Ino != m.Split:
 		ev.Error = "split realm is not the first realm of the trace"
 		a.failLocked("snap split %d trace starts with realm %d", m.Split, realms[0].Ino)
-	case m.Op == cephmsgr.MDSSnapOpSplit:
+	case m.Op == mds.MDSSnapOpSplit:
 		info := realms[0]
 		for _, ino := range m.SplitInos {
 			c := a.caps[ino]
@@ -662,7 +661,7 @@ func (a *cephfsCapAgent) handleSnapLocked(e cephmsgr.MDSSessionEvent) {
 	for _, r := range realms {
 		a.realms[r.Ino] = r
 	}
-	if ev.Error == "" && m.Op != cephmsgr.MDSSnapOpDestroy {
+	if ev.Error == "" && m.Op != mds.MDSSnapOpDestroy {
 		a.queueChangedCapSnapsLocked(oldContexts)
 	}
 	a.snaps = append(a.snaps, ev)
@@ -676,7 +675,7 @@ func (a *cephfsCapAgent) handleSnapLocked(e cephmsgr.MDSSessionEvent) {
 // caps until at most max_caps remain and sends the releases at once, where
 // the native client flushes them on its next tick. Directories, the root and
 // open files are kept, as their dentries or handles pin them natively.
-func (a *cephfsCapAgent) trimCapsLocked(e cephmsgr.MDSSessionEvent) cephfsRecallEvent {
+func (a *cephfsCapAgent) trimCapsLocked(e mds.MDSSessionEvent) cephfsRecallEvent {
 	ev := cephfsRecallEvent{Arrival: e.Arrival, Received: e.Received, MaxCaps: e.MaxCaps, MaxLeases: e.MaxLeases, Barrier: a.barrier}
 	var live []*cephfsCap
 	for _, c := range a.caps {
@@ -697,7 +696,7 @@ func (a *cephfsCapAgent) trimCapsLocked(e cephmsgr.MDSSessionEvent) cephfsRecall
 		if c.Ino == 1 || c.Dir || open != 0 {
 			continue
 		}
-		ev.Released = append(ev.Released, cephmsgr.MDSCapItem{Ino: c.Ino, CapID: c.CapID, MigrateSeq: c.MSeq, IssueSeq: c.IssueSeq})
+		ev.Released = append(ev.Released, mds.MDSCapItem{Ino: c.Ino, CapID: c.CapID, MigrateSeq: c.MSeq, IssueSeq: c.IssueSeq})
 		c.Released = true
 		ev.After--
 		a.recordLocked(cephfsCapRecord{Kind: "release", Ino: c.Ino, CapID: c.CapID, IssueSeq: c.IssueSeq, MSeq: c.MSeq, Caps: cephCapString(c.Issued), Note: "trim_caps for RECALL_STATE"})
@@ -723,7 +722,7 @@ func (a *cephfsCapAgent) expectFlushSnap(ino, follows, tid uint64, dirty uint32)
 }
 
 // realm returns the newest SnapRealmInfoNew seen for a realm.
-func (a *cephfsCapAgent) realm(ino uint64) (cephmsgr.MDSSnapRealm, bool) {
+func (a *cephfsCapAgent) realm(ino uint64) (mds.MDSSnapRealm, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	r, ok := a.realms[ino]
@@ -767,24 +766,24 @@ func (a *cephfsCapAgent) send(f func(context.Context) error) error {
 	return f(ctx)
 }
 
-func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
+func (a *cephfsCapAgent) handleCapsLocked(e mds.MDSSessionEvent) {
 	m := e.Caps
 	if m.OSDEpochBarrier > a.barrier {
 		a.barrier = m.OSDEpochBarrier
 	}
-	if a.peers != nil && (m.Op == cephmsgr.MDSCapOpExport || m.Op == cephmsgr.MDSCapOpImport) {
+	if a.peers != nil && (m.Op == mds.MDSCapOpExport || m.Op == mds.MDSCapOpImport) {
 		a.migrateLocked(e)
 		return
 	}
 	c := a.caps[m.Ino]
 	r := cephfsCapRecord{Kind: "caps", Received: e.Received, Arrival: e.Arrival, Ino: m.Ino, CapID: m.CapID, Op: m.Op, Seq: m.Seq, IssueSeq: m.IssueSeq, MSeq: m.MigrateSeq, Caps: cephCapString(m.Caps), Wanted: cephCapString(m.Wanted)}
 	switch m.Op {
-	case cephmsgr.MDSCapOpGrant, cephmsgr.MDSCapOpRevoke, cephmsgr.MDSCapOpImport:
+	case mds.MDSCapOpGrant, mds.MDSCapOpRevoke, mds.MDSCapOpImport:
 		if c != nil && c.Released {
 			// The inode left the cache: release again, as handle_caps does.
 			r.Note = "released inode: immediate cap release with the message sequence"
-			item := cephmsgr.MDSCapItem{Ino: m.Ino, CapID: m.CapID, MigrateSeq: m.MigrateSeq, IssueSeq: m.Seq}
-			if err := a.send(func(ctx context.Context) error { return a.s.ReleaseCaps(ctx, []cephmsgr.MDSCapItem{item}, a.barrier) }); err != nil {
+			item := mds.MDSCapItem{Ino: m.Ino, CapID: m.CapID, MigrateSeq: m.MigrateSeq, IssueSeq: m.Seq}
+			if err := a.send(func(ctx context.Context) error { return a.s.ReleaseCaps(ctx, []mds.MDSCapItem{item}, a.barrier) }); err != nil {
 				r.Error = err.Error()
 			}
 			a.recordLocked(r)
@@ -806,7 +805,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
 			a.recordLocked(r)
 			return
 		}
-		if m.Op != cephmsgr.MDSCapOpImport && cephSeqAfter(m.IssueSeq, c.IssueSeq) {
+		if m.Op != mds.MDSCapOpImport && cephSeqAfter(m.IssueSeq, c.IssueSeq) {
 			// The MDS stamps a cap message with the sequence of the last
 			// reply that issued this cap (CInode::encode_inodestat
 			// set_last_issue). A later one names a reply that was not applied
@@ -828,16 +827,16 @@ func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
 		return
 	}
 	switch m.Op {
-	case cephmsgr.MDSCapOpGrant, cephmsgr.MDSCapOpRevoke:
+	case mds.MDSCapOpGrant, mds.MDSCapOpRevoke:
 		a.grantLocked(c, e, r)
-	case cephmsgr.MDSCapOpImport:
+	case mds.MDSCapOpImport:
 		// handle_cap_import -> add_update_cap with the message's cap; no
 		// peer cap exists on a single active rank.
 		before := c.Issued
 		a.addUpdateCapLocked(c, m.CapID, m.Caps, m.Wanted, m.Seq, m.MigrateSeq, m.Realm)
 		r.Before, r.After, r.Note = cephCapString(before), cephCapString(c.Issued), fmt.Sprintf("import from peer mds %d cap %d", m.Peer.MDS, m.Peer.CapID)
 		a.recordLocked(r)
-	case cephmsgr.MDSCapOpExport:
+	case mds.MDSCapOpExport:
 		// handle_cap_export: a matching cap without a peer is removed
 		// without queueing a release; anything else is ignored.
 		if c.CapID == m.CapID && m.Peer.CapID == 0 {
@@ -846,7 +845,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
 			r.Note = fmt.Sprintf("export for cap %d ignored (tracked cap %d, peer cap %d)", m.CapID, c.CapID, m.Peer.CapID)
 		}
 		a.recordLocked(r)
-	case cephmsgr.MDSCapOpTrunc:
+	case mds.MDSCapOpTrunc:
 		// handle_cap_trunc -> update_inode_file_size.
 		ev := cephfsTruncEvent{Arrival: e.Arrival, Received: e.Received, Caps: *m, SizeBefore: c.Size, TruncateSeqBefore: c.TruncateSeq}
 		c.updateFileSize(m.Size, m.TruncateSeq, m.TruncateSize)
@@ -854,7 +853,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
 		a.truncs = append(a.truncs, ev)
 		r.Note = fmt.Sprintf("trunc size %d truncate_size %d truncate_seq %d -> size %d seq %d", m.Size, m.TruncateSize, m.TruncateSeq, c.Size, c.TruncateSeq)
 		a.recordLocked(r)
-	case cephmsgr.MDSCapOpFlushSnapAck:
+	case mds.MDSCapOpFlushSnapAck:
 		if a.consumeFlushSnapLocked(m, e.Transaction, e.Received) {
 			a.snapAcks = append(a.snapAcks, cephfsFlushSnapAck{Arrival: e.Arrival, Received: e.Received, Transaction: e.Transaction, Caps: *m})
 			r.Note = fmt.Sprintf("flushsnap ack tid %d follows %d dirty %s", e.Transaction, m.SnapFollows, cephCapString(m.Dirty))
@@ -864,7 +863,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e cephmsgr.MDSSessionEvent) {
 		r.Note = "flush acknowledgement without a flush from this client"
 		a.recordLocked(r)
 		a.failLocked("unexpected flush acknowledgement on %d", m.Ino)
-	case cephmsgr.MDSCapOpFlushAck:
+	case mds.MDSCapOpFlushAck:
 		if ino, ok := a.flushing[e.Transaction]; ok && ino == m.Ino {
 			// handle_cap_flush_ack: every flush of this inode up to the
 			// acknowledged TID is complete.
@@ -916,7 +915,7 @@ func (a *cephfsCapAgent) addUpdateCapLocked(c *cephfsCap, capID uint64, issued, 
 }
 
 // grantLocked restates handle_cap_grant for a client that uses nothing.
-func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e cephmsgr.MDSSessionEvent, r cephfsCapRecord) {
+func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e mds.MDSSessionEvent, r cephfsCapRecord) {
 	m := e.Caps
 	newCaps := m.Caps
 	before := c.Issued
@@ -966,12 +965,12 @@ func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e cephmsgr.MDSSessionEvent, r
 	default:
 		c.Issued, c.Implemented = newCaps, c.Implemented|newCaps
 	}
-	if !check && m.Op == cephmsgr.MDSCapOpRevoke {
+	if !check && m.Op == mds.MDSCapOpRevoke {
 		c.Wanted, check = 0, true
 	}
 	r.Before, r.After, r.Revoked = cephCapString(before), cephCapString(c.Issued), cephCapString(revoked)
 	a.recordLocked(r)
-	if d != nil && (revoked != 0 || m.Op == cephmsgr.MDSCapOpRevoke) {
+	if d != nil && (revoked != 0 || m.Op == mds.MDSCapOpRevoke) {
 		d.Events = append(d.Events, cephfsDirtyEvent{At: time.Now(), Arrival: e.Arrival, Kind: "revoke", Seq: m.Seq, Caps: cephCapString(newCaps), Revoked: cephCapString(revoked),
 			Dirty: cephCapString(d.Dirty | d.Flushing), Note: fmt.Sprintf("op %d buffered %v", m.Op, d.Buffered)})
 	}
@@ -990,7 +989,7 @@ func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e cephmsgr.MDSSessionEvent, r
 		// REVOKE op still runs check_caps now: it flushes the dirty metadata
 		// with FILE_BUFFER still implemented.
 		d.writing = true
-		if m.Op == cephmsgr.MDSCapOpRevoke {
+		if m.Op == mds.MDSCapOpRevoke {
 			c.Wanted = 0
 			a.checkCapsLocked(c, "revoke with buffered data: dirty metadata flush")
 		}
@@ -1008,7 +1007,7 @@ func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e cephmsgr.MDSSessionEvent, r
 	if !check {
 		return
 	}
-	if hold := a.holds[c.Ino]; hold != nil && hold.Received.IsZero() && m.Op == cephmsgr.MDSCapOpRevoke {
+	if hold := a.holds[c.Ino]; hold != nil && hold.Received.IsZero() && m.Op == mds.MDSCapOpRevoke {
 		hold.Received, hold.RevokeSeq, hold.Before, hold.Revoke = e.Received, m.Seq, before, newCaps
 		a.held[c.Ino] = true
 		time.AfterFunc(hold.Delay, func() {
@@ -1034,7 +1033,7 @@ func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e cephmsgr.MDSSessionEvent, r
 // checkCapsLocked restates check_caps with CHECK_CAPS_NODELAY followed by
 // send_cap, for a single auth cap. Only a file registered as dirty has
 // anything used (FILE_BUFFER while buffered), dirty or flushing.
-func (a *cephfsCapAgent) checkCapsLocked(c *cephfsCap, reason string) (cephmsgr.MDSCaps, bool, error) {
+func (a *cephfsCapAgent) checkCapsLocked(c *cephfsCap, reason string) (mds.MDSCaps, bool, error) {
 	msg, _, sent, err := a.checkCapsFlagsLocked(c, reason, 0)
 	return msg, sent, err
 }
@@ -1042,7 +1041,7 @@ func (a *cephfsCapAgent) checkCapsLocked(c *cephfsCap, reason string) (cephmsgr.
 // checkCapsFlagsLocked is checkCapsLocked with MClientCaps flags (FLAG_SYNC
 // for CHECK_CAPS_SYNCHRONOUS). It also returns the flush TID when the message
 // flushed dirty metadata (mark_caps_flushing), zero otherwise.
-func (a *cephfsCapAgent) checkCapsFlagsLocked(c *cephfsCap, reason string, flags uint32) (cephmsgr.MDSCaps, uint64, bool, error) {
+func (a *cephfsCapAgent) checkCapsFlagsLocked(c *cephfsCap, reason string, flags uint32) (mds.MDSCaps, uint64, bool, error) {
 	wanted := c.fileWanted()
 	var used, dirty, flushing uint32
 	d := a.dirty[c.Ino]
@@ -1073,7 +1072,7 @@ func (a *cephfsCapAgent) checkCapsFlagsLocked(c *cephfsCap, reason string, flags
 	switch {
 	case wantMax, approaching, revoking != 0 && revoking&used == 0, wanted&^(c.Wanted|c.Issued) != 0:
 	case c.Issued&^retain == 0 && dirty == 0:
-		return cephmsgr.MDSCaps{}, 0, false, nil
+		return mds.MDSCaps{}, 0, false, nil
 	}
 	retain &^= revoking
 	before := c.Issued
@@ -1090,7 +1089,7 @@ func (a *cephfsCapAgent) checkCapsFlagsLocked(c *cephfsCap, reason string, flags
 		c.RequestedMaxSize = 0
 	}
 	c.ReportedSize = c.Size
-	msg := cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpUpdate, Ino: c.Ino, CapID: c.CapID, Seq: c.Seq, IssueSeq: c.IssueSeq, Caps: c.Implemented, Wanted: wanted, MigrateSeq: c.MSeq,
+	msg := mds.MDSCaps{Op: mds.MDSCapOpUpdate, Ino: c.Ino, CapID: c.CapID, Seq: c.Seq, IssueSeq: c.IssueSeq, Caps: c.Implemented, Wanted: wanted, MigrateSeq: c.MSeq,
 		UID: c.UID, GID: c.GID, Mode: c.Mode, NLink: c.NLink, Size: c.Size, MaxSize: maxSize, TruncateSize: c.TruncateSize, TruncateSeq: c.TruncateSeq,
 		MTime: c.MTime, ATime: c.ATime, CTime: c.CTime, TimeWarpSeq: c.TimeWarpSeq, OSDEpochBarrier: a.barrier, CallerUID: ^uint32(0), CallerGID: ^uint32(0),
 		BTime: c.BTime, ChangeAttr: c.ChangeAttr, Flags: flags, Files: -1, Subdirs: -1, FscryptAuth: slices.Clone(c.FscryptAuth), FscryptFile: slices.Clone(c.FscryptFile)}
@@ -1139,13 +1138,13 @@ func (a *cephfsCapAgent) checkCapsFlagsLocked(c *cephfsCap, reason string, flags
 // change attribute are updated and FILE_WR is marked dirty. follows is the
 // snap context sequence a later flush reports. With buffered set, writeBack
 // writes the data when FILE_BUFFER is revoked (after hold).
-func (a *cephfsCapAgent) markDirty(ino, size uint64, mtime cephmsgr.MDSTime, follows uint64, buffered bool, hold time.Duration, writeBack func() error) error {
+func (a *cephfsCapAgent) markDirty(ino, size uint64, mtime mds.MDSTime, follows uint64, buffered bool, hold time.Duration, writeBack func() error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.markDirtyLocked(ino, size, mtime, follows, buffered, hold, writeBack)
 }
 
-func (a *cephfsCapAgent) markDirtyLocked(ino, size uint64, mtime cephmsgr.MDSTime, follows uint64, buffered bool, hold time.Duration, writeBack func() error) error {
+func (a *cephfsCapAgent) markDirtyLocked(ino, size uint64, mtime mds.MDSTime, follows uint64, buffered bool, hold time.Duration, writeBack func() error) error {
 	c := a.caps[ino]
 	if c == nil || c.CapID == 0 || c.Released || c.Issued&cephCapFileWR == 0 || buffered && (c.Issued&cephCapFileBuffer == 0 || writeBack == nil) {
 		return fmt.Errorf("inode %d does not hold the caps for this write", ino)
@@ -1177,12 +1176,12 @@ func (a *cephfsCapAgent) markDirtyLocked(ino, size uint64, mtime cephmsgr.MDSTim
 // flushDirty restates fsync's check_caps(CHECK_CAPS_NODELAY |
 // CHECK_CAPS_SYNCHRONOUS): the dirty metadata is flushed in an UPDATE with
 // FLAG_SYNC. It returns the message and its flush TID.
-func (a *cephfsCapAgent) flushDirty(ino uint64) (cephmsgr.MDSCaps, uint64, error) {
+func (a *cephfsCapAgent) flushDirty(ino uint64) (mds.MDSCaps, uint64, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c, d := a.caps[ino], a.dirty[ino]
 	if c == nil || c.CapID == 0 || c.Released || d == nil || d.Dirty == 0 || d.Buffered {
-		return cephmsgr.MDSCaps{}, 0, fmt.Errorf("inode %d has no unbuffered dirty metadata to flush", ino)
+		return mds.MDSCaps{}, 0, fmt.Errorf("inode %d has no unbuffered dirty metadata to flush", ino)
 	}
 	const flagSync = 1 // MClientCaps::FLAG_SYNC
 	msg, tid, sent, err := a.checkCapsFlagsLocked(c, "fsync", flagSync)
@@ -1195,21 +1194,21 @@ func (a *cephfsCapAgent) flushDirty(ino uint64) (cephmsgr.MDSCaps, uint64, error
 // requestMaxSize restates get_caps for a write ending at endoff: a larger
 // wanted max_size is requested from the MDS with check_caps unless the
 // current max_size or an outstanding request covers it.
-func (a *cephfsCapAgent) requestMaxSize(ino, endoff uint64) (cephmsgr.MDSCaps, bool, error) {
+func (a *cephfsCapAgent) requestMaxSize(ino, endoff uint64) (mds.MDSCaps, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := a.caps[ino]
 	if c == nil || c.CapID == 0 || c.Released || c.Issued&cephCapFileWR == 0 {
-		return cephmsgr.MDSCaps{}, false, fmt.Errorf("inode %d does not hold Fw", ino)
+		return mds.MDSCaps{}, false, fmt.Errorf("inode %d does not hold Fw", ino)
 	}
 	if endoff <= c.MaxSize {
-		return cephmsgr.MDSCaps{}, false, nil
+		return mds.MDSCaps{}, false, nil
 	}
 	if endoff > c.WantedMaxSize {
 		c.WantedMaxSize = endoff
 	}
 	if c.WantedMaxSize <= c.RequestedMaxSize {
-		return cephmsgr.MDSCaps{}, false, nil
+		return mds.MDSCaps{}, false, nil
 	}
 	return a.checkCapsLocked(c, fmt.Sprintf("get_caps wants max_size %d", endoff))
 }
@@ -1229,7 +1228,7 @@ func (a *cephfsCapAgent) dirtyState(ino uint64) (cephfsDirtyFile, bool) {
 }
 
 // applyStatLocked restates add_update_inode/add_update_cap for one InodeStat.
-func (a *cephfsCapAgent) applyStatLocked(st *cephmsgr.MDSInodeStat, source string) {
+func (a *cephfsCapAgent) applyStatLocked(st *mds.MDSInodeStat, source string) {
 	c := a.caps[st.Ino]
 	if c == nil {
 		c = &cephfsCap{Ino: st.Ino, Open: map[int]int{}}
@@ -1294,10 +1293,10 @@ func (a *cephfsCapAgent) applyStatLocked(st *cephmsgr.MDSInodeStat, source strin
 
 // applyReply applies the first reply of a request (native insert_trace runs
 // only once per request) and then any push deferred for its inodes.
-func (a *cephfsCapAgent) applyReply(name string, r cephmsgr.MDSReply) (cephmsgr.MDSTrace, *cephmsgr.MDSReaddir, error) {
+func (a *cephfsCapAgent) applyReply(name string, r mds.MDSReply) (mds.MDSTrace, *mds.MDSReaddir, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var trace cephmsgr.MDSTrace
+	var trace mds.MDSTrace
 	var err error
 	if r.IsDentry || r.IsTarget {
 		if trace, err = r.DecodeTrace(); err != nil {
@@ -1313,8 +1312,8 @@ func (a *cephfsCapAgent) applyReply(name string, r cephmsgr.MDSReply) (cephmsgr.
 			}
 		}
 	}
-	var listing *cephmsgr.MDSReaddir
-	if r.Op == cephmsgr.MDSOpReaddir && r.Result == 0 {
+	var listing *mds.MDSReaddir
+	if r.Op == mds.MDSOpReaddir && r.Result == 0 {
 		decoded, err := r.DecodeReaddir()
 		if err != nil {
 			return trace, nil, err
@@ -1337,7 +1336,7 @@ func (a *cephfsCapAgent) applyPendingLocked() {
 	pending := a.pending
 	a.pending = nil
 	for _, e := range pending {
-		if c := a.caps[e.Caps.Ino]; c != nil && c.CapID != 0 && (e.Caps.Op == cephmsgr.MDSCapOpImport || !cephSeqAfter(e.Caps.IssueSeq, c.IssueSeq)) {
+		if c := a.caps[e.Caps.Ino]; c != nil && c.CapID != 0 && (e.Caps.Op == mds.MDSCapOpImport || !cephSeqAfter(e.Caps.IssueSeq, c.IssueSeq)) {
 			a.handleCapsLocked(e)
 		} else {
 			a.pending = append(a.pending, e)
@@ -1366,16 +1365,16 @@ func (a *cephfsCapAgent) open(ino uint64, mode int) {
 	c.Open[mode]++
 }
 
-func (a *cephfsCapAgent) close(ino uint64, mode int) (cephmsgr.MDSCaps, bool, error) {
+func (a *cephfsCapAgent) close(ino uint64, mode int) (mds.MDSCaps, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := a.caps[ino]
 	if c == nil || c.Open[mode] == 0 {
-		return cephmsgr.MDSCaps{}, false, fmt.Errorf("inode %d is not open in mode %d", ino, mode)
+		return mds.MDSCaps{}, false, fmt.Errorf("inode %d is not open in mode %d", ino, mode)
 	}
 	c.Open[mode]--
 	if c.CapID == 0 || c.Released {
-		return cephmsgr.MDSCaps{}, false, nil
+		return mds.MDSCaps{}, false, nil
 	}
 	return a.checkCapsLocked(c, fmt.Sprintf("close mode %d", mode))
 }
@@ -1411,19 +1410,19 @@ func (a *cephfsCapAgent) cap(ino uint64) (cephfsCap, bool) {
 }
 
 // releaseAll restates remove_cap(queue_release) for every held cap.
-func (a *cephfsCapAgent) releaseAll() ([]cephmsgr.MDSCapItem, uint32) {
+func (a *cephfsCapAgent) releaseAll() ([]mds.MDSCapItem, uint32) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var items []cephmsgr.MDSCapItem
+	var items []mds.MDSCapItem
 	for _, c := range a.caps {
 		if c.CapID == 0 || c.Released {
 			continue
 		}
-		items = append(items, cephmsgr.MDSCapItem{Ino: c.Ino, CapID: c.CapID, MigrateSeq: c.MSeq, IssueSeq: c.IssueSeq})
+		items = append(items, mds.MDSCapItem{Ino: c.Ino, CapID: c.CapID, MigrateSeq: c.MSeq, IssueSeq: c.IssueSeq})
 		c.Released = true
 		a.recordLocked(cephfsCapRecord{Kind: "release", Ino: c.Ino, CapID: c.CapID, IssueSeq: c.IssueSeq, MSeq: c.MSeq, Caps: cephCapString(c.Issued)})
 	}
-	slices.SortFunc(items, func(x, y cephmsgr.MDSCapItem) int { return cmp.Compare(x.Ino, y.Ino) })
+	slices.SortFunc(items, func(x, y mds.MDSCapItem) int { return cmp.Compare(x.Ino, y.Ino) })
 	return items, a.barrier
 }
 
@@ -1435,10 +1434,10 @@ func (a *cephfsCapAgent) releaseAll() ([]cephmsgr.MDSCapItem, uint32) {
 // locks. Each cap's realm is listed once with its latest decoded snap trace.
 // Sequence numbers are not sent; the agent continuing on the new session
 // resets them (startCephFSCapAgentFrom).
-func (a *cephfsCapAgent) reconnectState(realms map[uint64]cephmsgr.MDSSnapRealm) ([]cephmsgr.MDSCapReconnect, []cephmsgr.MDSRealmReconnect, error) {
+func (a *cephfsCapAgent) reconnectState(realms map[uint64]mds.MDSSnapRealm) ([]mds.MDSCapReconnect, []mds.MDSRealmReconnect, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var caps []cephmsgr.MDSCapReconnect
+	var caps []mds.MDSCapReconnect
 	var order []uint64
 	for _, c := range a.caps {
 		if c.CapID == 0 || c.Released {
@@ -1459,14 +1458,14 @@ func (a *cephfsCapAgent) reconnectState(realms map[uint64]cephmsgr.MDSSnapRealm)
 				follows, found = key.Follows, true
 			}
 		}
-		caps = append(caps, cephmsgr.MDSCapReconnect{Ino: c.Ino, CapID: c.CapID, Wanted: wanted, Issued: c.Implemented, SnapRealm: c.Realm, PathBase: base, Path: path, SnapFollows: follows})
+		caps = append(caps, mds.MDSCapReconnect{Ino: c.Ino, CapID: c.CapID, Wanted: wanted, Issued: c.Implemented, SnapRealm: c.Realm, PathBase: base, Path: path, SnapFollows: follows})
 		if !slices.Contains(order, c.Realm) {
 			order = append(order, c.Realm)
 		}
 	}
-	slices.SortFunc(caps, func(x, y cephmsgr.MDSCapReconnect) int { return cmp.Compare(x.Ino, y.Ino) })
+	slices.SortFunc(caps, func(x, y mds.MDSCapReconnect) int { return cmp.Compare(x.Ino, y.Ino) })
 	slices.Sort(order)
-	var out []cephmsgr.MDSRealmReconnect
+	var out []mds.MDSRealmReconnect
 	for _, ino := range order {
 		r, ok := realms[ino]
 		if latest, known := a.realms[ino]; known && (!ok || latest.Seq >= r.Seq) {
@@ -1475,7 +1474,7 @@ func (a *cephfsCapAgent) reconnectState(realms map[uint64]cephmsgr.MDSSnapRealm)
 		if !ok {
 			return nil, nil, fmt.Errorf("no snap trace describes realm %d", ino)
 		}
-		out = append(out, cephmsgr.MDSRealmReconnect{Ino: r.Ino, Seq: r.Seq, Parent: r.Parent})
+		out = append(out, mds.MDSRealmReconnect{Ino: r.Ino, Seq: r.Seq, Parent: r.Parent})
 	}
 	return caps, out, nil
 }
@@ -1487,7 +1486,7 @@ func (a *cephfsCapAgent) reconnectState(realms map[uint64]cephmsgr.MDSSnapRealm)
 // state carry over; removed caps do not. Carrying a TID does not send a flush;
 // recovery must explicitly choose its messages. The previous agent must have
 // stopped, with no writeback callback still running.
-func startCephFSCapAgentFrom(ctx context.Context, s *cephmsgr.MDSSession, previous *cephfsCapAgent) *cephfsCapAgent {
+func startCephFSCapAgentFrom(ctx context.Context, s *mds.MDSSession, previous *cephfsCapAgent) *cephfsCapAgent {
 	a := newCephFSCapAgentFrom(ctx, s, previous)
 	a.mu.Lock()
 	a.recordLocked(cephfsCapRecord{Kind: "reconnect", Note: fmt.Sprintf("%d caps carried over with sequences reset", len(a.caps))})
@@ -1498,7 +1497,7 @@ func startCephFSCapAgentFrom(ctx context.Context, s *cephmsgr.MDSSession, previo
 
 // newCephFSCapAgentFrom installs all expected ACK identities before the new
 // event consumer starts. Slices and maps belong to the continuing agent.
-func newCephFSCapAgentFrom(ctx context.Context, s *cephmsgr.MDSSession, previous *cephfsCapAgent) *cephfsCapAgent {
+func newCephFSCapAgentFrom(ctx context.Context, s *mds.MDSSession, previous *cephfsCapAgent) *cephfsCapAgent {
 	previous.mu.Lock()
 	defer previous.mu.Unlock()
 	a := newCephFSCapAgent(ctx, s)
@@ -1557,7 +1556,7 @@ func newCephFSRankedAgents() *cephfsRankedAgents {
 }
 
 // start begins the agent of a new session with one rank.
-func (g *cephfsRankedAgents) start(ctx context.Context, rank int32, s *cephmsgr.MDSSession) *cephfsCapAgent {
+func (g *cephfsRankedAgents) start(ctx context.Context, rank int32, s *mds.MDSSession) *cephfsCapAgent {
 	a := newCephFSCapAgent(ctx, s)
 	a.mu, a.rank, a.peers = g.mu, rank, g.agents
 	g.mu.Lock()
@@ -1570,7 +1569,7 @@ func (g *cephfsRankedAgents) start(ctx context.Context, rank int32, s *cephmsgr.
 // startFrom continues the Lost session's agent of one rank on the session
 // that reconnected it, as startCephFSCapAgentFrom does: sequences restart at
 // zero and issued equals implemented. It replaces that rank's agent.
-func (g *cephfsRankedAgents) startFrom(ctx context.Context, rank int32, s *cephmsgr.MDSSession, previous *cephfsCapAgent) *cephfsCapAgent {
+func (g *cephfsRankedAgents) startFrom(ctx context.Context, rank int32, s *mds.MDSSession, previous *cephfsCapAgent) *cephfsCapAgent {
 	g.mu.Lock()
 	a := newCephFSCapAgent(ctx, s)
 	a.mu, a.rank, a.peers = g.mu, rank, g.agents
@@ -1629,7 +1628,7 @@ func dropMigratedLocked(c *cephfsCap) {
 // importer's cap and removes the exporter's cap it names as the peer,
 // releasing it when the peer flags ask for that; IMPORT is then handled as a
 // GRANT, as handle_caps does.
-func (a *cephfsCapAgent) migrateLocked(e cephmsgr.MDSSessionEvent) {
+func (a *cephfsCapAgent) migrateLocked(e mds.MDSSessionEvent) {
 	m := e.Caps
 	ev := cephfsMigrationEvent{Rank: a.rank, Arrival: e.Arrival, Received: e.Received, PushSequence: a.s.Status().PushSequence, Op: m.Op, Ino: m.Ino, CapID: m.CapID, Seq: m.Seq,
 		IssueSeq: m.IssueSeq, MSeq: m.MigrateSeq, Caps: cephCapString(m.Caps), Wanted: cephCapString(m.Wanted), Realm: m.Realm, Peer: m.Peer}
@@ -1641,7 +1640,7 @@ func (a *cephfsCapAgent) migrateLocked(e cephmsgr.MDSSessionEvent) {
 		a.recordLocked(r)
 	}()
 	switch m.Op {
-	case cephmsgr.MDSCapOpExport:
+	case mds.MDSCapOpExport:
 		c := a.caps[m.Ino]
 		if c == nil || c.CapID == 0 || c.Released || c.CapID != m.CapID {
 			ev.Action = "export ignored: no matching cap of this rank"
@@ -1675,7 +1674,7 @@ func (a *cephfsCapAgent) migrateLocked(e cephmsgr.MDSSessionEvent) {
 		}
 		dropMigratedLocked(c)
 		r.After = "-"
-	case cephmsgr.MDSCapOpImport:
+	case mds.MDSCapOpImport:
 		c := a.inodeLocked(m.Ino)
 		if c == nil {
 			r.Note = "deferred until the reply trace introducing the inode is applied"
@@ -1684,7 +1683,7 @@ func (a *cephfsCapAgent) migrateLocked(e cephmsgr.MDSSessionEvent) {
 			return
 		}
 		if len(m.SnapTrace) != 0 {
-			realms, err := cephmsgr.DecodeMDSSnapTrace(m.SnapTrace)
+			realms, err := mds.DecodeMDSSnapTrace(m.SnapTrace)
 			if err != nil {
 				ev.Error = err.Error()
 				a.failLocked("import snap trace of %d: %v", m.Ino, err)
@@ -1706,12 +1705,12 @@ func (a *cephfsCapAgent) migrateLocked(e cephmsgr.MDSSessionEvent) {
 		c.Exported = false
 		ev.Action = fmt.Sprintf("import: cap %d installed", m.CapID)
 		if peerCap != nil && peerCap.CapID == m.Peer.CapID {
-			item := cephmsgr.MDSCapItem{Ino: m.Ino, CapID: peerCap.CapID, MigrateSeq: peerCap.MSeq, IssueSeq: peerCap.IssueSeq}
+			item := mds.MDSCapItem{Ino: m.Ino, CapID: peerCap.CapID, MigrateSeq: peerCap.MSeq, IssueSeq: peerCap.IssueSeq}
 			dropMigratedLocked(peerCap)
 			ev.Action += fmt.Sprintf("; rank %d cap %d removed", m.Peer.MDS, item.CapID)
 			if m.Peer.Flags&cephCapFlagRelease != 0 {
 				err := peer.send(func(ctx context.Context) error {
-					return peer.s.ReleaseCaps(ctx, []cephmsgr.MDSCapItem{item}, peer.barrier)
+					return peer.s.ReleaseCaps(ctx, []mds.MDSCapItem{item}, peer.barrier)
 				})
 				ev.Released = err == nil
 				if err != nil {
@@ -1814,9 +1813,9 @@ func TestCephFSCapAgentHelpers(t *testing.T) {
 	for _, dirty := range []bool{false, true} {
 		a := newCephFSCapAgent(context.Background(), nil)
 		const ino = 0x100000001f7
-		stat := func(seq uint32, maxSize uint64) *cephmsgr.MDSInodeStat {
-			return &cephmsgr.MDSInodeStat{Ino: ino, Mode: 0o100644, NLink: 1, Size: 600000, MaxSize: maxSize,
-				Cap: cephmsgr.MDSReplyCap{Caps: cephCapsForMode(cephFileModeRDWR), CapID: 1, Seq: seq}}
+		stat := func(seq uint32, maxSize uint64) *mds.MDSInodeStat {
+			return &mds.MDSInodeStat{Ino: ino, Mode: 0o100644, NLink: 1, Size: 600000, MaxSize: maxSize,
+				Cap: mds.MDSReplyCap{Caps: cephCapsForMode(cephFileModeRDWR), CapID: 1, Seq: seq}}
 		}
 		a.applyStatLocked(stat(3, 65536), "create")
 		if dirty {
@@ -1837,9 +1836,9 @@ func TestCephFSCapAgentHelpers(t *testing.T) {
 			t.Fatalf("a newer reply did not apply (dirty %v): max_size %d seq %d", dirty, c.MaxSize, c.Seq)
 		}
 	}
-	dir := &cephmsgr.MDSInodeStat{Mode: 0o40755, NLink: 1, Subdirs: 3}
-	file := &cephmsgr.MDSInodeStat{Mode: 0o100644, NLink: 2}
-	unlinked := &cephmsgr.MDSInodeStat{Mode: 0o40755, NLink: 0}
+	dir := &mds.MDSInodeStat{Mode: 0o40755, NLink: 1, Subdirs: 3}
+	file := &mds.MDSInodeStat{Mode: 0o100644, NLink: 2}
+	unlinked := &mds.MDSInodeStat{Mode: 0o40755, NLink: 0}
 	if nativeStatxNLink(dir) != 5 || nativeStatxNLink(file) != 2 || nativeStatxNLink(unlinked) != 0 {
 		t.Fatal("native statx nlink presentation differs")
 	}

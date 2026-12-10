@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -179,7 +180,7 @@ func (n *MDSMessenger) peerIdentity(id messenger.LinkIdentity) MDSPeerIdentity {
 // mdsPeerDecoded is a received message's decoded form.
 type mdsPeerDecoded struct {
 	content *MDSPeerContent
-	mdsMap  *MDSMapUpdate
+	mdsMap  *mds.MDSMapUpdate
 }
 
 // decodeMDSPeer decodes each cache and migrator message, and MMDSMap, on
@@ -193,7 +194,7 @@ func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 			if err != nil {
 				return nil, malformed(err)
 			}
-			update := publicMDSMap(decoded, -1, 0)
+			update := mdsConversions.MapUpdate(decoded, -1, 0)
 			return &mdsPeerDecoded{mdsMap: &update}, nil
 		}
 		p, known, err := mdsproto.DecodePeerMessage(m, limit)
@@ -267,7 +268,7 @@ type MDSPeerMessage struct {
 	Front, Middle, Data                    []byte
 
 	Content *MDSPeerContent
-	MDSMap  *MDSMapUpdate
+	MDSMap  *mds.MDSMapUpdate
 
 	peer       *MDSPeer
 	generation uint64

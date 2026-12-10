@@ -123,7 +123,8 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 	local := conn.LocalAddr().(*net.TCPAddr).AddrPort()
 	local = netip.AddrPortFrom(local.Addr().Unmap(), local.Port())
 	address := ceph.Address{Type: 2, Nonce: target.advertised.Nonce, Endpoint: target.advertised.Endpoint}
-	transport, err := policy.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, policy.ServiceAuth{Authorizer: authorizer}, connect.Mode(refOf(admin).options.ConnectionMode), refOf(admin).options.MaxFrameSize, refOf(admin).options.ConnectTimeout)
+	adminOptions := client.OptionsOf[control.Client, control.Options](admin)
+	transport, err := policy.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, policy.ServiceAuth{Authorizer: authorizer}, connect.Mode(adminOptions.ConnectionMode), adminOptions.MaxFrameSize, adminOptions.ConnectTimeout)
 	if err == nil {
 		transport.Conn.Close()
 		for {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -21,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -209,12 +209,12 @@ func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endp
 }
 
 type mdsCommandCase struct {
-	Name                                string                    `json:"name"`
-	Command                             ceph.Command              `json:"command"`
-	Result                              cephmsgr.MDSCommandResult `json:"result"`
-	Error                               string                    `json:"error,omitempty"`
-	Before, After                       *control.TicketState      `json:",omitempty"`
-	WriteChunksBefore, WriteChunksAfter uint64                    `json:",omitempty"`
+	Name                                string               `json:"name"`
+	Command                             ceph.Command         `json:"command"`
+	Result                              mds.MDSCommandResult `json:"result"`
+	Error                               string               `json:"error,omitempty"`
+	Before, After                       *control.TicketState `json:",omitempty"`
+	WriteChunksBefore, WriteChunksAfter uint64               `json:",omitempty"`
 }
 
 // TestCephMDSCommandsIntegration accepts raw MDS MCommand through an explicit
@@ -258,25 +258,25 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if err != nil || !bytes.Equal(input, []byte{0, 255, 'm', 'd', 's', 0}) || !json.Valid([]byte(scope.CommandJSON.Version)) || !json.Valid([]byte(scope.CommandJSON.Invalid)) {
 		t.Fatal("fixed native command/input oracle differs")
 	}
-	target := cephmsgr.MDSTarget{FilesystemID: scope.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
+	target := mds.MDSTarget{FilesystemID: scope.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce)}
 	full, fullDials := mdsCommandClient(t, ctx, scope.Identity, os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE"), fresh.MDS.Endpoint, true)
 	readonly, readDials := mdsCommandClient(t, ctx, scope.ReadonlyIdentity, os.Getenv("CEPH_MSGR_MDS_FRESH_KEY_FILE"), fresh.MDS.Endpoint, true)
 	fullID, readID := full.Snapshot().GlobalID, readonly.Snapshot().GlobalID
 	if fullID == 0 || readID == 0 || fullID == readID {
 		t.Fatal("independent command clients did not retain distinct authenticated identities")
 	}
-	connection, err := cephmsgr.OpenMDS(ctx, full, target)
+	connection, err := mds.OpenMDS(ctx, full, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	roConnection, err := cephmsgr.OpenMDS(ctx, readonly, target)
+	roConnection, err := mds.OpenMDS(ctx, readonly, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var cases []mdsCommandCase
 	natives := map[string]nativeMDSCommandReceipt{}
 	var before, after nativeMDSCommandSessions
-	var baseline cephmsgr.MDSCommandResult
+	var baseline mds.MDSCommandResult
 	closedHandles := uint32(0)
 	t.Cleanup(func() {
 		if connection != nil {
@@ -284,8 +284,8 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		}
 		roConnection.Close()
 		data, err := json.Marshal(struct {
-			Scope                                                      nativeMDSCommands  `json:"scope"`
-			Target                                                     cephmsgr.MDSTarget `json:"target"`
+			Scope                                                      nativeMDSCommands `json:"scope"`
+			Target                                                     mds.MDSTarget     `json:"target"`
 			FullGlobalID, ReadonlyGlobalID                             uint64
 			Native                                                     map[string]nativeMDSCommandReceipt `json:"native"`
 			Before, After                                              nativeMDSCommandSessions
@@ -318,7 +318,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native session absence before commands", err)
 	}
-	check := func(t *testing.T, name string, result cephmsgr.MDSCommandResult, callErr error, command ceph.Command, native nativeMDSCommandReceipt, gid uint64) {
+	check := func(t *testing.T, name string, result mds.MDSCommandResult, callErr error, command ceph.Command, native nativeMDSCommandReceipt, gid uint64) {
 		t.Helper()
 		data, _ := hex.DecodeString(native.DataHex)
 		status, _ := hex.DecodeString(native.StatusUTF8Hex)
@@ -366,7 +366,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		type result struct {
 			command ceph.Command
 			native  nativeMDSCommandReceipt
-			reply   cephmsgr.MDSCommandResult
+			reply   mds.MDSCommandResult
 			err     error
 		}
 		done := make(chan result, 8)
@@ -401,29 +401,29 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		dials := fullDials.MDS.Load()
 		same := target
 		same.Address = strings.TrimPrefix(target.Address, "v2:")
-		cached, e := cephmsgr.OpenMDS(ctx, full, same)
+		cached, e := mds.OpenMDS(ctx, full, same)
 		if e != nil || cached != connection {
 			t.Fatal("equivalent exact target did not reuse handle", e)
 		}
 		wrong := target
 		wrong.Address = fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce^1)
-		if _, e := cephmsgr.OpenMDS(ctx, full, wrong); !errors.Is(e, cephmsgr.ErrMDSTargetChanged) {
+		if _, e := mds.OpenMDS(ctx, full, wrong); !errors.Is(e, mds.ErrMDSTargetChanged) {
 			t.Fatal("different target replaced cached handle", e)
 		}
 		// Every MDS connection of a client presents its one address, so a
 		// second handle at the MDS address is refused before the handle limit.
 		shared := target
 		shared.Rank++
-		if _, e := cephmsgr.OpenMDS(ctx, full, shared); !errors.Is(e, cephmsgr.ErrMDSAddressInUse) {
+		if _, e := mds.OpenMDS(ctx, full, shared); !errors.Is(e, mds.ErrMDSAddressInUse) {
 			t.Fatal("second handle at one MDS address admitted", e)
 		}
 		limited := shared
 		limited.Address = fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce^2)
-		if _, e := cephmsgr.OpenMDS(ctx, full, limited); !errors.Is(e, cephmsgr.ErrMDSConnectionLimit) {
+		if _, e := mds.OpenMDS(ctx, full, limited); !errors.Is(e, mds.ErrMDSConnectionLimit) {
 			t.Fatal("MDS handle limit not enforced", e)
 		}
-		for _, bad := range []cephmsgr.MDSTarget{{FilesystemID: -1, Rank: 0, Address: target.Address}, {FilesystemID: scope.FSCID, Rank: -1, Address: target.Address}, {FilesystemID: scope.FSCID, Rank: 0, Address: fresh.MDS.Endpoint}} {
-			if _, e := cephmsgr.OpenMDS(ctx, full, bad); e == nil {
+		for _, bad := range []mds.MDSTarget{{FilesystemID: -1, Rank: 0, Address: target.Address}, {FilesystemID: scope.FSCID, Rank: -1, Address: target.Address}, {FilesystemID: scope.FSCID, Rank: 0, Address: fresh.MDS.Endpoint}} {
+			if _, e := mds.OpenMDS(ctx, full, bad); e == nil {
 				t.Fatal("malformed target admitted")
 			}
 		}
@@ -431,7 +431,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			t.Fatal("rejected target reached the network")
 		}
 		disabled, stats := mdsCommandClient(t, ctx, scope.Identity, os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE"), fresh.MDS.Endpoint, false)
-		if _, e := cephmsgr.OpenMDS(ctx, disabled, target); !errors.Is(e, cephmsgr.ErrMDSDisabled) || stats.MDS.Load() != 0 || stats.OSD.Load() != 0 {
+		if _, e := mds.OpenMDS(ctx, disabled, target); !errors.Is(e, mds.ErrMDSDisabled) || stats.MDS.Load() != 0 || stats.OSD.Load() != 0 {
 			t.Fatal("disabled MDS admitted a network attempt", e)
 		}
 		disabled.Close()
@@ -466,7 +466,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		probes := map[string]*control.Client{}
 		for _, tc := range []struct {
 			name    string
-			target  cephmsgr.MDSTarget
+			target  mds.MDSTarget
 			refused func(error) bool
 		}{
 			{"another rank", otherRank, func(err error) bool { return strings.Contains(err.Error(), "unexpected daemon ID") }},
@@ -477,7 +477,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 				t.Fatal("identity probe client did not authenticate as its own client")
 			}
 			probes[tc.name] = probe
-			handle, e := cephmsgr.OpenMDS(ctx, probe, tc.target)
+			handle, e := mds.OpenMDS(ctx, probe, tc.target)
 			if e == nil {
 				handle.Close()
 				t.Fatalf("%s at the active MDS endpoint was admitted as %+v", tc.name, tc.target)
@@ -493,7 +493,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		// The refusal reserved no slot of the one-handle limit: the exact
 		// target opens on the same client and matches the native reply.
 		probe := probes["another incarnation"]
-		handle, e := cephmsgr.OpenMDS(ctx, probe, target)
+		handle, e := mds.OpenMDS(ctx, probe, target)
 		if e != nil {
 			t.Fatal("the exact target did not open after the incarnation refusal", e)
 		}
@@ -512,7 +512,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		stop()
 		r, e := connection.Command(call, version)
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(e, context.Canceled) || errors.As(e, &unknown) || r.Submission != (cephmsgr.MDSCommandSubmission{}) || relay.WriteChunks.Load() != writes {
+		if !errors.Is(e, context.Canceled) || errors.As(e, &unknown) || r.Submission != (mds.MDSCommandSubmission{}) || relay.WriteChunks.Load() != writes {
 			t.Fatal("pre-cancel consumed identity or sent bytes", e)
 		}
 		next, e := connection.Command(ctx, version)
@@ -546,7 +546,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		cases[len(cases)-1].After = &renewed.MDSTicket
 		connection.Close()
 		closedHandles++
-		connection, e = cephmsgr.OpenMDS(ctx, full, target)
+		connection, e = mds.OpenMDS(ctx, full, target)
 		if e != nil {
 			t.Fatal("explicit new connection with renewed MDS ticket", e)
 		}
@@ -559,7 +559,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	}) {
 		return
 	}
-	var uncertain cephmsgr.MDSCommandResult
+	var uncertain mds.MDSCommandResult
 	for _, closeHandle := range []bool{false, true} {
 		name := "sent_cancel_preserves_unknown_submission"
 		if closeHandle {
@@ -573,13 +573,13 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			call, stop := context.WithCancel(ctx)
 			defer stop()
 			done := make(chan struct {
-				reply cephmsgr.MDSCommandResult
+				reply mds.MDSCommandResult
 				err   error
 			}, 1)
 			go func() {
 				r, e := connection.Command(call, version)
 				done <- struct {
-					reply cephmsgr.MDSCommandResult
+					reply mds.MDSCommandResult
 					err   error
 				}{r, e}
 			}()
@@ -609,7 +609,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 				stop()
 			}
 			var got struct {
-				reply cephmsgr.MDSCommandResult
+				reply mds.MDSCommandResult
 				err   error
 			}
 			select {
@@ -642,7 +642,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			if !closeHandle {
 				closedHandles++
 				var e error
-				connection, e = cephmsgr.OpenMDS(ctx, full, target)
+				connection, e = mds.OpenMDS(ctx, full, target)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -659,10 +659,10 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if !t.Run("closed_local_refusal_and_explicit_new_connection", func(t *testing.T) {
 		r, e := connection.Command(ctx, version)
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(e, messenger.ErrClosed) || errors.As(e, &unknown) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
+		if !errors.Is(e, messenger.ErrClosed) || errors.As(e, &unknown) || r.Submission != (mds.MDSCommandSubmission{}) {
 			t.Fatal("closed handle submitted another command", e)
 		}
-		connection, e = cephmsgr.OpenMDS(ctx, full, target)
+		connection, e = mds.OpenMDS(ctx, full, target)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -691,7 +691,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	// the client's session had already recorded the end of its connection.
 	// One session is put on each side on purpose; neither is awaited by time.
 	t.Run("stopped_daemon_is_known_unsent_after_the_session_ended_and_unknown_before", func(t *testing.T) {
-		open := func(configure func(*control.Options)) (*commandHold, *cephmsgr.MDSConnection) {
+		open := func(configure func(*control.Options)) (*commandHold, *mds.MDSConnection) {
 			t.Helper()
 			hold := newCommandHold(4096, daemonEndpoint(target.Address))
 			// No relay endpoint: the hold is the only wrapper of the MDS
@@ -700,7 +700,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 				options.DialContext = hold.dialer(options.DialContext)
 				configure(options)
 			})
-			handle, err := cephmsgr.OpenMDS(ctx, client, target)
+			handle, err := mds.OpenMDS(ctx, client, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -742,7 +742,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		t.Logf("the ended session's connection to the stopped MDS was lost with: %v", loss)
 		for round := 0; round < 2; round++ {
 			r, e := ended.Command(ctx, version)
-			if !knownUnsent(r.Result, e) || errors.Is(e, messenger.ErrClosed) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
+			if !knownUnsent(r.Result, e) || errors.Is(e, messenger.ErrClosed) || r.Submission != (mds.MDSCommandSubmission{}) {
 				t.Fatalf("a command after its session had ended was not a known-unsent refusal: %+v %v", r.Submission, e)
 			}
 			if !endedWithSessionCause(e, loss) {
@@ -754,7 +754,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			}
 		}
 		type outcome struct {
-			result cephmsgr.MDSCommandResult
+			result mds.MDSCommandResult
 			err    error
 		}
 		// A little over 8 KiB fits the socket buffer of a peer that is gone.
@@ -791,8 +791,8 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		t.Logf("command on the unaware session of the stopped MDS: unknown outcome, transaction %d: %v", submission.Transaction, got.err)
 		cases = append(cases, mdsCommandCase{Name: "stopped-daemon-unaware-session-padded-version", Command: version, Result: got.result, Error: got.err.Error()})
 		// Neither handle recovers by itself or dials again.
-		for _, handle := range []*cephmsgr.MDSConnection{ended, unaware} {
-			if r, e := handle.Command(ctx, version); !knownUnsent(r.Result, e) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
+		for _, handle := range []*mds.MDSConnection{ended, unaware} {
+			if r, e := handle.Command(ctx, version); !knownUnsent(r.Result, e) || r.Submission != (mds.MDSCommandSubmission{}) {
 				t.Fatalf("a failed MDS handle was not refused: %+v %v", r.Submission, e)
 			}
 		}
